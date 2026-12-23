@@ -10,6 +10,11 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "agent-md.js connectCommand": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "agent-md.js connectHint": {
    "kept": 3,
    "dropped": 0,
@@ -312,7 +317,7 @@
   },
   "block.js blockRefusal": {
    "kept": 92,
-   "dropped": 1,
+   "dropped": 0,
    "notRecorded": [
     "args"
    ]
@@ -369,18 +374,8 @@
     "args"
    ]
   },
-  "checks.js addressFindings": {
-   "kept": 4,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "checks.js addressHidden": {
-   "kept": 2,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "checks.js addressWarnings": {
-   "kept": 1,
+   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
@@ -420,7 +415,7 @@
    "notRecorded": []
   },
   "checks.js checkReview": {
-   "kept": 103,
+   "kept": 102,
    "dropped": 0,
    "notRecorded": []
   },
@@ -439,11 +434,6 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "checks.js headerWarnings": {
-   "kept": 3,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "checks.js nameLooksSecret": {
    "kept": 4,
    "dropped": 0,
@@ -451,11 +441,6 @@
   },
   "checks.js outputKiB": {
    "kept": 13,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "checks.js plainHttpWarnings": {
-   "kept": 8,
    "dropped": 0,
    "notRecorded": []
   },
@@ -474,11 +459,6 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "checks.js secretTextWarnings": {
-   "kept": 5,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "checks.js shownAddress": {
    "kept": 3,
    "dropped": 0,
@@ -490,16 +470,6 @@
    "notRecorded": [
     "args"
    ]
-  },
-  "checks.js textHoldsSecret": {
-   "kept": 45,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "checks.js textPieces": {
-   "kept": 2,
-   "dropped": 0,
-   "notRecorded": []
   },
   "cli.js main": {
    "kept": 0,
@@ -595,9 +565,33 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "expose.js countText": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "expose.js exposeProblem": {
+   "kept": 8,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "expose.js exposedOf": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "expose.js parseExpose": {
+   "kept": 42,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "inventory-access.js checkAccess": {
    "kept": 1,
-   "dropped": 2,
+   "dropped": 1,
    "notRecorded": []
   },
   "inventory-access.js checkNamed": {
@@ -710,7 +704,7 @@
    "notRecorded": []
   },
   "inventory.js validateInventory": {
-   "kept": 4896,
+   "kept": 4859,
    "dropped": 127,
    "notRecorded": [
     "args"
@@ -755,8 +749,8 @@
    "notRecorded": []
   },
   "kinds/command/index.js default.decide": {
-   "kept": 6367,
-   "dropped": 28,
+   "kept": 6368,
+   "dropped": 32,
    "notRecorded": [],
    "overLimit": 1739
   },
@@ -780,7 +774,7 @@
    "droppedElsewhere": 3
   },
   "kinds/command/index.js default.hiddenForms": {
-   "kept": 59,
+   "kept": 20,
    "dropped": 0,
    "notRecorded": []
   },
@@ -820,17 +814,17 @@
    "notRecorded": []
   },
   "kinds/command/index.js default.ruleWarnings": {
-   "kept": 176,
+   "kept": 151,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.secrets": {
-   "kept": 147,
+   "kept": 124,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.validate": {
-   "kept": 568,
+   "kept": 545,
    "dropped": 2,
    "notRecorded": []
   },
@@ -883,7 +877,7 @@
    "notRecorded": []
   },
   "kinds/elasticsearch/index.js default.hiddenForms": {
-   "kept": 25,
+   "kept": 15,
    "dropped": 0,
    "notRecorded": []
   },
@@ -924,7 +918,7 @@
    "notRecorded": []
   },
   "kinds/elasticsearch/index.js default.secrets": {
-   "kept": 169,
+   "kept": 168,
    "dropped": 0,
    "notRecorded": []
   },
@@ -935,11 +929,6 @@
   },
   "kinds/elasticsearch/index.js default.tool.detailText": {
    "kept": 199,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/elasticsearch/index.js default.tunnelChecksCertificate": {
-   "kept": 4,
    "dropped": 0,
    "notRecorded": []
   },
@@ -982,7 +971,7 @@
    "notRecorded": []
   },
   "kinds/engines/connection-string.js describe": {
-   "kept": 48,
+   "kept": 47,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1558,7 +1547,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.hiddenForms": {
-   "kept": 58,
+   "kept": 27,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1594,12 +1583,12 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.ruleWarnings": {
-   "kept": 72,
+   "kept": 68,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.secrets": {
-   "kept": 270,
+   "kept": 264,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1613,18 +1602,13 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "kinds/http/index.js default.tunnelChecksCertificate": {
-   "kept": 4,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "kinds/http/index.js default.tunnelTo": {
    "kept": 6,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/http/index.js default.validate": {
-   "kept": 667,
+   "kept": 663,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1901,7 +1885,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.agentSection": {
-   "kept": 53,
+   "kept": 52,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1918,8 +1902,8 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.decide": {
-   "kept": 5807,
-   "dropped": 108,
+   "kept": 5809,
+   "dropped": 115,
    "notRecorded": [],
    "tooLong": 1
   },
@@ -1976,17 +1960,17 @@
    ]
   },
   "kinds/kubernetes/index.js default.passwordWay": {
-   "kept": 36,
+   "kept": 35,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.ports": {
-   "kept": 72,
+   "kept": 71,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.prepare": {
-   "kept": 290,
+   "kept": 289,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2005,35 +1989,35 @@
    ]
   },
   "kinds/kubernetes/index.js default.ruleWarnings": {
-   "kept": 286,
+   "kept": 285,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.scrubText": {
-   "kept": 608,
+   "kept": 611,
    "dropped": 0,
    "notRecorded": [],
    "tooLong": 655
   },
   "kinds/kubernetes/index.js default.secretFiles": {
-   "kept": 93,
+   "kept": 92,
    "dropped": 2,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.secrets": {
-   "kept": 135,
+   "kept": 134,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.sessionFiles": {
-   "kept": 181,
+   "kept": 180,
    "dropped": 0,
    "notRecorded": [
     "args"
    ]
   },
   "kinds/kubernetes/index.js default.sshMayAsk": {
-   "kept": 34,
+   "kept": 33,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2046,7 +2030,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.validate": {
-   "kept": 215,
+   "kept": 214,
    "dropped": 25,
    "notRecorded": []
   },
@@ -2069,11 +2053,6 @@
   },
   "kinds/kubernetes/routes.js forwardsAgain": {
    "kept": 3,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/kubernetes/routes.js movedWarning": {
-   "kept": 14,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2197,22 +2176,22 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.agentSection": {
-   "kept": 71,
+   "kept": 69,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/local/index.js default.command": {
-   "kept": 70,
+   "kept": 72,
    "dropped": 1,
    "notRecorded": []
   },
   "kinds/local/index.js default.count": {
-   "kept": 42,
+   "kept": 40,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/local/index.js default.decide": {
-   "kept": 6838,
+   "kept": 6841,
    "dropped": 1959,
    "notRecorded": [],
    "overLimit": 2810
@@ -2236,7 +2215,7 @@
   },
   "kinds/local/index.js default.open": {
    "kept": 0,
-   "dropped": 4,
+   "dropped": 3,
    "notRecorded": [
     "args"
    ]
@@ -2249,7 +2228,7 @@
    ]
   },
   "kinds/local/index.js default.record": {
-   "kept": 76,
+   "kept": 75,
    "dropped": 6,
    "notRecorded": []
   },
@@ -2259,12 +2238,12 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.ruleWarnings": {
-   "kept": 84,
+   "kept": 82,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/local/index.js default.scrubDirs": {
-   "kept": 57,
+   "kept": 59,
    "dropped": 2,
    "notRecorded": [],
    "droppedElsewhere": 2
@@ -2277,17 +2256,12 @@
    ]
   },
   "kinds/local/index.js default.validate": {
-   "kept": 303,
+   "kept": 301,
    "dropped": 10,
    "notRecorded": []
   },
   "kinds/local/index.js default.wordPlaces": {
    "kept": 355,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/local/scope.js actingPrograms": {
-   "kept": 582,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2471,7 +2445,7 @@
    ]
   },
   "kinds/mcp/index.js default.hiddenForms": {
-   "kept": 112,
+   "kept": 53,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2483,7 +2457,7 @@
    ]
   },
   "kinds/mcp/index.js default.listFields": {
-   "kept": 23,
+   "kept": 25,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2531,12 +2505,12 @@
    ]
   },
   "kinds/mcp/index.js default.ruleWarnings": {
-   "kept": 92,
+   "kept": 82,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/mcp/index.js default.secrets": {
-   "kept": 205,
+   "kept": 194,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2548,7 +2522,7 @@
    ]
   },
   "kinds/mcp/index.js default.tool.auditedDetail": {
-   "kept": 67,
+   "kept": 69,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2558,7 +2532,7 @@
    "notRecorded": []
   },
   "kinds/mcp/index.js default.validate": {
-   "kept": 575,
+   "kept": 565,
    "dropped": 1,
    "notRecorded": []
   },
@@ -2594,11 +2568,6 @@
     "args"
    ]
   },
-  "kinds/mcp/login.js plainLoginWarning": {
-   "kept": 7,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "kinds/mcp/login.js withLoginLock": {
    "kept": 0,
    "dropped": 0,
@@ -2633,11 +2602,6 @@
   },
   "kinds/mcp/oauth-http.js parseChallenge": {
    "kept": 26,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/mcp/oauth-http.js plainLoginHosts": {
-   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2792,7 +2756,7 @@
    "notRecorded": []
   },
   "kinds/mongodb/index.js default.hiddenForms": {
-   "kept": 42,
+   "kept": 23,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2829,7 +2793,7 @@
    "notRecorded": []
   },
   "kinds/mongodb/index.js default.secrets": {
-   "kept": 71,
+   "kept": 70,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2888,7 +2852,7 @@
    ]
   },
   "kinds/mysql/index.js default.hiddenForms": {
-   "kept": 52,
+   "kept": 32,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2937,11 +2901,6 @@
   },
   "kinds/mysql/index.js default.shownSecrets": {
    "kept": 21,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/mysql/index.js default.tunnelChecksCertificate": {
-   "kept": 12,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3013,7 +2972,7 @@
    "notRecorded": []
   },
   "kinds/postgres/index.js default.hiddenForms": {
-   "kept": 125,
+   "kept": 68,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3061,11 +3020,6 @@
   },
   "kinds/postgres/index.js default.shownSecrets": {
    "kept": 40,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/postgres/index.js default.tunnelChecksCertificate": {
-   "kept": 21,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3127,7 +3081,7 @@
    ]
   },
   "kinds/rabbitmq/index.js default.hiddenForms": {
-   "kept": 24,
+   "kept": 13,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3182,11 +3136,6 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "kinds/rabbitmq/index.js default.tunnelChecksCertificate": {
-   "kept": 4,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "kinds/rabbitmq/index.js default.tunnelTo": {
    "kept": 6,
    "dropped": 0,
@@ -3220,7 +3169,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.decide": {
-   "kept": 3820,
+   "kept": 3818,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3237,7 +3186,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.hiddenForms": {
-   "kept": 77,
+   "kept": 34,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3263,22 +3212,17 @@
    ]
   },
   "kinds/redis/index.js default.record": {
-   "kept": 37,
+   "kept": 36,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/redis/index.js default.ruleWarnings": {
-   "kept": 215,
+   "kept": 214,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/redis/index.js default.secrets": {
-   "kept": 117,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "kinds/redis/index.js default.tunnelChecksCertificate": {
-   "kept": 15,
+   "kept": 114,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3287,13 +3231,8 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "kinds/redis/index.js default.userForms": {
-   "kept": 48,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "kinds/redis/index.js default.validate": {
-   "kept": 179,
+   "kept": 177,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3531,7 +3470,7 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.agentSection": {
-   "kept": 87,
+   "kept": 91,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3548,12 +3487,12 @@
    ]
   },
   "kinds/ssh/index.js default.command": {
-   "kept": 165,
+   "kept": 166,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.decide": {
-   "kept": 10838,
+   "kept": 10839,
    "dropped": 0,
    "notRecorded": [],
    "overLimit": 22444,
@@ -3588,13 +3527,13 @@
    ]
   },
   "kinds/ssh/index.js default.passwordWay": {
-   "kept": 65,
+   "kept": 67,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.prepare": {
    "kept": 326,
-   "dropped": 78,
+   "dropped": 73,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.reapStale": {
@@ -3605,32 +3544,32 @@
    ]
   },
   "kinds/ssh/index.js default.record": {
-   "kept": 155,
+   "kept": 157,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.ruleWarnings": {
-   "kept": 242,
+   "kept": 244,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.secretFiles": {
-   "kept": 125,
+   "kept": 130,
    "dropped": 1,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.secrets": {
-   "kept": 227,
+   "kept": 230,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sessionFiles": {
-   "kept": 255,
+   "kept": 256,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sshMayAsk": {
-   "kept": 65,
+   "kept": 67,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3642,7 +3581,7 @@
    ]
   },
   "kinds/ssh/index.js default.validate": {
-   "kept": 427,
+   "kept": 430,
    "dropped": 5,
    "notRecorded": []
   },
@@ -3823,12 +3762,12 @@
   },
   "listen-status.js listenerLines": {
    "kept": 1,
-   "dropped": 6,
+   "dropped": 7,
    "notRecorded": []
   },
   "listen-status.js readListener": {
    "kept": 1,
-   "dropped": 1,
+   "dropped": 3,
    "notRecorded": [
     "args"
    ]
@@ -3846,7 +3785,7 @@
    ]
   },
   "listen.js clientName": {
-   "kept": 15,
+   "kept": 115,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3861,6 +3800,25 @@
    "notRecorded": []
   },
   "listen.js startListener": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "listener-lines.js checkListen": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "listener-lines.js projectUrl": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "listener-lines.js terminalLines": {
    "kept": 0,
    "dropped": 0,
    "notRecorded": [
@@ -3949,8 +3907,10 @@
   },
   "mcp.js listedTools": {
    "kept": 3,
-   "dropped": 6,
-   "notRecorded": []
+   "dropped": 7,
+   "notRecorded": [
+    "args"
+   ]
   },
   "mcp.js mayHaveMcp": {
    "kept": 3,
@@ -3961,6 +3921,7 @@
    "kept": 0,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "result"
    ]
   },
@@ -3997,11 +3958,6 @@
     "args"
    ]
   },
-  "owner-ports.js ownerWarning": {
-   "kept": 4,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "owner-ports.js portAnswers": {
    "kept": 0,
    "dropped": 0,
@@ -4015,11 +3971,6 @@
    "notRecorded": [
     "async"
    ]
-  },
-  "owner-ports.js sharedWarning": {
-   "kept": 3,
-   "dropped": 0,
-   "notRecorded": []
   },
   "paths.js askSocketPath": {
    "kept": 5,
@@ -4082,12 +4033,12 @@
    "notRecorded": []
   },
   "paths.js listenDir": {
-   "kept": 9,
+   "kept": 7,
    "dropped": 0,
    "notRecorded": []
   },
   "paths.js logDir": {
-   "kept": 9,
+   "kept": 8,
    "dropped": 2,
    "notRecorded": []
   },
@@ -4137,12 +4088,12 @@
    "notRecorded": []
   },
   "paths.js sessionDir": {
-   "kept": 41,
+   "kept": 40,
    "dropped": 1,
    "notRecorded": []
   },
   "paths.js socketDir": {
-   "kept": 78,
+   "kept": 77,
    "dropped": 1,
    "notRecorded": []
   },
@@ -4177,7 +4128,7 @@
    "notRecorded": []
   },
   "paths.js withProject": {
-   "kept": 102,
+   "kept": 101,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4189,12 +4140,12 @@
    ]
   },
   "portforward-cli.js NOT_HERE": {
-   "kept": 13,
+   "kept": 9,
    "dropped": 0,
    "notRecorded": []
   },
   "portforward-cli.js parsePortforwardArgs": {
-   "kept": 22,
+   "kept": 18,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4584,8 +4535,8 @@
    "notRecorded": []
   },
   "secret-file.js offLimits": {
-   "kept": 7,
-   "dropped": 0,
+   "kept": 89,
+   "dropped": 44,
    "notRecorded": []
   },
   "secret-file.js removeSecretFiles": {
@@ -4751,7 +4702,7 @@
    "notRecorded": []
   },
   "session.js writeSession": {
-   "kept": 166,
+   "kept": 167,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -4826,11 +4777,6 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "start-many.js projectUrl": {
-   "kept": 8,
-   "dropped": 0,
-   "notRecorded": []
-  },
   "start-many.js servedEnvs": {
    "kept": 0,
    "dropped": 1,
@@ -4859,6 +4805,11 @@
   },
   "start-screen/boxes.js targetBox": {
    "kept": 30,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/connect.js connectLines": {
+   "kept": 5,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4924,7 +4875,7 @@
    "notRecorded": []
   },
   "start-screen/view.js placesIn": {
-   "kept": 68,
+   "kept": 69,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5211,7 +5162,7 @@
   },
   "token.js newToken": {
    "kept": 0,
-   "dropped": 36,
+   "dropped": 31,
    "notRecorded": [
     "args"
    ]
@@ -5246,13 +5197,13 @@
    "droppedElsewhere": 1
   },
   "token.js tokenPath": {
-   "kept": 9,
+   "kept": 7,
    "dropped": 0,
    "notRecorded": []
   },
   "token.js tokenState": {
    "kept": 0,
-   "dropped": 7,
+   "dropped": 4,
    "notRecorded": [
     "args"
    ]
@@ -5274,8 +5225,10 @@
   },
   "tools.js directTools": {
    "kept": 2,
-   "dropped": 2,
-   "notRecorded": []
+   "dropped": 3,
+   "notRecorded": [
+    "args"
+   ]
   },
   "tools.js dropCutFolder": {
    "kept": 13,
@@ -5295,6 +5248,14 @@
    "dropped": 0,
    "notRecorded": [
     "args"
+   ]
+  },
+  "tools.js listedTargets": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
    ]
   },
   "tools.js noSessionText": {
@@ -5328,7 +5289,9 @@
   "tools.js toolDefinitions": {
    "kept": 16,
    "dropped": 1,
-   "notRecorded": []
+   "notRecorded": [
+    "args"
+   ]
   },
   "tools.js tunnelControl": {
    "kept": 3,
@@ -5414,7 +5377,7 @@
    ]
   },
   "vault.js itemFile": {
-   "kept": 52,
+   "kept": 53,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -5520,7 +5483,7 @@
    "notRecorded": []
   },
   "web/lines.js listenerLine": {
-   "kept": 2,
+   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5703,7 +5666,7 @@
    "kept": 300,
    "dropped": 0,
    "notRecorded": [],
-   "overLimit": 1037,
+   "overLimit": 32,
    "sampledOut": 2705
   },
   "web/tally.js newCounts": {

@@ -52,7 +52,7 @@ import {
 //       rules:{allow,block}|null, json}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf;
 //       json as jsonOf: the entry as written, a tree of keys with their texts, numbers and booleans, every value that is not
 //       shown the text [hidden], or null
-//   {t:'forward', project, name, description, port, state, open}  port the local port; open: open to every program
+//   {t:'forward', project, name, description, port, state}  port the local port
 //   {t:'secrets', project, known, items:[{name, source, since, state, usedBy:[{kind,name}]}]}
 //       source env, command, store or typed; state set, missing, not used, or null when not known (known false)
 //   {t:'remembered', items:[{name, since}]|null}                   null: the store is locked

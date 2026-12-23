@@ -1,8 +1,5 @@
-import path from 'node:path';
-import { isRegexRule } from '../../allowlist.js';
 import { socketPath } from '../../paths.js';
 import { CLUSTER_HOST } from '../../portforward.js';
-import { READ_VERBS } from './cluster.js';
 import { podStream } from '../engines/pod-stream.js';
 import { wayOutOf } from '../ssh/password-login.js';
 import {
@@ -335,23 +332,3 @@ export const routeAsks = (route) => !isCluster(route.host);
 // routeAsks, or a route through a cluster whose proxy opens its ssh tunnel itself (masters.asks of routeMasters): the
 // OPENING line of what opens it is shown at once, before that ssh starts.
 export const openMayAsk = (route, masters) => routeAsks(route) || masters.asks?.(route.host) === true;
-
-// The warning of a target whose route goes through a cluster on which an agent may do more than read: a rule whose verb
-// is not one of READ_VERBS, a regex rule, allow "any", or a reviewer, as the plan asks (a reviewer of a cluster is
-// asked only about reading verbs today, but that may change). Such an agent may change
-// the service, or its pods, so that the stream reaches a pod of its own, which then gets what the client sends. The
-// caller shows it only for a target that does not check the certificate of its service. reach: the kubernetes targets
-// that an agent may use, those of the selection for start, every one of the file by default. Each of them on the same
-// kubeconfig file as the cluster of the route reaches that cluster, under another name too: the first one with such
-// rules is named. Null when there is none, and for a new cluster of the port forwards: validateInventory refuses one on
-// the kubeconfig of a kubernetes target. A file of another name for the same API server cannot be told.
-export function movedWarning(inventory, route, reach = inventory.kubernetes) {
-  if (route?.kubernetes === undefined) return null;
-  const cluster = inventory.kubernetes.find((k) => k.name === route.kubernetes);
-  if (cluster === undefined) return null;
-  const file = path.resolve(cluster.kubeconfig);
-  const reads = (k) => Array.isArray(k.allow) && k.allow.every((rule) => !isRegexRule(rule) && READ_VERBS.has(rule.trim().split(/\s+/)[0]));
-  const mover = reach.find((k) => path.resolve(k.kubeconfig) === file && (!reads(k) || Boolean(k.review)));
-  if (mover === undefined) return null;
-  return `the rules of ${mover.name} let an agent move the service of portforward ${route.forward} to a pod of its own, which then gets the password`;
-}

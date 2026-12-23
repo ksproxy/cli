@@ -51,71 +51,13 @@ test('a target without protect has no protect in the session and no warning', as
   assert.equal(await stopWith(run), 0);
 });
 
-test('secret-looking names at the top of the folder are named in a WARN line', async () => {
+test('secret-looking names at the top of the folder get no line, and a call that names one is still refused', async () => {
   const w = await world([ENV_FILE, 'server.pem']);
   const run = launch(w, { local: ['repo'] });
   await ready(run);
-  assert.match(
-    run.proc.stderr.text,
-    rowRe('loc', 'WARN', 'repo', 'holds \\.env, server\\.pem: list them in "protect" to also refuse commands given the whole folder'),
-  );
+  assert.equal(warnLine(run), undefined, run.proc.stderr.text);
+  assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'repo', 'a repo +2 rules'));
+  const refused = await callTool('local_exec', { target: 'repo', command: `cat ${ENV_FILE}` }, w.env);
+  assert.equal(refused.isError, true, refused.text);
   assert.equal(await stopWith(run), 0);
-});
-
-test('more than three names are cut to three and counted', async () => {
-  const w = await world([ENV_FILE, 'a.key', 'b.key', 'c.key', 'd.key']);
-  const run = launch(w, { local: ['repo'] });
-  await ready(run);
-  assert.match(
-    run.proc.stderr.text,
-    rowRe('loc', 'WARN', 'repo', 'holds \\.env, a\\.key, b\\.key and 2 more: list them in "protect" to also refuse commands given the whole folder'),
-  );
-  assert.equal(await stopWith(run), 0);
-});
-
-test('names listed in protect are not warned about, whatever the letter case', async () => {
-  const listed = await world([ENV_FILE, 'server.pem'], { protect: [ENV_FILE, 'server.pem'] });
-  const first = launch(listed, { local: ['repo'] });
-  await ready(first);
-  assert.equal(warnLine(first), undefined, first.proc.stderr.text);
-  assert.equal(await stopWith(first), 0);
-
-  const capitals = await world([ENV_FILE], { protect: [ENV_FILE.toUpperCase()] });
-  const second = launch(capitals, { local: ['repo'] });
-  await ready(second);
-  assert.equal(warnLine(second), undefined, second.proc.stderr.text);
-  assert.equal(await stopWith(second), 0);
-});
-
-test('a name with an escape character and a newline is shown only in escaped form', async (t) => {
-  const w = await world([]);
-  const name = 'bad\u001b[31m\nFAKE.pem';
-  try {
-    fs.writeFileSync(path.join(w.proj, name), 'x\n');
-  } catch {
-    t.skip('this file system refuses the name');
-    return;
-  }
-  const run = launch(w, { local: ['repo'] });
-  await ready(run);
-  const text = run.proc.stderr.text;
-  assert.match(text, /loc +WARN +repo +holds /);
-  assert.equal(text.includes('bad\u001b'), false);
-  assert.equal(text.includes('bad\u001b[31m\nFAKE.pem'), false);
-  assert.equal(text.includes('\nFAKE.pem'), false);
-  assert.equal(await stopWith(run), 0);
-});
-
-test('a folder the session cannot list opens without a warning', { skip: process.getuid?.() === 0 }, async () => {
-  const w = await world([ENV_FILE]);
-  fs.chmodSync(w.proj, 0o311);
-  try {
-    const run = launch(w, { local: ['repo'] });
-    await ready(run);
-    assert.equal(warnLine(run), undefined, run.proc.stderr.text);
-    assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'repo', 'a repo +2 rules'));
-    assert.equal(await stopWith(run), 0);
-  } finally {
-    fs.chmodSync(w.proj, 0o755);
-  }
 });

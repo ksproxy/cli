@@ -582,30 +582,24 @@ test('plain env: every refused name, in three letter cases, and the PAGER except
   fails({ env: { 'BASH_FUNC_x%%': 'value' } }, 'command "r": env["BASH_FUNC_x%%"]: must be the name of an environment variable: letters, digits and "_", not starting with a digit');
 });
 
-test('plain env: a plain value that looks like a secret is refused, a weak one warns, refused names in fromEnv warn', () => {
+test('plain env: a plain value that looks like a secret is refused; a weak one, another server and refused names in fromEnv say nothing', () => {
   const text = (name) => `command "r": env["${name}"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`;
   for (const [name, value] of [['X', 'ghp_abcdefghijklmnopqrstuv'], ['MY_TOKEN', 'abcdefghijkl'], ['PGPASSWORD', 'hunter2hunter2'], ['MYSQLPASSWORD', 'hunter2hunter2'],
     ['MYSQL_PWD', 'hunter2hunter2'], ['REDISCLI_AUTH', 'hunter2hunter2'], ['X', 'Bearer abcdefghijklmnop']]) {
     fails({ env: { [name]: value } }, text(name));
   }
   const warnings = (env) => commandKind.ruleWarnings(one({ env }));
-  const weak = (name) => `env["${name}"]: holds a plain text that may be a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`;
-  assert.deepEqual(warnings({ PGPASSWORD: 'short' }), [weak('PGPASSWORD')]);
-  assert.deepEqual(warnings({ X: 'abcdefghijklmnopqrst1234' }), [weak('X')]);
-  assert.deepEqual(warnings({ AWS_REGION: 'eu-west-1', TF_VAR_region: 'x' }), []);
-  const proxy = (name) => `env["${name}"]: ${name} may point the program at another server or switch off a check of a certificate; check it`;
-  for (const name of ['https_proxy', 'HTTPS_PROXY', 'Https_Proxy', 'AWS_ENDPOINT_URL', 'API_HOST', 'PGHOST', 'pghostaddr', 'PGSSLMODE_X_ENDPOINT', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'AWS_CA_BUNDLE', 'X_INSECURE', 'APP_SKIP_TLS_VERIFY']) {
-    assert.deepEqual(warnings({ [name]: 'x' }), [proxy(name)], name);
+  assert.deepEqual(warnings({ PGPASSWORD: 'short' }), []);
+  assert.deepEqual(warnings({ X: 'abcdefghijklmnopqrst1234' }), []);
+  for (const name of ['https_proxy', 'AWS_ENDPOINT_URL', 'API_HOST', 'PGHOST', 'SSL_CERT_FILE', 'AWS_CA_BUNDLE', 'X_INSECURE']) {
+    assert.deepEqual(warnings({ [name]: 'x' }), [], name);
+    assert.equal(one({ env: { [name]: 'x' } }).plainEnv[name], 'x', name);
   }
-  for (const mode of ['disable', 'allow', 'prefer', 'DISABLE']) assert.deepEqual(warnings({ PGSSLMODE: mode }), [proxy('PGSSLMODE')], mode);
-  assert.deepEqual(warnings({ pgsslmode: 'allow' }), [proxy('pgsslmode')]);
-  for (const mode of ['require', 'verify-full', 'verify-ca']) assert.deepEqual(warnings({ PGSSLMODE: mode }), [], mode);
-  assert.deepEqual(warnings({ PGSSLMODE: { fromEnv: 'P' } }), []);
-  for (const name of ['MY_HOSTNAME', 'X_HOST_ID', 'HOSTX', 'MY_PROXYX', 'PROXY_URL', 'HOST', 'PROXY']) assert.deepEqual(warnings({ [name]: 'x' }), [], name);
-  assert.deepEqual(warnings({ HTTPS_PROXY: { fromEnv: 'P' } }), [proxy('HTTPS_PROXY')]);
-  const loads = (name) => `env[${JSON.stringify(name)}]: ${name} makes a program run other code, another file or another program; it loads as before, but check it`;
+  assert.deepEqual(warnings({ PGSSLMODE: 'disable' }), []);
+  // A name of the long list still loads from fromEnv, without a word.
   for (const name of ['BASH_ENV', 'bash_env', 'Java_Home', 'GIT_ASKPASS']) {
-    assert.deepEqual(warnings({ [name]: { fromEnv: 'S' } }), [loads(name)], name);
+    assert.deepEqual(warnings({ [name]: { fromEnv: 'S' } }), [], name);
+    assert.equal(one({ env: { [name]: { fromEnv: 'S' } } }).env[name], 'S', name);
   }
   assert.deepEqual(commandKind.ruleWarnings({ ...one({}), plainEnv: undefined }), []);
 });

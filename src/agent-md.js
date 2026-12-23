@@ -32,9 +32,14 @@ export function claudeCommand(nodePath, binPath, { project = null, everyProject 
 
 // The hint at the end of start: the command that prints the line for the agent, for one project (null is the default
 // one) or, with everyProject, for every project.
-export function connectHint({ project = null, everyProject = false } = {}) {
+export function connectHint(which) {
+  return `Connect your agent (once): ${connectCommand(which)}`;
+}
+
+// The command of that hint alone.
+export function connectCommand({ project = null, everyProject = false } = {}) {
   const flag = everyProject ? ' --all-projects' : project === null ? '' : ` --project ${project}`;
-  return `Connect your agent (once): ksproxy mcp-template claude${flag}`;
+  return `ksproxy mcp-template claude${flag}`;
 }
 
 // One line under the section of a target whose output limit is not the default, else none.

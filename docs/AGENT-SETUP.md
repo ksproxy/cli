@@ -227,7 +227,7 @@ ksproxy start --pg shop-db
 ```
 
 > [!WARNING]
-> Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic, and ksproxy warns about it. I did not write the password: you set it with `ksproxy secrets set SHOP_DB_PASSWORD`."
+> Warning from the agent: "If you leave out `tls`, the servers on the route can read and change the traffic. I did not write the password: you set it with `ksproxy secrets set SHOP_DB_PASSWORD`."
 
 ## Every kind
 

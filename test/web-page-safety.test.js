@@ -283,7 +283,7 @@ test('every word of the list is used on some screen, and every word of the table
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
   const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'ruleBlocks', 'everything', 'ruleLinks.noRule', 'why', 'secretsOf', 'secretColumns',
-    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.open', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key',
+    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key',
     // The rule test: its title, the flask button, the verdicts, the labels of the field, the fixed word of a test with no answer, and the first words of the info icon.
     'test', 'testThis', 'verdicts', 'inputs', 'unavailable', 'noMarks', 'notHighlighted'];
   const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'messages.tabs', 'notShown',

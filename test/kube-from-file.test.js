@@ -157,7 +157,7 @@ test('decideKube gives the gate the fileRoots, the protected list and the proble
   assert.deepEqual(decide({ fileRoots: [root], protected: [], protectedProblem: 'yes' }, args), { allowed: true, rule: 'create configmap ...' });
   assert.deepEqual(decide({ fileRoots: [root], protected: [file()] }, args), {
     allowed: false,
-    reason: '--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)',
+    reason: '--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)',
     short: '--from-file: unusable fileRoots',
   });
   // The env decides ksproxy's own folders: a root inside the state folder cannot be used.

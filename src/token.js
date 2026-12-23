@@ -159,7 +159,7 @@ export function noteUse(env, address, now = new Date()) {
 
 // Sets revoked: 'revoked', 'already' when it was set before (its date stays), 'none' when there is no token, or
 // 'unreadable', which changes nothing. Just before its rename it reads the file again: when the digest there is not the
-// one it read first, such as after a new token from the start terminal, it starts over, so it never puts back an old
+// one it read first, such as after a new token from the terminal of expose, it starts over, so it never puts back an old
 // record over a new one. The third try revokes the record it read without that check. A new token made in the short
 // time between the last read and the rename is lost: the file then holds a revoked record, so it fails closed.
 export function revokeToken(env, now = new Date()) {
@@ -185,7 +185,7 @@ export function tokenLines(record, now = new Date()) {
   ];
 }
 
-// The warning of the start terminal in the last WARN_DAYS days before the token expires, else null.
+// The warning of the terminal of expose in the last WARN_DAYS days before the token expires, else null.
 export function expiryWarning(record, now = new Date()) {
   const left = Date.parse(record.expires) - now.getTime();
   if (record.revoked !== null || left <= 0 || left > WARN_DAYS * DAY_MS) return null;

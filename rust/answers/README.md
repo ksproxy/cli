@@ -1,6 +1,6 @@
 # Recorded answers of the Node version
 
-Recorded from ksproxy 0.26.0 (`f84fb88`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+Recorded from ksproxy 0.28.0 (`77bf9b6`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
 
 One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 

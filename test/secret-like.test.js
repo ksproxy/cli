@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addressFindings, addressHidden, addressWarnings, headerGroup, nameLooksSecret, queryValues, secretLike, secretStrength,
-  secretTextWarnings, shownAddress, targetWarnings, textHoldsSecret, textPieces,
+  addressHidden, headerGroup, nameLooksSecret, queryValues, secretLike, secretStrength,
+  shownAddress, targetWarnings,
 } from '../src/checks.js';
 import { echoForms } from '../src/kinds/shared.js';
 
@@ -66,86 +66,32 @@ test('secretLike: a long run of letters and digits may be a secret', () => {
   assert.equal(secretLike('X-Foo', 'abcdefghij0123456789_-+='), 'maybe');
 });
 
-test('secretStrength: a value or a long value with a name is strong, the rest weak, and nothing is null', () => {
+test('secretStrength: a value or a long value with a name is strong, anything else is null', () => {
   assert.equal(secretStrength('X-Foo', 'ghp_abcdefghij'), 'strong');
   assert.equal(secretStrength('X-Api-Key', 'abcdefghijkl'), 'strong');
-  assert.equal(secretStrength('X-Api-Key', 'abcdefghijk'), 'weak');
-  assert.equal(secretStrength('X-Atlassian-Token', 'no-check'), 'weak');
-  assert.equal(secretStrength('X-Csrf-Token', 'Fetch'), 'weak');
-  assert.equal(secretStrength('X-Foo', 'abcdefghij0123456789'), 'weak');
+  assert.equal(secretStrength('X-Api-Key', 'abcdefghijk'), null);
+  assert.equal(secretStrength('X-Atlassian-Token', 'no-check'), null);
+  assert.equal(secretStrength('X-Csrf-Token', 'Fetch'), null);
+  assert.equal(secretStrength('X-Foo', 'abcdefghij0123456789'), null);
   assert.equal(secretStrength('X-Foo', 'team1'), null);
-  assert.equal(secretStrength('X-Api-Key', undefined), 'weak');
+  assert.equal(secretStrength('X-Api-Key', undefined), null);
 });
 
 test('secretLike: a query name counts only in a text with a URL scheme', () => {
   for (const value of ['a?token=b', 'x?token=1', '&sig=abc', 'pass ?token= to filter']) assert.equal(secretLike('X-Foo', value), null, value);
-  assert.equal(textHoldsSecret('pass ?token= to filter'), false);
-  assert.equal(textHoldsSecret('a?token=b'), false);
 });
 
-test('textHoldsSecret: a scheme word and its token inside a longer text, for each scheme word', () => {
-  for (const word of ['Bearer', 'Basic', 'Token', 'bearer']) {
-    for (const text of [`curl -H "Authorization: ${word} abcdefghijklmnop"`, `uses ${word} abcdefghijklmnop for calls`, `Authorization: ${word} abcdefghijklmnop`]) {
-      assert.equal(textHoldsSecret(text), true, text);
-    }
-    assert.equal(textHoldsSecret(`${word} short`), false);
-    assert.equal(textHoldsSecret(`the ${word}`), false);
-  }
-  assert.equal(textHoldsSecret('Bearer of news arrives'), false);
-  const target = { description: 'curl -H "Authorization: Bearer abcdefghijklmnop"', allow: ['GET /x -H "Authorization: Basic abcdefghijklmnop"'], block: ['Token abcdefghijklmnop'] };
-  assert.deepEqual(secretTextWarnings(target).map((w) => w.split(':')[0]), ['description', 'allow[0]', 'block[0]']);
-});
-
-test('textHoldsSecret: a name=value piece is checked with its name, 12 characters or more for the value', () => {
-  for (const text of ['--password=supersecretvalue1', '--token=abcdefghijklmnop', 'GET /x?password=hunter2hunter2', 'curl --api-key=abcdefghijkl',
-    'run --token=abcdefghijklmnop --verbose']) assert.equal(textHoldsSecret(text), true, text);
-  for (const text of ['--password=short', '--token=abcdef', '--name=abcdefghijklmnop', '--mode=supersecretvalue1', 'GET /x?page=hunter2hunter2', '=abcdefghijklmnop']) {
-    assert.equal(textHoldsSecret(text), false, text);
-  }
-  assert.deepEqual(secretTextWarnings({ allow: ['GET /x?password=hunter2hunter2'] }).map((w) => w.split(':')[0]), ['allow[0]']);
-});
-
-test('textPieces and textHoldsSecret: a rule, a description or a word is cut at spaces, "=", brackets, quotes and "/"', () => {
-  assert.deepEqual(textPieces('GET /a/b'), ['GET /a/b', 'GET', '/a/b', 'a', 'b']);
-  assert.deepEqual(textPieces(''), ['']);
-  for (const text of ['GET /hooks/ghp_abcdefghij', '--url=https://TOKEN@web1.example.com', 'curl "https://web1.example.com/x?api_key=1"',
-    'Bearer abcdefghijkl', 'run (xoxb-123-456)']) assert.equal(textHoldsSecret(text), true, text);
-  for (const text of ['GET /api/search', 'disk usage report', 'sk-SK', 'https://web1.example.com/x?page=2']) assert.equal(textHoldsSecret(text), false, text);
-  assert.equal(textHoldsSecret(undefined), false);
-  assert.equal(textHoldsSecret(5), false);
-});
-
-test('secretTextWarnings: the description and each rule, by field and number, never the text', () => {
-  const marker = 'ghp_MARKERMARKER1234';
-  const target = {
-    description: `uses ${marker}`,
-    allow: ['GET /ok', `GET /hooks/${marker}`, { tool: 'add', arguments: { k: marker } }, ['x', { y: 'Bearer abcdefghijkl' }], 7],
-    block: [`DELETE /${marker}`, 'DELETE /x'],
-  };
-  const warnings = secretTextWarnings(target);
-  assert.deepEqual(warnings.map((w) => w.split(':')[0]), ['description', 'allow[1]', 'allow[2]', 'allow[3]', 'block[0]']);
-  assert.ok(!warnings.join('\n').includes(marker));
-  assert.ok(!warnings.join('\n').includes('abcdefghijkl'));
-  assert.deepEqual(secretTextWarnings({ description: 'plain', allow: 'any' }), []);
-  assert.deepEqual(secretTextWarnings({ allow: ['GET /ok'] }), []);
-});
-
-test('targetWarnings: the warnings of the kind, or of the allow rules, then those for the texts', () => {
+test('targetWarnings: the warnings of the kind, or of the allow rules; nothing about a text that looks like a secret', () => {
   const target = { allow: ['GET /a'], description: 'ghp_abcdefghij', block: [] };
-  const text = 'description: holds a text that looks like a secret; the agent reads it, so name a variable for the secret instead';
-  assert.deepEqual(targetWarnings({ ruleWarnings: () => ['one'] }, target), ['one', text]);
-  assert.deepEqual(targetWarnings({}, { ...target, allow: ['*'] }).slice(-1), [text]);
+  assert.deepEqual(targetWarnings({ ruleWarnings: () => ['one'] }, target), ['one']);
+  assert.deepEqual(targetWarnings({}, target), []);
   assert.deepEqual(targetWarnings({}, { allow: ['ls'] }), []);
 });
 
-test('addressFindings, shownAddress, queryValues, addressHidden and addressWarnings: the pieces that look like a secret', () => {
+test('shownAddress, queryValues, addressHidden: the pieces that look like a secret', () => {
   const marker = 'ghp_MARKERMARKER1234';
   const href = `https://web1.example.com/hooks/${marker}/v1?tools=all&api_key=short&page=2&x=abcdefghij0123456789&e=%E2%9C%93%E2%9C%93%E2%9C%93&bad=%E0%A4%A&&n`;
-  assert.deepEqual(addressFindings(href).map((one) => one.at), ['path[1]', 'query[1]', 'query[3]']);
-  assert.deepEqual(addressFindings(href)[0].hide, [marker]);
-  assert.deepEqual(addressFindings('not a url'), []);
-  assert.deepEqual(addressFindings(undefined), []);
-  assert.deepEqual(addressFindings('https://web1.example.com/a%2Fb0123456789012345678901/x').map((one) => one.hide.length), [2]);
+  assert.equal(addressHidden('https://web1.example.com/a%2Fb0123456789012345678901/x').length, 2, 'a piece as written and decoded');
   assert.equal(shownAddress(href), 'https://web1.example.com/hooks/[hidden]/v1');
   assert.equal(shownAddress('https://web1.example.com'), 'https://web1.example.com/');
   assert.equal(shownAddress('http://192.0.2.1:8080/a/b/'), 'http://192.0.2.1:8080/a/b/');
@@ -154,9 +100,6 @@ test('addressFindings, shownAddress, queryValues, addressHidden and addressWarni
   assert.deepEqual(queryValues('https://web1.example.com/a?k=a+b+c+d+e'), ['a+b+c+d+e', 'a b c d e']);
   assert.deepEqual(addressHidden(href).includes(marker), true);
   assert.deepEqual(addressHidden(undefined), []);
-  const warnings = addressWarnings(href, 'url', 'WHY');
-  assert.deepEqual(warnings, ['url.path[1]: looks like a secret; WHY', 'url.query[1]: looks like a secret; WHY', 'url.query[3]: looks like a secret; WHY']);
-  assert.ok(!warnings.join('').includes(marker));
 });
 
 test('headerGroup: the groups of the refused header names, in any letter case', () => {

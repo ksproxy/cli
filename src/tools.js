@@ -6,6 +6,8 @@ import { run } from './exec.js';
 import { appendAudit, httpStatusOf } from './audit.js';
 import { SESSION_FILE, liveSession, pidAlive } from './session.js';
 import { readSessionTools } from './session-tools.js';
+import { readListener } from './listen-status.js';
+import { FOLDER_HOLDS_PROTECTED, localFolderProblem } from './kinds/local/folder.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
 import { refusedText } from './kinds/mcp/index.js';
 import { hideSecrets } from './kinds/engines/http.js';
@@ -79,13 +81,25 @@ const LIST_TARGETS = {
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
+// only is what of the session a caller of ksproxy expose may see, a function (kind, name) => boolean of exposedOf in
+// src/expose.js, or undefined for everything. A target that it does not give does not exist for that caller: it is in no
+// tool list and no list_targets, and a call to it is answered as one to an unknown name. It is asked in sessionTools,
+// listedTargets, listOpen and the look-up of execTool alone: the session is never copied with fewer targets, as the scrub
+// of an answer and the PATH of a local target need all of them.
+const exposes = (only, kind, name) => only === undefined || only(kind, name);
+
 // The tools to list: list_targets and the tool of every kind that is not brokered, always; the tool of a brokered
 // kind when the inventory holds a target of that kind, and every one when the inventory is null (it could not be read).
-// A tool with listed false (mcp_call) is never listed, though it answers when called. direct: the tools of the live
-// session from directTools, listed after those in their own order; none by default.
-export function toolDefinitions(inventory = {}, direct = []) {
-  const listed = (kind) => kind.tool.listed !== false
-    && (kind.brokered !== true || inventory === null || (inventory[kind.key] ?? []).length > 0);
+// With only, the tool of a kind, brokered or not, is listed when only gives a target of that kind in the inventory, and
+// none when the inventory is null. A tool with listed false (mcp_call) is never listed, though it answers when called.
+// direct: the tools of the live session from directTools, listed after those in their own order; none by default.
+export function toolDefinitions(inventory = {}, direct = [], only = undefined) {
+  const listed = (kind) => {
+    if (kind.tool.listed === false) return false;
+    const targets = inventory?.[kind.key] ?? [];
+    if (only !== undefined) return targets.some(({ name }) => only(kind.key, name));
+    return kind.brokered !== true || inventory === null || targets.length > 0;
+  };
   return [LIST_TARGETS, ...KINDS.filter(listed).map((kind) => kind.tool.definition), ...direct.map((item) => item.definition)];
 }
 
@@ -94,9 +108,9 @@ const ROUTED_TOOL = 'mcp_call';
 
 // The live session of env with the tools its MCP servers give the agent directly: { session, dir, tools }, the tools
 // from readSessionTools in the order of mcp-tools.json, less any whose name is that of a fixed tool (list_targets or
-// the tool of a kind, listed or not) or comes more than once. No live session, or anything that goes wrong, gives no
-// tools: it never throws.
-function sessionTools(env) {
+// the tool of a kind, listed or not) or comes more than once, and with only those of an mcp target that it does not give.
+// No live session, or anything that goes wrong, gives no tools: it never throws.
+function sessionTools(env, only) {
   try {
     const dir = sessionDirOf(env);
     const session = liveSession(dir);
@@ -105,15 +119,16 @@ function sessionTools(env) {
     const fixed = new Set([LIST_TARGETS.name, ...KINDS.map((kind) => kind.tool.name)]);
     const count = new Map();
     for (const { definition } of read) count.set(definition.name, (count.get(definition.name) ?? 0) + 1);
-    return { session, dir, tools: read.filter(({ definition }) => !fixed.has(definition.name) && count.get(definition.name) === 1) };
+    const own = ({ target, definition }) => !fixed.has(definition.name) && count.get(definition.name) === 1 && exposes(only, 'mcp', target);
+    return { session, dir, tools: read.filter(own) };
   } catch {
     return { tools: [] };
   }
 }
 
 // The tools that the live session of env gives the agent directly, as tools/list adds them after the fixed tools.
-export function directTools(env = process.env) {
-  return sessionTools(env).tools;
+export function directTools(env = process.env, only = undefined) {
+  return sessionTools(env, only).tools;
 }
 
 // The call socket of the session, or null when its path cannot be used.
@@ -574,8 +589,8 @@ function auditStart(env, entry, reviewed, stderr) {
   audit(env, { ...entry, event: 'call_start', ...allowedFields(reviewed) }, stderr);
 }
 
-function listOpen(session, kind, view) {
-  const names = session.targets.filter((t) => t.kind === kind).map((t) => view.target(t.name));
+function listOpen(session, kind, view, only) {
+  const names = session.targets.filter((t) => t.kind === kind && exposes(only, kind, t.name)).map((t) => view.target(t.name));
   return names.length > 0 ? names.join(', ') : 'none';
 }
 
@@ -586,10 +601,11 @@ function listFieldsOf(target) {
 }
 
 // The targets of a live session as list_targets shows them, each with its state now. First one entry, event list, is
-// written to the log of env, the project of the session.
-export async function listedTargets(session, env, { stderr = process.stderr, origin } = {}) {
+// written to the log of env, the project of the session. With only, the targets that it gives and no other.
+export async function listedTargets(session, env, { stderr = process.stderr, origin, only } = {}) {
   audit(env, { event: 'list', ...originFields(origin) }, stderr);
-  return Promise.all(session.targets.map(async (t) => ({
+  const targets = session.targets.filter((t) => exposes(only, t.kind, t.name));
+  return Promise.all(targets.map(async (t) => ({
     kind: t.kind,
     name: t.name,
     description: t.description,
@@ -603,8 +619,8 @@ export async function listedTargets(session, env, { stderr = process.stderr, ori
 }
 
 // The answer of list_targets for the session of one project.
-async function listTargets(session, env, stderr, origin) {
-  const targets = await listedTargets(session, env, { stderr, origin });
+async function listTargets(session, env, stderr, origin, only) {
+  const targets = await listedTargets(session, env, { stderr, origin, only });
   return { text: JSON.stringify({ startedAt: session.startedAt, targets }, null, 2), isError: false };
 }
 
@@ -703,12 +719,28 @@ function sessionLook(dir, session) {
   return { signal: gone.signal, stop: () => clearInterval(timer) };
 }
 
+// The target with the TLS key file of a listener that runs, as listen.json names it, among its protected files, for the
+// kinds that have that list. The live check sends signal 0 alone, so no ps starts. Without a listener that has a key,
+// the target as it is.
+function withListenerKey(target, env) {
+  if (!Array.isArray(target.protected)) return target;
+  const file = readListener(env, ({ pid }) => pidAlive(pid))?.keyFile;
+  return typeof file === 'string' ? { ...target, protected: [...target.protected, file] } : target;
+}
+
+// Whether the folder of a local target holds the key file of a listener, which it did not hold without it. Such a call
+// is refused with the text with which start refuses a folder that holds a protected file.
+const holdsListenerKey = (kind, guarded, target, env) => kind === 'local' && guarded !== target
+  && localFolderProblem(guarded.cwd, env, guarded.protected) === FOLDER_HOLDS_PROTECTED
+  && localFolderProblem(target.cwd, env, target.protected) === null;
+
 // The options are those of callTool, each with its value there. signal: undefined, or the AbortSignal of the network
 // listener or of ksproxy mcp: an abort kills the program of the call at once. A brokered call does not take it: its
 // session ends it when it stops. leave: undefined, or the AbortSignal that ends the two waits for ksproxy start, for its
-// reviewer and for a brokered call. view is for the answer for an unknown target.
+// reviewer and for a brokered call. view is for the answer for an unknown target. A target that only does not give is
+// answered as an unknown one, and the log says that it is not exposed.
 async function execTool(tool, args, session, dir, env, {
-  stderr, review, origin, signal, leave, view, watchSession,
+  stderr, review, origin, signal, leave, view, watchSession, only,
 }) {
   const kindObject = kindByTool(tool);
   const {
@@ -757,9 +789,11 @@ async function execTool(tool, args, session, dir, env, {
   const timeoutSeconds = args.timeout_seconds ?? 60;
 
   const target = session.targets.find((t) => t.kind === kind && t.name === name);
-  if (!target) {
+  const hidden = target !== undefined && !exposes(only, kind, name);
+  if (!target || hidden) {
     // The log keeps the short names, whatever the view shows.
-    const unknown = (shown) => `unknown ${label} "${clip(shown.target(name), 64)}". Open targets: ${listOpen(session, kind, shown)}`;
+    const unknown = (shown) => `unknown ${label} "${clip(shown.target(name), 64)}". Open targets: ${listOpen(session, kind, shown, only)}`;
+    if (hidden) return refuse(unknown(view), 'not exposed', 'this target is not exposed');
     return refuse(unknown(view), 'unknown target', unknown(plainView(env)));
   }
   // A target that the owner's reconnect is connecting again: every kind is refused at once, before the review, the call
@@ -779,7 +813,11 @@ async function execTool(tool, args, session, dir, env, {
     return answer;
   }
 
-  const first = decideMarked(kindObject, target, detail, env);
+  const guarded = withListenerKey(target, env);
+  if (holdsListenerKey(kind, guarded, target, env)) {
+    return refuse(callRefusal(FOLDER_HOLDS_PROTECTED, word, name).text, 'folder not allowed', FOLDER_HOLDS_PROTECTED);
+  }
+  const first = decideMarked(kindObject, guarded, detail, env);
   const step = await reviewStep(
     kindObject,
     name,
@@ -794,7 +832,7 @@ async function execTool(tool, args, session, dir, env, {
   // The limit comes from the session file, which start wrote from the inventory; outputKiB never gives more than 4 MiB.
   const visible = visibleLimit(target);
   const limits = { timeoutMs: timeoutSeconds * 1000, maxBytes: readLimit(visible, []), tailBytes: END_RING };
-  const spec = kindObject.command(target, decision, {
+  const spec = kindObject.command(guarded, decision, {
     dir, env, session, input: detail,
   });
   auditStart(env, entry, reviewed, stderr);
@@ -959,10 +997,12 @@ export async function answerCall(request, {
   if (open.connecting === true) return refuseConnecting(refuse, word, name);
   const problem = detailProblem(tool, input);
   if (problem !== null) return refuse(problem, 'invalid arguments');
+  // A target with a file on this machine keeps the key file of a listener that runs, here as in execTool.
+  const target = withListenerKey(open.target, env);
 
   let first;
   try {
-    first = decideMarked(kindObject, open.target, input, env);
+    first = decideMarked(kindObject, target, input, env);
   } catch {
     return failed();
   }
@@ -997,7 +1037,7 @@ export async function answerCall(request, {
     // stands for a call that runs.
     maxBytes = readLimit(visible, values);
     auditStart(env, entry, reviewed, stderr);
-    result = await performWithin(kindObject, open, decision, {
+    result = await performWithin(kindObject, { ...open, target }, decision, {
       env, timeoutMs: request.timeoutSeconds * 1000, maxBytes, signal: open.cut === undefined ? signal : AbortSignal.any([signal, open.cut.signal]), input,
     });
   } catch {
@@ -1056,17 +1096,22 @@ export async function answerCall(request, {
 // A tool of the live session's list: mcp_call with its target and its tool, the agent's arguments whole as the
 // arguments (nothing taken out or added, timeout_seconds included), and the target's timeoutSeconds as the time limit.
 // The audit entry is the one of mcp_call. A name that is not in that list is an unknown tool, as any other; a name
-// without __ is never one, so it is answered without reading the session.
+// without __ is never one, so it is answered without reading the session. A tool of an mcp target that options.only does
+// not give is an unknown tool too: it goes to execTool all the same, which refuses it and writes that in the log.
 async function callDirect(name, args, env, options) {
   const unknown = { text: `unknown tool: ${name}`, isError: true };
   if (typeof name !== 'string' || !name.includes('__')) return unknown;
   const { session, dir, tools } = sessionTools(env);
   const item = tools.find(({ definition }) => definition.name === name);
   if (item === undefined) return unknown;
-  if (!isPlainObject(args)) return { text: 'invalid arguments: expected an object', isError: true };
   const routed = {
     target: item.target, tool: item.tool, arguments: args, timeout_seconds: item.timeoutSeconds,
   };
+  if (!exposes(options.only, 'mcp', item.target)) {
+    await execTool(ROUTED_TOOL, routed, session, dir, env, options);
+    return unknown;
+  }
+  if (!isPlainObject(args)) return { text: 'invalid arguments: expected an object', isError: true };
   return execTool(ROUTED_TOOL, routed, session, dir, env, options);
 }
 
@@ -1079,11 +1124,12 @@ async function callDirect(name, args, env, options) {
 // start writes its end entry.
 // watchSession: true for a call that ksproxy mcp runs. A program that runs in this process is then killed once the
 // session of the call runs no more, and the call is refused.
+// only: the targets that this caller may see, see exposes; undefined for every one.
 export async function callTool(name, args, env = process.env, {
-  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false,
+  stderr = process.stderr, review = askReview, origin, signal, leave, view = plainView(env), watchSession = false, only,
 } = {}) {
   const options = {
-    stderr, review, origin, signal, leave, view, watchSession,
+    stderr, review, origin, signal, leave, view, watchSession, only,
   };
   try {
     if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {
@@ -1094,7 +1140,7 @@ export async function callTool(name, args, env = process.env, {
     if (session === null || !Array.isArray(session.targets)) {
       return { text: view.noSession(), isError: name !== 'list_targets' };
     }
-    if (name === 'list_targets') return await listTargets(session, env, stderr, origin);
+    if (name === 'list_targets') return await listTargets(session, env, stderr, origin, only);
     if (!isPlainObject(args)) return { text: 'invalid arguments: expected an object', isError: true };
     return await execTool(name, args, session, dir, env, options);
   } catch (err) {

@@ -19,7 +19,7 @@ import {
   auditLogPath, callSocketPath, controlSocketPath, sessionDir, withProject,
 } from '../src/paths.js';
 import {
-  cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, waitFor,
+  cleanupAll, fakeProcess, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
 import { tempDir } from './temp.js';
@@ -522,83 +522,6 @@ test('no secret on the control socket, in an output or in a log: a variable, a c
   }
 });
 
-// startMany with --listen: the reader of new-token is a readline on the input of the terminal. While a reconnect asks
-// the passphrase, the reader is closed, so no byte of the answer reaches it, and it reads again afterwards.
-const NEW_TOKEN_SHOWN = '[listen] a new token was made; it is shown only now';
-async function listeningMany(w, { trapResume = false } = {}) {
-  const projects = path.join(w.env[CONFIG_KEY], 'projects');
-  fs.mkdirSync(projects, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(projects, 'shop.json'), JSON.stringify({ agn: [needing('a1'), target('a2')] }));
-  const stdin = new PassThrough();
-  stdin.isTTY = true;
-  stdin.raw = [];
-  stdin.setRawMode = (on) => { stdin.raw.push(on); };
-  const proc = fakeProcess({ stdin });
-  proc.stdout.isTTY = true;
-  proc.stdout.columns = 240;
-  const [port] = await freePorts(1);
-  const run = { proc, input: stdin };
-  run.done = main(['start', '--project', 'shop', '--all', '--listen', `127.0.0.1:${port}`], w.env, { process: proc, limits: { followMs: 50 } });
-  runs.add(run);
-  // The question for the token of a1 at the begin of start is answered with Enter.
-  await waitFor(() => proc.stderr.text.includes(SECRET_QUESTION), 20000, 'the question of start');
-  stdin.write('\r');
-  await waitFor(() => proc.stdout.text.includes(NEW_TOKEN_SHOWN), 20000, 'the listener and its token');
-  assert.deepEqual(await ownerStore(w).write('secret', NAME, 'good-value'), { ok: true });
-  const socket = controlSocketPath(withProject(w.env, 'shop'));
-  await waitFor(() => fs.existsSync(socket), 20000, 'the control socket of shop');
-  const messages = [];
-  const going = askControl(socket, 'a1', (message) => messages.push(message));
-  await promptWaits(run, 1);
-  const { resume } = stdin;
-  if (trapResume) {
-    // A paused input can no longer be resumed: the reader cannot be made again when the question gives the input back,
-    // and only then, as the block keeps the input flowing until its end.
-    stdin.resume = function resumeOrFail() {
-      if (stdin.readableFlowing === false) throw new Error('the input is gone');
-      return resume.call(this);
-    };
-  }
-  return {
-    run, stdin, going, messages, resume,
-  };
-}
-
-test('startMany: new-token typed as the passphrase makes no new token, and after the question the reader takes new-token again', LIMIT, async () => {
-  const w = await world([]);
-  const {
-    run, stdin, going, messages,
-  } = await listeningMany(w);
-  stdin.write('new-token\r');
-  await promptWaits(run, 2);
-  stdin.write(`${PASSPHRASE}\r`);
-  assert.deepEqual(await going, { end: 0 });
-  assert.deepEqual(messages, [WAIT, { line: 'agn a1 UP' }]);
-  assert.equal(countOf(run.proc.stdout.text, NEW_TOKEN_SHOWN), 1, 'no new token');
-  assert.equal(countOf(run.proc.stdout.text, '[listen] type new-token'), 0, 'the reader said nothing');
-  assert.equal(countOf(run.proc.stderr.text, '[listen]'), 0);
-  assert.equal(run.input.raw.at(-1), false);
-  stdin.write('new-token\n');
-  await waitFor(() => countOf(run.proc.stdout.text, NEW_TOKEN_SHOWN) === 2, 20000, 'a new token');
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-  assert.equal(stdin.listenerCount('data'), 0, 'the typed lines are no longer read');
-});
-
-test('startMany: a reader that cannot be made again loses no answer of the passphrase', LIMIT, async () => {
-  const w = await world([]);
-  const {
-    run, stdin, going, messages, resume,
-  } = await listeningMany(w, { trapResume: true });
-  stdin.write(`${PASSPHRASE}\r`);
-  assert.deepEqual(await going, { end: 0 });
-  assert.deepEqual(messages, [WAIT, { line: 'agn a1 UP' }]);
-  assert.doesNotMatch(run.proc.stderr.text, /CLOSING/);
-  stdin.resume = resume;
-  run.proc.emit('SIGINT');
-  assert.equal(await run.done, 0);
-});
-
 // startMany with two projects: shop is ready while ops is still in its begin, at the passphrase question for o2. The
 // open of o1 waits (againControl.slow) until the store holds the values, so that the question comes once shop is ready.
 // In shop, a1 takes its value from a command and is up; a3 finds nothing at its begin (the store does not exist yet,
@@ -771,11 +694,10 @@ test('a browser login remembered in a locked store: Ctrl-C at the passphrase can
   }
 });
 
-// A value shorter than 8 characters, which start warns about once the target opened with it.
+// A value shorter than 8 characters: start opens the target with it and says nothing.
 const SHORT = 'sv-4kq';
-const SHORT_WARN = `agn a1 WARN ${NAME} holds a secret shorter than 8 characters: hiding it in output can give it away`;
 
-test('a reconnect whose new value is short: the command prints the warning of start on stderr, UP on stdout, and exits 0', LIMIT, async () => {
+test('a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0', LIMIT, async () => {
   const valueFile = path.join(tempDir('ksp-again-'), 'value');
   fs.writeFileSync(valueFile, 'bad-value');
   const w = await world([needing('a1')], { env: { FAKE_SECRET_OUT_FILE: valueFile }, commands: [NAME] });
@@ -790,13 +712,13 @@ test('a reconnect whose new value is short: the command prints the warning of st
   const proc = fakeProcess();
   assert.equal(await main(['reconnect', 'a1'], w.env, { process: proc }), 0);
   assert.equal(proc.stdout.text, 'agn a1 UP\n');
-  assert.equal(proc.stderr.text, `${SHORT_WARN}\n`);
+  assert.equal(proc.stderr.text, '');
   assert.deepEqual(run.order.slice(sent).filter(([what]) => what === 'send').map(([, m]) => m), [
-    { error: SHORT_WARN }, { line: 'agn a1 UP' }, { end: 0 },
+    { line: 'agn a1 UP' }, { end: 0 },
   ]);
-  // The terminal of start is as before: UP, then the warning.
+  // The terminal of start says UP, and no warning.
   const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
-  assert.deepEqual(lines.slice(-2), ['agn a1 UP the a1 box, 1 rule', SHORT_WARN]);
+  assert.equal(lines.at(-1), 'agn a1 UP the a1 box, 1 rule');
   assert.deepEqual(lengthsOf('a1'), ['bad-value'.length, SHORT.length]);
   // The next reconnect with a value that is not short sends nothing more than its result.
   fs.writeFileSync(valueFile, 'good-value');

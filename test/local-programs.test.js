@@ -13,7 +13,7 @@ import {
   covers, isPath, pathsOf, reviewProblem,
 } from '../src/kinds/local/folder.js';
 import {
-  ACTING_PREFIXES, ACTING_PROGRAMS, REFUSED_OPTIONS, actingPrograms, argumentValues, programNames, programsOf,
+  REFUSED_OPTIONS, argumentValues, programNames, programsOf,
   sedScriptRefused, sedScripts,
 } from '../src/kinds/local/scope.js';
 import {
@@ -33,7 +33,6 @@ const PROGRAMS = [
   'cpio', 'bsdcpio', 'pax', 'zip', 'unzip', 'sh', 'python3', 'git', 'sort', 'gsort', 'split', 'gsplit', 'install', 'ginstall',
   'sdiff', 'diff3', 'cp', 'rm',
 ];
-const ACTING = 'the agent can use them with your whole account';
 
 let base;
 let cwd;
@@ -645,7 +644,7 @@ test('with review and programs, a listed program that a check refuses is never r
   assert.deepEqual(reviewRoute('local', ls, true), { argv: ['ls', 'docs'] });
 });
 
-// The warnings of decisions 6 and 10.
+// The names of programs and the warnings of decision 10.
 
 test('programNames: the base name in lower case and its stem without a version, each also without a leading g, gnu or bsd', () => {
   assert.deepEqual(programNames('/usr/local/bin/GNUTAR-1.35'), ['gnutar-1.35', 'nutar-1.35', 'tar-1.35', 'gnutar', 'nutar', 'tar']);
@@ -653,70 +652,28 @@ test('programNames: the base name in lower case and its stem without a version, 
   assert.deepEqual(programNames('gm4'), ['gm4', 'm4', 'gm', 'm']);
   assert.deepEqual(programNames('python3.12'), ['python3.12', 'python']);
   assert.deepEqual(programNames('g'), ['g']);
-});
-
-test('every program of ACTING_PROGRAMS and ACTING_PREFIXES can act as you, also with a version, in capitals or with a g, gnu or bsd prefix', () => {
-  for (const name of Object.values(ACTING_PROGRAMS).flat()) {
-    assert.deepEqual(actingPrograms([name, 'cat']), [name], name);
-    assert.deepEqual(actingPrograms([name.toUpperCase()]), [name.toUpperCase()], name);
-  }
-  assert.deepEqual(ACTING_PREFIXES, ['python', 'perl', 'php', 'lua', 'pip']);
-  const others = ['python', 'python3', 'python3.12', 'pythonw', 'perl5.34', 'perldoc', 'php8.2', 'phpunit', 'luajit', 'pip3', 'pipenv'];
-  const versions = ['node20', 'ruby3.1', 'bash5', 'gawk-5.1', 'gnumake', 'gtimeout', 'bsdgit', 'gm4', 'sqlite3', 'GH', 'gcc-13'];
-  assert.deepEqual(actingPrograms([...others, ...versions]), [...others, ...versions]);
-  const plain = [
-    'cat', 'grep', 'sed', 'gsed', 'ls', 'head', 'wc', 'find', 'sort', 'gsort', 'split', 'install', 'sdiff', 'diff3', 'diff', 'touch', 'echo',
-    'jq', 'xxd', 'base64', 'gzip', 'gunzip', 'yaml-lint', 'json-diff',
-  ];
-  assert.deepEqual(actingPrograms(plain), []);
-});
-
-test('the programs the second review named, the archive programs, and a hyphenated name by its part before the first "-" can act as you', () => {
-  const named = [
-    'taskpolicy', 'lockf', 'rbash', 'prlimit', 'shortcuts', 'automator', 'pandoc', 'latexmk', 'pdflatex', 'xelatex', 'lualatex', 'ssh-keygen',
-    'groff', 'oc', 'k9s', 'stern', 'kubectx', 'kubens', 'argocd', 'flux', 'istioctl', 'docker-compose', 'aws-vault', 'sops', 'bw', 'op',
-    'pg_dump', 'pg_dumpall', 'mysqldump', 'tofu', 'terraform', 'terragrunt', 'ansible', 'ansible-playbook', 'mdfind', 'screencapture',
-  ];
-  const all = Object.values(ACTING_PROGRAMS).flat();
-  for (const name of named) assert.ok(all.includes(name), name);
-  assert.deepEqual(actingPrograms(named), named);
-  assert.deepEqual(ACTING_PROGRAMS.archives, ['tar', 'unzip', 'zip', 'cpio', 'pax', 'ditto']);
-  const archives = ['tar', 'gtar', 'bsdtar', 'gnutar', 'unzip', 'bsdunzip', 'zip', 'cpio', 'bsdcpio', 'pax', 'ditto'];
-  assert.deepEqual(actingPrograms(archives), archives);
-  const hyphenated = ['docker-buildx', 'ansible-galaxy', 'aws-sso', 'kubectl-neat', 'git-lfs', 'Terraform-Docs', 'gcloud-sdk'];
-  assert.deepEqual(actingPrograms(hyphenated), hyphenated);
-  assert.deepEqual(actingPrograms(['g-x', 'x-', '-']), []);
   assert.deepEqual(programNames('gzip'), ['gzip']);
   assert.deepEqual(programNames('gunzip'), ['gunzip']);
 });
 
-test('ruleWarnings adds the warning of decision 6 after the warnings of the rules, naming the programs as listed', () => {
+test('ruleWarnings and check say nothing about programs that can act as you: the owner listed them', () => {
   const t = valid({ allow: ['cat *', 'regex(cat (a+)+)'], programs: ['cat', 'python3', 'ps', 'grep', 'gh'], paths: ['docs'] });
   assert.deepEqual(localKind.ruleWarnings(t), [
     'allow[1]: this pattern can be very slow on some inputs',
-    `programs that can act as you: python3, ps, gh; ${ACTING}`,
   ]);
   assert.deepEqual(localKind.ruleWarnings(valid({ programs: ['cat', 'grep'], paths: ['docs'] })), []);
   const plain = valid({ allow: ['cat *', 'regex(cat (a+)+)'] });
   assert.deepEqual(localKind.ruleWarnings(plain), allowWarnings(plain.allow));
 });
 
-test('open names the programs and the paths, before the note on loose secrets', () => {
+test('open says nothing about listed programs or about secret-looking names in the folder', () => {
   const ctx = { env, secretFiles: [], secretFilesProblem: null };
   const open = (local) => localKind.open(valid({ cwd, ...local }), ctx);
-  assert.deepEqual(open({ programs: ['cat', 'grep', 'sed'], paths: PATHS }), {
-    ok: true,
-    extras: {},
-    notes: ['programs cat, grep, sed may run with any arguments inside docs, README.md, assets/*.png'],
-  });
-  assert.deepEqual(open({ allow: ['cat *'], paths: ['docs'] }), { ok: true, extras: {} });
+  assert.deepEqual(open({ programs: ['cat', 'grep', 'sed'], paths: PATHS }), { ok: true, extras: {} });
   assert.deepEqual(open({ allow: ['cat *'] }), { ok: true, extras: {} });
   fs.writeFileSync(path.join(cwd, '.env'), 'x=1\n');
   try {
-    assert.deepEqual(open({ programs: ['python3'], paths: ['docs'] }).notes, [
-      'programs python3 may run with any arguments inside docs',
-      'holds .env: list them in "protect" to also refuse commands given the whole folder',
-    ]);
+    assert.deepEqual(open({ programs: ['python3'], paths: ['docs'] }), { ok: true, extras: {} });
   } finally {
     fs.rmSync(path.join(cwd, '.env'));
   }
@@ -793,16 +750,15 @@ test('ksproxy check local warns about programs that can act as you, and gives th
     const code = await main(['check', 'local', 'docs', ...words], checkEnv, { process: proc });
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
-  const warning = `WARNING: local "docs": programs that can act as you: python3, ps; ${ACTING}\n`;
-  assert.deepEqual(await check('cat', 'docs/a.md'), { code: 0, out: 'ALLOWED by rule: programs: cat\n', err: warning });
-  assert.deepEqual(await check('git', 'status'), { code: 0, out: 'ALLOWED by rule: git status\n', err: warning });
+  assert.deepEqual(await check('cat', 'docs/a.md'), { code: 0, out: 'ALLOWED by rule: programs: cat\n', err: '' });
+  assert.deepEqual(await check('git', 'status'), { code: 0, out: 'ALLOWED by rule: git status\n', err: '' });
   const session = {
     ...target, allow: ['git status'], listedPrograms: ['cat', 'find', 'python3', 'ps'], protected: [],
   };
   for (const words of [['git', 'log'], ['cat', 'src/b.js'], ['sh', 'x'], ['find', 'docs', '-exec', 'x'], ['cat', '/etc/hosts']]) {
     const call = decideLocal(session, words.join(' '), checkEnv);
     assert.equal(call.allowed, false, words.join(' '));
-    assert.deepEqual(await check(...words), { code: 1, out: `DENIED: ${call.reason}\n`, err: warning }, words.join(' '));
+    assert.deepEqual(await check(...words), { code: 1, out: `DENIED: ${call.reason}\n`, err: '' }, words.join(' '));
   }
 });
 
@@ -840,16 +796,15 @@ test('a call of a listed program runs the program found on the session PATH, in 
   assert.ok(calls.some((entry) => JSON.stringify(entry).includes('outside paths')), JSON.stringify(calls));
 });
 
-test('ksproxy start warns about programs that can act as you before UP, names the programs and paths after UP, and records them', async () => {
+test('ksproxy start says nothing about programs that can act as you, nor about their arguments inside paths, and records them', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: ['ls ...'], programs: ['cat', 'python3'], paths: ['.'] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
   const err = run.proc.stderr.text;
   const at = (pattern) => err.search(pattern);
-  const acting = at(rowRe('loc', 'WARN', 'infra', `programs that can act as you: python3; ${ACTING}`));
   const up = at(rowRe('loc', 'UP', 'infra', 'a repo +1 rule, 2 programs'));
-  const reach = at(rowRe('loc', 'WARN', 'infra', 'programs cat, python3 may run with any arguments inside \\.'));
-  assert.ok(acting !== -1 && up !== -1 && acting < up && up < reach, err);
+  assert.ok(up !== -1, err);
+  assert.doesNotMatch(err, /WARN|act as you|any arguments/);
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.deepEqual([session.targets[0].paths, session.targets[0].listedPrograms], [['.'], ['cat', 'python3']]);
   const ok = await callTool('local_exec', { target: 'infra', command: 'cat a.txt' }, world.env);

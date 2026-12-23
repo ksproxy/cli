@@ -5,6 +5,8 @@ import {
 } from './audit.js';
 import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
 import { claudeCommand, mcpConfig } from './agent-md.js';
+import { parseExpose } from './expose.js';
+import { TEXTS as EXPOSE_TEXTS, exposeCommand, parseExposeArgs } from './expose-cli.js';
 import { doctor } from './doctor.js';
 import { checkAccess, unwritableText } from './inventory-access.js';
 import {
@@ -13,7 +15,6 @@ import {
 import {
   FORWARD_KEY, SECTION_KEY, forwardWarnings, forwardsOf,
 } from './portforward.js';
-import { movedWarning } from './kinds/kubernetes/routes.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
@@ -34,7 +35,9 @@ import {
 import {
   everyCredential, everySecretFile, liveSessions, otherInventories, projectFileNames, projectNames, usedPorts,
 } from './projects.js';
-import { BIN_PATH, start, withoutVariables } from './start.js';
+import {
+  BIN_PATH, manyProjectsProblem, namesFlag, start, withoutVariables,
+} from './start.js';
 import { startMany } from './start-many.js';
 import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
@@ -50,15 +53,14 @@ export const WEB_NEEDS_TERMINAL = '--view needs a terminal';
 const START_INDENT = '        ';
 const USAGE_WIDTH = 78;
 const PROJECT_USAGE = '[--project NAME]';
-// The last item of the start lines: the extra CA files, which doctor and the listener take as start ... too.
+// The last item of the start lines: the extra CA files, which doctor takes as start ... too.
 const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
 const DESCRIPTION_INDENT = ' '.repeat(44);
 const ALL_PROJECTS = '--all-projects';
 const INTERACTIVE_NEEDS_TERMINAL = '--interactive needs a terminal';
-// The lines of the usage that name what start can do beyond one project: several projects, every one, and the listener.
+// The lines of the usage that name what start can do beyond one project: several projects and every one.
 const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
 const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
-const START_LISTEN_USAGE = '  start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]';
 // The line of the format of the live log lines, which start takes and doctor does not.
 const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`;
 // The line of the format of the lines of ksproxy log, as --json for a program.
@@ -70,6 +72,11 @@ const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
 ${DESCRIPTION_INDENT}check the inventory, secrets and variables; connect and run nothing`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
+// The expose lines of the usage: --ssh a,b stands for the flag of every kind that start has one for.
+const EXPOSE_USAGE = `  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
+${START_INDENT}[--project a,b | ${ALL_PROJECTS}] [--new-token]
+${START_INDENT}[--tls-cert FILE --tls-key FILE]
+${DESCRIPTION_INDENT}serve targets of the running starts over HTTP on the local network`;
 // The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
 const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
 ${DESCRIPTION_INDENT}open your own ports, without targets; stay in the foreground`;
@@ -111,12 +118,11 @@ ${startUsage()}
 ${DESCRIPTION_INDENT}pick targets, open them, stay in the foreground
 ${START_MANY_USAGE}
 ${START_EVERY_USAGE}
-${START_LISTEN_USAGE}
-${DESCRIPTION_INDENT}serve its projects over HTTP on the local network
 ${START_FORMAT_USAGE}
 ${DOCTOR_USAGE}
 ${VALIDATE_USAGE}
 ${PORTFORWARD_USAGE}
+${EXPOSE_USAGE}
   status ${PROJECT_USAGE}                   show every live session and each target's state
   list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
 ${RECONNECT_USAGE_LINE}
@@ -188,7 +194,7 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, mcp and mcp-template` };
+      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, expose, mcp and mcp-template` };
       if (every) return { error: `${ALL_PROJECTS} given twice` };
       if (given) return { error: ALL_AND_ONE };
       every = true;
@@ -222,14 +228,32 @@ export function takeProject(args, {
   return named ? { ...taken, named: given } : taken;
 }
 
-// The start options that take a value: --listen, given once per address, the two TLS files, given once each,
-// --extra-ca-file, given once per file, and --log-format, given once, which doctor does not take. VALUE_NEEDS says what
-// each needs when its value is missing or empty.
-const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key|--extra-ca-file|--log-format)(?:=(.*))?$/;
+// The start options that take a value: --extra-ca-file, given once per file, and --log-format, given once, which doctor
+// does not take. VALUE_NEEDS says what each needs when its value is missing or empty.
+const VALUE_FLAG = /^(--extra-ca-file|--log-format)(?:=(.*))?$/;
 const LOG_FORMAT_FLAG = /^--log-format(?:=(.*))?$/;
-const VALUE_NEEDS = {
-  '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file', '--extra-ca-file': 'a path', '--log-format': 'a pattern or json',
-};
+const VALUE_NEEDS = { '--extra-ca-file': 'a path', '--log-format': 'a pattern or json' };
+
+// The options that start and doctor had for the listener.
+const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
+
+// The flags with which expose serves every target of the projects that start or doctor serve, those of taken, as
+// takeProject gave them.
+function exposeAllFlags(taken) {
+  if (taken.allProjects) return `${ALL_PROJECTS} --all`;
+  if (taken.projects.length === 1 && taken.projects[0] === null) return '--all';
+  return `--project ${taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',')} --all`;
+}
+
+// Why start or doctor does not take the options of the listener in given, in the order of the line, and what to run for
+// them. It names the first, and the line to run has every one, so that who copies it does not go from https to http. It
+// serves the projects that start served and no other: those of taken, as takeProject gave them.
+function movedText(command, given, taken) {
+  const tls = given.includes('--tls-cert') || given.includes('--tls-key') ? ' --tls-cert FILE --tls-key FILE' : '';
+  const token = given.includes('--new-token') ? ' --new-token' : '';
+  const beside = command === 'start' ? 'it' : 'ksproxy start';
+  return `${command} has no ${given[0]} any more: run "ksproxy expose ${exposeAllFlags(taken)} --listen HOST:PORT${tls}${token}" beside ${beside}`;
+}
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
 // value as given, path absolute and normalised; or { error } when it is neither absolute nor after ~/.
@@ -251,8 +275,9 @@ function setLogFormat(options, value) {
   return null;
 }
 
-// The arguments of start: options, the object start takes as before, and for the listener the --listen values, whether
-// --new-token was given, and the TLS files or null. count is the number of projects: a kind flag names targets of one.
+// The arguments of start: options, the object start takes as before. count is the number of projects: a kind flag names
+// targets of one. An option that start had for the listener gives { moved }, every such option from there on, for
+// movedText.
 // command is start or doctor: doctor takes the same arguments, and a word that does not start with a dash is a target
 // name for it, kept in names; start refuses such a word as before. Only the kinds that have a flag give an option, and
 // --portforward, which names ports of the owner, read as their flags are; doctor checks no port of the owner, so it
@@ -264,12 +289,8 @@ function parseStartArgs(args, count, command = 'start') {
   const options = {
     ...Object.fromEntries(flags.map((flag) => [flag, null])), all: false, verbose: false,
   };
-  const listen = [];
   const plain = [];
   const extraCaFiles = [];
-  const files = { '--tls-cert': null, '--tls-key': null };
-  let newToken = false;
-  const flagPattern = new RegExp(`^(--(?:${flags.join('|')}))(?:=(.*))?$`);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--all') {
@@ -288,10 +309,8 @@ function parseStartArgs(args, count, command = 'start') {
       options.interactive = true;
       continue;
     }
-    if (arg === '--new-token') {
-      newToken = true;
-      continue;
-    }
+    // Nothing more of the line is read but its other options of the listener.
+    if (LISTENER_FLAG.test(arg)) return { moved: args.slice(i).flatMap((word) => LISTENER_FLAG.exec(word)?.[1] ?? []) };
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
@@ -302,50 +321,31 @@ function parseStartArgs(args, count, command = 'start') {
         value = args[i];
       }
       if (value === undefined || value === '') return { error: `${flag} needs ${VALUE_NEEDS[flag]}` };
-      if (flag === '--listen') {
-        listen.push(value);
-      } else if (flag === '--extra-ca-file') {
+      if (flag === '--extra-ca-file') {
         const entry = extraCaFile(value);
         if (entry.error !== undefined) return entry;
         extraCaFiles.push(entry);
-      } else if (flag === '--log-format') {
+      } else {
         const refused = setLogFormat(options, value);
         if (refused !== null) return refused;
-      } else if (files[flag] !== null) {
-        return { error: `${flag} given twice` };
-      } else {
-        files[flag] = value;
       }
       continue;
     }
-    const match = flagPattern.exec(arg);
-    if (!match && command === 'doctor' && !arg.startsWith('-')) {
+    const read = namesFlag(args, i, flags);
+    if (read === null && command === 'doctor' && !arg.startsWith('-')) {
       plain.push(arg);
       continue;
     }
-    if (!match) return { error: `unknown option for ${command}: ${arg}` };
-    let value = match[2];
-    if (value === undefined) {
-      i += 1;
-      value = args[i];
-      if (value === undefined) return { error: `${match[1]} needs a comma-separated list of names` };
-    }
-    const names = value.split(',').map((n) => n.trim()).filter(Boolean);
-    const key = match[1].slice(2);
-    options[key] = [...(options[key] ?? []), ...names];
+    if (read === null) return { error: `unknown option for ${command}: ${arg}` };
+    if (read.error !== undefined) return read;
+    options[read.key] = [...(options[read.key] ?? []), ...read.names];
+    i = read.at;
   }
-  const { '--tls-cert': cert, '--tls-key': key } = files;
   if (options.interactive === true && options.logFormat !== undefined) return { error: '--interactive cannot be used with --log-format' };
-  if (listen.length === 0 && (newToken || cert !== null || key !== null)) {
-    return { error: '--new-token, --tls-cert and --tls-key work only with --listen' };
-  }
-  if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
-  const named = count > 1 ? flags.find((flag) => options[flag] !== null) : undefined;
-  if (named !== undefined) return { error: `--${named} names targets of one project; use it with a single --project` };
+  const many = manyProjectsProblem(options, flags, count);
+  if (many !== null) return { error: many };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
-  return {
-    options, listen, newToken, tls: cert === null ? null : { cert, key }, names: plain, extraCaFiles,
-  };
+  return { options, names: plain, extraCaFiles };
 }
 
 // The projects of start and doctor, from what takeProject gave: { projects }, or with --all-projects
@@ -597,9 +597,6 @@ function check(args, env, ctx) {
   const warnings = targetWarnings(kindOfArg, target);
   for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
   for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
-  // A target through a cluster on which an agent may move its service, as start warns at its open.
-  const moved = movedWarning(inventory, tunnelRoute(inventory, kindOfArg.key, target.name));
-  if (moved !== null && kindOfArg.tunnelChecksCertificate?.(target) !== true) err(`WARNING: ${kindOfArg.key} "${target.name}": ${moved}`);
   // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
   const secret = kindOfArg.forCheck === undefined ? null : everySecretFile(inventory, otherInventories(env));
   const prepared = secret === null
@@ -630,7 +627,7 @@ function check(args, env, ctx) {
   return 1;
 }
 
-const NEW_TOKEN_HINT = 'make a new one with new-token in the start terminal, or start with --new-token';
+const NEW_TOKEN_HINT = 'run expose with --new-token to replace it';
 
 // What ksproxy token revoke prints for each result of revokeToken but unreadable.
 const REVOKE_TEXTS = {
@@ -648,13 +645,13 @@ function token(args, env, ctx) {
   }
   const { state, record } = revoke ? { state: revokeToken(env), record: null } : tokenState(env);
   if (state === 'unreadable') {
-    ctx.err(`cannot read ${tokenPath(env)}: no request is let in while it cannot be read; start with --new-token to replace it`);
+    ctx.err(`cannot read ${tokenPath(env)}: no request is let in while it cannot be read; run expose with --new-token to replace it`);
     return 1;
   }
   if (revoke) {
     ctx.out(REVOKE_TEXTS[state]);
   } else if (state === 'none') {
-    ctx.out('no token yet: start with --listen to make one');
+    ctx.out('no token yet: run ksproxy expose to make one');
   } else {
     for (const line of tokenLines(record)) ctx.out(line);
   }
@@ -682,6 +679,45 @@ function unsafeInventories(env, { err }, host) {
   return true;
 }
 
+// ksproxy expose: the words are read, then what it needs is asked for, before any inventory is. --project and
+// --all-projects are read as for start. What it serves is a list, or the flags of start for the projects they name.
+async function expose(args, env, ctx, host) {
+  const taken = takeProject(args, {
+    list: true, env, allProjects: true,
+  });
+  if (taken.error) return usageError(ctx, taken.error);
+  const parsed = parseExposeArgs(taken.rest, projectCount(taken));
+  if (parsed.error !== undefined) return usageError(ctx, parsed.error);
+  const { plan } = parsed;
+  if (plan.listen.length === 0) {
+    ctx.err(EXPOSE_TEXTS.needsListen);
+    return 1;
+  }
+  if (!plan.all && plan.named === null && plan.words.length === 0) {
+    ctx.err(EXPOSE_TEXTS.needsWhat);
+    return 1;
+  }
+  const flags = ['--all', ALL_PROJECTS, '--project', ...flaggedKinds().map((kind) => `--${kind.flag}`)];
+  const beside = plan.words.length > 0 ? args.map((arg) => arg.split('=')[0]).find((arg) => flags.includes(arg)) : undefined;
+  if (beside !== undefined) return usageError(ctx, EXPOSE_TEXTS.listAndFlag(beside));
+  let choice;
+  if (plan.words.length > 0) choice = parseExpose(plan.words);
+  else choice = taken.allProjects ? { entries: null } : { projects: taken.projects };
+  if (choice.error !== undefined) return usageError(ctx, sanitizeForTerminal(choice.error));
+  // As for start, a line that does not say default is not refused for an old project of that name: the flags then mean
+  // inventory.json, and takeProject has refused --project default. A list that names default is refused, and
+  // --all-projects when it serves the default.
+  let hasDefault = false;
+  if (choice.entries === null) hasDefault = projectNames(env).names.includes(null);
+  else if (choice.projects === undefined) hasDefault = choice.entries.some((entry) => entry.project === null);
+  const old = hasDefault ? oldDefaultRefusal(env) : null;
+  if (old !== null) return usageError(ctx, old);
+  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc });
+  // A program that a call did not leave in time would keep the process alive: what is still listed ends at the exit.
+  ctx.proc.exit(code);
+  return code;
+}
+
 export async function main(argv, env = process.env, host = {}) {
   const { process: proc = process } = host;
   const ctx = makeContext(proc);
@@ -695,6 +731,7 @@ export async function main(argv, env = process.env, host = {}) {
     return 0;
   }
   if (command === 'token') return token(args, withProject(env, null), ctx);
+  if (command === 'expose') return expose(args, withProject(env, null), ctx, host);
   if (command === 'secrets') {
     const secretsEnv = withProject(env, null);
     if (unsafeInventories(secretsEnv, ctx, host)) return 1;
@@ -720,6 +757,10 @@ export async function main(argv, env = process.env, host = {}) {
       return init(projectEnv, ctx);
     case 'start': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken));
+      if (parsed.moved) {
+        ctx.err(movedText(command, parsed.moved, taken));
+        return 1;
+      }
       if (parsed.error) return usageError(ctx, parsed.error);
       // The address of the page would stand in a file or in a service's log: --view wants a terminal on standard error.
       if (parsed.options.web === true && proc.stderr.isTTY !== true) {
@@ -735,15 +776,16 @@ export async function main(argv, env = process.env, host = {}) {
           env,
           label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
           several: taken.allProjects === true || taken.projects.length > 1,
+          serves: exposeAllFlags(taken),
           makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
         });
       }
       const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };
       if (screen !== null) routeMasterStderr((line) => screen.say(line));
       try {
-        // One project without --listen runs exactly as before, with the files of --extra-ca-file; anything more, and
-        // --all-projects always, runs through startMany.
-        if (taken.projects.length === 1 && parsed.listen.length === 0) {
+        // One project runs exactly as before, with the files of --extra-ca-file; anything more, and --all-projects
+        // always, runs through startMany.
+        if (taken.projects.length === 1) {
           return await start(parsed.options, projectEnv, { ...withScreen, extraCaFiles: parsed.extraCaFiles });
         }
         const chosen = projectsOf(taken, env, ctx);
@@ -756,6 +798,10 @@ export async function main(argv, env = process.env, host = {}) {
     }
     case 'doctor': {
       const parsed = parseStartArgs(taken.rest, projectCount(taken), command);
+      if (parsed.moved) {
+        ctx.err(movedText(command, parsed.moved, taken));
+        return 1;
+      }
       if (parsed.error) return usageError(ctx, parsed.error);
       const chosen = projectsOf(taken, env, ctx);
       if (chosen.code !== undefined) return chosen.code;

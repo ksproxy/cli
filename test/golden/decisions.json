@@ -2407,7 +2407,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory)",
+        "reason": "--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)",
         "short": "--from-file: unusable fileRoots"
       },
       "routeOn": null,

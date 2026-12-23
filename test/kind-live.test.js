@@ -5,7 +5,6 @@ import path from 'node:path';
 import live, { control, resetControl } from './fixtures/kind-live.js';
 import { checkKind } from './kind-contract.js';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByFlag, kindByKey,
 } from '../src/kinds/index.js';
@@ -149,7 +148,7 @@ test('without a terminal, the message names the flags of the other kinds and non
   const world = await liveWorld([{}]);
   const proc = fakeProcess();
   assert.equal(await start({}, world.env, { process: proc }), 1);
-  assert.equal(proc.stderr.text, `WARN ${CAN_CHANGE}\nno targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
+  assert.equal(proc.stderr.text, 'no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n');
 });
 
 test('ksproxy check finds a target of a kind without a flag by the key of the kind', async () => {
@@ -221,10 +220,7 @@ test('ctx.signal ends an open that waits when Ctrl-C arrives, and ctx.say writes
   assert.ok(!proc.stderr.text.includes('\u001b'), 'no control character reaches the terminal');
   await waitFor(() => rowRe('live', 'OPENING', 'h1', 'a live box').test(proc.stderr.text), 10000, 'the OPENING row');
   assert.doesNotMatch(proc.stderr.text, /a live object/);
-  // The one WARN line of the check is a whole line of its own, not a row of the table.
-  const warn = `WARN ${CAN_CHANGE}`;
-  assert.equal(proc.stderr.text.split('\n').filter((l) => l === warn).length, 1);
-  for (const line of proc.stderr.text.split('\n').filter((l) => !l.includes('the server says') && l !== warn)) assert.ok(line.length <= 60, line);
+  for (const line of proc.stderr.text.split('\n').filter((l) => !l.includes('the server says'))) assert.ok(line.length <= 60, line);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
   assert.deepEqual(control.aborted, ['h1']);

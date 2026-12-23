@@ -233,7 +233,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 | `mysql` | The client gets `--host=127.0.0.1 --port=PORT --protocol=TCP`. Both clients check the certificate's name against that address, so `"tls": "verify"` is refused in the inventory, and so is a `caFile`, which only `verify` uses. Leave `tls` out (`prefer`) or write `"tls": "require"` where your client supports it. |
 | `redis` | The ssh stream is the socket. With `tls`, the handshake runs over that stream and the certificate is still checked against the real host. |
 | `mongodb` | The host of the connection string is replaced as text by `127.0.0.1:PORT`, and `directConnection=true` is set. `serverSelectionTimeoutMS=30000` is added unless you write one: otherwise `mongosh` would wait only 2 seconds for an address on this machine. |
-| `http`, `elasticsearch`, `rabbitmq` | The ssh stream is the socket of each request. No port is opened. The `Host` header is the real host of the URL. With `https`, the TLS handshake runs over the stream and the certificate is checked against the real host. Plain `http` is allowed and gets the WARN line of [Who can read the traffic](#who-can-read-the-traffic). A proxy of the environment (`NODE_USE_ENV_PROXY`) is never used for a tunnelled request. |
+| `http`, `elasticsearch`, `rabbitmq` | The ssh stream is the socket of each request. No port is opened. The `Host` header is the real host of the URL. With `https`, the TLS handshake runs over the stream and the certificate is checked against the real host. Plain `http` is allowed, and then [the servers on the route can read the traffic](#who-can-read-the-traffic). A proxy of the environment (`NODE_USE_ENV_PROXY`) is never used for a tunnelled request. |
 | `sqlite` | No service is reached: `sqlite3` runs on the last server. Read-only only. See [A client on a server](#a-client-on-a-server). |
 | `kafka`, `command`, `mcp` | Not supported. Kafka brokers tell clients their own addresses. |
 
@@ -303,7 +303,7 @@ A `sqlite` target does the opposite of the other kinds: its database file is on 
 > **A server's own ssh configuration can start a program.** The `ssh` that a jump runs reads that server's own ssh client configuration, not yours and not ksproxy's isolation. A `ProxyJump`, `ProxyCommand`, `LocalCommand` or `Match exec` there can start a child process, and its standard error reaches the answer. ksproxy cannot see or change it. Use servers whose ssh client configuration you control, and keep it free of these.
 
 > [!WARNING]
-> **Every server on the route can read and change the statement, the answer and the command line of the next hop,** and the last server holds the file. `ksproxy start` prints no certificate warning for such a target, since no certificate of a service is involved.
+> **Every server on the route can read and change the statement, the answer and the command line of the next hop,** and the last server holds the file.
 
 <details>
 <summary>The command lines, more rules and exact texts</summary>
@@ -377,14 +377,8 @@ restrict,command="ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o ConnectTime
 > **Every server on the route can read and change the traffic, unless the target checks the certificate of the service:** each server decrypts and encrypts again. That includes a password sent in clear and the read-only setting that a SQL client sends at the start.
 
 - **The certificate is checked** for postgres with `"tls": "verify"`, for redis with `tls`, and for an `http`, `elasticsearch` or `rabbitmq` target with an `https` URL.
-- **In every other case** `ksproxy start` and `ksproxy doctor` print one WARN line for the target. A mongodb target through a tunnel always gets it, because TLS options are refused there. So does an http, elasticsearch or rabbitmq target with a plain `http` URL, which is allowed.
+- **In every other case** the servers on the route can read and change the traffic. A mongodb target through a tunnel is always such a case, because TLS options are refused there. So is an http, elasticsearch or rabbitmq target with a plain `http` URL, which is allowed.
 - **TLS stays your choice.** ksproxy never requires it, with a tunnel or without one.
-
-The WARN line:
-
-```text
-the servers on the route can read and change the traffic: this target does not check the certificate of the service
-```
 
 ## When the shared connection drops
 

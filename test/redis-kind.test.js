@@ -15,7 +15,6 @@ import { ruleTextAt } from '../src/rules-history.js';
 import { handleMessage } from '../src/mcp.js';
 import { agentMdText } from '../src/agent-md.js';
 import { main } from '../src/cli.js';
-import { CAN_CHANGE } from '../src/inventory-access.js';
 import { respServer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
@@ -458,7 +457,7 @@ test('tools/list, AGENT.md and the usage name the redis kind', async () => {
   assert.ok(help.stdout.includes('[--mq a,b]\n        [--redis x,y] [--pg a,b]'), help.stdout);
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `WARN ${CAN_CHANGE}\nno targets selected: use --ssh, --kube, --local, --redis or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local, --redis or --all when not running in a terminal\n`);
 });
 
 test('a session with redis targets: rules on the wire, refusals before the server, every audit once, no password anywhere', async () => {

@@ -36,7 +36,6 @@ export const STRING_TEXTS = Object.freeze({
   noPassword: ' holds no password; add credentials.password to the target',
   noDatabase: ' names no database; add "database" to the target',
   userWithoutPassword: ' names a user without a password; add credentials.password to the target',
-  noLogin: ' holds no login',
 });
 
 // Items joined as English: "a", "a or b", "a, b or c".

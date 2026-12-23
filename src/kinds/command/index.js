@@ -6,7 +6,7 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, secretStrength, sessionVariable, textHoldsSecret,
+  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, secretStrength, sessionVariable,
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
@@ -70,16 +70,12 @@ export const REFUSED_EXACT = new Set([
 ]);
 export const REFUSED_PREFIXES = ['PYTHON', 'BASH_FUNC_', 'GEM_', 'BUNDLE_', 'LUA_', 'TF_CLI_ARGS', 'GIT_'];
 export const REFUSED_SUFFIXES = ['_EDITOR', '_PAGER', '_BROWSER', '_ASKPASS', '_CONFIG_FILE', '_CREDENTIALS_FILE'];
-const WARNED = /(?:_PROXY$|_ENDPOINT|_HOST$|_CA_BUNDLE|INSECURE|NO_VERIFY|SKIP_TLS|SKIP_VERIFY|VERIFY_SSL|SSL_VERIFY|TLS_VERIFY|VERIFY_TLS)|^(?:SSL_CERT_FILE|SSL_CERT_DIR|PGHOST|PGHOSTADDR)$/;
-const CHECK_OFF = /^(?:disable|allow|prefer)$/i;
-
 // Whether a name makes a program run other code, another file or another program (compared in capitals).
 export const refusedName = (name) => {
   const upper = name.toUpperCase();
   return REFUSED_EXACT.has(upper) || REFUSED_PREFIXES.some((p) => upper.startsWith(p)) || REFUSED_SUFFIXES.some((s) => upper.endsWith(s));
 };
 const switchesOffPager = (name, value) => value === '' && (name.toUpperCase() === 'PAGER' || name.toUpperCase().endsWith('_PAGER'));
-const warnedName = (name, value) => WARNED.test(name.toUpperCase()) || (name.toUpperCase() === 'PGSSLMODE' && CHECK_OFF.test(value ?? ''));
 
 // The child's variables: each name maps to a text, kept apart in plainEnv, or to the variable of ksproxy start that holds
 // its secret, {"fromEnv": NAME}, kept in env. A fromEnv entry with a name of the long list of refused names still loads,
@@ -123,18 +119,6 @@ function checkEnv(value, where) {
     }
   }
   return { env, plainEnv };
-}
-
-// The warnings for env, by name: a fromEnv entry with a refused name, a name that points a program at another host or
-// switches a certificate check off, and a plain text that may be a secret.
-function envWarnings(target) {
-  const plain = target.plainEnv ?? {};
-  const refused = Object.keys(target.env).filter(refusedName).map((name) => `env[${JSON.stringify(clip(name, 64))}]: ${name} makes a program run other code, another file or another program; it loads as before, but check it`);
-  const names = [...Object.keys(target.env).map((name) => [name]), ...Object.entries(plain)].filter(([name, value]) => warnedName(name, value)).map(([name]) => name)
-    .map((name) => `env[${JSON.stringify(clip(name, 64))}]: ${name} may point the program at another server or switch off a check of a certificate; check it`);
-  const weak = Object.entries(plain).filter(([name, value]) => secretStrength(name, value) === 'weak')
-    .map(([name]) => `env[${JSON.stringify(clip(name, 64))}]: holds a plain text that may be a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`);
-  return [...refused, ...names, ...weak];
 }
 
 // Whether a pattern holds a lookaround: (?= (?! (?<= or (?<! outside an escape and outside a character class.
@@ -390,13 +374,10 @@ export default {
   // makes dead.
   ruleWarnings(target) {
     const block = blockWarnings(target.allow, target.block);
-    const args = target.args.flatMap((arg, i) => (textHoldsSecret(arg)
-      ? [`args[${i}]: holds a text that looks like a secret; the arguments are written whole to session.json and the log, so put the secret in env with { "from": "secret", "key": NAME }`]
-      : []));
     const slow = block.filter((warning) => warning.startsWith('block['));
     const dead = block.filter((warning) => !warning.startsWith('block['));
     const first = [...slow, ...neverBlocks(target)].sort((a, b) => blockIndex(a) - blockIndex(b));
-    return [...first, ...allowWarnings(target.allow), ...dead, ...args, ...envWarnings(target)];
+    return [...first, ...allowWarnings(target.allow), ...dead];
   },
   // The forms of a secret that a program may print, where they differ from the value: without the spaces and line ends at
   // its ends, written inside a JSON text, and the forms of echoForms.

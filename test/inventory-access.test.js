@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  CAN_CHANGE, checkAccess, checkNamed, filesOf, inspectFiles, isPrivateGroup, namedFiles, ownGid, ownUid, refusalLines, refusalText,
+  checkAccess, checkNamed, filesOf, inspectFiles, isPrivateGroup, namedFiles, ownGid, ownUid, refusalLines, refusalText,
   unwritableText,
 } from '../src/inventory-access.js';
 import './guard.js';
@@ -82,17 +82,17 @@ const DEBIAN = { '/etc/nsswitch.conf': NSS, '/etc/passwd': 'root:x:0:0::/root:/b
 const check = (tree, files, failures, etc = DEBIAN) => inspectFiles(files, { fsModule: standIn(tree, failures, etc), uid: 1000, gid: 1000 });
 const texts = (result) => result.problems.map(({ path: name, reasons }) => `${name}: ${reasons.join('; ')}`);
 
-test('a file in your own home is fine, and you can change it: warn', () => {
-  assert.deepEqual(check(home, [INVENTORY]), { problems: [], warn: true });
+test('a file in your own home is fine, though you can change it', () => {
+  assert.deepEqual(check(home, [INVENTORY]), { problems: [] });
 });
 
-test('a file and folders of root that others cannot write are fine, and you cannot change them: no warn', () => {
-  assert.deepEqual(check(home, [ROOT_INVENTORY]), { problems: [], warn: false });
+test('a file and folders of root that others cannot write are fine', () => {
+  assert.deepEqual(check(home, [ROOT_INVENTORY]), { problems: [] });
 });
 
 test('a file that is not there is left out, as is a path under a file', () => {
-  assert.deepEqual(check(home, ['/etc/ksproxy/none.json']), { problems: [], warn: false });
-  assert.deepEqual(check(home, [`${ROOT_INVENTORY}/x`]), { problems: [], warn: false });
+  assert.deepEqual(check(home, ['/etc/ksproxy/none.json']), { problems: [] });
+  assert.deepEqual(check(home, [`${ROOT_INVENTORY}/x`]), { problems: [] });
 });
 
 test('a file that the group or others can write fails, with the fix', () => {
@@ -125,8 +125,8 @@ test('a folder that others can write passes only when root owns it and it has th
     ...home, '/tmp/ksp': dir(1000, 0o700), '/tmp/ksp/inventory.json': file(1000, 0o600), '/tmp': tmp,
   });
   const at = ['/tmp/ksp/inventory.json'];
-  assert.deepEqual(check(under(dir(0, 0o1777)), at), { problems: [], warn: true });
-  assert.deepEqual(check(under(dir(0, 0o1775)), at), { problems: [], warn: true });
+  assert.deepEqual(check(under(dir(0, 0o1777)), at), { problems: [] });
+  assert.deepEqual(check(under(dir(0, 0o1775)), at), { problems: [] });
   assert.deepEqual(texts(check(under(dir(0, 0o777)), at)), ['/tmp: writable by its group and others']);
   assert.deepEqual(texts(check(under(dir(1001, 0o1777)), at)), ['/tmp: owned by user 1001, not by you or root; writable by its group and others']);
   const sticky = { ...home, '/tmp/inventory.json': file(1000, 0o1666) };
@@ -147,11 +147,11 @@ test('a link in the path: its target is checked as the real path, and the link i
     '/tmp/ksp': { uid: 1001, mode: 0o777, to: '/etc/ksproxy' },
     '/tmp/mine': { uid: 1000, mode: 0o777, to: '/etc/ksproxy' },
   };
-  assert.deepEqual(check(tree, ['/home/alice/etc/inventory.json']), { problems: [], warn: true });
-  assert.deepEqual(check(tree, ['/srv/ksproxy/inventory.json']), { problems: [], warn: false });
+  assert.deepEqual(check(tree, ['/home/alice/etc/inventory.json']), { problems: [] });
+  assert.deepEqual(check(tree, ['/srv/ksproxy/inventory.json']), { problems: [] });
   // A link in a sticky folder of root: its owner can still point it elsewhere, so the owner counts.
   assert.deepEqual(texts(check(tree, ['/tmp/ksp/inventory.json'])), ['/tmp/ksp: owned by user 1001, not by you or root']);
-  assert.deepEqual(check(tree, ['/tmp/mine/inventory.json']), { problems: [], warn: true });
+  assert.deepEqual(check(tree, ['/tmp/mine/inventory.json']), { problems: [] });
 });
 
 test('a chain of links: the folder of each link on the way is checked, and a link that cannot be read fails', () => {
@@ -174,7 +174,7 @@ test('the inventory file itself a link: its owner counts, and its target is chec
     '/home/alice/inv.json': { uid: 1000, mode: 0o777, to: ROOT_INVENTORY },
     '/home/alice/bad.json': { uid: 1001, mode: 0o777, to: ROOT_INVENTORY },
   };
-  assert.deepEqual(check(tree, ['/home/alice/inv.json']), { problems: [], warn: true });
+  assert.deepEqual(check(tree, ['/home/alice/inv.json']), { problems: [] });
   assert.deepEqual(texts(check(tree, ['/home/alice/bad.json'])), ['/home/alice/bad.json: owned by user 1001, not by you or root']);
 });
 
@@ -220,7 +220,7 @@ test('a path that cannot be checked fails with its code: realpath, lstat, and an
 });
 
 test('no user id, as on Windows: nothing is checked', () => {
-  assert.deepEqual(inspectFiles([INVENTORY], { fsModule: standIn({}), uid: null }), { problems: [], warn: false });
+  assert.deepEqual(inspectFiles([INVENTORY], { fsModule: standIn({}), uid: null }), { problems: [] });
 });
 
 test('ownUid is the id of the process, or null without getuid', () => {
@@ -248,18 +248,17 @@ test('a path with a quote is quoted for the fix', () => {
   assert.deepEqual(check(tree, ["/home/alice/it's"]).problems[0].fixes, ["chmod o-w '/home/alice/it'\\''s'"]);
 });
 
-test('real files: a file only you can write is fine and warns; one that others can write is refused with its path', () => {
+test('real files: a file only you can write is fine; one that others can write is refused with its path', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-access-'));
   try {
     const env = { KSPROXY_CONFIG_DIR: folder };
     const file = path.join(folder, 'inventory.json');
     assert.deepEqual(filesOf([null, 'web'], env), [file, path.join(folder, 'projects', 'web.json')]);
-    assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [], warn: false });
+    assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [] });
     fs.writeFileSync(file, '{}', { mode: 0o600 });
-    assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [], warn: true });
+    assert.deepEqual(checkAccess([null], env), { refusal: null, problems: [] });
     fs.chmodSync(file, 0o606);
     const refused = checkAccess([null], env);
-    assert.equal(refused.warn, false);
     assert.deepEqual(refused.refusal, [
       'the inventory can be changed by other users, so it is not used:',
       `  ${file}: writable by others; fix: chmod o-w ${file}`,
@@ -267,10 +266,6 @@ test('real files: a file only you can write is fine and warns; one that others c
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
-
-test('the line of a start that you can change the inventory is one line', () => {
-  assert.ok(!CAN_CHANGE.includes('\n'));
 });
 
 // A file system of stand-ins that answers statSync for the folders in owners (path to user id) and fails for any other.
@@ -298,7 +293,7 @@ test('init that cannot write: a folder of another user, a folder that cannot be 
 
 test('a group-writable node of yours passes only when its group is your private group', () => {
   const mine = { ...home, [INVENTORY]: file(1000, 0o660), '/home/alice/.config': dir(1000, 0o775) };
-  assert.deepEqual(check(mine, [INVENTORY]), { problems: [], warn: true });
+  assert.deepEqual(check(mine, [INVENTORY]), { problems: [] });
   const others = (etc, extra = {}) => check({ ...mine, ...extra }, [INVENTORY], undefined, etc);
   const refused = ['/home/alice/.config: writable by its group', `${INVENTORY}: writable by its group`];
   // Not owned by you: the group bit counts, whatever the group.
@@ -337,9 +332,9 @@ test('ownGid is the group id of the process, or null without getgid', () => {
   assert.equal(ownGid(), process.getgid?.() ?? null);
 });
 
-test('root runs ksproxy on a file of root: the WARN, since root can change it, and no problem', () => {
+test('root runs ksproxy on a file of root: no problem', () => {
   const result = inspectFiles([ROOT_INVENTORY], { fsModule: standIn(home, {}, DEBIAN), uid: 0, gid: 0 });
-  assert.deepEqual(result, { problems: [], warn: true });
+  assert.deepEqual(result, { problems: [] });
 });
 
 test('the files that inventories name: extra CA files and known hosts files, never key files', () => {
@@ -388,7 +383,7 @@ test('a private group with others writing too: only the others are named; a file
   const tree = { ...home, [INVENTORY]: file(1000, 0o666) };
   assert.deepEqual(check(tree, [INVENTORY]).problems, [{ path: INVENTORY, reasons: ['writable by others'], fixes: [`chmod o-w ${INVENTORY}`] }]);
   const root = inspectFiles([ROOT_INVENTORY], { fsModule: standIn({ ...home, [ROOT_INVENTORY]: { ...file(0, 0o660), gid: 0 } }, {}, { ...DEBIAN, '/etc/passwd': 'root:x:0:0::/root:/bin/sh\n', '/etc/group': 'root:x:0:\n' }), uid: 0, gid: 0 });
-  assert.deepEqual(root, { problems: [], warn: true });
+  assert.deepEqual(root, { problems: [] });
 });
 
 test('a file that the inventory names and that is not there yet: its nearest folder is held to the rule, with no sticky exemption', () => {
@@ -414,7 +409,7 @@ test('a file that the inventory names and that is not there yet: its nearest fol
 
 test('the nearest folder of a missing file is the root when nothing above it is there', () => {
   const result = inspectFiles(['/nowhere/at/all'], { fsModule: standIn({ '/': dir(0, 0o755) }, {}, DEBIAN), uid: 1000, gid: 1000, missing: true });
-  assert.deepEqual(result, { problems: [], warn: false });
+  assert.deepEqual(result, { problems: [] });
 });
 
 test('the known hosts files of the routes of a real inventory are named too', async () => {
@@ -451,9 +446,9 @@ const mac = {
 };
 
 test('the links of macOS: an inventory in /tmp or in /var/folders passes, since /private/tmp is a sticky folder of root above it', () => {
-  assert.deepEqual(check(mac, ['/tmp/x/inventory.json'], undefined, {}), { problems: [], warn: true });
-  assert.deepEqual(check(mac, ['/var/folders/zz/inventory.json'], undefined, {}), { problems: [], warn: true });
-  assert.deepEqual(check(mac, ['/private/tmp/x/inventory.json'], undefined, {}), { problems: [], warn: true });
+  assert.deepEqual(check(mac, ['/tmp/x/inventory.json'], undefined, {}), { problems: [] });
+  assert.deepEqual(check(mac, ['/var/folders/zz/inventory.json'], undefined, {}), { problems: [] });
+  assert.deepEqual(check(mac, ['/private/tmp/x/inventory.json'], undefined, {}), { problems: [] });
 });
 
 test('a link that is the inventory file itself has its target checked strictly: a sticky folder of root is no file', () => {

@@ -398,9 +398,8 @@ function address(target) {
 // write all the same, notes, tool, and optionally runOf(passed), what a call that passed these findings needs at its
 // run, startupRefused(text), whether the text of a failed run says that a connection pooler refused the startup
 // options, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
-// TLS check, doctorAdvice(target, program, result, ctx), a fixed text that the doctor check adds for the owner, or null,
-// tunnelProblem(target), and checksCertificate: true when the client checks the certificate against the real
-// host name even through a tunnel. The invocation puts the loopback address and port of the tunnel (when it is given)
+// TLS check, doctorAdvice(target, program, result, ctx), a fixed text that the doctor check adds for the owner, or null
+// and tunnelProblem(target). The invocation puts the loopback address and port of the tunnel (when it is given)
 // where the client connects, and without one it is what it was before. caBundle is the path of the bundle of the extra
 // CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which the client trusts
 // when the target names no caFile, or null: then the invocation is what it was before.
@@ -422,9 +421,6 @@ export function sqlServiceKind(spec) {
     tunnelTo(target) {
       const port = target.port ?? spec.defaultPort;
       return target.host.includes(':') ? `[${target.host}]:${port}` : `${target.host}:${port}`;
-    },
-    tunnelChecksCertificate(target) {
-      return spec.checksCertificate === true && target.tls === 'verify';
     },
     ...(spec.tunnelProblem === undefined ? {} : { tunnelProblem: spec.tunnelProblem }),
     sample: spec.sample,

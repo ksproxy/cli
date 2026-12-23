@@ -190,3 +190,17 @@ test('readListener does not wait on a named pipe in the place of listen.json', (
   if (spawnSync('mkfifo', [file]).status !== 0) return;
   assert.equal(readListener(env), null);
 });
+
+test('status says what expose serves of each project, cleaned; counts of another shape are left out', () => {
+  const { env, file } = world();
+  const counts = [{ project: 'default', targets: '2 of 6 targets: local/work, ssh/dev' }, { project: 'sta\u001bging', targets: 'all 3 targets' }];
+  write(file, record({ clients: [], counts }));
+  assert.deepEqual(listenerLines(env).slice(2), [
+    'exposed default: 2 of 6 targets: local/work, ssh/dev',
+    'exposed sta\\u001bging: all 3 targets',
+  ]);
+  for (const bad of [5, [null], [{ project: 'a' }], [{ targets: 'x' }]]) {
+    write(file, record({ clients: [], counts: bad }));
+    assert.equal(listenerLines(env).length, 2, JSON.stringify(bad));
+  }
+});

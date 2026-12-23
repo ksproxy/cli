@@ -321,7 +321,7 @@ test('expiryWarning in the last 30 days only, and not for a revoked or expired t
 test('ksproxy token prints the dates, never the token, and says when there is none', async () => {
   const { env, st } = world();
   let r = await cli(['token'], env);
-  assert.deepEqual(r, { code: 0, stdout: 'no token yet: start with --listen to make one\n', stderr: '' });
+  assert.deepEqual(r, { code: 0, stdout: 'no token yet: run ksproxy expose to make one\n', stderr: '' });
   assert.ok(!fs.existsSync(path.join(st, 'listen')), 'nothing is made');
   const now = new Date();
   const token = newToken(env, now);
@@ -338,7 +338,7 @@ test('ksproxy token prints the dates, never the token, and says when there is no
 
 test('ksproxy token revoke: revoked, already, none, from any terminal', async () => {
   const { env } = world();
-  const hint = 'make a new one with new-token in the start terminal, or start with --new-token';
+  const hint = 'run expose with --new-token to replace it';
   let r = await cli(['token', 'revoke'], env);
   assert.deepEqual(r, { code: 0, stdout: 'there is no token\n', stderr: '' });
   const token = newToken(env);
@@ -354,7 +354,7 @@ test('ksproxy token revoke: revoked, already, none, from any terminal', async ()
 test('ksproxy token and token revoke with a file that cannot be read say so and exit 1', async () => {
   const { env, file } = world();
   writeRecord(file, 'not json');
-  const text = `cannot read ${file}: no request is let in while it cannot be read; start with --new-token to replace it\n`;
+  const text = `cannot read ${file}: no request is let in while it cannot be read; run expose with --new-token to replace it\n`;
   for (const args of [['token'], ['token', 'revoke']]) {
     const r = await cli(args, env);
     assert.deepEqual(r, { code: 1, stdout: '', stderr: text }, args.join(' '));

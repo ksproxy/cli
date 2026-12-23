@@ -110,17 +110,12 @@ test('the kinds still meet the contract with a userEnv entry; secrets, users and
   assert.deepEqual(KINDS.filter((kind) => kind.shownSecrets !== undefined).map((kind) => kind.key), ['postgres', 'mysql']);
 });
 
-test('a short user name from a variable gets no warning of a short secret', async () => {
+test('a short user name from a variable is read as a secret like any other', async () => {
   const lookup = (values) => async (name) => ({ value: values[name] });
   const got = await readSecrets(postgres, onePg(), lookup({ SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }));
-  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }, short: [], shortForms: [], from: { SHOP_DB_USER: undefined, SHOP_DB_PASSWORD: undefined }, missing: {} });
+  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'a-long-made-up-password' }, from: { SHOP_DB_USER: undefined, SHOP_DB_PASSWORD: undefined }, missing: {} });
 });
 
-test('a short user and an equal short password: only the password is named as short', async () => {
-  const lookup = (values) => async (name) => ({ value: values[name] });
-  const got = await readSecrets(postgres, onePg(), lookup({ SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }));
-  assert.deepEqual(got, { secrets: { SHOP_DB_USER: 'ro', SHOP_DB_PASSWORD: 'ro' }, short: ['SHOP_DB_PASSWORD'], shortForms: [], from: { SHOP_DB_USER: undefined, SHOP_DB_PASSWORD: undefined }, missing: {} });
-});
 
 test('the opening line names the variable, never its value', () => {
   assert.equal(mysql.openingMessage(oneMy()), 'user from CRM_DB_USER at crm-db.internal:3306/crm, read-only, TLS prefer');
