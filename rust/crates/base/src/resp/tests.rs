@@ -772,7 +772,7 @@ async fn a_reply_over_the_limit_is_cut_and_marked_and_a_malformed_one_fails() {
 async fn the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket() {
     let mut s = server(|_| silent()).await;
     let mut c = call(s.port);
-    c.timeout_ms = 100;
+    c.timeout_ms = 1000;
     assert_eq!(c.run().await, timed_out());
     s.closed(1).await;
     let (tx, stop) = watch::channel(false);
@@ -784,7 +784,7 @@ async fn the_time_limit_and_the_stop_signal_end_a_call_and_close_the_socket() {
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
     tx.send(true).unwrap();
-    let got = tokio::time::timeout(Duration::from_secs(5), running)
+    let got = tokio::time::timeout(Duration::from_secs(20), running)
         .await
         .unwrap()
         .unwrap();

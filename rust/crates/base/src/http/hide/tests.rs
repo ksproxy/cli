@@ -76,8 +76,9 @@ fn many_overlapping_hits_and_many_lines_are_fast() {
         .collect();
     let text = "b".repeat(1 << 20);
     assert_eq!(hide_secrets(&text, &[lines.join("\n")], true), text);
+    // 1 s here; looking again from each place of a hit takes 46 s.
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
+        started.elapsed() < std::time::Duration::from_secs(20),
         "{:?}",
         started.elapsed()
     );
@@ -104,8 +105,9 @@ fn values_that_are_not_there_and_lines_of_16_bytes_cost_little() {
     let started = std::time::Instant::now();
     assert_eq!(hide_secrets(&text, &[lines.join("\n")], true), text);
     eprintln!("lines {:?}", started.elapsed());
+    // 0.2 s here; one search of the text for each line takes 16 s.
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(1),
+        started.elapsed() < std::time::Duration::from_secs(5),
         "{:?}",
         started.elapsed()
     );

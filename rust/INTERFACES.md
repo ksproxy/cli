@@ -17,7 +17,9 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
+- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again. A test helper that stands for ksproxy calls it too.
+- A process group is ended with `session::end_group(leader)`, never with one SIGKILL: macOS misses a child that is being forked while the signal goes through the group. It blocks a few ms as a rule, 100 ms at most, needs no runtime, and no lock is held around it. Who must send the first SIGKILL under a lock sends it with `session::signal_group` there, and after the lock calls `session::kill_again(&leaders)` once, with those whose kill succeeded.
+- Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited; on macOS also no descriptor but 0, 1 and 2, so a start that must hand one over has to say so to the trunk), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
 - `allowlist::decide`, `block::block_refusal`, `Kind::decide` and the like never wait and can take up to 400 ms for each `regex(...)` rule: async code calls them in `tokio::task::spawn_blocking` (in `block_in_place` where the values are borrowed, in a runtime of several threads). Node blocks on them.
 - Raw mode is set with `started::RawMode` only.
@@ -29,10 +31,12 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Code:** no `unwrap`, `expect` or indexing on data from outside; `unsafe` only where libc needs it, each block with one line on why it is right; comments say why, in short plain sentences. No safety rule that Node does not have.
 
+**Packages.** The owner accepted a fixed list; `Cargo.toml` of the workspace holds it, and each crate names what its JavaScript files need (`crates/<part>/Cargo.toml`). A part changes neither, and asks the main session for what is missing. No `ring`, no OpenSSL: rustls with aws-lc-rs (`rustls::crypto::aws_lc_rs::default_provider()`); SHA-1 for a WebSocket answer is `aws_lc_rs::digest::SHA1_FOR_LEGACY_USE_ONLY`. `cargo deny check` (`deny.toml`) holds the licences, the advisories and crates.io as the only source.
+
 **Before each push:**
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`.
-- `cargo check --workspace --all-targets --target aarch64-apple-darwin` (`rustup target add aarch64-apple-darwin`; no Mac is needed).
+- `./mac-check.sh`: clippy for both Mac targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`; no Mac is needed). A plain `cargo check --target ...-apple-darwin` stops in the C code of `aws-lc-sys`.
 - Author and committer are those of the last commit of `origin/main`, for merges too (`git config user.name` and `user.email` from `git log -1 origin/main`). No attribution line, no real host, login or name.
 - Recorded files hold no home folder, no path and no user name of your machine; the tests also run with another `HOME` and not as root.
 - **The Mac.** What differs there: `stat -c` and other GNU options are missing (`ls -ld`); there is no `/proc` (`/dev/fd`); `/tmp` is a link to `/private/tmp`, so compare real paths, and replay recorded `/tmp` folders with `answers::check_in_real_tmp` (`check_marked_in_real_tmp` for calls with a mark), which keeps the length of the recorded paths; `./mac-tmp.sh cargo test --workspace --no-fail-fast` shows on Linux what such a link breaks, so no Mac run is needed for it; a terminal sets `PENDIN` in its flags by itself; `ps` and the machine are slow, so wait for the whole of what you expect, not for its first sign, and test how a time grows, not how many seconds it takes.
@@ -1143,7 +1147,7 @@ pub struct Trace {
 ## Not there yet
 
 - The engines that are not in yet: the HTTP client over a stream (`send`), `validateBaseUrl` (the package `url`), br and zstd replies.
-- **Waits for a package, with its final signature, so that it can be called now:** `rules_id::sha256` (and so the name of the tunnel's socket, the tool names of all-projects, the version id of rules) and `checks::check_service_url`. Each **fails** until then, and never gives a wrong value. A test that needs one is listed in `CASES.md` as "waits for the package".
+- **Waits for its URL reading:** `checks::check_service_url` **fails** until then, and never gives a wrong value. A test that needs it is listed in `CASES.md` as "waits for the package".
 - Waiting for a package too: the certificates of `trust`, `plainHttpWarnings`, the findings of an address.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
@@ -2010,9 +2014,9 @@ The folders of the projects and the live sessions.
 
 - `paths::random_bytes(bytes: usize) -> io::Result<Vec<u8>>`: the random source of the system, for a key, a token or a name (`randomBytes`); `paths::random_hex` gives them as hex. No part writes its own.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL; waits for the package `url`.
-- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: waits for its package.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
 
-- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. **None until `sha256` has its package:** write no `rulesVersion` then, record no history, and never take two None for a match (rule-tester, rules-history compare a known id with it: no match).
+- `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.
 
 ### `password_login`
