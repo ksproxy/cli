@@ -2,6 +2,7 @@
 
 - `replay` is `tests/replay.rs`: every call that the JavaScript tests make to the kind, with the files that were there, against what Node answered (`tests/cases/record.sh`). The number is how many different calls.
 - `answers` is `tests/answers.rs`: the recorded answers of `rust/answers/`, which hold the calls of these tests to the functions of `cluster.js`, `index.js` and `routes.js`.
+- `cluster` is `tests/cluster.rs`, with a stand-in kubectl (`tests/common/fake-kubectl.sh`); `cases` is `tests/cases.rs`.
 - `routes` is `tests/routes.rs`, `contract` is `tests/contract.rs`, `random` is `tests/random.rs` (random calls against Node; `KSPROXY_RANDOM` names a folder with more of them).
 - What a case asserts beyond the part (the program that then runs, the text of a tool answer, the log, the screen) is covered by the part that does it.
 
@@ -22,15 +23,15 @@ test/kind-contract.js: `contract`.
 | kubeconfigText has the exact credential-free shape | `answers` |
 | kubeconfigText with two targets has a single none user | `answers` |
 | proxyArgs and kubectlArgs | `answers` |
-| portListening | waits: the step cluster |
-| openCluster and closeCluster with the stub | waits: the step cluster |
-| openCluster reports auth when the proxy answers 401 | waits: the step cluster |
-| openCluster reports fail for a 500 answer | waits: the step cluster |
-| openCluster fails for a missing kubeconfig | waits: the step cluster |
-| openCluster fails when the port is already in use | waits: the step cluster |
-| openCluster opens and closes a tunnel first | waits: the step cluster |
-| closeCluster stops the tunnel by the pid that open kept when the exit hangs | waits: the step cluster |
-| openCluster reports a tunnel failure | waits: the step cluster |
+| portListening | `cluster`: `a_missing_kubeconfig_and_a_port_in_use_fail_before_anything_runs` |
+| openCluster and closeCluster with the stub | `cluster`: `a_cluster_opens_with_its_proxy_and_closes` |
+| openCluster reports auth when the proxy answers 401 | `cluster`: `an_answer_401_is_auth_and_500_is_fail` |
+| openCluster reports fail for a 500 answer | `cluster`: `an_answer_401_is_auth_and_500_is_fail` |
+| openCluster fails for a missing kubeconfig | `cluster`: `a_missing_kubeconfig_and_a_port_in_use_fail_before_anything_runs` |
+| openCluster fails when the port is already in use | `cluster`: `a_missing_kubeconfig_and_a_port_in_use_fail_before_anything_runs` |
+| openCluster opens and closes a tunnel first | `cluster`: `the_tunnel_is_opened_first_and_closed_after_the_proxy` |
+| closeCluster stops the tunnel by the pid that open kept when the exit hangs | `cluster`: `the_tunnel_is_opened_first_and_closed_after_the_proxy`; how the pid ends the ssh is of the part ssh |
+| openCluster reports a tunnel failure | `cluster`: `a_tunnel_that_does_not_open_is_said_with_the_secret_it_got` |
 | hardRefusalDetail gives a short reason for every refusal row | `answers` |
 | hardRefusal keeps its exact long reasons | `answers` |
 
@@ -52,7 +53,7 @@ test/kind-contract.js: `contract`.
 | the warnings: a slow block rule first, then the dead allow rules; none when unsure; none without block | `replay`, 11 |
 | a dead allow rule gives no warning about the proxy lock, and does not hide the warning of a live rule | `replay`, 5 |
 | the second lock: a dead allow rule opens no path of the proxy; a rule that a block rule only narrows still does | `replay`, 1; `answers` |
-| the proxy of a cluster is started with the lock that its block list leaves | `answers`; waits: the step cluster |
+| the proxy of a cluster is started with the lock that its block list leaves | `cluster`: `the_proxy_starts_with_the_paths_that_the_rules_do_not_open` |
 | the agent notes: one line after the allowed line for a target with a block list, none without | `cases`: `the_notes_have_one_line_for_a_block_list_after_the_allowed_line` |
 | the record carries block only when it is not empty, so the session and list_targets of a target without it are unchanged | `replay`, 3 |
 | the check of a call (forCheck) and the fields of a decision: the block list stays on the target | `replay`, 5 |
@@ -65,25 +66,25 @@ test/kind-contract.js: `contract`.
 
 | Case | Covered by |
 | --- | --- |
-| a manifest whose file type cannot be read is refused as not a single file | `answers` |
-| portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer | waits: the step cluster |
-| portListening gives up when the connection stays silent past the timeout | waits: the step cluster |
-| probeVersion answers fail when the server never replies | waits: the step cluster |
-| closeCluster accepts a missing handle and does nothing | waits: the step cluster |
-| closeCluster sends SIGKILL to a proxy that ignores SIGTERM | waits: the step cluster |
-| closeCluster signals a proxy that stays up past the grace period with SIGTERM first, then SIGKILL | waits: the step cluster |
-| closeCluster does not signal a proxy that already exited | waits: the step cluster |
-| closeCluster never throws, whatever fails while closing | waits: the step cluster |
-| closeCluster removes the pid file | waits: the step cluster |
-| openCluster reports a kubectl that cannot be started | waits: the step cluster |
-| openCluster reports the system error when its log file cannot be created | waits: the step cluster |
-| reapStaleProxies leaves a proxy alone when it cannot be signalled, and still removes the record | waits: the step cluster |
-| reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy in time, both to the proxy alone | waits: the step cluster |
-| reapStaleProxies: a proxy in a group, whose record says group, gets SIGTERM alone and the SIGKILL with its group | waits: the step cluster |
-| reapStaleProxies survives a failing SIGKILL | waits: the step cluster |
-| reapStaleProxies stops a proxy whose command line is only the recorded program name | waits: the step cluster |
-| reapStaleProxies leaves a process with hidden arguments alone without a recorded name, or with another name | waits: the step cluster |
-| reapStaleProxies tolerates a record it cannot read or remove | waits: the step cluster |
+| a manifest whose file type cannot be read is refused as not a single file | `answers`; a file type that cannot be read cannot be made without a stand-in for `stat`, which the Rust gate does not take: the refusal for what is no file is in `replay` |
+| portListening: a connection that met itself, as loopback can do at a port of the ephemeral range, is no answer | `src/cluster.rs`: `a_connection_that_met_itself_is_no_answer` |
+| portListening gives up when the connection stays silent past the timeout | the limit is `tokio::time::timeout` around the connect (`port_listening`); a connect to this machine that stays silent cannot be made |
+| probeVersion answers fail when the server never replies | `cluster`: `a_proxy_that_never_answers_probes_as_fail_and_a_closed_port_too` |
+| closeCluster accepts a missing handle and does nothing | no case in Rust: there is no missing handle; a second close does nothing, `cluster`: `the_tunnel_is_opened_first_and_closed_after_the_proxy` |
+| closeCluster sends SIGKILL to a proxy that ignores SIGTERM | `cluster`: `a_proxy_that_ignores_sigterm_gets_sigkill` |
+| closeCluster signals a proxy that stays up past the grace period with SIGTERM first, then SIGKILL | `cluster`: `a_proxy_that_ignores_sigterm_gets_sigkill`, `a_proxy_of_the_screen_that_stays_gets_sigkill_with_its_group_and_one_of_start_alone` |
+| closeCluster does not signal a proxy that already exited | `Proxy` signals only one that is not waited for (`src/process.rs`) |
+| closeCluster never throws, whatever fails while closing | no case in Rust: `close` returns nothing and passes over each failure |
+| closeCluster removes the pid file | `cluster`: `a_cluster_opens_with_its_proxy_and_closes` |
+| openCluster reports a kubectl that cannot be started | `cluster`: `a_kubectl_that_cannot_be_started_and_a_log_that_cannot_be_made_are_said` |
+| openCluster reports the system error when its log file cannot be created | `cluster`: `a_kubectl_that_cannot_be_started_and_a_log_that_cannot_be_made_are_said` |
+| reapStaleProxies leaves a proxy alone when it cannot be signalled, and still removes the record | `cluster`: `a_proxy_that_cannot_be_signalled_stays_and_its_record_goes` |
+| reapStaleProxies escalates to SIGKILL when SIGTERM does not end the proxy in time, both to the proxy alone | `cluster`: `a_stale_proxy_gets_sigterm_and_then_sigkill_alone_or_with_its_group` |
+| reapStaleProxies: a proxy in a group, whose record says group, gets SIGTERM alone and the SIGKILL with its group | `cluster`: `a_stale_proxy_gets_sigterm_and_then_sigkill_alone_or_with_its_group` |
+| reapStaleProxies survives a failing SIGKILL | `cluster`: `a_sigkill_that_fails_is_passed_over` |
+| reapStaleProxies stops a proxy whose command line is only the recorded program name | `cluster`: `a_program_that_hides_its_arguments_is_stopped_when_its_name_is_the_recorded_one` |
+| reapStaleProxies leaves a process with hidden arguments alone without a recorded name, or with another name | `cluster`: `only_the_same_process_that_is_a_proxy_is_signalled` |
+| reapStaleProxies tolerates a record it cannot read or remove | `cluster`: `only_the_same_process_that_is_a_proxy_is_signalled` |
 
 ## test/kube-from-file.test.js
 
@@ -94,10 +95,10 @@ test/kind-contract.js: `contract`.
 | manifestRoots never opens --from-file, and fileRoots never opens -f, --filename or --patch-file | `answers` |
 | --from-env-file, --template, -k and secrets keep their refusals, with fileRoots and with allow any | `replay`, 6 |
 | decideKube gives the gate the fileRoots, the protected list and the problem of the target, and its rules come after | `replay`, 9 |
-| open keeps whether the protected files were unknown, and record adds the three fields only for a target with fileRoots | `replay`, 4; waits: the step cluster |
+| open keeps whether the protected files were unknown, and record adds the three fields only for a target with fileRoots | `replay`; `cluster`: `the_kind_opens_a_target_checks_it_and_closes_it` |
 | forCheck gives the target as a session records it, and never refuses | `replay`, 4 |
 | the agent text says what --from-file takes, or that it is refused | `cases`: `the_notes_say_what_from_file_takes_or_that_it_is_refused` |
-| a session runs create configmap with a file and a folder inside fileRoots, unchanged, and refuses one outside without running | `replay`, 10; waits: the step cluster |
+| a session runs create configmap with a file and a folder inside fileRoots, unchanged, and refuses one outside without running | `replay`; the run of `ksproxy start` around it is of the part start |
 | ksproxy check --kube decides --from-file as a session does, with and without a tunnel | `replay`, 21 |
 | a comma or a double quote in a --from-file value is refused before its form, and a relative path or a ".." part after it | `cases`: `a_comma_or_a_quote_is_refused_before_the_form_and_a_relative_path_after_it` |
 | the two inputs of the review are refused at the gate and by ksproxy check, with allow any | `replay`, 9 |
@@ -107,20 +108,20 @@ test/kind-contract.js: `contract`.
 
 | Case | Covered by |
 | --- | --- |
-| a Ctrl-C to the group of the screen leaves the proxy of a start in it alive, and the stop of that start ends it | waits: the step cluster |
-| a start in the screen that fails half way, with its cluster up, ends the proxy | waits: the step cluster |
-| a proxy that a killed screen left is found by its pid file and stopped by the next start, as before | `replay`, 2; waits: the step cluster |
-| closeCluster of a proxy of the screen: SIGTERM to the proxy alone, so that a browser it opened lives on | waits: the step cluster |
-| closeCluster of a proxy of the screen that stays up after SIGTERM: the SIGKILL goes to its whole group | waits: the step cluster |
-| closeCluster of a proxy of ksproxy start: SIGTERM and SIGKILL go to the proxy alone, as before | waits: the step cluster |
-| the close limit of a cluster kills the proxy of the screen with its group, and that of ksproxy start alone | waits: the step cluster |
-| reapStaleProxies: a stale proxy of the screen that stays up after SIGTERM gets the SIGKILL with its whole group | waits: the step cluster |
-| a Ctrl-C at the terminal while the proxy starts ends it at once, with the lines of before: SKIPPED, it did not start | waits: the step cluster |
-| a Ctrl-C at the terminal while the proxy is probed ends it at once, with the lines of before | waits: the step cluster |
-| ksproxy start runs its proxy in its own process group, which holds the terminal, as before; its pid file names no group | waits: the step cluster |
-| a SIGTERM to ksproxy start alone while the proxy is probed reaches the proxy only at the close, as before | waits: the step cluster |
-| a stop of a start in the screen while the proxy starts ends it at once: a SIGINT to its group, it did not start | waits: the step cluster |
-| a stop of a start in the screen while the proxy is probed ends it at once | waits: the step cluster |
+| a Ctrl-C to the group of the screen leaves the proxy of a start in it alive, and the stop of that start ends it | `cluster`: `a_proxy_of_the_screen_leads_its_own_session_and_sigterm_spares_what_it_started`; the run of `ksproxy start` around it is of the part start |
+| a start in the screen that fails half way, with its cluster up, ends the proxy | `cluster`: `dropping_the_handle_or_the_open_ends_the_proxy_and_the_tunnel`; the run of `ksproxy start` around it is of the part start |
+| a proxy that a killed screen left is found by its pid file and stopped by the next start, as before | `replay`; `cluster`: `the_kind_says_how_many_proxies_of_an_earlier_run_it_closed` |
+| closeCluster of a proxy of the screen: SIGTERM to the proxy alone, so that a browser it opened lives on | `cluster`: `a_proxy_of_the_screen_leads_its_own_session_and_sigterm_spares_what_it_started` |
+| closeCluster of a proxy of the screen that stays up after SIGTERM: the SIGKILL goes to its whole group | `cluster`: `a_proxy_of_the_screen_that_stays_gets_sigkill_with_its_group_and_one_of_start_alone` |
+| closeCluster of a proxy of ksproxy start: SIGTERM and SIGKILL go to the proxy alone, as before | `cluster`: `a_proxy_of_the_screen_that_stays_gets_sigkill_with_its_group_and_one_of_start_alone` |
+| the close limit of a cluster kills the proxy of the screen with its group, and that of ksproxy start alone | `cluster`: `the_close_limit_kills_the_proxy_at_once` |
+| reapStaleProxies: a stale proxy of the screen that stays up after SIGTERM gets the SIGKILL with its whole group | `cluster`: `a_stale_proxy_gets_sigterm_and_then_sigkill_alone_or_with_its_group` |
+| a Ctrl-C at the terminal while the proxy starts ends it at once, with the lines of before: SKIPPED, it did not start | the Ctrl-C reaches the proxy in the group of ksproxy (`a_cluster_opens_with_its_proxy_and_closes`); the run of `ksproxy start` around it is of the part start |
+| a Ctrl-C at the terminal while the proxy is probed ends it at once, with the lines of before | as above; the run of `ksproxy start` around it is of the part start |
+| ksproxy start runs its proxy in its own process group, which holds the terminal, as before; its pid file names no group | `cluster`: `a_cluster_opens_with_its_proxy_and_closes` |
+| a SIGTERM to ksproxy start alone while the proxy is probed reaches the proxy only at the close, as before | the run of `ksproxy start` around it is of the part start |
+| a stop of a start in the screen while the proxy starts ends it at once: a SIGINT to its group, it did not start | `cluster`: `a_stop_of_the_screen_while_the_proxy_starts_sends_sigint_to_its_group_at_once` |
+| a stop of a start in the screen while the proxy is probed ends it at once | `cluster`: `a_stop_of_the_screen_while_the_proxy_starts_sends_sigint_to_its_group_at_once` (the same watch holds through the probe) |
 
 ## test/kube-named.test.js
 
@@ -141,7 +142,7 @@ test/kind-contract.js: `contract`.
 | a refusal of an unknown verb is not sent to the reviewer, and a review never opens a closed thing | `replay`, 3 |
 | ruleWarnings adds a warning for a rule that a missing field stops | `replay`, 3 |
 | the reject list of kubectl proxy drops a path only for what a rule names | `answers` |
-| the proxy of a cluster rejects the paths its own rules do not open, at the open and at a reconnect | `answers`; waits: the step cluster |
+| the proxy of a cluster rejects the paths its own rules do not open, at the open and at a reconnect | `cluster`: `the_proxy_starts_with_the_paths_that_the_rules_do_not_open`; a reconnect calls `open` again (part start) |
 | a rule that writes a guarded word but does not open its path gets one warning, and a rule that works none | `replay`, 14 |
 | a word that touches an open part of a pattern is not written: the gate refuses, and the rule gets a warning | `replay`, 32; `answers` |
 | a regex rule with "=" or an escaped character in a piece writes the whole command for kustomize | `replay`, 5; `answers` |
@@ -269,12 +270,12 @@ test/kind-contract.js: `contract`.
 | openMaster gives the words to the ssh that opens the connection only, before --, and none without the fields | the fields of the ssh connection are checked by ksp-base (`check_identity_file`, `check_ssh_options`, `jumps`); what ssh gets is of the part ssh |
 | openMaster refuses a missing file, a folder and a named pipe before anything runs, and nothing hangs | the fields of the ssh connection are checked by ksp-base (`check_identity_file`, `check_ssh_options`, `jumps`); what ssh gets is of the part ssh |
 | openMaster never reads the file: a file with mode 0000 passes the check | the fields of the ssh connection are checked by ksp-base (`check_identity_file`, `check_ssh_options`, `jumps`); what ssh gets is of the part ssh |
-| the ssh kind accepts and keeps both fields, keeps them out of its record, and still refuses an unknown key | waits: the step cluster |
+| the ssh kind accepts and keeps both fields, keeps them out of its record, and still refuses an unknown key | of the part ssh |
 | the kubernetes tunnel accepts and keeps both fields, and still refuses an unknown key | `answers`: `default.validate` |
-| openCluster gives both fields of its tunnel to openMaster; the handle keeps neither | waits: the step cluster |
+| openCluster gives both fields of its tunnel to openMaster; the handle keeps neither | `cluster`: `the_ssh_of_the_tunnel_gets_its_key_and_settings_and_the_handle_keeps_neither` |
 | checkTunnel of a service target accepts and keeps both fields, and only when they are given | the fields of the ssh connection are checked by ksp-base (`check_identity_file`, `check_ssh_options`, `jumps`); what ssh gets is of the part ssh |
 | the same-server rule of service tunnels: every target behind one first server gives the same fields, or none | the fields of the ssh connection are checked by ksp-base (`check_identity_file`, `check_ssh_options`, `jumps`); what ssh gets is of the part ssh |
-| sharedMasters opens the connection of a first server with the fields given to its first open | waits: the step cluster |
+| sharedMasters opens the connection of a first server with the fields given to its first open | of the part ssh |
 
 ## test/identity-file-protect.test.js
 
@@ -283,17 +284,17 @@ test/kind-contract.js: `contract`.
 | secretFiles of the ssh and Kubernetes kinds give the key files; routeKeyFiles gives those of the service tunnels | of the part inventory (`routeKeyFiles`, `otherSecretFiles`, the check of a local folder) and ksp-base (`known_hosts_files`); this part gives `secret_files` (`answers`) |
 | knownHostsFiles: the absolute UserKnownHostsFile of options, ~/ expanded, never one with % or a relative one | of the part inventory (`routeKeyFiles`, `otherSecretFiles`, the check of a local folder) and ksp-base (`known_hosts_files`); this part gives `secret_files` (`answers`) |
 | the UserKnownHostsFile of options is kept from local targets in the four places | of the part inventory (`routeKeyFiles`, `otherSecretFiles`, the check of a local folder) and ksp-base (`known_hosts_files`); this part gives `secret_files` (`answers`) |
-| UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | waits: the step cluster |
+| UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | of the parts ssh, local and start |
 | otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | of the part inventory (`routeKeyFiles`, `otherSecretFiles`, the check of a local folder) and ksp-base (`known_hosts_files`); this part gives `secret_files` (`answers`) |
 | ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | of the part inventory (`routeKeyFiles`, `otherSecretFiles`, the check of a local folder) and ksp-base (`known_hosts_files`); this part gives `secret_files` (`answers`) |
-| start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | waits: the step cluster |
+| start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | of the parts local, start and commands |
 
 ## test/identity-file-start.test.js
 
 | Case | Covered by |
 | --- | --- |
-| start: an ssh target opens with the key and the settings, a missing key skips its target, nothing reaches the agent | waits: the step cluster |
-| start: a Kubernetes tunnel opens with the key and the settings, a missing key skips its cluster | `replay`, 3; waits: the step cluster |
+| start: an ssh target opens with the key and the settings, a missing key skips its target, nothing reaches the agent | of the parts ssh and start |
+| start: a Kubernetes tunnel opens with the key and the settings, a missing key skips its cluster | `replay`, 3; `cluster`: `the_ssh_of_the_tunnel_gets_its_key_and_settings_and_the_handle_keeps_neither`; the skip of a missing key is of the part start |
 | doctor: the target with a missing key is SKIPPED, then FAIL with the reason, and the others are checked | `replay`, 2 |
 
 ## test/portforward-connection.test.js

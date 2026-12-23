@@ -272,10 +272,10 @@ pub fn call(function: &str, a: &mut [Value]) -> Result<Value, String> {
             let env = env(&second["env"]);
             let secret_files = texts(&second["secretFiles"]);
             let mut o = opened(&first["target"]);
-            o.held = Some(Arc::new(ClusterHandle {
-                tunnel: first["handle"]["tunnel"].clone(),
-                state: text(&first["handle"]["state"]).to_owned(),
-            }));
+            o.held = Some(Arc::new(ClusterHandle::recorded(
+                first["handle"]["tunnel"].clone(),
+                text(&first["handle"]["state"]),
+            )));
             if first["secretFilesProblem"] == json!(true) {
                 o.extras.insert("secretFilesProblem".into(), true.into());
             }

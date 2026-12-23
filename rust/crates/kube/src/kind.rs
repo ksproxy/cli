@@ -8,11 +8,12 @@ use ksp_base::block::{self, block_warnings};
 use ksp_base::checks::{self, Checked, InventoryError};
 use ksp_base::traits::{
     Boxed, CheckCtx, Checkup, CloseLimit, CommandCtx, Decided, Detail, ForCheckCtx, Kind, Names, OpenCtx, OpenFailed,
-    Opened, RecordCtx, Secrets, SessionFile, Spawn, Tool, ValidateCtx,
+    Opened, PasswordLogin, PlaceFile, RecordCtx, Secrets, SessionFile, Spawn, Stop, Tool, ValidateCtx,
 };
-use ksp_base::{Env, Object, exec, js, local_folder, paths, refs, shared, spans};
+use ksp_base::{Env, Object, exec, js, local_folder, login_texts, paths, refs, shared, spans};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 const KUBE_KEYS: [&str; 10] = [
@@ -220,6 +221,103 @@ fn down_text(name: &str, state: &str) -> String {
     }
 }
 
+fn handle_of(opened: &Opened) -> Option<&ClusterHandle> {
+    opened
+        .held
+        .as_ref()
+        .and_then(|held| held.downcast_ref::<ClusterHandle>())
+}
+
+/// The private file of the value of a source, written for the program that reads it.
+async fn placed(
+    ctx: &OpenCtx<'_>,
+    name: &str,
+    key: &str,
+    value: &str,
+    stop: Option<Stop>,
+) -> Result<String, OpenFailed> {
+    let file = PlaceFile {
+        target: name,
+        key,
+        value,
+        secrets: ctx.secrets,
+        stop,
+    };
+    Ok(ctx.files.place(file).await?)
+}
+
+/// `open` of the kind. A kubeconfig and a key from a source are written to private files first; a tunnel with
+/// `passwordEnv` logs in through one login of the helper; with an identity file it can open with the key alone when the
+/// value was not found.
+async fn open_target(t: &Object, ctx: OpenCtx<'_>) -> Result<Opened, OpenFailed> {
+    let name = text(t, "name");
+    let mut target = t.clone();
+    let kubeconfig = get(t, "kubeconfig");
+    if refs::is_secret_ref(kubeconfig) {
+        let value = js::to_text(kubeconfig);
+        let path = placed(&ctx, &name, "kubeconfig", &value, Some(ctx.stop.clone())).await?;
+        target.insert("kubeconfig".into(), path.into());
+    }
+    let tunnel = get(t, "tunnel");
+    if let Some(key) = tunnel.get("identityFile").filter(|key| refs::is_secret_ref(key)) {
+        let path = placed(&ctx, &name, "tunnel.identityFile", &js::to_text(key), None).await?;
+        if let Some(Value::Object(tunnel)) = target.get_mut("tunnel") {
+            tunnel.insert("identityFile".into(), path.into());
+        }
+    }
+    let secret = tunnel.get("passwordEnv").and_then(Value::as_str);
+    let missing = secret.and_then(|name| ctx.missing_secrets?.get(name));
+    let mut way = tunnel.as_object().cloned().unwrap_or_default();
+    way.insert("name".into(), name.clone().into());
+    let password = match (secret, ctx.askpass, missing) {
+        (Some(secret), Some(askpass), None) => Some(PasswordLogin {
+            askpass,
+            way: &way,
+            value: ctx.secrets.get(secret).map_or("", String::as_str),
+            reconnect: ctx.reconnect,
+        }),
+        _ => None,
+    };
+    let saved = password.is_some();
+    // At a reconnect, and with the key alone, the stop goes to the ssh of the tunnel, which cannot ask a question.
+    let alone = (ctx.reconnect || missing.is_some()) && !saved;
+    let files = ctx.files.clone();
+    let opening = cluster::Opening {
+        target: &target,
+        session_dir: ctx.session_dir,
+        ssh: ctx.ssh.clone(),
+        stop: (alone || saved).then(|| ctx.stop.clone()),
+        batch: alone,
+        group: ctx.in_screen,
+        screen_stop: ctx.in_screen.then(|| ctx.stop.clone()),
+        password,
+        hide: Arc::new(move |text: &str| files.hide(text)),
+    };
+    let opened = cluster::open_cluster(opening, ctx.env)
+        .await
+        .map_err(|failed| match missing {
+            Some(missing) => OpenFailed::from(login_texts::key_alone_text(&failed.error, missing)),
+            None => failed,
+        })?;
+    let state = opened.handle.state.clone();
+    let mut extras = Object::new();
+    if ctx.secret_files_problem.is_some_and(|problem| !problem.is_empty()) {
+        extras.insert("secretFilesProblem".into(), true.into());
+    }
+    let notes = secret
+        .filter(|_| !opened.unused_secrets.is_empty())
+        .map(login_texts::not_needed);
+    Ok(Opened {
+        target: t.clone(),
+        extras,
+        warn: (state != "up").then(|| down_text(&name, &state)),
+        notes: notes.into_iter().collect(),
+        unused_secrets: opened.unused_secrets,
+        held: Some(Arc::new(opened.handle)),
+        tunnel: None,
+    })
+}
+
 fn sample_entry() -> Object {
     let entry = json!({
         "name": "lab",
@@ -375,8 +473,15 @@ impl Kind for KubeKind {
         entries.iter().flat_map(of).collect()
     }
 
-    fn reap_stale<'a>(&'a self, _socket_dir: &'a str, _env: &'a Env) -> Boxed<'a, Vec<String>> {
-        Box::pin(std::future::ready(Vec::new()))
+    fn reap_stale<'a>(&'a self, socket_dir: &'a str, _env: &'a Env) -> Boxed<'a, Vec<String>> {
+        Box::pin(async move {
+            let reaped = cluster::reap_stale_proxies(socket_dir, None, Duration::from_millis(2000)).await;
+            if reaped > 0 {
+                vec![format!("closed {reaped} proxy process(es) left by an earlier run")]
+            } else {
+                Vec::new()
+            }
+        })
     }
 
     fn prepare(&self, targets: &[Object], env: &Env) -> Result<BTreeMap<String, Value>, String> {
@@ -405,10 +510,22 @@ impl Kind for KubeKind {
         !get(target, "tunnel").is_null()
     }
 
-    fn open<'a>(&'a self, _target: &'a Object, _ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
-        Box::pin(std::future::ready(Err(OpenFailed::from(
-            "the proxy is not ported yet".to_owned(),
-        ))))
+    fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
+        Box::pin(open_target(target, ctx))
+    }
+
+    fn close<'a>(&'a self, opened: &'a Opened, _env: &'a Env) -> Boxed<'a, ()> {
+        Box::pin(async move {
+            if let Some(handle) = handle_of(opened) {
+                handle.close(cluster::GRACE, cluster::KILL).await;
+            }
+        })
+    }
+
+    fn on_close_timeout(&self, opened: &Opened) {
+        if let Some(handle) = handle_of(opened) {
+            handle.kill();
+        }
     }
 
     fn close_limit(&self) -> Option<CloseLimit> {
@@ -487,12 +604,14 @@ impl Kind for KubeKind {
         "connection is back"
     }
 
-    fn doctor<'a>(&'a self, _ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
-        Box::pin(std::future::ready(Checkup {
-            ok: false,
-            detail: "the check is not ported yet".into(),
-            way_out: None,
-        }))
+    fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
+        let port = get(&ctx.opened.target, "proxyPort")
+            .as_u64()
+            .and_then(|p| u16::try_from(p).ok());
+        Box::pin(async move {
+            // A target without a port has no proxy to ask: port 0 takes no connection.
+            cluster::version_check(port.unwrap_or_default(), ctx.time_limit, Some(ctx.stop)).await
+        })
     }
 
     fn decide(&self, target: &Object, input: &Value, env: &Env) -> Decided {
