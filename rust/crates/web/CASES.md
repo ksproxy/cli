@@ -97,16 +97,6 @@ Tests in `src/data_tests.rs`, with the recorded answers of `web.data` (answers_a
 | inventoryOf: the valid inventory of a Project, null for one whose file is not valid; LINE_STATES | the_inventory_of_a_project_and_the_states_of_the_lines |
 | sessionView with a tally of the caller reads no log; sessionTargets reads the session file alone | with_a_tally_of_the_caller_no_log_is_read_and_session_targets_reads_the_session_file_alone |
 
-## test/web-state-parts.test.js (the parts that test src/web/read.js)
-
-Tests in `src/read_tests.rs`, with the recorded answers of `web.read`. That of `read.rs` that the other cases reach
-through the state (first read, older lines, one record) is tested there too.
-
-| Test | Rust |
-| --- | --- |
-| sessionForwards: none, no file, the same stamp, a broken file, and a list | session_forwards_none_no_file_the_same_stamp_a_broken_file_and_a_list |
-| tokenDates: none, a token, and a named pipe or a large file in its place without a wait | token_dates_none_a_token_and_a_pipe_or_a_large_file_in_its_place |
-
 ## test/warn-message.test.js
 
 | Test | Rust |
@@ -120,3 +110,98 @@ through the state (first read, older lines, one record) is tested there too.
 | --- | --- |
 | the page reads a valid file in the new form as one in the older form, and the entries of a file that is not valid in each form | a_file_in_the_new_form_reads_as_one_in_the_older_form |
 | the page says why a file with a key twice is refused and shows the entries that are left of it, and none of another object than "targets" | a_file_with_a_key_twice_is_refused_and_shows_what_is_left |
+
+## test/web-state.test.js
+
+Tests in `src/state_tests.rs`, with the_call_of_a_line_for_the_rule_test for `testLine`.
+
+| Test | Rust |
+| --- | --- |
+| nothing is read before open and after close, and no timer is left | nothing_is_read_before_open_and_after_close |
+| counts for each hour, minute and rule, over midnight | counts_for_each_hour_minute_and_rule_over_midnight |
+| lines with ruleAt: counted at the index of the file for its version, or by the text in the rules history; the record shows the text | lines_with_rule_at_are_counted_by_the_version_of_the_file_or_the_history |
+| a log renamed between two reads loses no line, and an old place gives its own line until its file is gone | a_log_renamed_between_two_reads_loses_no_line |
+| 2,100 lines of 27,000 characters stay under the limit, also with five projects | many_long_lines_stay_under_the_limit_also_with_five_projects |
+| 5,000 connections of a port push no call out, in the first read and as they come | many_connections_of_a_port_push_no_call_out |
+| each state of a target: from the log while start opens here, then from session.json joined with the log | each_state_of_a_target |
+| a project of another start: opening elsewhere from the log, stopped after CLOSED, and a port with a localPort | a_project_of_another_start |
+| a target_skipped before session_start stays, with the missing secret of its text | a_target_skipped_before_session_start_stays_with_the_missing_secret |
+| a running call, ended, and one whose session died | a_running_call_ended_and_one_whose_session_died |
+| 10,000 refused calls with 10,000 made-up target names are one count | many_refused_calls_with_made_up_names_are_one_count |
+| a target of each kind, a port forward and extraCaFiles with marks: only fieldsOf, rulesOf, names and states leave | a_target_of_each_kind_only_fields_rules_names_and_states_leave |
+| the JSON view of an inventory that is not valid, with a mark in every field and a field of a later version: no mark in the whole stream, every value [hidden] | the_json_view_of_an_invalid_inventory_shows_no_mark |
+| a broken inventory, one that cannot be read, a broken session.json and a projects folder that cannot be read | a_broken_inventory_session_file_and_projects_folder |
+| no connection to the control socket of this start, and one for each change of the session.json of another | no_connection_to_the_control_socket_of_this_start_and_one_for_each_change_of_another |
+| told: only good names, sources and dates; remembered null; stopping; the default project; projects | told_only_good_names_sources_and_dates |
+| a project added later is read and followed; one that is gone is no longer; a read that fails is tried again | a_project_added_later_is_read_and_followed_and_a_failed_read_is_tried_again |
+| the text an agent typed stands in its log line as typed, and nothing of the connection of the target leaves with it | the_text_an_agent_typed_stands_in_its_line_and_nothing_of_the_connection |
+| records: a call whole with its detail, a line of no entry, and a place that is no line | a_record_of_a_call_whole_with_its_detail |
+| records hold the bare command: no from before it, no rule, size, reason or review after it; the line of the table keeps them | records_hold_the_bare_command |
+| records and lines: the code of a web answer shows as the status, and an httpStatus out of range is ignored | the_code_of_a_web_answer_shows_as_the_status |
+| older gives OLDER_LINES lines, from older files too | older_gives_older_lines_from_older_files_too |
+| what the follower gives that is no entry, an entry that gives no cells, and lines read while closing | what_is_no_entry_an_entry_that_gives_no_cells_and_lines_read_while_closing |
+| a log that is a folder, an older file that is a folder, and older files left out of the first read | a_log_that_is_a_folder_and_older_files_left_out_of_the_first_read |
+| the sessions: a tick that waits is not started twice, a close during the wait sends nothing, and a read that throws | a_tick_that_waits_is_not_started_twice_and_a_read_that_throws |
+| an onChange that throws does not stop the state | an_on_change_that_panics_does_not_stop_the_state |
+| a project added later: its first read keeps only the lines that stay, they go out once, and a removed project sends nothing | a_project_added_later_keeps_only_the_lines_that_stay_and_a_removed_one_sends_nothing |
+| a project added later with six full log files stays within 64 MB of heap | a_project_added_later_with_six_full_log_files_sends_at_most_the_lines_kept |
+| the first read counts the calls of a target that only the session has, with the rules of the session | the_first_read_counts_the_calls_of_a_target_that_only_the_session_has |
+| the names start tells are at most 1,000, and a secret file of a kind is never listed | the_names_start_tells_are_at_most_1000_and_no_file_of_a_secret_is_listed |
+| the paths line: once, in the picture, only node and bin, whatever the options hold; in no other line, record, older line or error | the_paths_line_once_in_the_picture_only |
+| the paths line by default: this node and bin/ksproxy.js of this tree | the_paths_line_by_default_names_the_program_file |
+| told {ended}: the project is no longer run by this start, with its secrets, and a bad name is ignored | told_ended_the_project_is_no_longer_run_by_this_start |
+
+## test/web-state-parts.test.js
+
+The recorded answers of `web.lines`, `web.tally` and `web.project-lines` are checked in `answers_as_node` of each.
+
+| Test | Rust |
+| --- | --- |
+| the command of a log line is whole up to 3,500 characters; a longer one is cut at a character and says so | lines_tests: the_command_of_a_log_line_is_whole_up_to_3500_characters |
+| the json of a target line: a tree built value by value, texts, numbers, booleans and lists of texts, anything else [hidden], and capped | lines_tests: the_json_of_a_target_line_is_built_value_by_value_and_capped |
+| the lines take only values of the right type, by name | lines_tests: the_lines_take_only_values_of_the_right_type_by_name |
+| the tally: a line without a ts, a running call of another start, and at most MAX_RUNNING calls | tally_tests: a_line_without_a_ts_a_running_call_of_another_start_and_at_most_max_running_calls |
+| ruleOf: the rule of each call | tally_tests: rule_of_each_call |
+| ruleOf: a newer line by its ruleAt; at the index of the file when its version is that of the file, else by the text in the history | tally_tests: a_newer_line_is_counted_by_its_rule_at |
+| sessionForwards: none, no file, the same stamp, a broken file, and a list | read_tests: session_forwards_none_no_file_the_same_stamp_a_broken_file_and_a_list |
+| the hour of a call is its own local hour, also in the hour that the clock goes back | tally_tests: the_hour_of_a_call_is_its_own_local_hour_also_when_the_clock_goes_back |
+| the tally keeps at most MAX_NAMES targets and secrets, and a missing secret only from the exact text | tally_tests: at_most_max_names_and_a_missing_secret_only_from_the_exact_text |
+| a missing secret is also read from the ssh login that tried the key alone, and only from its exact end | tally_tests: a_missing_secret_is_also_read_from_the_login_that_tried_the_key_alone |
+| the secrets of a project name the saved passwords of service tunnels, routes of port forwards and new clusters, by kind and name only | project_lines_tests: the_saved_passwords_of_tunnels_routes_and_new_clusters_by_kind_and_name_only |
+| tokenDates: none, a token, and a named pipe or a large file in its place without a wait | read_tests: token_dates_none_a_token_and_a_pipe_or_a_large_file_in_its_place |
+| pathsLine takes node and bin field by field, and clips or nulls what is no text | lines_tests: paths_line_takes_node_and_bin_field_by_field |
+| every unmatched refusal of the allowlist has a short that ruleOf knows | tally_tests: rule_of_each_call (the two shorts). The scan of src/allowlist.js reads JavaScript; crates/base makes these shorts and its recorded answers hold them |
+
+## test/web-page-safety.test.js
+
+| Test | Rust |
+| --- | --- |
+| the folder of the page holds the files that the server serves, with their types, and nothing else | server step |
+| no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet | stays JavaScript (the files of the page) |
+| the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js, theme-init.js and panels.js | stays JavaScript (the files of the page) |
+| the licence comment of the vendored style sheet is the one place of an address: first bytes, first */, Pico only, that file only | stays JavaScript (the files of the page) |
+| the licence of Pico is a file next to its style sheet: MIT, with the copyright line of the package | stays JavaScript (the files of the page) |
+| the name of the SVG space is allowed once, in dom.js only; any other address there, or anywhere else, is refused | stays JavaScript (the files of the page) |
+| every word of the list is used on some screen, and every word of the table of the plan is in the list | stays JavaScript (the files of the page) |
+| titles and labels begin with a capital, values do not, and a warning has at most 8 words | stays JavaScript (the files of the page) |
+| the counter of own words counts the words of the list that stand in a text, and no word of the data | stays JavaScript (the files of the page) |
+| at most 36 words of its own on each screen and 30 in each popup, data not counted | stays JavaScript (the files of the page) |
+| the Commands screen: its sentences are at most 20 words, and no option sentence is shown twice on one screen state | stays JavaScript (the files of the page) |
+| no sentence: a text of its own is a word or a few, only a warning is longer | stays JavaScript (the files of the page) |
+| the cells of the page are those of logFields, for every entry of the golden test and the port events | stays JavaScript (the files of the page) |
+| state.js makes the lines of the golden entries: the line of the stream equals logFields | the_line_of_the_stream_holds_the_cells_of_log_fields; that the page draws them stays JavaScript |
+| no screen holds a host, a port, a user, a database, a folder, a file, a program, a tunnel or a jump of a target | a_target_of_each_kind_only_fields_rules_names_and_states_leave (what leaves); Root: crates/ksproxy/tests/web_page_safety.rs (the screens) |
+| no screen holds a host, in a text or in any attribute, when the lines hold a marker in every field that a later version could add | stays JavaScript (the files of the page) |
+| shown holds the value of every attribute, so a title with the raw line would be seen | stays JavaScript (the files of the page) |
+| the paths of node and of the script are on the Agents screen only, and only with Full paths on, for the machine here | stays JavaScript (the files of the page) |
+
+## test/credentials.test.js and test/secret-texts.test.js (the parts of src/web)
+
+Tests in `src/project_lines_tests.rs`.
+
+| Test | Rust |
+| --- | --- |
+| the web page lists the names of secrets of sources, and no file or command | the_names_of_secrets_of_sources_and_no_file_or_command |
+| the web page: a missing secret of each new text, and a variable of env has nothing to set in the store | a_missing_secret_of_each_new_text_and_a_variable_of_env |
+| the JSON view names secret and env sources, and never the path of a file or the args of bash | the_json_view_names_secret_and_env_sources_and_never_a_path_or_a_line_of_bash |
+| the web page lists the files of the tunnels, port forwards and new clusters that come from the store | the_files_of_tunnels_port_forwards_and_new_clusters_that_come_from_the_store |

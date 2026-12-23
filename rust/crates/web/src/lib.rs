@@ -12,6 +12,7 @@ pub mod process;
 mod project_lines;
 mod read;
 pub mod rules_history;
+mod state;
 mod tally;
 #[cfg(test)]
 mod testing;
