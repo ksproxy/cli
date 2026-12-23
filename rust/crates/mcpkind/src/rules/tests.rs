@@ -473,3 +473,53 @@ fn forms_a_block_rule_does_not_see() {
         }
     }
 }
+
+// mcpBlockWarnings on rules that were not checked: it reads of the allow rule only what Node reads, in Node's order.
+#[test]
+fn the_dead_rule_warnings_of_unchecked_rules_are_those_of_node() {
+    let warn = |allow: Value, block: Value| mcp_block_warnings(&[allow], &[block]);
+    let dead = vec!["allow[0]: this rule never allows anything: block[0] blocks every call it matches".to_owned()];
+    assert_eq!(warn(json!({ "tool": "read" }), json!("READ")), Ok(dead));
+    assert_eq!(warn(json!({ "tool": "read" }), json!("other")), Ok(Vec::new()));
+    for (allow, block, thrown) in [
+        (json!({ "tool": 5 }), json!("x"), "tool.toLowerCase is not a function"),
+        (
+            json!({}),
+            json!("x"),
+            "Cannot read properties of undefined (reading 'toLowerCase')",
+        ),
+        (
+            json!(5),
+            json!("x"),
+            "Cannot read properties of undefined (reading 'toLowerCase')",
+        ),
+        (
+            json!({ "tool": null }),
+            json!("x"),
+            "Cannot read properties of null (reading 'toLowerCase')",
+        ),
+        (
+            json!(null),
+            json!("x"),
+            "Cannot read properties of null (reading 'arguments')",
+        ),
+        (
+            json!({ "tool": "x" }),
+            json!({ "tool": "x", "arguments": { "k": "v" } }),
+            "Cannot convert undefined or null to object",
+        ),
+    ] {
+        assert_eq!(
+            warn(allow.clone(), block.clone()),
+            Err(thrown.to_owned()),
+            "{allow} {block}"
+        );
+    }
+}
+
+// The arguments of a call can hold anything, a secret too.
+#[test]
+fn a_call_shows_no_arguments_where_it_is_written_for_a_fault() {
+    let call = read_call(&json!({ "tool": "x", "arguments": { "k": "value-that-stays-out" } })).unwrap();
+    assert_eq!(format!("{call:?}"), "Call { tool: \"x\", arguments: *** }");
+}

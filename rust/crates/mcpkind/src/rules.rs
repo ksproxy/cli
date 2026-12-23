@@ -387,11 +387,17 @@ pub fn allowing_rule<'a>(allow: &'a Value, tool: &str, args: &Object) -> Result<
 
 /// A block rule sees the tool name in any letter case.
 fn same_tool(rule: &Value, tool: &str) -> Result<bool, Thrown> {
-    match rule_tool(rule)? {
-        Some(Value::String(name)) => Ok(js::lower(name) == js::lower(tool)),
+    let name = lower_name(rule_tool(rule)?, "ruleTool(...)")?;
+    Ok(name == js::lower(tool))
+}
+
+/// `value.toLowerCase()` of a tool name, `what` being how the error names a value that has none.
+fn lower_name(value: Option<&Value>, what: &str) -> Result<String, Thrown> {
+    match value {
+        Some(Value::String(name)) => Ok(js::lower(name)),
         None => Err("Cannot read properties of undefined (reading 'toLowerCase')".to_owned()),
         Some(Value::Null) => Err("Cannot read properties of null (reading 'toLowerCase')".to_owned()),
-        Some(_) => Err("ruleTool(...).toLowerCase is not a function".to_owned()),
+        Some(_) => Err(format!("{what}.toLowerCase is not a function")),
     }
 }
 
@@ -619,20 +625,30 @@ pub fn blocks_tool(block: Option<&Value>, tool: &str) -> Result<bool, Thrown> {
     Ok(false)
 }
 
-/// Whether the block rule matches every call that the allow rule allows.
+/// Whether the block rule matches every call that the allow rule allows. It reads of the allow rule what Node reads, in
+/// its order: the arguments, the tool, and the entries only where the block rule names a value.
 fn covers(block_rule: &Value, allow_rule: &Value) -> Result<bool, Thrown> {
-    let allowed = named(allow_rule)?;
-    let tool = rule_tool(allow_rule)?.and_then(Value::as_str).unwrap_or_default();
-    if !same_tool(block_rule, tool)? {
+    let arguments = rule_arguments(allow_rule)?;
+    let tool = rule_tool(allow_rule)?;
+    let name = lower_name(rule_tool(block_rule)?, "ruleTool(...)")?;
+    if name != lower_name(tool, "tool")? {
         return Ok(false);
     }
-    Ok(named(block_rule)?.iter().all(|(name, value)| {
+    for (name, value) in named(block_rule)? {
+        if value == "*" {
+            continue;
+        }
+        let allowed = entries(arguments.as_deref())?;
         let negative = value.as_str().is_some_and(block::negative_look);
-        value == "*"
-            || allowed
+        if negative
+            || !allowed
                 .iter()
-                .any(|(n, v)| n == name && strict_equals(v, value) && !negative)
-    }))
+                .any(|(n, v)| n.as_ref() == name && strict_equals(v, &value))
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The warnings of start and check: the slow regex values of the block rules, then each allow rule that a block rule

@@ -148,3 +148,23 @@ fn structured_content_that_is_deep() {
     let notice = "[structured content nested more than 1000 levels deep, not shown]";
     assert_eq!(shown(nested(MAX_ANSWER_DEPTH + 1)).stdout, notice);
 }
+
+// A text of the server loses every mark that turns the direction of what follows.
+#[test]
+fn no_direction_mark_leaves_an_answer() {
+    let marks = [
+        '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    ];
+    let message: String = marks.iter().flat_map(|mark| ['a', *mark]).collect();
+    let with = AnswerCtx {
+        max_bytes: 1000,
+        seconds: 60.0,
+        hidden: &[],
+        oauth: false,
+    };
+    let answer = answer_of(&Outcome::Rpc { code: None, message }, &with);
+    assert_eq!(
+        answer.stderr,
+        format!("the MCP server answered with an error: {}", "a ".repeat(marks.len()))
+    );
+}

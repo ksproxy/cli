@@ -368,3 +368,24 @@ fn every_form_that_is_refused() {
         assert_eq!(problem(argv).as_deref(), Some(expected), "{argv}");
     }
 }
+
+// Each rule of a version and of a digest, one step past what it takes.
+#[test]
+fn what_is_one_step_past_a_pin_is_refused() {
+    let hint = "write the package as name@1.2.3 or @scope/name@1.2.3";
+    assert_eq!(
+        problem(r#"["npx","-p","a@1.2.3","-p","b","x"]"#),
+        Some(format!("npx -p b has no exact version; {hint}"))
+    );
+    let four = format!("npx runs a@1.2.3.4 without an exact version; {hint}");
+    assert_eq!(problem(r#"["npx","a@1.2.3.4"]"#), Some(four));
+    let image = |digits: usize| {
+        problem(&format!(
+            r#"["docker","run","-i","--rm","img@sha256:{}"]"#,
+            "a".repeat(digits)
+        ))
+    };
+    assert_eq!(image(64), None);
+    assert!(image(65).is_some_and(|why| why.contains("without a fixed tag")));
+    assert!(image(63).is_some());
+}
