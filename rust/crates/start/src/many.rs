@@ -455,19 +455,23 @@ impl Running {
     // A signal is in this receiver before any session can act on it, so a session that stops at one is never taken for
     // one that ended on its own.
     fn stopping(&self) -> bool {
+        let mut asked = false;
         let mut heard = lock(&self.heard);
         loop {
             match heard.try_recv() {
-                // As the handler of Node, which runs inside the write that the signal comes in: the table ends here.
                 Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
                     self.stopping.store(true, Ordering::SeqCst);
-                    if let Some(table) = &self.table {
-                        table.close();
-                    }
+                    asked = true;
                 }
                 Ok(_) | Err(TryRecvError::Lagged(_)) => {}
                 Err(TryRecvError::Empty | TryRecvError::Closed) => break,
             }
+        }
+        drop(heard);
+        // As the handler of Node, which runs inside the write that the signal comes in: the table ends here, outside the
+        // lock.
+        if asked && let Some(table) = &self.table {
+            table.close();
         }
         self.stopping.load(Ordering::SeqCst)
     }

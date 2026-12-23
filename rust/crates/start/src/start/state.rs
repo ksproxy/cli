@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::Poll;
 
 use ksp_agent::agent_md::agent_md_text;
 use ksp_agent::tools::{OpenState, OpenTarget, Running};
@@ -169,6 +170,8 @@ pub(super) struct Record {
 }
 
 /// Everything one run holds. What keeps a closure of it holds it by `Weak`.
+///
+/// **No call leaves `start` while one of these locks is held**: see `locks.rs`, which tests it.
 pub(super) struct Run {
     pub kinds: Arc<Kinds>,
     pub out: Arc<Output>,
@@ -200,7 +203,7 @@ pub(super) struct Run {
     /// The stop no longer waits for the reconnects: they write no line and no entry.
     pub quiet: AtomicBool,
     pub record: Mutex<Option<Record>>,
-    // The names of the files that each kind gave at its last write.
+    // The names of the files that each kind gave at its last write; its lock is that of the writer of the record.
     kind_files: Mutex<HashMap<String, Vec<String>>>,
     pub session_live: AtomicBool,
     pub first_written: AtomicBool,
@@ -378,10 +381,9 @@ impl Run {
                 return;
             };
             mark_refused(record, reason);
+            // Written again once the session is live: the first write may have taken the record before this.
             if !self.session_live.load(Ordering::SeqCst) {
-                if self.first_written.load(Ordering::SeqCst) {
-                    self.stale.store(true, Ordering::SeqCst);
-                }
+                self.stale.store(true, Ordering::SeqCst);
                 return;
             }
             let record = record.clone();
@@ -406,16 +408,32 @@ impl Run {
         if self.is_stopping() {
             return Ok(());
         }
-        let mut held = lock(&self.record);
-        let (Some(held), Some(facts)) = (held.as_mut(), self.facts.get()) else {
+        // The one writer at a time. Only this lock is held while the kinds are asked.
+        let mut kind_files = lock(&self.kind_files);
+        let Some(facts) = self.facts.get() else {
             return Ok(());
         };
-        let slots = lock(&self.slots);
-        if held.session.contains_key("forwards") {
-            let ports = self.owners.get().map_or_else(Vec::new, |owners| owners.list());
-            held.session.insert("forwards".into(), ports.into());
+        let open: Vec<(&'static str, Arc<Opened>)> = lock(&self.slots)
+            .iter()
+            .filter(|slot| slot.state == SlotState::Open)
+            .filter_map(|slot| Some((slot.kind.names().key, slot.entry.as_ref()?.0.clone())))
+            .collect();
+        let mut made = Vec::new();
+        for kind in kinds {
+            let entries: Vec<&Opened> = open
+                .iter()
+                .filter(|(key, _)| *key == kind.names().key)
+                .map(|(_, opened)| &**opened)
+                .collect();
+            let files = kind.session_files(&entries, &facts.env);
+            let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+            made.push((kind.names().key, names, files));
         }
-        let targets: Vec<Value> = slots
+        // A kind may cut what it lists when it makes its files (the tools of mcp), and the record names what is listed.
+        self.list_again(kinds);
+        // The records after the files: a refusal that came meanwhile is in them.
+        let ports = self.owners.get().map(|owners| owners.list());
+        let targets: Vec<Value> = lock(&self.slots)
             .iter()
             .filter_map(|slot| {
                 let mut record = slot.record.clone()?;
@@ -425,33 +443,62 @@ impl Run {
                 Some(record.into())
             })
             .collect();
-        held.session.insert("targets".into(), targets.into());
-        let dir = held.dir.clone();
-        let mut kind_files = lock(&self.kind_files);
-        for kind in kinds {
-            let entries: Vec<&Opened> = slots
-                .iter()
-                .filter(|slot| slot.state == SlotState::Open && slot.kind.names().key == kind.names().key)
-                .filter_map(|slot| slot.entry.as_ref().map(|(opened, _)| &**opened))
-                .collect();
-            let files = kind.session_files(&entries, &facts.env);
-            let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
-            for name in kind_files.get(kind.names().key).into_iter().flatten() {
+        let (dir, session) = {
+            let mut held = lock(&self.record);
+            let Some(held) = held.as_mut() else {
+                return Ok(());
+            };
+            if let Some(ports) = ports
+                && held.session.contains_key("forwards")
+            {
+                held.session.insert("forwards".into(), ports.into());
+            }
+            held.session.insert("targets".into(), targets.into());
+            (held.dir.clone(), held.session.clone())
+        };
+        for (key, names, files) in made {
+            for name in kind_files.get(key).into_iter().flatten() {
                 if !names.contains(name) {
                     std::fs::remove_file(js::path::join(&[&dir, name])).ok();
                 }
             }
-            kind_files.insert(kind.names().key.to_owned(), names);
+            kind_files.insert(key.to_owned(), names);
             for file in files {
                 write_file(&js::path::join(&[&dir, &file.name]), &file.text)?;
             }
         }
-        let session: Value = held.session.clone().into();
+        let session: Value = session.into();
         write_file(
             &js::path::join(&[&dir, "AGENT.md"]),
             &agent_md_text(&self.kinds, &session),
         )?;
         session::write_session(&dir, &session)
+    }
+
+    // The `tools` of the record of each open slot of these kinds, as the kind gives them now.
+    fn list_again(&self, kinds: &[Arc<dyn Kind>]) {
+        let Some(facts) = self.facts.get() else {
+            return;
+        };
+        let count = lock(&self.slots).len();
+        for at in 0..count {
+            let found = lock(&self.slots).get(at).and_then(|slot| {
+                let asked = kinds.iter().any(|kind| kind.names().key == slot.kind.names().key);
+                let listed = slot.record.as_ref().is_some_and(|record| record.contains_key("tools"));
+                let open = slot.state == SlotState::Open && asked && listed;
+                Some((slot.key.clone(), super::Recorded::of(slot).filter(|_| open)?))
+            });
+            let Some((key, of)) = found else {
+                continue;
+            };
+            let reviewed = lock(&self.review_targets).contains_key(&key);
+            let Some(tools) = super::record_of(facts, &of, reviewed).shift_remove("tools") else {
+                continue;
+            };
+            if let Some(record) = lock(&self.slots).get_mut(at).and_then(|slot| slot.record.as_mut()) {
+                record.insert("tools".into(), tools);
+            }
+        }
     }
 
     /// The health item of an open slot, from its record and its refusal.
@@ -504,6 +551,24 @@ impl Run {
     }
 }
 
+/// What `work` gives, or the text of the panic that ended it at any step; after that it is not looked at again. What
+/// `work` held is dropped with it.
+pub(super) async fn caught<F: std::future::Future>(work: F) -> Result<F::Output, String> {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(
+        |cx| match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx))) {
+            Ok(Poll::Ready(done)) => Poll::Ready(Ok(done)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(panic) => {
+                let text = panic.downcast_ref::<&str>().map(|text| (*text).to_owned());
+                let text = text.or_else(|| panic.downcast_ref::<String>().cloned());
+                Poll::Ready(Err(text.unwrap_or_else(|| "internal error".to_owned())))
+            }
+        },
+    )
+    .await
+}
+
 /// The record of a refused target in session.json: state down and the reason; no other field changes.
 pub(super) fn mark_refused(record: &mut Object, reason: &str) {
     record.insert("state".into(), "down".into());
@@ -531,7 +596,7 @@ fn write_file(file: &str, text: &str) -> Result<(), String> {
 // What a reconnect may use for a secret: for the variables of the secrets of each selected target, and the saved
 // password and the key file and kubeconfig from a source of each connection, the value that `held` gives, when it is
 // not empty, by name.
-pub(super) fn kept_values(slots: &[Slot], held: &Env, connections: &[Object]) -> Env {
+pub(super) fn kept_values(targets: &[(Arc<dyn Kind>, Object)], held: &Env, connections: &[Object]) -> Env {
     let mut kept = Env::new();
     // A reference "env NAME" of credentials keeps the variable NAME, which is what it reads again.
     let mut keep = |reference: &str| {
@@ -540,8 +605,8 @@ pub(super) fn kept_values(slots: &[Slot], held: &Env, connections: &[Object]) ->
             kept.insert(name.to_owned(), value.clone());
         }
     };
-    for slot in slots {
-        for name in &slot.kind.secrets(&slot.target).env {
+    for (kind, target) in targets {
+        for name in &kind.secrets(target).env {
             keep(name);
         }
     }

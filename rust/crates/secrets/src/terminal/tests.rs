@@ -1256,3 +1256,134 @@ async fn the_reader_tells_the_end_of_the_input() {
     let mut keys = none.keys().unwrap();
     assert!(keys.next().await.is_err());
 }
+
+// The reader of `Own` beside another reader of the same terminal: who gets a key is by chance, so each case runs many
+// times. No end of a reader waits for a key that another one took.
+mod rounds {
+    use super::*;
+    use std::os::fd::RawFd;
+    use std::process::Stdio;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    const ROUNDS: usize = 200;
+    /// Far longer than any step takes.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    fn keys_of(side: &OwnedFd) -> Box<dyn Keys> {
+        let own = Own {
+            input: side.as_raw_fd(),
+            output: libc::STDERR_FILENO,
+            interrupt: Arc::new(|| {}),
+        };
+        own.keys().expect("keys")
+    }
+
+    /// `end` of each, on a thread of its own, within the limit.
+    fn end(mut readers: Vec<Box<dyn Keys>>, what: &str) {
+        let (done, over) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for keys in &mut readers {
+                keys.end();
+            }
+            drop(readers);
+            done.send(()).ok();
+        });
+        assert!(over.recv_timeout(LIMIT).is_ok(), "{what}: the end of a reader hangs");
+    }
+
+    /// Another program that reads the same descriptor, until it is told to go.
+    fn thief(fd: RawFd) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        let over = Arc::new(AtomicBool::new(false));
+        let told = over.clone();
+        let thread = std::thread::spawn(move || {
+            let mut piece = [0_u8; 64];
+            while !told.load(Ordering::SeqCst) {
+                let mut wait = libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: poll reads and writes the one entry; read writes into the piece, of the length given.
+                unsafe {
+                    if libc::poll(&raw mut wait, 1, 1) == 1 {
+                        libc::read(fd, piece.as_mut_ptr().cast(), piece.len());
+                    }
+                }
+            }
+        });
+        (over, thread)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_terminal_that_is_not_blocking_is_never_deaf_after_another_reader_took_a_key() {
+        let (mut screen, side, _quiet) = open_terminal();
+        // SAFETY: fcntl with these two commands takes and gives flags only.
+        unsafe {
+            let flags = libc::fcntl(side.as_raw_fd(), libc::F_GETFL);
+            assert_eq!(
+                libc::fcntl(side.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK),
+                0
+            );
+        }
+        for round in 0..ROUNDS {
+            let mut keys = keys_of(&side);
+            let (over, other) = thief(side.as_raw_fd());
+            screen.write_all(b"a\n").unwrap();
+            tokio::time::sleep(Duration::from_millis(3)).await;
+            over.store(true, Ordering::SeqCst);
+            other.join().expect("the other reader");
+            screen.write_all(b"b\n").unwrap();
+            let got = tokio::time::timeout(LIMIT, keys.next()).await;
+            let piece = got.unwrap_or_else(|_| panic!("round {round}: deaf"));
+            assert!(!piece.expect("never an error").is_empty(), "round {round}");
+            end(vec![keys], &format!("round {round}"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn two_readers_of_one_terminal_both_end() {
+        let (mut screen, side, _quiet) = open_terminal();
+        for round in 0..ROUNDS {
+            let (mut one, mut two) = (keys_of(&side), keys_of(&side));
+            screen.write_all(b"x\n").unwrap();
+            let got = tokio::time::timeout(LIMIT, async {
+                tokio::select! {
+                    piece = one.next() => piece,
+                    piece = two.next() => piece,
+                }
+            })
+            .await;
+            got.unwrap_or_else(|_| panic!("round {round}: deaf")).expect("a piece");
+            end(vec![one, two], &format!("round {round}"));
+        }
+    }
+
+    /// A child of a test, which goes also when the test fails.
+    struct Ended(std::process::Child);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            self.0.kill().ok();
+            self.0.wait().ok();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reader_ends_beside_a_child_that_reads_the_terminal() {
+        let (mut screen, side, _quiet) = open_terminal();
+        let _child = Ended(
+            ksp_base::exec::command("cat", &ksp_base::Env::from_process())
+                .stdin(Stdio::from(side.try_clone().expect("the terminal")))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("cat"),
+        );
+        for round in 0..ROUNDS {
+            let keys = keys_of(&side);
+            screen.write_all(b"x\n").unwrap();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            end(vec![keys], &format!("round {round}"));
+        }
+    }
+}

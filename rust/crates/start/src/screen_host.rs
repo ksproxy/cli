@@ -50,4 +50,9 @@ pub trait ScreenHost: Send + Sync {
     fn open(&self) -> Result<(), String>;
     /// Gives the terminal back and forgets every `Registered`; more than once is one close.
     fn close(&self);
+    /// Ready when the screen's own work failed (a panic): the words of it. The terminal is back by then and
+    /// `ksproxy: internal error` is written. Never ready otherwise.
+    fn failed(&self) -> Boxed<'static, String> {
+        Box::pin(std::future::pending())
+    }
 }
