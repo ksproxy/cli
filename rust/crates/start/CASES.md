@@ -96,3 +96,23 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | readSecrets: names and files, what may be missing at a reconnect, a stop after the lookup | `open::the_secrets_of_a_target_are_read_before_it_opens` |
 | healthEvery | `open::the_time_between_two_health_rounds` |
 | prepareTargets | `open::prepare_targets_gives_what_each_kind_prepared_or_the_first_error` |
+
+## start: whole sessions
+
+Against Node itself (`KSPROXY_NODE=... -- --ignored`): `tests/node.rs` (four sessions) and `tests/node_random.rs` (one per seed): the audit log, both streams, the answers of the calls and of reconnect, session.json and AGENT.md.
+
+The tables of the JavaScript files of `start` are being written; the cases below are the ones that have their test.
+
+| Case | Covered by |
+| --- | --- |
+| start: --all opens the targets, serves the session and shuts down cleanly | `start::a_start_opens_its_targets_writes_the_session_and_closes_at_a_ctrl_c` |
+| start: SIGTERM and SIGHUP shut down the same way, each with its reason | `start::a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_reason`, `start::a_hang_up_stops_with_its_own_reason` |
+| start: a target that fails to open is skipped and the rest stay up; with none, exit 1 | `start::a_target_that_does_not_open_is_skipped_and_a_start_with_none_ends_with_1` |
+| start: unknown names, no selection without a terminal, an empty name list, an invalid and a missing inventory, a broken project name | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1`, `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
+| start-inproc: the answers of the picker decide what opens; a cancel | `start::the_answers_of_the_picker_decide_what_opens_and_a_cancel_selects_nothing` |
+| start-inproc: a live session blocks a second start | `start::a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_reason` |
+| start-inproc: a socket path that is too long | `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
+| start-inproc: an output error stops the session with its own reason | `start::an_output_that_fails_stops_the_session` |
+| start-inproc: health checks report a lost and a recovered connection | `start::a_lost_connection_is_reported_down_and_its_return_up` |
+| start-inproc: a stop while an ssh target is opening closes that connection again | `start::a_stop_while_a_target_opens_closes_it_again_and_opens_no_other` |
+| start: the lines of the calls and the counts of CLOSED | `start::the_calls_that_others_write_in_the_log_are_shown_and_counted` |
