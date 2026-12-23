@@ -626,7 +626,100 @@ fn one_line(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::one_line;
+    use super::*;
+    use crate::routes::{RoutesSetup, route_masters};
+    use ksp_kube::routes::Cluster;
+
+    fn object(value: Value) -> Object {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    fn state(listener: Option<Listener>) -> TunnelState {
+        TunnelState {
+            route: object(serde_json::json!({ "host": "bastion1", "jumps": [] })),
+            masters: Weak::new(),
+            down: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            listener: Mutex::new(listener.map(Arc::new)),
+            streams: Arc::default(),
+            runs: Arc::default(),
+        }
+    }
+
+    // startTunnel of src/start.js: a check that ends after the close never makes the tunnel look up again.
+    #[test]
+    fn a_check_that_ends_late_leaves_a_closed_tunnel_down() {
+        let tunnel = state(None);
+        tunnel.shut();
+        assert!(tunnel.marked(true));
+        assert!(tunnel.down());
+    }
+
+    // The close can come between the look of a check at `closed` and its store. By chance, so many times.
+    #[test]
+    fn a_close_that_meets_a_check_leaves_the_tunnel_down() {
+        for round in 0..20_000 {
+            let tunnel = Arc::new(state(None));
+            let go = Arc::new(std::sync::Barrier::new(2));
+            let (other, start) = (tunnel.clone(), go.clone());
+            let closes = std::thread::spawn(move || {
+                start.wait();
+                other.shut();
+            });
+            go.wait();
+            tunnel.marked(true);
+            closes.join().expect("closed");
+            assert!(tunnel.down(), "round {round}");
+        }
+    }
+
+    // `hold` of the tunnel: none while it is down, also with its listener still there.
+    #[tokio::test]
+    async fn a_tunnel_that_is_down_holds_nothing() {
+        let listener = Listener::open(Arc::new(|| Err("no stream in this test".to_owned())))
+            .await
+            .expect("a port");
+        let tunnel = state(Some(listener));
+        assert!(tunnel.hold().is_some());
+        assert!(tunnel.marked(false));
+        assert!(tunnel.hold().is_none(), "down");
+        assert!(!tunnel.marked(true));
+        assert!(tunnel.hold().is_some(), "up again");
+    }
+
+    // The DOWN texts: of a cluster, of a port forward, of a first server. None names the server.
+    #[test]
+    fn the_down_text_of_a_port_forward_names_it_and_that_of_a_cluster_is_the_clusters() {
+        let masters = route_masters(RoutesSetup {
+            env: Env::new(),
+            session_dir: String::new(),
+            logins: None,
+            routes: Vec::new(),
+            cluster: Arc::new(|_, _| Cluster {
+                target: Object::new(),
+                open: false,
+                own: false,
+                problem: None,
+            }),
+            stop: None,
+            own_tunnel: false,
+            start_ms: None,
+        });
+        let said = |route: Value| gone_text(&object(route), "db1", &masters);
+        let tail = "if it stays down, run ksproxy reconnect db1 or ksproxy start again";
+        assert_eq!(
+            said(serde_json::json!({ "host": "bastion1", "jumps": [], "forward": "db-port" })),
+            format!("the route of portforward db-port does not answer: {tail}")
+        );
+        assert_eq!(
+            said(serde_json::json!({ "host": "bastion1", "jumps": [] })),
+            format!("the shared connection of its tunnel does not answer: {tail}")
+        );
+        let cluster = serde_json::json!({ "host": "kubernetes:k1", "kubernetes": "k1", "forward": "db-port" });
+        let of_cluster = masters.gone_text("kubernetes:k1", "db1").expect("a cluster");
+        assert_eq!(said(cluster), of_cluster);
+        assert!(!of_cluster.contains("portforward"), "{of_cluster}");
+    }
 
     #[test]
     fn a_reason_is_put_on_one_line() {
