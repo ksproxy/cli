@@ -18,9 +18,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use again_kind::{Again, Control, REFUSED};
+use ksp_agent::tools::{CallContext, call_tool};
 use ksp_base::broker::Answer;
 use ksp_base::traits::{CallOptions, Kinds};
 use ksp_base::{Env, js};
+use ksp_start::reconnect_cli::{Reconnect, reconnect_command};
 use ksp_start::start::{Host, StartOptions};
 use ksp_start::targets::Named;
 use ksp_wire::broker::ask_call;
@@ -46,6 +48,7 @@ fn needing(name: &str) -> Value {
 
 struct Run {
     world: World,
+    env: Env,
     control: Arc<Control>,
     term: Term,
 }
@@ -89,7 +92,12 @@ fn begin_with(
         host.limits.opening_ms = 600_000;
         adjust(host);
     });
-    Run { world, control, term }
+    Run {
+        world,
+        env,
+        control,
+        term,
+    }
 }
 
 fn exists(path: &str) -> bool {
@@ -1196,7 +1204,9 @@ impl Left {
 
 // Ctrl-C, and the end of the run, with its folders kept.
 async fn stopped(run: Run) -> (Left, i32, String) {
-    let Run { world, control, term } = run;
+    let Run {
+        world, control, term, ..
+    } = run;
     let (code, _, err) = term.stop().await;
     (Left { control, world }, code.expect("no error"), err)
 }
@@ -1423,4 +1433,355 @@ async fn a_reconnect_whose_command_left_before_the_end_still_completes() {
         .await;
     assert_eq!(run.ask("a1").await, reached("a1", &second));
     assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_call_to_a_connecting_target_is_refused_at_once_and_a_skipped_one_is_unknown() {
+    let run = ready(vec![target("a1"), needing("a2")], &[(TWO, "bad-value")]).await;
+    let kinds = kinds_of(&run.control);
+    let env = run.env.clone();
+    let agent_call = async |name: &str| {
+        let stderr = |_: &str| {};
+        let context = CallContext::new(
+            &kinds,
+            &ksp_wire::broker::Link,
+            &env,
+            &stderr,
+            &ksp_wire::listen_status::key_file,
+        );
+        call_tool("agn_call", &json!({"target": name, "command": "ping"}), &context).await
+    };
+    let unknown = agent_call("a2").await.text;
+    assert!(
+        unknown.starts_with("unknown agn target \"a2\". Open targets: "),
+        "{unknown}"
+    );
+    run.control.get().slow.insert("a1".into());
+    let pending = run.reconnecting("a1");
+    open_waits(&run, "a1").await;
+    let refused = Answer {
+        text: format!("REFUSED (agn a1): {C13}"),
+        is_error: true,
+    };
+    assert_eq!(agent_call("a1").await, refused);
+    assert!(run.control.get().calls.is_empty());
+    run.control.let_open();
+    assert_eq!(pending.await.expect("no panic").1, Asked::End(true));
+    let second = run.control.nonces("a1")[1].clone();
+    assert_eq!(agent_call("a1").await, reached("a1", &second));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_during_a_reconnect_closes_the_call_service_before_it_waits() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    let control = run.control.clone();
+    control.get().faults.insert("deaf");
+    let pending = run.reconnecting("a1");
+    run.wait("the open of a1 to wait", || control.deaf.receiver_count() > 0)
+        .await;
+    let (socket, calls) = (run.world.state("s/ctl-sock"), run.world.state("s/call-sock"));
+    let request = json!({"kind": "agn", "name": "a2", "input": "ping", "timeoutSeconds": 5});
+    let Run { world, term, .. } = run;
+    term.signals.send(ksp_start::signals::Signal::Interrupt);
+    term.until("the control socket to go", |_| !exists(&socket)).await;
+    // The wait for the reconnect lasts up to 5 s here: the call service is gone well before.
+    let from = Instant::now();
+    term.until("the call socket to go", |_| !exists(&calls)).await;
+    assert!(from.elapsed() < Duration::from_secs(3));
+    let options = CallOptions {
+        word: Some("agn"),
+        acks: true,
+        leave: None,
+    };
+    let answer = ask_call(&calls, &request, Duration::from_secs(5), options).await.answer;
+    assert!(
+        answer.is_error && answer.text.starts_with("REFUSED (agn a2): the session did not answer"),
+        "{}",
+        answer.text
+    );
+    control.deaf.send_replace(Some(false));
+    let (code, _, err) = term.ended().await;
+    assert_eq!(code, Ok(0));
+    pending.await.expect("no panic");
+    let left = Left { control, world };
+    assert_eq!(left.after_closing(&err, "a2").1, Vec::<Value>::new());
+    assert!(left.control.get().calls.is_empty());
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_on_the_target_is_ended_by_a_stop_that_comes_during_the_wait_of_its_reconnect() {
+    let run = ready_with(vec![target("a1")], |host| {
+        host.limits.call_wait = Duration::from_secs(20)
+    })
+    .await;
+    let call = held_call(&run, "a1").await;
+    let pending = run.reconnecting("a1");
+    run.wait("connecting", || run.record("a1")["state"] == "connecting")
+        .await;
+    let (left, code, err) = stopped(run).await;
+    assert_eq!(code, 0);
+    assert!(call.await.expect("no panic").is_error);
+    pending.await.expect("no panic");
+    let log = left.world.log();
+    let ended: Vec<&Value> = log
+        .iter()
+        .filter(|e| e["target"] == "a1" && e["event"] != "call_start" && e.get("decision").is_some())
+        .collect();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["short"], "session stopped");
+    assert_eq!(ended[0]["reason"], "the session stopped during the call");
+    assert_eq!(left.control.get().events, ["call a1", "close a1"]);
+    assert_eq!(left.control.nonces("a1").len(), 1, "nothing is opened");
+    left.nothing(&err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_on_another_target_is_cut_by_a_stop_at_once_while_a_reconnect_still_runs() {
+    let run = ready_with(vec![target("a1"), target("a2")], limits).await;
+    let control = run.control.clone();
+    let call = held_call(&run, "a2").await;
+    control.get().faults.insert("deaf");
+    let pending = run.reconnecting("a1");
+    run.wait("the open of a1 to wait", || control.deaf.receiver_count() > 0)
+        .await;
+    let Run { world, term, .. } = run;
+    let from = Instant::now();
+    term.signals.send(ksp_start::signals::Signal::Interrupt);
+    assert!(call.await.expect("no panic").is_error);
+    assert!(from.elapsed() < Duration::from_secs(4), "{:?}", from.elapsed());
+    assert!(control.deaf.receiver_count() > 0, "the reconnect still waits");
+    control.deaf.send_replace(Some(false));
+    let (code, _, err) = term.ended().await;
+    assert_eq!(code, Ok(0));
+    pending.await.expect("no panic");
+    let left = Left { control, world };
+    let log = left.world.log();
+    let ended: Vec<&Value> = log
+        .iter()
+        .filter(|e| e["target"] == "a2" && e["event"] != "call_start" && e.get("decision").is_some())
+        .collect();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["short"], "session stopped");
+    left.nothing(&err);
+}
+
+// test/reconnect-projects.test.js: reconnect with several projects.
+
+fn projects(shop: Vec<Value>, ops: Vec<Value>, extra: &[(&str, &str)]) -> (World, Env) {
+    let world = World::new(&json!({}));
+    term::project(&world, "shop", &json!({ "agn": shop }));
+    term::project(&world, "ops", &json!({ "agn": ops }));
+    let mut env = env_of(&world, &[]);
+    env.extend(
+        extra
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+    );
+    (world, env)
+}
+
+fn many(env: &Env, control: &Arc<Control>, every: bool) -> Term {
+    let kinds = kinds_of(control);
+    let all = StartOptions {
+        all: true,
+        ..StartOptions::default()
+    };
+    term::launch_many(
+        env,
+        &[Some("shop"), Some("ops")],
+        every,
+        all,
+        plain(),
+        move |host, _| host.kinds = kinds,
+    )
+}
+
+fn of(env: &Env, name: &str) -> Env {
+    let mut env = env.clone();
+    env.insert("KSPROXY_PROJECT".into(), name.into());
+    env
+}
+
+fn socket_of(world: &World, name: &str, socket: &str) -> String {
+    world.state(&format!("p/{name}/s/{socket}"))
+}
+
+// `ksproxy reconnect`: the exit code and what it printed.
+async fn command(env: &Env, control: &Arc<Control>, project: Option<&str>, name: &str) -> (i32, String, String) {
+    let (io, out, err) = support::kept();
+    let rest = [name.to_owned()];
+    let taken = Reconnect {
+        project,
+        named: project.is_some(),
+        rest: &rest,
+    };
+    let code = reconnect_command(&kinds_of(control), taken, env, &io)
+        .await
+        .expect("no usage error");
+    (code, out.text(), err.text())
+}
+
+// The nonce of the entry that answers a call to `name` in the session of this project.
+async fn nonce_behind(world: &World, project: &str, name: &str) -> String {
+    let request = json!({"kind": "agn", "name": name, "input": "ping", "timeoutSeconds": 5});
+    let options = CallOptions {
+        word: Some("agn"),
+        acks: true,
+        leave: None,
+    };
+    let socket = socket_of(world, project, "call-sock");
+    let text = ask_call(&socket, &request, Duration::from_secs(20), options)
+        .await
+        .answer
+        .text;
+    text.rsplit_once("reached ")
+        .unwrap_or_else(|| panic!("{text}"))
+        .1
+        .to_owned()
+}
+
+fn reconnects_in(world: &World, project: &str) -> usize {
+    let log = std::fs::read_to_string(world.state(&format!("p/{project}/logs/audit.log"))).expect("the log");
+    log.lines().filter(|l| l.contains("\"target_reconnect\"")).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_project_has_its_own_control_socket_and_a_name_of_both_needs_the_project() {
+    let (world, env) = projects(vec![target("web1")], vec![target("web1")], &[]);
+    let control: Arc<Control> = Arc::default();
+    let run = many(&env, &control, false);
+    for name in ["shop", "ops"] {
+        run.shows(&format!("[{name}] Leave this running")).await;
+        let socket = socket_of(&world, name, "ctl-sock");
+        run.until("the control socket", |_| exists(&socket)).await;
+    }
+    let before = [
+        nonce_behind(&world, "shop", "web1").await,
+        nonce_behind(&world, "ops", "web1").await,
+    ];
+    assert_ne!(before[0], before[1]);
+    let opens = control.get().opened.len();
+    let both = "web1 is in more than one running project (ops, shop): add --project NAME\n";
+    assert_eq!(
+        command(&env, &control, None, "web1").await,
+        (1, String::new(), both.into())
+    );
+    assert_eq!(control.get().opened.len(), opens, "nothing was opened");
+    assert!(control.get().closed.is_empty(), "nothing was closed");
+    assert_eq!([reconnects_in(&world, "shop"), reconnects_in(&world, "ops")], [0, 0]);
+
+    let answer = command(&env, &control, Some("shop"), "web1").await;
+    assert_eq!(answer, (0, "agn web1 UP\n".into(), String::new()));
+    let now = [
+        nonce_behind(&world, "shop", "web1").await,
+        nonce_behind(&world, "ops", "web1").await,
+    ];
+    assert_ne!(now[0], before[0], "web1 of shop was opened again");
+    assert_eq!(now[1], before[1], "web1 of ops was not touched");
+    let closed: Vec<String> = control.get().closed.iter().map(|c| c.1.clone()).collect();
+    assert_eq!(closed, [before[0].clone()]);
+    assert_eq!([reconnects_in(&world, "shop"), reconnects_in(&world, "ops")], [1, 0]);
+    let err = run.err.text();
+    let reopen = |name: &str| {
+        err.lines()
+            .any(|l| l.contains(name) && l.contains("REOPEN") && l.ends_with(C12))
+    };
+    assert!(reopen("shop/web1") && !reopen("ops/web1"), "{err}");
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_that_waits_for_every_project_goes_on_once_the_one_that_cannot_open_is_left_out() {
+    let mut refused = needing("o1");
+    refused["tokenEnv"] = "AGN_VAR_TOKEN".into();
+    let (world, env) = projects(vec![target("s1")], vec![refused], &[("AGN_VAR_TOKEN", "refused-value")]);
+    let control: Arc<Control> = Arc::default();
+    control.get().slow.insert("o1".into());
+    let run = many(&env, &control, true);
+    let socket = socket_of(&world, "shop", "ctl-sock");
+    run.until("the control socket of shop", |_| exists(&socket)).await;
+    let asked = socket.clone();
+    let going = tokio::spawn(async move {
+        let mut messages = Vec::new();
+        let result = ask_control(&asked, "s1", |message| {
+            if !matches!(message, Message::End(_)) {
+                messages.push(message);
+            }
+            true
+        })
+        .await;
+        (messages, result)
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!run.out.text().contains("Leave this running"), "ops still opens");
+    assert!(!going.is_finished(), "the reconnect waits");
+    control.let_open();
+    assert_eq!(going.await.expect("no panic"), up("s1"));
+    run.shows("[shop] Leave this running").await;
+    run.shows("Connect your agent (once): ksproxy mcp-template claude --all-projects\n")
+        .await;
+    let err = run.err.text();
+    assert!(err.lines().any(|l| l == "[ops] nothing to open: left out"), "{err}");
+    assert!(!err.contains("CLOSING"), "{err}");
+    assert!(!exists(&socket_of(&world, "ops", "ctl-sock")));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_starts_on_one_state_folder_have_their_own_control_sockets() {
+    let (world, env) = projects(vec![target("s1")], vec![target("o1")], &[]);
+    let control: Arc<Control> = Arc::default();
+    let begin = |name: &str| {
+        let kinds = kinds_of(&control);
+        let all = StartOptions {
+            all: true,
+            ..StartOptions::default()
+        };
+        launch(&of(&env, name), all, plain(), move |host, _| host.kinds = kinds)
+    };
+    let (shop_run, ops_run) = (begin("shop"), begin("ops"));
+    for (name, run) in [("shop", &shop_run), ("ops", &ops_run)] {
+        run.shows("Leave this running").await;
+        let socket = socket_of(&world, name, "ctl-sock");
+        run.until("a control socket", |_| exists(&socket)).await;
+    }
+    let ask = async |name: &str, target: &str| {
+        let mut messages = Vec::new();
+        let result = ask_control(&socket_of(&world, name, "ctl-sock"), target, |message| {
+            if !matches!(message, Message::End(_)) {
+                messages.push(message);
+            }
+            true
+        })
+        .await;
+        (messages, result)
+    };
+    let not = vec![Message::Error("o1 is not part of the running session".into())];
+    assert_eq!(ask("shop", "o1").await, (not, Asked::End(false)));
+    assert_eq!(ask("ops", "o1").await, up("o1"));
+    assert_eq!(
+        command(&env, &control, None, "s1").await,
+        (0, "agn s1 UP\n".into(), String::new())
+    );
+
+    assert_eq!(shop_run.stop().await.0, Ok(0));
+    assert!(!exists(&socket_of(&world, "shop", "ctl-sock")));
+    assert_eq!(ask("shop", "s1").await, (Vec::new(), Asked::Refused));
+    let nonce = nonce_behind(&world, "ops", "o1").await;
+    assert_eq!(
+        command(&env, &control, None, "o1").await,
+        (0, "agn o1 UP\n".into(), String::new())
+    );
+    assert_ne!(nonce_behind(&world, "ops", "o1").await, nonce);
+    let gone = "no running session has a target named s1\n";
+    assert_eq!(
+        command(&env, &control, None, "s1").await,
+        (1, String::new(), gone.into())
+    );
+    let mut closed: Vec<String> = control.get().closed.iter().map(|c| c.0.clone()).collect();
+    closed.sort();
+    assert_eq!(closed, ["o1", "o1", "s1", "s1"]);
+    assert_eq!(ops_run.stop().await.0, Ok(0));
 }
