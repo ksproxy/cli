@@ -64,6 +64,13 @@ pub fn clear(bytes: &mut [u8]) {
     black_box(bytes);
 }
 
+/// Overwrites a text that a JSON value holds, and leaves null.
+pub fn clear_value(value: &mut serde_json::Value) {
+    if let serde_json::Value::String(text) = value.take() {
+        drop(Cleared::from(text));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +86,8 @@ mod tests {
         let mut bytes = *b"s3cret";
         clear(&mut bytes);
         assert_eq!(bytes, [0; 6]);
+        let mut value = "s3cret".into();
+        clear_value(&mut value);
+        assert!(value.is_null());
     }
 }

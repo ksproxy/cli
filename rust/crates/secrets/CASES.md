@@ -193,3 +193,112 @@ Rust alone: `secret_file::a_drop_removes_the_files`.
 | private-files-errors: every case | the parts ssh, kube and data: a shared connection, a proxy, a kafka client file. What they get from here, `C is empty`, is `secret_file::place_gives_a_path_or_writes_the_value` |
 | private-files-protect: every case | `file_limits` of ksp-base (offLimits), the parts local, kube and data (their `decide`) |
 | private-files-start: every case | the part start. What it gets from here: `secret_file::a_folder_and_a_file_of_this_user_alone`, `secret_file::what_is_removed_and_what_is_left`, `secret_file::the_files_of_a_target_and_the_end_of_the_run` |
+
+## test/secret-sources.test.js
+
+Random projects against Node (`tests/cases/secret_sources.mjs`): variables, commands, a store, answers and references, and random calls; every result, question, use of the store and line that is said is compared: `secret_sources::random_projects_do_as_in_node`. The store and the terminal of these tests fail when one is used inside the lock of the other.
+
+| Case | Covered by |
+| --- | --- |
+| a set variable wins over a command, the store and a question | `secret_sources::random_projects_do_as_in_node` |
+| an empty variable counts as not set | `secret_sources::random_projects_do_as_in_node` |
+| a command wins over the store and a question | `secret_sources::random_projects_do_as_in_node` |
+| the store wins over a question | `secret_sources::random_projects_do_as_in_node` |
+| a failed command stops the lookup | `secret_sources::random_projects_do_as_in_node` |
+| variables and commands never open the store | `secret_sources::random_projects_do_as_in_node` |
+| a command runs inside exclusive with commandEnv, and once per name | `secret_sources::one_command_for_lookups_at_once`, `secret_sources::the_environment_of_bash` |
+| a failed command runs once per name too | `secret_sources::random_projects_do_as_in_node` |
+| the signal reaches the command | `secret_sources::a_stop_ends_the_command` |
+| a name the store does not hold goes on to the question | `secret_sources::random_projects_do_as_in_node` |
+| a locked store gives its text and asks nothing | `secret_sources::random_projects_do_as_in_node` |
+| a damaged remembered value gives its text and asks nothing | `secret_sources::random_projects_do_as_in_node` |
+| the question names the project and the target | `secret_sources::random_projects_do_as_in_node` |
+| only a name that could not be asked for is marked unasked: an answer, a stop and a failed source are not | `secret_sources::random_projects_do_as_in_node`, `secret_sources::a_stop_meanwhile` |
+| an empty or cancelled answer is not set, and is not asked again | `secret_sources::random_projects_do_as_in_node` |
+| without a terminal, or for doctor, nothing is asked | `secret_sources::random_projects_do_as_in_node` |
+| a stop asked while the question waited for the terminal asks nothing | `secret_sources::a_stop_meanwhile` |
+| the lock is taken for the command and for the question, never one inside the other | `secret_sources::questions_wait_for_each_other`, `secret_sources::one_command_for_lookups_at_once` |
+| remember writes only the typed names, once, and says so | `secret_sources::random_projects_do_as_in_node`, `secret_sources::one_question_for_a_name` |
+| an empty answer is never remembered | `secret_sources::random_projects_do_as_in_node` |
+| a write that fails says why the name was not remembered, once | `secret_sources::random_projects_do_as_in_node` |
+| clear forgets every answer, so a typed name is asked again | `secret_sources::random_projects_do_as_in_node` |
+| the label is empty by default | `secret_sources::random_projects_do_as_in_node` |
+| no say line and no error text holds a value | `secret_sources::random_projects_do_as_in_node` |
+| a stored value that is not a text, or is empty, cannot be read | `secret_sources::random_projects_do_as_in_node` |
+| a stop asked while the command waited for the terminal runs nothing | `secret_sources::a_stop_meanwhile` |
+| a write that throws stops no other name, and the first error is thrown after the list | a store of Rust gives its error and does not throw: `secret_sources::random_projects_do_as_in_node` |
+| a lookup that threw stops no other name in remember, and its error is thrown after the list | a lookup of Rust does not throw; one that is dropped: `secret_sources::a_dropped_lookup_keeps_nothing` |
+| a stop asked before the lookup reads no store and asks nothing | `secret_sources::random_projects_do_as_in_node` |
+| remember writes nothing and says nothing once a stop was asked | `secret_sources::random_projects_do_as_in_node` |
+| commandsOnTerminal is true by default: the command runs on the terminal, inside exclusive, as before | `secret_sources::one_command_for_lookups_at_once` |
+| commandsOnTerminal false: the command runs without the terminal and never enters exclusive | `secret_sources::one_command_for_lookups_at_once` |
+| commandsOnTerminal false: a command runs while another holds the terminal | `secret_sources::one_command_for_lookups_at_once` |
+| commandsOnTerminal false: a failed command gives its text, and a stop runs nothing | `secret_sources::random_projects_do_as_in_node` |
+| beforeStore is called once, before the first read of the store, also when that read fails | not ported: nothing in src/ gives `beforeStore`. `start` puts its `storeOfReconnect` around the store, for which `Store` is a trait |
+| beforeStore is never called when the store is not read | not ported: nothing in src/ gives `beforeStore`. `start` puts its `storeOfReconnect` around the store, for which `Store` is a trait |
+| without beforeStore the store is read as before | not ported: nothing in src/ gives `beforeStore`. `start` puts its `storeOfReconnect` around the store, for which `Store` is a trait |
+| without the terminal no value is in an error text, and beforeStore is given nothing | `secret_sources::random_projects_do_as_in_node` |
+| a beforeStore that throws is called again before the next read: the store is never read before it ran to its end | not ported: nothing in src/ gives `beforeStore`. `start` puts its `storeOfReconnect` around the store, for which `Store` is a trait |
+| origins: each source word, in the order of the first lookup, with a date only for the store | `secret_sources::random_projects_do_as_in_node` |
+| origins: a typed value remembered afterwards has the date of the write, one not remembered has none | `secret_sources::random_projects_do_as_in_node` |
+| origins: a write that failed leaves a typed value without a date, and the clock is not read | `secret_sources::random_projects_do_as_in_node` |
+| origins: the default clock gives a date of now for a remembered value | `secret_sources::with_the_store_of_ksproxy` |
+| origins: a store item without a written text has no date; errors, empty answers and throws are left out | the store of Rust always gives the date; `secret_sources::random_projects_do_as_in_node` |
+| origins: a reconnect that finds the name in the store now gives the store, and clear empties it | `secret_sources::with_the_store_of_ksproxy`, `secret_sources::one_question_for_a_name` |
+| origins: it starts nothing: no question, no command, no store read; and no value, file or user is in it | `secret_sources::random_projects_do_as_in_node` |
+| origins: a write that failed because a stop was asked says nothing and leaves the typed value without a date | `secret_sources::a_stop_during_the_write` |
+| origins: names in skip are left out (a users variable), and a lookup that still runs is not waited for | `secret_sources::random_projects_do_as_in_node`, `secret_sources::a_lookup_that_still_runs` |
+
+## test/secret-source-objects.test.js
+
+| Case | Covered by |
+| --- | --- |
+| checkSource gives a frozen copy of each form | `credentials` of ksp-base (`check_source`) |
+| checkSource refuses anything that is no object, and never repeats it | `credentials` of ksp-base (`check_source`) |
+| checkSource refuses an unknown from and any other set of keys, and never repeats them | `credentials` of ksp-base (`check_source`) |
+| checkSource: the name of secret and env has the rule of tokenEnv, and is never repeated | `credentials` of ksp-base (`check_source`) |
+| checkSource: the path of file is absolute or after ~/, the args of bash one line; neither is repeated | `credentials` of ksp-base (`check_source`) |
+| valueOf: one line end off, 1 byte to 64 KiB of UTF-8 without NUL | `secret_command::the_value_in_the_bytes_of_a_source` |
+| secret: the store alone, never the variable or the command of the same name | `secret_sources::random_projects_do_as_in_node` |
+| secret: not remembered, it is asked once in a terminal and remembered once | `secret_sources::one_question_for_a_name` |
+| secret: no answer, or nothing that could ask, names the command that sets it | `secret_sources::random_projects_do_as_in_node` |
+| secret: a locked store and a value that cannot be used give a text without the value | `secret_sources::random_projects_do_as_in_node` |
+| secret: a typed value that cannot be used is not remembered | `secret_sources::random_projects_do_as_in_node` |
+| secret: an old field and a source of one name share the store, the question and the write | `secret_sources::one_question_for_a_name`, `secret_sources::random_projects_do_as_in_node` |
+| secret: a target that opened with the variable of an old field does not remember what was typed for a source | `secret_sources::random_projects_do_as_in_node` |
+| after a stop, secret reads no store and asks nothing, and bash runs nothing | `secret_sources::random_projects_do_as_in_node` |
+| beforeStore is told once for the old fields and the sources together, and never for the other sources | not ported: nothing in src/ gives `beforeStore`. `start` puts its `storeOfReconnect` around the store, for which `Store` is a trait |
+| env: that variable and nothing else, not the command, the store or a question | `secret_sources::random_projects_do_as_in_node` |
+| file: its content, also through a link, with one line end off | `secret_sources::the_content_of_a_file`, `secret_sources::random_projects_do_as_in_node` |
+| file: a failure names no path and no content | `secret_sources::the_content_of_a_file`, `secret_sources::random_projects_do_as_in_node` |
+| file and bash have no name, so origins leaves them out | `secret_sources::random_projects_do_as_in_node` |
+| bash: the output of one line of shell, pipes included | `secret_sources::random_projects_do_as_in_node` |
+| bash: a failure gives today's texts, never the output, the args or the standard error | `secret_sources::random_projects_do_as_in_node`, `secret_sources::the_environment_of_bash`, `secret_command::a_command_that_fails` |
+| bash: its environment is commandEnv alone, and its input /dev/null without the terminal | `secret_sources::the_environment_of_bash` |
+| bash: the variables that change what bash runs or prints do not reach it | `secret_sources::the_environment_of_bash` |
+| bash on the terminal: the time limit, a stop ends every program of the line before the result | `secret_command::a_command_that_is_stopped_ends_with_its_programs`, `secret_command::a_command_that_fails`, `secret_sources::a_stop_ends_the_command` |
+| bash on the terminal: a program that the line starts after the first signal ends too | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| programsBelow: every program below a root, no other program with its number, none when ps cannot run | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| programsBelow: a ps without lstart is asked again without it, and any start fits | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| programsBelow: ps runs in UTC whatever TZ is, as the start of a process is read | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| bash on the terminal: a listed program ends also when ps fails, sees another clock later | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| bash on the terminal: with a ps that fails at once, the line itself is still stopped | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| endPrograms: a program that keeps starting others ends with all of them | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| signalEach passes over a program that ended | `exec` of ksp-base (`tree`, `programs_below`, `end_programs`, `signal_each`) |
+| bash: run once for each text, on the terminal inside its lock, with 120 seconds; at a reconnect without both | `secret_sources::one_command_for_lookups_at_once` |
+| a whole file: the store alone, never a question, and the text names secrets set --from-file | `secret_sources::random_projects_do_as_in_node` |
+
+## The other test/secret*.test.js
+
+| Case | Covered by |
+| --- | --- |
+| secret-like: every case | `checks` and `shared` of ksp-base |
+| secret-texts: notSetName reads every text of a missing secret or variable, and no other text | `refs` of ksp-base |
+| secret-texts: a text of start names the key and the source, never a path or a line of bash | `refs` of ksp-base (`shown_ref`), `server_change` of ksp-base |
+| secret-texts: a key that nothing was written for is named as a key of credentials | the part inventory |
+| secret-texts: the other four cases | the parts screen and web |
+| secret-wiring: every case | the parts http, data and mcpkind, and ksp-base (`http::header_name`) |
+| secrets-cli: every case | the part commands (src/secrets-cli.js). What the store and the terminal do there: `vault_access` and `terminal` |
+| secrets-from-file: an old field gets a value stored by --from-file without one final line end, and the store keeps the file; an old field says that a stored line end alone is empty | `secret_sources::random_projects_do_as_in_node` |
+| secrets-from-file: a passwordEnv and a bearerEnv work with a token file that ends with a line end | `secret_sources::random_projects_do_as_in_node` for the value, the part http for the header |
+| secrets-from-file: the other cases | the part commands (src/secrets-cli.js) |

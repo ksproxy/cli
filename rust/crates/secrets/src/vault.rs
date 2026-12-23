@@ -2,7 +2,7 @@
 //! thing. Every function takes the key of the store, 32 bytes, from its caller. A value, a name or the key is never in
 //! an error text, and never written anywhere but in the encrypted part of a file.
 
-use crate::cleared::Cleared;
+use crate::cleared::{Cleared, clear_value};
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit};
 use hmac::{Hmac, Mac};
@@ -78,9 +78,7 @@ impl Item {
 
 impl Drop for Item {
     fn drop(&mut self) {
-        if let Value::String(secret) = self.value.take() {
-            drop(Cleared::from(secret));
-        }
+        clear_value(&mut self.value);
     }
 }
 
