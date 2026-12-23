@@ -8,7 +8,7 @@ use ksp_agent::session_tools::SessionStamp;
 use ksp_base::broker::{CallAnswer, NotSent, call_refusal};
 use ksp_base::checks::InventoryError;
 use ksp_base::traits::{Boxed, CallOptions, Kinds, Reviewed, SessionLink, Stop};
-use ksp_base::{Env, Object, js, rules_id};
+use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::pin::Pin;
@@ -175,14 +175,10 @@ fn node_log(audit: &Value) -> Vec<String> {
     lines
         .map(|l| {
             let line = l.as_str().expect("a line");
-            let Ok(Value::Object(mut entry)) = js::parse_lossy(line) else {
-                return line.to_owned();
-            };
-            // Until SHA-256 has its package.
-            if rules_id::rules_id("ssh", None, None).is_none() {
-                entry.shift_remove("rulesVersion");
+            match js::parse_lossy(line) {
+                Ok(Value::Object(entry)) => js::stringify(&entry.into()),
+                _ => line.to_owned(),
             }
-            js::stringify(&entry.into())
         })
         .collect()
 }
