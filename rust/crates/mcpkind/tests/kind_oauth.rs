@@ -7,6 +7,7 @@ mod common {
     pub mod http;
     pub mod mcp;
     pub mod owner;
+    pub mod ports;
 }
 
 use common::auth::AuthServer;
@@ -525,10 +526,7 @@ async fn a_line_hides_the_texts_of_the_login_a_store_that_names_the_old_token_ge
 #[tokio::test]
 async fn a_server_out_of_reach_a_refused_connect_and_a_second_refusal_skip_the_target() {
     let w = World::new().await;
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let closed = common::ports::free_port(9_000);
     let dead = format!("http://127.0.0.1:{closed}");
     w.mcp.set("oauth", json!({ "authServer": dead }));
     let error = "the browser login failed: a server of the login could not be reached";
@@ -1175,10 +1173,8 @@ async fn the_lines_of_the_requests_of_start_v_hold_no_token_and_not_the_address(
 async fn the_project_the_scopes_and_the_port_of_the_target_go_to_the_login() {
     let mut w = World::new().await;
     w.project = Some("shop".to_owned());
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    // Not one that the system gives by itself: another test could be given it before the login listens on it.
+    let port = common::ports::free_port(9_000);
     let target = w.target(json!({ "scopes": ["dns.read"], "callbackPort": port }));
     let kind = kind();
     let opened = w.open_as(&kind, &target, &watch::channel(false).0).await.unwrap();
