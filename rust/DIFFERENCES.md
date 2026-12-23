@@ -346,3 +346,6 @@ The process of `start --view` that answers the browser locks itself before it re
 ## The time limits of a request to the web page
 
 A request to the page of `start --view` that does not arrive whole in 10 s is answered 400 and the connection is closed. Node names the same 10 s but looks only every 30 s, so it can wait up to 40 s. Example: a connection that is opened and says nothing.
+## A port of the owner with no free file descriptor
+
+A new connection to a port of the owner, when the process has no file descriptor left, waits and is served once one is free. Node closes it at once. Example: `ulimit -n 64` and every descriptor taken; a client connects to `127.0.0.1:15433`.

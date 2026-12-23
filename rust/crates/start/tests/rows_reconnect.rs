@@ -1216,7 +1216,6 @@ fn closed_without_an_answer() -> (Vec<Message>, Asked) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "with start: the run has to say that it is stopping (Run::stopping)"]
 async fn a_stop_during_the_open_of_a_reconnect_ends_it_and_leaves_nothing_open() {
     let run = ready_with(vec![target("a1"), target("a2")], limits).await;
     run.control.get().slow.insert("a1".into());
