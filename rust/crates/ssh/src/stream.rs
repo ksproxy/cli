@@ -706,16 +706,24 @@ mod tests {
         assert!(!EARLY.load(Ordering::SeqCst), "the ssh was let go during the repeat");
     }
 
-    /// A task that waits at its drop, so that the runtime is not gone yet, and notes whether the writer was told by then.
-    struct Waits(Arc<AtomicBool>, Arc<Mutex<Vec<bool>>>);
+    /// A task that is dropped with its runtime: when the watch over the stream is dropped already, it holds the end up
+    /// until the writer was told, at most 2 s, and notes whether it was.
+    struct Waits {
+        stream: Arc<Mutex<Option<StreamHandle>>>,
+        told: Arc<AtomicBool>,
+        seen: Arc<Mutex<Vec<bool>>>,
+    }
 
     impl Drop for Waits {
         fn drop(&mut self) {
-            let limit = Instant::now() + Duration::from_millis(500);
-            while !self.0.load(Ordering::SeqCst) && Instant::now() < limit {
+            if !self.stream.lock().unwrap().as_ref().unwrap().0.state().gone {
+                return;
+            }
+            let limit = Instant::now() + Duration::from_secs(2);
+            while !self.told.load(Ordering::SeqCst) && Instant::now() < limit {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            self.1.lock().unwrap().push(self.0.load(Ordering::SeqCst));
+            self.seen.lock().unwrap().push(self.told.load(Ordering::SeqCst));
         }
     }
 
@@ -755,23 +763,27 @@ mod tests {
     fn a_runtime_that_ends_tells_those_who_wait() {
         let _turn = turn();
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-        // The end of the runtime itself wakes a writer too. One task goes before the watch and one after, in whatever
-        // order the runtime drops them: the last sees that the writer was told by the watch.
-        let (told, seen) = (Arc::new(AtomicBool::new(false)), Arc::default());
+        // The end of the runtime itself wakes a writer too, later. tokio drops the tasks in an order of its own, by a
+        // few lists: with this many on both sides of the watch, one of them goes after it.
+        let (told, seen, known) = (Arc::new(AtomicBool::new(false)), Arc::default(), Arc::default());
         let wait = || {
-            let waits = Waits(told.clone(), Arc::clone(&seen));
+            let waits = Waits {
+                stream: Arc::clone(&known),
+                told: told.clone(),
+                seen: Arc::clone(&seen),
+            };
             tokio::spawn(async move {
                 let _waits = waits;
                 std::future::pending::<()>().await;
             });
         };
         let stream = runtime.block_on(async {
-            wait();
+            (0..16).for_each(|_| wait());
             let stream = sh("exec sleep 60");
-            wait();
-            tokio::task::yield_now().await;
+            (0..16).for_each(|_| wait());
             stream
         });
+        *known.lock().unwrap() = Some(stream.handle());
         let (handle, other, tells) = (stream.handle(), stream.handle(), told.clone());
         let (begun, begins) = std::sync::mpsc::channel();
         let waiting = std::thread::spawn(move || {
@@ -796,7 +808,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         drop(runtime);
         assert_eq!(waiting.join().unwrap(), (Err(CLOSED.into()), None));
-        assert_eq!(seen.lock().unwrap().last(), Some(&true), "the writer was not told");
+        let seen = seen.lock().unwrap();
+        assert!(
+            !seen.is_empty() && seen.iter().all(|told| *told),
+            "the writer was not told: {seen:?}"
+        );
     }
 
     const LISTED: &str = "stream::tests::a_ksproxy_whose_runtime_ends_before_its_list";
