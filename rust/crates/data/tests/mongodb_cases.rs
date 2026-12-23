@@ -1,13 +1,14 @@
 //! The cases of the JavaScript tests of the mongodb kind that the replay does not reach: `perform`, `open` and `doctor`
 //! with a stand-in mongosh, through a tunnel too, and the contract. CASES.md names them.
 
+use ksp_base::allowlist::Decision;
 use ksp_base::traits::{
     CallCtx, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, Tool, Tunnel,
     TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, js, stand_ins};
 use ksp_data::mongodb::MongodbKind;
-use ksp_data::mongodb::document::{password_parts, uri_pieces};
+use ksp_data::mongodb::document::{password_parts, read_command, service_address, through_tunnel, uri_pieces};
 use ksp_data::mongodb::script::{CLIENT_ARGS, FIXED_SCRIPT};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -188,6 +189,15 @@ async fn with_a_tunnel_the_string_and_the_address_are_rewritten_and_hidden() {
         "mongodb://agent:s3cret%20word@127.0.0.1:50001/shop?serverSelectionTimeoutMS=30000&directConnection=true";
     assert_eq!(world.variable("MGO_URI").as_deref(), Some(rewritten));
     for piece in ["s3cret", "127.0.0.1", "50001"] {
+        assert!(
+            !got.stdout.contains(piece) && !got.stderr.contains(piece),
+            "{piece}: {} {}",
+            got.stdout,
+            got.stderr
+        );
+    }
+    // The rewritten string as a whole is hidden, not only the secrets and the address in it.
+    for piece in ["agent:", "directConnection"] {
         assert!(
             !got.stdout.contains(piece) && !got.stderr.contains(piece),
             "{piece}: {} {}",
@@ -618,7 +628,7 @@ async fn what_a_broken_target_or_a_missing_secret_gives() {
         (false, "the connection string has no scheme")
     );
     assert!(ksp_data::mongodb::document::service_address("db1").is_err());
-    let through = ksp_data::mongodb::document::through_tunnel("mongodb://h/?t%zz=1&%=2", "127.0.0.1:1").unwrap();
+    let through = through_tunnel("mongodb://h/?t%zz=1&%=2", "127.0.0.1:1").unwrap();
     assert!(through.contains("t%zz=1&%=2&"), "{through}");
 }
 
@@ -681,5 +691,107 @@ async fn a_later_stop_ends_the_doctor_and_the_question_of_open() {
             "{asked}: {:?}",
             started.elapsed()
         );
+    }
+}
+
+/// A closed key is looked for below a closed key too: the ending that opens $merge does not open what stands in it.
+#[test]
+fn a_closed_key_below_an_opened_one_stays_closed() {
+    let world = world("mongo-below", "");
+    let over = json!({ "writes": true, "joins": true, "allow": ["aggregate orders +key:$merge"] });
+    let target = target(&world, over);
+    let merge =
+        |into: Value| json!({ "command": { "aggregate": "orders", "pipeline": [{ "$merge": into }], "cursor": {} } });
+    assert!(matches!(
+        decide(&target, &merge(json!({ "into": "copy" }))).ruled,
+        Decision::Allowed { .. }
+    ));
+    let code = json!({ "into": "copy", "whenMatched": [{ "$set": { "a": { "$function": { "body": "x" } } } }] });
+    let refused = decide(&target, &merge(code));
+    let Decision::Refused(refused) = refused.ruled else {
+        panic!("a $function inside $merge is allowed");
+    };
+    assert_eq!(refused.short, "forbidden key");
+    assert!(refused.reason.contains("$function"), "{}", refused.reason);
+}
+
+/// An aggregate that writes has to go to the primary.
+#[tokio::test]
+async fn an_aggregate_that_writes_is_not_sent_as_a_read() {
+    let world = world("mongo-writes", "echo '{\"ok\":1}'");
+    let over = json!({ "writes": true, "allow": ["aggregate orders +key:$out", "aggregate orders +key:$merge"] });
+    for (stage, into) in [("$out", json!("copy")), ("$merge", json!({ "into": "copy" }))] {
+        let call = json!({ "command": { "aggregate": "orders", "pipeline": [{ (stage): into }], "cursor": {} } });
+        run(&world, over.clone(), call, how()).await.unwrap();
+        assert!(world.variable("MGO_DOC").unwrap().contains(stage));
+        assert_eq!(world.variable("MGO_READ"), None, "{stage}");
+    }
+}
+
+#[test]
+fn the_size_of_a_command_is_counted_in_bytes() {
+    // 40,000 characters of two bytes each: under the limit in characters, over it in bytes.
+    let call = json!({ "command": { "find": "orders", "comment": "é".repeat(40_000) } });
+    let got = read_command(&call).unwrap_err();
+    assert_eq!(got.short, "command too large");
+}
+
+/// `+` is a space in the name of an option, as URLSearchParams reads it: it does not join two parts of a name.
+#[test]
+fn a_plus_in_the_name_of_an_option_is_a_space() {
+    let uri = "mongodb://h/?load+Balanced=1&direct+Connection=true&t+ls=1";
+    assert_eq!(service_address(uri).unwrap(), "h:27017");
+    let through = through_tunnel(uri, "127.0.0.1:1").unwrap();
+    assert!(through.contains("direct+Connection=true"), "{through}");
+}
+
+/// The question of open waits 5 s for a server that does not answer, and then opens without a note.
+#[tokio::test]
+async fn the_question_of_open_has_a_limit_of_5_seconds() {
+    let world = world("mongo-slow-ask", "exec /bin/sleep 60");
+    let target = target(&world, json!({}));
+    let started = std::time::Instant::now();
+    let (keep, stop) = watch::channel(false);
+    let got = open(&world, &target, URI, stop).await.unwrap();
+    drop(keep);
+    assert!(got.notes.is_empty(), "{:?}", got.notes);
+    let waited = started.elapsed();
+    assert!(
+        waited > Duration::from_secs(4) && waited < Duration::from_secs(30),
+        "{waited:?}"
+    );
+}
+
+/// The text of a client that cannot start holds no part of the connection string.
+#[tokio::test]
+async fn a_client_that_cannot_start_shows_no_part_of_the_string() {
+    let mut world = world("mongo-no-start", "");
+    let broken = world.scratch.file("broken", "#!/no/such/interpreter\n", 0o755);
+    for (program, tunnel) in [
+        (broken.clone(), None),
+        (broken.clone(), Some(Arc::new(Loopback) as Arc<dyn Tunnel>)),
+        (world.program.clone(), None),
+    ] {
+        // For the last one there is no folder to run in: its state folder is a file.
+        if program == world.program {
+            let file = world.scratch.file("not-a-folder", "", 0o600);
+            world.env.insert("KSPROXY_STATE_DIR".to_owned(), file);
+        }
+        let how = How { tunnel, ..how() };
+        let got = run(
+            &world,
+            json!({ "program": program }),
+            json!({ "command": { "ping": 1 } }),
+            how,
+        )
+        .await;
+        let text = match got {
+            Ok(got) => got.stderr,
+            Err(error) => error,
+        };
+        assert!(!text.is_empty());
+        for piece in ["s3cret", "agent", "db1.example.com", "mongodb://"] {
+            assert!(!text.contains(piece), "{piece}: {text}");
+        }
     }
 }
