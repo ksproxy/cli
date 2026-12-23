@@ -4,13 +4,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use ksp_agent::expose::{Entry, Only, count_text, expose_problem, exposed_of, parse_expose};
+use ksp_agent::expose::{Entry, count_text, expose_problem, exposed_of, parse_expose};
 use ksp_agent::mcp::{How, LoadInventory, OneProject, handle_message};
 use ksp_base::audit::append_audit;
 use ksp_base::checks::InventoryError;
 use ksp_base::projects::project_names;
-use ksp_base::traits::{Kinds, Stop};
+use ksp_base::traits::Kinds;
 use ksp_base::{Env, Object, js, paths, text};
 use ksp_inventory::inventory::{Inventory, load_inventory};
 use ksp_start::io::Stream;
@@ -22,9 +23,11 @@ use ksp_wire::listen_status::key_file;
 use ksp_wire::listener_lines::{LISTEN, NO_TERMINAL, Plan, TerminalLines, check_listen};
 use serde_json::{Value, json};
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 use crate::cli::args::{names_flag, valued_flag};
 use crate::cli::{Host, named_of};
+use crate::outer::caught;
 
 pub const NEEDS_LISTEN: &str = "expose needs --listen HOST:PORT";
 pub const NEEDS_WHAT: &str = "expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev";
@@ -247,6 +250,23 @@ impl End {
     }
 }
 
+// The answer of `work`, which runs in a task of its own: a panic of it ends expose, as an uncaught error does. The
+// set ends the task when this future is dropped, as the listener does with a call that it leaves.
+async fn guarded(
+    work: impl Future<Output = Option<Value>> + Send + 'static,
+    end: End,
+    complain: Arc<dyn Fn(&str) + Send + Sync>,
+) -> Option<Value> {
+    let mut task = JoinSet::new();
+    task.spawn(work);
+    if let Some(Ok(answer)) = task.join_next().await {
+        return answer;
+    }
+    complain(&format!("{LISTEN}error: internal error"));
+    end.fire(1);
+    None
+}
+
 // Writes a line; a stream that cannot take it ends the run with 1.
 fn line_to(stream: &Arc<dyn Stream>, end: &End) -> Arc<dyn Fn(&str) + Send + Sync> {
     let (stream, end) = (stream.clone(), end.clone());
@@ -290,51 +310,58 @@ async fn typed_lines(host: &Host, lines: &TerminalLines, bound: &[String]) {
 }
 
 // What answers a message of the listener: only the targets of its project that are exposed.
-fn handle(host: &Host) -> ksp_wire::listen::Handle {
+fn handle(host: &Host, end: End) -> ksp_wire::listen::Handle {
     let kinds = host.kinds.clone();
     let stderr = host.io.stderr.clone();
+    let complain = line_to(&host.io.stderr, &end);
     Arc::new(move |handed: Handed| {
         let (kinds, stderr) = (kinds.clone(), stderr.clone());
-        Box::pin(async move {
-            let Handed {
-                message,
-                env,
-                origin,
-                stop,
-                only,
-            } = handed;
-            answer(&kinds, &stderr, &message, &env, origin, stop, only).await
-        })
+        let (end, complain) = (end.clone(), complain.clone());
+        let failed = end.clone();
+        let work = async move { answer(&kinds, &stderr, &end, handed).await };
+        Box::pin(guarded(work, failed, complain))
     })
 }
 
-async fn answer(
-    kinds: &Arc<Kinds>,
-    stderr: &Arc<dyn Stream>,
-    message: &Value,
-    env: &Env,
-    origin: Object,
-    stop: Stop,
-    only: Option<Only>,
-) -> Option<Value> {
+async fn answer(kinds: &Arc<Kinds>, stderr: &Arc<dyn Stream>, end: &End, handed: Handed) -> Option<Value> {
+    let Handed {
+        message,
+        env,
+        origin,
+        stop,
+        only,
+    } = handed;
     let loaded = kinds.clone();
     let load = move |file: &str| -> Result<Object, InventoryError> {
         load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
     };
     let load: &LoadInventory = &load;
     let say = |line: &str| {
-        stderr.write(line).ok();
+        if stderr.write(line).is_err() {
+            end.fire(1);
+        }
     };
     let project = OneProject {
         kinds,
         link: &Link,
-        env,
+        env: &env,
         load_inventory: load,
         stderr: &say,
         key_file: &key_file,
         only,
     };
-    handle_message(message, &project, How::listener(origin, stop), false).await
+    handle_message(&message, &project, How::listener(origin, stop), false).await
+}
+
+// The env that serves each project: less every credential variable of every inventory, also of one that is not named.
+fn envs(
+    host: &Host,
+    env: &Env,
+    projects: &[Option<String>],
+    inventories: &[&Inventory],
+) -> Result<HashMap<Option<String>, Env>, String> {
+    let bare = without_variables(env, &host.every_credential(env)?);
+    Ok(served_envs(&host.kinds, projects, inventories, &bare))
 }
 
 /// Runs `ksproxy expose` until a signal or a closed output, and gives the exit code. `env` is the root environment,
@@ -365,8 +392,7 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
     // Each project is served with the env less every credential variable of every inventory: a session holds its own.
     let projects: Vec<Option<String>> = chosen.projects.iter().map(|(project, _)| project.clone()).collect();
     let inventories: Vec<&Inventory> = chosen.projects.iter().map(|(_, inventory)| inventory).collect();
-    let bare = without_variables(env, &host.every_credential(env)?);
-    let served = served_envs(kinds, &projects, &inventories, &bare);
+    let served = envs(host, env, &projects, &inventories)?;
     // The key file is kept from every target while expose runs, for every caller: listen.json names it.
     let key = match &plan.tls {
         Some((_, key)) => Some(js::path::resolve(&[key]).map_err(|error| js::system_error(&error, "uv_cwd", &[]))?),
@@ -390,7 +416,10 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
         counted.push((project.clone(), count_text(kinds, &only, inventory.targets())));
         // With --all-projects --all the listener gets no `only` at all: its list of tools is then that of ksproxy mcp,
         // whatever the inventory file says by now, and a call reaches whatever the session holds.
-        let env = served.get(project).cloned().unwrap_or_else(|| bare.clone());
+        // Without an env of its own a project is not served: never with the env as it is.
+        let Some(env) = served.get(project).cloned() else {
+            continue;
+        };
         serving.insert(
             project.clone(),
             Served {
@@ -422,7 +451,7 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
         counts: Some(counts.into()),
         key_file: key,
         env: env.clone(),
-        handle: handle(host),
+        handle: handle(host, end.clone()),
         on_event,
         now: now.clone(),
         limits: Limits::default(),
@@ -433,30 +462,6 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
         Err(error) => return refuse(&format!("{LISTEN}cannot listen: {error}")),
     };
     let bound = listener.bound().to_vec();
-    said.listening(&bound);
-    let show = |text: String| (said.show)(&text);
-    for (project, targets) in &counted {
-        show(format!("{LISTEN}{}: {targets}", shown(project.as_deref())));
-    }
-    for (project, _) in &counted {
-        if running_session(project.as_deref(), env).is_none() {
-            let name = shown(project.as_deref());
-            show(format!(
-                "{LISTEN}{name} is not running: its calls are refused until you start it"
-            ));
-        }
-    }
-    // The token is read, and a new one made, only once this listener runs: an expose whose listener is refused never
-    // touches the token of the one that runs.
-    let refused = match said.token(&bound, plan.new_token) {
-        Ok(true) => None,
-        Ok(false) => Some(format!("{LISTEN}{NO_TERMINAL}")),
-        Err(error) => Some(format!("{LISTEN}cannot listen: {error}")),
-    };
-    if let Some(refused) = refused {
-        listener.close().await;
-        return refuse(&refused);
-    }
     // A row in the log of each project that is exposed.
     let at = bound.join(", ");
     let rows = |event: &str, message: &dyn Fn(&str) -> String| {
@@ -471,40 +476,125 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
                 append_audit(&paths::audit_log_path(&own)?, &entry)
             };
             if let Err(error) = written() {
-                host.err(&format!("ksproxy: could not write audit log: {error}"));
+                (said.complain)(&format!("ksproxy: could not write audit log: {error}"));
             }
         }
     };
-    rows("session_exposed", &|count| format!("{count} on {at}"));
-    let watch = said.watch_expiry(host.warn_every);
-    let mut over = end.0.subscribe();
-    let signalled = async {
-        loop {
-            match heard.recv().await {
-                Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => break,
-                Ok(Signal::Resize | Signal::Continue) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => std::future::pending().await,
+    // After a panic the listener is closed and unexposed as at a stop, with 1.
+    let exposed = AtomicBool::new(false);
+    let ran = caught(async {
+        said.listening(&bound);
+        let show = |text: String| (said.show)(&text);
+        for (project, targets) in &counted {
+            show(format!("{LISTEN}{}: {targets}", shown(project.as_deref())));
+        }
+        for (project, _) in &counted {
+            if running_session(project.as_deref(), env).is_none() {
+                let name = shown(project.as_deref());
+                show(format!(
+                    "{LISTEN}{name} is not running: its calls are refused until you start it"
+                ));
             }
         }
-    };
-    let typed = async {
-        if host
-            .input_tty
-            .unwrap_or_else(|| ksp_start::input::Input::own().is_tty())
-        {
-            typed_lines(host, &said, &bound).await;
+        // The token is read, and a new one made, only once this listener runs: an expose whose listener is refused never
+        // touches the token of the one that runs.
+        let refused = match said.token(&bound, plan.new_token) {
+            Ok(true) => None,
+            Ok(false) => Some(format!("{LISTEN}{NO_TERMINAL}")),
+            Err(error) => Some(format!("{LISTEN}cannot listen: {error}")),
+        };
+        if let Some(refused) = refused {
+            return Err(refused);
         }
-        std::future::pending::<()>().await;
-    };
-    let code = tokio::select! {
-        biased;
-        code = over.wait_for(Option::is_some) => code.ok().and_then(|code| *code).unwrap_or(1),
-        () = signalled => 0,
-        () = typed => 0,
-    };
-    drop(watch);
+        rows("session_exposed", &|count| format!("{count} on {at}"));
+        exposed.store(true, Ordering::SeqCst);
+        let _watch = said.watch_expiry(host.warn_every);
+        let mut over = end.0.subscribe();
+        let signalled = async {
+            loop {
+                match heard.recv().await {
+                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => break,
+                    Ok(Signal::Resize | Signal::Continue) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => std::future::pending().await,
+                }
+            }
+        };
+        let typed = async {
+            if host
+                .input_tty
+                .unwrap_or_else(|| ksp_start::input::Input::own().is_tty())
+            {
+                typed_lines(host, &said, &bound).await;
+            }
+            std::future::pending::<()>().await;
+        };
+        Ok(tokio::select! {
+            biased;
+            code = over.wait_for(Option::is_some) => code.ok().and_then(|code| *code).unwrap_or(1),
+            () = signalled => 0,
+            () = typed => 0,
+        })
+    })
+    .await;
     listener.close().await;
-    rows("session_unexposed", &|_| format!("no longer exposed on {at}"));
-    Ok(code)
+    if exposed.load(Ordering::SeqCst) {
+        rows("session_unexposed", &|_| format!("no longer exposed on {at}"));
+    }
+    match ran {
+        Some(Ok(code)) => Ok(code),
+        Some(Err(refused)) => refuse(&refused),
+        None => {
+            host.err(&format!("{LISTEN}error: internal error"));
+            Ok(1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_panic_that_nothing_catches_ends_it_with_1() {
+        let end = End(Arc::new(watch::Sender::new(None)));
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
+        let into = said.clone();
+        let complain: Arc<dyn Fn(&str) + Send + Sync> =
+            Arc::new(move |line: &str| into.lock().unwrap().push(line.to_owned()));
+        let fine = guarded(async { Some(json!(1)) }, end.clone(), complain.clone()).await;
+        assert_eq!((fine, *end.0.borrow()), (Some(json!(1)), None));
+        let none = guarded(async { panic!("a value that is never printed") }, end.clone(), complain).await;
+        assert_eq!((none, *end.0.borrow()), (None, Some(1)));
+        assert_eq!(*said.lock().unwrap(), ["[listen] error: internal error"]);
+    }
+
+    #[test]
+    fn no_project_is_served_with_a_credential_variable_of_any_inventory() {
+        let base = format!("/tmp/ksc-envs-{}", std::process::id());
+        std::fs::create_dir_all(format!("{base}/cfg/projects")).unwrap();
+        let write = |file: &str, key: &str| {
+            let reviewer = json!({"baseUrl": "https://review.example.com/v1", "model": "test-model", "keyEnv": key});
+            let text = js::stringify(&json!({"reviewers": {"r1": reviewer}}));
+            std::fs::write(format!("{base}/{file}"), text).unwrap();
+        };
+        write("cfg/inventory.json", "SHOP_REVIEW_KEY");
+        write("cfg/projects/ops.json", "OPS_REVIEW_KEY");
+        let mut env = Env::new();
+        env.insert("KSPROXY_CONFIG_DIR".into(), format!("{base}/cfg"));
+        env.insert("KSPROXY_STATE_DIR".into(), format!("{base}/st"));
+        for name in ["SHOP_REVIEW_KEY", "OPS_REVIEW_KEY", "PLAIN_VARIABLE"] {
+            env.insert(name.into(), "made-up".into());
+        }
+        let host = Host::new(Arc::new(ksp_kinds::all()), ksp_start::io::Io::own());
+        let own = load_project(&host.kinds, None, &env);
+        let own = own.unwrap_or_else(|_| panic!("the inventory loads"));
+        let served = envs(&host, &env, &[None], &[&own]).unwrap();
+        std::fs::remove_dir_all(&base).ok();
+        let served = &served[&None];
+        assert!(served.contains_key("PLAIN_VARIABLE"));
+        assert!(!served.contains_key("SHOP_REVIEW_KEY") && !served.contains_key("OPS_REVIEW_KEY"));
+    }
 }

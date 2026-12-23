@@ -23,6 +23,7 @@ use ksp_wire::log_format::RuleFinder;
 use crate::DoctorLimits;
 use crate::doctor::doctor;
 use crate::expose_cli::{Choice, NEEDS_LISTEN, NEEDS_WHAT, expose, list_and_flag, parse_expose_args};
+use crate::outer::{INTERRUPTED, interrupted};
 use crate::portforward_cli::{parse_portforward_args, portforward};
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use crate::validate::validate;
@@ -376,7 +377,13 @@ async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String>
             Arc::new(host.vault_without(env, &names, terminal.clone())?)
         }
     };
-    Ok(secrets_command(args, host, terminal, vault).await)
+    // A SIGINT from outside ends it, at a question too, which is given back.
+    let interrupted = interrupted(host.signals.as_ref())?;
+    tokio::select! {
+        biased;
+        code = secrets_command(args, host, terminal, vault) => Ok(code),
+        () = interrupted => Ok(INTERRUPTED),
+    }
 }
 
 // `ksproxy expose`: the words are read, then what it needs is asked for, before any inventory is. --project and
