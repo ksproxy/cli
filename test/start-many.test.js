@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vault from './fixtures/kind-brokered.js';
@@ -619,6 +620,22 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
     },
   });
   assert.deepEqual(asked, ['[shop] Which kinds of proxy?', '[shop] Which ssh targets?', '[ops] Which kinds of proxy?']);
+});
+
+test('several projects without --all: the picker of each project reads its keys from the terminal', async () => {
+  const w = await world();
+  for (const who of ['solo', 'duo']) writeInventory(w, who, { ssh: [{ name: 'web1', host: `web1.${who}.example`, allow: ['uptime'] }] });
+  const stdin = new PassThrough();
+  stdin.isTTY = true;
+  stdin.setRawMode = () => {};
+  const run = startRun(['--project', 'solo,duo'], w, { process: ttyProcess({ stdin }) });
+  for (const who of ['solo', 'duo']) {
+    await waitFor(() => run.proc.stderr.text.includes(`[${who}] Which ssh targets?`), 10000, `the picker of ${who}`);
+    stdin.write('a\r');
+  }
+  await allReady(run, ['solo', 'duo']);
+  run.proc.emit('SIGINT');
+  assert.equal(await run.done, 0);
 });
 
 test('the picker once per project: each session opens what was picked for it, as kind flags', async () => {
