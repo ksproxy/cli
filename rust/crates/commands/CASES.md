@@ -238,7 +238,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | ksproxy check shows the duplicate name and exits 2 | `check_shows_the_place_of_a_mistake_and_the_duplicate_name` |
 | ksproxy start shows the duplicate name and exits 1 | waits: `cli`, start and reconnect |
 | ksproxy list shows the project that has the duplicate name and still lists the others | `list_shows_the_duplicate_name_and_the_place_of_a_mistake` |
-| ksproxy doctor shows the duplicate name | waits: `doctor` |
+| ksproxy doctor shows the duplicate name | `a_name_that_two_kinds_use_is_the_inventory_line` |
 
 ## test/jumps-cli.test.js
 
@@ -354,13 +354,13 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --all-projects checks every project file first and refuses the whole start, naming each bad file once | waits: `cli`, start and reconnect |
 | start with a list of projects and with every project refuses the same way | waits: `cli`, start and reconnect |
 | start with one project refuses a project file that others can write | waits: `cli`, start and reconnect |
-| doctor says a FAIL line with the same text, opens no target, and gives 1 | waits: `doctor` |
-| doctor says the one WARN line when the owner can change the files, once for every project | waits: `doctor` |
+| doctor says a FAIL line with the same text, opens no target, and gives 1 | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
+| doctor says the one WARN line when the owner can change the files, once for every project | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
 | portforward refuses before it reads an inventory or asks anything | waits: `portforward_cli` |
 | init makes a private folder and file, leaves a folder that is there as it is, and says which file it could not write | `init_leaves_a_folder_that_is_there_and_says_which_file_it_could_not_write` |
 | init in a folder of root says that it needs sudo, and never advises sudo ksproxy | `init_in_a_folder_of_root_says_that_it_needs_sudo` |
-| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; waits: `doctor` |
-| the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; waits: `doctor` |
+| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; doctor: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens` |
+| the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; doctor: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens` |
 | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | `secrets_and_reconnect_refuse_an_inventory_that_others_can_write` |
 
 ## test/secrets-cli.test.js
@@ -488,3 +488,80 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | validate: one bash line for the user and the password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
 | validate: a value that a kind refuses is named with its key | `a_value_that_a_kind_refuses_is_named_with_its_key` |
 | validate: an old field and credentials with one variable for user and password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
+
+## test/doctor.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the state folder of a run can be moved: what is built on it follows, the root and config folders do not, no child sees it | part base: `a_state_folder_of_a_run_moves_the_session_only` (`paths.rs`) |
+| the log line shows OK in green and FAIL in red, with two dashes for a check that is not a target | part wire: the recorded answers of the log line |
+| doctor with no selection checks every target, each in a temporary folder that goes, and writes nothing of a session | `with_no_selection_every_target_is_checked_and_nothing_of_a_session_is_written` |
+| every argument form of start selects in doctor the targets that start opens | `every_argument_form_of_start_selects_the_targets_that_start_opens` |
+| every pre-check of start fails, one run reports them all, and the targets it can reach are still checked | `every_pre_check_of_start_fails_in_one_run_and_the_targets_it_can_reach_are_checked` |
+| a running session of one project: that project fails and opens nothing, the other one is checked | `every_pre_check_of_start_fails_in_one_run_and_the_targets_it_can_reach_are_checked` |
+| --all-projects checks the default and every project by name, each line with its project, whatever project the environment names | `all_projects_checks_the_default_and_every_project_whatever_the_environment_names` |
+| --all-projects: a running project is SKIPPED, no failure, and nothing of it is loaded; one project left still names each line PROJECT/TARGET | `all_projects_skips_a_running_project_and_loads_nothing_of_it` |
+| --all-projects with one project file only: each line of it still names its project | `all_projects_with_one_project_file_still_names_the_project_in_each_line` |
+| --all-projects with every project running: one line that says so, exit 0, and nothing is checked | `all_projects_with_every_project_running_says_so_and_checks_nothing` |
+| target names: one name means one target, names with a kind flag, an unknown name, and names with several projects | `target_names_select_one_target_each_and_an_unknown_one_opens_nothing` |
+| a target that cannot open: the SKIPPED line of start, then FAIL, and the next targets are still checked | `a_target_that_cannot_open_has_the_skipped_line_of_start_and_fail_and_the_next_are_checked` |
+| the doctor check of a kind: its detail, a failure, a throw, no result, the time limit, and no secret in any line | `the_check_of_a_kind_gives_its_line_within_its_limit_and_no_line_shows_a_secret` |
+| Ctrl-C while a check runs: that target is closed, nothing more opens, the temporary folder goes, exit 1 | `ctrl_c_while_a_check_runs_closes_the_target_and_opens_nothing_more` |
+| Ctrl-C while a target opens: it is closed once open gives its result, and no check runs | `ctrl_c_while_a_target_opens_closes_it_once_open_ends_and_runs_no_check` |
+| the other ways to stop: a signal before any target, a fatal error, a closed output | `a_signal_and_a_closed_output_stop_the_run` |
+| the socket paths: a path of start over its limit is reported, and one of the temporary folder stops that project | `a_socket_path_of_start_over_its_limit_is_reported_and_one_of_the_temporary_folder_stops_the_project` |
+| the command line: start\'s usage errors, exit 2, and the doctor line of the usage | `the_usage_errors_are_those_of_start_with_the_name_of_doctor` |
+| a kind without a doctor check is OK once its target opens | `a_kind_without_a_doctor_check_is_ok_once_its_target_opens` |
+| with several projects every line of doctor has the columns of the log, as wide as the longest name of all projects, and no [NAME] | `with_several_projects_every_line_has_the_columns_of_the_log_as_wide_as_the_longest_name` |
+| names have no upper width: two projects that start alike, each with a long target, stay whole in one column | `names_have_no_upper_width` |
+| a project that runs is SKIPPED first and its name counts for the width | `a_project_that_runs_is_skipped_first_and_its_name_counts_for_the_width` |
+| the targets of a project that already runs do not widen the columns | `the_targets_of_a_project_that_runs_do_not_widen_the_columns` |
+| a project without a target, one with a wrong inventory and one with a target named inventory: each line has its own name, and the exit code is 1 | `each_line_has_its_own_name_with_an_empty_project_a_wrong_one_and_a_target_named_inventory` |
+| with one project the lines have the same columns, the width comes from its targets, and nothing is put in front of them | `with_one_project_the_width_comes_from_its_targets_and_nothing_is_in_front_of_them` |
+| doctor never cuts a line to the terminal, and colours the status of every line with several projects, on a terminal | `no_line_is_cut_to_the_terminal_and_the_status_has_its_colour` |
+| the secrets of a project are hidden in each of its lines, with several projects too | `the_secrets_of_a_project_are_hidden_in_each_of_its_lines_with_several_projects` |
+
+## test/trust-doctor.test.js
+
+| Case | Covered by |
+| --- | --- |
+| doctor trusts the files of every project and of the flag once, says so in one line, then checks the targets | `the_extra_cas_of_every_project_and_of_the_flag_are_said_in_one_line` |
+| a system store that cannot be read is the FAIL line of the extra CAs, and then no target is checked | part base (`trust.rs`): a system store cannot be made to fail from here |
+| a bad extra CA file is a FAIL line of doctor, and then no target is checked | `a_bad_extra_ca_file_fails_its_line_and_no_target_is_checked` |
+| an expired extra CA makes the extra CAs line FAIL, still named expired, while the CAs are set and every target is still checked | `an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked` |
+| doctor protects a file of --extra-ca-file from local targets, as start does | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
+| without the key and the flag, doctor prints no extra CAs line and never touches the tls module | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
+| doctor with the real tls module adds the certificates to the default CAs of the process | part base: adding the CAs to the TLS of the process (`http/tls`) |
+
+## test/trust-cli.test.js
+
+| Case | Covered by |
+| --- | --- |
+| --extra-ca-file without a path, or with one that is neither absolute nor after ~/, is a usage error of start and doctor | `the_usage_errors_are_those_of_start_with_the_name_of_doctor`; start: waits: `cli`, start and reconnect |
+| log and check still refuse --extra-ca-file, as any flag they do not know | waits: `cli`, start and reconnect |
+| the usage names --extra-ca-file on the start lines, which doctor and the listener take as start ... | `the_usage_and_the_usage_errors` |
+| start takes --extra-ca-file once, many times and in the = form, ~/ included, after the files of the inventory | part start |
+| without the key and the flag, start never touches the tls module and says nothing of it | part start |
+
+## test/identity-file-protect.test.js
+
+| Case | Covered by |
+| --- | --- |
+| secretFiles of the ssh and Kubernetes kinds give the key files; routeKeyFiles gives those of the service tunnels | part inventory (its CASES.md) |
+| knownHostsFiles: the absolute UserKnownHostsFile of options, ~/ expanded, never one with % or a relative one | part inventory (its CASES.md) |
+| the UserKnownHostsFile of options is kept from local targets in the four places | part inventory (its CASES.md) |
+| UserKnownHostsFile=/dev/null breaks nothing: the ssh target and a local target both open | part start: opening targets |
+| otherSecretFiles takes identityFile of ssh entries and tunnel.identityFile of every kind in the other files | part inventory (its CASES.md) |
+| ksproxy check refuses a local folder that holds the key of an ssh target, a Kubernetes tunnel, a service tunnel, or another file | `check_refuses_a_local_folder_that_holds_the_key_of_a_target` |
+| start skips and doctor fails a local target whose folder holds the key, with the text of a kubeconfig | `a_local_target_that_holds_a_key_file_of_an_ssh_target_fails`; start: part start |
+
+## test/doctor-leftovers.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | Root; the folder and its record: part inventory (its CASES.md) |
+| the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | Root |
+| the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | Root |
+| a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | part inventory (its CASES.md) |
+| two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | part inventory (its CASES.md) |
+| the clean-up of leftovers leaves the folder vault of the store and its files alone | part inventory (its CASES.md) |

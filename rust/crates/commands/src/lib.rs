@@ -11,8 +11,11 @@ use ksp_base::traits::Kinds;
 use ksp_start::io::Io;
 
 pub mod cli;
+mod doctor;
 pub mod secrets_cli;
 mod validate;
+
+pub use doctor::DoctorLimits;
 mod visible;
 
 pub use cli::{Host, Stdio, main};
