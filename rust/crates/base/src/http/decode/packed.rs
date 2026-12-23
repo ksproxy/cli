@@ -93,17 +93,6 @@ pub(super) struct Zstd {
     next: Box<dyn Stage>,
 }
 
-/// Whether these bytes, fewer than a whole header, can be the start of a frame or of one to skip.
-fn begins_a_frame(held: &[u8]) -> bool {
-    let start = held.get(..4).unwrap_or(held);
-    let magic = MAGIC.to_le_bytes();
-    let skipped = |(at, &byte): (usize, &u8)| match at {
-        0 => byte & 0xf0 == 0x50,
-        _ => [0x2a, 0x4d, 0x18].get(at - 1) == Some(&byte),
-    };
-    magic.starts_with(start) || start.iter().enumerate().all(skipped)
-}
-
 /// The bytes of the header of a frame with this descriptor, the magic number included.
 fn header_length(descriptor: u8) -> usize {
     let single = descriptor & 0x20 != 0;
@@ -305,26 +294,34 @@ impl Stage for Zstd {
     }
 
     /// The frame decoder holds back as much as the window of its frame. In a frame that was cut, an empty last block
-    /// makes it give that: what the blocks before the cut decoded to. Then the cut is an error, as for Node: a frame
-    /// that is not over, a header or a frame to skip that is not whole. What is behind the last frame and can begin no
-    /// frame is left.
+    /// makes it give that: what the blocks before the cut decoded to, and of a block of bytes as they are those that
+    /// came. Then the cut is an error, as for Node: no frame at all, a frame that is not over, a frame to skip that is
+    /// not whole. Behind a whole frame fewer than four bytes are left.
     fn end(&mut self, meter: &mut Meter<'_>) -> io::Result<()> {
         let stops = match self.state {
             State::Blocks { summed } => {
                 self.state = State::Done;
                 // The last block may be here without its check sum.
-                let mut last = match block(&self.held)? {
+                let whole = match block(&self.held)? {
                     Some((true, length)) => self.held.get(..length).map(<[u8]>::to_vec),
                     _ => None,
-                }
-                .unwrap_or_else(|| vec![1, 0, 0]);
+                };
+                let mut last = whole.clone().unwrap_or_else(|| vec![1, 0, 0]);
                 if summed {
                     last.extend_from_slice(&[0; 4]);
                 }
                 self.decode(&last, meter)?;
+                if whole.is_none()
+                    && let [a, b, c, came @ ..] = self.held.as_slice()
+                    && (u32::from_le_bytes([*a, *b, *c, 0]) >> 1) & 3 == 0
+                {
+                    let came = came.to_vec();
+                    meter.spend(came.len())?;
+                    self.next.write(&came, meter)?;
+                }
                 true
             }
-            State::Header => !self.held.is_empty() && (self.first || begins_a_frame(&self.held)),
+            State::Header => self.first || self.held.len() >= 4,
             State::Skip(_) => true,
             State::Done => false,
         };

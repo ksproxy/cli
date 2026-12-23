@@ -204,7 +204,10 @@ fn bytes_that_are_no_utf_8_become_the_replacement_character() {
 
 /// A case of a body that only stops too early: it keeps its text, also where it counts as failed.
 fn stops(name: &str) -> bool {
-    name.contains(" cut") || name.contains("check sum gone") || name.contains("next frame")
+    name.contains(" cut")
+        || name.contains("check sum gone")
+        || name.contains("next frame")
+        || name.contains(" after it")
 }
 
 /// br and zstd bodies with what Node gives for them: tests/data/make-http-decode-cases.mjs.
@@ -234,11 +237,8 @@ fn br_and_zstd_replies_are_read_as_node_reads_them() {
             // Where the reply does not decode, how much came before that depends on the pieces.
             // The library of zstd checks less of a damaged block than libzstd does (DIFFERENCES.md): some random bodies
             // with a flipped bit are read where Node says that they are damaged.
-            // Random bodies only: what Node 22, which records, does not say of zstd (that a frame is not over, also after
-            // a flipped bit or junk that can begin a frame).
-            // And the library of zstd reads some damaged bodies that libzstd does not (DIFFERENCES.md).
-            let damaged_read = name.ends_with(": 1") && failed && !got.failed;
-            if codings == ["zstd"] && name.contains(": ") && (damaged_read || (got.failed && !failed)) {
+            // Random bodies only: the library of zstd reads some damaged bodies that libzstd does not (DIFFERENCES.md).
+            if codings == ["zstd"] && name.ends_with(": 1") && failed && !got.failed {
                 continue;
             }
             if got.failed != failed
