@@ -1,0 +1,800 @@
+use super::*;
+use crate::state::{Focus, Mode, Row};
+use ksp_base::answers;
+use ksp_start::table::ChosenName;
+use ksp_wire::log_format::places_of;
+use serde_json::{Value, json};
+
+fn text_of(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+fn lines_of(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|lines| lines.iter().map(text_of).collect())
+        .unwrap_or_default()
+}
+
+fn size_of(value: &Value) -> Size {
+    let number = |key: &str| value[key].as_u64().unwrap_or(0) as usize;
+    Size {
+        columns: number("columns"),
+        rows: number("rows"),
+    }
+}
+
+fn target_of(value: &Value) -> Target {
+    let status = ["UP", "DOWN", "SKIPPED", "WARN", "OPENING"]
+        .into_iter()
+        .find(|status| value["status"] == *status);
+    Target {
+        name: text_of(&value["name"]),
+        kind: text_of(&value["kind"]),
+        description: text_of(&value["description"]),
+        status,
+        text: text_of(&value["text"]),
+        count: text_of(&value["count"]),
+        ..Target::default()
+    }
+}
+
+#[test]
+fn places_in_answers_as_node() {
+    answers::check("start-screen.view", "placesIn", |args| {
+        Ok((places_in(args[0].as_str().ok_or("no text")?) as u64).into())
+    });
+}
+
+#[test]
+fn fit_answers_as_node() {
+    answers::check("start-screen.view", "fit", |args| {
+        Ok(fit(args[0].as_str().ok_or("no text")?, args[1].as_i64().ok_or("no max")?).into())
+    });
+}
+
+#[test]
+fn table_lines_answers_as_node() {
+    answers::check("start-screen.view", "tableLines", |args| {
+        let targets: Vec<Target> = args[0].as_array().ok_or("no list")?.iter().map(target_of).collect();
+        let selected = args[1].as_i64().ok_or("no selected")?;
+        let columns = args[2].as_u64().ok_or("no columns")? as usize;
+        let color = args.get(3).is_some_and(|color| color == &Value::Bool(true));
+        Ok(table_lines(&targets, selected, columns, color).into())
+    });
+}
+
+#[test]
+fn box_over_answers_as_node() {
+    answers::check("start-screen.view", "boxOver", |args| {
+        let box_of = &args[1];
+        Ok(box_over(
+            &lines_of(&args[0]),
+            &text_of(&box_of["title"]),
+            &lines_of(&box_of["lines"]),
+            box_of["scroll"].as_i64().ok_or("no scroll")?,
+            size_of(&args[2]),
+        )
+        .into())
+    });
+}
+
+#[test]
+fn wrap_text_answers_as_node() {
+    answers::check("start-screen.view", "wrapText", |args| {
+        let text = ksp_base::js::to_text(&args[0]);
+        Ok(wrap_text(&text, args[1].as_i64().ok_or("no width")?).into())
+    });
+}
+
+fn chosen(name: &str, kind: &str, description: &str) -> ChosenName {
+    ChosenName {
+        project: None,
+        target: name.to_owned(),
+        kind: kind.to_owned(),
+        description: Some(description.to_owned()),
+    }
+}
+
+fn web() -> ChosenName {
+    chosen("web1", "ssh", "web box")
+}
+
+fn db() -> ChosenName {
+    chosen("db1", "postgres", "")
+}
+
+fn plain_row(id: u64, text: &str) -> Row {
+    Row {
+        id,
+        text: format!(" {text}"),
+        ..Row::default()
+    }
+}
+
+fn build<T: AsRef<str>>(targets: &[ChosenName], rows: &[T]) -> State {
+    let mut s = State::new("default", false);
+    s.set_targets(targets);
+    for (i, text) in rows.iter().enumerate() {
+        s.add_row(plain_row(i as u64 + 1, text.as_ref()));
+    }
+    s
+}
+
+const NONE: [&str; 0] = [];
+
+fn entry(s: &mut State, value: Value) {
+    s.apply_entry(value.as_object().expect("an object"), None);
+}
+
+fn screen(s: &mut State, columns: usize, rows: usize) -> Vec<String> {
+    screen_lines(s, Size { columns, rows })
+}
+
+fn last(lines: &[String]) -> &str {
+    lines.last().map_or("", String::as_str)
+}
+
+fn plain(line: &str) -> String {
+    line.replace(REVERSE, "").replace(RESET, "")
+}
+
+fn width_of(line: &str) -> usize {
+    places_in(&plain(line))
+}
+
+fn reversed(text: &str) -> String {
+    format!("{REVERSE}{text}{RESET}")
+}
+
+fn line(count: usize) -> String {
+    "─".repeat(count)
+}
+
+fn last_word(line: &str) -> String {
+    let line = plain(line);
+    let mut words = ksp_base::js::split_space(&line).into_iter();
+    words.rfind(|word| !word.is_empty()).unwrap_or_default().to_owned()
+}
+
+#[test]
+fn places_and_the_cut() {
+    assert_eq!(places_in("abc"), 3);
+    assert_eq!(places_in("a\u{4e2d}b"), 4);
+    assert_eq!(fit("abcdef", 10), "abcdef");
+    assert_eq!(fit("abcdef", 6), "abcdef");
+    assert_eq!(fit("abcdef", 4), "abc…");
+    assert_eq!(fit("abcdef", 1), "…");
+    assert_eq!(fit("abcdef", 0), "");
+    assert_eq!(fit("abcdef", -3), "");
+    assert_eq!(fit("ab\u{4e2d}\u{4e2d}", 4), "ab…");
+    assert_eq!(places_in(&fit("a\u{4e2d}\u{4e2d}\u{4e2d}", 5)), 4);
+}
+
+#[test]
+fn wrap_keeps_every_line_of_the_text() {
+    assert_eq!(wrap_text("abcdefg", 3), ["abc", "def", "g"]);
+    assert_eq!(wrap_text("ab\n\ncd", 10), ["ab", "", "cd"]);
+    assert_eq!(wrap_text("", 5), [""]);
+    assert_eq!(wrap_text("a\u{4e2d}\u{4e2d}b", 3), ["a\u{4e2d}", "\u{4e2d}b"]);
+    assert_eq!(wrap_text("12345", 2), ["12", "34", "5"]);
+    let long = "x".repeat(50) + &"\u{4e2d}".repeat(20);
+    assert!(wrap_text(&long, 7).iter().all(|line| places_in(line) <= 7));
+    // A window too narrow for any sign: as Node, an empty line before each.
+    assert_eq!(wrap_text("ab", -1), ["", "a", "b"]);
+}
+
+#[test]
+fn the_table_has_a_header_and_a_row_per_target() {
+    let mut s = build(&[web(), db()], &NONE);
+    entry(
+        &mut s,
+        json!({"event": "target_up", "target": "web1", "count": "2 allowed"}),
+    );
+    entry(
+        &mut s,
+        json!({"event": "target_down", "target": "db1", "message": "refused"}),
+    );
+    entry(
+        &mut s,
+        json!({"event": "target_skipped", "target": "bastion1", "kind": "ssh", "message": "no key"}),
+    );
+    assert_eq!(
+        table_lines(&s.targets, 1, 80, false),
+        [
+            " KIND      STATUS    NAME      DESCRIPTION  ALLOWED",
+            " ssh       UP        web1      web box      2 allowed",
+            &reversed(">postgres  DOWN      db1"),
+            " ssh       SKIPPED   bastion1               no key",
+        ]
+    );
+    let none = table_lines(&s.targets, -1, 80, false);
+    assert!(none.iter().all(|line| !line.contains('>') && !line.contains(REVERSE)));
+}
+
+#[test]
+fn the_table_cuts_long_texts_and_leaves_out_an_empty_column() {
+    let s = build(&[chosen(&"n".repeat(60), "ssh", "")], &NONE);
+    let lines = table_lines(&s.targets, 0, 200, false);
+    assert_eq!(
+        lines[0],
+        " KIND  STATUS    NAME                                      ALLOWED"
+    );
+    assert!(lines[1].contains(&format!("{}…", "n".repeat(39))));
+    let long = build(&[chosen("web1", "ssh", &"d".repeat(80))], &NONE);
+    assert!(table_lines(&long.targets, -1, 200, false)[1].contains(&format!("{}…", "d".repeat(39))));
+    assert!(
+        table_lines(&long.targets, 0, 30, false)
+            .iter()
+            .all(|line| width_of(line) <= 30)
+    );
+    let fresh = build(&[web()], &NONE);
+    assert_eq!(
+        table_lines(&fresh.targets, -1, 80, false)[1],
+        " ssh             web1  web box"
+    );
+}
+
+#[test]
+fn a_screen_has_header_table_log_divider_and_bar() {
+    let rows: Vec<String> = (1..=8).map(|i| format!("row {i} uptime")).collect();
+    let mut s = build(&[web(), db()], &rows);
+    entry(
+        &mut s,
+        json!({"event": "target_up", "target": "web1", "count": "2 allowed"}),
+    );
+    entry(&mut s, json!({"event": "target_down", "target": "db1", "message": "x"}));
+    let lines = screen(&mut s, 80, 12);
+    assert_eq!(lines.len(), 12);
+    assert_eq!(lines[0], " ksproxy  default  running  2 targets: 1 up, 1 down");
+    assert_eq!(lines[1], " KIND      STATUS    NAME  DESCRIPTION  ALLOWED");
+    assert_eq!(lines[2], " ssh       UP        web1  web box      2 allowed");
+    assert_eq!(lines[3], " postgres  DOWN      db1");
+    assert_eq!(lines[4], line(80));
+    assert_eq!(
+        lines[5..10],
+        [
+            " row 4 uptime",
+            " row 5 uptime",
+            " row 6 uptime",
+            " row 7 uptime",
+            &reversed(">row 8 uptime")
+        ]
+    );
+    assert_eq!(lines[10], format!("{} following", line(80 - " following".len())));
+    assert_eq!(
+        lines[11],
+        BAR_LOG.replace(" select", "").replace("t hide table", "t table")
+    );
+}
+
+#[test]
+fn a_focused_table_has_its_bar_and_the_selected_row() {
+    let mut s = build(&[web(), db()], &["row 1", "row 2"]);
+    s.focus = Focus::Table;
+    s.table_sel = 1;
+    let lines = screen(&mut s, 120, 12);
+    assert_eq!(lines[2], " ssh                 web1  web box");
+    assert!(lines[3].starts_with(&format!("{REVERSE}>postgres")));
+    assert_eq!(last(&lines), BAR_TABLE);
+    assert!(lines.iter().skip(5).all(|line| !line.contains(REVERSE)));
+    assert!(lines.iter().all(|line| !line.starts_with('>')));
+    s.can_secret = Some(|_| true);
+    assert_eq!(last(&screen(&mut s, 120, 12)), BAR_TABLE_SECRET);
+    s.can_secret = Some(|_| false);
+    assert_eq!(last(&screen(&mut s, 120, 12)), BAR_TABLE);
+    s.focus = Focus::Log;
+    assert_eq!(last(&screen(&mut s, 120, 12)), BAR_LOG);
+}
+
+fn a_box() -> Mode {
+    Mode::Box {
+        of: crate::state::BoxOf::Row(1),
+        scroll: 0,
+    }
+}
+
+#[test]
+fn the_bottom_line_is_the_mode_else_the_note_else_the_bar() {
+    let mut s = build(&[web()], &["a"]);
+    s.note = "no such id".into();
+    assert_eq!(last(&screen(&mut s, 60, 10)), " no such id");
+    s.mode = Some(Mode::Search {
+        bottom: " /uptime".into(),
+    });
+    assert_eq!(last(&screen(&mut s, 60, 10)), " /uptime");
+    s.mode = Some(a_box());
+    assert_eq!(last(&screen(&mut s, 60, 10)), " no such id");
+    s.note.clear();
+    assert_eq!(last(&screen(&mut s, 200, 10)), BAR_BOX);
+    s.mode = None;
+    assert_eq!(last(&screen(&mut s, 200, 10)), BAR_LOG);
+}
+
+#[test]
+fn the_divider_and_a_hidden_table() {
+    let mut s = build(&[], &["row 1", "row 2", "row 3", "row 4"]);
+    let lines = screen(&mut s, 40, 8);
+    assert_eq!(ksp_base::js::trim(&lines[0]), "ksproxy  default  running  0 targets");
+    assert_eq!(lines[1], line(40));
+    assert_eq!(lines[2..6], [" row 1", " row 2", " row 3", &reversed(">row 4")]);
+    s.move_log(-1);
+    s.add_row(plain_row(5, "row 5"));
+    let lines = screen(&mut s, 40, 8);
+    assert!(lines[lines.len() - 2].ends_with(" paused, 1 new line"));
+    let mut hidden = build(&[web()], &["row 1"]);
+    hidden.toggle_table();
+    let lines = screen(&mut hidden, 40, 6);
+    assert_eq!(lines[1], line(40));
+    assert_eq!(lines.len(), 6);
+    assert_eq!(lines[2], reversed(">row 1"));
+    assert_eq!(lines[3], "");
+    assert!(lines[4].ends_with(" following"));
+}
+
+#[test]
+fn a_long_table_takes_at_most_half_and_follows_the_selection() {
+    let names = ["web1", "web2", "web3", "db1", "db2", "bastion1", "bastion2", "cache1"];
+    let targets: Vec<ChosenName> = names.iter().map(|name| chosen(name, "ssh", "")).collect();
+    let mut s = build(&targets, &["one"]);
+    let lines = screen(&mut s, 60, 14);
+    assert!(ksp_base::js::trim(&lines[1]).starts_with("KIND"));
+    let names_of = |lines: &[String]| lines[2..6].iter().map(|line| last_word(line)).collect::<Vec<_>>();
+    assert_eq!(names_of(&lines), ["web1", "web2", "web3", "db1"]);
+    assert_eq!(lines[6], "   … 4 more targets");
+    assert_eq!(lines[7], line(60));
+    s.focus = Focus::Table;
+    s.table_sel = 6;
+    let lines = screen(&mut s, 60, 14);
+    assert_eq!(names_of(&lines), ["db1", "db2", "bastion1", "bastion2"]);
+    assert!(lines[5].starts_with(&format!("{REVERSE}>")));
+    assert_eq!(lines.len(), 14);
+    assert_eq!(screen(&mut s, 60, 5).len(), 5);
+    assert_eq!(screen(&mut s, 60, 1).len(), 1);
+}
+
+#[test]
+fn the_log_scrolls_to_keep_the_selected_row() {
+    let rows: Vec<String> = (1..=20).map(|i| format!("row {i}")).collect();
+    let mut s = build(&[], &rows);
+    s.sel = Some(5);
+    s.follow = false;
+    let lines = screen(&mut s, 40, 8);
+    let shown: Vec<String> = lines[2..6].iter().map(|line| plain(line)).collect();
+    assert_eq!(shown, [" row 2", " row 3", " row 4", ">row 5"]);
+    assert_eq!(lines[5], reversed(">row 5"));
+}
+
+#[test]
+fn a_search_match_is_in_reverse_video() {
+    let mut s = build(&[], &["ssh web1 Uptime and UPTIME", "df -h", "kubectl get pods"]);
+    s.search = "uptime".into();
+    s.focus = Focus::Table;
+    let lines = screen(&mut s, 60, 8);
+    assert_eq!(
+        lines[2],
+        format!(" ssh web1 {} and {}", reversed("Uptime"), reversed("UPTIME"))
+    );
+    assert_eq!(lines.len(), 8);
+    assert!(lines[lines.len() - 2].ends_with(" search \"uptime\": 1 of 3 lines"));
+    assert!(lines.iter().all(|line| !line.contains("df -h")));
+    s.focus = Focus::Log;
+    assert_eq!(screen(&mut s, 60, 8)[2], reversed(">ssh web1 Uptime and UPTIME"));
+    s.focus = Focus::Table;
+    assert_eq!(plain(&screen(&mut s, 12, 8)[2]), " ssh web1 U…");
+}
+
+#[test]
+fn a_row_whose_lower_case_has_another_length_is_not_highlighted() {
+    let mut s = build(&[], &["\u{130} uptime"]);
+    s.search = "uptime".into();
+    s.focus = Focus::Table;
+    assert_eq!(screen(&mut s, 40, 6)[2], " \u{130} uptime");
+}
+
+#[test]
+fn no_row_is_wider_than_the_columns() {
+    let rows = [
+        "x".repeat(300),
+        "\u{4e2d}".repeat(100),
+        "a\u{4e2d}".repeat(30),
+        "ok".to_owned(),
+    ];
+    let targets = [chosen(&"n".repeat(90), &"k".repeat(30), &"\u{4e2d}".repeat(50)), web()];
+    let mut s = build(&targets, &rows);
+    s.label = "acme ".repeat(30);
+    entry(
+        &mut s,
+        json!({"event": "target_skipped", "target": "web1", "message": "m".repeat(200)}),
+    );
+    s.note = "n".repeat(300);
+    for focus in [Focus::Log, Focus::Table] {
+        s.focus = focus;
+        for (columns, rows) in [(10, 6), (20, 8), (40, 12), (80, 24), (200, 10), (3, 3)] {
+            let lines = screen(&mut s, columns, rows);
+            assert!(lines.len() <= rows);
+            assert!(
+                lines.iter().all(|line| width_of(line) <= columns),
+                "{columns}: {lines:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_with_escape_codes_shows_no_raw_code() {
+    let evil = "x\u{1b}[2Jy\u{1b}]0;title\u{7}z\rw\u{1b}[31m";
+    let name = format!("web1{evil}");
+    let mut s = build(
+        &[chosen(&name, "ssh", evil)],
+        &[evil.to_owned(), format!("{evil} uptime")],
+    );
+    entry(&mut s, json!({"event": "target_down", "target": name, "message": evil}));
+    entry(
+        &mut s,
+        json!({"event": "target_skipped", "target": name, "message": evil}),
+    );
+    s.search = "uptime".into();
+    for focus in [Focus::Log, Focus::Table] {
+        s.focus = focus;
+        for line in screen(&mut s, 300, 12) {
+            assert!(!plain(&line).contains(['\u{1b}', '\u{7}', '\r']), "{line:?}");
+        }
+    }
+    let shown = screen(&mut s, 300, 12).join("\n");
+    assert!(shown.contains("x\\u001b[2Jy\\u001b]0;title\\u0007z\\u000dw\\u001b[31m"));
+}
+
+fn base(count: usize, text: &str) -> Vec<String> {
+    vec![text.to_owned(); count]
+}
+
+fn strings(texts: &[&str]) -> Vec<String> {
+    texts.iter().map(|&text| text.to_owned()).collect()
+}
+
+fn size(columns: usize, rows: usize) -> Size {
+    Size { columns, rows }
+}
+
+#[test]
+fn a_box_is_framed_in_the_middle() {
+    let base: Vec<String> = (0..12).map(|i| format!("base {i}")).collect();
+    let out = box_over(&base, "web1", &strings(&["one", "two"]), 0, size(40, 12));
+    assert_eq!(out.len(), 12);
+    assert_eq!(out[0], "base 0");
+    assert_eq!(out[3], "base 3");
+    assert_eq!(out[4], format!("┌ web1 {}┐", line(40 - 2 - " web1 ".len())));
+    assert_eq!(out[5], format!("│ one{} │", " ".repeat(40 - 4 - 3)));
+    assert_eq!(out[6], format!("│ two{} │", " ".repeat(40 - 4 - 3)));
+    assert_eq!(out[7], format!("└{}┘", line(38)));
+    assert_eq!(out[8], "base 8");
+}
+
+#[test]
+fn a_box_has_as_many_rows_above_as_below() {
+    let place = |count: usize, rows: usize| {
+        let out = box_over(&base(rows, "base"), "t", &base(count, "x"), 0, size(20, rows));
+        assert_eq!(out.len(), rows);
+        let top = out.iter().position(|line| line.starts_with('┌')).unwrap_or(0);
+        let bottom = out.iter().position(|line| line.starts_with('└')).unwrap_or(0);
+        (top, rows - 1 - bottom)
+    };
+    assert_eq!(place(2, 12), (4, 4));
+    assert_eq!(place(3, 12), (3, 4));
+    assert_eq!(place(7, 12), (1, 2));
+    assert_eq!(place(8, 12), (1, 1));
+    assert_eq!(place(50, 12), (1, 1));
+}
+
+#[test]
+fn a_box_is_at_most_100_wide_and_scrolls() {
+    let base = base(8, "base");
+    let lines: Vec<String> = (0..20).map(|i| format!("line {i}")).collect();
+    let out = box_over(&base, "t", &lines, 0, size(140, 8));
+    let left = " ".repeat(20);
+    assert_eq!(out.len(), 8);
+    assert!(out[1].starts_with(&format!("{left}┌ t ")));
+    assert_eq!(places_in(&out[1]), 20 + 100);
+    assert_eq!(out[2], format!("{left}│ line 0{} │", " ".repeat(100 - 4 - 6)));
+    assert_eq!(out[5], format!("{left}│ line 3{} │", " ".repeat(100 - 4 - 6)));
+    assert_eq!(out[6], format!("{left}└{}┘", line(98)));
+    assert_eq!(ksp_base::js::trim(&out[7]), "base");
+    assert!(box_over(&base, "t", &lines, 7, size(140, 8))[2].contains("line 7"));
+    assert!(box_over(&base, "t", &lines, 500, size(140, 8))[5].contains("line 19"));
+    assert!(box_over(&base, "t", &lines, -5, size(140, 8))[2].contains("line 0"));
+    let wide = [("x".repeat(200)), "\u{4e2d}".repeat(10)];
+    let out = box_over(&base, &"T".repeat(80), &wide, 0, size(30, 8));
+    assert_eq!(places_in(&out[2]), 30);
+    assert!(out[2].contains('…'));
+    assert_eq!(out[3], format!("│ {} │", "x".repeat(26)));
+    assert_eq!(places_in(&out[4]), 30);
+    assert_eq!(out.len(), 8);
+}
+
+#[test]
+fn an_empty_box_and_a_box_taller_than_the_screen() {
+    let six = base(6, "base");
+    let out = box_over(&six, "", &[], 0, size(20, 6));
+    assert_eq!(
+        out[1..5],
+        strings(&["base", &format!("┌  {}┐", line(16)), &format!("└{}┘", line(18)), "base"])
+    );
+    let letters = strings(&["a", "b", "c", "d", "e", "f", "g"]);
+    let out = box_over(&six, "x", &letters, 0, size(20, 6));
+    assert_eq!(out.len(), 6);
+    assert_eq!(out[4], format!("└{}┘", line(18)));
+    let out = box_over(&strings(&["only"]), "x", &strings(&["a"]), 0, size(20, 6));
+    assert_eq!(out.len(), 4);
+    assert_eq!(out[0], "only");
+}
+
+#[test]
+fn a_box_in_a_window_too_small_for_it_does_not_panic() {
+    for columns in 1..8 {
+        for rows in 1..8 {
+            let out = box_over(
+                &base(rows, "base"),
+                "t",
+                &strings(&["a", "b", "c"]),
+                0,
+                size(columns, rows),
+            );
+            assert!(out.len() <= rows);
+        }
+    }
+}
+
+#[test]
+fn a_box_without_room_inside_keeps_no_sign() {
+    let marks = strings(&["\u{fe0f}"]);
+    assert_eq!(box_over(&base(6, "b"), "", &marks, 0, size(3, 6))[2], "│  │");
+    assert_eq!(box_over(&base(6, "b"), "", &marks, 0, size(4, 6))[2], "│ \u{fe0f} │");
+}
+
+#[test]
+fn a_wide_sign_in_a_box_is_cut_by_places() {
+    let out = box_over(
+        &base(6, "b"),
+        "w",
+        &["\u{4e2d}".repeat(30), "x".to_owned()],
+        0,
+        size(20, 6),
+    );
+    assert_eq!(places_of('\u{4e2d}'), 2);
+    assert_eq!(out[2], format!("│ {} │", "\u{4e2d}".repeat(8)));
+    assert!(out[1..5].iter().all(|line| places_in(line) == 20));
+}
+
+#[test]
+fn the_keys_bars() {
+    assert_eq!(
+        BAR_TABLE,
+        " ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit"
+    );
+    assert_eq!(
+        BAR_TABLE_SECRET,
+        " ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit"
+    );
+    assert_eq!(
+        BAR_LOG,
+        " ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit"
+    );
+    assert_eq!(BAR_BOX, " ↑↓ scroll  v hide  esc hide");
+}
+
+fn cyan(key: &str) -> String {
+    format!("{KEY}{key}{RESET}")
+}
+
+fn red(key: &str) -> String {
+    format!("{QUIT_KEY}{key}{RESET}")
+}
+
+#[derive(Default)]
+struct Bar {
+    plain: bool,
+    table: bool,
+    secret: bool,
+    mode: Option<Mode>,
+    note: &'static str,
+}
+
+fn bar_of(columns: usize, bar: Bar) -> String {
+    let mut s = State::new("default", !bar.plain);
+    if bar.table {
+        s.focus = Focus::Table;
+    }
+    s.mode = bar.mode;
+    s.note = bar.note.to_owned();
+    s.can_secret = if bar.secret { Some(|_| true) } else { Some(|_| false) };
+    last(&screen(&mut s, columns, 8)).to_owned()
+}
+
+fn plain_bar() -> Bar {
+    Bar {
+        plain: true,
+        ..Bar::default()
+    }
+}
+
+#[test]
+fn a_narrow_window_gets_the_short_bar() {
+    assert_eq!(
+        bar_of(80, plain_bar()),
+        " ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit"
+    );
+    assert_eq!(
+        bar_of(
+            80,
+            Bar {
+                table: true,
+                ..plain_bar()
+            }
+        ),
+        BAR_TABLE
+    );
+    assert_eq!(
+        bar_of(
+            80,
+            Bar {
+                table: true,
+                secret: true,
+                ..plain_bar()
+            }
+        ),
+        " ↑↓  r reconnect  s secret  v view  c connect  tab switch  t table  q quit"
+    );
+    assert_eq!(bar_of(places_in(BAR_LOG), plain_bar()), BAR_LOG);
+    assert!(bar_of(80, Bar::default()).ends_with(&format!("{} table  {} quit", cyan("t"), red("q"))));
+}
+
+#[test]
+fn every_key_of_a_bar_is_painted() {
+    assert_eq!(KEY, "\u{1b}[1;36m");
+    assert_eq!(QUIT_KEY, "\u{1b}[1;31m");
+    assert_eq!(
+        bar_of(100, Bar::default()),
+        format!(
+            " {} select  {} view  {} search  {} id  {} follow  {} connect  {} switch  {} hide table  {} quit",
+            cyan("↑↓"),
+            cyan("v"),
+            cyan("/"),
+            cyan("g"),
+            cyan("f"),
+            cyan("c"),
+            cyan("tab"),
+            cyan("t"),
+            red("q")
+        )
+    );
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                table: true,
+                ..Bar::default()
+            }
+        ),
+        format!(
+            " {} select  {} reconnect  {} view  {} connect  {} switch  {} hide table  {} quit",
+            cyan("↑↓"),
+            cyan("r"),
+            cyan("v"),
+            cyan("c"),
+            cyan("tab"),
+            cyan("t"),
+            red("q")
+        )
+    );
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                table: true,
+                secret: true,
+                ..Bar::default()
+            }
+        ),
+        format!(
+            " {} select  {} reconnect  {} secret  {} view  {} connect  {} switch  {} hide table  {} quit",
+            cyan("↑↓"),
+            cyan("r"),
+            cyan("s"),
+            cyan("v"),
+            cyan("c"),
+            cyan("tab"),
+            cyan("t"),
+            red("q")
+        )
+    );
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                mode: Some(a_box()),
+                ..Bar::default()
+            }
+        ),
+        format!(" {} scroll  {} hide  {} hide", cyan("↑↓"), cyan("v"), cyan("esc"))
+    );
+    assert_eq!(bar_of(100, plain_bar()), BAR_LOG);
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                mode: Some(a_box()),
+                ..plain_bar()
+            }
+        ),
+        BAR_BOX
+    );
+}
+
+#[test]
+fn a_cut_bar_keeps_a_cut_key_plain() {
+    let unpainted = |line: &str| line.replace(KEY, "").replace(QUIT_KEY, "").replace(RESET, "");
+    for boxed in [false, true] {
+        let mode = || boxed.then(a_box);
+        for columns in 1..=90 {
+            let painted = bar_of(
+                columns,
+                Bar {
+                    mode: mode(),
+                    ..Bar::default()
+                },
+            );
+            let bare = bar_of(
+                columns,
+                Bar {
+                    mode: mode(),
+                    ..plain_bar()
+                },
+            );
+            assert_eq!(unpainted(&painted), bare, "{columns}");
+            let opened = painted.matches(KEY).count() + painted.matches(QUIT_KEY).count();
+            assert_eq!(opened, painted.matches(RESET).count(), "{columns}");
+        }
+    }
+    assert_eq!(bar_of(3, Bar::default()), " ↑…");
+    assert_eq!(bar_of(4, Bar::default()), format!(" {}…", cyan("↑↓")));
+    let bare = bar_of(80, plain_bar());
+    let tab = ksp_base::js::Units::new(&bare).index_of("tab", 0).expect("tab");
+    assert!(bar_of(tab + 3, Bar::default()).ends_with("  ta…"));
+    assert!(bar_of(tab + 4, Bar::default()).ends_with(&format!("  {}…", cyan("tab"))));
+}
+
+#[test]
+fn a_question_a_note_and_an_input_stay_plain() {
+    let with = |mode: Option<Mode>, note: &'static str| {
+        bar_of(
+            80,
+            Bar {
+                mode,
+                note,
+                ..Bar::default()
+            },
+        )
+    };
+    let prompt = Mode::Prompt {
+        bottom: " q v esc: ".into(),
+        number: 1,
+    };
+    assert_eq!(with(Some(prompt), ""), " q v esc: ");
+    assert_eq!(with(None, "v q"), " v q");
+    assert_eq!(with(Some(a_box()), "v q"), " v q");
+    assert_eq!(
+        with(
+            Some(Mode::Search {
+                bottom: " / q▌".into()
+            }),
+            ""
+        ),
+        " / q▌"
+    );
+    let id = Mode::Id {
+        text: "f".into(),
+        bottom: " id: f▌".into(),
+    };
+    assert_eq!(with(Some(id), ""), " id: f▌");
+}

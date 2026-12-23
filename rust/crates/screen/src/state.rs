@@ -26,7 +26,7 @@ pub struct Target {
     pub count: String,
     pub reason: String,
     // The name as start gave it: with the project it is the key of the target.
-    key: String,
+    pub(crate) key: String,
 }
 
 /// The status that start wrote in colour in a row: where it stands in the text, its length and its colour code, in

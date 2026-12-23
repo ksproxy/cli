@@ -7,6 +7,7 @@
 pub mod keys;
 pub mod places;
 pub mod state;
+pub mod view;
 
 use std::sync::Arc;
 
