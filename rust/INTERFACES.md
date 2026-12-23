@@ -1792,7 +1792,6 @@ src/kinds/engines/connection-string.js: reads the connection string of a databas
 - `const NO_PASSWORD: &str`
 - `const NO_DATABASE: &str`
 - `const USER_WITHOUT_PASSWORD: &str`
-- `const NO_LOGIN: &str`
 - `fn other_scheme(schemes: &[&str]) -> String`: The text for a string whose scheme is not one of `schemes`.
 - `fn option_refused(name: &str) -> String`: The text for an option that would change the server, the login or the database; `name` is from the fixed list.
 - `fn describe(name: &str, result: &str) -> String`: The whole text: the name of the variable, then a text of this file.
