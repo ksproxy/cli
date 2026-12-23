@@ -49,6 +49,7 @@ pub fn parse(text: &str) -> Option<Url> {
         Ok(read) if !is_special(read.scheme()) && read.host_str().is_none_or(str::is_empty) && has_user_part(&text) => {
             None
         }
+        Ok(read) if wrapped_label(&text, &read) => None,
         Ok(read) => Some(url(read, Vec::new())),
         Err(url::ParseError::IdnaError) => {
             let (read, labels) = with_labels_kept(&text)?;
@@ -56,6 +57,58 @@ pub fn parse(text: &str) -> Option<Url> {
         }
         Err(_) => None,
     }
+}
+
+// A host that needed mapping, with a label "xn--" that stands for a name that begins with "xn--" itself: the standard
+// refuses it, and the package takes it.
+fn wrapped_label(text: &str, read: &url::Url) -> bool {
+    let labels = read.host_str().unwrap_or_default().split('.');
+    let mut wrapped = labels.filter_map(|label| label.strip_prefix("xn--")).map(punycode);
+    if !is_special(read.scheme()) || !wrapped.any(|name| name.is_some_and(|name| name.starts_with("xn--"))) {
+        return false;
+    }
+    let host = authority(text).and_then(|(start, end)| text.get(start..end));
+    let host = host.map(|part| part.rsplit_once('@').map_or(part, |(_, host)| host));
+    host.and_then(try_decoded).is_some_and(|host| !host.is_ascii())
+}
+
+// The name that a label stands for, without its "xn--" (RFC 3492); None for what is no punycode.
+fn punycode(label: &str) -> Option<String> {
+    let (basic, coded) = label.rsplit_once('-').unwrap_or(("", label));
+    let mut name: Vec<char> = basic.chars().collect();
+    let (mut number, mut at, mut bias) = (128u32, 0u32, 72u32);
+    let mut digits = coded.bytes().peekable();
+    while digits.peek().is_some() {
+        let (before, mut weight, mut k) = (at, 1u32, 36u32);
+        loop {
+            let digit = match digits.next()? {
+                c @ b'a'..=b'z' => u32::from(c - b'a'),
+                c @ b'0'..=b'9' => u32::from(c - b'0') + 26,
+                _ => return None,
+            };
+            at = at.checked_add(digit.checked_mul(weight)?)?;
+            let least = k.saturating_sub(bias).clamp(1, 26);
+            if digit < least {
+                break;
+            }
+            weight = weight.checked_mul(36 - least)?;
+            k += 36;
+        }
+        let points = u32::try_from(name.len()).ok()?.checked_add(1)?;
+        let mut delta = (at - before) / if before == 0 { 700 } else { 2 };
+        delta += delta / points;
+        let mut steps = 0;
+        while delta > 455 {
+            delta /= 35;
+            steps += 36;
+        }
+        bias = steps + 36 * delta / (delta + 38);
+        number = number.checked_add(at / points)?;
+        at %= points;
+        name.insert(usize::try_from(at).ok()?, char::from_u32(number)?);
+        at += 1;
+    }
+    Some(name.into_iter().collect())
 }
 
 // The schemes that the standard reads in its own way.
@@ -334,6 +387,13 @@ mod tests {
             ("http://%7Cxn--a", None),
             ("http://xn--a%3C/", None),
             ("http://xn--a%2B", Some("http://xn--a+/")),
+            // Beside a label that needs mapping each "xn--" label is checked: one that decodes to "xn--..." is refused.
+            // Node 24 refuses "xn--0x7f" there too; Node 26, which the release is built with, takes it.
+            ("http://xn--xn--a--gua.ß/", None),
+            ("http://xn--xn--a--gua.de/", Some("http://xn--xn--a--gua.de/")),
+            ("http://ａ.XN--xn---ooa/", None),
+            ("http://xn--xn---koa.ß/", Some("http://xn--xn---koa.xn--zca/")),
+            ("http://xn--0x7f.1ß/", Some("http://xn--0x7f.xn--1-qfa/")),
         ] {
             assert_eq!(parse(text).map(|url| url.href()).as_deref(), href, "{text}");
         }

@@ -62,6 +62,18 @@ function address() {
     text = one(['http', 'https', 'file', 'ws', 'git']) + one(['://', '://', ':/', ':']) + one(['', '', 'u@', `${mark()}@`]) + host()
       + one(['/a:/x', '/a:/..', '//a', '/C|/..', `/${mark()}/a:`, '/x', '////b:', '']) + one(['', `?${mark()}`, `#${mark()}`]);
   }
+  // Hosts of labels that begin with "xn--" and hold no good punycode, beside labels that need mapping.
+  if (below(Number(process.env.IDN_ONE_IN || 12)) === 0) {
+    const some = (list, most) => Array.from({ length: 1 + below(most) }, () => one(list)).join('');
+    const junk = () => one(['xn--', 'XN--', 'Xn--']) + one([
+      () => some(['a', 'b', 'x', 'n', '0', '1', '7', 'f', 'z', '-', '-'], 8),
+      () => `xn--${some(['a', '-', 'g', 'u'], 6)}`,
+      () => one(['', '0x7f', 'a', 'zz-', 'abc-', 'ls8h', 'mnchen-3ya', 'zca', '1-qfa', '4db', 'mgbh0fb', 'xn--a--gua', 'ab', '1', '0', '9999999999', 'nxasmq6b', 'fa-hia', '1ug', '0ug', 'ss-', 'e1a', 'ba--a']),
+    ])();
+    const mapped = () => some(['ß', 'ς', 'σ', 'Σ', '\u200d', '\u200c', 'א', 'ת', 'ا', 'ل', '\u05b0', '\u0660', '\u06f0', '1', '9', 'a', 'z', '-', 'é', 'İ', 'ﬁ', '\u00ad', '\u0301', '。', '．', 'ǅ', 'ⅸ', '☕', '\u{190ea}', '\u0080', 'क', '\u094d', 'ꭰ', 'ẞ'], 5);
+    const host = Array.from({ length: 1 + below(3) }, () => one([junk, junk, mapped, () => one(['de', 'com', '1', 'a', 'xn--p1ai', ''])])()).join(one(['.', '.', '。']));
+    text = `${one(['http', 'https', 'ws', 'ftp', 'file'])}://${host}${one(['/', '', ':80/x', '/a:/..'])}`;
+  }
   // A text of Rust holds no half of a pair.
   return text.toWellFormed();
 }
