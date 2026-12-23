@@ -118,6 +118,22 @@ The made-up runs kind of the JavaScript is sqlite behind a tunnel here.
 | a trial that fails | `a_trial_that_fails_skips_the_target_the_first_server_the_route_the_client` |
 | a dead shared connection | `a_dead_shared_connection_makes_a_runs_target_down_and_a_call_on_it_is_refused` |
 
+## tests/kinds_ssh_tunnels.rs
+
+No harness, as `kinds_ssh_password.rs`. The made-up stream kind is postgres behind a tunnel here; a value from the store
+is not tried, as `Host` has no place for a made-up store.
+
+| JavaScript (ssh-password-tunnels; doctor and `ksproxy portforward` are elsewhere) | Test |
+| --- | --- |
+| two targets, one login | `two_targets_behind_one_first_server_ask_once_and_log_in_once` |
+| no value | `a_first_server_without_a_value_skips_its_targets_and_nothing_logs_in` |
+| the key alone: service tunnel, cluster, port forward | `a_service_tunnel_with_a_key_and_no_value_is_tried_with_the_key_alone`, `the_tunnel_of_a_cluster_with_a_key_and_no_value_opens_with_the_key_alone`, `a_port_forward_through_a_new_server_with_a_key_and_no_value_opens_with_the_key_alone` |
+| no key, no value | `without_a_key_and_a_value_the_target_is_skipped_and_a_terminal_still_asks` |
+| a wrong value once; another account; a right one | `a_wrong_value_goes_to_one_server_once_whatever_uses_it`, `another_account_on_the_same_host_is_another_server`, `a_right_value_logs_in_to_each_of_the_three_and_never_reaches_kubectl` |
+| a held tunnel port | `a_tunnel_port_of_a_cluster_that_is_held_is_said_before_any_ssh` |
+| a key that was enough | `a_key_that_was_enough_for_the_first_server_says_the_value_not_needed` |
+| reconnect | `a_cluster_that_never_asked_opens_with_a_note_and_a_reconnect_logs_in_with_the_value`, `a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_the_value` |
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |
