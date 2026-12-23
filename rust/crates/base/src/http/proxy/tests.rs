@@ -87,7 +87,15 @@ fn a_proxy_is_chosen_and_its_login_hidden_as_node_does() {
         };
         let no_proxy = env.get("no_proxy").or(env.get("NO_PROXY")).map_or("", String::as_str);
         let port = case[3].as_u64().unwrap() as u16;
-        if fetch_goes_direct(no_proxy, &js::lower(&bracketed), port) != (case[6] == true) {
+        // What Node 24 keeps from the proxy is kept from it. Rust may keep more, as Node 26 does: only for the forms
+        // of an entry or a host that 24 did not read.
+        let mine = fetch_goes_direct(no_proxy, &js::lower(&bracketed), port);
+        let newer = no_proxy.contains(['*', '[']) || no_proxy.contains("::") || host.ends_with('.') || {
+            no_proxy
+                .split([',', ' '])
+                .any(|entry| entry.ends_with('.') || entry.contains(".:"))
+        };
+        if mine != (case[6] == true) && !(mine && newer) {
             odd.push(format!("{case}: fetch differs"));
         }
         if got != case[4] || forms != case[5] {
@@ -144,4 +152,36 @@ fn the_switch_of_the_proxy_is_read_as_node_reads_its_options() {
     assert!(!on(Some("1"), "\"--no-use-env-proxy\""));
     assert!(on(Some("1"), "--title=x"));
     assert!(!on(None, "--title=--use-env-proxy"));
+}
+
+// Node 26 keeps more hosts from the proxy than Node 24: a host that the owner keeps from it must not go to it.
+#[test]
+fn a_host_that_node_26_keeps_from_the_proxy_does_not_go_to_it() {
+    for (entry, host) in [
+        ("*,x", "web1.example.com"),
+        ("x *", "web1.example.com"),
+        ("* ", "web1.example.com"),
+        (".*", "web1.example.com"),
+        ("*.*", "web1.example.com"),
+        ("example.com.", "web1.example.com"),
+        (".example.com.", "web1.example.com"),
+        (".example.com", "web1.example.com."),
+        ("[example.com]", "example.com"),
+        ("2001:db8::1", "[2001:db8::1]"),
+        ("example.com.:80", "web1.example.com."),
+        // What Node 24 keeps from it stays so: an address in brackets with its port.
+        ("[2001:db8::1]:80", "[2001:db8::1]"),
+    ] {
+        assert!(fetch_goes_direct(entry, host, 80), "{entry:?} {host}");
+    }
+    for (entry, host) in [
+        ("example.com..", "web1.example.com"),
+        ("example.com.:81", "web1.example.com"),
+        ("[2001:db8::1]:81", "[2001:db8::1]"),
+        ("2001:db8::2", "[2001:db8::1]"),
+        ("db8::1", "[2001:db8::1]"),
+        ("x*", "web1.example.com"),
+    ] {
+        assert!(!fetch_goes_direct(entry, host, 80), "{entry:?} {host}");
+    }
 }

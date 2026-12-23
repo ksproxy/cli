@@ -350,14 +350,15 @@ fn no_proxy_is_read_as_fetch_reads_it() {
         ("*.example.com", "web1.EXAMPLE.com"),
         ("a b,web1.example.com:80", "web1.example.com"),
         ("[::1]", "[::1]"),
+        // As Node 26: an address without brackets, and "*" in a list.
+        ("::1", "[::1]"),
+        ("a *", "web1"),
     ] {
         assert!(direct(list, host, 80), "{list} {host}");
     }
     for (list, host) in [
         ("example.com", "badexample.com"),
         ("web1.example.com:443", "web1.example.com"),
-        ("::1", "[::1]"),
-        ("a *", "web1"),
         ("", "web1"),
     ] {
         assert!(!direct(list, host, 80), "{list} {host}");

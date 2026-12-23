@@ -170,18 +170,26 @@ impl Proxy {
 }
 
 /// NO_PROXY as `fetch` reads it: `*` alone, or entries split at commas and white space; a name, `.name` or `*.name`
-/// covers the name and every name under it, on one port where the entry names one.
+/// covers the name and every name under it, on one port where the entry names one. It takes what Node 24 takes and what
+/// Node 26 takes beside it: one dot at the end and brackets count for nothing, on either side, `*` is an entry also in
+/// a list, and two colons make an address with no port.
 fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
-    if no_proxy == "*" {
-        return true;
-    }
+    let plain = |name: &str| {
+        let name = name.strip_suffix('.').unwrap_or(name);
+        let inner = name.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'));
+        js::lower(inner.unwrap_or(name))
+    };
+    let host = plain(hostname);
+    let raw = js::lower(hostname);
     let entries = no_proxy
         .split(|c: char| c == ',' || js::is_space(c))
         .filter(|entry| !entry.is_empty());
     entries.map(js::lower).any(|entry| {
         let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        // An address without brackets has no port; one in brackets has the port behind them.
+        let has_port = entry.starts_with('[') || entry.matches(':').count() < 2;
         let (name, wanted) = match entry.rsplit_once(':') {
-            Some((name, number)) if !name.is_empty() && digits(number) => {
+            Some((name, number)) if has_port && !name.is_empty() && digits(number) => {
                 // The port 0 counts as no port.
                 let number = number.parse::<u16>().ok();
                 (name, if number == Some(0) { Some(port) } else { number })
@@ -192,10 +200,19 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
             .strip_prefix("*.")
             .or_else(|| name.strip_prefix('.'))
             .unwrap_or(name);
-        let under = hostname
-            .strip_suffix(name)
-            .is_some_and(|before| before.is_empty() || before.ends_with('.'));
-        wanted == Some(port) && under
+        let covers = |host: &str, name: &str| {
+            let before = host.strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        };
+        // As Node 24, on the texts as they are (an empty name there covers a host that ends in a dot), and as Node 26.
+        let older = if name.is_empty() {
+            raw.ends_with('.')
+        } else {
+            covers(&raw, name)
+        };
+        let name = plain(name);
+        let newer = name == "*" || (!name.is_empty() && covers(&host, &name));
+        wanted == Some(port) && (older || newer)
     })
 }
 
