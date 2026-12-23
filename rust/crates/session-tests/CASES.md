@@ -22,5 +22,4 @@ Both versions on one state folder (layer 3 of the plan):
 | the log, followed and read, over rotations, each way | `log` |
 | `token.json`, each way | `token` |
 | a call over the call socket, from the `mcp` of one version to the session of the other | `socket` |
-
-Open: the inventory that `ksproxy init`, `projects` and `portforward` of Node wrote (waits for the part inventory).
+| the inventory files that `ksproxy init` wrote, also of a project, and the port forwards | `inventory` |
