@@ -53,7 +53,7 @@ process.stdin.on('data', (text) => {
 });
 
 const code = await start({ all: true, logFormat: DEFAULT_FORMAT }, process.env, {
-  process: proc, screen: { targets() {}, register() {}, close() {}, open() {} },
+  process: proc, screen: { targets() {}, register() {}, connect() {}, close() {}, open() {} },
 });
 tell(`exit ${code}`);
 process.exit(0);

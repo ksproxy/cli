@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentMdText, claudeCommand, connectHint, mcpConfig, shellWord } from '../src/agent-md.js';
+import { agentMdText, claudeCommand, connectCommand, connectHint, mcpConfig, shellWord } from '../src/agent-md.js';
 
 test('mcpConfig names the node binary, the flag that turns the inspector signal off, and the bin script', () => {
   assert.deepEqual(mcpConfig('/usr/bin/node', '/x/bin/ksproxy.js'), {
@@ -34,6 +34,7 @@ test('shellWord leaves safe words and quotes the others with single quotes', () 
 
 test('connectHint names the command for the default project, a project and every project', () => {
   assert.equal(connectHint(), 'Connect your agent (once): ksproxy mcp-template claude');
+  assert.equal(connectCommand({ project: 'shop' }), 'ksproxy mcp-template claude --project shop');
   assert.equal(connectHint({ project: 'shop' }), 'Connect your agent (once): ksproxy mcp-template claude --project shop');
   assert.equal(connectHint({ everyProject: true }), 'Connect your agent (once): ksproxy mcp-template claude --all-projects');
 });

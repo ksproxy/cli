@@ -3,7 +3,9 @@ import path from 'node:path';
 import {
   adoptOldLogs, appendAudit, logOptionsFor, MAX_LOG_BYTES, rotateAudit, sanitizeForTerminal,
 } from './audit.js';
-import { agentMdText, connectHint, mcpConfig } from './agent-md.js';
+import {
+  agentMdText, connectCommand, connectHint, mcpConfig,
+} from './agent-md.js';
 import { targetWarnings } from './checks.js';
 import { reapDoctorFolders } from './doctor-folder.js';
 import { endLeftovers } from './started.js';
@@ -1026,9 +1028,10 @@ export const WEB_NO_START = 'the page did not start';
 // the page, when it comes, is closed, and the wait is aborted (the signal of openPage). Nothing here throws or leaves a
 // rejection: a module that does not load, and an opener that throws or rejects, are the WARN with WEB_NO_MODULE or
 // WEB_NO_START. onLine, when given, gets each line that the page writes after its address: the tests of the rule
-// test (makeTestRouter of src/rule-tester.js). load, for a test, gives the module.
+// test (makeTestRouter of src/rule-tester.js). onAddress, when given, gets the address, and null once the page ended by
+// itself. load, for a test, gives the module.
 export async function openWebPage({
-  env, open, say, stopped, stop, onLine, load = () => import('./web/process.js'),
+  env, open, say, stopped, stop, onLine, onAddress, load = () => import('./web/process.js'),
 }) {
   let opener = open;
   if (opener === undefined) {
@@ -1042,7 +1045,13 @@ export async function openWebPage({
   const control = new AbortController();
   // A throw, or a rejection, of the opener ends in the same place: opening is a promise that may reject.
   const opening = (async () => opener({
-    env, signal: control.signal, onEnd: () => { if (!stopped()) say(WEB_ENDED); }, onLine,
+    env,
+    signal: control.signal,
+    onEnd: () => {
+      onAddress?.(null);
+      if (!stopped()) say(WEB_ENDED);
+    },
+    onLine,
   }))();
   let stopFirst = false;
   const waits = [opening];
@@ -1072,6 +1081,7 @@ export async function openWebPage({
     return null;
   }
   say(webLine(page.address));
+  onAddress?.(page.address);
   return page;
 }
 
@@ -1759,7 +1769,13 @@ export async function start(options, startEnv = process.env, host = {}) {
     // The page of --view: after the arguments and the inventory are accepted, before the picker and the first question.
     if (ownsWeb) {
       web = await openWebPage({
-        env, open: host.openPage, say, stopped: () => stopping, stop: stopRequested, onLine: testRouter.onLine,
+        env,
+        open: host.openPage,
+        say,
+        stopped: () => stopping,
+        stop: stopRequested,
+        onLine: testRouter.onLine,
+        onAddress: (web) => host.screen?.connect({ web }),
       });
       // A stop during the wait ends the run as a stop at the picker does, with no question asked.
       if (stopping) {
@@ -2671,6 +2687,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       // startMany starts its listener once every session it runs has come this far, its last lines printed.
       await lastLines;
       // A start of its own opens the screen of --interactive now; startMany opens it once every project is ready.
+      if (host.several !== true) host.screen?.connect({ local: connectCommand({ project }) });
       if (host.everyReady === undefined) host.screen?.open();
       if (host.ready !== undefined) host.ready();
       await stopRequested;

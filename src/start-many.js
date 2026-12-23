@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createSecureContext } from 'node:tls';
-import { connectHint } from './agent-md.js';
+import { connectCommand, connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { CAN_CHANGE, checkAccess, checkNamed } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
@@ -18,13 +18,14 @@ import { everyCredential } from './projects.js';
 import { liveSession } from './session.js';
 import { makeTestRouter } from './rule-tester.js';
 import { makeRows } from './start-live.js';
+import { addCommand } from './start-screen/connect.js';
 import { makeStartTable } from './start-table.js';
 import {
   chooseTargets, chosenNames, namesByKind, openWebPage, start, trustCas, withoutVariables,
 } from './start.js';
 import { makeTerminal } from './terminal.js';
 import {
-  expiryWarning, newToken, tokenPath, tokenState,
+  checkToken, expiryWarning, newToken, tokenPath, tokenState,
 } from './token.js';
 import { FileProblem, readLimitedFile } from './trust.js';
 import { vaultAccess } from './vault-access.js';
@@ -389,7 +390,12 @@ export async function startMany(plan, env, host) {
   const testRouter = makeTestRouter({ send: (line) => page?.send(line) });
   if (options.web === true) {
     page = await openWebPage({
-      env, open: host.openPage, say: complain, stopped: () => stopping, onLine: testRouter.onLine,
+      env,
+      open: host.openPage,
+      say: complain,
+      stopped: () => stopping,
+      onLine: testRouter.onLine,
+      onAddress: (web) => host.screen?.connect({ web }),
     });
   }
   let stoppingTold = false;
@@ -515,17 +521,34 @@ export async function startMany(plan, env, host) {
       for (const wrapper of wrappers) wrapper[name].fail(err);
     }]);
 
-    const showNewToken = (bound) => {
+    // With the screen of --interactive the text of a token made in this start is kept, in memory only, for the page of its
+    // key c, until it lets nobody in any more.
+    let made = null;
+    const makeToken = () => {
       const token = newToken(env, now());
-      show(`${LISTEN}a new token was made; it is shown only now`);
-      for (const project of opened) {
-        show(`claude mcp add --transport http ksproxy-${nameOf(project)} ${projectUrl(scheme, bound, project)} --header "Authorization: Bearer ${token}"`);
-      }
+      if (host.screen !== undefined) made = token;
+      return token;
     };
+    const serversOf = (bound) => opened.map((project) => ({ name: nameOf(project), url: projectUrl(scheme, bound, project) }));
+    const showNewToken = (bound) => {
+      const token = makeToken();
+      show(`${LISTEN}a new token was made; it is shown only now`);
+      for (const server of serversOf(bound)) show(addCommand(server, token));
+    };
+    // What the page of the key c needs of the listener.
+    const connectable = (bound) => ({
+      servers: serversOf(bound),
+      token: () => {
+        const at = now();
+        if (made !== null && checkToken(env, made, at) !== 'ok') made = null;
+        return { text: made, ...tokenState(env, at) };
+      },
+      renew: () => { makeToken(); },
+    });
     const warn = () => {
       const at = now();
       const { record } = tokenState(env, at);
-      const text = record === null ? null : expiryWarning(record, at);
+      const text = record === null ? null : expiryWarning(record, at, host.screen === undefined ? undefined : 'press c, then n,');
       if (text !== null) show(`${LISTEN}${text}`);
     };
     const onLine = (bound) => (line) => {
@@ -579,8 +602,9 @@ export async function startMany(plan, env, host) {
           showNewToken(bound);
         } else {
           show(`${LISTEN}token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`);
-          for (const project of opened) show(`${LISTEN}${nameOf(project)}: ${projectUrl(scheme, bound, project)}`);
+          for (const { name, url } of serversOf(bound)) show(`${LISTEN}${name}: ${url}`);
         }
+        host.screen?.connect({ listener: connectable(bound) });
         warn();
         warnTimer = setInterval(warn, limits.warnMs);
         warnTimer.unref();
@@ -695,6 +719,7 @@ export async function startMany(plan, env, host) {
       // here, once at least one project opened.
       if (!stopping && several && opened.length > 0) {
         announce(proc.stdout, connectHint({ everyProject: true }));
+        host.screen?.connect({ local: connectCommand({ everyProject: true }) });
       }
       if (!stopping && opened.length > 0 && listen.length > 0) {
         listenerOpened = true;

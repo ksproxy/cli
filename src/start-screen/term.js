@@ -49,8 +49,8 @@ export function fitRow(line, columns) {
 }
 
 // The full screen of start --interactive on one terminal: input and output are its streams, process the process whose
-// signals and exit it listens to. open takes the handlers { onKey, onResize, onSignal, onEnd }; draw gives the rows;
-// close puts every thing it changed back, on every way out.
+// signals and exit it listens to. open takes the handlers { onKey, onResize, onSignal, onEnd }; draw gives the rows; page
+// shows plain lines instead, until back; close puts every thing it changed back, on every way out.
 export function makeTerm({
   input, output, process: proc, clock = realClock,
 }) {
@@ -97,7 +97,7 @@ export function makeTerm({
 
   function draw(lines) {
     latest = lines;
-    if (state !== 'full' || drawTimer !== null) return;
+    if (state !== 'full' || !fullOn || drawTimer !== null) return;
     const wait = lastPaint + DRAW_PACE_MS - clock.now();
     if (wait > 0) drawTimer = clock.setTimeout(paced, wait);
     else safely(paint);
@@ -140,11 +140,11 @@ export function makeTerm({
   // The process goes on after a stop: the shell may have changed the terminal meanwhile, so the modes are written again and
   // every row is painted again.
   const onContinue = () => safely(() => {
-    output.write(FULL_MODES);
+    if (fullOn) output.write(FULL_MODES);
     input.setRawMode(false);
     input.setRawMode(true);
     drawn = [];
-    paint();
+    if (fullOn) paint();
   });
   const listening = [
     [input, 'data', onData], [input, 'end', onInputEnd], [input, 'error', onStreamError],
@@ -177,6 +177,31 @@ export function makeTerm({
     }
   }
 
+  // Plain lines on the normal screen, which the terminal wraps itself, so that a long one is copied whole. The full screen
+  // is left for them and nothing is painted until back, but the keys still come here. Each line goes through fitRow, uncut.
+  function page(lines) {
+    if (state !== 'full') return;
+    safely(() => {
+      if (fullOn) {
+        if (drawTimer !== null) clock.clearTimeout(drawTimer);
+        drawTimer = null;
+        output.write(LEAVE_FULL);
+        fullOn = false;
+      }
+      output.write(`${lines.map((line) => fitRow(line, Infinity)).join('\n')}\n`);
+    });
+  }
+
+  function back() {
+    if (state !== 'full' || fullOn) return;
+    safely(() => {
+      fullOn = true;
+      output.write(ENTER_FULL);
+      drawn = [];
+      draw(latest);
+    });
+  }
+
   // The screen ends on its own: it closes first, then the caller is told why.
   function end(reason) {
     close();
@@ -204,6 +229,8 @@ export function makeTerm({
   return {
     open,
     draw,
+    page,
+    back,
     close,
     get state() {
       return state;

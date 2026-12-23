@@ -1707,7 +1707,7 @@ test('a screen that cannot open stops every project and ends the start with an e
   const proc = fakeProcess();
   proc.stdout.isTTY = true;
   const screen = {
-    targets() {}, register() {}, close() {}, open() { throw new Error('no terminal here'); },
+    targets() {}, register() {}, connect() {}, close() {}, open() { throw new Error('no terminal here'); },
   };
   const done = main(['start', '--all', '--listen', `127.0.0.1:${(await freePorts(1))[0]}`], world.env, { process: proc, screen });
   assert.equal(await done, 1);

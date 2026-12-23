@@ -185,9 +185,10 @@ export function tokenLines(record, now = new Date()) {
   ];
 }
 
-// The warning of the start terminal in the last WARN_DAYS days before the token expires, else null.
-export function expiryWarning(record, now = new Date()) {
+// The warning of the start terminal in the last WARN_DAYS days before the token expires, else null. how is what the owner
+// does there to replace it.
+export function expiryWarning(record, now = new Date(), how = 'type new-token') {
   const left = Date.parse(record.expires) - now.getTime();
   if (record.revoked !== null || left <= 0 || left > WARN_DAYS * DAY_MS) return null;
-  return `the token expires on ${dayOf(record.expires)}; type new-token to replace it`;
+  return `the token expires on ${dayOf(record.expires)}; ${how} to replace it`;
 }

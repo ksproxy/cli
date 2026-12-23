@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and with `--listen` the whole `claude mcp add` line for another machine. `n` on that page makes a new token, after a question. The token shows only in the start that made it; no file keeps its text.
+
+### Changed
+
+- **`start --interactive`:** in a narrow window the keys bar uses fewer words, so that every key still shows at 80 columns.
+
 ### Fixed
 
 - **`--listen` shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.168.1.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`, and two programs on one computer keep their own names in the log when their `User-Agent` differs.

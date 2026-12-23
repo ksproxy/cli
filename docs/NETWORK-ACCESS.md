@@ -53,7 +53,8 @@ The default project is `ksproxy-default`, with the URL `http://HOST:PORT/mcp`.
 - **Only its SHA-256 is kept,** in `listen/token.json` in the state folder.
 - **Look:** `ksproxy token` shows when it was made, when it expires, whether it is revoked, and when and from where it was last used. Never the token.
 - **Revoke:** `ksproxy token revoke` ends it at once, from any terminal.
-- **Replace:** a new token is made, and shown, only when the output of `start` is a terminal. Type `new-token` and Enter, or start with `--new-token`. The old token stops at once.
+- **Replace:** a new token is made, and shown, only when the output of `start` is a terminal. Type `new-token` and Enter, or start with `--new-token`. With `--interactive`, press `c`, then `n`. The old token stops at once.
+- **See it again:** only with `--interactive`, in the start that made it: press `c` ([START-INTERACTIVE.md](START-INTERACTIVE.md#the-page-to-connect)). That start keeps the text in memory, never in a file.
 - **Later starts** print only `token from 2026-11-22, expires 2027-11-22`, and warn in the last 30 days.
 
 ```

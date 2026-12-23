@@ -307,3 +307,71 @@ test('fitRow: box drawing and block signs take one place each, as the full scree
   assert.equal(fitRow('─'.repeat(10), 4), '─'.repeat(4));
   assert.equal(fitRow('│ ▌ ┐', 5), '│ ▌ ┐');
 });
+
+test('page: the normal screen for plain lines, whole however long they are; back paints the full screen again', async () => {
+  const t = setup({ columns: 20, rows: 5 });
+  t.screen.open(t.handlers);
+  t.screen.draw(['one', 'two']);
+  t.screen.draw(['one', 'three']);
+  const long = ` ${'x'.repeat(50)} end`;
+  t.screen.page(['', long, 'a\u001b[2Jb \u001b[1;36mn\u001b[0m']);
+  assert.equal(t.screen.state, 'full');
+  assert.equal(t.output.alternate, false);
+  assert.equal(t.output.wrap, true);
+  assert.equal(t.output.cursorShown, true);
+  assert.equal(t.output.paste, false);
+  assert.equal(t.input.isRaw, true, 'the keys stay with the screen');
+  assert.ok(t.output.since().includes(`\n${long}\nab \u001b[1;36mn\u001b[0m\n`), 'the long line is written whole, with no code of its own');
+  assert.equal(t.clock.pending, 0, 'the held draw is dropped');
+  // Nothing is painted over the lines: not by a draw, a resize or a SIGCONT.
+  t.screen.draw(['one', 'four']);
+  t.output.resize(30, 6);
+  t.proc.emit('SIGCONT');
+  t.clock.advance(DRAW_PACE_MS);
+  assert.equal(t.output.since(), '');
+  assert.equal(t.input.isRaw, true);
+  // More lines go below, and the keys come.
+  t.screen.page(['more']);
+  assert.equal(t.output.since(), 'more\n');
+  await feed(t, ['n']);
+  assert.deepEqual(t.told.keys, ['n']);
+  t.screen.back();
+  t.screen.back();
+  t.clock.advance(DRAW_PACE_MS);
+  assert.equal(t.output.alternate, true);
+  assert.equal(t.output.cursorShown, false);
+  assert.equal(t.output.wrap, false);
+  assert.deepEqual(t.output.screenRows().slice(0, 2), ['one', 'four']);
+  assert.deepEqual(t.output.switches, ['alternate', 'normal', 'alternate']);
+  t.screen.close();
+  cameBack(t);
+});
+
+test('page: a close during it leaves the lines alone, and before or after the full screen it is nothing', () => {
+  const t = setup();
+  t.screen.page(['early']);
+  t.screen.back();
+  assert.equal(t.output.text, '');
+  t.screen.open(t.handlers);
+  t.screen.page(['here']);
+  t.output.since();
+  t.screen.close();
+  assert.equal(t.output.since(), '', 'the normal screen was back already');
+  cameBack(t);
+  t.screen.page(['late']);
+  t.screen.back();
+  assert.equal(t.output.since(), '');
+});
+
+test('page: a write that throws ends the screen, on the way to it and on the way back', () => {
+  for (const step of ['page', 'back']) {
+    const t = setup();
+    t.screen.open(t.handlers);
+    if (step === 'back') t.screen.page(['x']);
+    t.output.failNext(new Error('gone'));
+    t.screen[step](['y']);
+    assert.equal(t.screen.state, 'closed', step);
+    assert.equal(t.told.ends[0].message, 'gone', step);
+    cameBack(t);
+  }
+});

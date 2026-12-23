@@ -315,6 +315,7 @@ test('expiryWarning in the last 30 days only, and not for a revoked or expired t
   assert.equal(expiryWarning(record, left(0)), null, 'expired at that moment');
   assert.equal(expiryWarning(record, left(-DAY)), null);
   assert.equal(expiryWarning(record), null, 'now is the default time');
+  assert.equal(expiryWarning(record, left(DAY), 'press c, then n,'), text.replace('type new-token', 'press c, then n,'));
   assert.equal(expiryWarning({ ...record, revoked: T0.toISOString() }, left(DAY)), null);
 });
 
