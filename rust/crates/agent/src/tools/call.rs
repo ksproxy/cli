@@ -347,6 +347,9 @@ fn list_of(session: &Object) -> &[Value] {
 fn list_open(session: &Object, kind: &str, view: &View, only: Option<&Only>) -> Result<String, String> {
     let mut names = Vec::new();
     for target in list_of(session) {
+        if target.is_null() {
+            return Err(NULL_TARGET.to_owned());
+        }
         if field(target, "kind").is_none_or(|k| k != kind) {
             continue;
         }

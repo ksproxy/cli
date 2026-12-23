@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { KINDS } from '../../../../../src/kinds/index.js';
+import { exposedOf, parseExpose } from '../../../../../src/expose.js';
 import { answerCall, callTool } from '../../../../../src/tools.js';
 import { fake, fakeb } from './kinds.mjs';
 
@@ -133,6 +134,13 @@ const audit = () => {
 };
 const origin = () => (some(0.15) ? pick({ from: '192.0.2.1', client: 'c' }, { from: 'a', client: 'x'.repeat(65) }, { from: 5 }, { from: 'é', client: 'b' }) : undefined);
 
+// What a caller of ksproxy expose sees, for some of the calls: none, or entries of the default project.
+const entry = () => pick(
+  'default', 'default/fake', 'default/fakeb', 'default/fake/one', 'default/fake/two', 'default/fake/three', 'default/fakeb/one',
+  'default/fakeb/two', 'default/ssh', 'default/fake/none',
+);
+const exposed = () => (some(0.45) ? Array.from({ length: pick(1, 1, 2, 3) }, entry) : undefined);
+
 async function callCase() {
   const made = session();
   const one = {
@@ -141,13 +149,15 @@ async function callCase() {
   };
   if (some(0.25)) one.project = pick('shop/', 'default/');
   one.origin = origin();
+  one.only = exposed();
+  const only = one.only === undefined ? undefined : exposedOf(parseExpose(one.only).entries, null);
   fs.writeFileSync(`${W}/st/session/session.json`, one.session.replace('"@PID"', String(process.pid)));
   fs.writeFileSync(`${W}/st/session/out`, bytes(one.out));
   fs.writeFileSync(`${W}/st/session/err`, bytes(one.err));
   const said = [];
   const view = one.project === undefined ? undefined : { target: (short) => `${one.project}${short}`, noSession: () => 'gone' };
   one.answer = await callTool(one.name, JSON.parse(one.args), env, {
-    stderr: { write: (s) => said.push(s) }, review: askOf(one.review), origin: one.origin, ...(view === undefined ? {} : { view }),
+    stderr: { write: (s) => said.push(s) }, review: askOf(one.review), origin: one.origin, only, ...(view === undefined ? {} : { view }),
   });
   return one;
 }

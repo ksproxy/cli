@@ -1,6 +1,7 @@
 //! Random calls of the tools against Node (tests/diff/make.mjs): the answer and the audit log, byte for byte.
 //! KSP_DIFF names another file of cases, for a longer run.
 
+use ksp_agent::expose::{exposed_of, parse_expose};
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, View, answer_call, call_tool};
 use ksp_base::traits::{Boxed, Certainty, Kinds, Opened, Reviewed};
 use ksp_base::{Env, Object, js, stand_ins::StandInLink};
@@ -183,6 +184,12 @@ async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String,
         };
     }
     ctx.origin = one["origin"].as_object().cloned();
+    // What a caller of `ksproxy expose` sees.
+    if let Some(words) = one["only"].as_array() {
+        let words: Vec<&str> = words.iter().filter_map(Value::as_str).collect();
+        let entries = parse_expose(kinds, &words).expect("entries");
+        ctx.only = exposed_of(Some(&entries), None);
+    }
     ctx.platform = platform;
     let args = js::parse_lossy(one["args"].as_str().expect("args")).expect("JSON");
     let answer = call_tool(one["name"].as_str().expect("a name"), &args, &ctx).await;
