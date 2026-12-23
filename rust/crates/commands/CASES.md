@@ -559,9 +559,9 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 | Case | Covered by |
 | --- | --- |
-| a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | Root; the folder and its record: part inventory (its CASES.md) |
-| the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | Root |
-| the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | Root |
+| a doctor killed with SIGKILL leaves its short folder, its proxy and its ssh master: the next doctor stops them and removes the folder | `the_next_doctor_stops_what_a_killed_doctor_left_and_removes_its_folder` (ksproxy/tests/root_leftovers.rs); the folder and its record: part inventory (its CASES.md) |
+| the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up | `the_next_doctor_stops_what_a_killed_doctor_of_an_older_version_left` (ksproxy/tests/root_leftovers.rs) |
+| the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port | `the_next_start_stops_what_a_killed_doctor_of_an_older_version_left_and_opens_the_cluster` (ksproxy/tests/root_leftovers.rs) |
 | a doctor folder is cleaned only when its owner record names a process that is gone, and a folder that resists is left | part inventory (its CASES.md) |
 | two clean-ups at once, as the starts of several projects run them: the first takes the folder over, the second leaves it | part inventory (its CASES.md) |
 | the clean-up of leftovers leaves the folder vault of the store and its files alone | part inventory (its CASES.md) |
@@ -576,10 +576,10 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | names: only those open; an unknown name, or one without localPort, stops before anything opens, with the texts of start | `names_open_only_those_and_a_wrong_name_stops_before_anything_opens` |
 | the picker asks, as start does, with only the ports for yourself; nothing picked, or a picker that was left, opens nothing | `the_picker_asks_with_the_ports_for_yourself_and_nothing_picked_opens_nothing`; the picker on a terminal: part start |
 | several projects: --all-projects leaves out one without ports; a list stops at it; names of the rows carry the project | `several_projects_name_the_rows_and_one_without_ports_is_left_out_or_stops` |
-| beside a running start of the same project: a port that the start holds is SKIPPED before its route opens; the start and its agent see no change | `a_port_that_something_holds_or_another_project_names_is_skipped`; beside a start: Root |
+| beside a running start of the same project: a port that the start holds is SKIPPED before its route opens; the start and its agent see no change | `a_port_that_something_holds_or_another_project_names_is_skipped`; beside a start: `beside_a_start_a_port_that_the_start_holds_is_skipped_and_the_start_sees_no_change` (ksproxy/tests/root_portforward.rs) |
 | two at once: each its own folder and its own routes; a port that the other holds is SKIPPED; a port of another project too | `a_port_that_something_holds_or_another_project_names_is_skipped` |
 | a route that stops answering is DOWN, says to run again, and UP once it answers; a tunnel port that is taken is SKIPPED | `a_route_that_stops_answering_is_down_and_up_again_once_it_answers`; the taken tunnel port: part kube |
-| what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port | Root |
+| what a killed run left, its proxy and its ssh connection, the next run cleans up, and then opens the same port | `what_a_killed_run_left_the_next_run_cleans_up_and_opens_the_same_port` (ksproxy/tests/root_portforward.rs) |
 | an error that nothing caught ends the run as a stop does, with exit code 1, and leaves nothing | no Rust form: a panic is DIFFERENCES.md (A fault of the program itself) |
 | Ctrl-C while a route opens: it ends at once with 0, says CLOSING, opens no other project, and leaves nothing | `ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_project` |
 | an output that closes stops the run with 0; a socket path that is too long stops it before anything opens | `an_output_that_is_closed_stops_the_run_with_0`, `a_socket_path_that_is_too_long_stops_before_anything_opens` |
@@ -606,12 +606,12 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | expose: what it needs, and each word that cannot be read, before anything listens | `what_expose_needs_and_each_word_that_cannot_be_read_before_anything_listens` |
 | expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default | `an_inventory_that_does_not_load_no_inventory_nothing_to_serve_and_an_old_project_named_default` |
-| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: Root |
-| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: Root |
+| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: `calls_reach_a_start_that_begins_later_and_its_terminal_shows_the_exposure` (ksproxy/tests/root_expose.rs) |
+| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: the same test of ksproxy/tests/root_expose.rs |
 | a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | `a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_made` |
 | a port that is taken, a second expose, and a log that cannot be written | `a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written` |
-| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`; a panic: DIFFERENCES.md; the program of a call: Root |
-| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | Root |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`; a panic: DIFFERENCES.md; the program of a call: `the_program_of_a_call_ends_with_expose_and_a_running_call_with_its_start` (ksproxy/tests/root_expose.rs) |
+| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | `the_key_file_of_expose_is_refused_to_every_local_target_while_it_runs` (ksproxy/tests/root_expose.rs) |
 | a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent: the tools read `listen_status::key_file` |
 | --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | `tools_list_of_all_projects_all_stays_that_of_mcp_whatever_the_file_says_by_now` |
 | each check before it listens: the first failure is printed, exit 1, and the running token stays as it is | `each_check_before_it_listens_is_the_one_line_and_the_token_stays_as_it_is` |

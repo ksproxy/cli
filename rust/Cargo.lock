@@ -1004,6 +1004,7 @@ dependencies = [
 name = "ksproxy"
 version = "0.28.0"
 dependencies = [
+ "aws-lc-rs",
  "ksp-agent",
  "ksp-base",
  "ksp-commands",
