@@ -95,13 +95,17 @@ Where `allow` is neither `"any"` nor a list of texts, every call is refused. Nod
 Node answers them in the order in which they came. Here their order is that of the threads: with a reconnect (`close_cluster`) and the end of the run (`close_all`) waiting for one start, the one that finds no proxy left returns while the other still closes it.
 ## A few addresses of odd shapes
 
-`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+`js::url` reads an address as `new URL` of Node does, checked on millions made at random. Where they differ:
+
+- `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`.
+- `file:/a.b/%2e%2E/a:/..`: a drive that comes first only after `..` is left by the next `..` in Rust and kept by Node.
+- A path that holds all of `x0--`, `x1--` to `x9--` is read by the package `url` alone: `a:/..` then keeps `a:`.
 
 ## The CA bundle of psql and mysql with `extraCaFiles`
 
 Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
 
-A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
+A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`. The other way, some certificates with a changed byte are read by Rust and refused by OpenSSL (about 40 of 40,000 damaged files): such a file of `extraCaFiles` is taken here.
 ## TLS connections of the engines (http, redis)
 
 The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
@@ -110,9 +114,12 @@ The TLS library is rustls, with checks beside it for what Node asks and it does 
 - A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
 - An RSA key of fewer than 2048 bits.
 - A certificate that says it is a CA and is shown as the server's own, under another CA.
-- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 or RSA-PSS (rust/trials/lock/RESULT.md on the branch rust-lock).
+- A CA with a secp256k1 key.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 (rust/trials/lock/RESULT.md on the branch rust-lock).
 - Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+The other way, Rust takes what one might expect it to refuse: a certificate signed with RSA-PSS (only a key of that kind is refused), and a root of version 1.
 
 A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
 
@@ -128,4 +135,3 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
-
