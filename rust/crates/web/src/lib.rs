@@ -6,9 +6,11 @@
 
 mod data;
 pub mod fields;
+mod lines;
 pub mod page;
 pub mod process;
 mod read;
 pub mod rules_history;
+mod tally;
 #[cfg(test)]
 mod testing;
