@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-23
+
 ### Removed
 
 - **Notices about your own choices are gone,** such as the one on a port with a `localPort`, on plain `http`, on a certificate that a client does not check, on a text that looks like a secret, on an inventory that you can change, on a redis connection string without a login, or, on a `local` target, on the programs that may run with any arguments and on secret-looking files that `protect` does not list. Nothing that was refused or hidden changes, and a target whose only line was such a notice now ends `UP` or `OK`.
@@ -651,6 +653,9 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.27.0]: https://github.com/ksproxy/cli/releases/tag/v0.27.0
+[0.26.0]: https://github.com/ksproxy/cli/releases/tag/v0.26.0
+[0.25.1]: https://github.com/ksproxy/cli/releases/tag/v0.25.1
 [0.25.0]: https://github.com/ksproxy/cli/releases/tag/v0.25.0
 [0.24.0]: https://github.com/ksproxy/cli/releases/tag/v0.24.0
 [0.23.0]: https://github.com/ksproxy/cli/releases/tag/v0.23.0
