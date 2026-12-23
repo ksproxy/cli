@@ -124,10 +124,6 @@ test('the expiry warning: at the start and on each tick, none without a token', 
   clearInterval(timer);
   assert.ok(shown.length >= 2);
   assert.equal(shown[0], '[listen] the token expires on 2026-11-24; type new-token to replace it');
-
-});
-  clearInterval(other.made.watchExpiry(10000));
-  assert.equal(other.shown[0], '[listen] the token expires on 2026-11-24; press c, then n, to replace it');
 });
 
 test('checkListen: the address, the TLS files, the other listener and the token, in this order', () => {
