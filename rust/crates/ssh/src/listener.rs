@@ -2,7 +2,7 @@
 //! a program.
 
 use crate::askpass::listen_error;
-use crate::stream::TunnelStream;
+use ksp_base::traits::RouteStream;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -13,13 +13,13 @@ use tokio::sync::watch;
 pub const MAX_LISTENER_CONNECTIONS: usize = 16;
 pub const HOST: &str = "127.0.0.1";
 
-/// Gives one stream to the service, or why there is none. It is called while the gate of the listener is held: it must
+/// Gives one stream to the service, over ssh or through a cluster, or why there is none. It is called while the gate of the listener is held: it must
 /// not use the listener.
-pub type Connect = dyn Fn() -> Result<TunnelStream, String> + Send + Sync;
+pub type Connect = dyn Fn() -> Result<Box<dyn RouteStream>, String> + Send + Sync;
 
 /// Joins an accepted socket and a stream, both ways, each end passed on (half close). When the socket closes or `end`
-/// turns true, the ssh of the stream is killed; when the stream closes, the socket is closed. Done once both are gone.
-async fn join(mut socket: TcpStream, mut stream: TunnelStream, mut end: watch::Receiver<bool>) {
+/// turns true, the stream is dropped, which ends what is behind it; when the stream closes, the socket is closed. Done once both are gone.
+async fn join(mut socket: TcpStream, mut stream: Box<dyn RouteStream>, mut end: watch::Receiver<bool>) {
     let handle = stream.handle();
     tokio::select! {
         // How it ended says nothing more: both are closed then.

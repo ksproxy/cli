@@ -1,14 +1,19 @@
 //! One stream of a tunnel and its loopback port, against a stand-in ssh: the cases of test/tunnel-stream.test.js.
 
 use ksp_base::session::pid_gone;
+use ksp_base::traits::{Boxed, RouteStream, StreamEnd};
 use ksp_base::{Env, exec, js, session, started};
 use ksp_ssh::listener::{Connect, HOST, Listener, MAX_LISTENER_CONNECTIONS};
 use ksp_ssh::stream::{STDERR_CAP, TunnelStream};
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 
 mod common;
@@ -412,7 +417,7 @@ async fn the_end_of_ksproxy_ends_every_stream() {
 
 async fn listener(fake: &Fake) -> Listener {
     let (args, env) = (words(fake, &[]), fake.env.clone());
-    let connect: Arc<Connect> = Arc::new(move || Ok(TunnelStream::open(&args, &env)));
+    let connect: Arc<Connect> = Arc::new(move || Ok(Box::new(TunnelStream::open(&args, &env))));
     Listener::open(connect).soon().await.expect("a port")
 }
 
@@ -652,7 +657,7 @@ async fn a_client_that_leaves_ends_its_ssh_and_an_ssh_that_fails_closes_its_clie
     let now = failing.clone();
     let connect = move || {
         let env = if now.load(Ordering::SeqCst) { &bad } else { &good };
-        Ok(TunnelStream::open(&args, env))
+        Ok(Box::new(TunnelStream::open(&args, env)) as _)
     };
     let listener = Listener::open(Arc::new(connect)).soon().await.unwrap();
     let hold = listener.hold();
@@ -753,7 +758,7 @@ async fn a_stream_that_its_owner_ends_gives_its_place_back() {
     let connect = move || {
         let stream = TunnelStream::open(&args, &env);
         keep.lock().unwrap().push(stream.handle());
-        Ok(stream)
+        Ok(Box::new(stream) as _)
     };
     let listener = Listener::open(Arc::new(connect)).soon().await.unwrap();
     let hold = listener.hold();
@@ -800,4 +805,229 @@ async fn what_an_ssh_leaves_is_ended_while_its_number_is_taken() {
     handle.closed().soon().await;
     until("the end of both", || pid_gone(ssh) && pid_gone(left)).await;
     assert_eq!(handle.exited().soon().await, None);
+}
+
+// ---- the port with a stream that is no ssh, as one through a cluster ----
+
+/// What is behind such a stream: it is gone when the test says so, or at a failure or a destroy.
+#[derive(Default)]
+struct Far {
+    /// Gone, with the reason of a failure.
+    gone: watch::Sender<Option<Option<String>>>,
+    dropped: watch::Sender<bool>,
+    destroyed: watch::Sender<bool>,
+}
+
+impl Far {
+    fn ends(&self, why: Option<&str>) {
+        self.gone.send_if_modified(|gone| {
+            let first = gone.is_none();
+            if first {
+                *gone = Some(why.map(str::to_owned));
+            }
+            first
+        });
+    }
+}
+
+impl StreamEnd for Far {
+    fn destroy(&self) {
+        self.destroyed.send_replace(true);
+        self.ends(None);
+    }
+
+    fn exited(&self) -> Boxed<'_, Option<String>> {
+        Box::pin(async {
+            let mut gone = self.gone.subscribe();
+            gone.wait_for(Option::is_some).await.unwrap().clone().flatten()
+        })
+    }
+
+    fn closed(&self) -> Boxed<'_, ()> {
+        Box::pin(async {
+            if self.exited().await.is_none() && !*self.destroyed.borrow() {
+                self.dropped.subscribe().wait_for(|dropped| *dropped).await.unwrap();
+            }
+        })
+    }
+
+    fn broken(&self) -> Boxed<'_, ()> {
+        Box::pin(async {
+            if self.exited().await.is_none() && !*self.destroyed.borrow() {
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+}
+
+struct Pod {
+    near: DuplexStream,
+    far: Arc<Far>,
+}
+
+impl Drop for Pod {
+    fn drop(&mut self) {
+        self.far.dropped.send_replace(true);
+    }
+}
+
+impl RouteStream for Pod {
+    fn handle(&self) -> Arc<dyn StreamEnd> {
+        self.far.clone()
+    }
+}
+
+impl AsyncRead for Pod {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.near).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Pod {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.near).poll_write(cx, bytes)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.near).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.near).poll_shutdown(cx)
+    }
+}
+
+/// A port whose streams end in this process: the other side of each, and what is behind it.
+async fn pods() -> (Listener, mpsc::UnboundedReceiver<(DuplexStream, Arc<Far>)>) {
+    let (give, given) = mpsc::unbounded_channel();
+    let connect = move || {
+        let (near, other) = tokio::io::duplex(4096);
+        let far = Arc::new(Far::default());
+        give.send((other, far.clone())).unwrap();
+        Ok(Box::new(Pod { near, far }) as _)
+    };
+    (Listener::open(Arc::new(connect)).soon().await.expect("a port"), given)
+}
+
+#[tokio::test]
+async fn the_port_takes_a_stream_that_is_no_ssh() {
+    let (listener, mut given) = pods().soon().await;
+    let hold = listener.hold();
+    let (mut from, mut to) = client(&listener).soon().await.into_split();
+    let (mut other, far) = given.recv().soon().await.unwrap();
+    let data = many_bytes();
+    let (sent, answer) = (data.clone(), data.clone());
+    let writing = tokio::spawn(async move {
+        to.write_all(&sent).soon().await.unwrap();
+        to.shutdown().soon().await.unwrap();
+        to
+    });
+    // The end of each side is passed on by itself.
+    let mut heard = Vec::new();
+    other.read_to_end(&mut heard).soon().await.unwrap();
+    assert!(heard == data);
+    let answering = tokio::spawn(async move {
+        other.write_all(&answer).soon().await.unwrap();
+        other.shutdown().soon().await.unwrap();
+        other
+    });
+    let mut got = Vec::new();
+    from.read_to_end(&mut got).soon().await.unwrap();
+    assert!(got == data);
+    drop((writing.soon().await.unwrap(), answering.soon().await.unwrap()));
+    // Both sides ended, so the stream is let go; the port is closed only once what is behind it is gone too.
+    far.dropped
+        .subscribe()
+        .wait_for(|dropped| *dropped)
+        .soon()
+        .await
+        .unwrap();
+    drop(hold);
+    let closing = tokio::spawn(listener.close());
+    sleep(Duration::from_millis(100)).await;
+    assert!(!closing.is_finished());
+    far.ends(None);
+    closing.soon().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_failure_or_a_destroy_of_a_stream_that_is_no_ssh_closes_its_client() {
+    let (listener, mut given) = pods().soon().await;
+    let hold = listener.hold();
+    let ends: [fn(&Far); 2] = [|far| far.ends(Some("the pod is gone")), |far| far.destroy()];
+    for end in ends {
+        let mut idle = Vec::new();
+        let mut others = Vec::new();
+        for _ in 0..MAX_LISTENER_CONNECTIONS {
+            let mut socket = client(&listener).soon().await;
+            let (mut other, far) = given.recv().soon().await.unwrap();
+            other.write_all(b"part").soon().await.unwrap();
+            socket.read_exact(&mut [0; 4]).soon().await.unwrap();
+            idle.push(socket);
+            others.push((other, far));
+        }
+        // The other side stays open: only the handle tells of the end.
+        for (socket, (_, far)) in idle.iter_mut().zip(&others) {
+            end(far.as_ref());
+            is_closed(socket).soon().await;
+            far.dropped
+                .subscribe()
+                .wait_for(|dropped| *dropped)
+                .soon()
+                .await
+                .unwrap();
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    drop(hold);
+    listener.close().soon().await;
+}
+
+#[tokio::test]
+async fn the_release_of_the_port_ends_a_stream_that_is_no_ssh() {
+    let (listener, mut given) = pods().soon().await;
+    let hold = listener.hold();
+    let mut socket = client(&listener).soon().await;
+    let (_other, far) = given.recv().soon().await.unwrap();
+    drop(hold);
+    is_closed(&mut socket).soon().await;
+    far.dropped
+        .subscribe()
+        .wait_for(|dropped| *dropped)
+        .soon()
+        .await
+        .unwrap();
+    far.ends(None);
+    listener.close().soon().await;
+}
+
+// The handle of a stream over ssh, as the owner of any stream has it.
+#[tokio::test]
+async fn a_stream_over_ssh_is_a_stream_of_a_route() {
+    let fake = streams(None, &[("STREAM", "printf part; exec sleep 60")]);
+    let boxed = |fake: &Fake| -> Box<dyn RouteStream> { Box::new(open(fake)) };
+    let mut stream = boxed(&fake);
+    let end = stream.handle();
+    stream.read_exact(&mut [0; 4]).soon().await.unwrap();
+    end.destroy();
+    end.broken().soon().await;
+    end.closed().soon().await;
+    assert_eq!(end.exited().soon().await, None);
+    assert!(stream.read(&mut [0; 4]).soon().await.is_err());
+    let failing = streams(None, &[("STREAM", "exit 3")]);
+    let end = boxed(&failing).handle();
+    end.closed().soon().await;
+    // A whole end is not broken.
+    let whole = streams(None, &[("STREAM", "exit 0")]);
+    let mut stream = boxed(&whole);
+    let end = stream.handle();
+    assert_eq!(stream.read(&mut [0; 4]).soon().await.unwrap(), 0);
+    stream.shutdown().soon().await.unwrap();
+    end.closed().soon().await;
+    assert!(timeout(Duration::from_millis(100), end.broken()).await.is_err());
+    let mut stream = boxed(&failing);
+    assert_eq!(
+        stream.handle().exited().soon().await.as_deref(),
+        Some("ssh exited with code 3")
+    );
+    assert_eq!(stream.read(&mut [0; 4]).soon().await.unwrap(), 0);
+    stream.handle().broken().soon().await;
 }

@@ -3,6 +3,7 @@
 use crate::repeat::{self, Repeats};
 use ksp_base::js::{self, error_code};
 use ksp_base::started::{self, Noted, Program};
+use ksp_base::traits::{Boxed, RouteStream, StreamEnd};
 use ksp_base::{Env, exec, paths};
 use std::io;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -338,7 +339,7 @@ impl StreamHandle {
     }
 
     /// Waits until the stream is closed by a failure or by `destroy`; for ever when both its sides ended.
-    pub(crate) async fn broken(&self) {
+    pub async fn broken(&self) {
         self.closed().await;
         let whole = {
             let state = self.0.state();
@@ -347,6 +348,30 @@ impl StreamHandle {
         if whole {
             std::future::pending::<()>().await;
         }
+    }
+}
+
+impl StreamEnd for StreamHandle {
+    fn destroy(&self) {
+        self.destroy();
+    }
+
+    fn exited(&self) -> Boxed<'_, Option<String>> {
+        Box::pin(self.exited())
+    }
+
+    fn closed(&self) -> Boxed<'_, ()> {
+        Box::pin(self.closed())
+    }
+
+    fn broken(&self) -> Boxed<'_, ()> {
+        Box::pin(self.broken())
+    }
+}
+
+impl RouteStream for TunnelStream {
+    fn handle(&self) -> Arc<dyn StreamEnd> {
+        Arc::new(self.handle())
     }
 }
 

@@ -7,8 +7,8 @@ use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
 use ksp_base::command::{Client, Output, run_client};
 use ksp_base::login_texts::{key_alone_text, not_needed, way_out_of};
 use ksp_base::password_login::{Found, LookUp, Next, NotFound, look_up_login};
-use ksp_base::refs::{is_secret_ref, secret_name_of};
-use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, PlaceFile, SecretFiles, Stop};
+use ksp_base::refs::is_secret_ref;
+use ksp_base::traits::{Askpass, Boxed, MasterOpen, PasswordLogin, SecretFiles, Stop, fetch_private};
 use ksp_base::{Env, Object, exec, js, paths, rules_id};
 use serde_json::{Value, json};
 use std::io;
@@ -260,25 +260,15 @@ impl Inner {
     /// The path of the key: that of its private file for a key from a source, written from the value that is looked up,
     /// before each open and reconnect.
     async fn key_path(&self, one: &One, file: &str, how: &How) -> Result<String, String> {
-        if !is_secret_ref(&file.into()) {
-            return Ok(file.into());
-        }
-        let (Some(files), Some(access)) = (self.private_files(), &how.access) else {
-            return Err(not_looked_up(secret_name_of(file).unwrap_or(file)));
-        };
-        let found = access.lookup(file, &how.label).await.map_err(|missing| missing.error)?;
-        if how.stop.as_ref().is_some_and(|stop| *stop.borrow()) {
-            return Err("stopped".into());
-        }
-        let secrets = Env::from([(file.to_owned(), found.value)]);
-        let place = PlaceFile {
-            target: &one.key_target(),
-            key: "tunnel.identityFile",
-            value: file,
-            secrets: &secrets,
-            stop: how.stop.clone(),
-        };
-        files.place(place).await
+        let files = self.private_files();
+        let lookup = how.access.as_ref().map(|access| {
+            move |reference: String| async move {
+                let found = access.lookup(&reference, &how.label).await;
+                found.map(|found| found.value).map_err(|missing| missing.error)
+            }
+        });
+        let (target, stop) = (one.key_target(), how.stop.clone());
+        fetch_private(files.as_deref(), &target, "tunnel.identityFile", file, lookup, stop).await
     }
 
     async fn open_with(
