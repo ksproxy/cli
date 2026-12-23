@@ -79,6 +79,7 @@ pub(super) struct Head {
     pub host: Option<String>,
     /// It holds the token: no Debug here.
     pub authorization: Option<String>,
+    pub user_agent: Option<String>,
     pub content_type: Option<String>,
     pub content_length: Option<u64>,
     expect: Option<String>,
@@ -532,6 +533,7 @@ impl Parser {
             _ if self.trailers => {}
             "host" => first(&mut head.host),
             "authorization" => first(&mut head.authorization),
+            "user-agent" => first(&mut head.user_agent),
             "content-type" => first(&mut head.content_type),
             "origin" => head.origin = true,
             "expect" => match &mut head.expect {

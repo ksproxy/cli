@@ -3,11 +3,11 @@
 
 use super::address::host_key;
 use super::http::{Bad, Expect, Head, Parser, Part};
-use super::{Handed, Shared, client_name};
+use super::{Handed, Served, Shared, client_name};
 use crate::token::{Verdict, check_token, note_use};
 use crate::unix::PIECE;
 use ksp_base::traits::Boxed;
-use ksp_base::{Env, js, time};
+use ksp_base::{js, time};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -121,7 +121,7 @@ fn date_text(ms: i64) -> String {
 
 // The project that a path names, with the environment to serve it: /mcp and /p/default/mcp are the default, /p/NAME/mcp
 // is NAME, only when this start runs it. A query is passed over.
-fn served_project<'a>(url: &str, shared: &'a Shared) -> Option<(String, &'a Arc<Env>)> {
+fn served_project<'a>(url: &str, shared: &'a Shared) -> Option<(String, &'a Served)> {
     let path = url.split('?').next().unwrap_or_default();
     let name = match path {
         "/mcp" => None,
@@ -133,8 +133,8 @@ fn served_project<'a>(url: &str, shared: &'a Shared) -> Option<(String, &'a Arc<
             Some(name).filter(|name| *name != ksp_base::paths::PROJECT_DEFAULT)
         }
     };
-    let env = shared.projects.get(&name.map(str::to_owned))?;
-    Some((name.unwrap_or(ksp_base::paths::PROJECT_DEFAULT).into(), env))
+    let served = shared.projects.get(&name.map(str::to_owned))?;
+    Some((name.unwrap_or(ksp_base::paths::PROJECT_DEFAULT).into(), served))
 }
 
 // `/^bearer +(\S+)$/i`.
@@ -181,12 +181,12 @@ enum Read {
 // A call that was handed on. When its connection ends before it, by its client or by the close of the listener, it goes
 // on: it may have changed something already, and its entry in the log comes at its end.
 struct Running {
-    call: Boxed<'static, Option<Value>>,
+    call: Boxed<'static, (Option<Value>, Answering)>,
     ended: bool,
 }
 
 impl Running {
-    async fn reply(&mut self) -> Option<Value> {
+    async fn reply(&mut self) -> (Option<Value>, Answering) {
         let reply = (&mut self.call).await;
         self.ended = true;
         reply
@@ -200,8 +200,24 @@ impl Drop for Running {
             && !std::thread::panicking()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            runtime.spawn(std::mem::replace(&mut self.call, Box::pin(std::future::ready(None))));
+            runtime.spawn(std::mem::replace(&mut self.call, Box::pin(std::future::pending())));
         }
+    }
+}
+
+// An answer that is still to be written; a close waits for it.
+struct Answering(Arc<Shared>);
+
+impl Answering {
+    fn new(shared: Arc<Shared>) -> Answering {
+        shared.answering.send_modify(|answering| *answering += 1);
+        Answering(shared)
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.answering.send_modify(|answering| *answering -= 1);
     }
 }
 
@@ -276,13 +292,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         };
         let read = timeout_at(deadline, read).await.unwrap_or(Err(End::Status(408)));
         let (read, is_head, keep) = read?;
+        // Held until the answer is written.
+        let mut _answering = None;
         let reply = match read {
             Read::Reply(reply) => reply,
             Read::Answered if keep => return Ok(()),
             Read::Answered => return Err(End::Cut),
             Read::Running(mut running) => tokio::select! {
                 biased;
-                reply = running.reply() => answer(reply.as_ref()),
+                (reply, answering) = running.reply() => {
+                    _answering = Some(answering);
+                    answer(reply.as_ref())
+                }
                 () = self.left() => return Err(End::Cut),
             },
         };
@@ -409,7 +430,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         }
         let shared = self.shared.clone();
         let refused = |reply: Reply| Ok(Read::Reply(reply));
-        let Some((project, env)) = served_project(&head.url, &shared) else {
+        let Some((project, served)) = served_project(&head.url, &shared) else {
             return refused(refuse(404, "not served here"));
         };
         if head.method != "POST" {
@@ -456,27 +477,29 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
         let Some(place) = Place::take(&shared) else {
             return refused(busy());
         };
+        let program = client_name(Some(&json!({"name": head.user_agent})));
         let (client, event) = {
             let mut book = shared.book();
-            if message.get("method").and_then(Value::as_str) == Some("initialize") {
-                let info = message.get("params").and_then(|params| params.get("clientInfo"));
-                book.named(&self.from, &client_name(info), at);
-            }
+            book.named(&self.from, &super::named_by(&message), &program, at);
             book.called(&self.from, &project, at)
         };
         shared.changed();
         shared.tell(event).map_err(|_| End::Cut)?;
         let call = (shared.handle)(Handed {
             message,
-            env: env.clone(),
+            env: served.env.clone(),
+            only: served.only.clone(),
             origin: super::origin(&self.from, &client),
             stop: shared.stop.subscribe(),
         });
+        let answering = self.shared.clone();
         Ok(Read::Running(Running {
             call: Box::pin(async move {
                 let reply = call.await;
+                // Counted before the place is given back, so that a close sees the one or the other.
+                let answering = Answering::new(answering);
                 drop(place);
-                reply
+                (reply, answering)
             }),
             ended: false,
         }))

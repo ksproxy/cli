@@ -54,7 +54,7 @@ fn the_recorded_answers() {
         let env: Env = env.map(|(k, v)| (k.clone(), v.as_str().unwrap().into())).collect();
         Ok(listen_path(&env)?.into())
     });
-    assert_eq!((parsed + hosts + names + paths, hosts, names), (82, 6, 15));
+    assert_eq!((parsed + hosts + names + paths, hosts, names), (182, 6, 115));
 }
 
 #[test]
@@ -90,8 +90,16 @@ fn the_limits() {
 #[test]
 fn without_a_start_time_the_file_names_the_pid_alone() {
     let me = std::process::id();
-    let text = |started| listen_text(started, &["127.0.0.1:1".into()], true, vec![json!({"from": "a"})]);
-    let rest = "  \"addresses\": [\n    \"127.0.0.1:1\"\n  ],\n  \"tls\": true,\n  \"clients\": [\n    {\n      \"from\": \"a\"\n    }\n  ]\n}\n";
+    let text = |started| {
+        let said = Record {
+            started,
+            tls: true,
+            key_file: None,
+            counts: None,
+        };
+        listen_text(&said, &["127.0.0.1:1".into()], vec![json!({"from": "a"})])
+    };
+    let rest = "  \"addresses\": [\n    \"127.0.0.1:1\"\n  ],\n  \"tls\": true,\n  \"keyFile\": null,\n  \"clients\": [\n    {\n      \"from\": \"a\"\n    }\n  ]\n}\n";
     let start = format!("{{\n  \"version\": 1,\n  \"pid\": {me},\n");
     assert_eq!(text(None), format!("{start}{rest}"));
     assert_eq!(
@@ -162,7 +170,7 @@ fn the_book_counts_connections_wrong_tokens_names_and_calls() {
     assert_eq!(other.blocked_ms(c, T0 + 60_000), 0);
     other.wrong(c, T0 + 60_000);
     assert_eq!(other.blocked_ms(c, T0 + 60_000), 60_000);
-    book.named(b, "agent 1", T0 + 80_000);
+    book.named(b, "agent 1", "program 1", T0 + 80_000);
     let connected = Event::Connected {
         from: b.into(),
         client: "agent 1".into(),
@@ -314,7 +322,7 @@ fn a_claim_replaces_what_is_no_live_listener_and_goes_with_its_drop() {
     let claim = claimed(&file).unwrap();
     assert_eq!((mode_of(&folder), mode_of(&file)), (0o700, 0o600));
     let me = std::process::id();
-    let another = format!("another ksproxy start is listening (pid {me})");
+    let another = format!("another ksproxy expose is listening (pid {me})");
     assert_eq!(claimed(&file).err(), Some(another.clone()));
     assert_eq!(live_listener(&dir.env()), i32::try_from(me).ok());
     drop(claim);
@@ -375,7 +383,7 @@ fn of_two_starts_only_one_makes_the_claim() {
     let aside = format!("{file}.other.old");
     let dead = js::stringify(&json!({"version": 1, "pid": dead_pid()}));
     let live = js::stringify(&json!({"version": 1, "pid": parent_pid()}));
-    let another = format!("another ksproxy start is listening (pid {})", parent_pid());
+    let another = format!("another ksproxy expose is listening (pid {})", parent_pid());
     let claim = |rename: &dyn Fn(&str, &str) -> io::Result<()>| Claim::with(&file, &MINE(), rename);
     let missing = || Err(io::Error::from_raw_os_error(libc::ENOENT));
 
@@ -554,4 +562,39 @@ fn heads_at_the_edge_of_the_grammar() {
         assert_eq!(read(text), Ok(true), "{text:?}");
     }
     assert_eq!(read("POST / HTTP/1.1\r\n"), Ok(false));
+}
+
+// test/listen.test.js, "clientBook: programs behind one address keep their own names, told apart by the User-Agent"
+#[test]
+fn programs_behind_one_address_keep_their_own_names() {
+    let mut book = book(Limits::default());
+    let from = "192.0.2.31";
+    let mut call = |client: &str, program: &str| {
+        book.named(from, client, program, T0);
+        book.called(from, "shop", T0).0
+    };
+    assert_eq!(call("agent-a 1", "a/1"), "agent-a 1");
+    assert_eq!(call("agent-b 2", "b/2"), "agent-b 2");
+    assert_eq!(call("unknown", "a/1"), "agent-a 1");
+    assert_eq!(call("unknown", "c/3"), "c/3", "a program that never gave a name");
+    assert_eq!(call("unknown", "unknown"), "unknown", "neither a name nor a User-Agent");
+    assert_eq!(call("unknown", "b/2"), "agent-b 2");
+    assert_eq!(
+        call("agent-b 3", "b/2"),
+        "agent-b 3",
+        "the newest name of a program counts"
+    );
+    // 20 programs are remembered for an address: the one that gave its name first is forgotten.
+    for i in 0..19 {
+        call(&format!("more {i}"), &format!("more/{i}"));
+    }
+    assert_eq!(call("unknown", "a/1"), "a/1");
+    assert_eq!(call("unknown", "b/2"), "agent-b 3");
+    assert_eq!(call("unknown", "more/18"), "more 18");
+    // A name given again pushes out no other one.
+    call("more 5", "more/5");
+    assert_eq!(call("unknown", "b/2"), "agent-b 3");
+    // The names belong to one address.
+    book.named("192.0.2.32", "unknown", "b/2", T0);
+    assert_eq!(book.called("192.0.2.32", "shop", T0).0, "b/2");
 }
