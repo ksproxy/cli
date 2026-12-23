@@ -1,0 +1,350 @@
+// test/web-page-process.test.js and the parts of test/web-tester-route.test.js that run the page process, with a stand-in
+// for the page server. The real process is "Root".
+use super::*;
+use crate::testing::TempDir;
+use ksp_base::js;
+use serde_json::{Value, json};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+fn env(dir: &TempDir) -> Env {
+    [
+        ("KSPROXY_CONFIG_DIR".to_string(), dir.join("c")),
+        ("KSPROXY_STATE_DIR".to_string(), dir.join("s")),
+    ]
+    .into()
+}
+
+struct Closed(Arc<AtomicUsize>);
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+// The key, the number of files, the state and the asker that the server was started with.
+type Given = Arc<Mutex<Option<(String, usize, Arc<State>, Arc<Asker>)>>>;
+
+struct Page {
+    // Keeps the folders.
+    _dir: TempDir,
+    input: Option<DuplexStream>,
+    output: Option<DuplexStream>,
+    run: JoinHandle<i32>,
+    setup: Given,
+    closed: Arc<AtomicUsize>,
+}
+
+// Runs the page; its server gives `port`, or cannot start, once `release` lets it.
+fn page(port: Option<u16>, release: Option<oneshot::Receiver<()>>) -> Page {
+    let dir = TempDir::new();
+    let (input, page_input) = duplex(1 << 20);
+    let (page_output, output) = duplex(1 << 20);
+    let setup = Arc::new(Mutex::new(None));
+    let closed = Arc::new(AtomicUsize::new(0));
+    let (kept, count) = (Arc::clone(&setup), Arc::clone(&closed));
+    let start: Start = Box::new(move |given: Setup| {
+        *kept.lock().unwrap() = Some((given.key.clone(), given.files.len(), given.state, given.asker));
+        Box::pin(async move {
+            if let Some(release) = release {
+                release.await.ok();
+            }
+            port.map(|port| Serving {
+                port,
+                server: Box::new(Closed(count)),
+            })
+        })
+    });
+    let run = tokio::spawn(run(env(&dir), ksp_kinds::all(), page_input, page_output, start));
+    Page {
+        _dir: dir,
+        input: Some(input),
+        output: Some(output),
+        run,
+        setup,
+        closed,
+    }
+}
+
+impl Page {
+    async fn say(&mut self, text: &str) {
+        self.input.as_mut().unwrap().write_all(text.as_bytes()).await.unwrap();
+    }
+
+    // The next line of the page.
+    async fn line(&mut self) -> Value {
+        let mut line = Vec::new();
+        let output = self.output.as_mut().unwrap();
+        loop {
+            let byte = tokio::time::timeout(Duration::from_secs(30), output.read_u8())
+                .await
+                .unwrap()
+                .unwrap();
+            if byte == b'\n' {
+                return js::parse(&String::from_utf8(line).unwrap()).unwrap();
+            }
+            line.push(byte);
+        }
+    }
+
+    async fn end(&mut self) -> i32 {
+        tokio::time::timeout(Duration::from_secs(30), &mut self.run)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    // All that the page wrote, once it has ended.
+    async fn rest(&mut self) -> String {
+        let mut rest = String::new();
+        self.output.as_mut().unwrap().read_to_string(&mut rest).await.unwrap();
+        rest
+    }
+
+    fn state(&self) -> Arc<State> {
+        Arc::clone(&self.setup.lock().unwrap().as_ref().unwrap().2)
+    }
+
+    fn asker(&self) -> Arc<Asker> {
+        Arc::clone(&self.setup.lock().unwrap().as_ref().unwrap().3)
+    }
+}
+
+async fn wait_for(ready: impl Fn() -> bool) {
+    for _ in 0..3000 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it did not come");
+}
+
+#[tokio::test]
+async fn the_server_starts_with_a_new_key_the_ready_line_goes_out_once_and_lines_go_to_the_state() {
+    let mut p = page(Some(52144), None);
+    let ready = p.line().await;
+    let key = ready["ready"]["key"].as_str().unwrap().to_string();
+    assert_eq!(ready["ready"]["port"], 52144);
+    assert!(key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    let (given, files) = {
+        let setup = p.setup.lock().unwrap();
+        let setup = setup.as_ref().unwrap();
+        (setup.0.clone(), setup.1)
+    };
+    assert_eq!(given, key);
+    assert_eq!(files, crate::page_files::page_files().len());
+    p.say("{\"project\":\"shop\"}\nnot json\n[1]\n{\"boom\":true}\n{\"secrets\"")
+        .await;
+    p.say(":{\"project\":\"shop\",\"items\":[]}}\n").await;
+    p.say(&format!("{}\n{{\"project\":\"ops\"}}\n", "x".repeat(70 * 1024)))
+        .await;
+    let state = p.state();
+    wait_for(|| state.projects() == ["shop", "ops"]).await;
+    let mut other = page(Some(1), None);
+    assert_ne!(other.line().await["ready"]["key"], json!(key));
+    // The end of its input ends it, and the server with it.
+    p.input = None;
+    assert_eq!(p.end().await, 0);
+    assert_eq!(p.closed.load(Ordering::SeqCst), 1);
+    assert_eq!(p.rest().await, "");
+}
+
+#[tokio::test]
+async fn an_error_of_the_output_ends_it_at_once() {
+    let mut p = page(Some(1), None);
+    p.line().await;
+    // The reader of the output is gone: the next line cannot be written.
+    p.output = None;
+    let asked = p
+        .asker()
+        .ask(&json!({"mode": "examples", "project": "shop", "kind": "ssh", "name": "web1"}));
+    drop(asked);
+    p.say("{\"project\":\"shop\"}\n").await;
+    let state = p.state();
+    wait_for(|| state.projects() == ["shop"]).await;
+    drop(
+        p.asker()
+            .ask(&json!({"mode": "examples", "project": "shop", "kind": "ssh", "name": "web1"})),
+    );
+    assert_eq!(p.end().await, 0);
+    assert_eq!(p.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_start_ends_it_with_code_1_and_no_ready_line() {
+    let mut p = page(None, None);
+    assert_eq!(p.end().await, 1);
+    assert_eq!(p.rest().await, "");
+}
+
+#[tokio::test]
+async fn the_input_ends_while_the_server_starts_no_ready_line() {
+    let (release, released) = oneshot::channel();
+    let mut p = page(Some(1), Some(released));
+    wait_for(|| p.setup.lock().unwrap().is_some()).await;
+    p.input = None;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    release.send(()).ok();
+    assert_eq!(p.end().await, 0);
+    assert_eq!(p.rest().await, "");
+}
+
+// test/web-tester-route.test.js: a test goes to start on standard output, and start's answer goes back to the request.
+#[tokio::test]
+async fn a_rule_test_goes_to_start_and_its_answer_comes_back() {
+    let mut p = page(Some(1), None);
+    p.line().await;
+    p.say("{\"project\":\"shop\"}\n").await;
+    let state = p.state();
+    wait_for(|| state.projects() == ["shop"]).await;
+    let pending = p
+        .asker()
+        .ask(&json!({"mode": "examples", "project": "shop", "kind": "cmd", "name": "tool"}));
+    assert_eq!(
+        p.line().await,
+        json!({"test": {"id": 1, "mode": "examples", "project": "shop", "kind": "command", "name": "tool", "input": null, "logged": null}})
+    );
+    let answer = json!({"ok": true, "examples": {"allowed": [], "refused": []}});
+    p.say(&format!(
+        "{}\n{{\"project\":\"ops\"}}\n",
+        js::stringify(&json!({"tested": {"id": 1, "answer": answer}}))
+    ))
+    .await;
+    assert_eq!(pending.await, (200, answer));
+    // The answer is not a line of the state; other lines still are.
+    let state = p.state();
+    wait_for(|| state.projects() == ["shop", "ops"]).await;
+    p.input = None;
+    assert_eq!(p.end().await, 0);
+}
+
+// test/web-page-process.test.js, "main.js runs the page": the real `run_page`, locked, in a process of its own, with
+// pipes as start makes them.
+mod whole {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::process::Stdio;
+
+    const MODE: &str = "KSP_PAGE_TEST";
+
+    // What the second process does. No test of its own.
+    #[test]
+    #[ignore = "run by the test below in a process of its own"]
+    fn inside() {
+        if std::env::var_os(MODE).is_some() {
+            println!();
+            println!("CODE {}", run_page(Env::from_process(), ksp_kinds::all()));
+        }
+    }
+
+    fn request(port: u16, text: &str, enough: &str) -> String {
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        socket.write_all(text.as_bytes()).unwrap();
+        let mut got = Vec::new();
+        let mut buffer = vec![0; 65536];
+        while !String::from_utf8_lossy(&got).contains(enough) {
+            let read = socket.read(&mut buffer).unwrap();
+            assert!(read > 0, "closed before {enough}: {}", String::from_utf8_lossy(&got));
+            got.extend_from_slice(&buffer[..read]);
+        }
+        String::from_utf8_lossy(&got).into_owned()
+    }
+
+    #[test]
+    fn the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(dir.join("c")).unwrap();
+        std::fs::create_dir_all(dir.join("s/logs")).unwrap();
+        std::fs::write(
+            dir.join("c/inventory.json"),
+            r#"{"ssh":[{"name":"web1","host":"192.0.2.10","user":"deploy"}]}"#,
+        )
+        .unwrap();
+        let mut env = env(&dir);
+        // Made here as the side of start makes them.
+        crate::lock::prepare(&env);
+        env.insert(MODE.into(), "1".into());
+        // For the coverage of the run: its profile goes where that of the test goes.
+        if let Ok(file) = std::env::var("LLVM_PROFILE_FILE") {
+            env.insert("LLVM_PROFILE_FILE".into(), file);
+        }
+        let program = std::env::current_exe().unwrap();
+        let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+        command.args([
+            "page::tests::whole::inside",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ]);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut line_with = move |start: &str| {
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(output.read_line(&mut line).unwrap() > 0, "no line with {start}");
+                if let Some(at) = line.find(start) {
+                    return line.split_off(at);
+                }
+            }
+        };
+        let ready = js::parse(&line_with("{\"ready\"")).unwrap();
+        let port = u16::try_from(ready["ready"]["port"].as_u64().unwrap()).unwrap();
+        let key = ready["ready"]["key"].as_str().unwrap().to_owned();
+        let head = format!("Host: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n");
+
+        let index = request(port, &format!("GET / HTTP/1.1\r\n{head}\r\n"), "</html>");
+        assert!(index.starts_with("HTTP/1.1 200 OK\r\n"), "{index}");
+        // The picture holds the target of the inventory, and then a line that is written now.
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        stream
+            .write_all(format!("GET /api/stream HTTP/1.1\r\n{head}\r\n").as_bytes())
+            .unwrap();
+        let mut got = Vec::new();
+        let mut read_until = |text: &str| {
+            let mut buffer = vec![0; 65536];
+            while !String::from_utf8_lossy(&got).contains(text) {
+                let read = stream.read(&mut buffer).unwrap();
+                assert!(read > 0, "closed before {text}");
+                got.extend_from_slice(&buffer[..read]);
+            }
+        };
+        read_until("\"web1\"");
+        let entry = r#"{"ts":"2026-12-17T10:00:00.000Z","event":"call","tool":"ssh_exec","kind":"ssh","target":"web1","command":"uptime-of-the-test","decision":"allowed"}"#;
+        std::fs::write(dir.join("s/logs/audit.log"), format!("{entry}\n")).unwrap();
+        read_until("uptime-of-the-test");
+
+        // A rule test goes out on standard output, and the answer of start comes back.
+        let body = r#"{"mode":"examples","project":"default","kind":"ssh","name":"web1"}"#;
+        let test = format!(
+            "POST /api/test HTTP/1.1\r\n{head}Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let asked = std::thread::spawn(move || request(port, &test, "from-start"));
+        let sent = js::parse(&line_with("{\"test\"")).unwrap();
+        assert_eq!(sent["test"]["name"], "web1");
+        input
+            .write_all(b"{\"tested\":{\"id\":1,\"answer\":{\"ok\":true,\"note\":\"from-start\"}}}\n")
+            .unwrap();
+        assert!(asked.join().unwrap().starts_with("HTTP/1.1 200 OK\r\n"));
+
+        drop(input);
+        assert_eq!(line_with("CODE ").trim_end_matches('\n'), "CODE 0");
+        assert!(child.wait().unwrap().success());
+    }
+}

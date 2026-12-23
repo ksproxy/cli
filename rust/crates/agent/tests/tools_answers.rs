@@ -119,3 +119,23 @@ fn the_scrub_answers_as_node() {
     let cut = answers::check("tools", "dropCutFolder", |a| call(a, true));
     assert!(scrubbed >= 33 && cut >= 13);
 }
+
+// test/review-hook-order.test.js, with the stand-in kind that both of its checks refuse for a first word "both".
+#[test]
+fn the_word_check_of_a_kind_comes_after_those_of_every_kind_and_before_its_own() {
+    let kinds = common::diff_kinds();
+    let kind = kinds.by_key("fake").expect("a kind");
+    let route = |words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+        review_route(kind, false, true, None, Some(&words), true)
+    };
+    let note = |why: &str| Some(ReviewRoute::Note(format!("It was not sent to the reviewer: {why}.")));
+    assert_eq!(route(&["both", "pods"]), note("the fake words"));
+    assert_eq!(route(&["hidden", "pods"]), note("the fake kind"));
+    let loose = "a word contains a space, a control character or a double quote";
+    assert_eq!(
+        review_words_problem(kind, &["both".into(), "a b".into()]).as_deref(),
+        Some(loose)
+    );
+    assert_eq!(route(&["both", "a b"]), note(loose));
+}

@@ -780,3 +780,49 @@ async fn a_call_is_counted_before_the_look_at_the_cut() {
     assert!(!got.is_error, "{}", got.text);
     assert_eq!(counted.load(Ordering::SeqCst), 1);
 }
+
+// test/hidden-forms.test.js: a form that a kind gives for a secret is hidden before every cut, as a value is.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_piece_of_a_form_gets_out_wherever_the_stream_is_cut() {
+    let form = "QmFzaWM6Zm9ybS1vZi1hLXNlY3JldC05ZjNh";
+    let visible = 262_144;
+    // A form does not move the read limit.
+    let read = visible + 32_768;
+    let mut call = Call::new("form-cuts");
+    call.secrets.clear();
+    call.target["forms"] = json!([form]);
+    for before in [visible - 1, visible - 7, visible - 30, read - 20, read - 1024, 100] {
+        for flags in ["", "timedOut", "truncated", "cutOff"] {
+            for kept in [form.len(), 9, 17] {
+                let mut stdout = format!("{}{}", "x".repeat(before), &form[..kept]);
+                stdout.truncate(read);
+                call.gives(&stdout, "");
+                if !flags.is_empty() {
+                    call.extras["result"][flags] = true.into();
+                }
+                let whole = flags.is_empty() && kept < form.len() && stdout.len() < read;
+                if !whole {
+                    assert_hidden(&call.run(60).await.text, form, &format!("{before} {flags} {kept}"));
+                }
+            }
+        }
+    }
+}
+
+// test/hidden-forms.test.js: a reply over the read limit, which the kind cuts off itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_the_kind_cut_off_reads_the_same_whatever_the_length_of_the_password() {
+    let mut texts = Vec::new();
+    for password in ["short-pw-123".to_owned(), format!("long-{}", "p".repeat(4000))] {
+        let mut call = Call::new(&format!("cut-off-{}", password.len()));
+        call.secrets = vec![("PASSWORD", password)];
+        call.extras["result"] = json!({"exitCode": 1, "stdout": "", "truncated": true, "ownStderr": true,
+            "stderr": "the reply is larger than the output limit and was cut off"});
+        texts.push(call.run(60).await.text);
+    }
+    assert_eq!(texts[0], texts[1]);
+    assert_eq!(
+        texts[0],
+        "exit code: 1\n[stdout cut: the stream did not end on its own, so its end was left out]\n--- stderr ---\nthe reply is larger than the output limit and was cut off"
+    );
+}

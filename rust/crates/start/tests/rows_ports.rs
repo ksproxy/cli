@@ -623,3 +623,159 @@ async fn a_wrong_port_name_or_one_without_a_local_port_stops_start_before_a_sess
         "no session was made"
     );
 }
+
+fn projects(list: &[(&str, Value)], extra: &[(&str, &str)]) -> Streams {
+    let mut s = streams(&json!({}));
+    for (name, inventory) in list {
+        term::project(&s.world, name, inventory);
+    }
+    s.env.extend(
+        extra
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+    );
+    s.env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
+    s
+}
+
+fn every(env: &Env) -> Term {
+    let projects = [None, Some("ops"), Some("shop")];
+    term::launch_many(
+        env,
+        &projects,
+        true,
+        options(true, Named::default()),
+        plain(),
+        |_, _| {},
+    )
+}
+
+fn entry(name: &str, local: u16) -> Value {
+    json!({"name": name, "to": "db1.example.com:5433", "host": "bastion1", "localPort": local})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is() {
+    let [admin_port, ops_port, busy_port] = ports(3)[..] else {
+        panic!("three ports")
+    };
+    let mut admin = entry("admin-ui", admin_port);
+    admin["description"] = "the admin page".into();
+    admin["host"] = "bastion2".into();
+    let shop = json!({
+        "portforwards": {"ssh": [admin, {"name": "billing-pg", "to": "db1.example.com:5432", "host": "bastion1"}]},
+        "postgres": [{"name": "billing-db", "portforward": "billing-pg", "database": "billing", "user": "agent_ro",
+            "passwordEnv": VAR, "description": "Billing", "allow": ["select ..."]}],
+    });
+    let ops = json!({"portforwards": {"ssh": [entry("ops-ui", ops_port), entry("busy-ui", busy_port)]}});
+    let mut s = projects(&[("shop", shop), ("ops", ops)], &[]);
+    s.env.insert(
+        "KSPROXY_PSQL".into(),
+        s.world.folder.script("psql", "#!/bin/sh\necho 1\n"),
+    );
+    let fail_once = s.world.folder.at("fail-once");
+    // The next check of the route through bastion2 fails once.
+    let ssh = s.env["KSPROXY_SSH"].clone();
+    let wrapper = format!(
+        "#!/bin/sh\nfor last; do :; done\ncase \"$*\" in *'-O check'*) [ \"$last\" = bastion2 ] && rm '{fail_once}' 2>/dev/null \\\n  && exit 255 ;; esac\nexec '{ssh}' \"$@\"\n"
+    );
+    s.env
+        .insert("KSPROXY_SSH".into(), s.world.folder.script("ssh-once", &wrapper));
+    let busy = TcpListener::bind(("127.0.0.1", busy_port)).expect("the port");
+    let run = every(&s.env);
+    for name in ["shop", "ops"] {
+        run.shows(&format!("[{name}] Leave this running")).await;
+    }
+    let opened = run.err.text();
+    let left: Vec<&str> = opened.lines().filter(|l| l.ends_with("left out")).collect();
+    assert_eq!(left, ["[default] nothing to open: left out"], "{opened}");
+    assert_eq!(
+        row(&opened, "fwd", "UP", "shop/admin-ui"),
+        format!("the admin page 127.0.0.1:{admin_port}")
+    );
+    assert_eq!(row(&opened, "fwd", "UP", "ops/ops-ui"), format!("127.0.0.1:{ops_port}"));
+    let why = format!("port {busy_port} could not be opened: EADDRINUSE");
+    assert_eq!(row(&opened, "fwd", "SKIPPED", "ops/busy-ui"), why);
+    let summary = "1 target: 1 up; 3 ports: 2 up, 1 skipped";
+    assert_eq!(opened.matches(&format!("\n\n{summary}\n\n")).count(), 1, "{opened}");
+    let table = |text: &str| -> Vec<String> {
+        let lines: Vec<&str> = text.lines().collect();
+        let start = lines.iter().position(|l| l.starts_with("KIND ")).expect("the header");
+        let end = lines.iter().position(|l| *l == summary).expect("the counts") - 1;
+        lines[start..end].iter().map(|l| (*l).to_owned()).collect()
+    };
+    // One header, and the name and the last column begin at the same place in every row.
+    let before = table(&opened);
+    let at = before[0].find("NAME").expect("NAME");
+    let last = before[0].find("ALLOWED").expect("ALLOWED");
+    for line in &before[1..] {
+        assert!(
+            line[at..].starts_with("shop/") || line[at..].starts_with("ops/"),
+            "{line}"
+        );
+        if line.len() > last {
+            assert!(line[..last].ends_with("  ") && !line[last..].starts_with(' '), "{line}");
+        }
+    }
+    for line in &before {
+        assert!(
+            ["bastion", "db1", "5432", "5433"]
+                .iter()
+                .all(|part| !line.contains(part)),
+            "{line}"
+        );
+    }
+    assert_eq!(ping(&mut connect(ops_port).expect("the port")), "PONG\n");
+
+    // The health round: the port goes down, and comes back. Both are log lines after the table.
+    std::fs::write(&fail_once, "bastion2").expect("written");
+    let said = |term: &Term, status: &str, end: &str| {
+        let text = term.err.text();
+        text.lines()
+            .any(|l| l.contains("fwd   shop/admin-ui") && l.contains(status) && l.ends_with(end))
+    };
+    run.until("the port to come back", |term| {
+        said(term, " UP ", "its route answers again")
+    })
+    .await;
+    let gone = "its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again";
+    assert!(said(&run, " DOWN ", gone), "{}", run.err.text());
+    assert!(
+        run.err.text().starts_with(&opened),
+        "nothing of the table was written again"
+    );
+    assert_eq!(table(&run.err.text()), before);
+    assert_eq!(run.stop().await.0, Ok(0));
+    drop(busy);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_with_only_ports_that_ends_on_its_own_stops_the_others() {
+    let port = ports(1)[0];
+    let ops = json!({"portforwards": {"ssh": [entry("ops-ui", port)]}});
+    let shop = json!({"http": [{"name": "api", "baseUrl": "https://api.example.com/", "allow": ["GET /x"]}]});
+    let s = projects(&[("ops", ops), ("shop", shop)], &[]);
+    let run = every(&s.env);
+    // Once the port is up, the session folder of ops cannot be written.
+    let blocked = s.world.state("p/ops/session/mcp.json/x");
+    run.err.on_write(Box::new(move |text, _| {
+        if text
+            .lines()
+            .any(|l| l.starts_with("fwd ") && l.contains(" UP ") && l.contains("ops/ops-ui"))
+        {
+            std::fs::create_dir_all(&blocked).expect("the folder");
+        }
+        Ok(())
+    }));
+    let (code, _, err) = run.ended().await;
+    assert_eq!(code, Ok(1), "{err}");
+    let closing = |name: &str, end: &str| {
+        err.lines()
+            .any(|l| l.contains(&format!("--    {name} ")) && l.contains("CLOSING ") && l.contains(end))
+    };
+    assert!(
+        closing("ops", " error: E") && closing("shop", "another project stopped"),
+        "{err}"
+    );
+    assert!(!err.contains("[ops] nothing to open: left out"), "{err}");
+}

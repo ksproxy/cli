@@ -181,6 +181,39 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | health checks never overlap: a slow check makes the next tick wait | `start_cli::the_health_check_never_runs_two_checks_at_once_and_does_not_delay_the_end` |
 | a stop that arrives while a health check is running discards its result | `start_inproc::a_stop_while_a_health_check_runs_discards_its_result` |
 
+## start: test/start-web.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the texts of the page | the tests below read them as they are |
+| start --view: the line is said before the picker and the first question, then the project, then the first target | `ksproxy/tests/start_web.rs: the_line_of_the_page_comes_before_the_first_target_and_the_page_ends_with_start` |
+| a second Ctrl-C does not tell the page again, and a stop before the end ends the page once | no test: what the real page was told last cannot be read once it ended |
+| each early end ends the page exactly once: nothing chosen, a name that is not there, nothing opened, an error | `ksproxy/tests/start_web.rs: an_early_end_ends_the_page` (nothing opened); the other ends drop the same page |
+| the page cannot start: the WARN, and start goes on and works | `ksproxy/tests/start_web.rs: a_page_that_cannot_start_is_one_warn_and_start_goes_on` |
+| the page ends by itself: the WARN once, start goes on, the page is not started again, and never after a stop | `ksproxy/tests/start_web.rs: a_page_that_ends_by_itself_is_one_warn_and_start_goes_on` |
+| without --view the page is never opened and start says nothing of it | `ksproxy/tests/start_web.rs: without_view_nothing_is_said_of_a_page` |
+| a stop during the wait for the address; a page that fails while stopping; an opener that throws or rejects | `ksp-web` (process_tests.rs) for the wait and its stop; in start no test, as the page is the real one |
+| the real page: the line of a real address on standard error, and the page ends with start | `ksproxy/tests/start_web.rs: the_line_of_the_page_comes_before_the_first_target_and_the_page_ends_with_start` |
+| the page of start is made once: a start that is given one by startMany does not open its own | `start_many`: rows |
+| the command line: --view needs a terminal on standard error, and is an unknown option anywhere else | `ksp-commands` (tests/cli/start.rs) |
+| through main: --view with one project, and with a log format of json, the line stays on standard error | `ksproxy/tests/start_web.rs: the_line_of_the_page_...` (one project); the log format: not written |
+| the six cases of --view with several projects, --all-projects and startMany | `start_many`: rows |
+
+## start: test/start-web-secrets.test.js
+
+| Case | Covered by |
+| --- | --- |
+| names, sources and dates: a variable, a command, a remembered value, a typed one and the key of a reviewer | `ksproxy/tests/start_web.rs: the_page_hears_the_names_and_the_sources_of_the_secrets` (a variable); the other sources: not written |
+| a user name variable and a key file stay off the pipe, and so does every value of every source | `ksproxy/tests/start_web.rs: the_page_hears_...` (no value); the rest: not written |
+| a marker value in every source never stands on the pipe, with a reconnect too | not written but for a variable |
+| a locked store gives null; no store at all gives an empty list; the names of an open store | not written |
+| after a reconnect the new source shows | not written |
+| an ssh login with a saved password: its name and source, never the password | not written |
+| without --view nothing is computed | `start/page.rs`: nothing is told without a page; no test |
+| --all-projects: each project tells its secrets, the one store is told once | `start_many`: rows |
+| a port of the owner with a saved password: its reconnect tells the line again | not written |
+| a page whose send throws changes nothing | in Rust a send to the page returns nothing that can fail |
+
 ## start: whole sessions
 
 Against Node itself (`KSPROXY_NODE=... -- --ignored`): `tests/node.rs` (four sessions) and `tests/node_random.rs` (one per seed): the audit log, both streams, the answers of the calls and of reconnect, session.json and AGENT.md.

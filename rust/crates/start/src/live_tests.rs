@@ -738,3 +738,14 @@ fn record_tells_the_observer_and_does_nothing_without_one() {
     assert_eq!(*seen.lock().unwrap(), [Some(1)]);
     usual().rows.record(row(2));
 }
+
+// A row that was taken before a screen opened is final too: the screen painted over it.
+#[test]
+fn a_row_taken_before_a_screen_opened_is_not_rewritten_after_it() {
+    let w = usual();
+    start_out(&w.rows, "c1");
+    let slot = w.rows.take("c1").expect("the row");
+    w.rows.attach(Arc::new(Screen::default()));
+    w.rows.detach();
+    assert!(!(slot.replace)("R"));
+}
