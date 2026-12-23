@@ -1311,6 +1311,8 @@ src/paths.js: the folders of ksproxy, the files in them, and the client programs
 - `const ASK_SOCKET_NAME: &str`: The private socket of the ssh password helper to the running `ksproxy start`.
 - `const PLATFORM: &str`: `process.platform` of the machine this runs on.
 - `fn is_case_insensitive(platform: &str) -> bool`: Whether file names of the platform differ only by case.
+- `const DATA_VOLUME: &str`: The folder under which macOS has the files of the disk a second time.
+- `const MAC_STARTS: [&str; 3]`: macOS takes each of these from the start of a path before it looks.
 - `fn drop_data_volume(p: &str, platform: &str) -> String`: On macOS the same file can be named with or without the leading /System/Volumes/Data.
 - `fn home_dir() -> Result<String, String>`: `os.homedir()`.
 - `fn expand_home(p: &str) -> Result<String, String>`: A leading `~` or `~/` as the home folder.

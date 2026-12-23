@@ -32,8 +32,6 @@ impl Reach {
 // Folders whose files are those of one process or of the machine, not of this user's folders: a path through them
 // names another file in each program that opens it.
 const SYSTEM_ROOTS: [&str; 3] = ["/proc", "/dev/fd", "/sys"];
-// Names that macOS takes off the start of a path before it looks, so the walk stops at them.
-const DARWIN_ROOTS: [&str; 3] = ["/.nofollow", "/.resolve", "/.vol"];
 // The most links followed in one path.
 const MAX_HOPS: usize = 40;
 // The most names that are walked for the words of one command.
@@ -133,7 +131,7 @@ impl LimitsChecker {
         state.push(written);
         // A Mac also has the files of its users' folders behind this one.
         if platform == "darwin" {
-            let behind: Vec<String> = state.iter().map(|dir| format!("/System/Volumes/Data{dir}")).collect();
+            let behind: Vec<String> = state.iter().map(|dir| format!("{}{dir}", paths::DATA_VOLUME)).collect();
             state.extend(behind);
         }
         let mut known = HashMap::new();
@@ -179,7 +177,8 @@ impl LimitsChecker {
 
     // The same for each folder along a path without "..", no link followed by hand.
     fn known_path(&self, path: &str) -> String {
-        if self.known.is_empty() {
+        // A folder behind a start that macOS takes off is kept so: what is read from there goes through that start.
+        if self.known.is_empty() || self.in_system(path) {
             return path.to_owned();
         }
         path.split('/')
@@ -206,7 +205,11 @@ impl LimitsChecker {
     }
 
     fn in_system(&self, file: &str) -> bool {
-        let darwin: &[&str] = if self.platform == "darwin" { &DARWIN_ROOTS } else { &[] };
+        let darwin: &[&str] = if self.platform == "darwin" {
+            &paths::MAC_STARTS
+        } else {
+            &[]
+        };
         SYSTEM_ROOTS.iter().chain(darwin).any(|root| under(file, root))
     }
 
@@ -525,7 +528,15 @@ mod tests {
                 .collect();
             let from = options["from"].as_str().ok_or("no folder")?;
             let word = a[0].as_str().ok_or("not text")?;
-            let got = reach(from, &env, options.get("relative").is_some_and(|r| r == true), word);
+            let platform = match options.get("platform").and_then(Value::as_str) {
+                Some("darwin") => "darwin",
+                Some(_) => "linux",
+                None => paths::PLATFORM,
+            };
+            let relative = options.get("relative").is_some_and(|r| r == true);
+            let parents = options.get("parents").is_some_and(|p| p == true);
+            let checker = LimitsChecker::on_platform(platform, Box::new(look_at), from, &env, relative, parents);
+            let got = checker.map_err(Thrown::from)?.check(word);
             Ok::<_, Thrown>(got.map_or(Value::Null, |found| found.as_str().into()))
         });
     }
@@ -593,11 +604,16 @@ mod tests {
             .replace('\u{17f}', "s")
             .replace('\u{df}', "ss")
             .replace("e\u{301}", "\u{e9}")
+            .replace("a\u{300}", "\u{e0}")
     }
 
     // Stands in for the volume of a Mac: finds a name in other letters, with an accent in one or two parts, and a file
     // behind /System/Volumes/Data too where the disk holds it there. The rest behind that path stands in `above`.
     fn as_a_mac_finds(above: &str, path: &str) -> Option<Found> {
+        let path = path
+            .strip_prefix("/.nofollow")
+            .filter(|rest| rest.starts_with('/'))
+            .unwrap_or(path);
         let mut names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
         let volume = ["system", "volumes", "data"];
         let shared = names.iter().zip(volume).take_while(|(a, b)| fold(a) == *b).count();
@@ -633,7 +649,7 @@ mod tests {
     // How a Mac finds names: the volume itself there, its stand-in elsewhere.
     fn mac_look(w: &World) -> Look {
         let above = format!("{}/above", w.base);
-        for folder in ["usr", "home"] {
+        for folder in ["usr", "home", "etc"] {
             std::fs::create_dir_all(format!("{above}/System/Volumes/Data/{folder}")).unwrap();
         }
         if cfg!(target_os = "macos") {
@@ -891,6 +907,109 @@ mod tests {
             }
         }
         assert_eq!(on_a_mac(&w, &proj, &w.env, false, false).check("/.volumes/x"), None);
+    }
+
+    // test/private-files-protect.test.js, "a Mac ...": the cases that need no more of a volume than the stand-in has.
+    #[test]
+    fn the_cases_of_a_mac_of_the_javascript() {
+        let w = world("node", "St\u{e0}te");
+        let proj = format!("{}/proj", w.base);
+        std::fs::write(format!("{proj}/plain.txt"), "a\n").unwrap();
+        std::fs::create_dir(format!("{}/St\u{e0}te2", w.base)).unwrap();
+        symlink(w.key.replace("St\u{e0}te", "ST\u{c0}TE"), format!("{proj}/link")).unwrap();
+        let state = format!("{}/St\u{e0}te", w.base);
+        let on = |from: &str, env: &Env, parents: bool, word: &str| on_a_mac(&w, from, env, false, parents).check(word);
+        let reach = |word: &str| on(&proj, &w.env, false, word);
+        for word in [
+            w.key.clone(),
+            w.key.replace("St\u{e0}te", "st\u{e0}te"),
+            w.key.replace("St\u{e0}te", "Sta\u{300}te"),
+            format!("/System/Volumes/Data{}", w.key),
+            format!("{proj}/link"),
+            format!("{proj}/../ST\u{c0}TE/session"),
+            "../sta\u{300}te/session/private".to_owned(),
+        ] {
+            for given in [word.clone(), format!("--file={word}"), format!("k:{word}")] {
+                assert_eq!(reach(&given), Some(Reach::State), "{given}");
+            }
+        }
+        let from = format!("{state}/work/call");
+        for word in [
+            "../../SESSION/private",
+            "../../../ST\u{c0}TE/session/private",
+            "../..",
+            "../../../st\u{e0}te",
+        ] {
+            assert_eq!(on(&from, &w.env, false, word), Some(Reach::State), "{word}");
+        }
+        for word in [
+            format!("{}/ST\u{c0}TE2/x", w.base),
+            format!("{proj}/PLAIN.txt"),
+            "../PROJ/plain.txt".to_owned(),
+            "/System/Library".to_owned(),
+            js::upper(&w.base),
+            "/System/Volumes/Data/not-there/x".to_owned(),
+            "/System/Volumes/Data/etc/../dev/fd/3".to_owned(),
+            "/.nofollower/x".to_owned(),
+        ] {
+            assert_eq!(reach(&word), None, "{word}");
+        }
+        // The state folder as the owner may write it.
+        for dir in [
+            js::upper(&state),
+            format!("/System/Volumes/Data{state}"),
+            format!("/system/volumes/DATA{state}"),
+        ] {
+            let mut env = w.env.clone();
+            env.insert("KSPROXY_STATE_DIR".into(), dir.clone());
+            for word in [w.key.clone(), format!("/System/Volumes/Data{}", w.key)] {
+                assert_eq!(on(&proj, &env, false, &word), Some(Reach::State), "{dir} {word}");
+            }
+        }
+        // Behind the starts that the system takes off a path, and by a number.
+        for word in [
+            format!("/.nofollow{}", w.key),
+            format!("/.resolve/1{}", w.key),
+            format!("/.vol/16777220/2{}", w.key),
+            "/.nofollow/dev/fd/3".to_owned(),
+        ] {
+            for given in [word.clone(), format!("file://{word}"), format!("/dev/..{word}")] {
+                assert_eq!(reach(&given), Some(Reach::System), "{given}");
+            }
+        }
+        // The folders above the state folder, and those of the system, under every name.
+        let data = format!("/System/Volumes/Data{}", w.base);
+        for word in [
+            "/",
+            &w.base,
+            &js::upper(&w.base),
+            "..",
+            "/System",
+            "/system",
+            "/System/Volumes",
+            "/SYSTEM/volumes",
+            "/System/Volumes/Data",
+            &data,
+        ] {
+            assert_eq!(on(&proj, &w.env, true, word), Some(Reach::State), "{word}");
+            assert_eq!(on(&proj, &w.env, false, word), None, "{word}");
+        }
+        for word in [js::upper(&proj), "/System/Library".to_owned()] {
+            assert_eq!(on(&proj, &w.env, true, &word), None, "{word}");
+        }
+        for word in ["/dev/fd/3", "/DEV/fd/3", "x=/Dev/fd"] {
+            assert_eq!(on(&proj, &w.env, true, word), Some(Reach::System), "{word}");
+        }
+    }
+
+    // A folder to read from that stands behind such a start keeps it: every word read from there goes through it.
+    #[test]
+    fn a_folder_to_read_from_behind_a_start_of_a_path_keeps_it() {
+        let w = world("behind", "st");
+        std::fs::write(format!("{}/proj/plain", w.base), "a\n").unwrap();
+        let from = format!("/.nofollow{}/proj", w.base);
+        let found = on_a_mac(&w, &from, &w.env, true, false).check("plain");
+        assert_eq!(found, Some(Reach::System));
     }
 
     #[test]
