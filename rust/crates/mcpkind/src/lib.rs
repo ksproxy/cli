@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod answer;
 pub mod client;
+pub mod export;
 pub mod oauth_http;
 pub mod pin;
 pub mod rules;

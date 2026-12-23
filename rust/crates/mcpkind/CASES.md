@@ -40,6 +40,14 @@
 | pinning: every form R10 refuses, failing closed on options it does not know | `every_form_that_is_refused`; answers: `pin_problem_answers_as_node`; random: `tests/pin.rs` |
 | answerOf: every part, every failure, isError, and the byte limit | answers: `answer_of_answers_as_node`; `a_cut_never_splits_a_character`; `structured_content_that_is_deep` |
 | answerOf: each form of a secret is hidden before a server text is clipped, so the clip never shows a piece of it | answers: `answer_of_answers_as_node`; `a_text_of_the_server_is_hidden_before_it_is_cleaned_and_clipped` |
+| exportTools: what a rule names and the server lists, every reason a tool is not exported, and the notes | answers: `the_export_answers_as_node` |
+| exportTools: a hidden character in a key or a value of the schema keeps the tool out; description and title are cleaned | answers: `the_export_answers_as_node`; `hidden_characters_are_those_of_node` |
+| exportTools: a number of the schema whose decimal text holds a secret is hidden as a text; other values stay as they are | answers: `the_export_answers_as_node` |
+| exportTools: a number that JSON rounded is hidden when it equals a secret written as a decimal number | answers: `the_export_answers_as_node` |
+| exportTools: a secret number of fewer than 8 characters hides no number by its value, only by its text | answers: `the_export_answers_as_node` |
+| exportTools: a number that holds a secret where the schema needs a number is left out with its keyword | answers: `the_export_answers_as_node` |
+| exportTools: at most MAX_EXPORTED tools a target, in the order the rules name them | `a_target_exports_at_most_200_tools_in_the_order_of_the_rules` |
+| toolsFileText: the pid and start time, each tool with its target, and the budget of a session | `the_tools_file_holds_what_fits_the_budget_of_a_session`; `an_entry_that_keeps_its_list_is_counted_first_and_never_cut` |
 
 ## Recorded calls where Node's 100 ms ran out
 
