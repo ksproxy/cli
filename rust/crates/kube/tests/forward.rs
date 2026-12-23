@@ -7,8 +7,8 @@ use ksp_base::traits::{AskLogin, Askpass, Boxed, Master, MasterOpen, OpenFailed,
 use ksp_base::{Env, Object, answers, js, login_texts, session, stand_ins::StandInFiles};
 use ksp_kube::cluster;
 use ksp_kube::forward::{
-    self, ForwardHandle, ForwardOpen, ForwardOptions, Keys, Place, TunnelPassword, accept_paths, open_forward,
-    probe_path, proxy_args,
+    self, ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Keys, KubeForwards, Place, TunnelPassword,
+    accept_paths, open_forward, probe_path, proxy_args,
 };
 use ksp_kube::pod_stream::reasons;
 use ksp_kube::routes::Access;
@@ -20,6 +20,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 #[path = "common/api.rs"]
@@ -66,6 +67,9 @@ fn fake_kubectl() {
     }
     let socket = value("unix-socket").expect("a socket");
     let mut objects = objects_of(&set("KSP_FAKE_API").unwrap_or_else(|| "{}".into()));
+    if let Some(port) = set("KSP_FAKE_PORT") {
+        objects.ports.insert(6379, port.parse().expect("a port"));
+    }
     objects.accept = value("accept-paths").map(|list| list.split(',').map(str::to_owned).collect());
     objects.reject = value("reject-methods");
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -775,4 +779,49 @@ async fn the_path_of_a_private_file_is_not_said_in_a_failure() {
     });
     let opened = open_with(&world, &target, own, ssh).await;
     assert_eq!(opened.error, "ssh tunnel: Load key [secret]: bad permissions");
+}
+
+/// What the routes use: the proxy through `Forwards`, and a stream to a port of a pod through it.
+#[tokio::test]
+async fn the_forwards_of_the_routes_open_the_proxy_a_stream_through_it_and_close_it() {
+    let echo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = echo.local_addr().unwrap().port();
+    let echoing = tokio::spawn(async move {
+        let (mut socket, _) = echo.accept().await.unwrap();
+        let (mut read, mut write) = socket.split();
+        let _ = tokio::io::copy(&mut read, &mut write).await;
+    });
+    let world = World::new();
+    let pod = json!({ "metadata": { "name": "cache-0" }, "status": { "phase": "Running" } });
+    let objects = json!({ "/api/v1/namespaces/billing/pods/cache-0": [200, pod] });
+    let world = world
+        .with("KSP_FAKE_API", &js::stringify(&objects))
+        .with("KSP_FAKE_PORT", &port.to_string());
+    let place = Place {
+        pod: Some("cache-0".into()),
+        ..place()
+    };
+    let forwards: Box<dyn Forwards> = Box::new(KubeForwards::new(Arc::new(Ssh::default()), world.env.clone()));
+    let opened = forwards
+        .open(world.target(), vec![place.clone()], options(&world))
+        .await;
+    let handle = handle(opened);
+    assert_eq!(forwards.health(handle.clone(), place.clone(), None).await, None);
+    let mut stream = forwards.stream(handle.socket(), &place);
+    stream.write_all(b"ping").await.unwrap();
+    let mut got = [0; 4];
+    tokio::time::timeout(Duration::from_secs(20), stream.read_exact(&mut got))
+        .await
+        .expect("in time")
+        .unwrap();
+    assert_eq!(&got, b"ping");
+    drop(stream);
+    let pid = handle.pid().expect("a proxy");
+    forwards.close(handle.clone()).await;
+    until(|| !runs(pid)).await;
+    assert_eq!(
+        forwards.health(handle, place, None).await.as_deref(),
+        Some(reasons::PROXY_GONE)
+    );
+    echoing.abort();
 }

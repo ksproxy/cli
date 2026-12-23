@@ -1,6 +1,7 @@
 //! The second kubectl proxy of a cluster, the one of its port forwards (src/kinds/kubernetes/forward.js).
 
 use crate::cluster::{plain, port_held, port_listening, tunnel_port_in_use};
+use crate::pod_stream::PodStream;
 use crate::pod_stream::{api_get, reasons};
 use crate::process::{Proxy, Start};
 use crate::routes::Access;
@@ -757,4 +758,35 @@ pub trait Forwards: Send + Sync {
     /// What the proxy says about a place: None when it works, else a fixed reason.
     fn health(&self, handle: Arc<ForwardHandle>, place: Place, stop: Option<Stop>) -> Boxed<'static, Option<String>>;
     fn stream(&self, socket: &str, place: &Place) -> Box<dyn RouteStream>;
+}
+
+/// The forwards of this system: the proxy of a cluster over `ssh`, and streams through it.
+pub struct KubeForwards {
+    ssh: Arc<dyn SshConnections>,
+    env: Env,
+}
+
+impl KubeForwards {
+    pub fn new(ssh: Arc<dyn SshConnections>, env: Env) -> KubeForwards {
+        KubeForwards { ssh, env }
+    }
+}
+
+impl Forwards for KubeForwards {
+    fn open(&self, target: Object, places: Vec<Place>, options: ForwardOptions) -> Boxed<'static, ForwardOpen> {
+        let (ssh, env) = (self.ssh.clone(), self.env.clone());
+        Box::pin(async move { open_forward(&target, &places, &options, &ssh, &env).await })
+    }
+
+    fn close(&self, handle: Arc<ForwardHandle>) -> Boxed<'static, ()> {
+        Box::pin(async move { handle.close(FORWARD_CLOSE).await })
+    }
+
+    fn health(&self, handle: Arc<ForwardHandle>, place: Place, stop: Option<Stop>) -> Boxed<'static, Option<String>> {
+        Box::pin(async move { forward_health(&handle, &place, stop).await.map(str::to_owned) })
+    }
+
+    fn stream(&self, socket: &str, place: &Place) -> Box<dyn RouteStream> {
+        Box::new(PodStream::open(socket, place))
+    }
 }

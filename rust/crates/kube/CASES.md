@@ -212,7 +212,7 @@ test/kind-contract.js: `contract`.
 | Case | Covered by |
 | --- | --- |
 | forwardAcceptPaths opens only what the streams of the places need, each path once | `answers` (`forward`: `the_accept_paths_the_probe_path_and_the_words_answer_as_node`) |
-| openForwardProxy starts kubectl proxy on a socket file, in a group of its own, with no kuberc; close ends it all | `forward`: `the_proxy_starts_on_a_socket_file_in_a_group_of_its_own_with_no_kuberc_and_close_ends_it_all`; `findPod` through it: the step pod-stream |
+| openForwardProxy starts kubectl proxy on a socket file, in a group of its own, with no kuberc; close ends it all | `forward`: `the_proxy_starts_on_a_socket_file_in_a_group_of_its_own_with_no_kuberc_and_close_ends_it_all`; `findPod` through it: `the_forwards_of_the_routes_open_the_proxy_a_stream_through_it_and_close_it` |
 | openForwardProxy with version: GET /version passes too and is the first answer; an answer that is no version, or a missing kubeconfig, is said without a path | `forward`: `with_the_version_it_is_the_first_answer_and_a_missing_kubeconfig_is_said_without_its_path` |
 | openForwardProxy replaces a socket file left by an earlier run, and gives the reason of a bad first answer | `forward`: `a_socket_file_of_an_earlier_run_is_replaced_and_a_bad_first_answer_is_given` |
 | openForwardProxy fails, and leaves nothing, when kubectl exits, is missing, or does not listen in time | `forward`: `a_kubectl_that_exits_is_missing_or_does_not_listen_in_time_leaves_nothing` |
@@ -230,30 +230,30 @@ test/kind-contract.js: `contract`.
 
 | Case | Covered by |
 | --- | --- |
-| findPod: the first ready pod of the selector by name, and the port that the name of the target port gives | waits: the step pod-stream |
-| findPod: a number as target port, none (the port itself), a named pod, and every fixed refusal | waits: the step pod-stream |
-| apiGet: a proxy that is gone, one that does not answer in time, and an answer that is too large | waits: the step pod-stream |
-| a stream: bytes both ways, 1 byte, 1 MiB, and what was written before it was up; the port of the pod is asked | waits: the step pod-stream |
-| the end of what is written does not close the stream: what the far end still sends comes back, then the end | waits: the step pod-stream |
-| the far end closes: the stream ends without an error, and exited has no reason | waits: the step pod-stream |
-| failures: a fixed reason on the stream and in exited, never the text of the cluster | waits: the step pod-stream |
-| a find that fails gives its fixed reason; an upgrade that never comes is too slow | waits: the step pod-stream |
-| destroyed before it is up: nothing is opened, a write waiting is let go, and exited has no reason | waits: the step pod-stream |
-| frameReader: a frame in two pieces, a long length, a message in pieces, and every broken frame | waits: the step pod-stream |
-| clientFrame: masked, with each form of the length; errorReason: two fixed texts | waits: the step pod-stream |
-| backpressure: a reader that waits pauses the socket, and nothing is lost | waits: the step pod-stream |
-| a far end that stops reading: a write waits for room, and is let go when the socket goes | waits: the step pod-stream |
-| a far end that does not answer the close: the socket is destroyed after the grace time | waits: the step pod-stream |
-| apiGet: a body cut off before its end is the proxy that went away; a server that trickles is too slow | waits: the step pod-stream |
-| a close of the server is answered, and a socket it never ends is destroyed after the grace time | waits: the step pod-stream |
-| an answer 101 whose accept is not the one of the key is refused | waits: the step pod-stream |
-| a stream destroyed while its upgrade ends: the socket that comes is destroyed, nothing is sent | waits: the step pod-stream |
-| frameReader: reserved bits and op codes, a long control frame, a new message inside one in pieces | waits: the step pod-stream |
-| pings: only the latest one is answered, and none while more than 64 KiB wait to be sent; at the drain the latest is | waits: the step pod-stream |
-| frameReader: a piece of a message over the limit is refused once its head is read, before its body comes | waits: the step pod-stream |
-| frameReader: a frame that comes a byte at a time is held in a few buffers, not one for each byte | waits: the step pod-stream |
-| frameReader: a message in many small pieces, empty ones too, waits in a few buffers, not one for each piece | waits: the step pod-stream |
-| a socket that closes in the middle of a frame or of a message in pieces: the reason is a broken protocol | waits: the step pod-stream |
+| findPod: the first ready pod of the selector by name, and the port that the name of the target port gives | `pod_stream`: `the_first_ready_pod_of_the_selector_by_name_and_the_port_of_the_name`, `the_first_by_name_is_the_first_by_utf16_units`, `random_frames_and_pods_answer_as_node` |
+| findPod: a number as target port, none (the port itself), a named pod, and every fixed refusal | `pod_stream`: `a_number_as_target_none_a_named_pod_and_every_fixed_refusal`, `names_are_escaped_in_the_paths_and_the_selector_is_written_as_node_writes_it` |
+| apiGet: a proxy that is gone, one that does not answer in time, and an answer that is too large | `pod_stream`: `api_get_a_proxy_that_is_gone_a_slow_one_and_an_answer_too_large` |
+| a stream: bytes both ways, 1 byte, 1 MiB, and what was written before it was up; the port of the pod is asked | `pod_stream`: `bytes_both_ways_and_what_was_written_before_it_was_up` |
+| the end of what is written does not close the stream: what the far end still sends comes back, then the end | `pod_stream`: `the_end_of_what_is_written_does_not_close_the_stream` |
+| the far end closes: the stream ends without an error, and exited has no reason | `pod_stream`: `the_far_end_closes_the_stream_ends_without_an_error_and_writes_are_dropped` |
+| failures: a fixed reason on the stream and in exited, never the text of the cluster | `pod_stream`: `failures_a_fixed_reason_never_the_text_of_the_cluster`, `a_read_that_waits_gets_the_failure` |
+| a find that fails gives its fixed reason; an upgrade that never comes is too slow | `pod_stream`: `a_connect_that_fails_and_one_that_never_comes` |
+| destroyed before it is up: nothing is opened, a write waiting is let go, and exited has no reason | `pod_stream`: `destroyed_before_it_is_up_the_connect_is_given_up_and_a_write_waiting_is_let_go` |
+| frameReader: a frame in two pieces, a long length, a message in pieces, and every broken frame | `pod_stream`: `frames_in_pieces_long_lengths_and_a_message_in_pieces`, `every_broken_frame`, `random_frames_and_pods_answer_as_node` |
+| clientFrame: masked, with each form of the length; errorReason: two fixed texts | `pod_stream`: `a_client_frame_is_masked_with_each_form_of_the_length`, `the_text_of_the_error_channel_gives_one_of_two_fixed_texts` |
+| backpressure: a reader that waits pauses the socket, and nothing is lost | `pod_stream`: `a_reader_that_waits_pauses_the_socket_and_nothing_is_lost`, `a_socket_that_is_not_read_is_not_seen_to_close_and_a_destroy_ends_it` |
+| a far end that stops reading: a write waits for room, and is let go when the socket goes | `pod_stream`: `a_far_end_that_stops_reading_a_write_waits_and_is_let_go_when_the_socket_goes` |
+| a far end that does not answer the close: the socket is destroyed after the grace time | `pod_stream`: `closed_comes_once_the_connection_is_gone_and_the_stream_was_dropped` |
+| apiGet: a body cut off before its end is the proxy that went away; a server that trickles is too slow | `pod_stream`: `api_get_a_body_cut_off_one_that_trickles_no_answer_and_a_stop` |
+| a close of the server is answered, and a socket it never ends is destroyed after the grace time | `pod_stream`: `a_close_of_the_server_is_answered_and_a_socket_it_never_ends_is_dropped` |
+| an answer 101 whose accept is not the one of the key is refused | `pod_stream`: `failures_a_fixed_reason_never_the_text_of_the_cluster` |
+| a stream destroyed while its upgrade ends: the socket that comes is destroyed, nothing is sent | `pod_stream`: `destroyed_before_it_is_up_the_connect_is_given_up_and_a_write_waiting_is_let_go`; Rust drops the connect under way, so no socket can come afterwards |
+| frameReader: reserved bits and op codes, a long control frame, a new message inside one in pieces | `pod_stream`: `every_broken_frame`, `frames_in_pieces_long_lengths_and_a_message_in_pieces` |
+| pings: only the latest one is answered, and none while more than 64 KiB wait to be sent; at the drain the latest is | `pod_stream`: `pings_only_the_latest_one_is_answered_while_more_than_the_cap_waits` |
+| frameReader: a piece of a message over the limit is refused once its head is read, before its body comes | `pod_stream`: `a_message_in_pieces_over_the_limit_is_refused_once_the_head_is_read` |
+| frameReader: a frame that comes a byte at a time is held in a few buffers, not one for each byte | no count of buffers in Rust: the bytes of a frame wait in one buffer (`FrameReader`); `pod_stream`: `frames_in_pieces_long_lengths_and_a_message_in_pieces` reads a frame byte by byte |
+| frameReader: a message in many small pieces, empty ones too, waits in a few buffers, not one for each piece | no count of pieces in Rust: the pieces of a message wait in one buffer; `pod_stream`: `frames_in_pieces_long_lengths_and_a_message_in_pieces` (20,000 pieces) |
+| a socket that closes in the middle of a frame or of a message in pieces: the reason is a broken protocol | `pod_stream`: `a_socket_that_closes_in_the_middle_of_a_frame_or_a_message_broke_the_protocol` |
 
 ## test/identity-file.test.js
 

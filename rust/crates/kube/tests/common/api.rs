@@ -166,8 +166,14 @@ async fn connection(mut socket: UnixStream, objects: Objects, state: Arc<Mutex<S
     } else {
         "v4.channel.k8s.io"
     };
+    let names = match mode.as_str() {
+        "no-connection" => "Upgrade: websocket",
+        "no-upgrade" => "Connection: Upgrade",
+        "tokens" => "Upgrade: h2c\r\nConnection: keep-alive, UPGRADE",
+        _ => "Upgrade: websocket\r\nConnection: Upgrade",
+    };
     let switch = format!(
-        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {protocol}\r\n\r\n"
+        "HTTP/1.1 101 Switching Protocols\r\n{names}\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {protocol}\r\n\r\n"
     )
     .into_bytes();
     if mode == "silent" {
@@ -330,7 +336,7 @@ async fn stream(
     }
     // What the client sends on the data channel goes to the far end.
     let (to_far, mut for_far) = mpsc::unbounded_channel::<Vec<u8>>();
-    let echoes = ["forward", "split", "late", "ping"].contains(&mode.as_str());
+    let echoes = ["forward", "split", "late", "ping", "tokens"].contains(&mode.as_str());
     let late = mode == "late";
     let far_send = send.clone();
     let far_port = objects.ports.get(&port).copied().unwrap_or(1);
@@ -403,7 +409,13 @@ async fn stream(
     let mut some = vec![0; 65536];
     loop {
         match read.read(&mut some).await {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => {
+                // A deaf far end keeps its side open.
+                if state.lock().unwrap().deaf {
+                    std::future::pending::<()>().await;
+                }
+                return;
+            }
             Ok(n) => buffer.extend_from_slice(&some[..n]),
         }
         let (frames, rest) = client_frames(&buffer);
