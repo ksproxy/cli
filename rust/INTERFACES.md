@@ -1199,6 +1199,42 @@ pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>)
 - There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
 - `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
 
+## The picker (`ksp-inventory`, `select`)
+
+```rust
+pub trait Source: Send { fn next(&mut self) -> Boxed<'_, Option<std::io::Result<Vec<u8>>>>; }
+impl Chunks { pub fn from_source(source: Box<dyn Source>) -> Chunks; }
+impl From<tokio::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>> for Chunks
+```
+
+- The program has one reader of the terminal for the picker, the questions and the screen: it gives the picker a `Source` of it. `next` is called only when the picker takes the piece, and is cancel safe: a future dropped before it is ready has taken nothing. None is the end of the input.
+- The source is dropped by the drop of `Chunks`, and by `raw_checkbox` as it ends, before raw mode is taken back.
+
+## The requests of a server (`ksp-wire`, `http`)
+
+The parser of the network listener, for the page server too: the requests of one connection, byte by byte as the parser of Node 24 reads them.
+
+```rust
+pub struct Parser;  // Clone
+impl Parser {
+    pub fn new() -> Parser;                                             // the limits of the listener: 16 KiB, 1000 headers
+    pub fn with_limits(head_bytes: usize, headers: usize) -> Parser;    // maxHeaderSize and maxHeadersCount of a server of Node
+    pub fn at_rest(&self) -> bool;                                      // no request has begun
+    pub fn next(&mut self, input: &[u8]) -> Result<(usize, Option<Part>), Bad>;  // the bytes used, and the part that they end
+    pub fn look_ahead(&self, input: &[u8]) -> Result<(), Bad>;          // what came with the end of a request
+}
+pub enum Part { Head(Box<Head>), Data(usize), End }   // Data: the last bytes that were used are of the body
+pub enum Bad { Request, Extensions, Head }            // status(): 400, 413, 431
+pub enum Expect { Nothing, Continue, Other }
+pub struct Head { pub method, url: String, pub host, authorization, content_type, origin: Option<String>,
+                  pub content_length: Option<u64>, pub keep_alive: bool }     // no Debug: it holds a token
+impl Head { pub fn expect(&self) -> Expect; }
+```
+
+- The page server takes `Parser::with_limits(8192, 50)`. The address, the names and the values of the headers must stay under `head_bytes`. A request with more headers than `headers` is refused, as Node 24.24 refuses it: none is dropped. The trailers are held to both.
+- Of `Host`, `Authorization` and `Content-Type` the first counts. `origin` and `Expect` hold every value, joined with ", ", as `req.headers` of Node does: two `Origin` headers match no allowed origin.
+- What Node does after its parser is the server's: a request of HTTP/1.1 without a `Host` gets 400, and `src/web/server.js` answers every error of the parser with 400, not with `status()`, by its `clientError` handler.
+
 ## Not there yet
 
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.

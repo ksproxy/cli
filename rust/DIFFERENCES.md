@@ -281,6 +281,7 @@ A client of the call socket or the control socket that ends its own side right a
 - After a request with `Connection: upgrade` and `Upgrade`, Rust reads the bytes behind it as the next request.
 - After the answer 417 (another `Expect` than `100-continue`), a broken body gets 400 in Rust, where Node may close without it.
 - A line of a head that is both too long and broken gets 431 in Rust, 400 from Node.
+- A wrong `Content-Length` is refused when its line ends; Node refuses it at the first wrong byte. So a request that stops inside that line gets no 400 in Rust. Example: `Content-Length: x` without a line end.
 - A first line with `RTSP/1.0` or `ICE/1.0` gets 400 in Rust, 405 from Node.
 - A certificate or a key that rustls does not take makes no server: an RSA key under 2048 bits, an Ed448 key, a certificate that is no X.509 v3. The text is that of Node for one that cannot be read. A client without TLS 1.2, ECDHE and an AEAD cipher cannot connect.
 - A certificate and a key of different kinds: Node takes the pair, Rust refuses it with `key values mismatch`. Example: an RSA certificate with an EC key.
