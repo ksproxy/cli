@@ -20,7 +20,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | log with no file says so and exits 0 | `log_with_no_file_says_so` |
 | log rejects a bad -n or an unknown option with exit 2 | `log_arguments_are_validated` |
 | the usage text lists log and start --verbose | `the_usage_and_the_usage_errors` |
-| start accepts -v and --verbose as options | waits: `cli`, start and reconnect |
+| start accepts -v and --verbose as options | `v_and_verbose_are_options_of_start` |
 | status shows the last call and the calls counted since the session started | `status_shows_the_last_call_and_counts_the_calls_since_the_session_started` |
 | check reports allowed and refused commands without opening anything | `check_reports_an_inventory_problem_an_unknown_target_and_a_decision` |
 
@@ -32,7 +32,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | an unknown command is a usage error | `an_unknown_command_and_an_unknown_start_flag_are_usage_errors` |
 | init writes the sample inventory once and never overwrites it | `init_writes_the_sample_once_and_never_overwrites_it` |
 | start arguments are parsed: unknown options and missing values are usage errors | `an_unknown_command_and_an_unknown_start_flag_are_usage_errors` |
-| start arguments are handed to start: lists are merged, trimmed and checked against the inventory | waits: `cli`, start and reconnect |
+| start arguments are handed to start: lists are merged, trimmed and checked against the inventory | `the_lists_of_a_flag_are_merged_and_trimmed`; the check against the inventory: part start |
 | log arguments are validated | `log_arguments_are_validated` |
 | log says so when there is no log, and otherwise shows the formatted entries | `log_with_no_file_says_so`, `log_prints_the_last_entries_newest_first_with_the_verbose_detail` |
 | log skips a row that cannot be shown and prints the rows around it | `log_skips_a_row_that_cannot_be_shown_and_prints_the_rows_around_it` |
@@ -52,16 +52,16 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | Case | Covered by |
 | --- | --- |
 | help lists --local and the flag of every kind for check | `the_usage_and_the_usage_errors` |
-| start --local needs a list, and the list is handed to start and checked against the inventory | waits: `cli`, start and reconnect |
+| start --local needs a list, and the list is handed to start and checked against the inventory | `the_lists_of_a_flag_are_merged_and_trimmed`; the check against the inventory: part start |
 | check local says whether a command would be allowed | `check_local_says_whether_a_command_would_be_allowed` |
-| an inventory that carries allowOutsidePaths is an error naming it, for check and for start | `check_refuses_an_inventory_that_the_kind_local_does_not_take`; `start`: waits: `cli`, start and reconnect |
+| an inventory that carries allowOutsidePaths is an error naming it, for check and for start | `check_refuses_an_inventory_that_the_kind_local_does_not_take`; `start`: part start: the run of `ksproxy start` |
 | check local allows exactly the outside file a literal rule names | `check_local_allows_exactly_the_outside_file_that_a_literal_rule_names` |
 | check local refuses the kubeconfig of any cluster in the inventory, by absolute path and through a link | `check_local_refuses_the_kubeconfig_of_any_cluster_also_through_a_link` |
 | check local reports a folder that contains a kubeconfig of the inventory, as start does | `check_local_reports_the_folder_refusals_of_start` |
 | check local reports the same folder refusals as start | `check_local_reports_the_folder_refusals_of_start` |
 | check local refuses a local rule that does not start with the program name | `check_refuses_an_inventory_that_the_kind_local_does_not_take` |
 | check local reports an unknown target, and an inventory that has no local section | `check_local_reports_an_unknown_target_and_an_inventory_without_local` |
-| an inventory with "any" on a local target is an error for check and for start | `check_refuses_an_inventory_that_the_kind_local_does_not_take`; `start`: waits: `cli`, start and reconnect |
+| an inventory with "any" on a local target is an error for check and for start | `check_refuses_an_inventory_that_the_kind_local_does_not_take`; `start`: part start: the run of `ksproxy start` |
 | status shows a loc row, up while the folder exists and down when it is gone | `status_shows_a_loc_row_up_while_the_folder_exists` |
 | log shows a loc call in the standard shape | `log_shows_a_loc_call_in_the_standard_shape` |
 
@@ -86,7 +86,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | golden: the agent notes for every variant of every kind | part agent |
 | golden: the decision for a matrix of calls, with review on and off | part base |
 | golden: the log line for every kind of entry, verbose and not, in the default format | part base |
-| golden: the usage text, ksproxy check, ksproxy status and ksproxy list | `the_usage_and_the_usage_errors`, `check_answers_as_the_file_says`, `status_answers_as_the_file_says`, `list_answers_as_the_file_says`; the two `reconnect` sections: waits: `cli`, start and reconnect |
+| golden: the usage text, ksproxy check, ksproxy status and ksproxy list | `the_usage_and_the_usage_errors`, `check_answers_as_the_file_says`, `status_answers_as_the_file_says`, `list_answers_as_the_file_says`; the two `reconnect` sections: part start: the run of `ksproxy start` |
 | golden: the request sent to the reviewer for one subject of each kind | part agent |
 
 ## test/list-command.test.js
@@ -236,7 +236,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | Case | Covered by |
 | --- | --- |
 | ksproxy check shows the duplicate name and exits 2 | `check_shows_the_place_of_a_mistake_and_the_duplicate_name` |
-| ksproxy start shows the duplicate name and exits 1 | waits: `cli`, start and reconnect |
+| ksproxy start shows the duplicate name and exits 1 | part start: the run of `ksproxy start` |
 | ksproxy list shows the project that has the duplicate name and still lists the others | `list_shows_the_duplicate_name_and_the_place_of_a_mistake` |
 | ksproxy doctor shows the duplicate name | `a_name_that_two_kinds_use_is_the_inventory_line` |
 
@@ -255,7 +255,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | ksproxy list shows the place of the mistake, with and without --project, and no text of the file | `list_shows_the_duplicate_name_and_the_place_of_a_mistake` |
 | ksproxy check shows the place of the mistake and no text of the file | `check_shows_the_place_of_a_mistake_and_the_duplicate_name` |
-| ksproxy start shows the place of the mistake and no text of the file | waits: `cli`, start and reconnect |
+| ksproxy start shows the place of the mistake and no text of the file | part start: the run of `ksproxy start` |
 
 ## test/mcp-template.test.js
 
@@ -330,7 +330,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | a bad project flag is a usage error with the rule, for every command, before anything is read | `a_bad_project_flag_is_a_usage_error_with_the_rule_before_anything_is_read` |
 | both spellings of the flag give the same result for log | `log_with_a_project_reads_its_folder_and_names_it` |
 | a missing project file names the file and the init command | `list_of_a_project_without_a_good_file_says_what_the_inventory_says` |
-| start --project with no project file names the file and the init command of that project | waits: `cli`, start and reconnect |
+| start --project with no project file names the file and the init command of that project | part start: the run of `ksproxy start` |
 | check --project reads the project file; a flag after the kind is part of the command | `check_reads_the_project_file_and_takes_a_flag_after_the_kind_as_a_word` |
 | log --project reads that project\'s log folder only | `log_with_a_project_reads_its_folder_and_names_it` |
 | status without a session says how to start, for the default and for a project | `status_says_that_there_is_no_session_and_how_to_start` |
@@ -349,18 +349,18 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 | Case | Covered by |
 | --- | --- |
-| start refuses a config folder that others can write: the folder, why and the fix, code 1, nothing opened | waits: `cli`, start and reconnect |
-| a start that is not refused says the one WARN line, since the owner of the files can change them | waits: `cli`, start and reconnect |
-| --all-projects checks every project file first and refuses the whole start, naming each bad file once | waits: `cli`, start and reconnect |
-| start with a list of projects and with every project refuses the same way | waits: `cli`, start and reconnect |
-| start with one project refuses a project file that others can write | waits: `cli`, start and reconnect |
+| start refuses a config folder that others can write: the folder, why and the fix, code 1, nothing opened | part start: the run of `ksproxy start` |
+| a start that is not refused says the one WARN line, since the owner of the files can change them | part start: the run of `ksproxy start` |
+| --all-projects checks every project file first and refuses the whole start, naming each bad file once | part start: the run of `ksproxy start` |
+| start with a list of projects and with every project refuses the same way | part start: the run of `ksproxy start` |
+| start with one project refuses a project file that others can write | part start: the run of `ksproxy start` |
 | doctor says a FAIL line with the same text, opens no target, and gives 1 | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
 | doctor says the one WARN line when the owner can change the files, once for every project | `an_inventory_that_others_can_write_is_one_fail_line_and_no_target_is_opened` |
 | portforward refuses before it reads an inventory or asks anything | `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
 | init makes a private folder and file, leaves a folder that is there as it is, and says which file it could not write | `init_leaves_a_folder_that_is_there_and_says_which_file_it_could_not_write` |
 | init in a folder of root says that it needs sudo, and never advises sudo ksproxy | `init_in_a_folder_of_root_says_that_it_needs_sudo` |
-| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | waits: `cli`, start and reconnect; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
-| the same files that nobody else can write refuse nothing | waits: `cli`, start and reconnect; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
+| a known hosts file that others can write refuses start, doctor and a start of projects, before anything opens | part start: the run of `ksproxy start`; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
+| the same files that nobody else can write refuse nothing | part start: the run of `ksproxy start`; doctor and portforward: `a_known_hosts_file_that_others_can_write_is_refused_before_anything_opens`, `an_inventory_that_others_can_write_is_refused_before_anything_opens` |
 | secrets and reconnect refuse an unsafe inventory with the same text, and list, check and mcp-template do not | `secrets_and_reconnect_refuse_an_inventory_that_others_can_write` |
 
 ## test/secrets-cli.test.js
@@ -537,8 +537,8 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 
 | Case | Covered by |
 | --- | --- |
-| --extra-ca-file without a path, or with one that is neither absolute nor after ~/, is a usage error of start and doctor | `the_usage_errors_are_those_of_start_with_the_name_of_doctor`; start: waits: `cli`, start and reconnect |
-| log and check still refuse --extra-ca-file, as any flag they do not know | waits: `cli`, start and reconnect |
+| --extra-ca-file without a path, or with one that is neither absolute nor after ~/, is a usage error of start and doctor | `the_usage_errors_are_those_of_start_with_the_name_of_doctor`; start: part start: the run of `ksproxy start` |
+| log and check still refuse --extra-ca-file, as any flag they do not know | `log_and_check_refuse_extra_ca_file_as_any_flag_they_do_not_know` |
 | the usage names --extra-ca-file on the start lines, which doctor and the listener take as start ... | `the_usage_and_the_usage_errors` |
 | start takes --extra-ca-file once, many times and in the = form, ~/ included, after the files of the inventory | part start |
 | without the key and the flag, start never touches the tls module and says nothing of it | part start |
@@ -599,3 +599,53 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | two postgres targets through one ssh entry open through one shared connection; a call gets the host of "to" and a loopback port | part start |
 | a certificate that does not verify: the way out names the "to" of the portforward, not a "host" that the target does not have, at start and in doctor | part start |
+
+## test/expose-command.test.js
+
+| Case | Covered by |
+| --- | --- |
+| expose: what it needs, and each word that cannot be read, before anything listens | `what_expose_needs_and_each_word_that_cannot_be_read_before_anything_listens` |
+| expose: an inventory that does not load, no inventory at all, nothing to serve, an old project named default | `an_inventory_that_does_not_load_no_inventory_nothing_to_serve_and_an_old_project_named_default` |
+| a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C | `a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c`; calls through a running start: Root |
+| --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: Root |
+| a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | `a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_made` |
+| a port that is taken, a second expose, and a log that cannot be written | `a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written` |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`; a panic: DIFFERENCES.md; the program of a call: Root |
+| TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | Root |
+| a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent: the tools read `listen_status::key_file` |
+| --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | `tools_list_of_all_projects_all_stays_that_of_mcp_whatever_the_file_says_by_now` |
+| each check before it listens: the first failure is printed, exit 1, and the running token stays as it is | `each_check_before_it_listens_is_the_one_line_and_the_token_stays_as_it_is` |
+| a token that cannot be made once it listens: the listener is closed again, exit 1 | `a_token_that_cannot_be_made_once_it_listens_closes_the_listener_again` |
+| the expiry warning: at the start and on each tick of host.limits.warnMs | `a_token_that_expires_soon_is_said_at_the_start_and_on_each_tick` |
+| expose: the flags of start that are not enough, or that do not go together | `the_flags_of_start_that_are_not_enough_or_that_do_not_go_together` |
+| expose: a target or a project that does not exist is said as start says it | `a_target_or_a_project_that_does_not_exist_is_said_as_start_says_it` |
+| expose with the flags of start: what each line serves, and nothing of the rest | `the_flags_of_start_serve_what_they_name_and_nothing_of_the_rest` |
+| expose --all and a kind flag without --project serve inventory.json beside an old project named default | `an_old_project_named_default_changes_nothing_for_a_line_that_does_not_say_default` |
+| expose --project a,b --all leaves out the projects without a target, and says so only when none is left | `projects_without_a_target_are_left_out_and_said_only_when_none_is_left` |
+
+## test/listen-origin.test.js
+
+| Case | Covered by |
+| --- | --- |
+| entries written for a call with an origin carry from and client; without one they are as before | part agent |
+| start copies a valid origin into its entry and drops an invalid one, and the call still runs | part start |
+| the call socket request carries origin only when given, and a server accepts it with or without | part wire |
+| the log line shows from after the target, and leaves a line without from as it was | part wire: the log line |
+| log --from keeps only the entries of that address, with --denied, --json and -n | `log_shows_the_rule_of_a_call_from_the_rules_history_and_only_the_entries_of_from`, `log_denied_and_json_work_across_files` |
+
+## test/start-no-listen.test.js
+
+| Case | Covered by |
+| --- | --- |
+| ${command} with options of the listener ends with exit code 1 and one line that serves the same projects with every one of them | `options_of_the_listener_end_with_1_and_one_line_that_serves_the_same_with_every_one_of_them` |
+| ${command}: the line names the projects of --project wherever it stands, and --all with --all-projects only | `the_line_names_the_projects_of_the_line_and_all_with_all_projects_only` |
+| a --project without a value or with a wrong name is the usage error as before | `a_wrong_project_is_the_usage_error_as_before_and_portforward_knows_no_option_of_the_listener` |
+| portforward knows no option of the listener | `a_wrong_project_is_the_usage_error_as_before_and_portforward_knows_no_option_of_the_listener` |
+| the usage names the listener for expose only | `the_usage_names_the_listener_for_expose_only` |
+
+## The usage cases of `start` in test files of other parts
+
+| Case | Covered by |
+| --- | --- |
+| start-interactive-cli: --interactive with --log-format is a usage error, and so is a start without a terminal or with TERM=dumb; -i is the short form | `interactive_needs_a_terminal_on_input_and_error_and_takes_no_log_format` |
+| start-web: --view needs a terminal on standard error, and is an unknown option anywhere else | `view_needs_a_terminal_on_standard_error` |

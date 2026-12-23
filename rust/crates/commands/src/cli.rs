@@ -1,5 +1,6 @@
 //! src/cli.js: the command line.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ksp_agent::agent_md::{claude_command, mcp_config};
@@ -21,9 +22,20 @@ use ksp_wire::log_format::RuleFinder;
 
 use crate::DoctorLimits;
 use crate::doctor::doctor;
+use crate::expose_cli::{Choice, NEEDS_LISTEN, NEEDS_WHAT, expose, list_and_flag, parse_expose_args};
 use crate::portforward_cli::{parse_portforward_args, portforward};
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
 use crate::validate::validate;
+use ksp_agent::expose::parse_expose;
+use ksp_base::projects::project_names;
+use ksp_base::trust::CaFile;
+use ksp_screen::{Screen, ScreenOptions};
+use ksp_ssh::route_master_stderr;
+use ksp_start::many::{Plan, start_many};
+use ksp_start::reconnect_cli::{Reconnect, reconnect_command};
+use ksp_start::screen_host::ScreenHost as _;
+use ksp_start::start::{Host as StartHost, StartOptions, start};
+use ksp_start::targets::Named;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub mod args;
@@ -40,7 +52,8 @@ const PROJECT_USAGE: &str = "[--project NAME]";
 // The last item of the start lines: the extra CA files, which doctor takes as start ... too.
 const EXTRA_CA_USAGE: &str = "[--extra-ca-file FILE]...";
 /// `WEB_NEEDS_TERMINAL`.
-pub const WEB_NEEDS_TERMINAL: &str = "--view needs a terminal";
+pub const INTERACTIVE_NEEDS_TERMINAL: &str = "--interactive needs a terminal";
+const WEB_NEEDS_TERMINAL: &str = "--view needs a terminal";
 const NO_INVENTORY: &str = "no inventory \u{2014} run: ksproxy init";
 
 /// The input and output of `ksproxy mcp`, and the signals that stop it.
@@ -72,6 +85,12 @@ pub struct Host {
     pub picker: Option<Arc<dyn ksp_start::targets::Picker>>,
     /// Whether standard input is a terminal, for `portforward`; None: what standard input of this process is.
     pub input_tty: Option<bool>,
+    /// What `expose` reads typed lines from; None: standard input of this process.
+    pub input: Option<ksp_start::input::Input>,
+    /// The clock of `expose`; None: that of the machine.
+    pub now: Option<ksp_wire::listener_lines::Now>,
+    /// How often `expose` looks whether its token expires soon.
+    pub warn_every: std::time::Duration,
     /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
     pub fetch: Arc<dyn Fetch>,
     /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
@@ -98,6 +117,9 @@ impl Host {
             doctor_limits: DoctorLimits::default(),
             picker: None,
             input_tty: None,
+            input: None,
+            now: None,
+            warn_every: ksp_wire::listener_lines::WARN_EVERY,
             fetch: Arc::new(NodeFetch),
             lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
@@ -357,6 +379,181 @@ async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String>
     Ok(secrets_command(args, host, terminal, vault).await)
 }
 
+// `ksproxy expose`: the words are read, then what it needs is asked for, before any inventory is. --project and
+// --all-projects are read as for start. What it serves is a list, or the flags of start for the projects they name.
+async fn expose_words(host: &Host, words: &[String], env: &Env) -> Result<i32, String> {
+    let take = Take {
+        list: true,
+        env: Some(env),
+        all_projects: true,
+        ..Take::default()
+    };
+    let taken = match take_project(words, take) {
+        Ok(taken) => taken,
+        Err(message) => return Ok(host.usage_error(&message)),
+    };
+    let several = taken.all_projects || taken.projects.len() > 1;
+    let plan = match parse_expose_args(&taken.rest, &host.kinds, several) {
+        Ok(plan) => plan,
+        Err(message) => return Ok(host.usage_error(&message)),
+    };
+    for (missing, text) in [
+        (plan.listen.is_empty(), NEEDS_LISTEN),
+        (!plan.all && plan.named.is_empty() && plan.words.is_empty(), NEEDS_WHAT),
+    ] {
+        if missing {
+            host.err(text);
+            return Ok(1);
+        }
+    }
+    let beside = words
+        .iter()
+        .map(|word| word.split('=').next().unwrap_or_default())
+        .find(|flag| {
+            matches!(*flag, "--all" | ALL_PROJECTS | "--project")
+                || flag
+                    .strip_prefix("--")
+                    .is_some_and(|flag| host.kinds.by_flag(flag).is_some())
+        });
+    if !plan.words.is_empty()
+        && let Some(flag) = beside
+    {
+        return Ok(host.usage_error(&list_and_flag(flag)));
+    }
+    let choice = if !plan.words.is_empty() {
+        match parse_expose(&host.kinds, &plan.words) {
+            Ok(entries) => Choice::List(entries),
+            Err(message) => return Ok(host.usage_error(&text::sanitize_for_terminal(&message))),
+        }
+    } else if taken.all_projects {
+        Choice::Every
+    } else {
+        Choice::Flags(taken.projects.clone())
+    };
+    // As for start, a line that does not say default is not refused for an old project of that name: the flags then mean
+    // inventory.json, and take_project has refused --project default. A list that names default is refused, and
+    // --all-projects when it serves the default.
+    let has_default = match &choice {
+        Choice::Every => project_names(env).0.contains(&None),
+        Choice::List(entries) => entries.iter().any(|entry| entry.project.is_none()),
+        Choice::Flags(_) => false,
+    };
+    if has_default && let Some(old) = args::old_default_refusal(env)? {
+        return Ok(host.usage_error(&old));
+    }
+    expose(host, choice, plan, env).await
+}
+
+// The full screen of --interactive for as long as this lives: then the lines of ssh go to standard error again, and the
+// terminal is given back.
+struct Shown(Arc<Screen>);
+
+impl Shown {
+    fn new(screen: Screen) -> Shown {
+        let screen = Arc::new(screen);
+        let said = screen.clone();
+        route_master_stderr(Some(Arc::new(move |line: &str| said.say(line))));
+        Shown(screen)
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        route_master_stderr(None);
+        self.0.close();
+    }
+}
+
+// One project runs through `start`; anything more, and --all-projects always, through `start_many`.
+async fn start_command(host: &Host, taken: &Taken, env: &Env) -> Result<i32, String> {
+    let parsed = match start_args(host, "start", taken) {
+        Ok(parsed) => parsed,
+        Err(code) => return Ok(code),
+    };
+    // The address of the page would stand in a file or in a service's log: --view wants a terminal on standard error.
+    if parsed.web && !host.io.stderr.is_tty() {
+        host.err(WEB_NEEDS_TERMINAL);
+        return Ok(1);
+    }
+    let input = host.input.clone().unwrap_or_else(Input::own);
+    // The screen of --interactive needs a terminal on standard input and error: it is the one place that shows the rows.
+    if parsed.interactive {
+        let stdin = host.input_tty.unwrap_or_else(|| input.is_tty());
+        if !stdin || !host.io.stderr.is_tty() || env.get("TERM").is_some_and(|term| term == "dumb") {
+            return Ok(host.usage_error(INTERACTIVE_NEEDS_TERMINAL));
+        }
+    }
+    let projects = if taken.projects.len() == 1 {
+        taken.projects.clone()
+    } else {
+        match projects_of(host, taken, env)? {
+            Ok(projects) => projects,
+            Err(code) => return Ok(code),
+        }
+    };
+    let signals = match &host.signals {
+        Some(signals) => signals.clone(),
+        None => ProcessSignals::listen().map_err(|error| error.to_string())?,
+    };
+    let several = taken.all_projects || taken.projects.len() > 1;
+    let screen = parsed.interactive.then(|| {
+        let label = if several {
+            "all projects".to_owned()
+        } else {
+            taken.project().unwrap_or(paths::PROJECT_DEFAULT).to_owned()
+        };
+        Shown::new(Screen::new(ScreenOptions {
+            io: host.io.clone(),
+            env: env.clone(),
+            input: input.clone(),
+            signals: signals.clone(),
+            label,
+            several,
+            serves: expose_all_flags(taken),
+        }))
+    });
+    let mut made = StartHost::new(host.kinds.clone(), host.io.clone(), input, signals);
+    made.terminal = host.terminal.clone();
+    if let Some(Shown(screen)) = &screen {
+        made.rows = Some(screen.rows());
+        made.terminal = Some(screen.terminal());
+        made.screen = Some(screen.clone());
+    }
+    let options = StartOptions {
+        all: parsed.all,
+        verbose: parsed.verbose,
+        web: parsed.web,
+        named: named_of(&host.kinds, &parsed.named),
+        log_format: parsed.log_format,
+    };
+    // One project runs exactly as before, with the files of --extra-ca-file.
+    made.extra_ca_files = parsed
+        .extra_ca_files
+        .into_iter()
+        .map(|(written, path)| CaFile { written, path })
+        .collect();
+    if let [project] = &taken.projects[..] {
+        return start(options, paths::with_project(env, project.as_deref()), made).await;
+    }
+    let plan = Plan {
+        projects,
+        every_project: taken.all_projects,
+        options,
+    };
+    start_many(plan, paths::with_project(env, None), made).await
+}
+
+/// The names that the flags gave, by the key of each kind, and those of the ports of the owner.
+pub(crate) fn named_of(kinds: &Kinds, flags: &BTreeMap<String, Vec<String>>) -> Named {
+    Named {
+        kinds: flags
+            .iter()
+            .filter_map(|(flag, names)| Some((kinds.by_flag(flag)?.names().key.to_owned(), names.clone())))
+            .collect(),
+        ports: flags.get(FORWARD_KEY).cloned(),
+    }
+}
+
 /// `main`: the exit code, or the text of the error that the command line ends with.
 pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String> {
     let (command, words) = match argv.split_first() {
@@ -373,18 +570,7 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
             return Ok(0);
         }
         "token" => return files::token(host, words, &root()),
-        "expose" => {
-            let take = Take {
-                list: true,
-                env: Some(&env),
-                all_projects: true,
-                ..Take::default()
-            };
-            return match take_project(words, take) {
-                Err(message) => Ok(host.usage_error(&message)),
-                Ok(_) => todo!("expose"),
-            };
-        }
+        "expose" => return expose_words(host, words, &root()).await,
         "secrets" => return secrets(host, words, &root()).await,
         _ => {}
     }
@@ -403,25 +589,7 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
     let project_env = paths::with_project(&env, taken.project());
     match command {
         "init" => files::init(host, &project_env),
-        "start" => {
-            let parsed = match start_args(host, command, &taken) {
-                Ok(parsed) => parsed,
-                Err(code) => return Ok(code),
-            };
-            // The address of the page would stand in a file or in a service's log: --view wants a terminal on
-            // standard error.
-            if parsed.web && !host.io.stderr.is_tty() {
-                host.err(WEB_NEEDS_TERMINAL);
-                return Ok(1);
-            }
-            // One project runs as before; anything more, and --all-projects always, needs the list of projects.
-            if taken.projects.len() != 1
-                && let Err(code) = projects_of(host, &taken, &env)?
-            {
-                return Ok(code);
-            }
-            todo!("start")
-        }
+        "start" => start_command(host, &taken, &env).await,
         "doctor" => {
             let parsed = match start_args(host, command, &taken) {
                 Ok(parsed) => parsed,
@@ -471,7 +639,16 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
             if unsafe_inventories(host, &root())? {
                 return Ok(1);
             }
-            todo!("reconnect")
+            let env = root();
+            let asked = Reconnect {
+                project: taken.project(),
+                named: taken.named,
+                rest: &taken.rest,
+            };
+            match reconnect_command(&host.kinds, asked, &env, &host.io).await {
+                Ok(code) => Ok(code),
+                Err(message) => Ok(host.usage_error(&message)),
+            }
         }
         "log" => match args::parse_log_args(&taken.rest) {
             Ok(parsed) => show::log(host, parsed, &project_env),

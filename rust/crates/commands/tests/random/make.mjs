@@ -165,7 +165,7 @@ const START = ['--ssh', '--ssh=web1', '--kube', 'lab', '--local=', '--all', '-v'
 const LOG = ['-n', '1', '2', '7', '0', '5000', '5001', 'abc', '--denied', '--json', '--from', '192.0.2.10', 'agent', '--log-format', '--log-format=json', '--log-format', '{time} {status} {name} {command}', '{id}|{kind}|{project}|{target}|{duration}|{date}|{tool}', '{nope}', '{'];
 
 function line() {
-  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'open', 'open', 'portforward', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
+  const command = pick(['secrets', 'secrets', 'secrets', 'list', 'list', 'check', 'check', 'check', 'check', 'log', 'log', 'log', 'status', 'token', 'init', 'mcp-template', 'start', 'doctor', 'open', 'open', 'portforward', 'expose', 'expose', 'validate', 'mcp', '--version', '--help', '-h', 'nope', '']);
   const maybe = (list, chance = 0.35) => (random() < chance ? some(list, 2) : []);
   const mix = (...parts) => {
     const words = parts.flat();
@@ -184,6 +184,8 @@ function line() {
     case 'open': return ['doctor', ...pick([[], [], ['--project=shop'], ['--project', 'shop,default'], ['--all-projects'], ['--project=live'], ['--project=live,shop'], ['--project=nope']]), ...some(RUN, 3)];
     // Only lines that end by themselves: with a terminal, one that names a port forward that is none.
     case 'portforward': return mix(command, maybe(PROJECT), some(['--all', '--ssh', '--kube=x', '--portforward', '-v', '--view', '--all=1', '--extra-ca-file', '--log-format', 'db', 'spare', 'x', '--bogus'], 2), 'nope');
+    // Only lines that are refused: no listener is named that can listen.
+    case 'expose': return mix(command, some(['--all', '--all', '--all-projects', '--project=shop', '--project', 'shop,default', 'default', 'default/ssh', 'default/ssh/web1,shop', 'shop/*', 'ops/kube', 'nope', 'ssh/x/y/z', '--ssh', 'web1', '--ssh=nope', '--ssh=', '--local=infra', '--kube=lab', '--view', '--portforward', '--tls-cert', '--tls-key=k', '--new-token', '-v', '--listen'], 4), pick(['--listen=web1:1', '--listen=web1:1', '--listen=web1:1', '--listen=', '--new-token']));
     case 'validate': return mix(command, maybe(PROJECT), maybe(['x', '--all', '\u001b', '--verbose', '--all-projects'], 0.3));
     case 'mcp': return [command, ...maybe(PROJECT), pick(['--all', '--all-project', '--all-projects=x'])];
     case 'secrets': return mix(command, some(['set', 'forget', 'list', 'TOKEN', 'PATH', 'lower', 'KSPROXY_X', 'shop/web1', 'Shop/a', 'shop/', 'a/b/c', 'v', 'sk-live-x', '', '--from-file', '--from-file=', '/nowhere', '--help', '-h', '--project'], 4), maybe(['x', '--from-file'], 0.1));

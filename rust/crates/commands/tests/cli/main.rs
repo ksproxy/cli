@@ -3,6 +3,7 @@
 mod check;
 mod common;
 mod doctor;
+mod expose;
 mod golden;
 mod list;
 mod other;
@@ -11,6 +12,7 @@ mod project;
 mod random;
 mod secrets;
 mod show;
+mod start;
 mod validate;
 mod vault;
 mod words;
