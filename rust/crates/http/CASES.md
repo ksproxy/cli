@@ -1,7 +1,8 @@
 # The cases of the JavaScript tests of this part
 
 `http_answers`, `service_answers` and `block_answers` compare the recorded answers of `rust/answers/`, `random` random calls of `decide`
-from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch and rabbitmq, no difference), `cases` what the recorded answers do not reach.
+from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch and rabbitmq, no difference), `entries` random entries and
+targets, broken ones too, through `validate`, `record` and the other functions (about 170,000 for each kind, no difference), `cases` what the recorded answers do not reach.
 
 ## test/http-block.test.js
 

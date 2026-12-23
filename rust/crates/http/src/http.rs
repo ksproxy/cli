@@ -104,10 +104,14 @@ pub(crate) fn auth_of(target: &Object) -> Option<Auth> {
 
 /// The secrets of `secrets(target)`, as the pairs that the auth functions read, in the order of the names.
 pub(crate) fn pairs<'a>(names: &'a [String], secrets: &'a Env) -> Vec<(&'a str, &'a str)> {
-    let mut out: Vec<(&str, &str)> = names
-        .iter()
-        .filter_map(|name| Some((name.as_str(), secrets.get(name)?.as_str())))
-        .collect();
+    let mut out: Vec<(&str, &str)> = Vec::new();
+    for name in names {
+        if let Some(value) = secrets.get(name)
+            && !out.iter().any(|(known, _)| known == name)
+        {
+            out.push((name, value));
+        }
+    }
     let rest = secrets.iter().filter(|(name, _)| !names.contains(name));
     out.extend(rest.map(|(name, value)| (name.as_str(), value.as_str())));
     out
@@ -563,7 +567,9 @@ impl Kind for Http {
         let block = check_http_block(entry, place, "GET /api/search", RequestOptions::default())?;
         let mut target = Object::new();
         target.insert("kind".into(), "http".into());
-        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
+        if let Some(name) = entry.get("name") {
+            target.insert("name".into(), name.clone());
+        }
         target.insert("baseUrl".into(), base_url.into());
         target.insert("auth".into(), auth);
         target.extend(header_fields);
@@ -576,7 +582,12 @@ impl Kind for Http {
 
     fn secrets(&self, target: &Object) -> Secrets {
         let mut secrets = auth_secrets(auth_of(target).as_ref());
-        for (_, variable) in entries_of(target, "secretHeaders") {
+        let own = std::mem::take(&mut secrets.env);
+        let headers = entries_of(target, "secretHeaders")
+            .into_iter()
+            .map(|(_, variable)| variable);
+        // Each variable once, as a set of JavaScript keeps them.
+        for variable in own.iter().map(String::as_str).chain(headers) {
             if !secrets.env.iter().any(|name| name == variable) {
                 secrets.env.push(variable.to_owned());
             }

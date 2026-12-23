@@ -297,7 +297,9 @@ impl Kind for Service {
         let block = check_http_block(entry, place, self.0.example, self.options())?;
         let mut target = Object::new();
         target.insert("kind".into(), self.0.names.key.into());
-        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
+        if let Some(name) = entry.get("name") {
+            target.insert("name".into(), name.clone());
+        }
         target.insert("baseUrl".into(), base_url.into());
         target.insert("auth".into(), auth);
         target.insert("description".into(), description_of(entry));
