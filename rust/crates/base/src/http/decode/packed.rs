@@ -88,6 +88,17 @@ pub(super) struct Zstd {
     next: Box<dyn Stage>,
 }
 
+/// Whether these bytes, fewer than a whole header, can be the start of a frame or of one to skip.
+fn begins_a_frame(held: &[u8]) -> bool {
+    let start = held.get(..4).unwrap_or(held);
+    let magic = MAGIC.to_le_bytes();
+    let skipped = |(at, &byte): (usize, &u8)| match at {
+        0 => byte & 0xf0 == 0x50,
+        _ => [0x2a, 0x4d, 0x18].get(at - 1) == Some(&byte),
+    };
+    magic.starts_with(start) || start.iter().enumerate().all(skipped)
+}
+
 /// The bytes of the header of a frame with this descriptor, the magic number included.
 fn header_length(descriptor: u8) -> usize {
     let single = descriptor & 0x20 != 0;
@@ -247,21 +258,30 @@ impl Stage for Zstd {
     }
 
     /// The frame decoder holds back as much as the window of its frame. In a frame that was cut, an empty last block
-    /// makes it give that: what the blocks before the cut decoded to, as Node gives it.
+    /// makes it give that: what the blocks before the cut decoded to. Then the cut is an error, as for Node: a frame
+    /// that is not over, a header or a frame to skip that is not whole. What is behind the last frame and can begin no
+    /// frame is left.
     fn end(&mut self, meter: &mut Meter<'_>) -> io::Result<()> {
-        if let State::Blocks { summed } = self.state {
-            self.state = State::Done;
-            // The last block may be here without its check sum.
-            let mut last = match block(&self.held)? {
-                Some((true, length)) => self.held.get(..length).map(<[u8]>::to_vec),
-                _ => None,
+        let stops = match self.state {
+            State::Blocks { summed } => {
+                self.state = State::Done;
+                // The last block may be here without its check sum.
+                let mut last = match block(&self.held)? {
+                    Some((true, length)) => self.held.get(..length).map(<[u8]>::to_vec),
+                    _ => None,
+                }
+                .unwrap_or_else(|| vec![1, 0, 0]);
+                if summed {
+                    last.extend_from_slice(&[0; 4]);
+                }
+                self.decode(&last, meter)?;
+                true
             }
-            .unwrap_or_else(|| vec![1, 0, 0]);
-            if summed {
-                last.extend_from_slice(&[0; 4]);
-            }
-            self.decode(&last, meter)?;
-        }
-        self.next.end(meter)
+            State::Header => !self.held.is_empty() && (self.first || begins_a_frame(&self.held)),
+            State::Skip(_) => true,
+            State::Done => false,
+        };
+        self.next.end(meter)?;
+        if stops { Err(not_valid()) } else { Ok(()) }
     }
 }

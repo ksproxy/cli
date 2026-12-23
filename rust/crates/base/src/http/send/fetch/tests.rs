@@ -369,3 +369,30 @@ fn the_future_of_a_fetch_and_a_reply_can_move_between_threads() {
     fn sendable<T: Send>() {}
     sendable::<Reply>();
 }
+
+#[tokio::test]
+async fn a_zstd_body_that_stops_gives_its_text_and_then_the_failure() {
+    let cases = js::parse(include_str!("../../../../tests/data/http-decode-cases.json")).unwrap();
+    let case = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case[0] == "zstd, cut")
+        .unwrap();
+    let data = js::base64_decode(case[2].as_str().unwrap());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-encoding: zstd\r\ncontent-length: {}\r\n\r\n",
+        data.len()
+    );
+    let (url, _server) = once(&[head.into_bytes(), data].concat(), true).await;
+    let mut reply = get(&url).await.unwrap();
+    let mut got = 0;
+    let end = loop {
+        match reply.body.next().await {
+            Ok(Some(piece)) => got += piece.len(),
+            end => break end,
+        }
+    };
+    assert_eq!((got, end), (262_144, Err(REFUSED)));
+    assert_eq!(reply.body.next().await, Ok(None));
+}
