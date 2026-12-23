@@ -68,7 +68,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
-One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` and `kinds/index.js` are the program crate `ksproxy`; the list of kinds is handed to every part as an argument.
+One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy`, `start` and `commands` take; the other parts get the list as an argument.
 
 ## A kind of target
 
@@ -559,7 +559,7 @@ pub trait Kind: Send + Sync {
     fn tunnel_checks_certificate(&self, target: &Object) -> bool { ... }
 }
 
-/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 /// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the

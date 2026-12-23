@@ -795,7 +795,7 @@ pub trait Kind: Send + Sync {
     }
 }
 
-/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 impl Kinds {
