@@ -424,23 +424,23 @@ Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_ever
 | the command line: lists and the kind flags of several projects, each a usage error | commands |
 | --log-format: without a value, given twice, a pattern it cannot read, or on doctor, each a usage error before anything opens | commands |
 | the usage names the forms of start with a list of projects, with every project and with a log format | commands |
-| three projects with --all: every line carries its project, each session reaches only its own targets, Ctrl-C stops all with 0 | with start |
-| two projects with names of different lengths: every log line on both streams has its columns in the same places, and no prefix | with start |
-| each log line is cut at the width of the stream it goes to and coloured as it allows, read again for each line: a terminal that is resized, and a file | with start |
-| --log-format json with two projects: each log line is one JSON object, its project first, and every other line keeps its prefix | with start |
-| --log-format with a pattern and two projects: every log line in the pattern, the name column as wide as the longest chosen name | with start |
-| --log-format with one project: the default, a pattern and json, each for every log line, the other lines as before | with start |
-| a session that cannot open stops the others: exit 1 | with start |
-| --portforward of one project: the ports come by the flag, and a cluster that is not picked opens for them only | with start |
-| a session that stops on its own stops the others | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others`; with start |
+| three projects with --all: every line carries its project, each session reaches only its own targets, Ctrl-C stops all with 0 | rows_many `three_projects_with_all_reach_their_own_targets_and_ctrl_c_stops_all_with_0` (the echo kind for the vault kind) |
+| two projects with names of different lengths: every log line on both streams has its columns in the same places, and no prefix | rows_many `two_projects_with_names_of_different_lengths_have_their_columns_in_the_same_places` |
+| each log line is cut at the width of the stream it goes to and coloured as it allows, read again for each line: a terminal that is resized, and a file | rows_many `each_log_line_is_cut_at_the_width_of_its_stream_as_it_is_then` |
+| --log-format json with two projects: each log line is one JSON object, its project first, and every other line keeps its prefix | rows_many `json_with_two_projects_is_one_object_a_line_its_project_first` |
+| --log-format with a pattern and two projects: every log line in the pattern, the name column as wide as the longest chosen name | rows_many `a_pattern_with_two_projects_pads_the_name_to_the_longest_chosen_one` |
+| --log-format with one project: the default, a pattern and json, each for every log line, the other lines as before | rows_many `a_log_format_with_one_project_is_for_every_log_line` |
+| a session that cannot open stops the others: exit 1 | rows_many `a_session_that_cannot_open_stops_the_others_with_1` |
+| --portforward of one project: the ports come by the flag, and a cluster that is not picked opens for them only | rows_many `the_ports_of_one_project_come_by_the_flag_and_open_a_cluster_that_is_not_picked` |
+| a session that stops on its own stops the others | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
 | --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | with start |
-| each pre-check in order: the first failure is printed, exit 1, and nothing opens | `each_pre_check_in_order_stops_before_anything_opens`; the rest of it with start |
-| several projects without --all: the picker of each project reads its keys from the terminal | `each_pre_check_in_order_stops_before_anything_opens`; the keys of the picker: with start |
-| the picker once per project: each session opens what was picked for it, as kind flags | `the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key`; with start |
+| each pre-check in order: the first failure is printed, exit 1, and nothing opens | `each_pre_check_in_order_stops_before_anything_opens`; rows_many `each_pre_check_stops_before_anything_opens`, `a_project_with_nothing_picked_stops_the_list` |
+| several projects without --all: the picker of each project reads its keys from the terminal | rows_many `several_projects_without_all_each_read_the_keys_of_their_picker_from_the_terminal` |
+| the picker once per project: each session opens what was picked for it, as kind flags | rows_many `the_picker_runs_once_for_each_project_and_each_opens_what_was_picked_for_it` |
 | a session whose start rejects: its error with its project, the others stop, exit 1 | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
 | a project name that breaks the rule rejects before anything opens | `each_pre_check_in_order_stops_before_anything_opens` |
 | startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | with start |
-| an error of the real output reaches every session, and so does a fatal error | with start |
+| an error of the real output reaches every session, and so does a fatal error | rows_many `an_error_of_the_real_output_reaches_every_session`; a fatal error is a panic in Rust, which is no event of the process |
 | --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | with start |
 | --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | with start |
 | a list of projects says the one entry too, once, and one project does not | `every_line_carries_its_project_and_ctrl_c_stops_all_with_0`, `one_project_has_no_prefix_and_no_hint_of_every_project` |

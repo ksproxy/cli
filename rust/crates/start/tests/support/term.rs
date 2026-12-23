@@ -2,8 +2,9 @@
 
 #![allow(dead_code)]
 
-use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use ksp_start::start::{Host, StartOptions, start};
 use serde_json::Value;
 
 use crate::session::World;
-use crate::support::pipe;
+use crate::support::{pipe, terminal};
 
 #[derive(Default)]
 pub struct Screen {
@@ -28,11 +29,28 @@ pub struct Screen {
     pub device: Option<u64>,
     /// Every write fails from now on.
     pub closed: AtomicBool,
+    now_tty: AtomicBool,
+    /// The width after a resize; 0: as it was.
+    pub resized: AtomicU64,
+    /// Called with each text before it is kept; an error of it is the error of the write.
+    on_write: Mutex<Option<OnWrite>>,
 }
+
+pub type OnWrite = Box<dyn Fn(&str, &Screen) -> std::io::Result<()> + Send>;
 
 impl Screen {
     pub fn text(&self) -> String {
         self.text.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// It is a terminal of this width, from before the start reads it.
+    pub fn tty_now(&self, width: u64) {
+        self.now_tty.store(true, Ordering::SeqCst);
+        self.resized.store(width, Ordering::SeqCst);
+    }
+
+    pub fn on_write(&self, hook: OnWrite) {
+        *self.on_write.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 }
 
@@ -41,14 +59,20 @@ impl Stream for Screen {
         if self.closed.load(Ordering::SeqCst) {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
+        if let Some(hook) = &*self.on_write.lock().unwrap_or_else(PoisonError::into_inner) {
+            hook(text, self)?;
+        }
         self.text.lock().unwrap_or_else(PoisonError::into_inner).push_str(text);
         Ok(())
     }
     fn is_tty(&self) -> bool {
-        self.tty
+        self.tty || self.now_tty.load(Ordering::SeqCst)
     }
     fn columns(&self) -> Option<u64> {
-        self.columns
+        match self.resized.load(Ordering::SeqCst) {
+            0 => self.columns,
+            width => Some(width),
+        }
     }
     fn rows(&self) -> Option<u64> {
         self.height
@@ -65,6 +89,8 @@ pub struct Shape {
     pub rows: Option<u64>,
     pub out_device: Option<u64>,
     pub err_device: Option<u64>,
+    /// Standard error is no terminal, standard output is one.
+    pub err_plain: bool,
 }
 
 impl Default for Shape {
@@ -75,6 +101,7 @@ impl Default for Shape {
             rows: Some(24),
             out_device: None,
             err_device: None,
+            err_plain: false,
         }
     }
 }
@@ -118,12 +145,15 @@ pub struct Term {
     pub rows: Option<Rows>,
     done: tokio::task::JoinHandle<Result<i32, String>>,
     _input: std::fs::File,
+    _quiet: Option<crate::support::Quiet>,
 }
 
 /// Starts `ksproxy start`; `adjust` puts what a test replaces into the host. The log is followed every 20 ms.
 pub fn launch(env: &Env, options: StartOptions, shape: Shape, adjust: impl FnOnce(&mut Host, &Env)) -> Term {
     let env_of_start = env.clone();
-    spawn(env, shape, adjust, move |host| start(options, env_of_start, host))
+    spawn(env, shape, piped(), adjust, move |host| {
+        start(options, env_of_start, host)
+    })
 }
 
 /// `ksproxy start --project a,b` (or `--all-projects` with `every`).
@@ -141,15 +171,56 @@ pub fn launch_many(
         options,
     };
     let env_of_start = env.clone();
-    spawn(env, shape, adjust, move |host| start_many(plan, env_of_start, host))
+    spawn(env, shape, piped(), adjust, move |host| {
+        start_many(plan, env_of_start, host)
+    })
 }
 
-fn spawn<F>(env: &Env, shape: Shape, adjust: impl FnOnce(&mut Host, &Env), run: impl FnOnce(Host) -> F) -> Term
+/// The same, with a terminal as standard input, to type into the picker.
+pub fn launch_many_typed(
+    env: &Env,
+    projects: &[Option<&str>],
+    options: StartOptions,
+    shape: Shape,
+    adjust: impl FnOnce(&mut Host, &Env),
+) -> Term {
+    let plan = Plan {
+        projects: projects.iter().map(|p| p.map(str::to_owned)).collect(),
+        every_project: false,
+        options,
+    };
+    let env_of_start = env.clone();
+    let (screen, side, quiet) = terminal();
+    // What is echoed is read, so that the terminal never fills.
+    let mut echoed = screen.try_clone().expect("the terminal");
+    std::thread::spawn(move || while matches!(echoed.read(&mut [0; 256]), Ok(1..)) {});
+    spawn(env, shape, (side, screen, Some(quiet)), adjust, move |host| {
+        start_many(plan, env_of_start, host)
+    })
+}
+
+type Typing = (OwnedFd, std::fs::File, Option<crate::support::Quiet>);
+
+fn piped() -> Typing {
+    let (read, write) = pipe();
+    (read, write, None)
+}
+
+fn spawn<F>(
+    env: &Env,
+    shape: Shape,
+    (read, write, quiet): Typing,
+    adjust: impl FnOnce(&mut Host, &Env),
+    run: impl FnOnce(Host) -> F,
+) -> Term
 where
     F: std::future::Future<Output = Result<i32, String>> + Send + 'static,
 {
-    let (read, write) = pipe();
-    let (out, err) = (screen(shape, shape.out_device), screen(shape, shape.err_device));
+    let of_err = Shape {
+        tty: shape.tty && !shape.err_plain,
+        ..shape
+    };
+    let (out, err) = (screen(shape, shape.out_device), screen(of_err, shape.err_device));
     let io = Io {
         stdout: out.clone(),
         stderr: err.clone(),
@@ -173,6 +244,7 @@ where
         rows,
         done,
         _input: write,
+        _quiet: quiet,
     }
 }
 
@@ -195,6 +267,18 @@ impl Term {
             );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+
+    pub fn types(&self, text: &str) {
+        (&self._input).write_all(text.as_bytes()).expect("typed");
+    }
+
+    /// Ready: the row with this status is there.
+    pub async fn begun_or(&self, status: &str) {
+        self.until(status, |term| {
+            term.out.text().contains(status) || term.out.text().contains("session_start")
+        })
+        .await;
     }
 
     pub async fn shows(&self, text: &str) {

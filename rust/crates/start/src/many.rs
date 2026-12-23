@@ -272,7 +272,8 @@ struct Checked {
 // Pre-checks 1 and 2 of a list: every inventory loads, then no project has a live session.
 fn check_projects(host: &Host, projects: &[Option<String>], env: &Env, says: &Says) -> Result<Checked, Refused> {
     let label = |project: Option<&str>| says.label(project);
-    let entries = load_projects(host, projects, env, &label)?;
+    // In a list an inventory that does not load is said with no project.
+    let entries = load_projects(host, projects, env, &|_| String::new())?;
     for project in projects {
         if let Some(live) = running_session(project.as_deref(), env) {
             let pid = live.get("pid").map(js::to_text).unwrap_or_default();
@@ -664,7 +665,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         web = Some(SharedPage { send, router });
     }
 
-    let picker = match hooks.picker {
+    let picker = match hooks.picker.or_else(|| host.hooks.picker.clone()) {
         Some(given) => Some(given),
         None => host.input.is_tty().then(|| picker(&host.input, &io, &host.signals)),
     };
@@ -717,6 +718,16 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     let mut signals = JoinSet::new();
     let mut settled = run.settled.subscribe();
     let mut parts = Vec::new();
+    // Before any session is spawned too: a write of one that fails is the error of the stream for all.
+    let (mut broken, to_stop) = (rows.broken(), Arc::downgrade(&run));
+    signals.spawn(async move {
+        if broken.wait_for(|broken| *broken).await.is_ok()
+            && let Some(run) = to_stop.upgrade()
+        {
+            lock(&run.progress).failed = true;
+            run.stop_all(OUTPUT_CLOSED);
+        }
+    });
     for (one, stop) in chosen.into_iter().zip(&run.stops) {
         let project = one.project.clone();
         let label = says.label(project.as_deref());
