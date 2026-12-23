@@ -52,7 +52,23 @@ mongodb-tunnel: not yet here.
 | sql-session: a server that does not hold read-only (doctor is not here) | `a_server_that_does_not_hold_read_only_warns_the_owner_and_never_the_agent` |
 
 `tests/data/sql-fixed.json` is what `test/sql-fixed.js` exports.
-sql-tunnel, sql-uri-env, sql-user-env and sql-env-open: not yet here.
+
+## tests/kinds_sql_env.rs
+
+| JavaScript | Test |
+| --- | --- |
+| sql-tunnel: a real start (doctor is not here) | `targets_behind_a_tunnel_open_and_nothing_of_the_route_or_the_port_is_shown` |
+| sql-env-open: start through a pooler (doctor is not here) | `targets_from_a_string_and_a_user_variable_open_through_a_pooler_that_refuses_the_startup_options` |
+| sql-uri-env: from a variable and from a command | `a_string_from_a_variable_and_from_a_command_reaches_the_client_and_no_record` |
+| sql-uri-env: the Neon form, jdbc, a short password | `the_neon_form_a_jdbc_password_and_a_short_password_are_hidden` |
+| sql-uri-env: each refused string | `each_refused_string_skips_its_target_and_no_piece_of_it_is_in_any_text` |
+| sql-uri-env: a reconnect, postgres and mysql | `a_reconnect_reads_the_string_again_and_says_another_server_once` |
+| sql-uri-env: behind a tunnel | `a_string_behind_a_tunnel_goes_to_its_server_and_follows_it_at_a_reconnect` |
+| sql-user-env: from a variable; part of words; spaces and dashes | `a_user_from_a_variable_reaches_the_client_and_never_the_records`, `a_user_that_is_part_of_words_stays_visible_and_a_password_equal_to_it_stays_hidden`, `a_user_with_a_space_or_a_leading_dash_skips_the_target` |
+| sql-user-env: from a command (the store is not here yet) | `a_user_from_a_command_reaches_the_client_and_never_the_records` |
+
+Not yet here: sql-tunnel's extra CAs through a tunnel, sql-uri-env's portforward, sql-user-env's store and its local mcp
+server.
 
 ## tests/kinds_local.rs
 
