@@ -57,7 +57,7 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 
 ## A `ts` of the log that is not in ISO form
 
-`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
+`Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. In listen.json such a time makes the whole file one of a wrong shape, so status shows no listener. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
 
 ## A `file:` URL in a word of a command
 
@@ -172,6 +172,25 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node). Past the output limit ksproxy stops at once, where the blocks say their size or are whole blocks of 128 KiB; a reply of small compressed blocks waits until the frame ends or the time is over, and its memory can reach the window.
 
+## A call that nobody ran, in the log
+
+`ksproxy mcp` sends GO only after the session acknowledged its call, and without GO the session runs nothing. When the acknowledgement is cut (the session ends in the middle of the line), or the write of GO fails, Node answers the agent and nobody writes the call in the log. Rust gives the agent the same text and writes the call in the log as not sent. Example: the session sends `{"received"` and ends.
+
+A wait of less than 1 ms counts as over: the call is not sent. Node would ask with a wait of 0, which a session takes for a call that needs no GO. ksproxy itself never waits so short.
+
+## A client that ends its side with its request
+
+A client of the call socket or the control socket that ends its own side right after its request, without waiting, gets what the handler answers without any wait from Node (a refusal, as a rule), and in Rust nothing. Both give it nothing when the call takes longer. ksproxy itself never does so. Example: `printf '...\n' | nc -N -U call-sock`. A client that sends a whole request and closes at once has its call run by Rust, and by Node not always.
+
+## The network listener
+
+- The requests of one connection are handled one after the other, and nothing is read after an answer that closes. Example: of two requests that are sent at once, the second is read once the first has its answer. The clients of MCP send one request and wait.
+- A client that ends its side together with its request can get an answer from Node where Rust closes without one, as on the call socket.
+- After a request with `Connection: upgrade` and `Upgrade`, Rust reads the bytes behind it as the next request.
+- After the answer 417 (another `Expect` than `100-continue`), a broken body gets 400 in Rust, where Node may close without it.
+- A line of a head that is both too long and broken gets 431 in Rust, 400 from Node.
+- A first line with `RTSP/1.0` or `ICE/1.0` gets 400 in Rust, 405 from Node.
+- A certificate or a key that rustls does not take makes no server: an RSA key under 2048 bits, an Ed448 key, a certificate that is no X.509 v3. The text is that of Node for one that cannot be read. A client without TLS 1.2, ECDHE and an AEAD cipher cannot connect.
 ## fetch (the MCP transport, the logins, the reviewer)
 
 Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.

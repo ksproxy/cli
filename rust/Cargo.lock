@@ -976,9 +976,6 @@ version = "0.26.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
  "jiff",
  "ksp-base",
  "libc",

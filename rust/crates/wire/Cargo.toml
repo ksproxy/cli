@@ -9,9 +9,6 @@ publish.workspace = true
 [dependencies]
 ksp-base.workspace = true
 getrandom.workspace = true
-http-body-util.workspace = true
-hyper-util.workspace = true
-hyper.workspace = true
 jiff.workspace = true
 libc.workspace = true
 rustls.workspace = true
