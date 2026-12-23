@@ -122,3 +122,36 @@ Every case runs a whole start. The part that `Rows` does is tested above.
 | test/portforward-flag.test.js | all 3: with start (the usage and the flag are of the command line and `targets`) |
 | test/portforwards-start.test.js | all 9: with start (doctor and list cases are of commands) |
 | test/portforward-cluster-start.test.js | all 12: with start |
+
+## test/rule-tester.test.js (`src/rule_tester_tests.rs`)
+
+| Case | Test |
+| --- | --- |
+| the texts and the fixed sets | `the_texts_and_the_keys_of_the_kinds`, `the_functions_answer_as_node` |
+| exactly one message type | `exactly_one_message_type`, `the_functions_answer_as_node` |
+| the router: garbage dropped, projects | `garbage_is_dropped_and_counted_and_a_known_project_gets_its_tester`, `a_project_is_tested_on_its_targets_while_it_is_registered` |
+| the router: five tests in a second | `at_most_five_tests_in_a_second` |
+| by of each ruleAt; the text of a rule | `by_of_each_form_and_the_text_of_a_rule` (a rule whose text throws cannot be made) |
+| the values a test never shows | `the_values_a_test_never_shows` |
+| the size and the type of an input | `the_size_and_the_type_of_an_input` |
+| try: verdict, rule, reason, marks | `try_gives_the_verdict_the_rule_and_the_marks` |
+| try: a kind without marks | `a_kind_without_marks_gives_the_verdict_alone` |
+| try never runs a program or asks the reviewer | `try_never_asks_the_reviewer` |
+| a regex rule that runs out of time | `a_regex_rule_that_runs_out_of_time_refuses` |
+| examples from the rules of each kind | `examples_are_made_from_the_rules_and_each_decided` |
+| examples: any, regex, review, long, unknown | `examples_of_any_of_regex_rules_and_of_long_samples` |
+| examples: twelve decisions, one second | `at_most_twelve_decisions_for_each_list_and_none_after_a_second` |
+| the samples of http and SQL | `the_samples_of_the_rules_of_http_and_sql` |
+| the input of a line as the call had it | `the_input_of_a_line_as_the_call_had_it` |
+| line: marks only when it agrees | `a_line_has_marks_only_when_deciding_again_agrees` |
+| line: old lines; a decide that throws | `an_old_line_is_never_decided_again` (a history that cannot be read gives no error here: `rule_text_at` gives None) |
+| line: the reviewer | `a_line_that_the_reviewer_allowed_agrees_with_a_refusal_that_goes_there` |
+| line: kube and http | `a_kube_and_an_http_line_agree_and_a_clipped_one_is_not_decided` |
+| no field of a connection in any answer | `no_field_of_a_connection_is_in_any_answer` |
+
+## test/start-rule-tester.test.js
+
+| Case | Test |
+| --- | --- |
+| start --view answers the tests of its page | with start |
+| several projects share one page | with start |
