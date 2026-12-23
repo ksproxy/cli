@@ -307,3 +307,19 @@ Random: `random_control` (2,500 requests to the server as raw bytes in pieces, 2
 | a connection that breaks after the connect is closed, not refused | `an_answer_without_its_end_is_closed_and_nothing_after_an_end_is_read` |
 | after close() and a handle that settles later, no timer of the server is left: the process ends by itself | no timer exists in Rust: each limit is part of the future of its connection, which `close` waits for |
 | after the client left and a handle that settles later, no timer of the server is left: the process ends by itself | as the case before |
+
+## test/listen-status.test.js
+
+Recorded answers (`the_recorded_answers`): `listenerLines`, `readListener`. Random: `random_listen_status` (5,000 files with broken and wrong types). That status prints these lines after the sessions is a case of the part commands. Lines without a test: none.
+
+| Case | Covered by |
+| --- | --- |
+| status prints the listener, the token and each client after the sessions | `the_listener_the_token_and_each_client` |
+| status writes 1 wrong token for one and N wrong tokens for more | `the_listener_the_token_and_each_client` |
+| status says https when the listener uses TLS | `the_listener_the_token_and_each_client` |
+| status names each state of the token | `each_state_of_the_token` |
+| status --project prints the same listener lines | part commands; the lines are the same for every project, as `listen_dir` is |
+| status prints nothing of the listener for a dead pid, a bad file or a wrong shape | `a_dead_listener_and_a_wrong_shape_give_nothing`, `random_listen_status` |
+| status cleans every text of the file before it is printed | `every_text_is_cleaned` |
+| readListener asks live whether the listener runs, with its pid and start time | `live_gets_the_pid_and_the_start_time` |
+| readListener does not wait on a named pipe in the place of listen.json | `a_pipe_in_the_place_of_the_file_is_not_waited_for` |
