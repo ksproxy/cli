@@ -13,6 +13,7 @@
 #   NOSTAY    a -M makes no socket; DROP: it removes it again after 900 ms and ends with 255; BEFORE: seconds before it
 #   DEAF      -O exit fails and ends nothing
 #   HANG      -O exit never ends; EXITWAIT: a file, -O exit waits while it is there
+#   MUTE      -O check never answers
 #   UNWELL    -O check fails, though the connection is there
 #   CHECKING  a file that -O check makes; it then takes 0.6 s
 #   FAILING   a file: a -M fails while it is there; MASTERWAIT: a file, a -M waits while it is there
@@ -105,6 +106,7 @@ Are you sure you want to continue connecting (yes/no/[fingerprint])? "
   fi
   exit 0
 elif [ "$op" = check ]; then
+  [ -z "$KSPROXY_FAKE_MUTE" ] || exec sleep 60
   [ -z "$KSPROXY_FAKE_CHECKING" ] || { : > "$KSPROXY_FAKE_CHECKING"; sleep 0.6; }
   if [ -e "$KSPROXY_FAKE_CHECKONCE" ]; then
     rm -f "$KSPROXY_FAKE_CHECKONCE"

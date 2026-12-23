@@ -1,7 +1,7 @@
 //! One stream of a tunnel and its loopback port, against a stand-in ssh: the cases of test/tunnel-stream.test.js.
 
 use ksp_base::session::pid_gone;
-use ksp_base::{Env, exec, session, started};
+use ksp_base::{Env, exec, js, session, started};
 use ksp_ssh::listener::{Connect, HOST, Listener, MAX_LISTENER_CONNECTIONS};
 use ksp_ssh::stream::{STDERR_CAP, TunnelStream};
 use std::sync::Arc;
@@ -361,6 +361,13 @@ async fn a_ksproxy_that_ends() {
     let file = format!("{}/started", env["KSPROXY_STATE_DIR"]);
     let listed = |file: &str| std::fs::read_dir(file).map_or(0, Iterator::count);
     assert_eq!(listed(&file), 1);
+    let name = world::names(&file).remove(0);
+    let kept = js::parse(&world::read(&format!("{file}/{name}"))).unwrap();
+    // The end reaches what the ssh started too.
+    assert_eq!(
+        (&kept["programs"][0]["group"], &kept["programs"][0]["pid"]),
+        (&true.into(), &pid.into())
+    );
     // One that ended is in the list no more.
     let done = streams(None, &[("STREAM", "exit 0")]);
     open(&done).handle().exited().await;
@@ -661,4 +668,75 @@ async fn an_ssh_that_fails_gives_its_place_back_though_its_client_stays() {
     drop(hold);
     listener.close().await;
     drop(idle);
+}
+
+// The output ended, so the ssh has a moment to go: a writer that waits is told at once, not at the kill.
+#[tokio::test]
+async fn a_writer_that_waits_is_told_at_once() {
+    let fake = streams(None, &[("STREAM", "exec >&-; exec sleep 60")]);
+    let mut stream = open(&fake);
+    let handle = stream.handle();
+    assert_eq!(stream.read(&mut [0; 8]).await.unwrap(), 0);
+    let writing = tokio::spawn(async move {
+        let wrote = stream.write_all(&many_bytes()).await;
+        (wrote.map_err(|error| error.to_string()), stream)
+    });
+    sleep(Duration::from_millis(100)).await;
+    assert!(!writing.is_finished());
+    handle.destroy();
+    let (wrote, _stream) = writing.await.unwrap();
+    assert_eq!(wrote, Err("the stream is closed".into()));
+    assert!(
+        timeout(Duration::ZERO, handle.closed()).await.is_err(),
+        "it was the kill"
+    );
+    handle.closed().await;
+}
+
+// Whoever reaches the port gets to the service: only this machine may. All of 127.0.0.0/8 is this machine, so on Linux
+// a port of every address answers at 127.0.0.2.
+#[tokio::test]
+async fn the_port_is_open_on_the_loopback_address_only() {
+    assert_eq!(HOST, "127.0.0.1");
+    let listener = Listener::open(Arc::new(|| Err("no".into()))).await.unwrap();
+    client(&listener).await;
+    for other in ["127.0.0.2", "::1"] {
+        let reached = timeout(Duration::from_secs(1), TcpStream::connect((other, listener.port())));
+        assert!(!matches!(reached.await, Ok(Ok(_))), "{other}");
+    }
+    listener.close().await;
+}
+
+// The end of a tunnel ends the streams that its port gave, also for a client that says nothing.
+#[tokio::test]
+async fn a_stream_that_its_owner_ends_gives_its_place_back() {
+    let fake = streams(None, &[("STREAM", "exec >&-; cat >/dev/null")]);
+    let given: Arc<std::sync::Mutex<Vec<_>>> = Arc::default();
+    let (args, env, keep) = (words(&fake, &[]), fake.env.clone(), given.clone());
+    let connect = move || {
+        let stream = TunnelStream::open(&args, &env);
+        keep.lock().unwrap().push(stream.handle());
+        Ok(stream)
+    };
+    let listener = Listener::open(Arc::new(connect)).await.unwrap();
+    let hold = listener.hold();
+    let mut idle = Vec::new();
+    for _ in 0..MAX_LISTENER_CONNECTIONS {
+        let mut socket = client(&listener).await;
+        assert_eq!(socket.read(&mut [0; 8]).await.unwrap(), 0);
+        idle.push(socket);
+    }
+    let handles = given.lock().unwrap().clone();
+    for handle in &handles {
+        handle.destroy();
+        handle.closed().await;
+    }
+    sleep(Duration::from_millis(100)).await;
+    let _late = client(&listener).await;
+    until("one more stream", || {
+        given.lock().unwrap().len() == MAX_LISTENER_CONNECTIONS + 1
+    })
+    .await;
+    drop(hold);
+    listener.close().await;
 }

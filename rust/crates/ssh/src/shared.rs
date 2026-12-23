@@ -181,10 +181,7 @@ impl Drop for Inner {
                 socket: entry.socket,
             };
             self.remove_key(&one);
-            let env = self.env.clone();
-            drop(GivenUp::then(async move {
-                close_master(&one.socket, &one.host, entry.pid, &env, CloseTimes::default()).await;
-            }));
+            drop(GivenUp::closing(&one.socket, &one.host, entry.pid, &self.env));
         }
     }
 }

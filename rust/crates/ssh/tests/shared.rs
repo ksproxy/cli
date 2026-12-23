@@ -499,6 +499,28 @@ async fn connections_that_are_dropped_without_their_close_are_closed() {
     assert_eq!(fake.calls().len(), count);
 }
 
+// The next run of the same folder has the same sockets.
+#[tokio::test]
+async fn connections_that_are_dropped_do_not_end_those_of_the_next_run() {
+    let w = World::new(None, &[("PROCESS", STAYS)]);
+    assert_eq!(w.masters.open(&first(), None).await, ok());
+    let (old, count) = (w.pid(), w.seen(0).len());
+    w.switch("exitwait", "");
+    let World { fake, masters } = w;
+    drop(masters);
+    let next = World::with(fake, None);
+    let opening = next.masters.open(&first(), None);
+    until("the clean-up", || next.seen(count) == ["exit bastion1"]).await;
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(next.seen(count), ["exit bastion1"], "the open waits for it");
+    next.off("exitwait");
+    assert_eq!(opening.await, ok());
+    until("the end of the old connection", || pid_gone(old)).await;
+    sleep(Duration::from_millis(300)).await;
+    assert!(pid_alive(next.pid()) && next.masters.check("bastion1").await);
+    next.masters.close_all().await;
+}
+
 // ---- the open of a reconnect ----
 
 #[tokio::test]
@@ -670,6 +692,27 @@ async fn a_check_that_began_before_a_reconnect_does_not_undo_it() {
     assert!(slow.await.unwrap(), "it gives what the reconnect left");
     w.connects();
     w.masters.close_all().await;
+}
+
+// The same when the reconnect kept the connection, as it answers again.
+#[tokio::test]
+async fn a_check_that_began_before_a_reconnect_does_not_undo_a_kept_connection() {
+    let w = World::new(None, &[]);
+    w.masters.open(&first(), None).await;
+    let (socket, aside) = (w.socket("bastion1"), w.fake.dir.at("aside"));
+    fs::rename(&socket, &aside).unwrap();
+    w.switch("held", "hold");
+    let masters = w.masters.clone();
+    let slow = tokio::spawn(async move { masters.check("bastion1").await });
+    until("the check", || w.is("held", "held")).await;
+    fs::rename(&aside, &socket).unwrap();
+    // The stand-in waits only for the first check, and writes nothing into the file for this one.
+    let again = w.masters.open_again(&first(), None, None);
+    let count = w.fake.masters().len();
+    assert_eq!((again.await, w.fake.masters().len()), (ok(), count));
+    w.off("held");
+    assert!(slow.await.unwrap());
+    w.connects();
 }
 
 #[tokio::test]

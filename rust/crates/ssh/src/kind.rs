@@ -465,11 +465,7 @@ impl Kind for SshKind {
                     stop: Some(ctx.stop.clone()),
                     limit: INIT_CHECK_LIMIT,
                 };
-                let given_up = {
-                    let (ssh, env, pid) = (ctx.ssh.clone(), ctx.env.clone(), master.pid);
-                    let (socket, host) = (socket.to_owned(), host.to_owned());
-                    GivenUp::then(async move { ssh.close_master(&socket, &host, pid, &env).await })
-                };
+                let given_up = GivenUp::closing(socket, host, master.pid, ctx.env);
                 let checked = check_init_runs(check, ctx.env).await;
                 if checked.is_err() {
                     ctx.ssh.close_master(socket, host, master.pid, ctx.env).await;

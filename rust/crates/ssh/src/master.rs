@@ -7,17 +7,17 @@ use ksp_base::allowlist::tokenize_ssh_command;
 use ksp_base::exec::{self, Options, Ran};
 use ksp_base::jumps::{MAX_JUMPS, parse_jump};
 use ksp_base::login_texts::{HELPER_NO_ANSWER, NOT_ANSWERED, end_text};
-use ksp_base::session::{command_line, holds_socket, pid_gone, process_start_time, signal};
+use ksp_base::session::{command_line, holds_socket, pid_gone, process_start_time, ps_env, signal};
 use ksp_base::started::{self, Noted, Program};
 use ksp_base::traits::{AskLogin, AskResult, Boxed, Master, MasterOpen, OpenFailed, SshConnections, Stop};
 use ksp_base::{Env, js, paths};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Mutex as TurnOf, OwnedMutexGuard, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
@@ -279,9 +279,32 @@ fn take_out(socket: &str, pid: i32) {
     }
 }
 
+/// The opens and closes of one socket go one after the other: the clean-up of an open that was dropped knows only the
+/// socket, and would else end the connection of the next open.
+static TURNS: LazyLock<Mutex<HashMap<String, Weak<TurnOf<()>>>>> = LazyLock::new(Mutex::default);
+
+type Turn = OwnedMutexGuard<()>;
+
+fn turns_of(socket: &str) -> Arc<TurnOf<()>> {
+    let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(turn) = turns.get(socket).and_then(Weak::upgrade) {
+        return turn;
+    }
+    turns.retain(|_, turn| turn.strong_count() > 0);
+    let turn = Arc::default();
+    turns.insert(socket.to_owned(), Arc::downgrade(&turn));
+    turn
+}
+
 /// Asks the shared connection to exit, stops it by its pid when that did not end it, then removes the socket file. It
-/// never fails.
+/// never fails. It waits for an open or a close of the socket that runs.
 pub async fn close_master(socket: &str, host: &str, pid: Option<i32>, env: &Env, times: CloseTimes) {
+    let _turn = turns_of(socket).lock_owned().await;
+    close_now(socket, host, pid, env, times).await;
+}
+
+/// `close_master` of whoever has the turn of the socket.
+async fn close_now(socket: &str, host: &str, pid: Option<i32>, env: &Env, times: CloseTimes) {
     control(socket, "exit", host, env, times.exit).await;
     if let Some(pid) = pid {
         stop_master(pid, socket, times).await;
@@ -352,12 +375,32 @@ async fn with_either<T>(one: Option<Stop>, other: Option<Stop>, work: impl Async
     working.await
 }
 
+/// The process of a shared connection that answers no check: the one with the words of its ssh, `-M` and the socket.
+async fn pid_by_socket(socket: &str) -> Option<i32> {
+    let env = ps_env(&Env::from_process());
+    let options = Options {
+        timeout: CONTROL_LIMIT,
+        max_bytes: 16 * 1024 * 1024,
+        ..Options::new(&env)
+    };
+    let listed = exec::run("ps", &["-A", "-ww", "-o", "pid=", "-o", "command="], options).await;
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    listed.lines().find_map(|line| {
+        let (pid, command) = js::trim(line).split_once(' ')?;
+        let is_open = command.split(js::is_space).any(|word| word == "-M") && holds_socket(Some(command), socket);
+        pid.parse().ok().filter(|_| is_open)
+    })
+}
+
 /// The end of an open that was stopped: the connection, if the ssh already made one, is closed by the pid that a check
 /// gives, and the socket file is removed. Gives the error, `stopped` when there is no other.
 async fn stopped_open(socket: &str, host: &str, env: &Env, error: Option<String>) -> String {
     let check = control(socket, "check", host, env, CONTROL_LIMIT).await;
-    let pid = master_pid(&String::from_utf8_lossy(&check.stderr));
-    close_master(socket, host, pid, env, CloseTimes::default()).await;
+    let mut pid = master_pid(&String::from_utf8_lossy(&check.stderr));
+    if pid.is_none() && fs::metadata(socket).is_ok() {
+        pid = pid_by_socket(socket).await;
+    }
+    close_now(socket, host, pid, env, CloseTimes::default()).await;
     error.unwrap_or_else(|| STOPPED.into())
 }
 
@@ -407,23 +450,53 @@ impl Drop for Running {
 
 /// Work that is done only when the open that holds it is dropped half way: Node runs each open to its end. It needs the
 /// runtime; what a runtime that is going leaves is ended with the list of this process.
-pub(crate) struct GivenUp(Option<Boxed<'static, ()>>);
+pub(crate) struct GivenUp {
+    socket: String,
+    /// The turn of the socket, when the one who gives up has it already.
+    turn: Option<Turn>,
+    work: Option<Boxed<'static, ()>>,
+}
 
 impl GivenUp {
-    pub(crate) fn then(work: impl Future<Output = ()> + Send + 'static) -> Self {
-        GivenUp(Some(Box::pin(work)))
+    /// `work` has the turn of the socket from the drop to its end.
+    fn then(socket: &str, turn: Option<Turn>, work: impl Future<Output = ()> + Send + 'static) -> Self {
+        GivenUp {
+            socket: socket.to_owned(),
+            turn,
+            work: Some(Box::pin(work)),
+        }
+    }
+
+    /// Closes a connection that is open.
+    pub(crate) fn closing(socket: &str, host: &str, pid: Option<i32>, env: &Env) -> Self {
+        let (own, host, env) = (socket.to_owned(), host.to_owned(), env.clone());
+        Self::then(socket, None, async move {
+            close_now(&own, &host, pid, &env, CloseTimes::default()).await;
+        })
     }
 
     /// The open came to its end.
     pub(crate) fn never(mut self) {
-        self.0 = None;
+        self.work = None;
     }
 }
 
 impl Drop for GivenUp {
     fn drop(&mut self) {
-        if let (Some(work), Ok(runtime)) = (self.0.take(), Handle::try_current()) {
-            runtime.spawn(work);
+        let (Some(work), Ok(runtime)) = (self.work.take(), Handle::try_current()) else {
+            return;
+        };
+        // The turn is taken here and not in the task: an open could come before it. When another has it already, that
+        // is an open or a close of this socket, which ends the old connection itself.
+        let turn = self
+            .turn
+            .take()
+            .or_else(|| turns_of(&self.socket).try_lock_owned().ok());
+        if let Some(turn) = turn {
+            runtime.spawn(async move {
+                work.await;
+                drop(turn);
+            });
         }
     }
 }
@@ -451,11 +524,17 @@ pub(crate) async fn open_once(
         // The text holds the path, which is a private file for a key from a source.
         return Err((open.hide)(&problem));
     }
-    close_master(socket, host, None, env, CloseTimes::default()).await;
+    let ends = login.map(AskLogin::stop);
+    let turn = tokio::select! {
+        biased;
+        turn = turns_of(socket).lock_owned() => turn,
+        () = turned(open.stop.clone()) => return Err(STOPPED.into()),
+        () = turned(ends.clone()) => return Err(STOPPED.into()),
+    };
+    close_now(socket, host, None, env, CloseTimes::default()).await;
     if is_on(stop) {
         return Err(STOPPED.into());
     }
-    let ends = login.map(AskLogin::stop);
     if let Some(login) = login {
         // The end of the login stops the trial too.
         let trial = with_either(ends.clone(), open.stop.clone(), async |stop| {
@@ -483,7 +562,7 @@ pub(crate) async fn open_once(
     let lines = error_lines::route().map(|route| ErrorLines::follow(&error_file, open, route));
     let given_up = {
         let (socket, host, env, lines) = (socket.to_owned(), host.to_owned(), env.clone(), lines.clone());
-        GivenUp::then(async move {
+        GivenUp::then(open.socket, Some(turn), async move {
             if let Some(lines) = lines {
                 lines.stop();
             }

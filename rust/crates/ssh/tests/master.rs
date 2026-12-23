@@ -1031,3 +1031,64 @@ async fn a_value_that_was_asked_for_is_not_called_unused() {
     let opened = Masters.open_master(words, &fake.env).await.expect("a connection");
     assert!(opened.unused_secrets.is_empty());
 }
+
+// The clean-up of an open that was dropped knows only the socket: the next open of that socket waits for its end.
+#[tokio::test]
+async fn an_open_right_after_one_that_was_dropped_keeps_its_connection() {
+    let mut fake = Fake::new(&[("PROCESS", STAYS)]);
+    let checking = fake.dir.at("checking");
+    // Each check takes 0.6 s.
+    fake.set("CHECKING", &checking);
+    {
+        let mut dropped = std::pin::pin!(open(&fake, plain(&fake.socket, "web1")));
+        tokio::select! {
+            _ = &mut dropped => panic!("it ended"),
+            () = until("the check", || fs::metadata(&checking).is_ok()) => {}
+        }
+    }
+    let pid = open(&fake, plain(&fake.socket, "web1"))
+        .await
+        .expect("a connection")
+        .expect("a pid");
+    sleep(Duration::from_millis(1500)).await;
+    assert!(pid_alive(pid) && check_master(&fake.socket, "web1", &fake.env).await);
+    // So does a close; and an open that waits ends at its stop.
+    let mut slow = fake.env.clone();
+    slow.insert("KSPROXY_FAKE_EXITWAIT".into(), fake.dir.at("exitwait"));
+    fs::write(fake.dir.at("exitwait"), "").expect("a file");
+    let count = fake.steps().len();
+    let (send, stop) = watch::channel(false);
+    let words = MasterOpen {
+        stop: Some(stop),
+        ..plain(&fake.socket, "web1")
+    };
+    let acting = async {
+        until("the exit", || fake.steps().len() == count + 1).await;
+        let waiting = async { tokio::join!(open(&fake, words), async { send.send_replace(true) }).0 };
+        assert_eq!(waiting.await, Err("stopped".into()));
+        assert_eq!(fake.steps().len(), count + 1, "nothing of it ran");
+        fs::remove_file(fake.dir.at("exitwait")).expect("the file");
+    };
+    tokio::join!(
+        close_master(&fake.socket, "web1", Some(pid), &slow, CloseTimes::default()),
+        acting
+    );
+    until("the end of the connection", || !pid_alive(pid)).await;
+}
+
+// No check answers and no exit works: the process is found by the socket on its command line.
+#[tokio::test]
+async fn a_check_that_never_answers_ends_the_connection_too() {
+    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done # -M"), ("MUTE", "1")]);
+    fake.set("DEAF", "1");
+    let pid = async {
+        until("the connection", || {
+            fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
+        })
+        .await;
+        read(&fake.socket).parse().expect("a pid")
+    };
+    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")), pid);
+    assert_eq!(opened, Err("the connection did not stay open".into()));
+    until("the end of the connection", || !pid_alive(pid)).await;
+}
