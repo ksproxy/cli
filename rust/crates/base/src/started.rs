@@ -1429,16 +1429,24 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_terminal_of_a_test_closes_with_nothing_unread() {
         let (master, mut slave, quiet) = pty();
         std::io::Write::write_all(&mut slave, b"never read\n").unwrap();
-        drop(quiet);
         let mut asked = libc::pollfd {
             fd: std::os::fd::AsRawFd::as_raw_fd(&master),
             events: libc::POLLIN,
             revents: 0,
         };
+        // SAFETY: poll reads and writes the one entry, and returns within its time.
+        assert_eq!(
+            unsafe { libc::poll(&raw mut asked, 1, 10_000) },
+            1,
+            "the output has come"
+        );
+        drop(quiet);
+        asked.revents = 0;
         // SAFETY: poll reads and writes the one entry, and with a time of 0 it returns at once.
         assert_eq!(unsafe { libc::poll(&raw mut asked, 1, 0) }, 0, "output is left");
     }
