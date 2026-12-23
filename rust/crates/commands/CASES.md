@@ -649,3 +649,19 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --- | --- |
 | start-interactive-cli: --interactive with --log-format is a usage error, and so is a start without a terminal or with TERM=dumb; -i is the short form | `interactive_needs_a_terminal_on_input_and_error_and_takes_no_log_format` |
 | start-web: --view needs a terminal on standard error, and is an unknown option anywhere else | `view_needs_a_terminal_on_standard_error` |
+
+## Lines without a test
+
+Line coverage of `src/` with rustup's llvm-tools is 96% (`-C instrument-coverage`). Each line that no test runs is one of these:
+
+| Lines | Why |
+| --- | --- |
+| `lib.rs` `run`; `cli/serve.rs` standard input and output of `mcp` | they take the streams of the process: the program (Root) |
+| `cli/serve.rs` the loader and the lines that `mcp` says on standard error | they run at a `tools/list` of an inventory and at a call that says something: the program (Root) and the part agent |
+| `doctor.rs` and `portforward_cli.rs`: the logins with a saved password, their lines, the close of the helper and its failure | the ssh helper runs the program file: the program (Root) |
+| `doctor.rs`, `portforward_cli.rs`: a stop between two steps of an open, a stop of a forward that is being tried | it has to come between two awaits that no test can hold |
+| `doctor.rs`: the version of a new cluster of the port forwards, the lines of a clean-up of leftovers | they need a kubectl that runs and processes that a killed run left: Root, and the parts kube and inventory |
+| `doctor.rs`, `portforward_cli.rs`, `expose_cli.rs`, `validate.rs`: an error of `load_project` that is none of the inventory, an unreadable projects folder after the checks | a failure of the system between two reads of the same files |
+| `expose_cli.rs`, `portforward_cli.rs`, `doctor.rs`, `validate.rs`: SIGWINCH, SIGCONT, a hang-up of `validate`, the channel of signals closed or behind | these signals change nothing; the arm is empty |
+| the fall-backs to the signals and the keychain of this machine when the host gives none | a test must not take them: the program (Root) |
+| `cli/files.rs` an error of `init` that is no refusal to write; `cli/show.rs` a session that is no object; `secrets_cli.rs` a date that cannot be shown; `validate.rs` a bash path with a byte 0, a refused value that names no item, a format without a field; `cli/args.rs` the text of a `--log-format` without a value in a place that the caller never reaches | guards of states that the code before them does not let through |
