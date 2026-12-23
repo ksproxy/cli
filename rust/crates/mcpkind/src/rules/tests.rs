@@ -523,3 +523,34 @@ fn a_call_shows_no_arguments_where_it_is_written_for_a_fault() {
     let call = read_call(&json!({ "tool": "x", "arguments": { "k": "value-that-stays-out" } })).unwrap();
     assert_eq!(format!("{call:?}"), "Call { tool: \"x\", arguments: *** }");
 }
+
+/// A number written in a radix of a power of two with more than 64 bits, rounded as `Number` of Node 24 does.
+#[test]
+fn a_long_whole_number_of_a_call_is_the_number_that_node_reads() {
+    for (text, number) in [
+        ("0x1ffffffffffffffffff".to_owned(), "9.44473296573929e+21"),
+        ("0x20000000000001".to_owned(), "9007199254740992"),
+        ("0x20000000000003".to_owned(), "9007199254740996"),
+        (format!("0b{}", "1".repeat(70)), "1.1805916207174113e+21"),
+        ("0o7777777777777777777777777".to_owned(), "3.777893186295716e+22"),
+        ("0x10000000000000001".to_owned(), "18446744073709552000"),
+    ] {
+        let block = js::parse(&format!(r#"[{{"tool":"t","arguments":{{"n":{number}}}}}]"#)).expect("a block");
+        let args = Object::from_iter([("n".to_owned(), Value::from(text.clone()))]);
+        let refused = blocked_call(Some(&block), "t", &args).expect("no mistake");
+        assert!(refused.is_some(), "{text}");
+    }
+}
+
+#[test]
+fn an_allow_that_is_no_list_fails_as_node_fails() {
+    let none = Object::new();
+    assert_eq!(
+        allowing_rule(&Value::Null, "t", &none).err().as_deref(),
+        Some("Cannot read properties of null (reading 'find')")
+    );
+    assert_eq!(
+        allowing_rule(&json!({}), "t", &none).err().as_deref(),
+        Some("allow.find is not a function")
+    );
+}

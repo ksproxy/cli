@@ -205,3 +205,8 @@ fn the_secret_headers_of_a_browser_login_are_hidden_as_they_are_trimmed_echoed_a
         assert_eq!(header_hidden(&target, &secrets), expected);
     }
 }
+
+#[test]
+fn check_with_no_word_after_the_name_gives_no_argument() {
+    assert_eq!(check_input(&[]), json!({}));
+}

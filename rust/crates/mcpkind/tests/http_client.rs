@@ -1959,3 +1959,50 @@ async fn requests_of_the_server_are_answered_call_after_call() {
         wait_for("the answers", || answers() == 5 * round).await;
     }
 }
+
+#[tokio::test]
+async fn a_header_given_twice_is_sent_once_with_both_values() {
+    let server = McpHttp::new(json!({})).await;
+    let mut with = options(&server.url);
+    with.headers = Arc::new(|| {
+        let headers = [("x-team", "a"), ("X-Team", "b")];
+        let headers = headers.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        Box::pin(async move { Ok(headers.to_vec()) })
+    });
+    let client = connected(with).await;
+    text_of(call(&client, json!({})).await);
+    assert_eq!(server.calls()[0].0["x-team"], "a, b");
+}
+
+/// A body whose connection breaks before any of it.
+struct Broken;
+
+impl Chunks for Broken {
+    fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>> {
+        Box::pin(async { Err(FetchError::default()) })
+    }
+}
+
+/// Answers the connect as `fake` does, and every call with a body that breaks.
+struct Breaks(Arc<dyn Fetch>);
+
+impl Fetch for Breaks {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        let call = String::from_utf8_lossy(request.body.unwrap_or_default()).contains("tools/call");
+        Box::pin(async move {
+            let mut reply = self.0.fetch(request).await?;
+            if call {
+                reply.body = Box::new(Broken);
+            }
+            Ok(reply)
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_answer_whose_connection_breaks_has_ended_early() {
+    let mut with = fake(|message| ("application/json", answer_line(&message["id"], "x")));
+    with.fetch = Arc::new(Breaks(with.fetch.clone()));
+    let client = connected(with).await;
+    assert_eq!(call(&client, json!({})).await, Outcome::CutOff);
+}

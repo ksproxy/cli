@@ -119,3 +119,42 @@ fn a_line_of_the_limit_is_read_and_one_byte_more_is_left_out() {
     lines.push(b"abcd\nabcde\nab\n", |line| read.push(line.to_vec()), || skipped += 1);
     assert_eq!((read, skipped), (vec![b"abcd".to_vec(), b"ab".to_vec()], 1));
 }
+
+#[test]
+fn what_debug_shows_of_an_outcome_a_report_and_a_failed_connect_holds_no_text_of_the_server() {
+    let secret = "t0ken-of-the-server-9f3c";
+    let outcomes = [
+        Outcome::Result {
+            result: json!({ "said": secret }),
+            truncated: false,
+            bytes: 1,
+        },
+        Outcome::Rpc {
+            code: None,
+            message: secret.to_owned(),
+        },
+        Outcome::Unreachable {
+            reason: Some(secret.to_owned()),
+            not_sent: false,
+        },
+        Outcome::TimedOut,
+        Outcome::Http(HttpError::default()),
+        Outcome::CutOff,
+        Outcome::Ended(End::default()),
+        Outcome::InputRequired,
+        Outcome::TooLarge,
+        Outcome::NotJson,
+    ];
+    assert!(!format!("{outcomes:?}").contains(secret));
+    let report = Report {
+        step: "tools/call".to_owned(),
+        tool: Some(secret.to_owned()),
+        again: None,
+        status: None,
+        ms: 1,
+        outcome: ReportKind::Answered,
+    };
+    assert!(!format!("{report:?}").contains(secret));
+    let failed = ConnectError::new(secret);
+    assert!(!format!("{failed:?}").contains(secret));
+}

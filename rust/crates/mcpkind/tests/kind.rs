@@ -1270,3 +1270,45 @@ async fn a_stop_of_a_call_ends_its_wait() {
     assert_eq!(got.exit_code, None);
     kind.close(&opened, &start.env).await;
 }
+
+#[tokio::test]
+async fn the_kind_answers_the_core_for_its_targets_and_its_records() {
+    let kind = kind();
+    let target = validated(json!({ "url": "https://mcp.example.com/mcp", "login": "token", "tokenEnv": "T" }));
+    let call = json!({ "tool": "get_issue", "arguments": { "issue_key": "K-1" } });
+    let recorded = object(kind.audited_detail(&call).expect("a detail"));
+    assert!(kind.detail_text(&recorded).expect("a text").contains("get_issue"));
+    assert_eq!(kind.secrets(&target).env, ["T"]);
+    let secrets = Env::from([("T".to_owned(), "a\nb".to_owned())]);
+    assert!(kind.value_problem(&target, &secrets, false).is_some());
+    assert!(kind.rule_warnings(&target).is_some());
+    assert_eq!(kind.check_input(&["get_issue".to_owned()])["tool"], "get_issue");
+    // A target that holds nothing: nothing to say of it, and the check says it was opened.
+    let start = Start::new();
+    let empty = Opened {
+        target: target.clone(),
+        ..Opened::default()
+    };
+    assert_eq!(kind.down_message(&target, "down", &empty), "");
+    let checkup = kind.doctor(start.check(&empty)).await;
+    assert_eq!((checkup.ok, checkup.detail.as_str()), (true, "opened"));
+}
+
+#[tokio::test]
+async fn a_ping_that_is_not_answered_is_named_in_the_reason() {
+    let mut kind = kind();
+    kind.limits.ping_every = Duration::ZERO;
+    kind.limits.probe = Duration::from_millis(300);
+    let server = McpHttp::new(json!({ "tools": tools() })).await;
+    let start = Start::new();
+    let target = validated(json!({ "url": server.url }));
+    let opened = start.opened(&kind, &target).await;
+    server.set("hang", json!(["server/discover"]));
+    let state = kind.probe(&target, start.check(&opened)).await;
+    assert_eq!(state.as_deref(), Some("down"));
+    assert_eq!(
+        kind.down_message(&target, "down", &opened),
+        "the MCP server did not answer server/discover"
+    );
+    kind.close(&opened, &start.env).await;
+}

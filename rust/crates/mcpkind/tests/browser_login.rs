@@ -926,6 +926,19 @@ async fn a_callback_that_comes_before_wait_is_held_and_one_after_the_answer_gets
 }
 
 #[tokio::test]
+async fn an_answer_that_comes_during_a_wait_without_a_terminal_is_taken_and_nothing_is_held_after() {
+    let mut listener = listen_for_answer(0).await.unwrap();
+    let url = format!("{}?code=c1&state=s1", listener.redirect_uri());
+    let wait = expected("s1");
+    let (code, answered) = tokio::join!(listener.wait(&wait, None), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        get(&url).await
+    });
+    assert_eq!((code, answered.0), (Ok("c1".to_owned()), 200));
+    assert_eq!(listener.held(), 0);
+}
+
+#[tokio::test]
 async fn the_time_limit_and_the_stop_end_the_wait_close_the_listener_and_end_the_question() {
     let (server, at) = auth(json!({})).await;
     let browser = Browser::default();

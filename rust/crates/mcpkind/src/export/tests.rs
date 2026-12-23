@@ -3,6 +3,7 @@
 use super::*;
 use ksp_base::answers::{self, Thrown};
 use ksp_base::js;
+use ksp_base::shared::MAX_JSON_DEPTH;
 use serde_json::{Value, json};
 
 fn object(value: &Value) -> Result<&Object, Thrown> {
@@ -308,4 +309,43 @@ fn the_size_of_a_schema_is_counted_in_bytes() {
         got.notes,
         ["tool t is not exported: its input schema is larger than 64 KiB"]
     );
+}
+
+#[test]
+fn a_tool_whose_name_or_schema_the_agent_cannot_take_is_not_exported() {
+    let mut deep = json!({ "type": "string" });
+    for _ in 0..MAX_JSON_DEPTH {
+        deep = json!({ "items": deep });
+    }
+    deep["type"] = "object".into();
+    for (name, schema, reason) in [
+        (
+            "a.b",
+            json!({ "type": "object" }),
+            "its name holds characters other than letters, digits, _ and -".to_owned(),
+        ),
+        (
+            "t",
+            json!({ "type": "array" }),
+            "its input schema does not have type \"object\" at the top".to_owned(),
+        ),
+        (
+            "t",
+            deep,
+            format!("its input schema is nested more than {MAX_JSON_DEPTH} levels deep"),
+        ),
+    ] {
+        let by_name = index_tools(&[json!({ "name": 5 }), tool(name, schema)]);
+        let target = json!({ "name": "s", "allow": [name] });
+        let got = export_tools(target.as_object().unwrap(), &by_name, &[]).unwrap();
+        assert_eq!(got.notes, [format!("tool {name} is not exported: {reason}")]);
+        assert_eq!(by_name.iter().count(), 1, "an entry without a text name is left out");
+    }
+}
+
+#[test]
+fn a_secret_number_written_with_a_fraction_hides_a_number_of_the_same_value() {
+    let schema = json!({ "type": "object", "default": 123_456_789.5 });
+    let got = one(allowing(), schema, &["123456789.50"]);
+    assert_eq!(got.exported[0].definition["inputSchema"]["default"], "[hidden]");
 }

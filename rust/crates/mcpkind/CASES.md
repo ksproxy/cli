@@ -446,3 +446,26 @@ Also: `a_renewal_that_its_caller_gives_up_still_ends_and_writes` has no case in 
 | `x {"k":"regex(Sxy?y?...y?)"}` (30 times `y?`) | `x {"k":a*995}` | blocked: took longer than 100 ms on the argument k | not blocked |
 | `x {"k":"regex(b)","m":"regex(Sx)"}` | `x {"k":a*1001,"m":a*995}` | blocked: the argument k is longer than 1000 characters | not blocked |
 | `x {"m":"regex(Sx)","k":"regex(b)"}` | `x {"k":a*1001,"m":a*995}` | blocked: took longer than 100 ms on the argument m | not blocked |
+
+## Line coverage
+
+Measured as rust/INTERFACES.md says (`-C instrument-coverage`, `cargo test -p ksp-mcpkind`). Two tests of the environment of a local server fail in such a build only: the instrumented stand-in adds a variable of its own.
+
+Lines that no test runs:
+
+| File and lines | Why |
+| --- | --- |
+| answer.rs 107, client.rs 635, index.rs 95 | a closing brace after branches that all return |
+| browser_login.rs 181-183, client/stdio.rs 124-126 | `setsid` fails in a new child: it cannot |
+| browser_login.rs 186, client/stdio.rs 129 | a program asked for while the program stops |
+| browser_login.rs 290, 300 | the listener is gone while its own request is served; its redirect address does not parse |
+| browser_login.rs 394 | the accept of a connection fails |
+| browser_login.rs 487 | without a terminal the branch that asks is never polled |
+| client.rs 290 | an outcome that is no failure is never given to the text of a failure |
+| client.rs 339, 387 | a negotiation on the other transport |
+| client/session.rs 170 | a place in the queue without its request |
+| client/stdio.rs 94 | the read of a pipe fails |
+| discover.rs 78, 99 | an address that does not parse, after it was checked |
+| kind.rs 93 | `mkdtemp` fails where the work folder was just made |
+| kind.rs 418 | a command without a program, which `validate` refuses |
+| kind.rs 590 | a stop between the 401 of the connect and this check |
