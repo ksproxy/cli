@@ -488,7 +488,6 @@ fn the_future_of_a_send_can_move_between_threads() {
 }
 
 #[test]
-#[ignore = "waits for checks::check_service_url"]
 fn a_base_url_is_validated_as_node_does() {
     answers::check(MODULE, "validateBaseUrl", |a| {
         validate_base_url(&a[0], a[1].as_str().ok_or("no place")?)
@@ -712,4 +711,38 @@ async fn a_head_of_16384_bytes_of_status_text_names_and_values_is_too_long() {
     }
     let reason: &'static str = String::leak(format!("HTTP/1.1 200 {}\r\n\r\n", "s".repeat(16_384)));
     assert_eq!(answer(&reply_to(Then::Ends(reason), "HEAD").await), NO_REPLY);
+}
+
+/// Random bases and paths with what Node gives: tests/data/make-http-url-cases.mjs.
+#[test]
+fn random_addresses_are_built_as_node_builds_them() {
+    use std::io::Read as _;
+    let file = std::env::var("KSP_HTTP_URL_CASES")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/http-url-cases.json.gz").to_owned());
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(file).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    let cases = js::parse(&text).unwrap();
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let mut odd = Vec::new();
+    let mut count = 0;
+    for case in cases.as_array().unwrap() {
+        count += 1;
+        let base = text(&case[0]);
+        let segments: Vec<String> = case[1].as_array().unwrap().iter().map(text).collect();
+        let query: Vec<(String, String)> = case[2]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pair| (text(&pair[0]), text(&pair[1])))
+            .collect();
+        let built = build_url(&base, &segments, &query).ok();
+        let address = url_address(&base);
+        if built.as_deref() != case[3].as_str() || Some(address.as_str()) != case[4].as_str() {
+            odd.push(format!("{case} gave {built:?} {address}"));
+        }
+    }
+    assert!(count >= 4000);
+    assert!(odd.is_empty(), "{} differ: {:#?}", odd.len(), &odd[..odd.len().min(5)]);
 }

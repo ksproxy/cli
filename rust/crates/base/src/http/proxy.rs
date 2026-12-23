@@ -2,10 +2,10 @@
 //! with `NODE_USE_ENV_PROXY`, how NO_PROXY is read, and the logins that a reply may not show.
 
 use crate::connection_string::try_decoded;
+use crate::js::url;
 use crate::{Env, js};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
-use url::Url;
 
 /// The shortest password of a proxy login that is hidden on its own.
 const SHORT_PASSWORD: usize = 8;
@@ -160,12 +160,12 @@ impl Proxies {
         if !address.starts_with("http://") && !address.starts_with("https://") {
             return Ok(None);
         }
-        let url = Url::parse(address).map_err(|_| Unusable)?;
-        let authorization = if url.username().is_empty() && url.password().is_none_or(str::is_empty) {
+        let url = url::parse(address).ok_or(Unusable)?;
+        let authorization = if url.username().is_empty() && url.password().is_empty() {
             None
         } else {
-            let user = try_decoded(url.username()).ok_or(Unusable)?;
-            let password = try_decoded(url.password().unwrap_or_default()).ok_or(Unusable)?;
+            let user = try_decoded(&url.username()).ok_or(Unusable)?;
+            let password = try_decoded(&url.password()).ok_or(Unusable)?;
             let login = js::base64_encode(format!("{user}:{password}").as_bytes());
             Some(format!("Basic {login}"))
         };
@@ -173,12 +173,16 @@ impl Proxies {
         if no_proxy.is_some_and(|list| !list.is_empty() && bypasses(&list, host, port)) {
             return Ok(None);
         }
-        let name = url.host_str().ok_or(Unusable)?;
-        let name = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).unwrap_or(name);
+        let secure = url.protocol() == "https:";
+        let name = url.hostname();
+        let name = name
+            .strip_prefix('[')
+            .and_then(|n| n.strip_suffix(']'))
+            .unwrap_or(&name);
         Ok(Some(Proxy {
-            tls: url.scheme() == "https",
+            tls: secure,
             host: name.to_owned(),
-            port: url.port_or_known_default().ok_or(Unusable)?,
+            port: url.port().parse().unwrap_or(if secure { 443 } else { 80 }),
             authorization,
         }))
     }
@@ -188,17 +192,13 @@ impl Proxies {
     pub fn login_forms(&self) -> Vec<String> {
         let variables = [&self.http_upper, &self.http_lower, &self.https_upper, &self.https_lower];
         let mut forms = Vec::new();
-        for url in variables
-            .into_iter()
-            .flatten()
-            .filter_map(|value| Url::parse(value).ok())
-        {
-            let (user, password) = (url.username(), url.password().unwrap_or_default());
+        for url in variables.into_iter().flatten().filter_map(|value| url::parse(value)) {
+            let (user, password) = (url.username(), url.password());
             if user.is_empty() && password.is_empty() {
                 continue;
             }
             let decoded = |part: &str| try_decoded(part).unwrap_or_else(|| part.to_owned());
-            let (user, password) = (decoded(user), decoded(password));
+            let (user, password) = (decoded(&user), decoded(&password));
             forms.push(js::base64_encode(format!("{user}:{password}").as_bytes()));
             let secret = if password.is_empty() { user } else { password };
             if js::len(&secret) >= SHORT_PASSWORD {

@@ -11,6 +11,7 @@ use crate::http::proxy::{Proxies, Proxy};
 use crate::http::reason::reach_reason;
 use crate::http::request::{Refusal, Request};
 use crate::http::{tcp, tls};
+use crate::js::url;
 use crate::traits::{Duplex, Performed, Stop, Tunnel, stopped};
 use crate::{Env, js};
 use http_body_util::{BodyExt, Full};
@@ -27,7 +28,6 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::time::Instant;
-use url::{Position, Url};
 
 const REACH_FAILED: &str = "the service could not be reached\n";
 const CUT_OFF: &str = "the reply was cut off\n";
@@ -82,41 +82,94 @@ fn leaves_base() -> Refusal {
     }
 }
 
-fn url_of(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<Url, Refusal> {
-    let base = Url::parse(base_url).map_err(|_| leaves_base())?;
-    let joined = format!("{}{}{}", &base[..Position::BeforePath], base.path(), segments.join("/"));
-    let mut url = Url::parse(&joined).map_err(|_| leaves_base())?;
+/// An address of a request, read as `new URL` reads it.
+struct Address {
+    /// "http:" or "https:".
+    protocol: String,
+    /// The host; an IPv6 address in brackets.
+    hostname: String,
+    /// Empty for the default port of the scheme.
+    port: String,
+    /// The path with the query, as it goes on the wire.
+    target: String,
+    href: String,
+}
+
+impl Address {
+    fn of(url: &url::Url) -> Address {
+        Address {
+            protocol: url.protocol(),
+            hostname: url.hostname(),
+            port: url.port(),
+            target: format!("{}{}", url.pathname(), url.search()),
+            href: url.href(),
+        }
+    }
+
+    fn secure(&self) -> bool {
+        self.protocol == "https:"
+    }
+
+    fn number(&self) -> u16 {
+        self.port.parse().unwrap_or(if self.secure() { 443 } else { 80 })
+    }
+
+    /// The host without the brackets of an IPv6 address.
+    fn host(&self) -> &str {
+        let name = self.hostname.as_str();
+        name.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(name)
+    }
+
+    /// The value of the header `host`, and what stands behind the scheme of a request to a proxy.
+    fn authority(&self) -> String {
+        if self.port.is_empty() {
+            self.hostname.clone()
+        } else {
+            format!("{}:{}", self.hostname, self.port)
+        }
+    }
+}
+
+fn url_of(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<Address, Refusal> {
+    let base = url::parse(base_url).ok_or_else(leaves_base)?;
+    let joined = format!("{}{}{}", base.origin(), base.pathname(), segments.join("/"));
+    let mut url = url::parse(&joined).ok_or_else(leaves_base)?;
     if !query.is_empty() {
         let pairs = query
             .iter()
             .map(|(n, v)| format!("{}={}", js::encode_form(n), js::encode_form(v)));
-        url.set_query(Some(&pairs.collect::<Vec<_>>().join("&")));
+        let search = pairs.collect::<Vec<_>>().join("&");
+        // `hash` is empty also for a "#" with nothing behind it, which the address keeps.
+        let fragment = if url.hash().is_empty() && url.href().ends_with('#') {
+            "#".into()
+        } else {
+            url.hash()
+        };
+        let set = format!("{}{}?{search}{fragment}", url.origin(), url.pathname());
+        url = url::parse(&set).ok_or_else(leaves_base)?;
     }
-    if url.origin() != base.origin() || !url.path().starts_with(base.path()) || url.fragment().is_some() {
+    if url.origin() != base.origin() || !url.pathname().starts_with(&base.pathname()) || !url.hash().is_empty() {
         return Err(leaves_base());
     }
-    Ok(url)
+    Ok(Address::of(&url))
 }
 
 /// The URL of a request: the origin and path of the base, then the segments, then the query. It keeps the base's origin
 /// and starts with its path, or the request is refused.
 pub fn build_url(base_url: &str, segments: &[String], query: &[(String, String)]) -> Result<String, Refusal> {
-    Ok(url_of(base_url, segments, query)?.into())
+    Ok(url_of(base_url, segments, query)?.href)
 }
 
 /// The host and port of a target's URL for a service tunnel, the port of its scheme when it names none; an IPv6 host
 /// keeps its brackets. Empty for what is no URL.
 pub fn url_address(base_url: &str) -> String {
-    let parts = Url::parse(base_url).ok().and_then(|url| {
-        let port = url.port_or_known_default()?;
-        Some(format!("{}:{port}", url.host_str()?))
-    });
-    parts.unwrap_or_default()
+    let address = url::parse(base_url).map(|url| Address::of(&url));
+    address.map_or_else(String::new, |a| format!("{}:{}", a.hostname, a.number()))
 }
 
 /// The headers in the order `fetch` sent them: host, connection close, the given ones with accept and the content type,
 /// those that `fetch` added unless a given one has the name, and the length. `None` for what Node refuses to send.
-fn request_headers(url: &Url, request: &Request, given: &[(String, String)]) -> Option<HeaderMap> {
+fn request_headers(url: &Address, request: &Request, given: &[(String, String)]) -> Option<HeaderMap> {
     fn set(list: &mut Vec<(String, String)>, name: &str, value: &str) {
         match list.iter_mut().find(|(known, _)| known == name) {
             Some((_, old)) => value.clone_into(old),
@@ -134,16 +187,12 @@ fn request_headers(url: &Url, request: &Request, given: &[(String, String)]) -> 
         set(&mut own, "content-type", "application/json");
     }
     let mut list = Vec::new();
-    let host = url.host_str()?;
-    let host = url
-        .port()
-        .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
-    set(&mut list, "host", &host);
+    set(&mut list, "host", &url.authority());
     set(&mut list, "connection", "close");
     for (name, value) in &own {
         set(&mut list, name, sent_value(value));
     }
-    let encodings = if url.scheme() == "https" {
+    let encodings = if url.secure() {
         "br, gzip, deflate"
     } else {
         "gzip, deflate"
@@ -214,12 +263,6 @@ async fn driven<T>(connection: &mut Option<Pin<Box<Connection>>>, work: impl Fut
     }
 }
 
-/// The host of a URL without the brackets of an IPv6 address.
-fn host_of(url: &Url) -> Option<&str> {
-    let host = url.host_str()?;
-    Some(host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host))
-}
-
 /// The way of a request.
 #[derive(Clone, Copy)]
 enum Way<'a> {
@@ -238,13 +281,12 @@ async fn secured(stream: Box<dyn Duplex>, host: &str) -> Result<Box<dyn Duplex>,
 }
 
 /// Asks the proxy for a tunnel to the target (CONNECT). Only a 200 gives one.
-async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Url, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
+async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Address, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
     // Node sends nothing for a target that is an IPv6 address.
-    let name = url
-        .host_str()
-        .filter(|name| !name.starts_with('['))
-        .ok_or(NoReply(None))?;
-    let port = url.port_or_known_default().ok_or(NoReply(None))?;
+    if url.hostname.starts_with('[') {
+        return Err(NoReply(None));
+    }
+    let (name, port) = (&url.hostname, url.number());
     let login = proxy.authorization.as_ref();
     let login = login.map_or_else(String::new, |value| format!("proxy-authorization: {value}\r\n"));
     let ask = format!("CONNECT {name}:{port} HTTP/1.1\r\n{login}host: {name}:{port}\r\n\r\n");
@@ -265,11 +307,10 @@ async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Url, proxy: &Proxy) -> Res
     Ok(stream)
 }
 
-async fn connect(url: &Url, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
-    let host = host_of(url).ok_or(NoReply(None))?;
-    let secure = url.scheme() == "https";
+async fn connect(url: &Address, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
+    let (host, secure) = (url.host(), url.secure());
     let stream = match way {
-        Way::Direct => open(host, url.port_or_known_default().ok_or(NoReply(None))?).await?,
+        Way::Direct => open(host, url.number()).await?,
         Way::Tunnel(tunnel) => tunnel.connect().await.map_err(|_| NoReply(None))?,
         Way::Proxy(proxy) => {
             let mut stream = open(&proxy.host, proxy.port).await?;
@@ -291,10 +332,10 @@ async fn connect(url: &Url, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
 }
 
 /// Sends the request and waits for the head of the reply.
-async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Reply, NoReply> {
+async fn exchange(url: &Address, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Reply, NoReply> {
     // A plain request goes to the proxy itself, with the whole address as its target.
     let plain_proxy = match way {
-        Way::Proxy(proxy) if url.scheme() == "http" => Some(proxy),
+        Way::Proxy(proxy) if !url.secure() => Some(proxy),
         _ => None,
     };
     let target = match plain_proxy {
@@ -304,9 +345,9 @@ async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way
                 headers.insert("proxy-authorization", value);
             }
             headers.insert("proxy-connection", HeaderValue::from_static("close"));
-            &url[..Position::AfterQuery]
+            format!("{}//{}{}", url.protocol, url.authority(), url.target)
         }
-        None => &url[Position::BeforePath..Position::AfterQuery],
+        None => url.target.clone(),
     };
     let stream = connect(url, way).await?;
     let (mut sender, connection) = http1::Builder::new()
@@ -435,17 +476,14 @@ async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal
             () = stop => {}
         }
     });
-    let refused_port = url.port().is_some_and(|port| BAD_PORTS.contains(&port));
+    let refused_port = url.port.parse().is_ok_and(|port| BAD_PORTS.contains(&port));
     let headers = request_headers(&url, call.request, call.headers);
     let Some(headers) = headers.filter(|_| !refused_port) else {
         return Ok(unreachable(None));
     };
     let chosen = match call.tunnel {
         Some(_) => Ok(None),
-        None => {
-            let port = url.port_or_known_default().unwrap_or_default();
-            proxies.choose(url.scheme() == "https", host_of(&url).unwrap_or_default(), port)
-        }
+        None => proxies.choose(url.secure(), url.host(), url.number()),
     };
     let Ok(chosen) = chosen else {
         return Ok(unreachable(None));
