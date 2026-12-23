@@ -303,6 +303,15 @@ mod tests {
         assert_eq!(secret_like("", "12345678-1234-1234-1234-123456789012"), None);
     }
 
+    // The recorded answers of targetWarnings hold no warning: here one rule of the allow list gives one.
+    #[test]
+    fn the_warnings_of_a_target_without_its_own_are_those_of_its_allow_rules() {
+        let target = serde_json::json!({"allow": ["regex((a+)+b)"]});
+        let warnings = target_warnings(None, target.as_object().unwrap());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("slow"), "{warnings:?}");
+    }
+
     // test/secret-like.test.js
     #[test]
     fn a_strength_is_strong_or_nothing() {

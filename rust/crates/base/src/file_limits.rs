@@ -1012,6 +1012,48 @@ mod tests {
         assert_eq!(found, Some(Reach::System));
     }
 
+    // The state folder is written through a link: the name that its identity is known by is the real one, not the
+    // written one.
+    #[test]
+    fn the_real_path_of_the_state_folder_is_its_known_name() {
+        let w = world("first-name", "real/st");
+        symlink(format!("{}/real", w.base), format!("{}/link", w.base)).unwrap();
+        let mut env = w.env.clone();
+        env.insert("KSPROXY_STATE_DIR".into(), format!("{}/link/st", w.base));
+        let proj = format!("{}/proj", w.base);
+        let checker = LimitsChecker::on_platform("darwin", Box::new(look_at), &proj, &env, false, false).unwrap();
+        let real = format!("{}/real/st", w.base);
+        let id = look_at(&real).unwrap().id;
+        assert_eq!(checker.known.get(&id), Some(&real));
+    }
+
+    // Nothing is there yet to be known by what it is, so the second path is told by its letters.
+    #[test]
+    fn a_state_folder_that_is_not_there_yet_is_found_behind_the_data_volume_too() {
+        let w = world("later", "st");
+        let mut env = w.env.clone();
+        env.insert("KSPROXY_STATE_DIR".into(), format!("{}/later", w.base));
+        let proj = format!("{}/proj", w.base);
+        let mut checker = LimitsChecker::on_platform("darwin", Box::new(look_at), &proj, &env, false, false).unwrap();
+        let word = format!("/System/Volumes/Data{}/later/x", w.base);
+        assert_eq!(checker.check(&word), Some(Reach::State));
+    }
+
+    // A word that ends at a folder of the system in other letters: it is one only under the name that it is known by.
+    #[test]
+    fn a_folder_of_the_system_is_one_after_it_is_known_by_its_name() {
+        let w = world("mapped", "st");
+        let proj = format!("{}/proj", w.base);
+        // A Mac has neither /proc nor /sys, and its /dev knows the case of a name.
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        for word in ["/PROC", "/Sys", "/dev/FD"] {
+            let found = on_a_mac(&w, &proj, &w.env, false, false).check(word);
+            assert_eq!(found, Some(Reach::System), "{word}");
+        }
+    }
+
     #[test]
     fn a_state_folder_with_a_separator_in_its_path() {
         for sign in ['@', ':', ',', '='] {

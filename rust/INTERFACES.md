@@ -64,7 +64,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 
 | Circle | Made by | Where it goes |
 | --- | --- | --- |
-| start ↔ commands | `start.js`, `start-many.js` use `owner-ports.js` (`ownerForwards`, `ownerPorts`, `sharedWarning`, `withoutLocalPort`, `OWNER_LABEL`); `commands` uses `start` | the whole file into `ksp-start` |
+| start ↔ commands | `start.js`, `start-many.js` use `owner-ports.js` (`ownerForwards`, `ownerPorts`, `withoutLocalPort`, `OWNER_LABEL`); `commands` uses `start` | the whole file into `ksp-start` |
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
@@ -2026,7 +2026,7 @@ What a word of a command may not reach (`limitsChecker` of src/secret-file.js), 
 
 Reading a file of ksproxy's own with a limit; the certificates are not ported yet.
 
-- `const MAX_FILE_BYTES: u64`: The most bytes that is read from a file of ksproxy's own: the inventory, the inventory of another project, the TLS files of --listen and the extra CA files.
+- `const MAX_FILE_BYTES: u64`: The most bytes that is read from a file of ksproxy's own: the inventory, the inventory of another project, the TLS files of expose and the extra CA files.
 - `struct FileProblem`: Why a file is not read, as a refusal says it after the file's name.
 - `enum ReadError`: Why `read_limited_file` gave no bytes.
 - `fn ReadError::message(&self, file: &str) -> String`: The message of the error that the JavaScript throws for `file`.

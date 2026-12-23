@@ -16,7 +16,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 
 /// The most bytes that is read from a file of ksproxy's own: the inventory, the inventory of another project, the TLS
-/// files of --listen and the extra CA files.
+/// files of expose and the extra CA files.
 pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Why a file is not read, as a refusal says it after the file's name.
