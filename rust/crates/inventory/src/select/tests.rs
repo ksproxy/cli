@@ -1,9 +1,10 @@
 // test/select.test.js and test/select-extra.test.js.
 
 use super::*;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn initial(count: usize) -> State {
     State {
@@ -446,4 +447,137 @@ fn the_end_of_the_picker_ends_the_wait_also_with_input_there() {
     assert!(wait_for_input(input.as_raw_fd(), &woken));
     wake.write_all(&[0]).unwrap();
     assert!(!wait_for_input(input.as_raw_fd(), &woken));
+}
+
+// A source of pieces that stays with the test, as the reader of the program stays with the program.
+#[derive(Clone, Default)]
+struct Shared {
+    pieces: Arc<Mutex<VecDeque<io::Result<Vec<u8>>>>>,
+    calls: Arc<AtomicUsize>,
+    dropped: Arc<AtomicUsize>,
+    // Not ready until it says so: nothing is taken before that.
+    closed: Arc<AtomicBool>,
+}
+
+impl Shared {
+    fn with(pieces: &[&[u8]]) -> Shared {
+        let shared = Shared::default();
+        let pieces = pieces.iter().map(|piece| Ok(piece.to_vec()));
+        shared.pieces.lock().unwrap().extend(pieces);
+        shared
+    }
+
+    fn chunks(&self) -> Chunks {
+        struct Held(Shared);
+        impl Source for Held {
+            fn next(&mut self) -> Boxed<'_, Option<io::Result<Vec<u8>>>> {
+                self.0.calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    while self.0.closed.load(Ordering::SeqCst) {
+                        tokio::task::yield_now().await;
+                    }
+                    self.0.pieces.lock().unwrap().pop_front()
+                })
+            }
+        }
+        impl Drop for Held {
+            fn drop(&mut self) {
+                self.0.dropped.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        Chunks::from_source(Box::new(Held(self.clone())))
+    }
+
+    fn left(&self) -> usize {
+        self.pieces.lock().unwrap().len()
+    }
+
+    fn drops(&self) -> usize {
+        self.dropped.load(Ordering::SeqCst)
+    }
+}
+
+#[tokio::test]
+async fn a_piece_behind_the_one_that_ends_the_picker_stays_in_the_source() {
+    let source = Shared::with(&[b"\r", b"next\n"]);
+    let (_send, stop) = watch::channel(false);
+    let (screen, mut output) = (Fake::default(), Output::default());
+    let mut input = source.chunks();
+    let got = raw_checkbox("Pick", &items(), &mut input, &mut output, &screen, stop).await;
+    assert_eq!(got, Ok(Some(vec![])));
+    assert_eq!((source.calls.load(Ordering::SeqCst), source.left()), (1, 1));
+    drop(input);
+    assert_eq!(source.drops(), 1);
+
+    let source = Shared::with(&[b"2\n", b"next\n"]);
+    let mut input = source.chunks();
+    let got = line_checkbox("Pick", &items(), &mut input, &mut Output::default()).await;
+    assert_eq!(got, Ok(Some(vec![1])));
+    assert_eq!(source.left(), 1);
+    drop(input);
+    assert_eq!(source.drops(), 1);
+}
+
+#[tokio::test]
+async fn a_picker_that_is_dropped_or_stopped_takes_nothing() {
+    let source = Shared::with(&[b"\r"]);
+    source.closed.store(true, Ordering::SeqCst);
+    let (_send, stop) = watch::channel(false);
+    let (screen, mut output, items) = (Fake::default(), Output::default(), items());
+    let mut input = source.chunks();
+    {
+        let picking = raw_checkbox("Pick", &items, &mut input, &mut output, &screen, stop);
+        tokio::select! {
+            biased;
+            got = picking => panic!("{got:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    assert!(screen.restored());
+    drop(input);
+    assert_eq!((source.left(), source.drops()), (1, 1));
+
+    // A stop that is there already: no piece is asked for.
+    let source = Shared::with(&[b"\r"]);
+    let (stop_now, stop) = watch::channel(true);
+    let got = raw_checkbox(
+        "Pick",
+        &items,
+        &mut source.chunks(),
+        &mut output,
+        &Fake::default(),
+        stop,
+    )
+    .await;
+    drop(stop_now);
+    assert_eq!(got, Ok(None));
+    assert_eq!(
+        (source.calls.load(Ordering::SeqCst), source.left(), source.drops()),
+        (0, 1, 1)
+    );
+}
+
+#[tokio::test]
+async fn an_error_and_an_end_of_a_source_are_as_those_of_a_channel() {
+    for numbered in [false, true] {
+        for broken in [false, true] {
+            let source = Shared::default();
+            if broken {
+                let error = Err(io::Error::other("input broke"));
+                source.pieces.lock().unwrap().push_back(error);
+            }
+            let (_send, stop) = watch::channel(false);
+            let (screen, mut output) = (Fake::default(), Output::default());
+            let mut input = source.chunks();
+            let got = if numbered {
+                line_checkbox("Pick", &items(), &mut input, &mut output).await
+            } else {
+                raw_checkbox("Pick", &items(), &mut input, &mut output, &screen, stop).await
+            };
+            let want = if broken { Err("input broke".into()) } else { Ok(None) };
+            assert_eq!(got, want, "{numbered} {broken}");
+            drop(input);
+            assert_eq!(source.drops(), 1);
+        }
+    }
 }
