@@ -1653,11 +1653,10 @@ async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
     let wait = w.at("exit-wait");
     w.put("exit-wait", "");
     w.world.env.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
-    w.world.env.insert("KSPROXY_FAKE_STREAM".into(), "exit 1".into());
+    // A port forward through a new server: no target holds its connection.
     w.project(
         "shop",
-        json!({"targets": {"http": [{"name": "api", "baseUrl": "http://api.example.com/", "allow": ["GET /x"],
-            "tunnel": {"host": "deploy@bastion1.example.com"}}]}}),
+        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": 15432}]}}),
     );
     let run = Running::new(&w, &["--project", "shop"]);
     until("the close", || {
