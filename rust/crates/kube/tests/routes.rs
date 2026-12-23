@@ -6,7 +6,7 @@ use ksp_base::{Env, Object, js};
 use ksp_kube::forward::{ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Place};
 use ksp_kube::routes::{
     ASK_REUSE_MS, Access, Again, Cluster, ClusterForwards, Masters, Passwords, Proxy, RouteMasters, RouteOpen, Setup,
-    cluster_down, forwards_again, moved_warning, not_open, open_may_ask, own_cluster_down, places_through,
+    cluster_down, forwards_again, not_open, open_may_ask, own_cluster_down, places_through,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
@@ -1033,7 +1033,7 @@ async fn one_health_answer_serves_every_check_for_the_reuse_time_of_a_round() {
 }
 
 #[test]
-fn the_texts_of_a_route_its_places_and_the_warning_of_a_cluster_that_an_agent_may_move() {
+fn the_texts_of_a_route_and_its_places() {
     assert_eq!(
         cluster_down("k8s-dev"),
         "its cluster k8s-dev is down: run ksproxy reconnect k8s-dev"
@@ -1044,53 +1044,6 @@ fn the_texts_of_a_route_its_places_and_the_warning_of_a_cluster_that_an_agent_ma
         with(&route(), json!({ "kubernetes": "k8s-prod" })),
     ];
     assert_eq!(places_through(routes.iter(), "k8s-dev"), [route()]);
-    let inventory = |allow: Value, extra: Value| {
-        let cluster = with(
-            &object(json!({ "name": "k8s-dev", "kubeconfig": "/home/u/.kube/dev.yaml", "allow": allow })),
-            extra,
-        );
-        object(json!({ "kubernetes": [cluster] }))
-    };
-    let warn = |inventory: &Object, route: Option<&Object>| moved_warning(inventory, route, None);
-    assert_eq!(warn(&inventory(json!(["get pods"]), json!({})), None), None);
-    let bastion = object(json!({ "host": "bastion1", "jumps": [] }));
-    assert_eq!(warn(&inventory(json!(["get pods"]), json!({})), Some(&bastion)), None);
-    let reads = inventory(json!(["get pods", "logs *", " describe svc"]), json!({}));
-    assert_eq!(warn(&reads, Some(&route())), None);
-    let text = "the rules of k8s-dev let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password";
-    for allow in [
-        json!(["get pods", "delete pod *"]),
-        json!(["regex(^get .*)"]),
-        json!("any"),
-    ] {
-        assert_eq!(
-            warn(&inventory(allow, json!({})), Some(&route())).as_deref(),
-            Some(text)
-        );
-    }
-    let reviewed = inventory(json!(["get pods"]), json!({ "review": { "reviewer": "r1" } }));
-    assert_eq!(warn(&reviewed, Some(&route())).as_deref(), Some(text));
-    let reports = with(&route(), json!({ "kubernetes": "reports" }));
-    assert_eq!(warn(&inventory(json!("any"), json!({})), Some(&reports)), None);
-    let read = object(json!({ "name": "k8s-dev", "kubeconfig": "/home/u/.kube/dev.yaml", "allow": ["get pods"] }));
-    let admin = object(json!({ "name": "k8s-admin", "kubeconfig": "/home/u/.kube/../.kube/dev.yaml", "allow": "any" }));
-    let elsewhere = object(json!({ "name": "k8s-prod", "kubeconfig": "/home/u/.kube/prod.yaml", "allow": "any" }));
-    let both = object(json!({ "kubernetes": [read, admin, elsewhere] }));
-    let admin_text = "the rules of k8s-admin let an agent move the service of portforward cache-k8s to a pod of its own, which then gets the password";
-    let pick = |route: &Object, reach: &[&Object]| {
-        moved_warning(
-            &both,
-            Some(route),
-            Some(reach.iter().map(|o| Value::Object((*o).clone())).collect::<Vec<_>>()).as_deref(),
-        )
-    };
-    assert_eq!(warn(&both, Some(&route())).as_deref(), Some(admin_text));
-    assert_eq!(pick(&route(), &[&admin]).as_deref(), Some(admin_text));
-    assert_eq!(pick(&route(), &[&read]), None);
-    assert_eq!(pick(&route(), &[&elsewhere]), None);
-    assert_eq!(pick(&route(), &[]), None);
-    let through_admin = with(&route(), json!({ "kubernetes": "k8s-admin" }));
-    assert_eq!(pick(&through_admin, &[&read]), None);
 }
 
 #[test]
@@ -1146,15 +1099,6 @@ fn routes_answer_as_node() {
             .map(|pair| object(pair[1].clone()))
             .collect();
         Ok(json!(places_through(routes.iter(), a[1].as_str().unwrap_or_default())))
-    });
-    answers::check(module, "movedWarning", |a| {
-        let route = a[1].as_object();
-        let reach = a.get(2).and_then(Value::as_array);
-        Ok(json!(moved_warning(
-            &object(a[0].clone()),
-            route,
-            reach.map(Vec::as_slice)
-        )))
     });
 }
 

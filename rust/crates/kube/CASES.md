@@ -201,11 +201,11 @@ test/kind-contract.js: `contract`.
 | the stop reaches the start of a proxy: closeAll, or the signal of openAgain, aborts the signal of its open | `routes`: `the_stop_reaches_the_start_of_a_proxy` |
 | closeCluster: ends the proxy and says the cluster is down until openAgain; false for a cluster with none | `routes`: `close_cluster_ends_the_proxy_and_the_cluster_is_down_until_open_again` |
 | closeAll: waits for an open, closes every proxy, and nothing opens or connects after it | `routes`: `close_all_waits_for_an_open_closes_every_proxy_and_nothing_opens_after_it` |
-| routeMasters: a host of a cluster goes to the forwards, every other to the ssh connections; closeAll closes both | `routes`: `an_open_again_that_keeps_a_proxy_wins_over_a_check_that_began_before_it` |
-| the texts of a route through a cluster, its places, and the warning of a cluster on which an agent may move it | `routes`: `one_health_answer_serves_every_check_for_the_reuse_time_of_a_round` |
-| forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again | `routes`: `the_texts_of_a_route_its_places_and_the_warning_of_a_cluster_that_an_agent_may_move` |
-| openAgain that keeps a proxy that answers wins over a check that began before it | `routes`: `a_reconnect_whose_forwards_did_not_open_again_is_a_warning` |
-| one health answer serves every check of a proxy for ASK_REUSE_MS of the same round, also one still waiting | `routes`: `routes_answer_as_node` |
+| routeMasters: a host of a cluster goes to the forwards, every other to the ssh connections; closeAll closes both | `routes`: `route_masters_send_a_cluster_host_to_the_forwards_and_every_other_to_ssh` |
+| the text of a cluster that is down, and the places of the routes through one cluster | `routes`: `the_texts_of_a_route_and_its_places` |
+| forwardsAgain: the result of a reconnect of a cluster, and a WARN when its forwards did not open again | `routes`: `a_reconnect_whose_forwards_did_not_open_again_is_a_warning` |
+| openAgain that keeps a proxy that answers wins over a check that began before it | `routes`: `an_open_again_that_keeps_a_proxy_wins_over_a_check_that_began_before_it` |
+| one health answer serves every check of a proxy for ASK_REUSE_MS of the same round, also one still waiting | `routes`: `one_health_answer_serves_every_check_for_the_reuse_time_of_a_round` |
 
 ## test/kube-forward.test.js
 

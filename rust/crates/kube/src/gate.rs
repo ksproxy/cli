@@ -470,10 +470,18 @@ fn path_list(value: &Value) -> Vec<String> {
         .collect()
 }
 
+/// The real path as the system names it: on macOS in the letters of the disk. A path with a start of `MAC_STARTS` has
+/// none there.
+fn named(real: &str, platform: &str) -> Option<String> {
+    let real = paths::drop_data_volume(real, platform);
+    let under = |start: &&str| real.strip_prefix(*start).is_some_and(|rest| rest.starts_with('/'));
+    (platform != "darwin" || !paths::MAC_STARTS.iter().any(under)).then_some(real)
+}
+
 fn real_path(path: &str) -> Option<String> {
     let resolved = js::path::resolve(&[path]).ok()?;
     let real = fs::canonicalize(resolved).ok()?;
-    Some(real.to_string_lossy().into_owned())
+    named(&real.to_string_lossy(), paths::PLATFORM)
 }
 
 fn manifest_refusal(flag: &str, value: Option<&str>, options: &Options<'_>) -> Option<Gate> {
@@ -792,4 +800,26 @@ pub fn hard_refusal(
 /// Whether the verb only reads.
 pub(crate) fn reads(verb: &str) -> bool {
     READ_VERBS.contains(&verb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::named;
+
+    // src/kinds/kubernetes/cluster.js, realpathOrNull
+    #[test]
+    fn a_real_path_is_named_as_the_system_names_it() {
+        let kept = |real: &str, platform| named(real, platform);
+        assert_eq!(kept("/System/Volumes/Data/w/a", "darwin").as_deref(), Some("/w/a"));
+        assert_eq!(
+            kept("/System/Volumes/Data/w/a", "linux").as_deref(),
+            Some("/System/Volumes/Data/w/a")
+        );
+        for start in ["/.nofollow", "/.resolve", "/.vol"] {
+            assert_eq!(kept(&format!("{start}/w/a"), "darwin"), None, "{start}");
+            assert_eq!(kept(start, "darwin").as_deref(), Some(start));
+            assert!(kept(&format!("{start}/w/a"), "linux").is_some());
+        }
+        assert_eq!(kept("/.volume/a", "darwin").as_deref(), Some("/.volume/a"));
+    }
 }
