@@ -652,22 +652,26 @@ struct Times {
 // shows it, with process numbers, program names and descriptors alone, since an argument can be a secret. Not in a
 // build for users.
 #[cfg(all(target_os = "macos", debug_assertions))]
-fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, looks: u32, times: Times) {
+fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, looks: u32, times: Times, cut: Instant) {
     let Some(fd) = stream.as_ref().map(AsRawFd::as_raw_fd) else {
         return;
     };
     let readable = readable(stream);
-    let started = times.started.elapsed();
-    let reaped = times.reaped.map(|at| at.elapsed());
+    let lived = cut.duration_since(times.started);
+    let noticed = times.reaped.map(|at| at.duration_since(times.started));
     let env = Env::from([("PATH".into(), "/usr/sbin:/usr/bin:/bin".into())]);
+    // A holder that left while lsof was getting there is not in its list: an empty list is read by these two times.
+    let asked = cut.elapsed();
     let listed = run_sync("lsof", &["-nP", "-w", "-F", "pcfdn"], &env, Duration::from_secs(10));
+    let answered = cut.elapsed();
     let listing = listed.map(|(_, out)| String::from_utf8_lossy(&out).into_owned());
     let held = listing
         .as_deref()
         .map(|listing| holders(listing, std::process::id(), fd));
     eprintln!(
-        "{name} of the program {child:?} did not end: started {started:?} and reaped {reaped:?} before the cut, \
-         descriptor {fd}, readable {readable} after {looks} looks, ends of the other side {held:?}"
+        "{name} of the program {child:?} did not end: cut {lived:?} after its start, its exit noticed {noticed:?} after \
+         its start, descriptor {fd}, readable {readable} after {looks} looks, lsof started {asked:?} and returned \
+         {answered:?} after the cut, ends of the other side {held:?}"
     );
 }
 
@@ -852,8 +856,9 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     #[cfg(all(target_os = "macos", debug_assertions))]
                     {
-                        say_holders(&stdout, "standard output", pid, looks, times);
-                        say_holders(&stderr, "standard error", pid, looks, times);
+                        let cut = Instant::now();
+                        say_holders(&stdout, "standard output", pid, looks, times, cut);
+                        say_holders(&stderr, "standard error", pid, looks, times, cut);
                     }
                     ran.cut_off = true;
                     break;
