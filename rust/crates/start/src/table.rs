@@ -2,6 +2,7 @@
 //! open, and a summary. `ksproxy portforward` prints the same.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ksp_base::audit::{self, FieldOptions, Fields, PORT_KIND};
@@ -188,9 +189,43 @@ struct Table {
     done: watch::Sender<bool>,
 }
 
+/// The part of the shared table of one session of `start_many` (`holdPart`): once the session is left out, its finish
+/// counts only at `release`, and the summary of that goes to `write`.
+pub(crate) struct Part {
+    leaving: AtomicBool,
+    released: watch::Sender<bool>,
+    // The project of a finish that waits for the release.
+    pending: Mutex<Option<Option<String>>>,
+    write: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+impl Part {
+    pub(crate) fn new(write: Box<dyn Fn(&str) + Send + Sync>) -> Arc<Part> {
+        Arc::new(Part {
+            leaving: AtomicBool::new(false),
+            released: watch::Sender::new(false),
+            pending: Mutex::new(None),
+            write,
+        })
+    }
+
+    /// The session began to end with nothing open: it will be left out.
+    pub(crate) fn leave(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn leaving(&self) -> bool {
+        self.leaving.load(Ordering::SeqCst)
+    }
+
+    fn pending(&self) -> MutexGuard<'_, Option<Option<String>>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// The table of one run; a clone is the same table.
 #[derive(Clone)]
-pub struct StartTable(Arc<Table>);
+pub struct StartTable(Arc<Table>, Option<Arc<Part>>);
 
 // The fields of a line, as `logFields`. The table has no list of kinds: the label of a row is that of its chosen target.
 fn fields(entry: &Object, project: Option<&str>, several: bool, said: bool) -> Option<Fields> {
@@ -210,7 +245,7 @@ impl StartTable {
             let about = shown_description(item.description.as_deref());
             (name, (sanitize_for_terminal(&item.kind), about))
         });
-        StartTable(Arc::new(Table {
+        let table = Arc::new(Table {
             widths: Widths::of(targets, several),
             several,
             chosen: chosen.collect(),
@@ -222,7 +257,13 @@ impl StartTable {
                 ended: false,
             }),
             done: watch::Sender::new(false),
-        }))
+        });
+        StartTable(table, None)
+    }
+
+    /// The same table as one session of `start_many` gets it.
+    pub(crate) fn part(&self, part: Arc<Part>) -> StartTable {
+        StartTable(self.0.clone(), Some(part))
     }
 
     fn run(&self) -> MutexGuard<'_, Run> {
@@ -326,6 +367,32 @@ impl StartTable {
 
     /// Ends once every project finished, or the table was closed; the one that finishes last writes the summary.
     pub fn finish<'a>(&'a self, project: Option<&'a str>, write: &'a (dyn Fn(&str) + Send + Sync)) -> Boxed<'a, ()> {
+        let Some(part) = self.1.as_ref().filter(|part| part.leaving()) else {
+            return self.finish_now(project, write);
+        };
+        *part.pending() = Some(project.map(str::to_owned));
+        let (mut released, mut done) = (part.released.subscribe(), self.0.done.subscribe());
+        Box::pin(async move {
+            // The senders live in `self`.
+            let _ = released.wait_for(|released| *released).await;
+            let _ = done.wait_for(|ended| *ended).await;
+        })
+    }
+
+    /// The line that says the session of this part is left out was written: its finish counts now, also when nobody
+    /// waits for it.
+    pub(crate) fn release(&self) {
+        let Some(part) = &self.1 else {
+            return;
+        };
+        part.released.send_replace(true);
+        let pending = part.pending().take();
+        if let Some(project) = pending {
+            drop(self.finish_now(project.as_deref(), &*part.write));
+        }
+    }
+
+    fn finish_now<'a>(&'a self, project: Option<&'a str>, write: &(dyn Fn(&str) + Send + Sync)) -> Boxed<'a, ()> {
         // At the call, as in the JavaScript: a project has finished also when nobody waits to the end.
         let last = {
             let mut run = self.run();

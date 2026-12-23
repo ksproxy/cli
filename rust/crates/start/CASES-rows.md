@@ -123,13 +123,6 @@ Every case runs a whole start. The part that `Rows` does is tested above.
 | a project with only ports of the owner starts; a port that is taken is skipped, and then nothing could be opened | with start |
 | ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open | with start |
 
-### test/owner-ports-projects.test.js
-
-| Case | Test |
-| --- | --- |
-| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | with start |
-| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | with start |
-
 ### test/portforward-flag.test.js
 
 | Case | Test |
@@ -414,3 +407,99 @@ Measured with `-C instrument-coverage` over the six modules: 1771 lines, 53 with
 | `reconnect_cli::Hooks::own`, the opener | it opens a real browser, and uses `without_variables` of the other half. Root: `ksproxy/tests/reconnect.rs` |
 | the waits after a failed `accept` (owner_ports) | no test can make `accept` fail |
 | a said line without fields (table), an input that is no list after `input_typed` (rule_tester), a checked address that is no URL and `Message::End` in the closure of `ask_control` (reconnect_cli) | no input reaches them |
+
+## `startMany` (`src/many_tests.rs`, with a stand-in for the start of one project)
+
+Also: `a_session_that_gives_1_is_a_failed_run`, `names_that_are_given_go_to_every_start_as_they_are`, `a_signal_counts_as_a_stop_as_soon_as_it_is_sent`, `a_page_that_does_not_open_leaves_the_run_without_one`, `a_start_that_is_dropped_ends_its_sessions`.
+
+### test/start-many.test.js
+
+| Case | Test |
+| --- | --- |
+| LineStream: whole lines with the prefix, a partial line waits, flush ends it, the columns of the real stream, errors passed on | `a_line_stream_writes_whole_lines_with_the_prefix` (`writeWhole` is `Rows::text`; a write gives its error back) |
+| wrapProcess: its own events, the two prefixed streams and the real stdin, pid and execPath | no form: a session gets a `Host` of its own; `every_line_carries_its_project_and_ctrl_c_stops_all_with_0` |
+| projectUrl: /mcp for the default, /p/NAME/mcp for a project, on the first address without a zone, else with %25 | ksp-wire (`project_url`) |
+| servedEnvs: each project with the env less every credential variable of every listed project | the other half (`targets::served_envs`) |
+| takeProject: a list only for start, default as no project, a name twice refused | commands |
+| the command line: lists and the kind flags of several projects, each a usage error | commands |
+| --log-format: without a value, given twice, a pattern it cannot read, or on doctor, each a usage error before anything opens | commands |
+| the usage names the forms of start with a list of projects, with every project and with a log format | commands |
+| three projects with --all: every line carries its project, each session reaches only its own targets, Ctrl-C stops all with 0 | with start |
+| two projects with names of different lengths: every log line on both streams has its columns in the same places, and no prefix | with start |
+| each log line is cut at the width of the stream it goes to and coloured as it allows, read again for each line: a terminal that is resized, and a file | with start |
+| --log-format json with two projects: each log line is one JSON object, its project first, and every other line keeps its prefix | with start |
+| --log-format with a pattern and two projects: every log line in the pattern, the name column as wide as the longest chosen name | with start |
+| --log-format with one project: the default, a pattern and json, each for every log line, the other lines as before | with start |
+| a session that cannot open stops the others: exit 1 | with start |
+| --portforward of one project: the ports come by the flag, and a cluster that is not picked opens for them only | with start |
+| a session that stops on its own stops the others | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others`; with start |
+| --tls-cert and --tls-key may come from a process substitution, <(...); a named pipe, a device or a file over 4 MiB is refused at once | with start |
+| each pre-check in order: the first failure is printed, exit 1, and nothing opens | `each_pre_check_in_order_stops_before_anything_opens`; the rest of it with start |
+| several projects without --all: the picker of each project reads its keys from the terminal | `each_pre_check_in_order_stops_before_anything_opens`; the keys of the picker: with start |
+| the picker once per project: each session opens what was picked for it, as kind flags | `the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key`; with start |
+| a session whose start rejects: its error with its project, the others stop, exit 1 | `a_session_that_ends_on_its_own_or_cannot_start_stops_the_others` |
+| a project name that breaks the rule rejects before anything opens | `each_pre_check_in_order_stops_before_anything_opens` |
+| startMany with one project: its own errors carry no project prefix, and a port flag reaches its start | with start |
+| an error of the real output reaches every session, and so does a fatal error | with start |
+| --all-projects opens the default and every project by name, whatever project the environment names, and says the one entry once | with start |
+| --all-projects with one project: its prefix is shown, its name in the log lines, and the hint for every project is said once | with start |
+| a list of projects says the one entry too, once, and one project does not | `every_line_carries_its_project_and_ctrl_c_stops_all_with_0`, `one_project_has_no_prefix_and_no_hint_of_every_project` |
+| --all-projects skips a project that runs, with its line, loads nothing of it, and opens the others | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
+| --all-projects: an inventory of a running project that is not JSON stops nobody, but no local target and no target with a port of the others opens | with start |
+| --all-projects with every project running: a line for each, one that says so, exit 1, and nothing opens | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
+| --all-projects: a wrong inventory of a project that does not run stops the start before anything opens, with the name of the project | `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing` |
+| --all-projects needs --all without a terminal, also when one project is left | with start |
+| --all-projects leaves out a project without any target before anything opens, its extra CA files too, and opens the others | with start |
+| --all-projects leaves out a project whose only target cannot open: the others are up and stay up | with start |
+| --all-projects with nothing to open anywhere: a line for each project, one that says so, exit 1, nothing left | `nothing_opened_anywhere_is_1`, `all_projects_skips_a_running_one_and_leaves_out_one_with_nothing`; with start |
+| --all-projects: once every project that is left is ready, one that ends stops all | with start |
+| --all-projects: a project that fails after a target opened and before it is ready stops all, as with a list | with start |
+| --all-projects: a start that rejects before any target opened is left out after its error, the others go on | with start |
+| --all-projects: the picker once per project, one with nothing picked is left out, and a cancelled picker stops the start | `the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key` |
+| --all-projects: a project that another start opened meanwhile is left out, and its session is not touched | with start |
+| --all-projects: Ctrl-C while one project still opens ends every project with 0, and none is left out | with start |
+| the name column is as wide as the longest chosen target of the projects that start, not of one that runs, is left out or is not chosen | with start |
+| a line of startMany itself that cannot be written stops every session: output closed, exit 1 | `a_line_of_start_many_that_cannot_be_written_stops_every_session` |
+| the real program with --all-projects: one project runs elsewhere, one cannot open, the others are up until SIGINT | Root |
+| a screen that cannot open stops every project and ends the start with an error, nothing left running | `the_screen_opens_once_every_project_is_ready_and_one_that_cannot_stops_all` |
+
+### test/start-many-order.test.js
+
+| Case | Test |
+| --- | --- |
+| --all-projects: the count line comes after the left out line of a project whose open fails last | `a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after`; with start |
+| --all-projects: a Ctrl-C after the left out line, while the part of that project is held, ends the table without a count line | `a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count`; with start |
+| --all-projects: a Ctrl-C before the project that opened nothing ends on its own ends the table without a count line | with start |
+| --all-projects with --view: the page is told {ended} of a project that is left out after it began, and of no other | `the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names`; with start |
+
+### test/kind-live-projects.test.js
+
+| Case | Test |
+| --- | --- |
+| two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds | with start |
+| the picker of several projects offers the kinds without a flag, and each start opens what was picked, by kind key | with start |
+| another project that stops ends an open that waits for ctx.signal | with start |
+| a project that ends on its own tells the others before its own clean-up takes its first step | with start |
+| doctor: a target name finds a kind without a flag, --all takes it, and its open gets ctx.say, hidden, and ctx.signal | with start |
+| doctor with several projects: a line that a target says is named PROJECT/TARGET, lines up with the others, and has its secrets hidden | with start |
+
+### test/owner-ports-projects.test.js
+
+| Case | Test |
+| --- | --- |
+| the ports of every project are rows of the one table, which stays as it is when a port goes down and comes back; a project with only ports is not left out | with start |
+| --all-projects: a project whose open things are only ports, and that ends on its own, stops the others, as one with a target does | with start |
+
+### test/projects-sessions.test.js
+
+| Case | Test |
+| --- | --- |
+| 1. two projects run side by side, each with its files in its own folder, marked with its project, the folders on the way private | with start |
+| 2. each project lists and reaches only its own targets, sockets, secrets, reviewer, working folder and log | with start |
+| 3. the default start, and the calls of the default, leave every project folder exactly as it was | with start |
+| 4. a second start of a running project, or of the running default, is refused and changes nothing | with start |
+| 5. stopping one project leaves the other project and the default running and untouched | with start |
+| 6. with no live session of a project, every answer and the instructions name that project; the default keeps its texts | with start |
+| 7. the stale-proxy cleanup of a project start only looks at its own folder, never at the proxy of another running project | with start |
+| 8. a project whose cluster names the port of another project's running proxy opens its other targets and is told which project uses it | with start |
+| 9. a start given a project value that breaks the rule rejects, removes its handlers and makes no folder | with start |
