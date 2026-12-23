@@ -366,11 +366,15 @@ impl Kind for Again {
         Box::pin(async move {
             let control = &self.0;
             let gate = control.probes.subscribe();
-            control.get().probes.push((name_of(target), nonce_of(ctx.opened)));
+            // The answer is that of when the probe began, also when it is held.
+            let state = {
+                let mut state = control.get();
+                state.probes.push((name_of(target), nonce_of(ctx.opened)));
+                if state.probe_down { "down" } else { "up" }
+            };
             if control.hold_probes.load(std::sync::atomic::Ordering::SeqCst) {
                 wait_in(gate, None).await;
             }
-            let state = if control.get().probe_down { "down" } else { "up" };
             Some(state.to_owned())
         })
     }
