@@ -78,3 +78,47 @@ Every case runs a whole start. The part that `Rows` does is tested above.
 | a call_start without a callId | with start |
 | two projects in one start | with start |
 | the callId in the log, never with the agent | with start |
+
+## test/owner-ports.test.js (`src/owner_ports_tests.rs`)
+
+| Case | Test |
+| --- | --- |
+| ownerForwards gives the entries with localPort | `owner_forwards_are_the_entries_with_a_local_port_and_their_route` |
+| the selection: --all, the flags, startMany, the picker | with start (`choose_targets`, `routes_of`, of the other half); `without_local_port`: `a_name_without_a_local_port_is_refused_and_an_unknown_one_left` |
+| --portforward names ports of the owner | with start |
+| --portforward refuses a wrong name | `a_name_without_a_local_port_is_refused_and_an_unknown_one_left`; the whole refusal: with start |
+| without a terminal the text names --portforward | with start |
+| listenOwner: at most max, a connect that throws, each end told | `a_port_takes_at_most_max_connections_and_tells_each_end` |
+| portAnswers: a try that met itself is no answer | `ksp_kube::cluster::port_listening` and its tests (ksp-kube) |
+| listenOwner first binds the port for a moment | `a_port_that_another_holds_is_taken_and_no_connection_reaches_it` |
+| portHeld and portBusy: a free port is neither | `a_free_port_is_not_busy_and_the_check_leaves_it_free` |
+| the fixed reason of a stream that failed | `the_reason_of_a_failed_stream_is_told_only_as_a_fixed_text` |
+| the guard addresses | `the_guard_addresses_are_held_and_one_that_the_machine_has_not_is_passed_over` |
+| openAll says OPENING and UP; 2 or 16 connections | `open_all_says_opening_and_up_with_no_word_on_the_open_port` |
+| the OPENING line | `the_opening_line_comes_before_a_route_through_ssh_and_late_for_one_through_a_cluster` (an open of the routes cannot throw) |
+| a stream that fails says one WARN | `a_stream_that_fails_says_one_warning_and_not_again_within_a_minute` |
+| a route that fails, a connector, a taken port, a stop | `a_route_that_fails_a_taken_port_and_a_stop_skip_the_port` |
+| the health round | `the_health_round_says_down_and_up_and_passes_over_a_skipped_port`, `a_port_of_a_cluster_says_the_text_of_its_cluster_and_the_text_given_wins`, `a_check_says_nothing_of_a_port_that_a_reconnect_overtook` |
+| each change of a state is told to changed | `each_change_of_a_state_is_told_as_its_line_is_said`, `a_check_says_nothing_of_a_port_that_a_reconnect_overtook` |
+| a stop while taken is asked | `a_stop_that_comes_while_taken_is_asked_says_nothing_more` |
+| a port that another project names at a reconnect | `a_port_that_another_project_names_by_a_reconnect_is_skipped_and_its_route_left` |
+| a reconnect, one at a time, a stop | `a_reconnect_closes_the_port_and_opens_it_again_one_at_a_time` |
+| (Rust) drops | `a_port_that_is_dropped_ends_with_its_connections`, `a_reconnect_that_is_dropped_leaves_the_port_free_for_the_next` |
+
+## test/portforward-texts.test.js
+
+| Case | Test |
+| --- | --- |
+| hideRoute hides hosts, addresses and paths; the fixed reasons stay | ksp-inventory `portforward::tests`; the reasons: `the_fixed_reasons_of_a_stream_are_shown_as_they_are` |
+| routeSaid; the texts of start name the port forward | routeSaid: ksp-inventory; the texts of start.js (`routeText`, `forwardGoneText`, `goneTextOf`): with start |
+| hideRoute keeps the text of a missing secret | ksp-inventory `portforward::tests` |
+
+## Tests of the ports that run a whole start
+
+| File | Cases |
+| --- | --- |
+| test/owner-ports-start.test.js | all 3: with start |
+| test/owner-ports-projects.test.js | all 2: with start |
+| test/portforward-flag.test.js | all 3: with start (the usage and the flag are of the command line and `targets`) |
+| test/portforwards-start.test.js | all 9: with start (doctor and list cases are of commands) |
+| test/portforward-cluster-start.test.js | all 12: with start |
