@@ -17,6 +17,7 @@ use crate::text::sanitize_for_terminal;
 use crate::{Env, Object};
 use serde_json::Value;
 use std::io::{self, Read};
+use std::net::TcpListener;
 use std::os::fd::{IntoRawFd, RawFd};
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
@@ -235,6 +236,28 @@ impl Starting {
     pub fn noted(self, pid: Option<u32>, program: &Program) -> Noted {
         noted(pid, program)
     }
+}
+
+// Held around a spawn that takes no `Starting`, that of `run_sync`, and by `port_is_held`. The order is `STARTING`,
+// then this; who holds it takes no other lock, awaits nothing and runs nothing.
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+/// Starts a program of `run_sync`, which also runs under `STARTING` and so cannot take it. `spawn` returns once the
+/// program runs its own file, or failed to.
+pub(crate) fn spawn_beside_looks<T>(spawn: impl FnOnce() -> T) -> T {
+    let _no_look = lock(&SPAWNING);
+    spawn()
+}
+
+/// Whether a bind of 127.0.0.1 at the port fails because something holds it. It makes no connection. The calling thread
+/// must hold no `Starting`: it would wait for itself.
+pub fn port_is_held(port: u16) -> bool {
+    // No program is started while the listener of the look is there: one that another thread forks in that moment would
+    // hold it until its exec, and the port would seem taken.
+    let _no_start = lock(&STARTING);
+    let _no_spawn = lock(&SPAWNING);
+    let bound = TcpListener::bind(("127.0.0.1", port));
+    bound.is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse)
 }
 
 /// Ends what is in the list of this process, closes the list and takes back the raw mode of the terminal. From then on

@@ -3,7 +3,7 @@
 use crate::Env;
 use crate::js::{error_code, system_error};
 use crate::session::{self, end_group, signal as send, signal_group};
-use crate::started::{Noted, Program, starting, take_signals_back};
+use crate::started::{Noted, Program, spawn_beside_looks, starting, take_signals_back};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -137,13 +137,13 @@ fn mark(descriptor: libc::c_int) {
 /// code and standard output. The code is None when it was ended by a signal or by the time limit; None alone when it
 /// could not start.
 pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> Option<(Option<i32>, Vec<u8>)> {
-    let mut child = command(program, env)
+    let mut command = command(program, env);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    let mut child = spawn_beside_looks(|| command.spawn()).ok()?;
     let deadline = Instant::now() + timeout;
     let (send, receive) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
@@ -1030,7 +1030,8 @@ mod tests {
         }
     }
 
-    // A program left behind that never stops writing does not hold the run.
+    // Programs left behind that never stop writing, one on each pipe, so that there is always something to read: the run
+    // is left soon after the grace all the same. They end at their next write, the pipes being closed.
     #[tokio::test]
     async fn output_without_end_after_the_grace_is_left() {
         let env = env();
@@ -1040,11 +1041,9 @@ mod tests {
             ..Options::new(&env)
         };
         let started = Instant::now();
-        let ran = script("set -m; while :; do echo x >&2; done & echo $!", options).await;
-        let pid: i32 = text(&ran.stdout).trim_ascii().parse().unwrap();
-        signal(pid, libc::SIGKILL).ok();
+        let ran = script("cat /dev/zero & cat /dev/zero >&2 & exit 0", options).await;
         assert!(ran.cut_off && ran.truncated);
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     }
 
     #[tokio::test]
