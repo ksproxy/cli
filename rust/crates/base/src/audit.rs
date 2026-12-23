@@ -838,6 +838,40 @@ mod tests {
     }
 
     // test/audit-rotate.test.js
+    // test/audit.test.js and test/audit-extra.test.js: what a line keeps of a long text, counted in UTF-16 units.
+    #[test]
+    fn a_long_text_of_a_line_is_cut_at_the_limit_of_its_field() {
+        let dir = folder("caps");
+        let file = format!("{dir}/audit.log");
+        let mut args = vec![json!(1), Value::Null, json!("x".repeat(600))];
+        args.extend((0..60).map(Value::from));
+        let fields = [
+            ("target", 64),
+            ("command", 2000),
+            ("reason", 500),
+            ("short", 120),
+            ("message", 2000),
+            ("description", 200),
+        ];
+        let mut entry = object(&json!({"event": "call", "count": "c".repeat(3000), "args": args}));
+        for (key, max) in fields {
+            entry.insert(key.to_owned(), "y".repeat(max + 500).into());
+        }
+        append_audit(&file, &entry).unwrap();
+        let read = read_audit_entries(&file).remove(0).0;
+        let units = |value: &Value| value.as_str().unwrap().encode_utf16().count();
+        for (key, max) in fields {
+            assert_eq!(units(&read[key]), max, "{key}");
+            assert!(read[key].as_str().unwrap().ends_with('…'), "{key}");
+        }
+        assert_eq!((&read["args"][0], &read["args"][1]), (&json!(1), &Value::Null));
+        assert_eq!(units(&read["args"][2]), 500);
+        assert!(read["args"][2].as_str().unwrap().ends_with('…'));
+        assert_eq!(read["args"].as_array().unwrap().len(), 50);
+        // A field without a limit is kept whole.
+        assert_eq!(units(&read["count"]), 3000);
+    }
+
     #[test]
     fn a_log_over_the_limit_is_renamed_and_five_are_kept() {
         assert_eq!((MAX_LOG_BYTES, ROTATED_KEEP), (5 * 1024 * 1024, 5));
