@@ -22,7 +22,7 @@ mod common;
 #[path = "common/world.rs"]
 mod world;
 use common::object;
-use world::{Fake, Helper, NAME, VALUE, asked, env_of, until};
+use world::{Fake, Helper, NAME, Soon, VALUE, asked, env_of, until};
 
 const NOT_RUN: &str = "init did not run the check command; its first entry must open a shell that reads commands, for example \"sudo su\"";
 
@@ -87,11 +87,16 @@ impl<'a> Ctx<'a> {
             verbose: false,
             in_screen: false,
         };
-        SshKind.open(&object(target), ctx).await
+        SshKind.open(&object(target), ctx).soon().await
     }
 
     async fn fails(self, fake: &Fake, target: &Value) -> (String, Option<String>) {
-        let failed = self.open(fake, target).await.map(|_| ()).expect_err("no connection");
+        let failed = self
+            .open(fake, target)
+            .soon()
+            .await
+            .map(|_| ())
+            .expect_err("no connection");
         (failed.error, failed.gave_secret)
     }
 }
@@ -118,6 +123,7 @@ async fn a_target_opens_answers_and_closes_by_its_pid() {
     let target = target(&json!({}));
     let opened = Ctx::new(None)
         .open(&fake, &target)
+        .soon()
         .await
         .unwrap_or_else(|e| panic!("{e:?}"));
     let pid = opened.extras["pid"]
@@ -144,7 +150,7 @@ async fn a_target_opens_answers_and_closes_by_its_pid() {
                 opened: &opened,
                 extra_ca_bundle: None,
             };
-            let checkup = SshKind.doctor(ctx).await;
+            let checkup = SshKind.doctor(ctx).soon().await;
             (checkup.ok, checkup.detail, checkup.way_out)
         }
     };
@@ -153,24 +159,24 @@ async fn a_target_opens_answers_and_closes_by_its_pid() {
         extras: opened.extras.clone(),
         ..Opened::default()
     };
-    assert_eq!(SshKind.state(&record, &fake.env).await, "up");
-    assert_eq!(checkup(copy(&opened)).await, (true, "connected".into(), None));
+    assert_eq!(SshKind.state(&record, &fake.env).soon().await, "up");
+    assert_eq!(checkup(copy(&opened)).soon().await, (true, "connected".into(), None));
     // A record without its host or its socket is not up, and nothing is asked.
     let count = fake.calls().len();
-    assert_eq!(SshKind.state(&object(&target), &fake.env).await, "down");
+    assert_eq!(SshKind.state(&object(&target), &fake.env).soon().await, "down");
     assert_eq!(
-        checkup(Opened::default()).await,
+        checkup(Opened::default()).soon().await,
         (false, "the connection is gone".into(), None)
     );
-    SshKind.close(&Opened::default(), &fake.env).await;
+    SshKind.close(&Opened::default(), &fake.env).soon().await;
     assert_eq!(fake.calls().len(), count);
     fake.set("HANG", "1");
     let (began, env) = (Instant::now(), fake.env.clone());
-    SshKind.close(&opened, &env).await;
+    SshKind.close(&opened, &env).soon().await;
     assert!(began.elapsed() < Duration::from_secs(12));
     until("the end of the connection", || !pid_alive(pid)).await;
     assert!(fs::metadata(&fake.socket).is_err());
-    assert_eq!(SshKind.state(&record, &fake.env).await, "down");
+    assert_eq!(SshKind.state(&record, &fake.env).soon().await, "down");
 }
 
 #[tokio::test]
@@ -178,7 +184,7 @@ async fn stale_sockets_are_closed_without_a_line() {
     let fake = Fake::new(&[]);
     let folder = fake.dir.dir("s");
     fs::write(format!("{folder}/ssh-old"), "").expect("a socket");
-    assert!(SshKind.reap_stale(&folder, &fake.env).await.is_empty());
+    assert!(SshKind.reap_stale(&folder, &fake.env).soon().await.is_empty());
     assert_eq!(fake.steps(), ["exit"]);
 }
 
@@ -191,11 +197,11 @@ async fn a_target_that_is_not_whole_starts_nothing() {
             target.as_object_mut().expect("a target").shift_remove("host");
         }
         let fake = &fake;
-        async move { Ctx::new(None).fails(fake, &target).await.0 }
+        async move { Ctx::new(None).fails(fake, &target).soon().await.0 }
     };
-    assert_eq!(fails(json!({ "host": null })).await, "this target has no host");
-    assert_eq!(fails(json!({ "jumps": [] })).await, "jumps not usable");
-    assert!(fails(json!({ "init": [] })).await.starts_with("init: must be"));
+    assert_eq!(fails(json!({ "host": null })).soon().await, "this target has no host");
+    assert_eq!(fails(json!({ "jumps": [] })).soon().await, "jumps not usable");
+    assert!(fails(json!({ "init": [] })).soon().await.starts_with("init: must be"));
     assert!(fake.calls().is_empty());
 }
 
@@ -204,7 +210,7 @@ async fn a_key_from_a_source_is_placed_for_the_ssh_that_logs_in() {
     let fake = Fake::new(&[]);
     // The stand-in of the private files writes none, and hides the path that it gives.
     let key = target(&json!({ "identityFile": "secret WEB1_KEY" }));
-    let failed = Ctx::new(None).fails(&fake, &key).await;
+    let failed = Ctx::new(None).fails(&fake, &key).soon().await;
     assert_eq!(failed, ("identity file not found: [secret]".into(), None));
 }
 
@@ -216,6 +222,7 @@ async fn a_saved_password_logs_in_at_the_begin_and_at_a_reconnect() {
     for ctx in [Ctx::new(Some(&helper)), Ctx::again(Some(&helper))] {
         let opened = ctx
             .open(&fake, &with_password())
+            .soon()
             .await
             .unwrap_or_else(|e| panic!("{e:?}"));
         assert!(opened.warn.is_none() && opened.unused_secrets.is_empty());
@@ -234,7 +241,7 @@ async fn a_saved_password_logs_in_at_the_begin_and_at_a_reconnect() {
 async fn a_password_that_was_not_needed_is_a_warning() {
     let mut fake = Fake::new(&[]);
     let helper = Helper::new(&mut fake, None);
-    let opened = Ctx::new(Some(&helper)).open(&fake, &with_password()).await;
+    let opened = Ctx::new(Some(&helper)).open(&fake, &with_password()).soon().await;
     let opened = opened.unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         opened.warn,
@@ -252,7 +259,7 @@ async fn a_password_that_the_server_refused_is_named() {
             value: Some("wrong horse 17"),
             ..ctx
         };
-        let failed = wrong.fails(&fake, &with_password()).await;
+        let failed = wrong.fails(&fake, &with_password()).soon().await;
         assert_eq!(failed, (after_it_got_text(Some(255), NAME), world::why(NAME)));
     }
     let long = "x".repeat(1100);
@@ -261,7 +268,7 @@ async fn a_password_that_the_server_refused_is_named() {
         ..Ctx::new(Some(&helper))
     };
     let text = "WEB1_PASSWORD cannot be an ssh password: it has a line end or is longer than 1023 bytes";
-    assert_eq!(bad.fails(&fake, &with_password()).await, (text.into(), None));
+    assert_eq!(bad.fails(&fake, &with_password()).soon().await, (text.into(), None));
     assert_eq!(fake.masters().len(), 2);
 }
 
@@ -269,12 +276,12 @@ async fn a_password_that_the_server_refused_is_named() {
 async fn without_the_helper_or_the_field_the_ssh_is_the_one_of_before() {
     let mut fake = Fake::new(&[]);
     fake.set("ENV", &fake.dir.at("env"));
-    assert!(Ctx::new(None).open(&fake, &with_password()).await.is_ok());
+    assert!(Ctx::new(None).open(&fake, &with_password()).soon().await.is_ok());
     assert!(!fake.masters()[0].iter().any(|word| word.starts_with("BatchMode")));
     // At a reconnect it cannot ask.
     let helper = Helper::new(&mut fake, None);
     let plain = target(&json!({ "options": ["Port=2222"] }));
-    assert!(Ctx::again(Some(&helper)).open(&fake, &plain).await.is_ok());
+    assert!(Ctx::again(Some(&helper)).open(&fake, &plain).soon().await.is_ok());
     let words = &fake.masters()[1];
     assert!(holds(words, "BatchMode=yes") && holds(words, "Port=2222") && !holds(words, "BatchMode=no"));
     let env = env_of(&fake.dir.at("env"));
@@ -298,18 +305,22 @@ async fn without_the_value_the_key_alone_is_tried_and_asks_nothing() {
             ..Ctx::new(Some(&helper))
         };
         fake.set("ASK", "");
-        let opened = without().open(&fake, &target).await.unwrap_or_else(|e| panic!("{e:?}"));
+        let opened = without()
+            .open(&fake, &target)
+            .soon()
+            .await
+            .unwrap_or_else(|e| panic!("{e:?}"));
         assert!(opened.warn.is_none() && opened.unused_secrets.is_empty());
         assert!(holds(fake.masters().last().expect("an ssh"), "BatchMode=yes"));
         assert_eq!(env_of(&fake.dir.at("env"))["SSH_ASKPASS"], "/usr/bin/false");
         // A key that is no longer enough: the text says why the password was not given.
         fake.set("ASK", "password");
         let text = "ssh exited with code 255; the key alone was tried: WEB1_PASSWORD is not set";
-        assert_eq!(without().fails(&fake, &target).await, (text.into(), None));
+        assert_eq!(without().fails(&fake, &target).soon().await, (text.into(), None));
         assert!(asked(&fake).is_empty());
     }
     // With the value the key comes first, and no method is forced.
-    assert!(Ctx::again(Some(&helper)).open(&fake, &target).await.is_ok());
+    assert!(Ctx::again(Some(&helper)).open(&fake, &target).soon().await.is_ok());
     let words = fake.masters().pop().expect("an ssh");
     assert!(holds(&words, "BatchMode=no") && holds(&words, &key));
     assert!(!words.iter().any(|word| word.starts_with("PreferredAuthentications")));
@@ -333,7 +344,7 @@ async fn a_stop_ends_the_ssh_of_a_reconnect() {
         send.send_replace(true);
     };
     assert_eq!(
-        tokio::join!(ctx.fails(&fake, &target), acting).0,
+        tokio::join!(ctx.fails(&fake, &target).soon(), acting.soon()).0,
         ("stopped".into(), None)
     );
     let pid = world::read(&fake.dir.at("pid"))
@@ -349,14 +360,14 @@ async fn a_stop_ends_the_ssh_of_a_reconnect() {
 async fn a_target_with_init_opens_only_when_init_runs() {
     let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done")]);
     let target = target(&json!({ "init": ["sudo su", "cd /var/log"], "jumps": ["ssh deploy@192.0.2.20"] }));
-    assert!(Ctx::new(None).open(&fake, &target).await.is_ok());
+    assert!(Ctx::new(None).open(&fake, &target).soon().await.is_ok());
     let prefix = jump_prefix(target.get("jumps")).expect("a prefix");
     let words = init_check_args(&fake.socket, "web1", &prefix, "sudo su");
     assert_eq!(fake.calls().last(), Some(&words));
     assert!(world::read(&fake.dir.at("log")).ends_with("input cd /var/log && echo ksproxy-init-ok\n"));
     // When it fails the connection is closed again.
     fake.set("REPLY", "echo 'sudo: a password is required' >&2; exit 1");
-    let failed = Ctx::new(None).fails(&fake, &target).await;
+    let failed = Ctx::new(None).fails(&fake, &target).soon().await;
     assert_eq!(
         failed,
         ("init failed with code 1: sudo: a password is required".into(), None)
@@ -389,22 +400,22 @@ impl Init {
             stop,
             limit: Duration::from_millis(ms),
         };
-        check_init_runs(check, &self.fake.env).await
+        check_init_runs(check, &self.fake.env).soon().await
     }
 
     async fn replies(&mut self, script: &str) -> Result<(), String> {
         self.fake.set("REPLY", script);
-        self.check(None, 10_000).await
+        self.check(None, 10_000).soon().await
     }
 }
 
 #[tokio::test]
 async fn only_a_line_that_is_the_answer_says_that_init_ran() {
     let mut init = Init::new();
-    assert_eq!(init.check(None, 10_000).await, Ok(()));
+    assert_eq!(init.check(None, 10_000).soon().await, Ok(()));
     for said in ["Last login\\nwelcome\\nksproxy-init-ok\\r\\nbye\\n", "ksproxy-init-ok"] {
         assert_eq!(
-            init.replies(&format!("printf '{said}'; echo note >&2")).await,
+            init.replies(&format!("printf '{said}'; echo note >&2")).soon().await,
             Ok(()),
             "{said}"
         );
@@ -417,7 +428,7 @@ async fn only_a_line_that_is_the_answer_says_that_init_ran() {
         "echo ksproxy-init-ok >&2",
         ":",
     ] {
-        assert_eq!(init.replies(script).await, Err(NOT_RUN.into()), "{script}");
+        assert_eq!(init.replies(script).soon().await, Err(NOT_RUN.into()), "{script}");
     }
 }
 
@@ -439,18 +450,18 @@ async fn a_failed_init_says_its_code_and_the_first_line() {
         ),
         ("kill -KILL $$", "init was ended by signal SIGKILL"),
     ] {
-        assert_eq!(init.replies(script).await, Err(text.into()), "{script}");
+        assert_eq!(init.replies(script).soon().await, Err(text.into()), "{script}");
     }
     fs::remove_file(&init.fake.socket).expect("the socket");
     let gone = format!(
         "init failed with code 255: Control socket connect({}): No such file or directory",
         init.fake.socket
     );
-    assert_eq!(init.check(None, 10_000).await, Err(gone));
+    assert_eq!(init.check(None, 10_000).soon().await, Err(gone));
     let ssh = init.fake.dir.at("no-ssh-here");
     init.fake.env.insert("KSPROXY_SSH".into(), ssh.clone());
     let text = format!("init could not start: spawn {ssh} ENOENT");
-    assert_eq!(init.check(None, 10_000).await, Err(text));
+    assert_eq!(init.check(None, 10_000).soon().await, Err(text));
 }
 
 #[tokio::test]
@@ -459,7 +470,7 @@ async fn init_ends_at_its_time_limit_and_at_a_stop() {
     init.fake.set("REPLY", "exec sleep 60");
     let began = Instant::now();
     assert_eq!(
-        init.check(None, 300).await,
+        init.check(None, 300).soon().await,
         Err("init did not finish in 0.3 seconds".into())
     );
     let (send, stop) = watch::channel(false);
@@ -467,9 +478,9 @@ async fn init_ends_at_its_time_limit_and_at_a_stop() {
         sleep(Duration::from_millis(200)).await;
         send.send_replace(true);
     };
-    let checked = tokio::join!(init.check(Some(stop.clone()), 30_000), acting).0;
+    let checked = tokio::join!(init.check(Some(stop.clone()), 30_000).soon(), acting.soon()).0;
     assert_eq!(checked, Err("stopped".into()));
-    assert_eq!(init.check(Some(stop), 30_000).await, Err("stopped".into()));
+    assert_eq!(init.check(Some(stop), 30_000).soon().await, Err("stopped".into()));
     assert!(began.elapsed() < Duration::from_secs(10));
 }
 
@@ -480,7 +491,9 @@ async fn the_ssh_of_the_check_gets_the_small_environment() {
     init.fake.env.insert("LANG".into(), "C".into());
     let file = init.fake.dir.at("env");
     assert_eq!(
-        init.replies(&format!("env > '{file}'; echo ksproxy-init-ok")).await,
+        init.replies(&format!("env > '{file}'; echo ksproxy-init-ok"))
+            .soon()
+            .await,
         Ok(())
     );
     let env = env_of(&file);
@@ -508,7 +521,7 @@ async fn with_a_real_shell_init_and_a_call_run_in_it() {
                 stop: None,
                 limit: Duration::from_secs(10),
             };
-            check_init_runs(check, &env).await
+            check_init_runs(check, &env).soon().await
         }
     };
     let call = |init: &[&str], fake: &Fake| {
@@ -528,22 +541,22 @@ async fn with_a_real_shell_init_and_a_call_run_in_it() {
                 input: spawn.input,
                 ..Options::new(&spawn.env)
             };
-            let ran = exec::run(&spawn.program, &args, options).await;
+            let ran = exec::run(&spawn.program, &args, options).soon().await;
             (ran.exit_code, String::from_utf8(ran.stdout).expect("UTF-8"))
         }
     };
     let folder = fake.dir.dir("work");
     let good = ["sh", &format!("cd {folder}")];
-    assert_eq!(check(&good, &fake).await, Ok(()));
-    assert_eq!(call(&good, &fake).await, (Some(0), format!("{folder}\n")));
-    assert_eq!(check(&["true"], &fake).await, Err(NOT_RUN.into()));
+    assert_eq!(check(&good, &fake).soon().await, Ok(()));
+    assert_eq!(call(&good, &fake).soon().await, (Some(0), format!("{folder}\n")));
+    assert_eq!(check(&["true"], &fake).soon().await, Err(NOT_RUN.into()));
     let bad = ["sh", "cd /nope-192-0-2"];
-    let failed = check(&bad, &fake).await.expect_err("no such folder");
+    let failed = check(&bad, &fake).soon().await.expect_err("no such folder");
     assert!(
         failed.starts_with("init failed with code ") && failed.contains("nope-192-0-2"),
         "{failed}"
     );
-    let (code, out) = call(&bad, &fake).await;
+    let (code, out) = call(&bad, &fake).soon().await;
     assert!(code != Some(0) && out.is_empty());
     fake.set("SHELL", "");
 }
@@ -575,8 +588,14 @@ async fn an_open_at_the_begin_gets_no_stop() {
         stop: stop.clone(),
         ..ctx
     };
-    assert!(stopped(Ctx::new(None)).open(&fake, &target(&json!({}))).await.is_ok());
-    let again = stopped(Ctx::again(None)).fails(&fake, &target(&json!({}))).await;
+    assert!(
+        stopped(Ctx::new(None))
+            .open(&fake, &target(&json!({})))
+            .soon()
+            .await
+            .is_ok()
+    );
+    let again = stopped(Ctx::again(None)).fails(&fake, &target(&json!({}))).soon().await;
     assert_eq!(again, ("stopped".into(), None));
 }
 
@@ -595,7 +614,7 @@ async fn a_stop_during_init_ends_it_and_the_connection_by_its_pid() {
         send.send_replace(true);
         world::read(&fake.socket).parse().expect("a pid")
     };
-    let (failed, pid) = tokio::join!(ctx.fails(&fake, &with_init), acting);
+    let (failed, pid) = tokio::join!(ctx.fails(&fake, &with_init).soon(), acting.soon());
     assert_eq!(failed, ("stopped".into(), None));
     assert!(!pid_alive(pid) && began.elapsed() < Duration::from_secs(10));
 }
@@ -605,15 +624,17 @@ async fn an_open_that_is_dropped_after_a_failed_init_leaves_no_connection() {
     let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done"), ("REPLY", "exit 1")]);
     fake.set("EXITWAIT", &fake.dir.at("exitwait"));
     fake.set("PIDLOG", &fake.dir.at("pid"));
+    let start = fake.dir.at("masterwait");
+    fake.set("MASTERWAIT", &start);
+    fs::write(&start, "").unwrap();
     let with_init = target(&json!({ "init": ["true"] }));
     let pid: i32 = {
         let mut opening = std::pin::pin!(Ctx::new(None).open(&fake, &with_init));
         let closing = async {
-            until("the connection", || {
-                fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
-            })
-            .await;
+            // The ssh waits: so the close is sure to find the file.
+            until("the ssh", || fake.masters().len() == 1).await;
             fs::write(fake.dir.at("exitwait"), "").unwrap();
+            fs::remove_file(&start).unwrap();
             until("the close", || {
                 fake.steps().iter().filter(|step| *step == "exit").count() == 2
             })
@@ -633,7 +654,13 @@ async fn an_open_that_is_dropped_after_a_failed_init_leaves_no_connection() {
 async fn the_owner_is_asked_at_the_begin_and_never_at_a_reconnect() {
     let mut fake = Fake::new(&[("ASK", "hostkey password")]);
     let helper = Helper::new(&mut fake, world::always("yes"));
-    assert!(Ctx::new(Some(&helper)).open(&fake, &with_password()).await.is_ok());
-    let failed = Ctx::again(Some(&helper)).fails(&fake, &with_password()).await;
+    assert!(
+        Ctx::new(Some(&helper))
+            .open(&fake, &with_password())
+            .soon()
+            .await
+            .is_ok()
+    );
+    let failed = Ctx::again(Some(&helper)).fails(&fake, &with_password()).soon().await;
     assert_eq!(failed, (RECONNECT_CANNOT.into(), None));
 }

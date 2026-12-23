@@ -26,7 +26,7 @@ mod common;
 mod world;
 use common::{lines, none_differ, random_files, text};
 use world::{
-    Gave, NAME, Scratch, VALUE, World, always, gave, helper_program, mode, names, other, raw, read, result, run,
+    Gave, NAME, Scratch, Soon, VALUE, World, always, gave, helper_program, mode, names, other, raw, read, result, run,
     socket, token, until, why,
 };
 
@@ -191,9 +191,9 @@ async fn the_socket_and_the_program_are_private_and_close_removes_both() {
     assert_eq!((mode(&socket), mode(&program)), (0o600, 0o700));
     assert_eq!(read(&program), program_text(&w.root.at("ksproxy")));
     assert_eq!(names(&w.session), ["ssh-askpass"]);
-    w.server.close().await;
+    w.server.close().soon().await;
     assert!(fs::metadata(&socket).is_err() && fs::metadata(&program).is_err());
-    w.server.close().await;
+    w.server.close().soon().await;
     let refused = w.server.login("web1", NAME, VALUE, None).err();
     assert_eq!(refused.as_deref(), Some("the ssh helper is closed"));
 }
@@ -210,7 +210,7 @@ async fn the_helper_is_this_program_when_no_other_is_named() {
     assert!(fs::metadata(&old).expect("the socket").file_type().is_socket());
     let own = std::env::current_exe().expect("this program");
     assert_eq!(read(server.program()), program_text(own.to_str().expect("UTF-8")));
-    server.close().await;
+    server.close().soon().await;
 }
 
 #[tokio::test]
@@ -262,10 +262,11 @@ async fn a_write_that_finds_no_reader_is_no_answer() {
     for _ in 0..20 {
         let login = w.login(None);
         login.started(10);
-        let mut stream = UnixStream::connect(socket(&*login)).await.expect("the socket");
+        let mut stream = UnixStream::connect(socket(&*login)).soon().await.expect("the socket");
         // The question and at once the end of the client.
         stream
             .write_all(asks(&*login, 10, Q_PASSWORD).as_bytes())
+            .soon()
             .await
             .expect("the line");
         drop(stream);
@@ -298,7 +299,7 @@ async fn the_password_question_gets_the_value_and_it_is_nowhere_else() {
     let record = w.root.at("record");
     let script = format!("echo \"$0 $*\" > '{record}'; env >> '{record}'; {ASKS}");
     let env = w.asking(&*login, Q_PASSWORD);
-    let r = run(&ssh, &["-c", &script], &env, |pid| login.started(pid)).await;
+    let r = run(&ssh, &["-c", &script], &env, |pid| login.started(pid)).soon().await;
     assert_eq!(r, gave(0, "after 0\n"));
     assert_eq!(read(&w.out()), format!("{VALUE}\n"));
     assert_eq!(result(&*login), (true, true, None));
@@ -331,7 +332,7 @@ async fn the_password_question_again_ends_the_login_and_its_ssh() {
     let mut env = w.asking(&*login, Q_KBDINT);
     env.insert("Q2".into(), Q_PASSWORD.into());
     let script = "\"$PROG\" \"$Q\" > \"$OUT\"; \"$PROG\" \"$Q2\" >> \"$OUT\"; echo \"after $?\"";
-    let r = run(&ssh, &["-c", script], &env, |pid| login.started(pid)).await;
+    let r = run(&ssh, &["-c", script], &env, |pid| login.started(pid)).soon().await;
     assert_eq!(r, KILLED);
     assert_eq!(read(&w.out()), format!("{VALUE}\n"));
     assert_eq!(result(&*login), (true, true, why("the server refused WEB1_PASSWORD")));
@@ -351,7 +352,7 @@ async fn the_question_of_a_jump_never_gets_the_value() {
     let mut env = w.asking(&*login, Q_JUMP);
     env.insert("INNER".into(), ssh.clone());
     let script = format!("\"$INNER\" -c '{ASKS}'; echo \"outer $?\"");
-    let r = run(&ssh, &["-c", &script], &env, |pid| login.started(pid)).await;
+    let r = run(&ssh, &["-c", &script], &env, |pid| login.started(pid)).soon().await;
     assert_eq!(r, gave(0, "after 0\nouter 0\n"));
     assert_eq!(read(&w.out()), "jump-secret\n");
     assert_eq!(*asked.lock().expect("the questions"), [(Q_JUMP.to_owned(), true)]);
@@ -363,7 +364,9 @@ async fn a_question_before_started_does_not_get_the_value() {
     let w = World::new();
     let ssh = w.stand_in("ssh");
     let login = w.login(None);
-    let r = run(&ssh, &["-c", ASKS], &w.asking(&*login, Q_PASSWORD), |_| {}).await;
+    let r = run(&ssh, &["-c", ASKS], &w.asking(&*login, Q_PASSWORD), |_| {})
+        .soon()
+        .await;
     assert_eq!(r, KILLED);
     assert_eq!(read(&w.out()), "");
     assert_eq!(result(&*login), (false, false, why(RECONNECT_CANNOT)));
@@ -377,10 +380,10 @@ async fn another_question_gets_its_answer_but_never_an_empty_password() {
     }));
     login.started(10);
     let ask = |pid, prompt| raw(socket(&*login), asks(&*login, pid, prompt).leak());
-    assert_eq!(ask(10, Q_HOST_KEY).await, answer_line("yes"));
-    assert_eq!(ask(10, "Verification code: ").await, answer_line(""));
+    assert_eq!(ask(10, Q_HOST_KEY).soon().await, answer_line("yes"));
+    assert_eq!(ask(10, "Verification code: ").soon().await, answer_line(""));
     assert_eq!(result(&*login), (false, false, None));
-    assert_eq!(ask(11, Q_JUMP).await, "");
+    assert_eq!(ask(11, Q_JUMP).soon().await, "");
     assert_eq!(result(&*login), (false, false, why(NOT_ANSWERED)));
     assert!(is_aborted(&login.stop()));
 }
@@ -396,7 +399,7 @@ async fn no_answer_or_a_broken_one_ends_the_login() {
     ] {
         let login = w.login(other);
         login.started(10);
-        assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_HOST_KEY)).await, "");
+        assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_HOST_KEY)).soon().await, "");
         assert_eq!(result(&*login), (false, false, why(NOT_ANSWERED)));
         assert!(is_aborted(&login.stop()));
     }
@@ -407,10 +410,10 @@ async fn at_a_reconnect_another_question_ends_the_login_and_its_token() {
     let w = World::new();
     let login = w.login(None);
     login.started(10);
-    assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_HOST_KEY)).await, "");
+    assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_HOST_KEY)).soon().await, "");
     assert_eq!(result(&*login), (false, false, why(RECONNECT_CANNOT)));
     assert!(is_aborted(&login.stop()));
-    assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_PASSWORD)).await, "");
+    assert_eq!(raw(socket(&*login), &asks(&*login, 10, Q_PASSWORD)).soon().await, "");
     assert_eq!(result(&*login), (false, false, why(RECONNECT_CANNOT)));
 }
 
@@ -424,7 +427,7 @@ fn until_stopped(late: Option<&'static str>) -> (Other, Arc<Mutex<Vec<Stop>>>) {
         kept.lock().expect("the stops").push(stop.clone());
         async move {
             let mut stop = stop;
-            stop.wait_for(|on| *on).await.ok();
+            stop.wait_for(|on| *on).soon().await.ok();
             late.map_or(Answered::Nothing, |late| Answered::Text(late.into()))
         }
     });
@@ -441,12 +444,13 @@ async fn a_question_stops_when_the_helper_goes_and_when_the_login_ends() {
     };
     let first = w.login(asking.clone());
     first.started(10);
-    let mut stream = UnixStream::connect(socket(&*first)).await.expect("the socket");
+    let mut stream = UnixStream::connect(socket(&*first)).soon().await.expect("the socket");
     stream
         .write_all(asks(&*first, 10, Q_HOST_KEY).as_bytes())
+        .soon()
         .await
         .expect("the line");
-    asked(1).await;
+    asked(1).soon().await;
     drop(stream);
     until("the end of the login", || first.result().error.is_some()).await;
     assert!(is_aborted(&stops.lock().expect("the stops")[0]));
@@ -455,10 +459,10 @@ async fn a_question_stops_when_the_helper_goes_and_when_the_login_ends() {
     let second = w.login(asking);
     second.started(10);
     let (path, line) = (socket(&*second).to_owned(), asks(&*second, 10, Q_HOST_KEY));
-    let got = tokio::spawn(async move { raw(&path, &line).await });
-    asked(2).await;
+    let got = tokio::spawn(async move { raw(&path, &line).soon().await });
+    asked(2).soon().await;
     second.end();
-    assert_eq!(got.await.expect("the answer"), "");
+    assert_eq!(got.soon().await.expect("the answer"), "");
     assert!(is_aborted(&stops.lock().expect("the stops")[1]));
     assert_eq!(result(&*second), (false, false, None));
 }
@@ -473,7 +477,7 @@ fn held() -> (Other, Release) {
         let (send, receive) = oneshot::channel();
         *kept.lock().expect("the sender") = Some(send);
         async move {
-            receive.await.expect("the release");
+            receive.soon().await.expect("the release");
             Answered::Text("yes".into())
         }
     });
@@ -486,9 +490,10 @@ async fn an_answer_that_finds_no_helper_any_more_is_none() {
     let (asking, release) = held();
     let login = w.login(asking);
     login.started(10);
-    let mut stream = UnixStream::connect(socket(&*login)).await.expect("the socket");
+    let mut stream = UnixStream::connect(socket(&*login)).soon().await.expect("the socket");
     stream
         .write_all(asks(&*login, 10, Q_HOST_KEY).as_bytes())
+        .soon()
         .await
         .expect("the line");
     until("the question", || release.lock().expect("the sender").is_some()).await;
@@ -518,19 +523,19 @@ async fn a_token_is_good_for_its_own_login_only() {
     let path = socket(&*one);
     for token in [json!("f".repeat(64)), json!(42)] {
         let ask = line(json!({ "token": token, "pid": 10, "prompt": Q_PASSWORD }));
-        assert_eq!(raw(path, &ask).await, "");
+        assert_eq!(raw(path, &ask).soon().await, "");
     }
     let (a, b) = (asks(&*one, 10, Q_PASSWORD), asks(&*two, 20, Q_PASSWORD));
-    let (a, b) = tokio::join!(raw(path, &a), raw(path, &b));
+    let (a, b) = tokio::join!(raw(path, &a).soon(), raw(path, &b).soon());
     assert_eq!((a, b), (answer_line(VALUE), answer_line("other value")));
     // The token of one login is no proof for the pid of another.
     let three = w.login(None);
     three.started(30);
-    assert_eq!(raw(path, &asks(&*three, 10, Q_PASSWORD)).await, "");
+    assert_eq!(raw(path, &asks(&*three, 10, Q_PASSWORD)).soon().await, "");
     assert_eq!(three.result().error, why(RECONNECT_CANNOT));
     one.end();
     one.end();
-    assert_eq!(raw(path, &asks(&*one, 10, Q_PASSWORD)).await, "");
+    assert_eq!(raw(path, &asks(&*one, 10, Q_PASSWORD)).soon().await, "");
     assert_eq!((result(&*one), result(&*two)), ((true, true, None), (true, true, None)));
 }
 
@@ -550,10 +555,10 @@ async fn a_line_that_cannot_be_read_touches_no_login() {
         "[1]\n".into(),
         "\"text\"\n".into(),
     ] {
-        assert_eq!(raw(socket(&*login), &text).await, "", "{text}");
+        assert_eq!(raw(socket(&*login), &text).soon().await, "", "{text}");
     }
     assert_eq!(result(&*login), (false, false, None));
-    assert_eq!(raw(socket(&*login), &whole).await, answer_line(VALUE));
+    assert_eq!(raw(socket(&*login), &whole).soon().await, answer_line(VALUE));
 }
 
 #[tokio::test]
@@ -561,18 +566,19 @@ async fn a_client_that_keeps_its_side_open_is_dropped_after_the_limit() {
     let w = World::with(&[], 300);
     let login = w.login(None);
     login.started(10);
-    let mut stream = UnixStream::connect(socket(&*login)).await.expect("the socket");
+    let mut stream = UnixStream::connect(socket(&*login)).soon().await.expect("the socket");
     stream
         .write_all(asks(&*login, 10, Q_PASSWORD).as_bytes())
+        .soon()
         .await
         .expect("the line");
     let mut got = String::new();
-    stream.read_to_string(&mut got).await.expect("the answer");
+    stream.read_to_string(&mut got).soon().await.expect("the answer");
     assert_eq!(got, answer_line(VALUE));
     // Still open on the side of the server.
-    stream.write_all(b"x").await.expect("a reader");
+    stream.write_all(b"x").soon().await.expect("a reader");
     sleep(Duration::from_millis(600)).await;
-    let late = stream.write_all(b"x").await.expect_err("no reader");
+    let late = stream.write_all(b"x").soon().await.expect_err("no reader");
     assert_eq!(late.kind(), ErrorKind::BrokenPipe);
 }
 
@@ -593,7 +599,7 @@ async fn a_question_that_cannot_be_shown_ends_its_login() {
         login.started(10);
         let mut request = shape.clone();
         request["token"] = token(&*login).into();
-        assert_eq!(raw(socket(&*login), &line(request)).await, "", "{shape}");
+        assert_eq!(raw(socket(&*login), &line(request)).soon().await, "", "{shape}");
         assert_eq!(result(&*login), (false, false, why(CANNOT_SHOW)), "{shape}");
         assert!(is_aborted(&login.stop()) && !login.question_open());
     }
@@ -605,7 +611,7 @@ async fn the_helper_sends_a_long_question_as_long() {
     let ssh = w.stand_in("ssh");
     let login = w.login(always("yes"));
     let env = w.asking(&*login, &"z".repeat(5000));
-    let r = run(&ssh, &["-c", ASKS], &env, |pid| login.started(pid)).await;
+    let r = run(&ssh, &["-c", ASKS], &env, |pid| login.started(pid)).soon().await;
     assert_eq!((r, read(&w.out())), (KILLED, String::new()));
     assert_eq!(result(&*login), (false, false, why(CANNOT_SHOW)));
 }
@@ -617,14 +623,14 @@ async fn at_most_eight_connections_are_open_at_once() {
     login.started(10);
     let mut idle = Vec::new();
     for _ in 0..MAX_ASK_CONNECTIONS {
-        idle.push(UnixStream::connect(socket(&*login)).await.expect("the socket"));
+        idle.push(UnixStream::connect(socket(&*login)).soon().await.expect("the socket"));
     }
     let request = asks(&*login, 10, Q_PASSWORD);
-    assert_eq!(raw(socket(&*login), &request).await, "");
+    assert_eq!(raw(socket(&*login), &request).soon().await, "");
     assert_eq!(result(&*login), (false, false, None));
     idle.pop();
     sleep(Duration::from_millis(100)).await;
-    assert_eq!(raw(socket(&*login), &request).await, answer_line(VALUE));
+    assert_eq!(raw(socket(&*login), &request).soon().await, answer_line(VALUE));
     // The close does not wait for the clients.
     tokio::time::timeout(Duration::from_secs(5), w.server.close())
         .await
@@ -638,11 +644,11 @@ async fn close_ends_every_login_its_questions_and_its_connections() {
     let login = w.login(asking);
     login.started(10);
     let (path, line) = (socket(&*login).to_owned(), asks(&*login, 10, Q_HOST_KEY));
-    let got = tokio::spawn(async move { raw(&path, &line).await });
+    let got = tokio::spawn(async move { raw(&path, &line).soon().await });
     until("the question", || !stops.lock().expect("the stops").is_empty()).await;
-    w.server.close().await;
+    w.server.close().soon().await;
     assert!(is_aborted(&login.stop()));
-    assert_eq!(got.await.expect("the answer"), "");
+    assert_eq!(got.soon().await.expect("the answer"), "");
     assert!(is_aborted(&stops.lock().expect("the stops")[0]));
     assert_eq!(result(&*login), (false, false, None));
 }
@@ -655,7 +661,7 @@ async fn without_an_answer_the_asking_ssh_is_ended_and_no_other() {
     let base = w.asking(&*login, Q_PASSWORD);
     let closed = w.root.at("closed-sock");
     let listener = tokio::net::UnixListener::bind(&closed).expect("a socket");
-    tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+    tokio::spawn(async move { while listener.accept().soon().await.is_ok() {} });
     for (name, value) in [
         ("KSPROXY_ASK_SOCKET", w.root.at("none")),
         ("KSPROXY_ASK_SOCKET", closed),
@@ -663,17 +669,20 @@ async fn without_an_answer_the_asking_ssh_is_ended_and_no_other() {
     ] {
         let mut env = base.clone();
         env.insert(name.into(), value);
-        assert_eq!(run(&ssh, &["-c", ASKS], &env, |_| {}).await, KILLED);
+        assert_eq!(run(&ssh, &["-c", ASKS], &env, |_| {}).soon().await, KILLED);
         assert_eq!(read(&w.out()), "");
         // As the child of another process, as the ssh of a jump: only the asking one is ended.
         env.insert("INNER".into(), ssh.clone());
         let script = format!("\"$INNER\" -c '{ASKS}'; echo \"outer $?\"");
         assert_eq!(
-            run(&asker, &["-c", &script], &env, |_| {}).await,
+            run(&asker, &["-c", &script], &env, |_| {}).soon().await,
             gave(0, "outer 137\n")
         );
         // A process of another name is left alone: the helper only fails.
-        assert_eq!(run(&asker, &["-c", ASKS], &env, |_| {}).await, gave(0, "after 1\n"));
+        assert_eq!(
+            run(&asker, &["-c", ASKS], &env, |_| {}).soon().await,
+            gave(0, "after 1\n")
+        );
     }
     assert_eq!(result(&*login), (false, false, None));
 }
@@ -686,18 +695,26 @@ async fn the_trial_fails_without_its_program_and_leaves_its_caller_alive() {
     let ssh = w.stand_in("ssh");
     let login = w.login(None);
     let env = w.asking(&*login, Q_PASSWORD);
-    assert_eq!(run(login.program(), &[], login.env(), |_| {}).await, gave(127, ""));
     assert_eq!(
-        run(&ssh, &["-c", "\"$PROG\"; echo \"alive $?\""], &env, |_| {}).await,
+        run(login.program(), &[], login.env(), |_| {}).soon().await,
+        gave(127, "")
+    );
+    assert_eq!(
+        run(&ssh, &["-c", "\"$PROG\"; echo \"alive $?\""], &env, |_| {})
+            .soon()
+            .await,
         gave(0, "alive 127\n")
     );
     // With a question the asking ssh is ended all the same.
-    assert_eq!(run(&ssh, &["-c", ASKS], &env, |_| {}).await, KILLED);
+    assert_eq!(run(&ssh, &["-c", ASKS], &env, |_| {}).soon().await, KILLED);
     assert_eq!(read(&w.out()), "");
     // A notice of ssh ends quietly and asks nothing.
     let mut notice = env.clone();
     notice.insert("SSH_ASKPASS_PROMPT".into(), "none".into());
-    assert_eq!(run(&ssh, &["-c", ASKS], &notice, |_| {}).await, gave(0, "after 0\n"));
+    assert_eq!(
+        run(&ssh, &["-c", ASKS], &notice, |_| {}).soon().await,
+        gave(0, "after 0\n")
+    );
     assert_eq!(read(&w.out()), "");
 }
 
@@ -705,7 +722,7 @@ async fn the_trial_fails_without_its_program_and_leaves_its_caller_alive() {
 async fn the_trial_ends_with_0_and_asks_nothing() {
     let w = World::new();
     let login = w.login(None);
-    assert_eq!(run(login.program(), &[], login.env(), |_| {}).await, gave(0, ""));
+    assert_eq!(run(login.program(), &[], login.env(), |_| {}).soon().await, gave(0, ""));
     assert_eq!(result(&*login), (false, false, None));
 }
 
@@ -718,8 +735,8 @@ async fn a_program_whose_path_has_a_space_and_a_quote_works() {
     let ssh = w.stand_in("ssh");
     let login = w.login(None);
     let env = w.asking(&*login, Q_PASSWORD);
-    assert_eq!(run(login.program(), &[], login.env(), |_| {}).await, gave(0, ""));
-    let r = run(&ssh, &["-c", ASKS], &env, |pid| login.started(pid)).await;
+    assert_eq!(run(login.program(), &[], login.env(), |_| {}).soon().await, gave(0, ""));
+    let r = run(&ssh, &["-c", ASKS], &env, |pid| login.started(pid)).soon().await;
     assert_eq!((r, read(&w.out())), (gave(0, "after 0\n"), format!("{VALUE}\n")));
 }
 
@@ -732,12 +749,12 @@ async fn the_program_file_gives_the_part_the_words_and_the_exit_code() {
     );
     let file = root.script("ssh-askpass", &program_text(&program));
     let mut env = Env::from_process();
-    assert_eq!(run(&file, &[], &env, |_| {}).await, gave(0, "askpass|0|"));
-    let asked = run(&file, &["root@web1's password: "], &env, |_| {}).await;
+    assert_eq!(run(&file, &[], &env, |_| {}).soon().await, gave(0, "askpass|0|"));
+    let asked = run(&file, &["root@web1's password: "], &env, |_| {}).soon().await;
     let own = std::process::id();
     assert_eq!(asked, gave(0, &format!("askpass|2|{own}|root@web1's password: |")));
     env.insert("STUB_CODE".into(), "3".into());
-    assert_eq!(run(&file, &[], &env, |_| {}).await.code, Some(3));
+    assert_eq!(run(&file, &[], &env, |_| {}).soon().await.code, Some(3));
 }
 
 /// A terminal that is none: it can ask nothing.
@@ -790,10 +807,10 @@ async fn a_question_in_the_terminal_gives_what_was_typed() {
             stop,
         })
     };
-    assert!(matches!(ask(Q_HOST_KEY, false).await, Answered::Text(text) if text == "yes"));
-    assert!(matches!(ask(Q_JUMP, true).await, Answered::Text(text) if text == "jump-secret"));
-    assert!(matches!(ask(Q_JUMP, true).await, Answered::Nothing));
-    assert!(matches!(ask(Q_JUMP, true).await, Answered::Nothing));
+    assert!(matches!(ask(Q_HOST_KEY, false).soon().await, Answered::Text(text) if text == "yes"));
+    assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Text(text) if text == "jump-secret"));
+    assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Nothing));
+    assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Nothing));
     let shown = terminal.said();
     assert_eq!(shown[0], question_text("web1", Q_HOST_KEY, false));
     assert_eq!(shown[1], question_text("web1", Q_JUMP, true));
@@ -804,7 +821,7 @@ async fn a_question_in_the_terminal_gives_what_was_typed() {
         jump: true,
         stop: watch::channel(false).1,
     };
-    assert!(matches!(none.ask(question).await, Answered::Failed(why) if why == NO_TERMINAL));
+    assert!(matches!(none.ask(question).soon().await, Answered::Failed(why) if why == NO_TERMINAL));
 }
 
 #[tokio::test]
@@ -817,15 +834,15 @@ async fn a_login_with_the_terminal() {
     let login = w.login(Some(Arc::new(TerminalQuestions(Some(terminal.clone())))));
     login.started(10);
     let ask = |pid, prompt| raw(socket(&*login), asks(&*login, pid, prompt).leak());
-    assert_eq!(ask(10, Q_HOST_KEY).await, answer_line("yes"));
-    assert_eq!(ask(10, Q_PASSWORD).await, answer_line(VALUE));
-    assert_eq!(ask(11, Q_JUMP).await, "");
+    assert_eq!(ask(10, Q_HOST_KEY).soon().await, answer_line("yes"));
+    assert_eq!(ask(10, Q_PASSWORD).soon().await, answer_line(VALUE));
+    assert_eq!(ask(11, Q_JUMP).soon().await, "");
     assert_eq!(result(&*login), (true, true, why(NOT_ANSWERED)));
     assert!(terminal.said().iter().all(|line| !line.contains(VALUE)));
 
     let none = w.login(Some(Arc::new(TerminalQuestions(None))));
     none.started(10);
-    assert_eq!(raw(socket(&*none), &asks(&*none, 10, Q_HOST_KEY)).await, "");
+    assert_eq!(raw(socket(&*none), &asks(&*none, 10, Q_HOST_KEY)).soon().await, "");
     assert_eq!(result(&*none), (false, false, why(NO_TERMINAL)));
     assert!(is_aborted(&none.stop()));
 }
@@ -840,10 +857,10 @@ async fn a_question_of_another_pid_or_before_started_is_one_of_a_jump() {
         async { Answered::Text("yes".into()) }
     }));
     let ask = |pid| raw(socket(&*login), asks(&*login, pid, Q_HOST_KEY).leak());
-    assert_eq!(ask(10).await, answer_line("yes"));
+    assert_eq!(ask(10).soon().await, answer_line("yes"));
     login.started(10);
-    assert_eq!(ask(10).await, answer_line("yes"));
-    assert_eq!(ask(11).await, answer_line("yes"));
+    assert_eq!(ask(10).soon().await, answer_line("yes"));
+    assert_eq!(ask(11).soon().await, answer_line("yes"));
     assert_eq!(*seen.lock().expect("the questions"), [true, false, true]);
 }
 
@@ -855,7 +872,7 @@ async fn a_question_is_open_while_it_waits() {
     login.started(10);
     assert!(!login.question_open());
     let (path, line) = (socket(&*login).to_owned(), asks(&*login, 10, Q_HOST_KEY));
-    let got = tokio::spawn(async move { raw(&path, &line).await });
+    let got = tokio::spawn(async move { raw(&path, &line).soon().await });
     until("the question", || release.lock().expect("the sender").is_some()).await;
     assert!(login.question_open());
     release
@@ -865,7 +882,7 @@ async fn a_question_is_open_while_it_waits() {
         .expect("a sender")
         .send(())
         .expect("the question");
-    assert_eq!(got.await.expect("the answer"), answer_line("yes"));
+    assert_eq!(got.soon().await.expect("the answer"), answer_line("yes"));
     assert!(!login.question_open());
 }
 
@@ -877,7 +894,7 @@ async fn an_answer_that_was_read_is_always_given() {
         let login = w.login(None);
         login.started(10);
         assert_eq!(
-            raw(socket(&*login), &asks(&*login, 10, Q_PASSWORD)).await,
+            raw(socket(&*login), &asks(&*login, 10, Q_PASSWORD)).soon().await,
             answer_line(VALUE)
         );
         assert!(login.result().given);
@@ -901,7 +918,7 @@ async fn a_login_that_is_dropped_without_its_end_gives_the_value_to_nobody() {
     let (path, line, stop) = (socket(&*login).to_owned(), asks(&*login, 10, Q_PASSWORD), login.stop());
     drop(login);
     assert!(is_aborted(&stop));
-    assert_eq!(raw(&path, &line).await, "");
+    assert_eq!(raw(&path, &line).soon().await, "");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -912,7 +929,7 @@ async fn a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later(
         let login = w.login(None);
         login.started(10);
         let (path, line) = (socket(&*login).to_owned(), asks(&*login, 10, Q_PASSWORD));
-        let asking = tokio::spawn(async move { raw(&path, &line).await });
+        let asking = tokio::spawn(async move { raw(&path, &line).soon().await });
         // The end comes at any moment of the question.
         let result = tokio::task::spawn_blocking(move || {
             let begun = std::time::Instant::now();
@@ -922,9 +939,10 @@ async fn a_login_that_ended_and_says_that_nothing_was_given_gives_nothing_later(
             login.end();
             login.result()
         })
+        .soon()
         .await
         .unwrap();
-        let got = asking.await.unwrap();
+        let got = asking.soon().await.unwrap();
         assert!(
             result.given || got.is_empty(),
             "turn {turn}: it was handed over after the end"
@@ -962,11 +980,11 @@ async fn a_helper_that_is_dropped_without_its_close_leaves_nothing() {
         .unwrap()
     };
     let old = open();
-    old.close().await;
+    old.close().soon().await;
     let new = open();
     drop(old);
     assert!(fs::metadata(&path).is_ok() && fs::metadata(&program).is_ok());
-    let kept = UnixStream::connect(&path).await.unwrap();
+    let kept = UnixStream::connect(&path).soon().await.unwrap();
     until("the connection", || true).await;
     let given_up = tokio::time::timeout(Duration::ZERO, new.close()).await;
     drop((kept, given_up));

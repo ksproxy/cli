@@ -30,7 +30,8 @@ mod common;
 mod world;
 use common::object;
 use world::{
-    Fake, Helper, NAME, Scratch, VALUE, always, asked, env_of, helper_program, other, read, until, why, without_shell,
+    Fake, Helper, NAME, Scratch, Soon, VALUE, always, asked, env_of, helper_program, other, read, until, why,
+    without_shell,
 };
 
 /// The process that stays as the shared connection, until it is killed.
@@ -56,7 +57,7 @@ fn plain<'a>(socket: &'a str, host: &'a str) -> MasterOpen<'a> {
 }
 
 async fn open(fake: &Fake, open: MasterOpen<'_>) -> Result<Option<i32>, String> {
-    let opened = Masters.open_master(open, &fake.env).await;
+    let opened = Masters.open_master(open, &fake.env).soon().await;
     opened.map(|master| master.pid).map_err(|failed| failed.error)
 }
 
@@ -101,12 +102,13 @@ impl<'a> Saved<'a> {
             }),
             ..open
         };
-        open_master_within(open, self.limit, &fake.env).await
+        open_master_within(open, self.limit, &fake.env).soon().await
     }
 
     async fn error(self, fake: &Fake) -> String {
         let socket = fake.socket.clone();
         self.open(fake, plain(&socket, "web1"))
+            .soon()
             .await
             .expect_err("no connection")
             .error
@@ -117,12 +119,12 @@ impl<'a> Saved<'a> {
 async fn a_connection_opens_answers_and_closes() {
     let fake = Fake::new(&[]);
     let socket = &fake.socket;
-    assert_eq!(open(&fake, plain(socket, "h")).await, Ok(None));
+    assert_eq!(open(&fake, plain(socket, "h")).soon().await, Ok(None));
     assert!(fs::metadata(socket).is_ok());
-    assert!(Masters.check_master(socket, "h", &fake.env).await);
-    Masters.close_master(socket, "h", None, &fake.env).await;
+    assert!(Masters.check_master(socket, "h", &fake.env).soon().await);
+    Masters.close_master(socket, "h", None, &fake.env).soon().await;
     assert!(fs::metadata(socket).is_err());
-    assert!(!check_master(socket, "h", &fake.env).await);
+    assert!(!check_master(socket, "h", &fake.env).soon().await);
 }
 
 #[tokio::test]
@@ -130,19 +132,19 @@ async fn an_open_says_why_it_failed() {
     let mut fake = Fake::new(&[("FAIL", "bad")]);
     let socket = fake.socket.clone();
     assert_eq!(
-        open(&fake, plain(&socket, "bad")).await,
+        open(&fake, plain(&socket, "bad")).soon().await,
         Err("ssh exited with code 255".into())
     );
     assert!(fs::metadata(&socket).is_err());
     fake.set("NOSTAY", "1");
     assert_eq!(
-        open(&fake, plain(&socket, "h")).await,
+        open(&fake, plain(&socket, "h")).soon().await,
         Err("the connection did not stay open".into())
     );
     let gone = fake.dir.at("no-such-ssh");
     fake.env.insert("KSPROXY_SSH".into(), gone.clone());
     assert_eq!(
-        open(&fake, plain(&socket, "h")).await,
+        open(&fake, plain(&socket, "h")).soon().await,
         Err(format!("spawn {gone} ENOENT"))
     );
 }
@@ -153,11 +155,15 @@ async fn a_close_never_fails_and_removes_what_it_can() {
     let env: Env = [("KSPROXY_SSH".to_owned(), dir.at("no-such-ssh"))].into();
     let socket = dir.at("sock");
     fs::write(&socket, "").expect("a file");
-    close_master(&socket, "h", None, &env, CloseTimes::default()).await;
+    close_master(&socket, "h", None, &env, CloseTimes::default())
+        .soon()
+        .await;
     assert!(fs::metadata(&socket).is_err());
     // A path that cannot be removed is left alone.
     dir.dir("sock/inner");
-    close_master(&socket, "h", None, &env, CloseTimes::default()).await;
+    close_master(&socket, "h", None, &env, CloseTimes::default())
+        .soon()
+        .await;
     assert!(fs::metadata(dir.at("sock/inner")).is_ok());
 }
 
@@ -184,7 +190,7 @@ async fn the_owners_words_go_to_the_ssh_that_opens_only() {
             batch,
             ..plain(&socket, "web1")
         };
-        assert_eq!(open(&fake, words).await, Ok(None));
+        assert_eq!(open(&fake, words).soon().await, Ok(None));
         let login = Login {
             identity_file,
             options: &options,
@@ -217,7 +223,7 @@ async fn a_key_file_that_is_none_starts_nothing() {
                 hide: Arc::new(hide),
                 ..plain(socket, "h")
             };
-            open(fake, words).await
+            open(fake, words).soon().await
         }
     };
     let at = |name: &str| fake.dir.at(name);
@@ -230,14 +236,14 @@ async fn a_key_file_that_is_none_starts_nothing() {
         (fake.dir.path.clone(), "identity file is not a regular file: [dir]"),
         (at("pipe"), "identity file is not a regular file: [dir]/pipe"),
     ] {
-        assert_eq!(with(file).await, Err(text.into()));
+        assert_eq!(with(file).soon().await, Err(text.into()));
     }
     assert!(fake.calls().is_empty());
     // A link to a key is followed, and a key that nobody may read is not read.
     symlink(at("file"), at("link")).expect("a link");
     let locked = std::os::unix::fs::PermissionsExt::from_mode(0o000);
     fs::set_permissions(at("file"), locked).expect("the mode");
-    assert_eq!(with(at("link")).await, Ok(None));
+    assert_eq!(with(at("link")).soon().await, Ok(None));
     assert_eq!(fake.steps(), ["exit", "-M", "check"]);
 }
 
@@ -246,6 +252,7 @@ async fn the_pid_of_the_connection_comes_from_its_check_and_its_exit_ends_it() {
     let fake = Fake::new(&[("PROCESS", STAYS)]);
     let socket = &fake.socket;
     let pid = open(&fake, plain(socket, "web1"))
+        .soon()
         .await
         .expect("a connection")
         .expect("a pid");
@@ -255,7 +262,9 @@ async fn the_pid_of_the_connection_comes_from_its_check_and_its_exit_ends_it() {
             .expect("its words")
             .ends_with(&format!("ControlPath={socket}"))
     );
-    close_master(socket, "web1", Some(pid), &fake.env, CloseTimes::default()).await;
+    close_master(socket, "web1", Some(pid), &fake.env, CloseTimes::default())
+        .soon()
+        .await;
     until("the end of the connection", || !pid_alive(pid)).await;
     assert!(fs::metadata(socket).is_err());
 }
@@ -265,14 +274,19 @@ async fn an_exit_that_hangs_is_followed_by_a_stop_of_the_pid() {
     let mut fake = Fake::new(&[("PROCESS", STAYS)]);
     let socket = fake.socket.clone();
     let pid = open(&fake, plain(&socket, "web1"))
+        .soon()
         .await
         .expect("a connection")
         .expect("a pid");
     fake.set("HANG", "1");
     // Without the pid the process stays, and only the socket goes.
-    close_master(&socket, "web1", None, &fake.env, times(300, 200, 200)).await;
+    close_master(&socket, "web1", None, &fake.env, times(300, 200, 200))
+        .soon()
+        .await;
     assert!(fs::metadata(&socket).is_err() && pid_alive(pid));
-    close_master(&socket, "web1", Some(pid), &fake.env, times(300, 200, 2000)).await;
+    close_master(&socket, "web1", Some(pid), &fake.env, times(300, 200, 2000))
+        .soon()
+        .await;
     until("the end of the connection", || !pid_alive(pid)).await;
 }
 
@@ -322,19 +336,21 @@ async fn only_a_process_that_holds_the_socket_is_signalled() {
     ] {
         let mut other = Holder::new(":", &word);
         fs::write(socket, "").expect("a socket");
-        close_master(socket, "web1", Some(other.pid()), &fake.env, short).await;
+        close_master(socket, "web1", Some(other.pid()), &fake.env, short)
+            .soon()
+            .await;
         assert!(fs::metadata(socket).is_err());
         assert!(other.runs(), "{word}");
     }
     let mut own = Holder::new(":", &format!("ControlPath={socket}"));
     for pid in [0, -1, -own.pid()] {
-        close_master(socket, "web1", Some(pid), &fake.env, short).await;
+        close_master(socket, "web1", Some(pid), &fake.env, short).soon().await;
         assert!(own.runs());
     }
-    stop_master(own.pid(), socket, short).await;
+    stop_master(own.pid(), socket, short).soon().await;
     assert!(!own.runs());
     // It is a process that ended and that nobody waited for, or none.
-    stop_master(own.pid(), socket, short).await;
+    stop_master(own.pid(), socket, short).soon().await;
 }
 
 #[tokio::test]
@@ -343,11 +359,11 @@ async fn a_process_that_outlives_sigterm_gets_sigkill_while_it_holds_the_socket(
     let socket = dir.at("ssh-web1");
     let word = format!("ControlPath={socket}");
     let mut stubborn = Holder::new("trap '' TERM", &word);
-    stop_master(stubborn.pid(), &socket, times(0, 100, 300)).await;
+    stop_master(stubborn.pid(), &socket, times(0, 100, 300)).soon().await;
     assert_eq!(stubborn.0.wait().expect("the end").signal(), Some(libc::SIGKILL));
     // One that is another program after SIGTERM is not the connection any more.
     let mut renamed = Holder::new("trap 'exec sleep 60' TERM", &word);
-    stop_master(renamed.pid(), &socket, times(0, 100, 1000)).await;
+    stop_master(renamed.pid(), &socket, times(0, 100, 1000)).soon().await;
     assert!(renamed.runs());
     assert_eq!(command_line(renamed.pid()).as_deref(), Some("sleep 60"));
 }
@@ -365,14 +381,14 @@ async fn stale_sockets_are_closed_and_other_files_are_left() {
     for name in own.into_iter().chain(["ssh-a", "tnl-b", "kube-c.pid", "ssh-a.err"]) {
         fs::write(format!("{folder}/{name}"), "").expect("a file");
     }
-    close_stale_sockets(&folder, &fake.env).await;
+    close_stale_sockets(&folder, &fake.env).soon().await;
     let exit = |name: &str| {
         let socket = format!("{folder}/{name}");
         ["-S", &socket, "-O", "exit", "stale"].map(str::to_owned).to_vec()
     };
     assert_eq!(fake.calls(), [exit("ssh-a"), exit("tnl-b")]);
     assert_eq!(world::names(&folder).len(), 6);
-    close_stale_sockets(&fake.dir.at("none"), &fake.env).await;
+    close_stale_sockets(&fake.dir.at("none"), &fake.env).soon().await;
 }
 
 // test/ssh-master-askpass.test.js
@@ -390,7 +406,7 @@ async fn the_password_question_gets_the_value_and_no_word_or_variable_holds_it()
             batch: true,
             ..plain(&fake.socket, "web1")
         };
-        let opened = Saved::new(&helper).open(&fake, words).await;
+        let opened = Saved::new(&helper).open(&fake, words).soon().await;
         assert_eq!(opened, Ok(Master::default()), "{step}");
         assert_eq!(helper.told(), ["worked web1"]);
         let login = Login {
@@ -412,7 +428,10 @@ async fn the_password_question_gets_the_value_and_no_word_or_variable_holds_it()
         assert!(asked(&fake)[0].starts_with("right "));
         // The token is worth nothing now.
         let line = js::stringify(&json!({ "token": env["KSPROXY_ASK_TOKEN"], "pid": 1, "prompt": "Password: " }));
-        assert_eq!(world::raw(helper.server.socket(), &format!("{line}\n")).await, "");
+        assert_eq!(
+            world::raw(helper.server.socket(), &format!("{line}\n")).soon().await,
+            ""
+        );
     }
 }
 
@@ -426,6 +445,7 @@ async fn a_wrong_value_names_the_secret_and_marks_the_server() {
     };
     let failed = wrong(&helper)
         .open(&fake, plain(&fake.socket, "web1"))
+        .soon()
         .await
         .expect_err("no login");
     assert_eq!(failed.error, after_it_got_text(Some(255), NAME));
@@ -437,6 +457,7 @@ async fn a_wrong_value_names_the_secret_and_marks_the_server() {
     fake.set("ASK", "kbdint password");
     let failed = wrong(&helper)
         .open(&fake, plain(&fake.socket, "web1"))
+        .soon()
         .await
         .expect_err("no login");
     assert_eq!((failed.error, failed.gave_secret), (refused_text(NAME), why(NAME)));
@@ -447,6 +468,7 @@ async fn a_wrong_value_names_the_secret_and_marks_the_server() {
     assert!(
         Saved::new(&helper)
             .open(&fake, plain(&fake.socket, "web1"))
+            .soon()
             .await
             .is_ok()
     );
@@ -462,7 +484,11 @@ async fn a_key_that_is_enough_leaves_the_value_unused() {
         identity_file: Some(&key),
         ..plain(&fake.socket, "web1")
     };
-    let opened = Saved::new(&helper).open(&fake, words).await.expect("a connection");
+    let opened = Saved::new(&helper)
+        .open(&fake, words)
+        .soon()
+        .await
+        .expect("a connection");
     assert_eq!(opened.unused_secrets, [NAME]);
     assert!(helper.told().is_empty());
     assert!(
@@ -485,6 +511,7 @@ async fn the_other_questions_go_to_the_owner_and_none_at_a_reconnect() {
     assert!(
         Saved::new(&helper)
             .open(&fake, plain(&fake.socket, "web1"))
+            .soon()
             .await
             .is_ok()
     );
@@ -495,7 +522,7 @@ async fn the_other_questions_go_to_the_owner_and_none_at_a_reconnect() {
             reconnect: true,
             ..Saved::new(&helper)
         };
-        assert_eq!(again.error(&fake).await, RECONNECT_CANNOT, "{steps}");
+        assert_eq!(again.error(&fake).soon().await, RECONNECT_CANNOT, "{steps}");
     }
     assert_eq!(seen.lock().expect("the questions").len(), 2);
     assert_eq!(helper.told(), ["worked web1"]);
@@ -505,7 +532,7 @@ async fn the_other_questions_go_to_the_owner_and_none_at_a_reconnect() {
 async fn enter_alone_at_the_password_of_a_jump_is_no_answer() {
     let mut fake = Fake::new(&[("ASK", "jump password")]);
     let helper = Helper::new(&mut fake, always(""));
-    assert_eq!(Saved::new(&helper).error(&fake).await, NOT_ANSWERED);
+    assert_eq!(Saved::new(&helper).error(&fake).soon().await, NOT_ANSWERED);
     assert!(asked(&fake).is_empty() && helper.told().is_empty());
 }
 
@@ -515,10 +542,13 @@ async fn a_helper_that_cannot_run_starts_no_ssh() {
     let gone = fake.dir.at("gone/ksproxy");
     let helper = Helper::with(&mut fake, None, &gone, 5000);
     let text = format!("the ssh helper cannot run in {}", fake.dir.at("session"));
-    assert_eq!(Saved::new(&helper).error(&fake).await, text);
+    assert_eq!(Saved::new(&helper).error(&fake).soon().await, text);
     assert!(fake.masters().is_empty());
-    helper.server.close().await;
-    assert_eq!(Saved::new(&helper).error(&fake).await, "the ssh helper is closed");
+    helper.server.close().soon().await;
+    assert_eq!(
+        Saved::new(&helper).error(&fake).soon().await,
+        "the ssh helper is closed"
+    );
 }
 
 type Came = Arc<Mutex<Option<Stop>>>;
@@ -531,7 +561,7 @@ fn waiting() -> (Option<Arc<dyn ksp_ssh::askpass::Questions>>, Came) {
         *kept.lock().expect("the stop") = Some(stop.clone());
         async move {
             let mut stop = stop;
-            stop.wait_for(|on| *on).await.ok();
+            stop.wait_for(|on| *on).soon().await.ok();
             Answered::Nothing
         }
     });
@@ -570,7 +600,7 @@ async fn a_stop_during_a_question_ends_the_question_before_the_clean_up() {
         until("the clean-up", || fake.steps().len() == 4).await;
         fs::remove_file(fake.dir.at("hold")).expect("the file");
     };
-    assert_eq!(tokio::join!(opening, acting).0, "stopped");
+    assert_eq!(tokio::join!(opening.soon(), acting.soon()).0, "stopped");
     assert_eq!(fake.steps(), ["exit", "-M", "check", "exit"]);
     // Stopped before: no trial, no ssh.
     let (_send, stop) = watch::channel(true);
@@ -578,7 +608,7 @@ async fn a_stop_during_a_question_ends_the_question_before_the_clean_up() {
         stop: Some(stop),
         ..Saved::new(&helper)
     };
-    assert_eq!(before.error(&fake).await, "stopped");
+    assert_eq!(before.error(&fake).soon().await, "stopped");
     assert_eq!(fake.masters().len(), 1);
 }
 
@@ -604,7 +634,7 @@ async fn a_stop_after_the_value_was_given_marks_nothing_and_leaves_no_ssh() {
             .await;
             send.send_replace(true);
         };
-        let failed = tokio::join!(opening, acting).0.expect_err("a stop");
+        let failed = tokio::join!(opening.soon(), acting.soon()).0.expect_err("a stop");
         assert_eq!((failed.error.as_str(), failed.gave_secret), ("stopped", None));
         let pid = read(&fake.dir.at("pid")).trim_end_matches('\n').parse().expect("a pid");
         until("the end of the ssh", || !pid_alive(pid)).await;
@@ -627,12 +657,12 @@ async fn a_stop_or_the_end_of_the_helper_ends_the_trial() {
         let acting = async {
             sleep(Duration::from_millis(300)).await;
             if close {
-                helper.server.close().await;
+                helper.server.close().soon().await;
             } else {
                 send.send_replace(true);
             }
         };
-        assert_eq!(tokio::join!(saved.error(&fake), acting).0, "stopped");
+        assert_eq!(tokio::join!(saved.error(&fake).soon(), acting.soon()).0, "stopped");
         assert!(began.elapsed() < Duration::from_secs(5));
         assert!(fake.masters().is_empty());
     }
@@ -645,9 +675,12 @@ async fn the_end_of_the_helper_during_a_login_is_a_stop() {
     let helper = Helper::new(&mut fake, owner);
     let acting = async {
         until("the question", || came(&question)).await;
-        helper.server.close().await;
+        helper.server.close().soon().await;
     };
-    assert_eq!(tokio::join!(Saved::new(&helper).error(&fake), acting).0, "stopped");
+    assert_eq!(
+        tokio::join!(Saved::new(&helper).error(&fake).soon(), acting.soon()).0,
+        "stopped"
+    );
 }
 
 #[tokio::test]
@@ -657,26 +690,37 @@ async fn a_helper_that_finds_no_place_is_no_answer() {
     let helper = Helper::with(&mut fake, None, &own, 60_000);
     let mut idle = Vec::new();
     for _ in 0..MAX_ASK_CONNECTIONS {
-        idle.push(UnixStream::connect(helper.server.socket()).await.expect("the socket"));
+        idle.push(
+            UnixStream::connect(helper.server.socket())
+                .soon()
+                .await
+                .expect("the socket"),
+        );
     }
-    assert_eq!(Saved::new(&helper).error(&fake).await, HELPER_NO_ANSWER);
+    assert_eq!(Saved::new(&helper).error(&fake).soon().await, HELPER_NO_ANSWER);
 }
 
 #[tokio::test]
 async fn the_ways_out_before_a_question_keep_their_text() {
     let mut fake = Fake::new(&[("ASK", "password"), ("FAIL", "web1")]);
     let helper = Helper::new(&mut fake, None);
-    assert_eq!(Saved::new(&helper).error(&fake).await, "ssh exited with code 255");
+    assert_eq!(
+        Saved::new(&helper).error(&fake).soon().await,
+        "ssh exited with code 255"
+    );
     let none = fake.dir.at("none");
     let words = MasterOpen {
         identity_file: Some(&none),
         ..plain(&fake.socket, "web1")
     };
-    let failed = Saved::new(&helper).open(&fake, words).await.expect_err("no key");
+    let failed = Saved::new(&helper).open(&fake, words).soon().await.expect_err("no key");
     assert_eq!(failed, OpenFailed::from(format!("identity file not found: {none}")));
     let ssh = fake.dir.at("no-ssh");
     fake.env.insert("KSPROXY_SSH".into(), ssh.clone());
-    assert_eq!(Saved::new(&helper).error(&fake).await, format!("spawn {ssh} ENOENT"));
+    assert_eq!(
+        Saved::new(&helper).error(&fake).soon().await,
+        format!("spawn {ssh} ENOENT")
+    );
 }
 
 /// An open whose ssh may take so many milliseconds.
@@ -692,7 +736,7 @@ async fn a_question_that_is_open_at_the_time_limit_was_not_answered() {
     let mut fake = Fake::new(&[("ASK", "hostkey password")]);
     let (owner, question) = waiting();
     let helper = Helper::new(&mut fake, owner);
-    assert_eq!(limited(&helper, 1500).error(&fake).await, NOT_ANSWERED);
+    assert_eq!(limited(&helper, 1500).error(&fake).soon().await, NOT_ANSWERED);
     until("the stop of the question", || is_stopped(&question)).await;
 }
 
@@ -701,7 +745,10 @@ async fn a_question_that_is_open_at_the_time_limit_was_not_answered() {
 async fn the_time_limit_without_a_question_keeps_the_text_of_the_code() {
     let mut fake = Fake::new(&[("ASK", "hang")]);
     let helper = Helper::new(&mut fake, None);
-    assert_eq!(limited(&helper, 300).error(&fake).await, "ssh exited with code null");
+    assert_eq!(
+        limited(&helper, 300).error(&fake).soon().await,
+        "ssh exited with code null"
+    );
 }
 
 #[tokio::test]
@@ -709,7 +756,7 @@ async fn the_time_limit_after_the_value_says_that_ssh_got_it() {
     let mut fake = Fake::new(&[("ASK", "password hang")]);
     let helper = Helper::new(&mut fake, None);
     let text = format!("ssh exited with code null after it got {NAME}; if the server refused it, replace it");
-    assert_eq!(limited(&helper, 1500).error(&fake).await, text);
+    assert_eq!(limited(&helper, 1500).error(&fake).soon().await, text);
 }
 
 #[tokio::test]
@@ -721,7 +768,7 @@ async fn an_ssh_that_may_not_ask_asks_nothing() {
             batch: true,
             ..plain(&fake.socket, "web1")
         };
-        assert_eq!(open(&fake, words).await, Err("ssh exited with code 255".into()));
+        assert_eq!(open(&fake, words).soon().await, Err("ssh exited with code 255".into()));
         assert!(asked(&fake).is_empty());
     }
 }
@@ -746,16 +793,16 @@ async fn a_stop_without_a_password_ends_the_ssh_and_a_connection_it_made() {
                 until("the ssh", || fs::metadata(&file).is_ok()).await;
                 send.send_replace(true);
             };
-            tokio::join!(Masters.open_master(words, &env), acting).0
+            tokio::join!(Masters.open_master(words, &env).soon(), acting.soon()).0
         }
     };
-    let failed = stopped_when(&fake, fake.dir.at("pid")).await;
+    let failed = stopped_when(&fake, fake.dir.at("pid")).soon().await;
     assert_eq!(failed, Err("stopped".to_owned().into()));
     // During the check of a new connection.
     fake.set("ASK", "");
     fake.set("PROCESS", STAYS);
     fake.set("CHECKING", &fake.dir.at("checking"));
-    let failed = stopped_when(&fake, fake.dir.at("checking")).await;
+    let failed = stopped_when(&fake, fake.dir.at("checking")).soon().await;
     assert_eq!(failed, Err("stopped".to_owned().into()));
     assert!(fs::metadata(&socket).is_err());
     let asked = exec::command("pgrep", &Env::from_process())
@@ -772,7 +819,7 @@ async fn a_stop_without_a_password_ends_the_ssh_and_a_connection_it_made() {
         stop: Some(stop),
         ..plain(&socket, "web1")
     };
-    assert_eq!(open(&fake, words).await, Ok(None));
+    assert_eq!(open(&fake, words).soon().await, Ok(None));
 }
 
 #[tokio::test]
@@ -780,7 +827,7 @@ async fn an_open_that_is_dropped_leaves_no_ssh() {
     let mut fake = Fake::new(&[("ASK", "hang")]);
     fake.set("PIDLOG", &fake.dir.at("pid"));
     let opening = tokio::time::timeout(Duration::from_millis(1500), open(&fake, plain(&fake.socket, "web1")));
-    assert!(opening.await.is_err());
+    assert!(opening.soon().await.is_err());
     let pid: i32 = read(&fake.dir.at("pid")).trim_end_matches('\n').parse().expect("a pid");
     until("the end of the ssh", || signal(pid, 0).is_err()).await;
 }
@@ -819,6 +866,7 @@ async fn a_ksproxy_that_ends() {
     let socket = at("ssh-one");
     let opened = Masters
         .open_master(plain(&socket, "web1"), &env)
+        .soon()
         .await
         .expect("a connection");
     assert_eq!(list(), 1);
@@ -832,13 +880,18 @@ async fn a_ksproxy_that_ends() {
     // A close that did not end the connection leaves it in the list.
     let mut deaf = env.clone();
     deaf.insert("KSPROXY_FAKE_DEAF".into(), "1".into());
-    close_master(&socket, "web1", None, &deaf, CloseTimes::default()).await;
+    close_master(&socket, "web1", None, &deaf, CloseTimes::default())
+        .soon()
+        .await;
     assert_eq!(list(), 1);
     fs::write(&socket, opened.pid.expect("a pid").to_string()).expect("the socket");
-    close_master(&socket, "web1", opened.pid, &env, CloseTimes::default()).await;
+    close_master(&socket, "web1", opened.pid, &env, CloseTimes::default())
+        .soon()
+        .await;
     assert_eq!(list(), 0);
     let opened = Masters
         .open_master(plain(&socket, "web1"), &env)
+        .soon()
         .await
         .expect("a connection");
     fs::write(at("one"), opened.pid.expect("a pid").to_string()).expect("a file");
@@ -850,7 +903,7 @@ async fn a_ksproxy_that_ends() {
         until("the login", || fs::metadata(at("two")).is_ok_and(|stat| stat.len() > 1)).await;
         started::exit(7);
     };
-    let _ = tokio::join!(opening, ending);
+    let _ = tokio::join!(opening.soon(), ending.soon());
 }
 
 #[tokio::test]
@@ -859,7 +912,9 @@ async fn a_ksproxy_that_ends_leaves_no_ssh() {
     fake.env.insert("KSP_TEST_END".into(), fake.dir.path.clone());
     let own = std::env::current_exe().expect("this program");
     let words = ["--exact", "a_ksproxy_that_ends", "--nocapture"];
-    let gave = world::run(own.to_str().expect("UTF-8"), &words, &fake.env, |_| {}).await;
+    let gave = world::run(own.to_str().expect("UTF-8"), &words, &fake.env, |_| {})
+        .soon()
+        .await;
     assert_eq!(gave.code, Some(7), "{}", gave.out);
     for name in ["one", "two"] {
         let pid = read(&fake.dir.at(name)).trim_end_matches('\n').parse().expect("a pid");
@@ -881,7 +936,7 @@ async fn a_ksproxy_that_ends_while_ps_answers() {
         until("ps", || fs::metadata(format!("{folder}/ps-asked")).is_ok()).await;
         started::exit(7);
     };
-    let _ = tokio::join!(Masters.open_master(plain(&socket, "web1"), &env), ending);
+    let _ = tokio::join!(Masters.open_master(plain(&socket, "web1"), &env).soon(), ending.soon());
 }
 
 #[tokio::test]
@@ -898,7 +953,9 @@ async fn a_connection_is_in_the_list_before_ps_answers() {
     fake.env.insert("KSP_TEST_PS".into(), fake.dir.path.clone());
     let own = std::env::current_exe().expect("this program");
     let words = ["--exact", "a_ksproxy_that_ends_while_ps_answers", "--nocapture"];
-    let gave = world::run(own.to_str().expect("UTF-8"), &words, &fake.env, |_| {}).await;
+    let gave = world::run(own.to_str().expect("UTF-8"), &words, &fake.env, |_| {})
+        .soon()
+        .await;
     assert_eq!(gave.code, Some(7), "{}", gave.out);
     let pid = read(&fake.socket).parse().expect("a pid");
     until("the end of the connection", || !pid_alive(pid)).await;
@@ -912,10 +969,10 @@ async fn a_failed_check_ends_the_connection_too() {
         fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
     });
     let pid = async {
-        seen.await;
+        seen.soon().await;
         read(&fake.socket).parse().expect("a pid")
     };
-    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")), pid);
+    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")).soon(), pid.soon());
     assert_eq!(opened, Err("the connection did not stay open".into()));
     until("the end of the connection", || !pid_alive(pid)).await;
     assert!(fs::metadata(&fake.socket).is_err());
@@ -937,7 +994,7 @@ async fn a_stop_during_the_check_ends_the_connection_by_its_pid() {
         send.send_replace(true);
         read(&fake.socket).parse().expect("a pid")
     };
-    let (opened, pid) = tokio::join!(open(&fake, words), acting);
+    let (opened, pid) = tokio::join!(open(&fake, words).soon(), acting.soon());
     assert_eq!(opened, Err("stopped".into()));
     until("the end of the connection", || !pid_alive(pid)).await;
 }
@@ -946,8 +1003,10 @@ async fn a_stop_during_the_check_ends_the_connection_by_its_pid() {
 #[tokio::test]
 async fn a_stop_during_the_clean_up_marks_no_server() {
     let mut fake = Fake::new(&[("ASK", "kbdint password")]);
-    let wait = fake.dir.at("exitwait");
+    let (wait, start) = (fake.dir.at("exitwait"), fake.dir.at("masterwait"));
     fake.set("EXITWAIT", &wait);
+    fake.set("MASTERWAIT", &start);
+    fs::write(&start, "").expect("a file");
     let helper = Helper::new(&mut fake, None);
     let (send, stop) = watch::channel(false);
     let saved = Saved {
@@ -956,14 +1015,16 @@ async fn a_stop_during_the_clean_up_marks_no_server() {
         ..Saved::new(&helper)
     };
     let acting = async {
-        until("the question", || asked(&fake).len() == 1).await;
+        // The ssh waits before its first question: so the exit of the clean-up is sure to find the file.
+        until("the ssh", || fake.masters().len() == 1).await;
         fs::write(&wait, "").expect("a file");
+        fs::remove_file(&start).expect("the file");
         let exits = || fake.steps().iter().filter(|step| *step == "exit").count();
         until("the clean-up", || exits() == 2).await;
         send.send_replace(true);
         fs::remove_file(&wait).expect("the file");
     };
-    let (failed, ()) = tokio::join!(saved.open(&fake, plain(&fake.socket, "web1")), acting);
+    let (failed, ()) = tokio::join!(saved.open(&fake, plain(&fake.socket, "web1")).soon(), acting.soon());
     let failed = failed.expect_err("no login");
     assert_eq!((failed.error, failed.gave_secret), (refused_text(NAME), None));
     assert!(helper.told().is_empty());
@@ -1028,7 +1089,11 @@ async fn a_value_that_was_asked_for_is_not_called_unused() {
         }),
         ..plain(&fake.socket, "web1")
     };
-    let opened = Masters.open_master(words, &fake.env).await.expect("a connection");
+    let opened = Masters
+        .open_master(words, &fake.env)
+        .soon()
+        .await
+        .expect("a connection");
     assert!(opened.unused_secrets.is_empty());
 }
 
@@ -1047,11 +1112,12 @@ async fn an_open_right_after_one_that_was_dropped_keeps_its_connection() {
         }
     }
     let pid = open(&fake, plain(&fake.socket, "web1"))
+        .soon()
         .await
         .expect("a connection")
         .expect("a pid");
     sleep(Duration::from_millis(1500)).await;
-    assert!(pid_alive(pid) && check_master(&fake.socket, "web1", &fake.env).await);
+    assert!(pid_alive(pid) && check_master(&fake.socket, "web1", &fake.env).soon().await);
     // So does a close; and an open that waits ends at its stop.
     let mut slow = fake.env.clone();
     slow.insert("KSPROXY_FAKE_EXITWAIT".into(), fake.dir.at("exitwait"));
@@ -1064,14 +1130,14 @@ async fn an_open_right_after_one_that_was_dropped_keeps_its_connection() {
     };
     let acting = async {
         until("the exit", || fake.steps().len() == count + 1).await;
-        let waiting = async { tokio::join!(open(&fake, words), async { send.send_replace(true) }).0 };
-        assert_eq!(waiting.await, Err("stopped".into()));
+        let waiting = async { tokio::join!(open(&fake, words).soon(), async { send.send_replace(true) }.soon()).0 };
+        assert_eq!(waiting.soon().await, Err("stopped".into()));
         assert_eq!(fake.steps().len(), count + 1, "nothing of it ran");
         fs::remove_file(fake.dir.at("exitwait")).expect("the file");
     };
     tokio::join!(
-        close_master(&fake.socket, "web1", Some(pid), &slow, CloseTimes::default()),
-        acting
+        close_master(&fake.socket, "web1", Some(pid), &slow, CloseTimes::default()).soon(),
+        acting.soon()
     );
     until("the end of the connection", || !pid_alive(pid)).await;
 }
@@ -1088,7 +1154,7 @@ async fn a_check_that_never_answers_ends_the_connection_too() {
         .await;
         read(&fake.socket).parse().expect("a pid")
     };
-    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")), pid);
+    let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")).soon(), pid.soon());
     assert_eq!(opened, Err("the connection did not stay open".into()));
     until("the end of the connection", || !pid_alive(pid)).await;
 }

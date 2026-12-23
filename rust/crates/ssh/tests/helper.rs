@@ -12,7 +12,7 @@ use tokio::net::UnixListener;
 
 #[path = "common/world.rs"]
 mod world;
-use world::{Gave, Scratch, gave, helper_program, run};
+use world::{Gave, Scratch, Soon, gave, helper_program, run};
 
 const QUESTION: &str = "alice@web1's password: ";
 
@@ -36,10 +36,10 @@ fn server(pieces: Option<Vec<String>>) -> Server {
     let kept = lines.clone();
     tokio::spawn(async move {
         let mut held = Vec::new();
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok((stream, _)) = listener.accept().soon().await {
             let mut stream = BufReader::new(stream);
             let mut line = String::new();
-            stream.read_line(&mut line).await.expect("a line");
+            stream.read_line(&mut line).soon().await.expect("a line");
             if !line.is_empty() {
                 kept.lock().expect("the lines").push(js::parse(&line).expect("JSON"));
             }
@@ -52,7 +52,7 @@ fn server(pieces: Option<Vec<String>>) -> Server {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
                 // The client can have closed it, as it reads no more than it needs.
-                stream.write_all(piece.as_bytes()).await.ok();
+                stream.write_all(piece.as_bytes()).soon().await.ok();
             }
         }
     });
@@ -79,7 +79,7 @@ fn env_of(socket: &str) -> Env {
 async fn in_process(argv: &[&str], env: &Env) -> Gave {
     let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
     let mut out = String::new();
-    let code = main(&argv, env, |text| out.push_str(text)).await;
+    let code = main(&argv, env, |text| out.push_str(text)).soon().await;
     gave(code, &out)
 }
 
@@ -90,7 +90,7 @@ async fn as_process(args: &[&str], more: &Env) -> Gave {
     let mut env = Env::from_process();
     env.extend(more.iter().map(|(name, value)| (name.clone(), value.clone())));
     env.insert("KSPROXY_PART".into(), "askpass".into());
-    run(&program, args, &env, |_| {}).await
+    run(&program, args, &env, |_| {}).soon().await
 }
 
 #[tokio::test]
@@ -224,12 +224,14 @@ async fn ask_once_gives_up_after_its_time_limit() {
         let limit = Duration::from_millis(ms);
         let token = a_token();
         let socket = s.socket.clone();
-        async move { ask_once(&socket, &token, 4242.0, QUESTION, limit).await }
+        async move { ask_once(&socket, &token, 4242.0, QUESTION, limit).soon().await }
     };
-    assert_eq!(ask(100).await, None);
+    assert_eq!(ask(100).soon().await, None);
     assert!(began.elapsed() < Duration::from_secs(5));
     assert_eq!(s.lines.lock().expect("the lines").len(), 1);
     let s = server(answering("s3cret"));
-    let answer = ask_once(&s.socket, &a_token(), 4242.0, QUESTION, Duration::from_secs(5)).await;
+    let answer = ask_once(&s.socket, &a_token(), 4242.0, QUESTION, Duration::from_secs(5))
+        .soon()
+        .await;
     assert_eq!(answer.as_deref(), Some("s3cret"));
 }
