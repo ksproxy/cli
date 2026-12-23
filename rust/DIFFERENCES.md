@@ -15,6 +15,7 @@ JavaScript text can hold half of a pair (`"\ud800"`); Rust text cannot, and `ser
 
 ## A local target without a folder
 
+A target whose `cwd` is missing or empty allows no word: `the argument a.txt points outside this target's folder`. Node takes the folder that ksproxy runs in for an empty `cwd`. The inventory never gives such a target.
 A target whose `cwd` is missing or empty is refused, by the folder rule (`folder cannot be resolved`) and for each word. Node refuses a missing `cwd` too, but judges the folder that ksproxy runs in for an empty one. The inventory never gives such a target.
 
 ## The words for a program that cannot be run with such an argument
@@ -53,10 +54,6 @@ The engine is a copy of `regress` that answers as `RegExp` of Node 26 (rust/vend
 - **A name written twice** as in `(?<a>(?<a>x)|y)`: Node 26 and Rust refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. 0.25.1 and later refuse it on Node.js 24 and 25, whose engine can miss what it matches, and take it on Node.js 26. The engine here misses none: 0 wrong answers against Node.js 26 in 12 million pairs with single characters, classes and escapes, half of them in such a group, and in 1.6 million pairs with random patterns; and each UTF-16 unit against each other one. So `caseGroupProblem` and `withCaseGroups` are not ported, and the 40 recorded answers of `caseGroupProblem` are not checked.
 
-## An address that Node cannot read, in the check for secrets
-
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text that `new URL` refuses for another reason counts as a secret in Rust and not in Node when it has a user part, or a query name that looks like a secret (`https://we%b1/?api_key=1`): a plain header with such a value is refused, or a description gets a warning.
-
 ## A `ts` of the log that is not in ISO form
 
 `Date.parse` of Node also reads older forms such as `Tue, 22 Dec 2026 10:00:00 GMT`. Rust reads the ISO forms, which are what ksproxy writes; a line with another form shows `--:--:--`. The local time of a line is the one of the C library, so a machine whose time zone data differs from the data in Node can show another hour for an old date.
@@ -80,7 +77,6 @@ A full disk or a kill in the middle of a write leaves a line without its end. No
 ## Time zones without their data, and a change of the clock
 
 On a machine without time zone files a `TZ` such as `Europe/Paris` shows UTC in the times of a log line, Node the right hour. A `ts` without a zone in the hour before a change of the clock is read one hour off; ksproxy writes none.
-A value such as `postgres://user:pass@db1/x` looks like a secret because it has a user part. Node asks `new URL` whether it is an address at all; until the package `url` is here, Rust checks only the port and the host. So a text with a user part that `new URL` refuses for another reason counts as a secret in Rust and not in Node: a plain header with such a value is refused, or a description gets a warning.
 
 ## The words of a refusal of the http engine, after a slow rule
 
@@ -93,3 +89,40 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 ## A program that became another user, after its run
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
+
+## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+
+## The CA bundle of psql and mysql with `extraCaFiles`
+
+Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
+
+A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
+## TLS connections of the engines (http, redis)
+
+The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
+
+- A certificate that names the host only in its common name (CN), and one of version 1.
+- A part of a label as wildcard, such as `w*.example.com` for `web1.example.com`.
+- An RSA key of fewer than 2048 bits.
+- A certificate that says it is a CA and is shown as the server's own, under another CA.
+- TLS 1.2 with only CBC ciphers, RSA key exchange or DHE; key exchange with P-521, X448 or ffdhe only; a certificate with an RSA-PSS or Ed448 key, or signed with SHA-224 or RSA-PSS (rust/trials/lock/RESULT.md on the branch rust-lock).
+- Six CAs that Node trusts are not in the built-in list: DigiCert Trusted Root G4, QuoVadis Root CA 1 G3 and 3 G3, Buypass Class 2 and Class 3, Certigna Root CA. `extraCaFiles` helps.
+- `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and `NODE_OPTIONS` such as `--tls-min-v1.0` change nothing.
+
+A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
+
+## The head of a reply, and proxies (send)
+
+- Node keeps the first 1,000 headers of a reply and drops the rest; Rust takes no reply with more than 2,000 (`the service could not be reached`).
+- Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
+- A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
+- The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
+
+## br and zstd replies (send)
+
+- Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
+- A reply that does not decode can show more or less of the text before the damage than Node shows.
+- A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+
