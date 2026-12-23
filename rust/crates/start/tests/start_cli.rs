@@ -4,6 +4,8 @@
 mod fake;
 #[path = "support/kubectl.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
