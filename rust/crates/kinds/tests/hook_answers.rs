@@ -92,8 +92,8 @@ fn defined(value: &Value) -> Value {
 /// A target as the session holds it open: the recorded `{ kind?, target, ...extras }`.
 fn open_target(value: &Value) -> Option<Opened> {
     let mut extras = object(value)?;
-    let target = object(&extras.remove("target")?)?;
-    extras.remove("kind");
+    let target = object(&extras.shift_remove("target")?)?;
+    extras.shift_remove("kind");
     Some(Opened {
         target,
         extras,
