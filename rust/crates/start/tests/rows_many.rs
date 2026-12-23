@@ -5,6 +5,8 @@
 mod fake;
 #[path = "support/kubectl_rows.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -677,14 +679,7 @@ async fn a_session_that_cannot_open_stops_the_others_with_1() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_ports_of_one_project_come_by_the_flag_and_open_a_cluster_that_is_not_picked() {
     let world = world_of(false);
-    let ports: Vec<u16> = {
-        let held: Vec<_> = (0..2)
-            .map(|_| std::net::TcpListener::bind("127.0.0.1:0").expect("a port"))
-            .collect();
-        held.iter()
-            .map(|l| l.local_addr().expect("its address").port())
-            .collect()
-    };
+    let ports = pick::ports(2);
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
     project(
@@ -1124,11 +1119,7 @@ async fn an_inventory_of_a_running_project_that_is_not_json_still_protects_the_o
     let file = world.folder.at("c/projects/ops.json");
     std::fs::write(&file, "{ not JSON").expect("written");
     running_elsewhere(&world, Some("ops"));
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("a port")
-        .local_addr()
-        .expect("its address")
-        .port();
+    let port = pick::free_port();
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
     let mut shop = inventory_of(&world, "shop", false);

@@ -1,5 +1,7 @@
 //! test/owner-ports.test.js, case by case (CASES-rows.md), with stand-ins for the routes and the listener.
 
+#[path = "../tests/support/ports.rs"]
+mod pick;
 use std::collections::VecDeque;
 use std::future::ready;
 use std::io;
@@ -98,10 +100,8 @@ fn a_name_without_a_local_port_is_refused_and_an_unknown_one_left() {
     assert_eq!(refusal(&[]), None);
 }
 
-// A port that the system says is free now.
 async fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap().port()
+    pick::free_port()
 }
 
 /// A stream that reads back what is written, and a handle that says why it failed.
@@ -1357,4 +1357,16 @@ async fn a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one()
     within("the answer", socket.read_exact(&mut back)).await.unwrap();
     assert_eq!(&back, b"x");
     within("the close", listener.close()).await;
+}
+
+// A port that is picked, freed and only later taken by the program must be none that the system gives to another test
+// meanwhile: to a listener of port 0 or to a connection. Those begin at 32768 on Linux and at 49152 on a Mac.
+#[tokio::test]
+async fn a_port_picked_for_the_program_is_none_that_the_system_hands_out() {
+    let picked: Vec<u16> = [free_port().await, free_port().await, free_port().await].to_vec();
+    assert!(picked.iter().all(|port| *port < 32768), "{picked:?}");
+    assert!(
+        picked[0] != picked[1] && picked[1] != picked[2] && picked[0] != picked[2],
+        "{picked:?}"
+    );
 }

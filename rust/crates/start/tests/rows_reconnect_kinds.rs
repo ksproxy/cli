@@ -6,13 +6,13 @@ mod agent;
 mod fake;
 #[path = "support/kubectl_rows.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
 #[path = "support/term.rs"]
 mod term;
-
-use std::net::TcpListener;
 
 use ksp_base::{Env, js};
 use ksp_start::start::StartOptions;
@@ -24,14 +24,6 @@ use term::{Term, env_of, launch, plain};
 // The file of a socket is there a moment before it takes a connection.
 fn listens(socket: &str) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .expect("a port")
-        .local_addr()
-        .expect("its address")
-        .port()
 }
 
 fn alive(pid: i32) -> bool {
@@ -119,7 +111,7 @@ fn skipped(text: String) -> (Vec<Message>, Asked) {
 fn cluster(world: &World, more: Value) -> (Value, u16) {
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
-    let port = free_port();
+    let port = pick::free_port();
     let mut lab = json!({"name": "lab", "kubeconfig": kubeconfig, "proxyPort": port, "description": "lab cluster",
         "allow": ["get ..."]});
     lab.as_object_mut()
@@ -281,7 +273,7 @@ fn refused(reason: &str) -> (String, bool) {
 const CREATES: [&str; 2] = ["get ...", "create configmap ..."];
 
 fn with_roots(roots: &Roots, extra: &[(&str, &str)]) -> (World, Env) {
-    let lab = json!({"name": "lab", "kubeconfig": format!("{}/lab.yaml", roots.held), "proxyPort": free_port(),
+    let lab = json!({"name": "lab", "kubeconfig": format!("{}/lab.yaml", roots.held), "proxyPort": pick::free_port(),
         "fileRoots": [roots.config, roots.held], "allow": CREATES});
     let world = World::new(&json!({"kubernetes": [lab]}));
     let mut env = env_of(&world, extra);
@@ -324,7 +316,7 @@ async fn an_inventory_that_could_not_be_read_at_the_begin_keeps_from_file_refuse
     let roots = roots();
     let kubeconfig = roots.world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
-    let lab = json!({"name": "lab", "kubeconfig": kubeconfig, "proxyPort": free_port(), "description": "lab cluster",
+    let lab = json!({"name": "lab", "kubeconfig": kubeconfig, "proxyPort": pick::free_port(), "description": "lab cluster",
         "fileRoots": [roots.config], "allow": CREATES});
     // web1 opens, so that start runs; lab is skipped at the begin, by its ports.
     let world = World::new(
