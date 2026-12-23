@@ -6,11 +6,13 @@
 use crate::checks::{InventoryError, check_service_url};
 use crate::http::auth::sent_value;
 use crate::http::decode::{Body, BodyReader};
+use crate::http::hide::hide_secrets;
+use crate::http::proxy::{Proxies, Proxy};
 use crate::http::reason::reach_reason;
 use crate::http::request::{Refusal, Request};
 use crate::http::{tcp, tls};
-use crate::js;
 use crate::traits::{Duplex, Performed, Stop, Tunnel, stopped};
+use crate::{Env, js};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http1;
@@ -20,8 +22,9 @@ use serde_json::Value;
 use std::future::Future;
 use std::io::{self, Cursor};
 use std::pin::{Pin, pin};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use url::{Position, Url};
@@ -211,30 +214,101 @@ async fn driven<T>(connection: &mut Option<Pin<Box<Connection>>>, work: impl Fut
     }
 }
 
-async fn connect(url: &Url, tunnel: Option<&dyn Tunnel>) -> Result<Box<dyn Duplex>, NoReply> {
-    let host = url.host_str().ok_or(NoReply(None))?;
-    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
-    let stream: Box<dyn Duplex> = match tunnel {
-        Some(tunnel) => tunnel.connect().await.map_err(|_| NoReply(None))?,
-        None => {
-            let port = url.port_or_known_default().ok_or(NoReply(None))?;
-            Box::new(tcp::connect_tcp(host, port).await.map_err(|e| io_failure(&e))?)
+/// The host of a URL without the brackets of an IPv6 address.
+fn host_of(url: &Url) -> Option<&str> {
+    let host = url.host_str()?;
+    Some(host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host))
+}
+
+/// The way of a request.
+#[derive(Clone, Copy)]
+enum Way<'a> {
+    Direct,
+    Tunnel(&'a dyn Tunnel),
+    Proxy(&'a Proxy),
+}
+
+async fn open(host: &str, port: u16) -> Result<Box<dyn Duplex>, NoReply> {
+    let socket = tcp::connect_tcp(host, port).await.map_err(|e| io_failure(&e))?;
+    Ok(Box::new(socket))
+}
+
+async fn secured(stream: Box<dyn Duplex>, host: &str) -> Result<Box<dyn Duplex>, NoReply> {
+    tls::connect_http(stream, host).await.map_err(|e| io_failure(&e))
+}
+
+/// Asks the proxy for a tunnel to the target (CONNECT). Only a 200 gives one.
+async fn tunnelled(mut stream: Box<dyn Duplex>, url: &Url, proxy: &Proxy) -> Result<Box<dyn Duplex>, NoReply> {
+    // Node sends nothing for a target that is an IPv6 address.
+    let name = url
+        .host_str()
+        .filter(|name| !name.starts_with('['))
+        .ok_or(NoReply(None))?;
+    let port = url.port_or_known_default().ok_or(NoReply(None))?;
+    let login = proxy.authorization.as_ref();
+    let login = login.map_or_else(String::new, |value| format!("proxy-authorization: {value}\r\n"));
+    let ask = format!("CONNECT {name}:{port} HTTP/1.1\r\n{login}host: {name}:{port}\r\n\r\n");
+    stream.write_all(ask.as_bytes()).await.map_err(|e| io_failure(&e))?;
+    stream.flush().await.map_err(|e| io_failure(&e))?;
+    // Byte by byte, so that nothing of what follows is taken.
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() >= MAX_HEADER_BYTES {
+            return Err(NoReply(None));
         }
-    };
-    if url.scheme() == "https" {
-        return tls::connect_http(stream, host).await.map_err(|e| io_failure(&e));
+        head.push(stream.read_u8().await.map_err(|e| io_failure(&e))?);
+    }
+    let granted = head.starts_with(b"HTTP/1.1 200") || head.starts_with(b"HTTP/1.0 200");
+    if !granted || head.get(12).is_some_and(u8::is_ascii_digit) {
+        return Err(NoReply(None));
     }
     Ok(stream)
 }
 
+async fn connect(url: &Url, way: Way<'_>) -> Result<Box<dyn Duplex>, NoReply> {
+    let host = host_of(url).ok_or(NoReply(None))?;
+    let secure = url.scheme() == "https";
+    let stream = match way {
+        Way::Direct => open(host, url.port_or_known_default().ok_or(NoReply(None))?).await?,
+        Way::Tunnel(tunnel) => tunnel.connect().await.map_err(|_| NoReply(None))?,
+        Way::Proxy(proxy) => {
+            let mut stream = open(&proxy.host, proxy.port).await?;
+            if proxy.tls {
+                stream = secured(stream, &proxy.host).await?;
+            }
+            if secure {
+                tunnelled(stream, url, proxy).await?
+            } else {
+                stream
+            }
+        }
+    };
+    if secure {
+        secured(stream, host).await
+    } else {
+        Ok(stream)
+    }
+}
+
 /// Sends the request and waits for the head of the reply.
-async fn exchange(
-    url: &Url,
-    request: &Request,
-    headers: HeaderMap,
-    tunnel: Option<&dyn Tunnel>,
-) -> Result<Reply, NoReply> {
-    let stream = connect(url, tunnel).await?;
+async fn exchange(url: &Url, request: &Request, mut headers: HeaderMap, way: Way<'_>) -> Result<Reply, NoReply> {
+    // A plain request goes to the proxy itself, with the whole address as its target.
+    let plain_proxy = match way {
+        Way::Proxy(proxy) if url.scheme() == "http" => Some(proxy),
+        _ => None,
+    };
+    let target = match plain_proxy {
+        Some(proxy) => {
+            if let Some(login) = &proxy.authorization {
+                let value = HeaderValue::from_str(login).map_err(|_| NoReply(None))?;
+                headers.insert("proxy-authorization", value);
+            }
+            headers.insert("proxy-connection", HeaderValue::from_static("close"));
+            &url[..Position::AfterQuery]
+        }
+        None => &url[Position::BeforePath..Position::AfterQuery],
+    };
+    let stream = connect(url, way).await?;
     let (mut sender, connection) = http1::Builder::new()
         .max_headers(MAX_HEADERS)
         .max_buf_size(4 * MAX_HEADER_BYTES)
@@ -244,9 +318,7 @@ async fn exchange(
     let body = request.body.clone().unwrap_or_default().into_bytes();
     let mut message = hyper::Request::new(Full::new(Cursor::new(body)));
     *message.method_mut() = hyper::Method::from_bytes(request.method.as_bytes()).map_err(|_| NoReply(None))?;
-    *message.uri_mut() = url[Position::BeforePath..Position::AfterQuery]
-        .parse()
-        .map_err(|_| NoReply(None))?;
+    *message.uri_mut() = target.parse().map_err(|_| NoReply(None))?;
     *message.headers_mut() = headers;
     // `fetch` failed on a 100 Continue that nothing asked for.
     let unasked = Arc::new(Notify::new());
@@ -267,13 +339,19 @@ async fn exchange(
     })
     .await?;
     let status = response.status().as_u16();
-    let head: usize = response
+    // What Node counts: the status text, and each name and value.
+    let reason = response.extensions().get::<hyper::ext::ReasonPhrase>();
+    let reason = reason.map_or_else(
+        || response.status().canonical_reason().map_or(0, str::len),
+        |reason| reason.as_bytes().len(),
+    );
+    let names_and_values = response
         .headers()
         .iter()
-        .map(|(name, value)| name.as_str().len() + value.len())
-        .sum();
+        .map(|(name, value)| name.as_str().len() + value.len());
+    let head = reason + names_and_values.sum::<usize>();
     // A switch of protocol, or a status below 100, is no usable answer.
-    if status < 100 || status == 101 || head > MAX_HEADER_BYTES {
+    if status < 100 || status == 101 || head >= MAX_HEADER_BYTES {
         return Err(NoReply(None));
     }
     Ok(Reply { response, connection })
@@ -310,15 +388,10 @@ fn unreachable(code: Option<&str>) -> Sent {
     }
 }
 
-/// Whether this process would send through a proxy. Proxies are not built yet: such a request is not sent at all.
-fn would_use_a_proxy() -> bool {
-    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    let asked = std::env::var("NODE_USE_ENV_PROXY").is_ok_and(|v| v == "1")
-        || std::env::var("NODE_OPTIONS").is_ok_and(|v| v.contains("--use-env-proxy"));
-    asked
-        && ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"]
-            .into_iter()
-            .any(set)
+/// The proxies of this process, as its environment named them when the first request was sent.
+fn proxies_of_the_process() -> &'static Proxies {
+    static PROXIES: OnceLock<Proxies> = OnceLock::new();
+    PROXIES.get_or_init(|| Proxies::from_env(&Env::from_process()))
 }
 
 /// Sends one request and reads the reply. It never follows a redirect. `exit_code` is 0 for a 2xx status and 1 else;
@@ -326,6 +399,22 @@ fn would_use_a_proxy() -> bool {
 /// decoded bytes. `http_status` is the status of the answer; an answer that never came has none. The error is a path
 /// that would leave the base of the target.
 pub async fn send(call: Call<'_>) -> Result<Sent, Refusal> {
+    send_through(call, proxies_of_the_process()).await
+}
+
+async fn send_through(call: Call<'_>, proxies: &Proxies) -> Result<Sent, Refusal> {
+    // Without a tunnel, a proxy may show its login in a reply.
+    let logins = match call.tunnel {
+        None => proxies.login_forms(),
+        Some(_) => Vec::new(),
+    };
+    let shown = |text: String| {
+        if logins.is_empty() {
+            text
+        } else {
+            hide_secrets(&text, &logins, true)
+        }
+    };
     let url = url_of(call.base_url, &call.request.segments, &call.request.query)?;
     let deadline = Instant::now() + call.timeout;
     let stop = call.stop.clone();
@@ -348,13 +437,28 @@ pub async fn send(call: Call<'_>) -> Result<Sent, Refusal> {
     });
     let refused_port = url.port().is_some_and(|port| BAD_PORTS.contains(&port));
     let headers = request_headers(&url, call.request, call.headers);
-    let Some(headers) = headers.filter(|_| !refused_port && !(call.tunnel.is_none() && would_use_a_proxy())) else {
+    let Some(headers) = headers.filter(|_| !refused_port) else {
         return Ok(unreachable(None));
+    };
+    let chosen = match call.tunnel {
+        Some(_) => Ok(None),
+        None => {
+            let port = url.port_or_known_default().unwrap_or_default();
+            proxies.choose(url.scheme() == "https", host_of(&url).unwrap_or_default(), port)
+        }
+    };
+    let Ok(chosen) = chosen else {
+        return Ok(unreachable(None));
+    };
+    let way = match (call.tunnel, &chosen) {
+        (Some(tunnel), _) => Way::Tunnel(tunnel),
+        (None, Some(proxy)) => Way::Proxy(proxy),
+        (None, None) => Way::Direct,
     };
     let reply = tokio::select! {
         biased;
         () = &mut ended => return Ok(timed_out()),
-        reply = exchange(&url, call.request, headers, call.tunnel) => reply,
+        reply = exchange(&url, call.request, headers, way) => reply,
     };
     let Reply {
         response,
@@ -383,7 +487,7 @@ pub async fn send(call: Call<'_>) -> Result<Sent, Refusal> {
         ..Performed::default()
     };
     if (300..400).contains(&status) {
-        performed.stdout = head;
+        performed.stdout = shown(head);
         performed.stderr = REDIRECT.into();
         return Ok(Sent {
             performed,
@@ -419,7 +523,7 @@ pub async fn send(call: Call<'_>) -> Result<Sent, Refusal> {
         truncated,
         failed,
     } = reader.finish();
-    performed.stdout = head + &body;
+    performed.stdout = shown(head + &body);
     if over {
         performed.exit_code = None;
         performed.timed_out = true;

@@ -529,3 +529,187 @@ async fn an_https_target_whose_certificate_is_not_trusted_gets_no_request_and_th
             .starts_with("the server's certificate is not trusted")
     );
 }
+
+fn proxies(list: &[(&str, &str)]) -> Proxies {
+    let mut env: crate::Env = list.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect();
+    env.insert("NODE_USE_ENV_PROXY".into(), "1".into());
+    Proxies::from_env(&env)
+}
+
+async fn through(proxies: &Proxies, base: &str, input: Value) -> Sent {
+    let mut to = options(0);
+    to.base = base.into();
+    to.headers = headers(&[("authorization", "Bearer tok")]);
+    let request = request(input);
+    let call = Call {
+        base_url: &to.base,
+        headers: &to.headers,
+        request: &request,
+        timeout: Duration::from_secs(5),
+        max_bytes: 1000,
+        stop: None,
+        tunnel: None,
+    };
+    send_through(call, proxies).await.unwrap()
+}
+
+const AUTH: &str = "proxy-authorization: Basic dXNAZXI6cGFzc3dvcmQx\r\n";
+
+#[tokio::test]
+async fn a_plain_request_goes_to_the_proxy_with_the_whole_address_as_node_sends_it() {
+    let proxy = server(Then::Stays(OK)).await;
+    let address = format!("http://us%40er:password1@127.0.0.1:{}", proxy.port);
+    let used = proxies(&[("http_proxy", &address)]);
+    let input = json!({"method": "POST", "path": "/x", "query": {"a": "1"}, "body": {"k": 1}});
+    for (base, host) in [
+        ("http://web1.invalid/p/", "web1.invalid"),
+        ("http://web1.invalid:8080/p/", "web1.invalid:8080"),
+        ("http://[2001:db8::1]:90/p/", "[2001:db8::1]:90"),
+    ] {
+        let sent = through(&used, base, input.clone()).await;
+        assert_eq!(sent.performed.exit_code, Some(0), "{base}");
+        let want = format!(
+            "POST http://{host}/p/x?a=1 HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\nauthorization: Bearer tok\r\n\
+             accept: application/json, */*\r\ncontent-type: application/json\r\naccept-language: *\r\n\
+             sec-fetch-mode: cors\r\nuser-agent: node\r\naccept-encoding: gzip, deflate\r\ncontent-length: 7\r\n\
+             {AUTH}proxy-connection: close\r\n\r\n{{\"k\":1}}"
+        );
+        assert_eq!(*proxy.requests.lock().unwrap().last().unwrap(), want);
+    }
+}
+
+#[tokio::test]
+async fn the_login_of_a_proxy_is_hidden_in_what_comes_back() {
+    let shows = "HTTP/1.1 407 No\r\ncontent-type: password1\r\ncontent-length: 29\r\n\r\ngot dXNAZXI6cGFzc3dvcmQx, no.";
+    let proxy = server(Then::Stays(shows)).await;
+    let address = format!("http://us%40er:password1@127.0.0.1:{}", proxy.port);
+    let sent = through(&proxies(&[("http_proxy", &address)]), "http://web1.invalid/", get()).await;
+    assert_eq!(
+        sent.performed.stdout,
+        "HTTP 407\ncontent-type: [hidden]\n\ngot [hidden], no."
+    );
+}
+
+#[tokio::test]
+async fn an_https_request_asks_the_proxy_for_a_tunnel_and_goes_on_only_after_200() {
+    for reply in [
+        "HTTP/1.1 407 No\r\n\r\n",
+        "HTTP/1.1 201 ok\r\n\r\n",
+        "nonsense\r\n\r\n",
+        "",
+    ] {
+        let proxy = server(Then::Ends(reply)).await;
+        let address = format!("http://us%40er:password1@127.0.0.1:{}", proxy.port);
+        let sent = through(&proxies(&[("https_proxy", &address)]), "https://web1.invalid/p/", get()).await;
+        assert_eq!(answer(&sent), NO_REPLY, "{reply}");
+        let want = format!("CONNECT web1.invalid:443 HTTP/1.1\r\n{AUTH}host: web1.invalid:443\r\n\r\n");
+        assert_eq!(*proxy.requests.lock().unwrap(), [want]);
+    }
+    // The http proxy is used for https when no https proxy is given; without a login there is no header of one.
+    let proxy = server(Then::Ends("")).await;
+    let address = format!("http://127.0.0.1:{}", proxy.port);
+    through(
+        &proxies(&[("HTTP_PROXY", &address)]),
+        "https://web1.invalid:8443/",
+        get(),
+    )
+    .await;
+    let want = "CONNECT web1.invalid:8443 HTTP/1.1\r\nhost: web1.invalid:8443\r\n\r\n";
+    assert_eq!(*proxy.requests.lock().unwrap(), [want]);
+    // Node sends nothing for an IPv6 address.
+    let proxy = server(Then::Ends("")).await;
+    let address = format!("http://127.0.0.1:{}", proxy.port);
+    let sent = through(
+        &proxies(&[("https_proxy", &address)]),
+        "https://[2001:db8::1]:9/",
+        get(),
+    )
+    .await;
+    assert_eq!(answer(&sent), NO_REPLY);
+    assert!(proxy.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn inside_the_tunnel_of_a_proxy_the_request_goes_over_tls_without_the_login() {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    crate::http::tls::trust_the_test_root();
+    let all = js::parse(include_str!("../../../tests/data/tls-cases.json")).unwrap();
+    let part = |part: &str| all["certificates"]["direct"][part].as_str().unwrap().to_owned();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from_pem_slice(part("pem").as_bytes()).unwrap()],
+            PrivateKeyDer::from_pem_slice(part("key").as_bytes()).unwrap(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!(
+        "http://us%40er:password1@127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let serve = async {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let connect = read_one(&mut socket).await;
+        assert!(connect.starts_with("CONNECT web1.example.com:443 "));
+        socket.write_all(b"HTTP/1.0 200 ok\r\nx: y\r\n\r\n").await.unwrap();
+        let mut tls = tokio_rustls::TlsAcceptor::from(Arc::new(config))
+            .accept(socket)
+            .await
+            .unwrap();
+        let mut got = vec![0; 4096];
+        let n = tls.read(&mut got).await.unwrap();
+        tls.write_all(OK.as_bytes()).await.unwrap();
+        tls.flush().await.unwrap();
+        String::from_utf8_lossy(&got[..n]).into_owned()
+    };
+    let used = proxies(&[("https_proxy", &address)]);
+    let (sent, got) = tokio::join!(through(&used, "https://web1.example.com/", get()), serve);
+    assert_eq!(sent.performed.exit_code, Some(0));
+    assert!(
+        got.starts_with("GET /x HTTP/1.1\r\nhost: web1.example.com\r\n"),
+        "{got}"
+    );
+    assert!(got.contains("accept-encoding: br, gzip, deflate\r\n"));
+    assert!(!got.contains("proxy-"));
+}
+
+#[tokio::test]
+async fn a_host_of_no_proxy_is_asked_direct_and_a_tunnel_never_uses_a_proxy() {
+    let server = server(Then::Stays(OK)).await;
+    let nowhere = proxies(&[("http_proxy", "http://127.0.0.1:1"), ("no_proxy", "127.0.0.1")]);
+    let base = format!("http://127.0.0.1:{}/", server.port);
+    assert_eq!(through(&nowhere, &base, get()).await.performed.exit_code, Some(0));
+    assert!(server.requests.lock().unwrap()[0].starts_with("GET /x HTTP/1.1\r\n"));
+
+    let used = proxies(&[("http_proxy", "http://u:password99@127.0.0.1:1")]);
+    let tunnel = Fixed(server.port, Arc::default());
+    let request = request(get());
+    let call = Call {
+        base_url: "http://db1.example.com/",
+        headers: &[],
+        request: &request,
+        timeout: Duration::from_secs(5),
+        max_bytes: 100,
+        stop: None,
+        tunnel: Some(&tunnel),
+    };
+    assert_eq!(send_through(call, &used).await.unwrap().performed.exit_code, Some(0));
+    let got = server.requests.lock().unwrap().last().unwrap().clone();
+    assert!(got.starts_with("GET /x HTTP/1.1\r\n") && !got.contains("proxy-"));
+}
+
+#[tokio::test]
+async fn a_head_of_16384_bytes_of_status_text_names_and_values_is_too_long() {
+    for (value, taken) in [(16_384 - 2 - 1 - 1, true), (16_384 - 2 - 1, false)] {
+        // "OK", the name "x" and its value.
+        let reply: &'static str = String::leak(format!("HTTP/1.1 200 OK\r\nx: {}\r\n\r\n", "v".repeat(value)));
+        let sent = reply_to(Then::Ends(reply), "HEAD").await;
+        assert_eq!(sent.performed.exit_code == Some(0), taken, "{value}");
+    }
+    let reason: &'static str = String::leak(format!("HTTP/1.1 200 {}\r\n\r\n", "s".repeat(16_384)));
+    assert_eq!(answer(&reply_to(Then::Ends(reason), "HEAD").await), NO_REPLY);
+}

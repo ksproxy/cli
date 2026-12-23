@@ -101,3 +101,10 @@ The TLS library is rustls, with checks beside it for what Node asks and it does 
 
 A server that offers only old ciphers gives a handshake failure with no code, where Node connects.
 
+## The head of a reply, and proxies (send)
+
+- Node keeps the first 1,000 headers of a reply and drops the rest; Rust takes no reply with more than 2,000 (`the service could not be reached`).
+- Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not see them.
+- A proxy address that Node cannot read makes Node fail at its start; in Rust each request that would use it fails.
+- The proxy variables are read by Rust as Node 26 reads them when the first request is sent.
+

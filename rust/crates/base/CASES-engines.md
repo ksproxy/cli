@@ -205,4 +205,6 @@ Open: the CAs of `extraCaFiles` reach the connection through `add_extra_cas`, wh
 
 Test: `http::send::tests`: the request on the wire (from test/http-transport.test.js), the forms of a reply, the limits, the time and the stop, a tunnel, and `buildUrl` and `urlAddress` as recorded.
 
-Open: proxies (a request that Node would send through one is not sent), br and zstd bodies, `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
+Proxies: `http::proxy::tests` (4,000 random cases from Node 26, tests/data/make-http-proxy-cases.mjs) and the bytes on the wire in `http::send::tests`, as recorded from Node 26. Not tried: a proxy that is asked over TLS.
+
+Open: br and zstd bodies, `validateBaseUrl` (waits for `checks::check_service_url`), the replies that Node and hyper read differently (not compared at random yet).
