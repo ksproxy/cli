@@ -35,7 +35,7 @@ for (let n = 0; n < 3000; n += 1) {
   });
 }
 
-const ANY = () => one([null, true, false, 0, 1, -1, 1.5, 127, 1e21, '', 'x', [], [1, null, 'a'], {}, { a: 1 }, words(5)]);
+const ANY = () => one([null, true, false, 0, 1, -1, 1.5, 127, 1e21, '', 'x', [], [1, null, 'a'], {}, { a: 1 }, words(5), { toString: 1 }, [[{ toString: null }]], { valueOf: 1 }]);
 const EVENTS = ['call', 'call', 'call', 'call_start', 'list', 'target_up', 'target_down', 'target_opening', 'target_reconnect', 'target_skipped', 'target_warn',
   'target_review', 'target_recovered', 'session_start', 'session_closing', 'session_end', 'doctor_ok', 'doctor_fail', 'said', 'mystery', 'toString', 'portforward_open', 'portforward_close'];
 const GOOD = {
@@ -108,7 +108,11 @@ for (let n = 0; n < 1900; n += 1) {
       how.color = chance(0.5);
       if (chance(0.1)) how.name = one([words(5), null, 'inventory', 'x'.repeat(50)]);
       const given = entry();
-      calls.push(['line', given, how, printer.line(given, how)]);
+      try {
+        calls.push(['line', given, how, printer.line(given, how)]);
+      } catch {
+        calls.push(['threw', given, how]);
+      }
     }
   }
   lines.push({

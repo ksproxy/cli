@@ -50,7 +50,7 @@ fn logs(line: &Value, root: &str, printer: &LogPrinter) {
         "calls": of(&|(entry, _)| is_call(entry).into()),
         "bare": of(&|(entry, _)| bare(entry).into()),
         "ended": ended,
-        "summary": last_call_summary(&env).unwrap(),
+        "summary": last_call_summary(&env).map_or_else(|error| json!({"threw": error}), Into::into),
     });
     for (key, value) in got.as_object().unwrap() {
         assert_eq!(

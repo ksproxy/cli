@@ -86,7 +86,8 @@ pub fn session_entries(env: &Env) -> Result<Vec<Object>, String> {
     Ok(entries)
 }
 
-/// The line of status on the calls of this session, or None when there was no call.
+/// The line of status on the calls of this session, or None when there was no call. The error is the text that Node
+/// throws.
 pub fn last_call_summary(env: &Env) -> Result<Option<String>, String> {
     let entries = session_entries(env)?;
     let from = entries
@@ -94,13 +95,19 @@ pub fn last_call_summary(env: &Env) -> Result<Option<String>, String> {
         .rposition(|entry| event_is(entry, "session_start"))
         .map_or(0, |at| at + 1);
     let calls = || entries.iter().skip(from).filter(|entry| is_call(entry));
-    Ok(calls().next_back().map(|last| {
-        let count = calls().count();
-        format!(
-            "  last call {} \u{b7} {count} calls this session",
-            clock(last.get("ts"))
-        )
-    }))
+    let Some(last) = calls().next_back() else {
+        return Ok(None);
+    };
+    let ts = last.get("ts");
+    // A time that has no text, as only a log that was edited holds: Node throws.
+    if ts.is_some_and(|ts| js::try_to_text(ts).is_none()) {
+        return Err("Cannot convert object to primitive value".into());
+    }
+    let count = calls().count();
+    Ok(Some(format!(
+        "  last call {} \u{b7} {count} calls this session",
+        clock(ts)
+    )))
 }
 
 /// A target of the selection of `start`.
@@ -138,21 +145,13 @@ pub enum Subject<'a> {
     Skipped(Selected<'a>),
 }
 
-// `String(value)`, or None where JavaScript throws: an object with a key toString has no text, nor a list with one.
-fn text_of(value: &Value) -> Option<String> {
-    fn has_none(value: &Value) -> bool {
-        match value {
-            Value::Object(object) => object.contains_key("toString"),
-            Value::Array(items) => items.iter().any(has_none),
-            _ => false,
-        }
-    }
-    (!has_none(value)).then(|| js::to_text(value))
-}
-
 // `kind:name` of a record, or None where JavaScript throws.
 fn key_of(record: &Value) -> Option<String> {
-    let text = |key: &str| record.get(key).map_or_else(|| Some("undefined".into()), text_of);
+    let text = |key: &str| {
+        record
+            .get(key)
+            .map_or_else(|| Some("undefined".into()), js::try_to_text)
+    };
     (!record.is_null()).then_some(())?;
     Some(format!("{}:{}", text("kind")?, text("name")?))
 }

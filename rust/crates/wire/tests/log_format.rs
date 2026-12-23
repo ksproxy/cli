@@ -96,7 +96,15 @@ fn play(line: &Value) -> (usize, usize) {
                 printer.set_names(names);
                 continue;
             }
+            // Where Node throws there is no line.
             "threw" => {
+                let entry = call[1].as_object().unwrap();
+                assert_eq!(
+                    printer.line(entry, LineOptions::default()),
+                    None,
+                    "{}",
+                    js::stringify(call)
+                );
                 threw += 1;
                 continue;
             }
@@ -140,7 +148,6 @@ fn what_the_javascript_tests_asked() {
         .iter()
         .map(play)
         .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
-    // The two where Node throws are an entry whose target is {"toString":1}: CASES.md.
     assert!(sums.0 > 2000 && sums.1 == 2, "{sums:?}");
 }
 
@@ -149,7 +156,7 @@ fn random_printers() {
     if !common::in_utc("random_printers") {
         return;
     }
-    let mut compared = 0;
+    let (mut compared, mut threw) = (0, 0);
     for line in common::random_lines("log-format") {
         let input = |key: &str| line[key].as_str().unwrap();
         if let Some(given) = line.get("pattern") {
@@ -163,10 +170,12 @@ fn random_printers() {
             assert_eq!(got, line["got"], "{line}");
             compared += 1;
         } else {
-            compared += play(&line).0;
+            let (lines, none) = play(&line);
+            compared += lines;
+            threw += none;
         }
     }
-    assert!(compared > 10_000, "{compared}");
+    assert!(compared > 10_000 && threw > 50, "{compared} {threw}");
 }
 
 // Every sign of Unicode, as runs of signs with the same places.

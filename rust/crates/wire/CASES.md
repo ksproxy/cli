@@ -111,7 +111,7 @@ Recorded answers (`the_recorded_answers`): `idOf`, `parseLogFormat`, `placesOf`.
 | log: --json and --log-format together, a flag without a value, twice, or a wrong pattern: exit 2, usage, nothing on stdout | part commands; the errors: `the_recorded_answers` |
 | log -n counts only the rows that give a line, over rotated files | part commands, with `log_rows` |
 | log: a refused call with a long made-up target does not widen the other lines | part commands; the lines: `replay` |
-| log: an empty log file prints nothing, a row with odd values is skipped, and the width is read from the shown rows only | part commands; the row that is left out **waits**: `audit::log_fields` of `ksp-base` must give None where Node throws (`{"toString":1}` as a text) |
+| log: an empty log file prints nothing, a row with odd values is skipped, and the width is read from the shown rows only | part commands; the row that is left out: `random_log_read`, `replay` |
 | log cuts the lines at the width of a terminal and colours the status, read from the stream | part commands; the lines: `replay` |
 | log at 80 columns: a made-up target with a fake status inside keeps the real status at its place | part commands; the lines: `replay` |
 | log on a terminal: the id of the call first (8 characters of its callId), blank for an entry without one; a pipe has no id column | part commands; the lines: `replay` |

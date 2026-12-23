@@ -13,7 +13,7 @@ const { KINDS } = await load('kinds/index.js');
 const { below, one, chance } = dice(20260103);
 const lines = [];
 
-const ANY = () => one([null, true, 0, 7, '', 'x', [], ['a'], {}, { a: 1 }, 'call', ['call']]);
+const ANY = () => one([null, true, 0, 7, '', 'x', [], ['a'], {}, { a: 1 }, 'call', ['call'], { toString: 1 }, ['a', { toString: null }], { valueOf: 1 }]);
 const IDS = ['a', 'b', 'c', 'd', '3f9a1c0b7d2e4a65'];
 function entry() {
   const e = {};
@@ -35,6 +35,8 @@ function log() {
     : JSON.stringify(entry()))).join('\n') + (chance(0.8) ? '\n' : '');
 }
 
+const orThrew = (work) => { try { return work(); } catch (err) { return { threw: err.message }; } };
+
 const root = temp('kw-');
 for (let n = 0; n < 2500; n += 1) {
   const env = { KSPROXY_STATE_DIR: path.join(root, String(n)) };
@@ -54,7 +56,7 @@ for (let n = 0; n < 2500; n += 1) {
     calls: rows.map((list) => list.map((row) => isCall(row.entry))),
     bare: rows.map((list) => list.map((row) => bare(row.entry))),
     ended: [...ended].sort(),
-    summary: lastCallSummary(env),
+    summary: orThrew(() => lastCallSummary(env)),
   });
 }
 
