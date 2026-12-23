@@ -886,6 +886,7 @@ version = "0.26.0"
 dependencies = [
  "ksp-agent",
  "ksp-base",
+ "ksp-inventory",
  "ksp-secrets",
  "libc",
  "serde_json",
