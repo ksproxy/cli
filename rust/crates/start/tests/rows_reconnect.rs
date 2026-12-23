@@ -3,6 +3,8 @@
 
 #[path = "support/again_kind.rs"]
 mod again_kind;
+#[path = "support/agent.rs"]
+mod agent;
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "support/session.rs"]
@@ -546,5 +548,339 @@ async fn a_call_during_a_reconnect_is_refused_at_once() {
     assert_eq!(pending.await.expect("no panic"), up("a1"));
     let nonce = run.control.nonces("a1")[1].clone();
     assert_eq!(run.ask("a1").await, reached("a1", &nonce));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_health_check_leaves_a_reconnecting_target_alone_then_checks_its_new_entry() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    run.control.get().slow.insert("a1".into());
+    let pending = run.reconnecting("a1");
+    open_waits(&run, "a1").await;
+    let probed = run.control.probes_of("a1", None);
+    let rounds = run.control.probes_of("a2", None) + 3;
+    let control = run.control.clone();
+    run.wait("three health rounds", || control.probes_of("a2", None) >= rounds)
+        .await;
+    assert_eq!(
+        run.control.probes_of("a1", None),
+        probed,
+        "no probe of a connecting target"
+    );
+    run.control.let_open();
+    assert_eq!(pending.await.expect("no panic").1, Asked::End(true));
+    let second = run.control.nonces("a1")[1].clone();
+    run.wait("a probe of the new entry", || {
+        control.probes_of("a1", Some(&second)) >= 1
+    })
+    .await;
+    run.control.get().probe_down = true;
+    let downs = |term: &Term| -> Vec<String> {
+        term.err
+            .text()
+            .lines()
+            .filter(|l| l.contains(" a1 ") && l.contains(" DOWN "))
+            .map(str::to_owned)
+            .collect()
+    };
+    run.term.until("a DOWN line", |term| !downs(term).is_empty()).await;
+    let more = run.control.probes_of("a1", Some(&second)) + 2;
+    run.wait("two more rounds", || control.probes_of("a1", Some(&second)) >= more)
+        .await;
+    let said = downs(&run.term);
+    assert!(said.len() == 1 && said[0].ends_with("agn target is down"), "{said:?}");
+    run.control.get().probe_down = false;
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_reconnect_of_a_target_is_refused_and_one_of_another_runs_at_the_same_time() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    let before = run.session();
+    run.control.get().slow.insert("a1".into());
+    let first = run.reconnecting("a1");
+    open_waits(&run, "a1").await;
+    let refused = vec![Message::Error("a1 is being connected again already".into())];
+    assert_eq!(run.reconnect("a1").await, (refused, Asked::End(false)));
+    assert_eq!(run.reconnect("a2").await, up("a2"));
+    let states: Vec<String> = ["web1", "a1", "a2"]
+        .iter()
+        .map(|n| js::to_text(&run.record(n)["state"]))
+        .collect();
+    assert_eq!(states, ["up", "connecting", "up"]);
+    run.control.let_open();
+    assert_eq!(first.await.expect("no panic"), up("a1"));
+    assert_eq!(run.session(), before);
+    for name in ["a1", "a2"] {
+        let nonces = run.control.nonces(name);
+        assert_eq!(nonces.len(), 2);
+        assert_eq!(run.ask(name).await, reached(name, &nonces[1]));
+    }
+    assert_eq!(
+        run.audit().iter().filter(|e| e["event"] == "target_reconnect").count(),
+        2
+    );
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_other_target_is_touched_by_a_reconnect() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    // The ssh runs that open or close the connection of web1: its master, and -O exit.
+    let log = run.world.folder.at("ssh.log");
+    let opens_and_closes = || {
+        let text = std::fs::read_to_string(&log).expect("the log of ssh");
+        text.lines()
+            .filter(|l| l.contains("|-M|") || l.starts_with("-M|") || l.contains("|exit|"))
+            .count()
+    };
+    let before_count = opens_and_closes();
+    assert!(before_count >= 1);
+    let before = run.session();
+    let a2 = run.control.nonces("a2");
+    let audit = run.audit().len();
+    let said = run.term.err.text().len();
+    assert_eq!(run.reconnect("a1").await.1, Asked::End(true));
+    let closed: Vec<String> = run.control.get().closed.iter().map(|c| c.0.clone()).collect();
+    assert_eq!(closed, ["a1"]);
+    assert_eq!(run.control.nonces("a2"), a2);
+    assert_eq!(opens_and_closes(), before_count);
+    let since = run.term.err.text()[said..].to_owned();
+    let others = |l: &str| l.split(' ').any(|w| w == "a2" || w == "web1");
+    assert!(!since.lines().any(others), "{since}");
+    assert!(run.audit()[audit..].iter().all(|e| e["target"] == "a1"));
+    for index in [0, 2] {
+        assert_eq!(run.session()["targets"][index], before["targets"][index]);
+    }
+    assert_eq!(run.ask("a2").await, reached("a2", &a2[0]));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_serves_the_same_targets_at_the_same_addresses_after_a_reconnect_of_each() {
+    let run = ready(vec![target("a1")], &[]).await;
+    let before = run.session();
+    let files = || ["ssh_config", "AGENT.md", "mcp.json"].map(|name| run.file(name));
+    let texts = files();
+    let ssh = run.inode("ssh_config");
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    let web = (vec![Message::Line("ssh web1 UP".into())], Asked::End(true));
+    assert_eq!(run.reconnect("web1").await, web);
+    assert_ne!(run.inode("ssh_config"), ssh, "ssh_config is written again for web1");
+    assert_eq!(run.session(), before);
+    assert_eq!(files(), texts);
+    assert!(
+        exists(&js::to_text(&before["targets"][0]["socket"])),
+        "open again at the same socket"
+    );
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_connected_again_by_itself_after_a_down_or_a_refused_credential() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    let control = run.control.clone();
+    run.control.get().probe_down = true;
+    let rounds = run.control.probes_of("a1", None) + 10;
+    run.wait("ten health rounds", || control.probes_of("a1", None) >= rounds)
+        .await;
+    let told = run.control.get().told["a2"].clone();
+    told(REFUSED);
+    let more = run.control.probes_of("a1", None) + 3;
+    run.wait("three more rounds", || control.probes_of("a1", None) >= more)
+        .await;
+    run.control.get().probe_down = false;
+    let opened: Vec<String> = run.control.get().opened.iter().map(|o| o.0.clone()).collect();
+    assert_eq!(opened, ["a1", "a2"]);
+    assert!(run.control.get().closed.is_empty());
+    let audit = run.audit();
+    let at = audit
+        .iter()
+        .position(|e| e["event"] == "session_start")
+        .expect("the start");
+    let again = |e: &Value| e["event"] == "target_reconnect" || e["event"] == "target_opening";
+    assert!(!audit[at..].iter().any(again));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_of_an_old_entry_changes_nothing_after_a_reconnect() {
+    let run = ready(vec![target("a1"), target("a2")], &[]).await;
+    let control = run.control.clone();
+    let original = run.record("a1");
+    let told = run.control.get().told["a1"].clone();
+    told(REFUSED);
+    let mut down = original.clone();
+    down["state"] = "down".into();
+    down["reason"] = REFUSED.into();
+    assert_eq!(run.record("a1"), down);
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    assert_eq!(run.record("a1"), original);
+    let second = run.control.nonces("a1")[1].clone();
+    run.wait("the health item checked again", || {
+        control.probes_of("a1", Some(&second)) >= 1
+    })
+    .await;
+    let of_second = run.control.get().told["a1"].clone();
+    assert_eq!(run.reconnect("a1").await.1, Asked::End(true));
+    let third = run.control.nonces("a1")[2].clone();
+    let session = run.inode("session.json");
+    let said = run.term.err.text().len();
+    let audit = run.audit().len();
+    of_second(REFUSED);
+    assert_eq!(run.term.err.text().len(), said, "no line");
+    assert_eq!(run.audit().len(), audit);
+    assert_eq!(run.inode("session.json"), session, "no write");
+    assert_eq!(run.record("a1"), original);
+    let now = run.control.probes_of("a1", Some(&third)) + 2;
+    run.wait("the new entry still checked", || {
+        control.probes_of("a1", Some(&third)) >= now
+    })
+    .await;
+    assert_eq!(run.ask("a1").await, reached("a1", &third));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_call_service_serves_a_target_that_a_reconnect_opens_after_every_one_was_skipped() {
+    let run = ready(vec![needing("a1"), needing("a2")], &[(TWO, "bad-value")]).await;
+    assert_eq!(run.ask("a1").await, not_open("a1"));
+    run.control.get().good = "bad-value".into();
+    assert_eq!(run.reconnect("a1").await, up("a1"));
+    let nonce = run.control.nonces("a1")[0].clone();
+    assert_eq!(run.ask("a1").await, reached("a1", &nonce));
+    assert_eq!(run.ask("a2").await, not_open("a2"));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_with_nothing_opened_opens_no_control_socket() {
+    let world = World::new(&json!({"agn": [needing("a1")]}));
+    let env = env_of(&world, &[(TWO, "bad-value")]);
+    let run = begin_with(world, env, Arc::default(), None, |_| {});
+    let socket = run.world.state("s/ctl-sock");
+    let (code, _, err) = run.term.ended().await;
+    assert_eq!(code, Ok(1));
+    assert!(err.ends_with("nothing could be opened\n"), "{err}");
+    assert!(!exists(&socket));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_shaped_line_on_the_call_socket_is_an_unreadable_call() {
+    let run = ready(vec![target("a1")], &[]).await;
+    let socket = run.world.state("s/call-sock");
+    let answer = tokio::task::spawn_blocking(move || {
+        use std::io::{Read, Write};
+        let mut connection = std::os::unix::net::UnixStream::connect(socket).expect("the call socket");
+        connection.write_all(b"{\"reconnect\":\"a1\"}\n").expect("written");
+        let mut text = String::new();
+        connection.read_to_string(&mut text).ok();
+        text
+    })
+    .await
+    .expect("no panic");
+    let last = answer.lines().last().expect("an answer");
+    assert_eq!(
+        js::parse(last).expect("JSON"),
+        json!({"text": "REFUSED: the call could not be read", "isError": true})
+    );
+    assert_eq!(run.control.get().opened.len(), 1);
+    assert!(run.control.get().closed.is_empty());
+    assert!(!run.audit().iter().any(|e| e["event"] == "target_reconnect"));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_control_socket_that_cannot_be_opened_is_said_after_ready_and_start_runs_on() {
+    let (world, env) = world(vec![target("a1")], &[]);
+    let run = begin_with(world, env, Arc::default(), None, |host| {
+        host.hooks.control = Some(Err("no socket here".into()));
+    });
+    let off = "reconnect is off: the control socket could not be opened";
+    run.term.until(off, |term| term.err.text().contains(off)).await;
+    assert_eq!(run.term.err.text().matches("reconnect is off").count(), 1);
+    assert!(!run.term.err.text().contains("no socket here"));
+    let nonce = run.control.nonces("a1")[0].clone();
+    assert_eq!(run.ask("a1").await, reached("a1", &nonce));
+    assert!(!exists(&run.world.state("s/ctl-sock")));
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_takes_the_value_of_a_variable_again_and_runs_the_command_of_another_value_again() {
+    const VALUE: &str = "good-value";
+    let folder = World::new(&json!({}));
+    let ran = folder.folder.at("command-ran");
+    let program = folder
+        .folder
+        .script("secret", &format!("#!/bin/sh\n: > '{ran}'\nprintf %s {VALUE}\n"));
+    let mut a2 = needing("a2");
+    a2["tokenEnv"] = "AGN_CMD_VALUE".into();
+    let world = World::new(&json!({
+        "ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}],
+        "agn": [needing("a1"), a2],
+        "secrets": {"AGN_CMD_VALUE": {"command": [program]}},
+    }));
+    let env = env_of(&world, &[(TWO, VALUE)]);
+    let run = begin_with(world, env, Arc::default(), None, |_| {});
+    run.ready().await;
+    assert_eq!(run.names("targets"), ["web1", "a1", "a2"]);
+    assert!(exists(&ran), "the command ran at start");
+    std::fs::remove_file(&ran).expect("removed");
+    let first = run.reconnect("a1").await;
+    assert!(!exists(&ran), "the reconnect of a1 ran no command");
+    let second = run.reconnect("a2").await;
+    assert_eq!((first, second), (up("a1"), up("a2")));
+    assert!(exists(&ran), "the reconnect of a2 ran the command again");
+    let folder_of_session = run.world.state("session");
+    let audit_file = run.world.state("logs/audit.log");
+    // The folders of the test stay until the end of it.
+    let Run {
+        world: _world, term, ..
+    } = run;
+    let (code, out, err) = term.stop().await;
+    assert_eq!(code, Ok(0));
+    let mut seen = vec![out, err, std::fs::read_to_string(audit_file).expect("the log")];
+    for entry in std::fs::read_dir(folder_of_session).expect("the session folder") {
+        seen.push(std::fs::read_to_string(entry.expect("an entry").path()).unwrap_or_default());
+    }
+    assert!(seen.iter().all(|text| !text.contains(VALUE)), "{seen:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tools_file_of_mcp_goes_when_the_only_mcp_target_fails_its_reconnect() {
+    let folder = World::new(&json!({}));
+    let server = folder.folder.script("server", agent::MCP);
+    let world = World::new(&json!({
+        "ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}],
+        "agn": [target("a1")],
+        "mcp": [{"name": "m1", "command": [server], "description": "m1 server", "allow": ["get_issue"]}],
+    }));
+    let env = env_of(&world, &[]);
+    let run = begin_with(world, env, Arc::default(), None, |_| {});
+    run.ready().await;
+    let tools = run.world.state("session/mcp-tools.json");
+    assert!(exists(&tools), "{}", run.term.err.text());
+    std::fs::write(&server, "#!/bin/sh\nexit 1\n").expect("written");
+    let (messages, result) = run.reconnect("m1").await;
+    assert_eq!(result, Asked::End(false));
+    let wanted = "mcp m1 SKIPPED the MCP server failed; its last lines are in the start terminal";
+    assert_eq!(messages, [Message::Line(wanted.into())]);
+    assert!(!exists(&tools));
+    assert_eq!(run.names("targets"), ["web1", "a1"]);
+    assert_eq!(run.stop().await.0, Ok(0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_result_line_is_clipped_to_2000_characters_and_the_end_follows() {
+    let run = ready(vec![target("a1")], &[]).await;
+    run.control.get().faults.insert("long");
+    let (messages, result) = run.reconnect("a1").await;
+    assert_eq!(result, Asked::End(false));
+    let [Message::Line(line)] = &messages[..] else {
+        panic!("one line: {messages:?}");
+    };
+    assert_eq!(line.encode_utf16().count(), 2000);
+    assert!(line.starts_with("agn a1 SKIPPED xxx") && line.ends_with('…'), "{line}");
     assert_eq!(run.stop().await.0, Ok(0));
 }

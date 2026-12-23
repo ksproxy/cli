@@ -236,20 +236,20 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | reconnect: a name that is not selected is refused, and nothing is opened or closed | rows_reconnect `a_name_that_is_not_selected_is_refused_and_nothing_is_opened_or_closed` |
 | a name is one target: an inventory with ssh web1 and agn web1 does not load, so start never has two slots of one name | rows_reconnect `an_inventory_with_two_targets_of_one_name_does_not_load` |
 | a call during a reconnect is refused at once | rows_reconnect `a_call_during_a_reconnect_is_refused_at_once` |
-| the health check leaves a reconnecting target alone, then checks its new entry | with start |
-| a second reconnect of the same target is refused; a reconnect of another target runs at the same time | with start |
-| no other target is touched by a reconnect | with start |
-| the session serves the same targets at the same addresses after a reconnect of each target | with start |
-| ksproxy never reconnects by itself: not after a DOWN of the health check, not after a refused credential | with start |
-| plan 3 together with a reconnect: the new entry is up, and a refusal of an old entry changes nothing | with start |
-| the call service starts with every brokered target skipped, and serves one that a reconnect opens | with start |
-| start with nothing opened ends as before and opens no control socket | with start |
-| a reconnect-shaped line on the call socket is an unreadable call, and nothing is opened or closed | with start |
-| when the control socket cannot be opened, start says so after READY and runs on | with start |
-| a reconnect takes a value that a variable gave at start, runs the command of another value again, and never shows either | with start |
-| reconnect: the tools file of mcp goes when the only mcp target fails its reconnect | with start |
-| the stop signal of an entry that a reconnect closed, and of an open that failed, is dropped: only the signal of the open entry fires at the stop | with start |
-| the result line is clipped: a reason of 5000 characters gives a line of at most 2000 characters, then the end | with start |
+| the health check leaves a reconnecting target alone, then checks its new entry | rows_reconnect `the_health_check_leaves_a_reconnecting_target_alone_then_checks_its_new_entry` |
+| a second reconnect of the same target is refused; a reconnect of another target runs at the same time | rows_reconnect `a_second_reconnect_of_a_target_is_refused_and_one_of_another_runs_at_the_same_time` |
+| no other target is touched by a reconnect | rows_reconnect `no_other_target_is_touched_by_a_reconnect` |
+| the session serves the same targets at the same addresses after a reconnect of each target | rows_reconnect `the_session_serves_the_same_targets_at_the_same_addresses_after_a_reconnect_of_each` |
+| ksproxy never reconnects by itself: not after a DOWN of the health check, not after a refused credential | rows_reconnect `nothing_is_connected_again_by_itself_after_a_down_or_a_refused_credential` |
+| plan 3 together with a reconnect: the new entry is up, and a refusal of an old entry changes nothing | rows_reconnect `a_refusal_of_an_old_entry_changes_nothing_after_a_reconnect` |
+| the call service starts with every brokered target skipped, and serves one that a reconnect opens | rows_reconnect `the_call_service_serves_a_target_that_a_reconnect_opens_after_every_one_was_skipped` |
+| start with nothing opened ends as before and opens no control socket | rows_reconnect `a_start_with_nothing_opened_opens_no_control_socket` |
+| a reconnect-shaped line on the call socket is an unreadable call, and nothing is opened or closed | rows_reconnect `a_reconnect_shaped_line_on_the_call_socket_is_an_unreadable_call` |
+| when the control socket cannot be opened, start says so after READY and runs on | rows_reconnect `a_control_socket_that_cannot_be_opened_is_said_after_ready_and_start_runs_on` |
+| a reconnect takes a value that a variable gave at start, runs the command of another value again, and never shows either | rows_reconnect `a_reconnect_takes_the_value_of_a_variable_again_and_runs_the_command_of_another_value_again` |
+| reconnect: the tools file of mcp goes when the only mcp target fails its reconnect | rows_reconnect `the_tools_file_of_mcp_goes_when_the_only_mcp_target_fails_its_reconnect` |
+| the stop signal of an entry that a reconnect closed, and of an open that failed, is dropped: only the signal of the open entry fires at the stop | no counterpart: one stop channel for the run; a closed or failed entry holds nothing that listens to it |
+| the result line is clipped: a reason of 5000 characters gives a line of at most 2000 characters, then the end | rows_reconnect `the_result_line_is_clipped_to_2000_characters_and_the_end_follows` |
 | a reconnect whose first write of the session record throws ends skipped, and its old entry is closed | with start |
 | a reconnect whose record of the kind throws ends skipped, and its new entry is closed | with start |
 | a reconnect whose open throws ends skipped, for an open target and for one skipped at start | with start |
