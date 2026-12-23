@@ -218,7 +218,7 @@ async fn no_other_variable_of_start_reaches_a_server() {
     let started = start(&world);
     started.ready().await;
     let mut got = server.lines()[0]["env"].as_object().expect("env").clone();
-    got.remove("__CF_USER_TEXT_ENCODING");
+    got.shift_remove("__CF_USER_TEXT_ENCODING");
     let mut want = serde_json::Map::new();
     for name in ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR"] {
         if let Some(value) = world.env.get(name) {

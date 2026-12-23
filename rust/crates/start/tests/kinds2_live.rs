@@ -192,9 +192,12 @@ async fn without_a_terminal_the_message_names_the_flags_of_the_kinds_that_have_o
     );
 }
 
+/// The title and the items of each question.
+type Questions = Vec<(String, Vec<String>)>;
+
 /// What the picker was asked, and what it answers.
 struct Asked {
-    asked: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    asked: Arc<Mutex<Questions>>,
     answers: Mutex<Vec<Vec<usize>>>,
 }
 

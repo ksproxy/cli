@@ -155,7 +155,7 @@ async fn assert_hidden(env: &Env, texts: &[&str]) {
     let kinds = kinds_with(Vec::new());
     let mut shown = read_session(env);
     for target in shown["targets"].as_array_mut().expect("targets") {
-        target.as_object_mut().expect("a target").remove("protected");
+        target.as_object_mut().expect("a target").shift_remove("protected");
     }
     let (_, listed) = call(env, &kinds, "list_targets", json!({})).await;
     let args = json!({"target": "infra", "command": "cat a.txt"});

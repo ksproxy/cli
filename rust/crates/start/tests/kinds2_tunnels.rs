@@ -133,7 +133,7 @@ async fn resp() -> (u16, Commands) {
                 let mut from = BufReader::new(from);
                 while let Some(words) = read_command(&mut from).await {
                     seen.lock().expect("the commands").push(words.clone());
-                    let answer = match words[0].to_uppercase().as_str() {
+                    let answer = match js::upper(&words[0]).as_str() {
                         "AUTH" | "SELECT" => "+OK\r\n".to_owned(),
                         "PING" => "+PONG\r\n".to_owned(),
                         "GET" => {

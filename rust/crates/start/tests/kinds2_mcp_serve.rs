@@ -204,7 +204,7 @@ async fn a_call_that_start_carries_out_goes_on_there_when_the_server_stops() {
         let all = text.lines().filter_map(|line| js::parse(line).ok());
         all.filter(|e| e["tool"] == "command_exec").collect::<Vec<Value>>()
     };
-    let pid = |name: &str| -> Option<i32> { world.folder.read(&format!("{name}.pid")).trim_end().parse().ok() };
+    let pid = |name: &str| -> Option<i32> { js::trim_end(&world.folder.read(&format!("{name}.pid"))).parse().ok() };
     // SAFETY: signal 0 is sent to nothing; it only asks whether the process is there.
     let alive = |pid: i32| unsafe { libc::kill(pid, 0) } == 0;
     // The program of one call, left to start by a server that stops while it runs.
@@ -568,7 +568,7 @@ async fn wide() -> http::Server {
                     head.push_str(&line[..cut]);
                     steps.send(http::Step::Write(head.into_bytes())).ok();
                     steps.send(http::Step::Wait(Duration::from_millis(30))).ok();
-                    steps.send(http::Step::Write(line[cut..].as_bytes().to_vec())).ok();
+                    steps.send(http::Step::Write(line.as_bytes()[cut..].to_vec())).ok();
                 }
                 _ => text("other".into()),
             },

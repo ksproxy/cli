@@ -138,10 +138,10 @@ async fn the_first_start_logs_in_through_the_browser_and_a_second_one_only_uses_
     );
     // The connection is in the audit log, not on the screen.
     let said = format!("{}, browser login", oauth.mcp.url);
-    assert_eq!(openings_of(oauth.env(), "cloudflare"), [said.clone()]);
+    assert_eq!(openings_of(oauth.env(), "cloudflare"), std::slice::from_ref(&said));
     assert!(!first.err.text().contains(&said));
     let address = err.iter().find(|line| is_address(&oauth, line)).expect("the address");
-    assert_eq!(oauth.opened(), [address.clone()]);
+    assert_eq!(oauth.opened(), std::slice::from_ref(address));
     assert!(first.err.text().contains(PASTE));
     let item = oauth.item("default/cloudflare").await.expect("the login");
     let issued = oauth.issued();
@@ -275,7 +275,7 @@ async fn under_a_log_format_without_command_the_lines_of_the_login_come_in_the_d
         );
     }
     let address = err.iter().find(|line| is_address(&oauth, line)).expect("the address");
-    assert_eq!(oauth.opened(), [address.clone()]);
+    assert_eq!(oauth.opened(), std::slice::from_ref(address));
     for want in [" OPENING  cloudflare", " UP       cloudflare"] {
         assert!(
             err.iter().any(|line| timed(line) && line[8..] == *want),
