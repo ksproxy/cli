@@ -9,4 +9,5 @@ mod project;
 mod random;
 mod secrets;
 mod show;
+mod validate;
 mod words;

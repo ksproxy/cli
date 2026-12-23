@@ -76,6 +76,35 @@ const SAMPLE_TOKEN = JSON.stringify({ version: 1, sha256: 'a'.repeat(64), create
 
 const file = (at, text, mode) => ({ at, text, ...(mode === undefined ? {} : { mode }) });
 const json = (at, value) => file(at, JSON.stringify(value));
+// Credentials from every kind of source, set and not set, good and bad.
+const key = (from, name) => ({ from, key: name });
+const http = (name, credentials) => ({ name, baseUrl: `https://${name}.example.com/`, credentials, allow: ['GET /x'] });
+const CREDENTIALS = {
+  reviewers: { gpt: { baseUrl: 'https://api.example.com/v1/', model: 'm', credentials: { apiKey: key('env', 'REVIEW_KEY') } }, old: { baseUrl: 'https://api.example.com/v1/', model: 'm', keyEnv: 'OLD_KEY' }, bare: { baseUrl: 'https://api.example.com/v1/', model: 'm' } },
+  secrets: { CMD_TOKEN: { command: ['printf', 'x'] } },
+  targets: {
+    ssh: [
+      { name: 'a', host: 'a.example.com', allow: ['uptime'], credentials: { identityFile: key('file', '@BASE@/kube.yaml'), password: key('env', 'WEB_PW') } },
+      { name: 'b', host: 'b.example.com', allow: ['uptime'], passwordEnv: 'TWO_LINES' },
+      { name: 'c', host: 'c.example.com', allow: ['uptime'], identityFile: '~/no-such-key' },
+    ],
+    http: [
+      http('jira', { token: key('env', 'JIRA_TOKEN') }), http('grafana', { token: { from: 'bash', args: 'printf x' } }),
+      http('wiki', { headers: { 'X-Key': key('file', '@BASE@/kube.yaml'), 'X-Other': key('env', 'BLANK') } }),
+      http('nope', { token: key('secret', 'NOPE') }), http('cmd', { token: key('env', 'CMD_TOKEN') }),
+      { name: 'old', baseUrl: 'https://old.example.com/', auth: { bearerEnv: 'CMD_TOKEN' }, allow: ['GET /x'] },
+    ],
+    redis: [{ name: 'cache', allow: ['GET x'], credentials: { uri: key('env', 'BAD_URI') } }],
+    command: [{ name: 'deploy', program: '/bin/echo', env: { TOKEN: key('env', 'WEB_PW'), OTHER: 'plain', OLD: { fromEnv: 'WEB_PW' } }, args: ['x'], allow: ['x'] }],
+    postgres: [{ name: 'shop', host: 'db1.example.com', database: 'shop', allow: ['select 1'], credentials: { user: 'report', password: key('env', 'WEB_PW') } }],
+  },
+  portforwards: {
+    ssh: [{ name: 'pf', host: 'bastion2.example.com', to: 'db2.example.com:5432', localPort: 15432, credentials: { password: key('env', 'PF_PW') } }],
+    kubernetes: [{ name: 'pk', kubeconfig: '@BASE@/kube.yaml', to: 'db.shop.svc:5432', localPort: 15433 }],
+  },
+};
+const SET = { WEB_PW: 'a-password', TWO_LINES: 'one\ntwo', BLANK: '  ', BAD_URI: 'garbage', REVIEW_KEY: 'k-value' };
+
 const worlds = [
   [],
   [
@@ -98,6 +127,7 @@ const worlds = [
   ],
   [file('cfg/projects', 'a file'), file('st/logs/audit.log', logText(10)), file('st/session/session.json', '{ broken')],
   [file('cfg/inventory.json', JSON.stringify({ targets: { ssh: [ssh('web1')] } }), 0o666)],
+  [json('cfg/inventory.json', CREDENTIALS), json('cfg/projects/shop.json', { targets: { http: [http('jira', { token: key('env', 'JIRA_TOKEN') })] } }), file('kube.yaml', 'x\n')],
 ];
 
 const PROJECT = ['--project', '--project=shop', '--project=default', '--project=ops', '--project=nope', '--project=', '--project=Bad', '--project=a,b', '--project=a,a', 'shop', 'default', '--all-projects'];
@@ -125,7 +155,7 @@ function line() {
     case 'mcp-template': return mix(command, maybe(['claude', 'json'], 0.9), maybe(PROJECT), maybe(['claude', 'json', 'x'], 0.15));
     // Only lines that end as a usage error or as the text of the moved options: nothing is opened.
     case 'start': case 'doctor': return [command, ...maybe(PROJECT), ...some(START, 4), '--bogus', '--bogus'];
-    case 'validate': return mix(command, maybe(PROJECT), pick(['x', '--all', '\u001b', '--verbose']));
+    case 'validate': return mix(command, maybe(PROJECT), maybe(['x', '--all', '\u001b', '--verbose', '--all-projects'], 0.3));
     case 'mcp': return [command, ...maybe(PROJECT), pick(['--all', '--all-project', '--all-projects=x'])];
     case 'secrets': return mix(command, some(['set', 'forget', 'list', 'TOKEN', 'PATH', 'lower', 'KSPROXY_X', 'shop/web1', 'Shop/a', 'shop/', 'a/b/c', 'v', 'sk-live-x', '', '--from-file', '--from-file=', '/nowhere', '--help', '-h', '--project'], 4), maybe(['x', '--from-file'], 0.1));
     case '': return some(['--help', 'x'], 1);
@@ -174,8 +204,12 @@ process.umask(0o022);
 const cases = [];
 for (let i = 0; i < COUNT; i += 1) {
   const args = line().filter((word, at) => at > 0 || word !== undefined);
-  const world = args[0] === 'log' || args[0] === 'status' || args[0] === 'check' ? pick([1, 1, 1, 1, 0, 2, 3, 4]) : Math.floor(random() * worlds.length);
+  const world = args[0] === 'validate' ? pick([6, 6, 6, 1, 0, 3, 5]) : args[0] === 'log' || args[0] === 'status' || args[0] === 'check' ? pick([1, 1, 1, 1, 0, 2, 3, 4]) : Math.floor(random() * worlds.length);
   const extra = {};
+  if (world === 6) {
+    for (const [name, value] of Object.entries(SET)) if (random() < 0.7) extra[name] = value;
+    if (random() < 0.3) extra.JIRA_TOKEN = 'jira-value';
+  }
   if (random() < 0.3) extra.TERM = pick(['dumb', 'xterm']);
   if (random() < 0.15) extra.NO_COLOR = '1';
   if (random() < 0.1) extra.KSPROXY_PROJECT = pick(['shop', 'Bad Name', 'default']);
@@ -190,7 +224,9 @@ for (let i = 0; i < COUNT; i += 1) {
   stdout.isTTY = tty;
   stdout.columns = columns;
   const stderr = stream();
-  const proc = { stdout, stderr, stdin: { isTTY: false }, env, execPath: PROGRAM, exit() {}, on() {}, removeListener() {} };
+  const proc = { stdout, stderr, stdin: { isTTY: false }, env, execPath: PROGRAM, exit() {}, on() {}, off() {}, removeListener() {} };
+  stdout.on = () => {};
+  stdout.off = () => {};
   const before = snapshot(base);
   let code;
   try {

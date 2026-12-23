@@ -6,19 +6,21 @@ use ksp_agent::agent_md::{claude_command, mcp_config};
 use ksp_agent::mcp::SERVER_VERSION;
 use ksp_agent::stdio::Signals;
 use ksp_base::http::{Fetch, NodeFetch};
-use ksp_base::traits::{Kinds, OwnerTerminal, cli_name};
+use ksp_base::traits::{Kinds, OwnerTerminal, Store, cli_name};
 use ksp_base::{Env, js, paths, text};
 use ksp_inventory::inventory_access::{Checker, check_access};
 use ksp_inventory::portforward::FORWARD_KEY;
 use ksp_inventory::projects::{every_credential, other_inventories};
 use ksp_mcpkind::login::LoginLimits;
 use ksp_secrets::vault_access::VaultAccess;
-use ksp_start::input::Input;
+use ksp_start::input::{Input, Interrupt};
 use ksp_start::io::Io;
+use ksp_start::signals::ProcessSignals;
 use ksp_start::targets::without_variables;
 use ksp_wire::log_format::RuleFinder;
 
 use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
+use crate::validate::validate;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 pub mod args;
@@ -57,6 +59,10 @@ pub struct Host {
     pub terminal: Option<Arc<dyn OwnerTerminal>>,
     /// The store of `secrets`; None: the store of this machine.
     pub vault: Option<Arc<dyn SecretStore>>,
+    /// The store that `validate` reads; None: the store of this machine.
+    pub read_store: Option<Arc<dyn Store>>,
+    /// The signals of the process; None: it listens itself.
+    pub signals: Option<ProcessSignals>,
     /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
     pub fetch: Arc<dyn Fetch>,
     /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
@@ -78,10 +84,33 @@ impl Host {
             rule_lookup: ksp_web::rules_history::rule_lookup,
             terminal: None,
             vault: None,
+            read_store: None,
+            signals: None,
             fetch: Arc::new(NodeFetch),
             lock_limits: LoginLimits::default(),
             stdio: Mutex::new(None),
         }
+    }
+
+    // The terminal of the owner; `interrupt` is what a Ctrl-C at a question does.
+    pub(crate) fn terminal_or_own(&self, interrupt: Interrupt) -> Arc<dyn OwnerTerminal> {
+        let own = || Input::own().terminal(&self.io, interrupt);
+        self.terminal.clone().unwrap_or_else(own)
+    }
+
+    // The credential variables that every valid inventory file names.
+    pub(crate) fn every_credential(&self, env: &Env) -> Result<Vec<String>, String> {
+        every_credential(env, &other_inventories(env)?, &self.kinds)
+    }
+
+    // The store of this machine, without the variables of `names`: its keychain program gets none of them.
+    pub(crate) fn vault_without(
+        &self,
+        env: &Env,
+        names: &[String],
+        terminal: Arc<dyn OwnerTerminal>,
+    ) -> Result<VaultAccess, String> {
+        VaultAccess::new(without_variables(env, names), terminal)
     }
 
     // A line on standard output. A stream that is gone takes nothing, and nothing is said about it.
@@ -303,17 +332,14 @@ async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String>
     if unsafe_inventories(host, env)? {
         return Ok(1);
     }
-    let terminal = host.terminal.clone().unwrap_or_else(|| {
-        // A Ctrl-C at a question cancels it, and no more, as a SIGINT that nothing listens to does in Node.
-        Input::own().terminal(&host.io, Arc::new(|| {}))
-    });
+    // A Ctrl-C at a question cancels it, and no more, as a SIGINT that nothing listens to does in Node.
+    let terminal = host.terminal_or_own(Arc::new(|| {}));
     let vault: Arc<dyn SecretStore> = match &host.vault {
         Some(vault) => vault.clone(),
         None => {
-            let others = other_inventories(env)?;
-            let mut names = every_credential(env, &others, &host.kinds)?;
+            let mut names = host.every_credential(env)?;
             names.extend(name_of_set(args));
-            Arc::new(VaultAccess::new(without_variables(env, &names), terminal.clone())?)
+            Arc::new(host.vault_without(env, &names, terminal.clone())?)
         }
     };
     Ok(secrets_command(args, host, terminal, vault).await)
@@ -399,10 +425,16 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
                 let word = text::sanitize_for_terminal(word);
                 return Ok(host.usage_error(&format!("unknown option for validate: {word}")));
             }
-            if let Err(code) = projects_of(host, &taken, &env)? {
-                return Ok(code);
-            }
-            todo!("validate")
+            // validate takes no list: the one project that was taken, unless it is all of them.
+            let one = Taken {
+                projects: vec![taken.project().map(str::to_owned)],
+                ..taken.clone()
+            };
+            let projects = match projects_of(host, &one, &env)? {
+                Ok(projects) => projects,
+                Err(code) => return Ok(code),
+            };
+            validate(host, &projects, taken.all_projects, &root()).await
         }
         "portforward" => todo!("portforward"),
         "status" => show::status(host, &project_env).await,

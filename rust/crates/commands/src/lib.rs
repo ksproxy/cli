@@ -12,6 +12,7 @@ use ksp_start::io::Io;
 
 pub mod cli;
 pub mod secrets_cli;
+mod validate;
 mod visible;
 
 pub use cli::{Host, Stdio, main};

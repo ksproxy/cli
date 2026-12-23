@@ -459,3 +459,32 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | an old field gets a value stored by --from-file without one final line end, and the store keeps the file | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end` |
 | a passwordEnv and a bearerEnv work with a token file that ends with a line end | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end`; the bearer check: part http |
 | an old field says that a stored line end alone is empty | `an_old_field_gets_a_value_of_from_file_without_one_final_line_end` |
+
+## test/validate.test.js
+
+| Case | Covered by |
+| --- | --- |
+| validate: every source of a target, a reviewer and a tunnel is checked, and no value, path or args shows | `every_source_is_checked_and_no_value_path_or_args_shows` |
+| validate: a missing secret and a bad ssh password are FAIL lines; no file is read and no bash source is run | `a_missing_secret_and_a_bad_ssh_password_fail_and_no_file_is_read` |
+| validate: old fields get a WARN with the new form, counted, and count as OK | `old_fields_get_a_warning_with_the_new_form_and_count_as_ok` |
+| validate: an old field that fails is a FAIL line, one warning is one warning | `an_old_field_that_fails_is_a_fail_line` |
+| validate: command and mcp variables, a tunnel, the port forwards and an entry with no credentials | `command_and_mcp_variables_a_tunnel_the_port_forwards_and_an_entry_without_credentials` |
+| validate: a store that cannot be read fails the target, and one value is read once | `a_store_that_cannot_be_read_fails_the_target_and_one_value_is_read_once` |
+| validate: an inventory that does not load, or that others can change, is one FAIL line | `an_inventory_that_does_not_load_or_that_others_can_change_is_one_fail_line` |
+| validate: a file that the inventory names and that others can change is a FAIL of its project | `a_file_that_the_inventory_names_and_that_others_can_change_fails_its_project` |
+| validate: --project, --all-projects, and no inventory file | `one_project_every_project_and_no_inventory` |
+| validate: a usage error is 2 | `a_usage_error_is_2` |
+| validate: a stop ends the checks | `a_stop_ends_the_checks_and_starts_no_other_project` |
+| validate: without a host.vault it opens the store of the config folder and never makes one | `without_a_store_of_a_test_it_opens_the_store_of_this_machine_and_never_makes_one` |
+| validate: a cluster with no tunnel, a tunnel key file, a plain user, a plain mcp variable and a reviewer without a key | `a_cluster_without_tunnel_a_tunnel_key_a_plain_user_and_a_reviewer_without_key` |
+| validate: a stop between two projects starts no other one | `a_stop_ends_the_checks_and_starts_no_other_project` |
+| init writes the sample in the new form, which loads with no old-field warning | `init_writes_the_sample_in_the_new_form` |
+| validate: a whole file from a source is checked as its source, never as a path | `a_whole_file_from_a_source_is_checked_as_its_source` |
+| validate: a value that start refuses before it connects is a FAIL line, without the value | `a_value_that_start_refuses_before_it_connects_is_a_fail_line_without_the_value` |
+| validate: a closed output ends it without a trace | `a_closed_output_ends_it_without_a_trace` |
+| validate: no bash source and no command of secrets is run; without bash on PATH a bash source fails | `no_bash_source_and_no_command_is_run_and_without_bash_a_bash_source_fails` |
+| validate: an old name with a command is not run when another of its target fails | `an_old_name_with_a_command_is_not_run_when_another_of_its_target_fails` |
+| validate: values that the kinds take are OK, and a bad secret header of a remote mcp server is a FAIL | `values_that_the_kinds_take_are_ok_and_a_bad_header_of_an_mcp_server_fails` |
+| validate: one bash line for the user and the password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
+| validate: a value that a kind refuses is named with its key | `a_value_that_a_kind_refuses_is_named_with_its_key` |
+| validate: an old field and credentials with one variable for user and password is the FAIL of start | `one_bash_line_or_variable_for_user_and_password_is_the_fail_of_start` |
