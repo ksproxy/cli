@@ -88,11 +88,9 @@ fn look_at(path: &str) -> Option<Found> {
     })
 }
 
-// A position of the walk that takes ".." as text: the folder as written, the same under the names that the checker
-// compares, and where the links led.
+// A position of the walk that takes ".." as text: the folder as written, and where the links led.
 struct AsText {
     text: String,
-    known: String,
     at: String,
     found: Option<Reach>,
 }
@@ -100,15 +98,14 @@ struct AsText {
 /// The checker of the words of one command.
 pub struct LimitsChecker {
     state: Vec<String>,
-    // A folder is known by its identity, not by its letters: a volume may take more than one name for it. The state
-    // folder, the system folders and all that is above them, each under the name that the comparisons use.
+    // On darwin a folder is known by its identity, not by its letters: a volume may take more than one name for it. The
+    // state folder, the system folders and all that is above them, each under the name that the comparisons use. Empty
+    // on other systems, where one folder can stand at two places and ".." must leave it by the one that was typed.
     known: HashMap<(u64, u64), String>,
     look: Look,
     // The positions that are not there: nothing below one is, so it needs no look.
     gone: HashSet<String>,
-    // The folder to read from: as written, the same as it is compared, and where its links lead.
     written: String,
-    written_known: String,
     real: String,
     relative: bool,
     parents: bool,
@@ -142,7 +139,8 @@ impl LimitsChecker {
             state.extend(behind);
         }
         let mut known = HashMap::new();
-        for path in state.iter().map(String::as_str).chain(SYSTEM_ROOTS) {
+        let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS);
+        for path in named.filter(|_| platform == "darwin") {
             let mut folder = path.to_owned();
             while folder != "/" {
                 if let Some(found) = look(&folder) {
@@ -158,14 +156,12 @@ impl LimitsChecker {
             look,
             gone: HashSet::new(),
             written,
-            written_known: String::new(),
             real: String::new(),
             relative,
             parents,
             platform,
             left: MAX_STEPS,
         };
-        checker.written_known = checker.known_path(&checker.written);
         checker.real = checker.known_path(&real_or(checker.written.clone(), platform));
         Ok(checker)
     }
@@ -177,6 +173,9 @@ impl LimitsChecker {
 
     // The same for each folder along a path without "..", no link followed by hand.
     fn known_path(&self, path: &str) -> String {
+        if self.known.is_empty() {
+            return path.to_owned();
+        }
         path.split('/')
             .filter(|name| !name.is_empty())
             .fold("/".to_owned(), |at, name| {
@@ -279,11 +278,6 @@ impl LimitsChecker {
         let mut walked = if absolute { "/".to_owned() } else { self.real.clone() };
         let mut as_text = vec![AsText {
             text: if absolute { "/".to_owned() } else { self.written.clone() },
-            known: if absolute {
-                "/".to_owned()
-            } else {
-                self.written_known.clone()
-            },
             at: walked.clone(),
             found: None,
         }];
@@ -320,18 +314,18 @@ impl LimitsChecker {
                     if met.is_some() {
                         return met;
                     }
-                    let top = as_text.last().map_or("/", |top| top.known.as_str());
+                    let top = as_text.last().map_or("/", |top| top.text.as_str());
                     if let Some(other) = &other {
-                        if other.found == Some(Reach::System) || in_system(&other.known) {
+                        if other.found == Some(Reach::System) || in_system(&other.text) {
                             return Some(Reach::System);
                         }
-                        if other.found == Some(Reach::State) || (self.in_state(&other.known) && !self.in_state(top)) {
+                        if other.found == Some(Reach::State) || (self.in_state(&other.text) && !self.in_state(top)) {
                             return Some(Reach::State);
                         }
                     }
                     let places = [
                         Some(&next),
-                        other.as_ref().map(|o| &o.known),
+                        other.as_ref().map(|o| &o.text),
                         other.as_ref().map(|o| &o.at),
                     ];
                     if end.is_some() && places.iter().flatten().any(|p| self.in_state(p) || self.holds(p)) {
@@ -358,22 +352,20 @@ impl LimitsChecker {
     }
 
     fn step_as_text(&mut self, as_text: &[AsText], part: &str) -> AsText {
-        let top = as_text.last().map_or(("/", "/", "/"), |top| {
-            (top.text.as_str(), top.known.as_str(), top.at.as_str())
-        });
+        let top = as_text
+            .last()
+            .map_or(("/", "/"), |top| (top.text.as_str(), top.at.as_str()));
         if part == ".." {
             let before = as_text.len().checked_sub(2).and_then(|at| as_text.get(at));
             return match before {
                 Some(before) => AsText {
                     text: before.text.clone(),
-                    known: before.known.clone(),
                     at: before.at.clone(),
                     found: before.found,
                 },
                 None => {
                     let up = path::dirname(top.0);
                     AsText {
-                        known: self.known_path(&up),
                         at: self.known_path(&real_or(up.clone(), self.platform)),
                         text: up,
                         found: None,
@@ -381,22 +373,13 @@ impl LimitsChecker {
                 }
             };
         }
-        let (at, found) = self.step(top.2, part);
-        if part.is_empty() || part == "." {
-            let (text, known) = (top.0.to_owned(), top.1.to_owned());
-            return AsText { text, known, at, found };
-        }
-        let text = join(top.0, part);
-        let mut known = join(top.1, part);
-        // Nothing is below a name that is not there.
-        let seen = (!self.gone.contains(top.1)).then(|| (self.look)(&known)).flatten();
-        match seen {
-            Some(seen) => known = self.known_name(known, &seen),
-            None => {
-                self.gone.insert(known.clone());
-            }
-        }
-        AsText { text, known, at, found }
+        let (at, found) = self.step(top.1, part);
+        let text = if part.is_empty() || part == "." {
+            top.0.to_owned()
+        } else {
+            join(top.0, part)
+        };
+        AsText { text, at, found }
     }
 }
 
@@ -626,16 +609,20 @@ mod tests {
         look_at(&found)
     }
 
-    // The checker on a Mac: with the volume itself there, with its stand-in elsewhere.
-    fn on_a_mac(w: &World, from: &str, env: &Env, relative: bool, parents: bool) -> LimitsChecker {
+    // How a Mac finds names: the volume itself there, its stand-in elsewhere.
+    fn mac_look(w: &World) -> Look {
         let above = format!("{}/above", w.base);
         std::fs::create_dir_all(format!("{above}/System/Volumes/Data")).unwrap();
-        let look: Look = if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") {
             Box::new(look_at)
         } else {
             Box::new(move |path: &str| as_a_mac_finds(&above, path))
-        };
-        LimitsChecker::on_platform("darwin", look, from, env, relative, parents).unwrap()
+        }
+    }
+
+    // The checker on a Mac.
+    fn on_a_mac(w: &World, from: &str, env: &Env, relative: bool, parents: bool) -> LimitsChecker {
+        LimitsChecker::on_platform("darwin", mac_look(w), from, env, relative, parents).unwrap()
     }
 
     // The stored name, and two others of it: an accent in two parts, the Kelvin sign, the long s, "ss" for the sharp s.
@@ -684,7 +671,7 @@ mod tests {
         let word = format!("{}/st-\u{e9}-k-ssss/x", w.base);
         assert_eq!(on_a_mac(&w, &proj, &w.env, false, false).check(&word), None);
         assert_eq!(
-            on_a_mac(&w, &proj, &w.env, false, false).check("/dev/FD/0"),
+            on_a_mac(&w, &proj, &w.env, false, false).check("/DEV/fd/0"),
             Some(Reach::System)
         );
         if !cfg!(target_os = "macos") {
@@ -740,6 +727,91 @@ mod tests {
             format!("/System/Volumes/Data{}/other", w.base),
         ] {
             assert_eq!(on(&w.env, false, &word), None, "{word}");
+        }
+    }
+
+    // The look of `w`, but for one name.
+    fn but_for(w: &World, name: String, answer: impl Fn(&Look) -> Option<Found> + Send + Sync + 'static) -> Look {
+        let look = mac_look(w);
+        Box::new(move |path: &str| if path == name { answer(&look) } else { look(path) })
+    }
+
+    #[test]
+    fn identities_count_on_a_mac_alone() {
+        let w = world("twin", "st");
+        let proj = format!("{}/proj", w.base);
+        let twin = format!("{proj}/twin");
+        for (platform, expected) in [("darwin", Some(Reach::State)), ("linux", None)] {
+            let state = format!("{}/st", w.base);
+            let look = but_for(&w, twin.clone(), move |look| look(&state));
+            let mut checker = LimitsChecker::on_platform(platform, look, &proj, &w.env, false, false).unwrap();
+            assert_eq!(checker.check(&format!("{twin}/x")), expected, "{platform}");
+        }
+    }
+
+    #[test]
+    fn an_identity_is_the_device_and_the_inode() {
+        let w = world("device", "st");
+        let proj = format!("{}/proj", w.base);
+        let twin = format!("{proj}/twin");
+        let state = format!("{}/st", w.base);
+        let look = but_for(&w, twin.clone(), move |look| {
+            let mut found = look(&state)?;
+            found.id.0 += 1;
+            Some(found)
+        });
+        let mut checker = LimitsChecker::on_platform("darwin", look, &proj, &w.env, false, false).unwrap();
+        assert_eq!(checker.check(&format!("{twin}/x")), None);
+    }
+
+    #[test]
+    fn nothing_is_looked_up_below_a_link_that_cannot_be_read() {
+        let w = world("shut", "st");
+        let proj = format!("{}/proj", w.base);
+        let shut = format!("{proj}/shut");
+        let inner = format!("{shut}/inner");
+        let state = format!("{}/st", w.base);
+        let below = but_for(&w, inner.clone(), move |look| look(&state));
+        let look: Look = Box::new(move |path: &str| {
+            if path == shut {
+                Some(Found {
+                    id: (0, 0),
+                    link: Some(None),
+                })
+            } else {
+                below(path)
+            }
+        });
+        let mut checker = LimitsChecker::on_platform("darwin", look, &proj, &w.env, false, false).unwrap();
+        assert_eq!(checker.check(&format!("{inner}/x")), None);
+    }
+
+    #[test]
+    fn a_state_folder_that_cannot_be_resolved_is_known_as_written() {
+        let w = world("loop", "st");
+        let proj = format!("{}/proj", w.base);
+        let looped = format!("{}/loop", w.base);
+        symlink(&looped, &looped).unwrap();
+        let mut env = w.env.clone();
+        env.insert("KSPROXY_STATE_DIR".into(), looped.clone());
+        assert_eq!(reach(&proj, &env, false, &format!("{looped}/x")), Some(Reach::State));
+        for name in ["loop", "LOOP"] {
+            let word = format!("{}/{name}/x", w.base);
+            let found = on_a_mac(&w, &proj, &env, false, false).check(&word);
+            assert_eq!(found, Some(Reach::State), "{word}");
+        }
+    }
+
+    // The folder to read from stands inside the state folder, written in other letters; ".." leaves it, and a link
+    // there is taken as text too.
+    #[test]
+    fn above_a_folder_to_read_from_in_other_letters() {
+        let w = world("above", "st");
+        symlink("/usr", format!("{}/st/session/out", w.base)).unwrap();
+        for name in ["st", "ST"] {
+            let from = format!("{}/{name}/session/private", w.base);
+            let found = on_a_mac(&w, &from, &w.env, true, false).check("../out/../x");
+            assert_eq!(found, Some(Reach::State), "{from}");
         }
     }
 
