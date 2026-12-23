@@ -32,6 +32,7 @@ jobs:
       - name: Probe
         run: |
           which -a printf
+          cargo test -p ksp-base -p ksp-secrets -p ksp-inventory --locked --no-fail-fast a_terminal_of_a_test_closes 2>&1 | grep -E "^test |panicked|^error" || true
           bin=$(cargo test -p ksp-secrets --lib --locked --no-run --message-format=json 2>/dev/null | grep '"executable":"' | sed -E 's/.*"executable":"([^"]*)".*/\1/' | tail -1)
           echo "$bin"
           bash ../../probe/run.sh "$bin" "$RUNNER_TEMP/probe"
