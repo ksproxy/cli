@@ -826,6 +826,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_look_at_a_name_gives_its_device_and_inode() {
+        let meta = std::fs::symlink_metadata("/").unwrap();
+        assert_eq!(look_at("/").unwrap().id, (meta.dev(), meta.ino()));
+    }
+
+    #[test]
+    fn a_link_to_a_link_is_followed() {
+        let w = world("chain", "st");
+        let proj = format!("{}/proj", w.base);
+        symlink(format!("{}/st/session", w.base), format!("{proj}/second")).unwrap();
+        symlink(format!("{proj}/second"), format!("{proj}/first")).unwrap();
+        let word = format!("{proj}/first/private/web1.identityFile");
+        assert_eq!(reach(&proj, &w.env, false, &word), Some(Reach::State));
+    }
+
     // What a URL parser makes of a `file:` word, as Node answers for it.
     #[test]
     fn a_file_url_is_read_as_the_parser_of_node_reads_it() {
