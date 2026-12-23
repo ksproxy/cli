@@ -1,0 +1,478 @@
+//! src/cli.js: the command line.
+
+use std::sync::{Arc, Mutex};
+
+use ksp_agent::agent_md::{claude_command, mcp_config};
+use ksp_agent::mcp::SERVER_VERSION;
+use ksp_agent::stdio::Signals;
+use ksp_base::http::{Fetch, NodeFetch};
+use ksp_base::traits::{Kinds, OwnerTerminal, Store, cli_name};
+use ksp_base::{Env, js, paths, text};
+use ksp_inventory::inventory_access::{Checker, check_access};
+use ksp_inventory::portforward::FORWARD_KEY;
+use ksp_inventory::projects::{every_credential, other_inventories};
+use ksp_mcpkind::login::LoginLimits;
+use ksp_secrets::vault_access::VaultAccess;
+use ksp_start::input::{Input, Interrupt};
+use ksp_start::io::Io;
+use ksp_start::signals::ProcessSignals;
+use ksp_start::targets::without_variables;
+use ksp_wire::log_format::RuleFinder;
+
+use crate::secrets_cli::{SecretStore, name_of_set, secrets_command};
+use crate::validate::validate;
+use tokio::io::{AsyncRead, AsyncWrite};
+
+pub mod args;
+mod check;
+mod files;
+mod serve;
+mod show;
+
+use args::{ALL_PROJECTS, NotTaken, Take, Taken, take_project};
+
+const START_INDENT: &str = "        ";
+const USAGE_WIDTH: usize = 78;
+const PROJECT_USAGE: &str = "[--project NAME]";
+// The last item of the start lines: the extra CA files, which doctor takes as start ... too.
+const EXTRA_CA_USAGE: &str = "[--extra-ca-file FILE]...";
+/// `WEB_NEEDS_TERMINAL`.
+pub const WEB_NEEDS_TERMINAL: &str = "--view needs a terminal";
+const NO_INVENTORY: &str = "no inventory \u{2014} run: ksproxy init";
+
+/// The input and output of `ksproxy mcp`, and the signals that stop it.
+pub struct Stdio {
+    pub input: Box<dyn AsyncRead + Send + Unpin>,
+    pub output: Box<dyn AsyncWrite + Send + Unpin>,
+    pub signals: Signals,
+}
+
+/// What the command line gets from around it (`host` of the JavaScript).
+pub struct Host {
+    pub kinds: Arc<Kinds>,
+    pub io: Io,
+    /// `process.execPath`: the program, as `mcp-template` names it.
+    pub exec_path: String,
+    /// `ruleLookup` of the rules history, which `log` shows a rule with.
+    pub rule_lookup: fn(Arc<Kinds>, &Env) -> RuleFinder,
+    /// The terminal of the owner; None: standard input and error of the process.
+    pub terminal: Option<Arc<dyn OwnerTerminal>>,
+    /// The store of `secrets`; None: the store of this machine.
+    pub vault: Option<Arc<dyn SecretStore>>,
+    /// The store that `validate` reads; None: the store of this machine.
+    pub read_store: Option<Arc<dyn Store>>,
+    /// The signals of the process; None: it listens itself.
+    pub signals: Option<ProcessSignals>,
+    /// `fetch`, with which `secrets forget` tells the server of a login that it is over.
+    pub fetch: Arc<dyn Fetch>,
+    /// How long `secrets forget` waits for the lock of a login, and how old a lock is taken over.
+    pub lock_limits: LoginLimits,
+    /// For `mcp`; None: standard input and output of the process, and its signals.
+    pub stdio: Mutex<Option<Stdio>>,
+}
+
+impl Host {
+    pub fn new(kinds: Arc<Kinds>, io: Io) -> Host {
+        // As `process.execPath`, the real path of the program.
+        let program = std::env::current_exe()
+            .and_then(|program| program.canonicalize())
+            .map_or_else(|_| "ksproxy".into(), |program| program.to_string_lossy().into_owned());
+        Host {
+            kinds,
+            io,
+            exec_path: program,
+            rule_lookup: ksp_web::rules_history::rule_lookup,
+            terminal: None,
+            vault: None,
+            read_store: None,
+            signals: None,
+            fetch: Arc::new(NodeFetch),
+            lock_limits: LoginLimits::default(),
+            stdio: Mutex::new(None),
+        }
+    }
+
+    // The terminal of the owner; `interrupt` is what a Ctrl-C at a question does.
+    pub(crate) fn terminal_or_own(&self, interrupt: Interrupt) -> Arc<dyn OwnerTerminal> {
+        let own = || Input::own().terminal(&self.io, interrupt);
+        self.terminal.clone().unwrap_or_else(own)
+    }
+
+    // The credential variables that every valid inventory file names.
+    pub(crate) fn every_credential(&self, env: &Env) -> Result<Vec<String>, String> {
+        every_credential(env, &other_inventories(env)?, &self.kinds)
+    }
+
+    // The store of this machine, without the variables of `names`: its keychain program gets none of them.
+    pub(crate) fn vault_without(
+        &self,
+        env: &Env,
+        names: &[String],
+        terminal: Arc<dyn OwnerTerminal>,
+    ) -> Result<VaultAccess, String> {
+        VaultAccess::new(without_variables(env, names), terminal)
+    }
+
+    // A line on standard output. A stream that is gone takes nothing, and nothing is said about it.
+    pub(crate) fn out(&self, text: &str) {
+        self.io.stdout.write(&format!("{text}\n")).ok();
+    }
+
+    pub(crate) fn err(&self, text: &str) {
+        self.io.stderr.write(&format!("{text}\n")).ok();
+    }
+
+    // The message and the usage, on standard error: exit code 2.
+    pub(crate) fn usage_error(&self, message: &str) -> i32 {
+        self.err(message);
+        self.io.stderr.write(&usage(&self.kinds)).ok();
+        2
+    }
+}
+
+// The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
+// --verbose, then the flags of the brokered kinds and --portforward, --project and --extra-ca-file on lines of their
+// own, wrapped at USAGE_WIDTH. A kind without a flag shows none.
+fn start_usage(kinds: &Kinds) -> String {
+    let shown: Vec<(bool, String)> = kinds
+        .flagged()
+        .enumerate()
+        .filter_map(|(at, kind)| {
+            let letters = if at % 2 == 0 { "a,b" } else { "x,y" };
+            let flag = kind.names().flag?;
+            Some((kind.brokered(), format!("[--{flag} {letters}]")))
+        })
+        .collect();
+    let mut first: Vec<&str> = shown
+        .iter()
+        .filter(|(brokered, _)| !brokered)
+        .map(|(_, text)| text.as_str())
+        .collect();
+    first.extend(["[--all]", "[-v|--verbose]", "[--view]"]);
+    let mut lines = vec![format!("  start {}", first.join(" "))];
+    let forward = format!("[--{FORWARD_KEY} a,b]");
+    let brokered = shown
+        .iter()
+        .filter(|(brokered, _)| *brokered)
+        .map(|(_, text)| text.as_str());
+    let rest =
+        std::iter::once("[-i|--interactive]")
+            .chain(brokered)
+            .chain([forward.as_str(), PROJECT_USAGE, EXTRA_CA_USAGE]);
+    let mut line = String::new();
+    for text in rest {
+        if !line.is_empty() && START_INDENT.len() + line.len() + 1 + text.len() > USAGE_WIDTH {
+            lines.push(format!("{START_INDENT}{line}"));
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(text);
+    }
+    if !line.is_empty() {
+        lines.push(format!("{START_INDENT}{line}"));
+    }
+    lines.join("\n")
+}
+
+// The kind names check takes, from the list of kinds.
+fn check_kinds(kinds: &Kinds) -> String {
+    let names: Vec<&str> = kinds.iter().map(cli_name).collect();
+    format!("<{}>", names.join("|"))
+}
+
+/// `usage()`.
+pub fn usage(kinds: &Kinds) -> String {
+    let start = start_usage(kinds);
+    let checked = check_kinds(kinds);
+    let indent = " ".repeat(44);
+    let at = |name: &str, what: &str| format!("{name:<44}{what}");
+    let lines = [
+        "Usage: ksproxy <command>".to_owned(),
+        String::new(),
+        "Commands:".to_owned(),
+        format!("  init {PROJECT_USAGE}                     write a sample inventory (never overwrites)"),
+        start,
+        format!("{indent}pick targets, open them, stay in the foreground"),
+        at("  start ... --project a,b", "run several projects in one start"),
+        at(&format!("  start ... {ALL_PROJECTS}"), "run every project in one start"),
+        at(
+            "  start ... --log-format FORMAT",
+            "the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json",
+        ),
+        at(
+            "  doctor ... [NAME...]",
+            "check each target start ... would open, then close it",
+        ),
+        format!("  validate [--project NAME | {ALL_PROJECTS}]"),
+        format!("{indent}check the inventory, secrets and variables; connect and run nothing"),
+        format!("  portforward [--project a,b | {ALL_PROJECTS}] [--all | NAME...]"),
+        format!("{indent}open your own ports, without targets; stay in the foreground"),
+        // --ssh a,b stands for the flag of every kind that start has one for.
+        "  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT".to_owned(),
+        format!("{START_INDENT}[--project a,b | {ALL_PROJECTS}] [--new-token]"),
+        format!("{START_INDENT}[--tls-cert FILE --tls-key FILE]"),
+        format!("{indent}serve targets of the running starts over HTTP on the local network"),
+        format!("  status {PROJECT_USAGE}                   show every live session and each target's state"),
+        format!("  list {PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind"),
+        at(
+            "  reconnect [--project NAME] TARGET",
+            "connect one target of the running start again",
+        ),
+        format!("  log [-n N] [--denied] [--json] [--from ADDRESS] {PROJECT_USAGE}"),
+        format!("{indent}show the last N log entries (default 50)"),
+        at(
+            "  log ... --log-format FORMAT",
+            "the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)",
+        ),
+        format!("  check {PROJECT_USAGE}\n{START_INDENT}{checked}\n{START_INDENT}<name> <command...>"),
+        format!("{indent}say whether a command would be allowed"),
+        format!("  mcp [--project NAME | {ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)"),
+        format!("  mcp-template <claude|json> [--project NAME | {ALL_PROJECTS}]"),
+        format!("{indent}print the command or the JSON that adds ksproxy to your agent"),
+        "  token                                     show when the network token was made, expires and was last used".to_owned(),
+        "  token revoke                              revoke the network token at once".to_owned(),
+        "  secrets                                   list the names that the store remembers, with a hint or size of each".to_owned(),
+        "  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden".to_owned(),
+        "  secrets set NAME --from-file PATH         remember the content of the file PATH for NAME".to_owned(),
+        "  secrets forget NAME                       forget the remembered value of NAME".to_owned(),
+        String::new(),
+        "Options:".to_owned(),
+        "  -h, --help                                show this help".to_owned(),
+        "  --version                                 show the version".to_owned(),
+        "  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)".to_owned(),
+    ];
+    lines.join("\n") + "\n"
+}
+
+// The flags with which expose serves every target of the projects that start or doctor serve.
+fn expose_all_flags(taken: &Taken) -> String {
+    if taken.all_projects {
+        return format!("{ALL_PROJECTS} --all");
+    }
+    if taken.projects == [None] {
+        return "--all".into();
+    }
+    let names: Vec<&str> = taken
+        .projects
+        .iter()
+        .map(|project| project.as_deref().unwrap_or(paths::PROJECT_DEFAULT))
+        .collect();
+    format!("--project {} --all", names.join(","))
+}
+
+// Why start or doctor does not take the options of the listener in `given`, and what to run for them. It names the
+// first, and the line to run has every one, so that who copies it does not go from https to http.
+fn moved_text(command: &str, given: &[String], taken: &Taken) -> String {
+    let has = |flag: &str| given.iter().any(|one| one == flag);
+    let tls = if has("--tls-cert") || has("--tls-key") {
+        " --tls-cert FILE --tls-key FILE"
+    } else {
+        ""
+    };
+    let token = if has("--new-token") { " --new-token" } else { "" };
+    let beside = if command == "start" { "it" } else { "ksproxy start" };
+    format!(
+        "{command} has no {} any more: run \"ksproxy expose {} --listen HOST:PORT{tls}{token}\" beside {beside}",
+        given.first().map_or("", String::as_str),
+        expose_all_flags(taken),
+    )
+}
+
+// The projects of start and doctor: those that were named, or with --all-projects the default when inventory.json
+// exists and then every project file by name, read now, once. The error is the exit code, once it was said why there
+// are none.
+fn projects_of(host: &Host, taken: &Taken, env: &Env) -> Result<Result<Vec<Option<String>>, i32>, String> {
+    if !taken.all_projects {
+        return Ok(Ok(taken.projects.clone()));
+    }
+    let (names, problem) = ksp_base::projects::project_names(env);
+    if problem.is_some() || names.is_empty() {
+        host.err(problem.as_deref().unwrap_or(NO_INVENTORY));
+        return Ok(Err(1));
+    }
+    if names.contains(&None)
+        && let Some(old) = args::old_default_refusal(env)?
+    {
+        return Ok(Err(host.usage_error(&old)));
+    }
+    Ok(Ok(names))
+}
+
+// Whether the inventory files may not be used because others can change them: the refusal is said as start says it,
+// and the command that asked ends with 1 before it runs anything.
+fn unsafe_inventories(host: &Host, env: &Env) -> Result<bool, String> {
+    let (names, _) = ksp_base::projects::project_names(env);
+    let names: Vec<Option<&str>> = names.iter().map(Option::as_deref).collect();
+    let access = check_access(&names, env, &Checker::own())?;
+    for line in access.refusal.iter().flatten() {
+        host.err(line);
+    }
+    Ok(access.refusal.is_some())
+}
+
+// The arguments of start and doctor, or the exit code once it was said why they are not taken.
+fn start_args(host: &Host, command: &str, taken: &Taken) -> Result<args::StartArgs, i32> {
+    let several = taken.all_projects || taken.projects.len() > 1;
+    match args::parse_start_args(&taken.rest, &host.kinds, several, command == "doctor") {
+        Ok(parsed) => Ok(parsed),
+        Err(NotTaken::Moved(given)) => {
+            host.err(&moved_text(command, &given, taken));
+            Err(1)
+        }
+        Err(NotTaken::Error(message)) => Err(host.usage_error(&message)),
+    }
+}
+
+// `ksproxy secrets`. The store, and the keychain program it runs, get no credential variable of any valid inventory
+// file, and not the variable that set names, when that is a secret name: it may be exported though no inventory names
+// it yet.
+async fn secrets(host: &Host, args: &[String], env: &Env) -> Result<i32, String> {
+    if unsafe_inventories(host, env)? {
+        return Ok(1);
+    }
+    // A Ctrl-C at a question cancels it, and no more, as a SIGINT that nothing listens to does in Node.
+    let terminal = host.terminal_or_own(Arc::new(|| {}));
+    let vault: Arc<dyn SecretStore> = match &host.vault {
+        Some(vault) => vault.clone(),
+        None => {
+            let mut names = host.every_credential(env)?;
+            names.extend(name_of_set(args));
+            Arc::new(host.vault_without(env, &names, terminal.clone())?)
+        }
+    };
+    Ok(secrets_command(args, host, terminal, vault).await)
+}
+
+/// `main`: the exit code, or the text of the error that the command line ends with.
+pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String> {
+    let (command, words) = match argv.split_first() {
+        Some((command, words)) if command != "--help" && command != "-h" => (command.as_str(), words),
+        _ => {
+            host.io.stdout.write(&usage(&host.kinds)).ok();
+            return Ok(0);
+        }
+    };
+    let root = || paths::with_project(&env, None);
+    match command {
+        "--version" => {
+            host.out(SERVER_VERSION);
+            return Ok(0);
+        }
+        "token" => return files::token(host, words, &root()),
+        "expose" => {
+            let take = Take {
+                list: true,
+                env: Some(&env),
+                all_projects: true,
+                ..Take::default()
+            };
+            return match take_project(words, take) {
+                Err(message) => Ok(host.usage_error(&message)),
+                Ok(_) => todo!("expose"),
+            };
+        }
+        "secrets" => return secrets(host, words, &root()).await,
+        _ => {}
+    }
+    let start_like = matches!(command, "start" | "doctor" | "portforward");
+    let take = Take {
+        before_kind: command == "check",
+        list: start_like,
+        env: Some(&env),
+        named: matches!(command, "list" | "reconnect"),
+        all_projects: start_like || matches!(command, "validate" | "mcp" | "mcp-template"),
+    };
+    let taken = match take_project(words, take) {
+        Ok(taken) => taken,
+        Err(message) => return Ok(host.usage_error(&message)),
+    };
+    let project_env = paths::with_project(&env, taken.project());
+    match command {
+        "init" => files::init(host, &project_env),
+        "start" => {
+            let parsed = match start_args(host, command, &taken) {
+                Ok(parsed) => parsed,
+                Err(code) => return Ok(code),
+            };
+            // The address of the page would stand in a file or in a service's log: --view wants a terminal on
+            // standard error.
+            if parsed.web && !host.io.stderr.is_tty() {
+                host.err(WEB_NEEDS_TERMINAL);
+                return Ok(1);
+            }
+            // One project runs as before; anything more, and --all-projects always, needs the list of projects.
+            if taken.projects.len() != 1
+                && let Err(code) = projects_of(host, &taken, &env)?
+            {
+                return Ok(code);
+            }
+            todo!("start")
+        }
+        "doctor" => {
+            let parsed = match start_args(host, command, &taken) {
+                Ok(parsed) => parsed,
+                Err(code) => return Ok(code),
+            };
+            if let Err(code) = projects_of(host, &taken, &env)? {
+                return Ok(code);
+            }
+            todo!("doctor")
+        }
+        "validate" => {
+            if let Some(word) = taken.rest.first() {
+                let word = text::sanitize_for_terminal(word);
+                return Ok(host.usage_error(&format!("unknown option for validate: {word}")));
+            }
+            // validate takes no list: the one project that was taken, unless it is all of them.
+            let one = Taken {
+                projects: vec![taken.project().map(str::to_owned)],
+                ..taken.clone()
+            };
+            let projects = match projects_of(host, &one, &env)? {
+                Ok(projects) => projects,
+                Err(code) => return Ok(code),
+            };
+            validate(host, &projects, taken.all_projects, &root()).await
+        }
+        "portforward" => todo!("portforward"),
+        "status" => show::status(host, &project_env).await,
+        "list" => show::list(host, &taken, &root()),
+        "reconnect" => {
+            if unsafe_inventories(host, &root())? {
+                return Ok(1);
+            }
+            todo!("reconnect")
+        }
+        "log" => match args::parse_log_args(&taken.rest) {
+            Ok(parsed) => show::log(host, parsed, &project_env),
+            Err(message) => Ok(host.usage_error(&message)),
+        },
+        "check" => check::check(host, &taken.rest, &project_env),
+        "mcp" => serve::mcp(host, &taken, project_env).await,
+        "mcp-template" => {
+            let mut words = taken.rest.iter().map(String::as_str);
+            let agent = words.next();
+            let wrong = match (agent, words.next()) {
+                (Some("claude" | "json"), None) => None,
+                (Some("claude" | "json"), Some(more)) => {
+                    Some(format!("unexpected word: {}", text::sanitize_for_terminal(more)))
+                }
+                (Some(agent), _) => Some(format!("unknown agent: {}", text::sanitize_for_terminal(agent))),
+                (None, _) => Some("no agent given".into()),
+            };
+            if let Some(wrong) = wrong {
+                return Ok(host.usage_error(&format!("{wrong}: use claude or json")));
+            }
+            let (project, every) = (taken.project(), taken.all_projects);
+            host.out(&if agent == Some("claude") {
+                claude_command(&host.exec_path, None, project, every)
+            } else {
+                js::stringify_pretty(&mcp_config(&host.exec_path, None, project, every))
+            });
+            Ok(0)
+        }
+        _ => Ok(host.usage_error(&format!("unknown command: {command}"))),
+    }
+}
