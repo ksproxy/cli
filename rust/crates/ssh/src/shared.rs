@@ -2,7 +2,7 @@
 //! src/kinds/engines/tunnel.js): at most one per first server, for the tunnels of the targets.
 
 use crate::fault::{Panicked, caught, caught_call};
-use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, open_master_within};
+use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, listed_pid, open_master_within};
 use crate::stream::{Place, TunnelStream};
 use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
 use ksp_base::command::{Client, Output, run_client};
@@ -426,7 +426,9 @@ impl Inner {
     /// The end of an open that panicked: whatever it made goes, so that the next one begins anew.
     async fn broken(&self, one: &One) -> Opening {
         self.remove_key(one);
-        close_master(&one.socket, &one.host, None, &self.env, CloseTimes::default()).await;
+        // The pid went with the panic; an ssh that does not hear `-O exit` is ended by the one in the list.
+        let pid = listed_pid(&one.socket);
+        close_master(&one.socket, &one.host, pid, &self.env, CloseTimes::default()).await;
         if let Some(entry) = self.table().entries.get_mut(one.at) {
             (entry.ok, entry.opened, entry.pid) = (false, false, None);
             entry.round += 1;

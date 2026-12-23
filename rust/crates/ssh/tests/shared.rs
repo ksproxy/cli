@@ -1172,6 +1172,7 @@ impl Access for Run {
     }
 
     fn say(&self, line: &str, label: &str) {
+        self.fault("say");
         self.tell(format!("say {line} ({label})"));
     }
 }
@@ -1516,6 +1517,26 @@ async fn an_open_that_panics_can_be_tried_again() {
     }
     w.masters.close_all().soon().await;
     assert_eq!(w.fake.steps().iter().filter(|step| *step == "-M").count(), 3);
+}
+
+// The ssh of such an open can be deaf to `-O exit`: it is ended by its pid, before the open says that it failed.
+#[tokio::test]
+async fn an_open_that_panics_after_its_login_leaves_no_ssh() {
+    for (fault, ask) in [("remember", "password"), ("say", "")] {
+        let mut fake = streams(None, &[("DEAF", "1")]);
+        let own = fake.dir.at("own");
+        fake.set("PROCESS", &format!("echo $$ >'{own}'; {STAYS}"));
+        fake.set("ASK", ask);
+        let helper = Arc::new(Helper::new(&mut fake, None));
+        let run = Run::new(Some(helper), Ok((VALUE, "store")));
+        *run.fault.lock().unwrap() = Some(fault);
+        let w = World::with(fake, Some(run));
+        let why = failed("the open of the shared connection failed");
+        assert_eq!(w.masters.open(&with_password(), None).soon().await, why, "{fault}");
+        let pid: i32 = js::trim(&fs::read_to_string(&own).unwrap()).parse().unwrap();
+        until("the end of the ssh", || pid_gone(pid)).await;
+        w.masters.close_all().soon().await;
+    }
 }
 
 #[tokio::test]

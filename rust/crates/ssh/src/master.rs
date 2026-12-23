@@ -221,6 +221,11 @@ fn listed() -> MutexGuard<'static, HashMap<String, (i32, Noted)>> {
     LISTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The pid of the connection of `socket` that is in the list.
+pub(crate) fn listed_pid(socket: &str) -> Option<i32> {
+    listed().get(socket).map(|(pid, _)| *pid)
+}
+
 /// Lists it at once, as `ps` takes its time and ksproxy can end meanwhile, then again with what `ps` gave.
 async fn list(socket: &str, pid: i32, env: &Env) {
     let ssh = paths::ssh_bin(env);
@@ -261,8 +266,7 @@ fn list_again(socket: &str, pid: i32, program: &Program<'_>) {
 /// Takes the connection of `socket` out of the list once no process of its pid holds the socket: it ended, or it is a
 /// zombie.
 async fn unlist(socket: &str) {
-    let known = listed().get(socket).map(|(pid, _)| *pid);
-    let Some(pid) = known else {
+    let Some(pid) = listed_pid(socket) else {
         return;
     };
     if !pid_gone(pid) && holds(pid, socket).await {
