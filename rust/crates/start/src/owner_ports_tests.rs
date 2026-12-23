@@ -1203,3 +1203,18 @@ fn the_fixed_reasons_of_a_stream_are_shown_as_they_are() {
         assert_eq!(hide_route(&text), text);
     }
 }
+
+// A port that another project holds when the run starts: the reason is said, and its route is not opened.
+#[tokio::test]
+async fn a_port_that_may_not_open_is_skipped_at_the_start() {
+    let taken: Taken = Arc::new(|port, _| Box::pin(ready((port == 15433).then(|| "port 15433 is taken".to_owned()))));
+    let extra = Extra {
+        taken: Some(taken),
+        ..Extra::default()
+    };
+    let w = made(owners(), extra);
+    w.open_all().await;
+    assert_eq!(w.texts()[1], "fwd admin-ui target_skipped port 15433 is taken");
+    assert_eq!(w.ports.count(), 1);
+    assert!(!w.masters.calls().iter().any(|call| call.contains("admin-ui")));
+}

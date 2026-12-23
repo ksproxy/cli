@@ -1247,3 +1247,44 @@ fn no_field_of_a_connection_is_in_any_answer() {
         );
     }
 }
+
+#[test]
+fn what_no_case_of_the_javascript_reaches() {
+    // An MCP rule whose arguments are no object, as only an edited session file holds.
+    let target = object(
+        json!({"allow": [{"tool": "a", "arguments": [1]}, {"tool": "b", "arguments": "x"},
+        {"tool": "c", "arguments": 1}, {"arguments": 1}]}),
+    );
+    assert_eq!(rule_text_of(&target, "allow[0]").as_deref(), Some("a"));
+    assert_eq!(rule_text_of(&target, "allow[1]").as_deref(), Some("b"));
+    assert_eq!(rule_text_of(&target, "allow[2]").as_deref(), Some("c"));
+    assert_eq!(rule_text_of(&target, "allow[3]"), None);
+    assert_eq!(input_size(&json!([null, "a"])), 2);
+    let kinds = kinds();
+    let http = kinds.by_key("http").unwrap();
+    assert_eq!(exact_input(http, &json!({"path": "/a"})), None);
+    // The inputs that the examples start from when no rule gives one.
+    assert_eq!(
+        sampler_of("http").unwrap().base(),
+        json!({"method": "GET", "path": "/"})
+    );
+    assert_eq!(sampler_of("sqlite").unwrap().base(), "select 1");
+    let nowhere = targets_of(vec![web1()], &[]);
+    let unknown = request(Mode::Try, "none", "web1", "x".into(), None);
+    assert_eq!(
+        answer_test(&unknown, &Env::default(), &kinds, &nowhere),
+        failure("unsupported")
+    );
+}
+
+#[test]
+fn the_router_of_a_run_has_its_own_clock_and_a_guard_may_outlive_it() {
+    let sent = Sent::default();
+    let keep = sent.clone();
+    let router = TestRouter::new(Arc::new(move |line| keep.lock().unwrap().push(line)));
+    let on = router.register_tester("default", tester(|_| json!({"ok": true})));
+    router.on_line(&message(1, "try", "default"));
+    assert_eq!(answered(&sent), [json!({"tested": {"id": 1, "answer": {"ok": true}}})]);
+    drop(router);
+    drop(on);
+}

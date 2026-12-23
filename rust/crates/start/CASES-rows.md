@@ -402,3 +402,15 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 | a reconnect whose credential is refused leaves the kept server as it was: the next one compares with the server last used | with start |
 | a target skipped at start has no server to compare with: its first reconnect gives no line, the next one to another server does | with start |
 | mongodb, which has uriEnv too, never gets the line, and its tunnelTo is not called for it | with start |
+
+## Lines without a test
+
+Measured with `-C instrument-coverage` over the six modules: 1771 lines, 53 without a test.
+
+| Lines | Why |
+| --- | --- |
+| `Rows::new` (live) | `ProcessSignals` is of the other half; tested with a receiver through `with_signals`. With start |
+| `OwnerPorts::new` and `Ways` for `Routes` (owner_ports) | a `Routes` needs `SshHosts`, of the other half. With start |
+| `reconnect_cli::Hooks::own`, the opener | it opens a real browser, and uses `without_variables` of the other half. Root: `ksproxy/tests/reconnect.rs` |
+| the waits after a failed `accept` (owner_ports) | no test can make `accept` fail |
+| a said line without fields (table), an input that is no list after `input_typed` (rule_tester), a checked address that is no URL and `Message::End` in the closure of `ask_control` (reconnect_cli) | no input reaches them |
