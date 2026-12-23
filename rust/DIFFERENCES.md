@@ -152,12 +152,22 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 - Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
-- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26; Node 22 takes it as whole.
+- A zstd reply that stops inside a frame is `the reply was cut off`, as for Node 24 and 26.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node). Past the output limit ksproxy stops at once, where the blocks say their size or are whole blocks of 128 KiB; a reply of small compressed blocks waits until the frame ends or the time is over, and its memory can reach the window.
 
 ## fetch (the MCP transport, the logins, the reviewer)
 
-Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as ksproxy imitates it in `send`; Node 24 and 26 were not tried.
+Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.
+
+- A proxy login with a password and no user name is sent by Rust; no Node sends it.
+- Node adds `content-type: text/plain` to a text body that has no type; Rust sends the body without one.
+- An `https://` proxy that is an address works in Rust.
+- NO_PROXY keeps from the proxy what Node 24 keeps and what Node 26 keeps beside it.
+- Events of a zstd stream are held until the window of the frame is full or the stream ends; `fetch` never asks for zstd.
+- A body without a length that ends in a reset: Node takes it as whole, Rust as broken off.
+- A damaged size of a chunk gives a reason in Rust where Node gives none; blanks at the end of a header value are dropped; a `connection` header of another word than close or keep-alive can be taken or refused differently; `sec-fetch-mode` of the caller, and `proxy-connection: keep-alive` in CONNECT, follow Node 24.
+
+- A `socks5://` proxy: Node speaks SOCKS5 with it; Rust does not, and the request fails.
 
 - One connection for each request, closed after it; Node keeps a connection open for the next one. The header says `connection: keep-alive` as Node's does.
 - A proxy address that Node cannot read, or of another scheme than http and https, makes Node fail at its start; in Rust each request that would use it fails.
@@ -165,3 +175,8 @@ Rust follows `fetch` of Node 22 (undici 6), and its reading of NO_PROXY as kspro
 - A piece of a compressed body that unpacks to more than 128 MB is a failure.
 
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
+
+## A SOCKS proxy
+
+On purpose, and no difference for `send`: with a `socks://` proxy variable the `http` engines go direct, as `http` of Node does. `fetch` refuses such a request and says why, where Node speaks SOCKS with the proxy.
+
