@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-agent"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-base"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "aws-lc-rs",
  "brotli-decompressor",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-commands"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "jiff",
@@ -747,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-data"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-http"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-inventory"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-kinds"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-kube"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "aws-lc-rs",
  "flate2",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-local"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-mcpkind"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-screen"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-agent",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-secrets"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "aes-gcm",
  "flate2",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-sql"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-ssh"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-base",
@@ -904,7 +904,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-start"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "ksp-agent",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-web"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
@@ -959,7 +959,7 @@ dependencies = [
 
 [[package]]
 name = "ksp-wire"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "flate2",
  "getrandom 0.4.4",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "ksproxy"
-version = "0.26.0"
+version = "0.28.0"
 dependencies = [
  "ksp-agent",
  "ksp-base",

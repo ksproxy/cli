@@ -1132,10 +1132,6 @@ pub trait OwnerTerminal: Exclusive {
         work: Boxed<'a, ()>,
     ) -> Boxed<'a, ()>;
 
-    /// `lendInput`: the holder of the input is told `stop` before a question or a block takes it, and `again` after it
-    /// gave it back. A second holder takes the place of the first.
-    fn lend_input(&self, stop: Arc<dyn Fn() + Send + Sync>, again: Arc<dyn Fn() + Send + Sync>);
-
     /// Ends a question in progress; from then on a question writes no prompt and gives `Cancelled`.
     fn stop(&self);
 
