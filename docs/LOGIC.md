@@ -6434,7 +6434,7 @@ flowchart TD
     G3 -->|"yes"| R2["REFUSE: FLAG: not a local file"]
     G3 -->|"no"| G4{"manifestRoots a non-empty list?"}
     G4 -->|"no"| R3["REFUSE: no manifestRoots, needs: set manifestRoots on the target"]
-    G4 -->|"yes"| G5["realpathOrNull: real path of the value, resolved against the working folder, null when it does not resolve"]
+    G4 -->|"yes"| G5["realpathOrNull: real path of the value as the system names it, resolved against the working folder, null when it does not resolve, and on macOS behind one of MAC_STARTS"]
     G5 --> G6{"resolves?"}
     G6 -->|"no"| R4["REFUSE: FLAG: file not found"]
     G6 -->|"yes"| G7["real paths of the roots that resolve"]
@@ -9074,7 +9074,7 @@ flowchart TD
 
 ## src/paths.js
 
-Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `askSocketPath` (the socket `ASK_SOCKET_NAME`, `ask-sock`, of the ssh password helper, see `src/kinds/ssh/askpass.js`), `sshBin`, `kubectlBin`, `mongoshBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`.
+Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `askSocketPath` (the socket `ASK_SOCKET_NAME`, `ask-sock`, of the ssh password helper, see `src/kinds/ssh/askpass.js`), `sshBin`, `kubectlBin`, `mongoshBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`, which drops a leading `DATA_VOLUME`. `MAC_STARTS` are the three starts that macOS takes off a path before it looks (`/.nofollow`, `/.resolve`, `/.vol`), for the checks of `src/secret-file.js` and of the manifests of kubernetes.
 
 Projects: `PROJECT_KEY` is `KSPROXY_PROJECT`, the key of the `env` object that names the project of a command. `projectOf` reads it, `withProject` sets it, `PROJECT_RE` is the name rule and `PROJECT_RULE` the error text, `--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit`. `PROJECT_DEFAULT` is `default`, the name that means the default inventory wherever `--project` is taken: `takeProject` in `src/cli.js` turns it into no project, and so do `projectOf` and `withProject` here, so no path is ever built on `projects/default.json` or `p/default`. `otherInventories` in `src/projects.js` still reads `projects/default.json`, only for the secret files and the ports it names. `listenDir` is the folder of the network listener and of its token, `listen` in the root state folder: there is one token for every project. `initCommand`, `startCommand` and `checkCommand` are the commands a message tells the user to run. `stateDir` and `inventoryPath` follow the project, so every path built on `stateDir` (the session, log and socket folders, the sockets, the working folders of the command engine) follows it too. `rootStateDir` and `configDir` never do: the guards that keep ksproxy's own files out of reach use them, in `src/kinds/local/folder.js`, `src/kinds/command/index.js` and the scrub of `src/tools.js`, so that no project reaches the files of another one or of the default session.
 
@@ -10104,7 +10104,7 @@ flowchart TD
     Q3 -->|"yes"| Q5["lookup of the reference: its error as it is,<br/>stopped once the signal fired, else place"]
 ```
 
-`limitsChecker` is for the gates of `command` and `kubernetes` (`offLimits` is it for one word): a function for the words of one command that says what a word reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` (`inSystem`). `state`: a path into the state folder. `many`: more than `MAX_STEPS` names walked for the command, so the word is refused. A `=`, `@`, `:` or `,` may separate parts or belong to a name, so a path is read from the start and after each of them, and may end at the end or at any later one; the paths of `file:` URLs (`urlPaths`) are read too. Each start is one walk, name by name, each link followed before the names after it, beside the folders as written when the path holds `..`.
+`limitsChecker` is for the gates of `command` and `kubernetes` (`offLimits` is it for one word): a function for the words of one command that says what a word reaches. `system`: a path through `/proc`, `/dev/fd` or `/sys` and, on macOS, a path that starts with one of `MAC_STARTS` (`src/paths.js`), behind which macOS finds any other file (`inSystem`). `state`: a path into the state folder. `many`: more than `MAX_STEPS` names walked for the command, so the word is refused. A `=`, `@`, `:` or `,` may separate parts or belong to a name, so a path is read from the start and after each of them, and may end at the end or at any later one; the paths of `file:` URLs (`urlPaths`) are read too. Each start is one walk, name by name, each link followed before the names after it, beside the folders as written when the path holds `..`. macOS takes several names for one folder: other letters, an accent in one or two parts, and the path below `/System/Volumes/Data`. So there, and only there, `knownNames` notes the identity (`identityOf`, `identityAt` of a path: device and inode) of the state folder, of the system folders and of every folder above them, and a step that meets one of these goes on under the name that the check knows (`nameOf`). A folder of the system that is also one of the disk, such as `/System/Volumes/Data/Library`, goes on as `/Library`, since its `..` is `/`.
 
 ```mermaid
 flowchart TD
@@ -10114,7 +10114,8 @@ flowchart TD
     S4 -->|"yes"| S5["many"]
     S4 -->|"no"| S6{"absolute, with two dots, or relative asked for?"}
     S6 -->|"no"| S3
-    S6 -->|"yes"| S7{"in /proc, /dev/fd or /sys?"}
+    S6 -->|"yes"| S11["on macOS nameOf: a folder of knownNames by its identity, under the name the check knows"]
+    S11 --> S7{"in /proc, /dev/fd or /sys,<br/>or on macOS behind one of MAC_STARTS?"}
     S7 -->|"yes"| S8["system"]
     S7 -->|"no"| S9{"enters or ends in the state folder,<br/>or with parents ends at a folder that holds it?"}
     S9 -->|"yes"| S10["state"]

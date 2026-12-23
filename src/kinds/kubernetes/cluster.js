@@ -4,7 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  ensureDir, kubectlBin, rootStateDir, socketDir as socketDirOf, socketPath, writeFileAtomic,
+  dropDataVolume, ensureDir, kubectlBin, MAC_STARTS, rootStateDir, socketDir as socketDirOf, socketPath, writeFileAtomic,
 } from '../../paths.js';
 import { clip } from '../../text.js';
 import {
@@ -780,9 +780,11 @@ const FLAGS = new Set([
   '--quiet', '-q', '--sum',
 ]);
 
+// The real path as the system names it: on macOS in the letters of the disk. A path with a start of MAC_STARTS has none.
 function realpathOrNull(p) {
   try {
-    return fs.realpathSync(p);
+    const real = dropDataVolume(fs.realpathSync.native(p));
+    return process.platform === 'darwin' && MAC_STARTS.some((start) => real.startsWith(`${start}/`)) ? null : real;
   } catch {
     return null;
   }
