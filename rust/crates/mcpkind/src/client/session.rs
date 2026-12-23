@@ -2,7 +2,8 @@
 //! server's requests, and what comes back to whom. A ping does not queue.
 
 use super::outcome::{End, Outcome};
-use super::report::{Again, Report, ReportKind};
+use super::record::Record;
+use super::report::Report;
 use super::{CANCEL_REASON, NO_RESULT, NOT_SUPPORTED};
 use crate::activity::OnActivity;
 use ksp_base::traits::{Stop, stopped};
@@ -38,13 +39,6 @@ pub(crate) enum Write {
     Close,
 }
 
-struct Record {
-    step: String,
-    tool: Option<String>,
-    limit_ms: Option<u64>,
-    at: Instant,
-}
-
 struct Entry {
     answer: oneshot::Sender<Outcome>,
     call: bool,
@@ -53,7 +47,7 @@ struct Entry {
     record: Option<Record>,
 }
 
-type Watcher = Box<dyn FnOnce(&End) + Send>;
+pub(crate) type Watcher = Box<dyn FnOnce(&End) + Send>;
 
 #[derive(Default)]
 struct State {
@@ -101,36 +95,8 @@ async fn stop_of(stop: Option<Stop>) {
     }
 }
 
-/// The report of a request that is over.
-fn report_of(record: Record, outcome: &Outcome, by_timeout: bool) -> Report {
-    let kind = match outcome {
-        Outcome::Result { result, .. } => match result.get("tools").and_then(Value::as_array) {
-            Some(tools) if record.step == "tools/list" => ReportKind::Tools(tools.len()),
-            _ => ReportKind::Answered,
-        },
-        Outcome::Rpc { code, .. } => ReportKind::Rpc(*code),
-        Outcome::Http(_) => ReportKind::Http,
-        Outcome::TimedOut | Outcome::Unreachable { .. } if by_timeout && record.limit_ms.is_some() => {
-            ReportKind::Timeout(record.limit_ms.unwrap_or_default())
-        }
-        Outcome::TooLarge => ReportKind::TooLarge,
-        Outcome::NotJson => ReportKind::NotJson,
-        Outcome::CutOff => ReportKind::CutOff,
-        Outcome::Unreachable { reason } => ReportKind::Unreachable(reason.clone()),
-        _ => ReportKind::None,
-    };
-    Report {
-        step: record.step,
-        tool: record.tool,
-        again: None::<Again>,
-        status: None,
-        ms: u64::try_from(record.at.elapsed().as_millis()).unwrap_or(u64::MAX),
-        outcome: kind,
-    }
-}
-
 /// The outcome of an answer: an error object wins, then a result object; anything else is an error of its own.
-fn answer_of(message: &Object, bytes: usize) -> Outcome {
+pub(crate) fn answer_of(message: &Object, bytes: usize) -> Outcome {
     if let Some(error) = message.get("error").and_then(Value::as_object) {
         let code = error
             .get("code")
@@ -156,7 +122,7 @@ fn answer_of(message: &Object, bytes: usize) -> Outcome {
 }
 
 /// The answer to a request from the server: ping gets an empty result, anything else is refused.
-fn server_answer(id: &Value, method: &str) -> Value {
+pub(crate) fn server_answer(id: &Value, method: &str) -> Value {
     if method == "ping" {
         return json!({ "jsonrpc": "2.0", "id": id, "result": {} });
     }
@@ -222,7 +188,7 @@ impl Session {
         let report = entry
             .record
             .filter(|_| sent)
-            .map(|record| report_of(record, &outcome, by_timeout));
+            .and_then(|record| record.over(&outcome, by_timeout));
         if state.current == Some(id) {
             state.current = None;
         }
@@ -268,14 +234,10 @@ impl Session {
             }
             state.last_id += 1;
             let id = state.last_id;
-            let record = self.report.as_ref().map(|_| Record {
-                step: method.to_owned(),
-                tool: (method == "tools/call")
-                    .then(|| params["name"].as_str().map(str::to_owned))
-                    .flatten(),
-                limit_ms: options.limit_ms,
-                at: Instant::now(),
-            });
+            let record = self
+                .report
+                .as_ref()
+                .map(|_| Record::new(method, &params, None, options.limit_ms));
             let line = js::stringify(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
             let waiting = (!options.unqueued).then(|| line.clone());
             state.entries.insert(

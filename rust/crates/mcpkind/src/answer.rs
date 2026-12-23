@@ -223,7 +223,7 @@ pub fn answer_of(outcome: &Outcome, with: &AnswerCtx<'_>) -> Performed {
                 .map_or_else(|| "?".to_owned(), js::number_text);
             failed(format!("the MCP server answered HTTP {status}{retry}"))
         }
-        Outcome::Unreachable { reason } => {
+        Outcome::Unreachable { reason, .. } => {
             let reason = reason.as_ref().map_or_else(String::new, |reason| format!(": {reason}"));
             failed(format!("the MCP server could not be reached{reason}"))
         }

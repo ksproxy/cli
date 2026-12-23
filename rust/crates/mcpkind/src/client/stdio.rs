@@ -1,6 +1,7 @@
 //! The stdio transport: the program without a shell, in a session and process group of its own, with exactly its
 //! environment. JSON lines on stdin and stdout; stderr kept in a ring.
 
+use super::lines::{Lines, message_of};
 use super::outcome::{End, Outcome};
 use super::session::{Session, Write};
 use super::stderr::stderr_lines;
@@ -8,7 +9,6 @@ use super::{Hidden, STOPPED, hidden_now};
 use crate::activity::OnActivity;
 use ksp_base::started::{self, Program};
 use ksp_base::{Env, exec, js, session};
-use serde_json::Value;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,45 +71,6 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.group.kill();
     }
-}
-
-/// Splits what is read into lines. A line never grows past `limit` bytes: at the limit `skip` is told and the rest of
-/// the line is left out up to its newline without being kept.
-struct Lines {
-    limit: usize,
-    line: Vec<u8>,
-    skipping: bool,
-}
-
-impl Lines {
-    fn push(&mut self, mut chunk: &[u8], mut on_line: impl FnMut(&[u8]), mut skip: impl FnMut()) {
-        loop {
-            let at = chunk.iter().position(|&b| b == b'\n');
-            let piece = at.map_or(chunk, |at| chunk.get(..at).unwrap_or_default());
-            if !self.skipping {
-                if self.line.len() + piece.len() > self.limit {
-                    self.skipping = true;
-                    self.line = Vec::new();
-                    skip();
-                } else {
-                    self.line.extend_from_slice(piece);
-                }
-            }
-            let Some(at) = at else { return };
-            if !self.skipping {
-                on_line(&self.line);
-            }
-            self.line = Vec::new();
-            self.skipping = false;
-            chunk = chunk.get(at + 1..).unwrap_or_default();
-        }
-    }
-}
-
-/// A message of a server. Many are JavaScript and cut a text in the middle of a character; JSON.stringify then writes
-/// half a surrogate pair as an escape, which is read as U+FFFD, as ksproxy would write it.
-pub(crate) fn message_of(text: &str) -> Result<Value, js::NotJson> {
-    js::parse(text).or_else(|_| js::parse_lossy(text))
 }
 
 fn received(session: &Session, line: &[u8]) {
@@ -227,11 +188,7 @@ impl Server {
             let Some(stdout) = stdout else { return };
             // No line is read before the first request has its place.
             reader_session.started.notified().await;
-            let mut lines = Lines {
-                limit: max_message_bytes,
-                line: Vec::new(),
-                skipping: false,
-            };
+            let mut lines = Lines::new(max_message_bytes);
             drain(stdout, reader_group, |chunk| {
                 let session = &reader_session;
                 lines.push(

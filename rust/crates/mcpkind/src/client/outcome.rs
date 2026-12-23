@@ -35,9 +35,10 @@ pub enum Outcome {
         message: String,
     },
     Http(HttpError),
-    /// Nothing answered; `reason` is a fixed text.
+    /// Nothing answered; `reason` is a fixed text. `not_sent`: the request never left ksproxy.
     Unreachable {
         reason: Option<String>,
+        not_sent: bool,
     },
     CutOff,
     Ended(End),

@@ -50,3 +50,29 @@ fn the_end_of_a_server_reads_as_node_says_it() {
     assert_eq!(end(Some(0), Some("SIGTERM")), "the MCP server stopped (signal SIGTERM)");
     assert_eq!(end(None, None), "the connection to the MCP server was closed");
 }
+
+/// The values of Node 24 `Date.parse`, in seconds, for the forms of an HTTP date.
+#[test]
+fn an_http_date_is_read_as_node_reads_it() {
+    for (text, expected) in [
+        ("Fri, 01 Jan 2100 00:00:00 GMT", Some(4_102_444_800)),
+        ("Sun, 06 Nov 1994 08:49:37 GMT", Some(784_111_777)),
+        ("Sunday, 06-Nov-94 08:49:37 GMT", Some(784_111_777)),
+        // Read as GMT, as HTTP says; Node reads this form as local time (DIFFERENCES.md).
+        ("Sun Nov  6 08:49:37 1994", Some(784_111_777)),
+        ("Thu, 29 Feb 2024 23:59:59 GMT", Some(1_709_251_199)),
+        ("Wed, 31 Dec 1969 23:59:59 GMT", Some(-1)),
+        ("Tue, 01 Mar 2000 00:00:00 GMT", Some(951_868_800)),
+        ("Thu, 30 Feb 2023 00:00:00 GMT", Some(1_677_715_200)),
+        ("Mon, 01 Jan 2024 24:00:00 GMT", Some(1_704_153_600)),
+        ("Mon, 01 Jan 2024 24:00:01 GMT", None),
+        ("Mon, 01 Jan 2024 24:01:00 GMT", None),
+        ("Mon, 01 Jan 2024 25:00:00 GMT", None),
+        ("Mon, 32 Jan 2024 00:00:00 GMT", None),
+        ("Sun, 06 Nov 49 00:00:00 GMT", Some(2_519_769_600)),
+        ("Sun, 06 Nov 50 00:00:00 GMT", Some(-604_454_400)),
+        ("soon", None),
+    ] {
+        assert_eq!(super::http::http_date(text), expected, "{text}");
+    }
+}

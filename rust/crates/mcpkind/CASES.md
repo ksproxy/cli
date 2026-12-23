@@ -112,15 +112,72 @@ The cases of `open`, `perform`, `probe`, `close` and `sessionFiles` follow with 
 
 ## test/mcp-activity.test.js
 
-The cases over HTTP follow with that transport. `activity_text` and `activity_of`: `src/activity/tests.rs`.
+Over stdio: `tests/stdio.rs`; over HTTP: `tests/http_client.rs`. `activity_text` and `activity_of`: `src/activity/tests.rs`.
 
 | Case | Covered by |
 | --- | --- |
 | stdio: initialize or discover, tools/list, a call and a ping, with no HTTP status | `activity_each_request_is_reported_with_no_http_status` |
 | stdio: a call too large, not JSON, out of time or stopped by the end of the server | `activity_too_large_out_of_time_stopped_and_ended` |
 | stdio: the start that is not ready in time reports a timeout, and a queued request that was never sent reports nothing | `activity_a_slow_start_is_a_timeout_and_a_request_never_sent_reports_nothing` |
+| http, modern: discover, each page of tools/list, a call and a ping, with the status and the kind of the outcome | `reports_of_discover_each_page_a_call_and_a_health_check` |
+| http, older era: initialize, the DELETE that ends the session, and a DELETE the server refuses | `reports_of_an_older_era_initialize_and_delete` |
+| http: a session that expires is renewed and the request sent once more | `reports_of_a_renewed_session_and_a_resend` |
+| http: a 401 that the login renews is sent once more, as a resend | `reports_of_a_401_that_the_login_renews` |
+| http: an HTTP error, a JSON-RPC error, an answer cut off, not JSON or too large | `reports_of_an_http_error_a_json_rpc_error_cut_off_not_json_and_too_large` |
+| http: a request that got no response gives the fixed reason when there is one, else none | `reports_of_a_request_that_got_no_response` (the reason); a failure without one waits for no test: `Report` takes the reason as the fetch gives it |
+| http: the wait ends at its limit or at a stop | `reports_of_a_wait_that_ends_at_its_limit_or_at_a_stop` |
+| http: the DELETE that is not answered in time is a timeout; a request that is not made reports nothing | `reports_of_a_delete_out_of_time_and_none_for_what_is_not_sent` |
+| a callback that throws changes nothing, and without one nothing is built | `without_a_callback_nothing_is_built_and_requests_go_the_same`; a Rust callback returns nothing and cannot throw |
+| http: a wait that ends while the login renews reports no resend, and a close ends the request in flight as none | `reports_of_a_wait_that_ends_while_the_login_renews_and_of_a_close` |
 
-Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and_a_dropped_client_end_the_program` and `hostile_lines_change_nothing_about_the_answer_of_a_call` have no case in the JavaScript.
+Also: `a_dropped_call_is_cancelled_and_gives_up_its_place`, `a_dropped_start_and_a_dropped_client_end_the_program` and `hostile_lines_change_nothing_about_the_answer_of_a_call` have no case in the JavaScript, nor has `the_time_of_a_report_starts_when_the_request_goes_out_not_when_its_headers_are_asked`.
+
+## test/mcp-http.test.js
+
+`tests/http_client.rs`, against the stand-in of `tests/common/mcp.rs`.
+
+| Case | Covered by |
+| --- | --- |
+| modern, JSON: server/discover finds the era, and every request carries the token, the version and Mcp-Method | `modern_json_finds_the_era_and_every_request_carries_the_token_the_version_and_mcp_method` |
+| modern, SSE: lines to drop, every page, and the stream ends at the answer | `modern_sse_reads_among_lines_to_drop_every_page_and_ends_at_the_answer` |
+| legacy: each answer a session server gives to server/discover leads to initialize | `legacy_each_answer_of_a_session_server_to_discover_leads_to_initialize` |
+| legacy: the session id and the version go on every later message, and DELETE ends the session | `legacy_the_session_id_and_version_go_on_every_later_message_and_delete_ends_the_session` |
+| a request from the server inside a stream is answered by POST | `a_request_from_the_server_inside_a_stream_is_answered_by_post` |
+| a session that expires is renewed once and the request repeated once | `a_session_that_expires_is_renewed_once_and_the_request_repeated_once` |
+| one re-initialize at a time; a late 404 only repeats | `one_reinitialize_at_a_time_and_a_late_404_only_repeats` |
+| a renewal that fails leaves the 404 as the answer, and the next request renews again | `a_renewal_that_fails_leaves_the_404_and_the_next_request_renews_again` |
+| modern: Mcp-Name and an Mcp-Param header for each argument marked x-mcp-header | `modern_mcp_name_and_an_mcp_param_header_for_each_marked_argument` |
+| modern: a value that cannot be sent in a header fails closed, and nothing is sent | `modern_a_value_that_no_header_can_carry_fails_closed_and_nothing_is_sent` |
+| a redirect is never followed | `a_redirect_is_never_followed` |
+| an HTTP error gives the status and Retry-After in seconds, never its body | `an_http_error_gives_the_status_and_retry_after_in_seconds_never_its_body` |
+| an answer that ends without the answer | `an_answer_that_ends_without_the_answer_is_cut_off` |
+| an answer that is not JSON | `an_answer_that_is_not_json` |
+| maxMessageBytes caps a JSON body, an SSE line and the data of one event | `the_limit_of_a_message_caps_a_body_a_line_and_the_data_of_one_event` |
+| a hostile stream never holds a call or grows | `a_hostile_stream_never_holds_a_call_or_grows` |
+| at the time limit a modern stream is closed; an older call is also cancelled | `at_the_time_limit_a_modern_stream_is_closed_and_an_older_call_cancelled` |
+| calls run at the same time, and each answer is taken only from its own request | `calls_run_at_the_same_time_and_each_takes_only_the_answer_with_its_id` |
+| the token from headers() goes on every request, ksproxy's own headers win, and no error text holds it | `the_token_goes_on_every_request_ksproxys_headers_win_and_no_error_text_holds_it` |
+| ping: up, refused, forbidden or down | `health_up_for_an_answer_or_429_refused_forbidden_or_down` |
+| the start: limitMs, the signal, a server out of reach, and failures of initialize | `the_start_its_limit_its_stop_a_server_out_of_reach_and_failures_of_initialize` |
+| close: a call in flight ends, onEnd is told, later requests see the end, and DELETE has a limit | `close_ends_a_call_in_flight_tells_on_end_and_delete_has_a_limit` |
+| SSE reading: CRLF, data without a space, data over several lines, comments and other fields | `sse_reading_crlf_data_without_a_space_over_several_lines_comments_and_other_fields` |
+| SSE reading: what follows the answer in the same chunk is not read | `sse_reading_what_follows_the_answer_is_not_read` |
+| listTools over HTTP: the pages may take at most maxListBytes in all | `list_tools_over_http_the_pages_take_at_most_the_limit_of_a_list` |
+| a hidden text is hidden before the engine clips a server text over HTTP | `a_hidden_text_is_hidden_before_a_server_text_is_clipped` |
+| a token that holds a space is hidden whole in a server error | `a_token_that_holds_a_space_is_hidden_whole_in_a_server_error` |
+| headers may be async | the futures of `Headers`: every case of the file |
+| a request whose headers() throws is marked notSent; a fetch that fails after the header is not | `a_request_whose_headers_fail_is_not_sent_and_reaches_no_server` |
+| a 401 whose resend cannot make its header keeps the first 401 | `a_401_whose_resend_cannot_make_its_header_keeps_the_first_401` |
+| onUnauthorized: called once on a 401; true sends the request once more | `on_unauthorized_is_told_the_header_sent_and_true_sends_the_request_once_more` |
+| onUnauthorized that gives false, or rejects: the 401 stands | `on_unauthorized_that_gives_false_or_fails_leaves_the_401_and_nothing_is_sent_again` |
+| a 403 carries its challenge and calls no onUnauthorized; a refused connect names its HTTP status | `a_403_carries_its_challenge_and_calls_no_on_unauthorized_and_a_refused_connect_names_its_status` |
+| a caller without onUnauthorized: a 401 is given at once | `a_caller_without_on_unauthorized_gets_a_401_at_once_sent_once` |
+| health, 2026-07-28: server/discover in place of ping | `health_of_2026_07_28_sends_server_discover_in_place_of_ping` |
+| health, older era: ping, with the session renewed on a 404 | `health_of_an_older_era_pings_and_renews_the_session_on_a_404` |
+| a server out of reach gives a reason from a fixed list, chosen by the code of the error only | the reason passes through: `health_up_for_an_answer_or_429_refused_forbidden_or_down`; the list of reasons waits for the fetch of `ksp_base::http` |
+| the 2026-07-28 stand-in: ping and others are 404, and no session id | a test of the JavaScript fixture |
+
+Also: `a_client_that_is_dropped_ends_its_requests`, `a_half_surrogate_in_an_answer_is_read_as_the_replacement_character` and `an_http_date_is_read_as_node_reads_it` (in `src/client/tests.rs`) have no case in the JavaScript.
 
 ## test/oauth-discover.test.js
 

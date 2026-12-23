@@ -88,3 +88,7 @@ A message with 128 levels of arrays and objects or more, or with a number that n
 
 `js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
 Half a surrogate pair in a server's line, which a server in JavaScript writes where it cut a text in the middle of a character, is read as U+FFFD, not refused. A tool whose schema holds U+FFFD in a key or in a value other than a description or a title is left out, as Node leaves out one with such a half; so is a tool that really holds U+FFFD there, which Node exports.
+
+## The date of `Retry-After` of an MCP server
+
+A date in `Retry-After` is read in the three forms of an HTTP date, all as GMT. Node uses `Date.parse`, which reads the form `Sun Nov  6 08:49:37 1994` as local time and reads much that is no HTTP date: `-1` is a date of 2001 there, so it says `retry after 0 seconds`, and Rust names no time. Nothing is allowed or refused by it.

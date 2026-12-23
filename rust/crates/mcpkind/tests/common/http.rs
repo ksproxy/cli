@@ -169,6 +169,14 @@ impl Server {
         }
     }
 
+    /// Closes the listener: nothing can connect again.
+    pub async fn stop(&self) {
+        self.task.abort();
+        while !self.task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+    }
+
     pub fn got(&self) -> Vec<Got> {
         self.got.lock().unwrap().clone()
     }

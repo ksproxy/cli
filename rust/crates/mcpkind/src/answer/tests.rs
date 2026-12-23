@@ -43,6 +43,7 @@ fn outcome(value: &Value) -> Outcome {
     if value["unreachable"] == true {
         return Outcome::Unreachable {
             reason: text(&value["reason"]),
+            not_sent: false,
         };
     }
     if value["cutOff"] == true {
