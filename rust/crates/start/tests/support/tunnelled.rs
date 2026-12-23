@@ -108,6 +108,8 @@ impl Steer {
 pub struct Tunnelled {
     pub way: TunnelWay,
     pub closes: bool,
+    /// Only a brokered kind may take a `tunnel` in an inventory.
+    pub brokered: bool,
     pub steer: Arc<Steer>,
 }
 
@@ -117,6 +119,7 @@ impl Tunnelled {
         let kind = Tunnelled {
             way,
             closes: true,
+            brokered: false,
             steer: steer.clone(),
         };
         (Arc::new(kind), steer)
@@ -373,6 +376,9 @@ impl Kind for Tunnelled {
     }
     fn agent_section(&self, session_target: &Object) -> String {
         EchoKind.agent_section(session_target)
+    }
+    fn brokered(&self) -> bool {
+        self.brokered
     }
     fn tunnel_way(&self) -> TunnelWay {
         self.way
