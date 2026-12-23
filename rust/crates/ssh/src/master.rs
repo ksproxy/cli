@@ -234,10 +234,8 @@ async fn list(socket: &str, pid: i32, env: &Env) {
     match started::starting() {
         Some(starting) => {
             let noted = starting.noted(id, &program(None));
-            let before = listed().insert(socket.to_owned(), (pid, noted));
-            if let Some((_, noted)) = before {
-                noted.forget();
-            }
+            // An earlier one of this socket is only here when nothing ended it: it stays in the list of the process.
+            listed().insert(socket.to_owned(), (pid, noted));
         }
         // ksproxy is ending: its list is closed, and nothing else would end this connection.
         None => {
@@ -246,12 +244,16 @@ async fn list(socket: &str, pid: i32, env: &Env) {
         }
     }
     let started_at = spawn_blocking(move || process_start_time(pid)).await.ok().flatten();
-    let Some(started_at) = started_at.and_then(|ms| u64::try_from(ms).ok()) else {
-        return;
-    };
+    if let Some(started_at) = started_at.and_then(|ms| u64::try_from(ms).ok()) {
+        list_again(socket, pid, &program(Some(started_at)));
+    }
+}
+
+/// Lists the connection with its start in place of its entry, when the entry of the socket is still that of the pid.
+fn list_again(socket: &str, pid: i32, program: &Program<'_>) {
     let mut listed = listed();
     if let Some((_, noted)) = listed.get_mut(socket).filter(|(known, _)| *known == pid) {
-        let exact = started::noted(id, &program(Some(started_at)));
+        let exact = started::noted(u32::try_from(pid).ok(), program);
         std::mem::replace(noted, exact).forget();
     }
 }
@@ -297,7 +299,10 @@ fn turns_of(socket: &str) -> Arc<TurnOf<()>> {
 }
 
 /// Asks the shared connection to exit, stops it by its pid when that did not end it, then removes the socket file. It
-/// never fails. It waits for an open or a close of the socket that runs.
+/// never fails.
+///
+/// It waits for an open or a close of the socket that runs. An open at the begin of `start` has no stop and can have the
+/// turn for its whole `OPEN_LIMIT`, while ssh asks the owner: so end or await the open of a socket before its close.
 pub async fn close_master(socket: &str, host: &str, pid: Option<i32>, env: &Env, times: CloseTimes) {
     let _turn = turns_of(socket).lock_owned().await;
     close_now(socket, host, pid, env, times).await;
@@ -375,7 +380,8 @@ async fn with_either<T>(one: Option<Stop>, other: Option<Stop>, work: impl Async
     working.await
 }
 
-/// The process of a shared connection that answers no check: the one with the words of its ssh, `-M` and the socket.
+/// The process of a shared connection that answers no check, by its line in `ps`. ssh keeps the line that it was started
+/// with when it goes to the background; it sets another only for ControlPersist, which `master_args` switches off.
 async fn pid_by_socket(socket: &str) -> Option<i32> {
     let env = ps_env(&Env::from_process());
     let options = Options {
@@ -383,12 +389,32 @@ async fn pid_by_socket(socket: &str) -> Option<i32> {
         max_bytes: 16 * 1024 * 1024,
         ..Options::new(&env)
     };
-    let listed = exec::run("ps", &["-A", "-ww", "-o", "pid=", "-o", "command="], options).await;
-    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let listed = exec::run(
+        "ps",
+        &["-A", "-ww", "-o", "pid=", "-o", "uid=", "-o", "command="],
+        options,
+    )
+    .await;
+    // SAFETY: geteuid only reads the user of this process, and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    opened_by(&String::from_utf8_lossy(&listed.stdout), user, socket)
+}
+
+/// The first process of the user in the lines `PID UID COMMAND` whose command has the first words of `master_args` in a
+/// row, and the socket as `ControlPath=SOCKET`: a word such as `-M` or the socket alone can stand in the line of any
+/// program.
+fn opened_by(listed: &str, user: u32, socket: &str) -> Option<i32> {
+    let control = format!(" ControlPath={socket}");
     listed.lines().find_map(|line| {
-        let (pid, command) = js::trim(line).split_once(' ')?;
-        let is_open = command.split(js::is_space).any(|word| word == "-M") && holds_socket(Some(command), socket);
-        pid.parse().ok().filter(|_| is_open)
+        let (pid, rest) = js::trim(line).split_once(' ')?;
+        let (uid, command) = js::trim_start(rest).split_once(' ')?;
+        let mut after = command.match_indices(&control);
+        let whole = after.any(|(at, found)| {
+            let rest = command.get(at + found.len()..).unwrap_or_default();
+            rest.is_empty() || rest.starts_with(js::is_space)
+        });
+        let ours = uid.parse() == Ok(user) && command.contains(" -M -N -f ") && whole;
+        pid.parse().ok().filter(|_| ours)
     })
 }
 
@@ -726,6 +752,86 @@ mod tests {
     }
 
     #[test]
+    fn only_an_ssh_that_opened_the_socket_is_found() {
+        let words = master_args("/s/tnl-1", "web1", &[], Login::default()).join(" ");
+        let own = format!("  42   501 /usr/bin/ssh {words}");
+        let find = |lines: &[&str]| opened_by(&lines.join("\n"), 501, "/s/tnl-1");
+        assert_eq!(find(&[&own]), Some(42));
+        let batch = Login {
+            batch: true,
+            ..Login::default()
+        };
+        let batch = master_args("/s/tnl-1", "web1", &[], batch).join(" ");
+        assert_eq!(find(&[&format!("7 501 ssh {batch}")]), Some(7));
+        // The socket can be the last word of the line.
+        assert_eq!(find(&["7 501 ssh -M -N -f -o ControlPath=/s/tnl-1"]), Some(7));
+        for other in [
+            own.replace("501", "502"),
+            own.replace(" -N", ""),
+            own.replace("-M -N -f", "-N -M -f"),
+            own.replace("ControlPath=", ""),
+            own.replace("ControlPath=", "xControlPath="),
+            own.replace("/s/tnl-1", "/s/tnl-12"),
+            "42 501 less -M /s/tnl-1".into(),
+            "42 501".into(),
+            "-1".into(),
+            String::new(),
+        ] {
+            assert_eq!(find(&[&other]), None, "{other}");
+            // It hides no other line.
+            assert_eq!(find(&[&other, &own.replace("42", "43")]), Some(43), "{other}");
+        }
+    }
+
+    const STARTS: &str = "master::tests::a_ksproxy_that_lists_a_start";
+
+    /// Run by the test below in a process of its own, which has a list.
+    #[test]
+    fn a_ksproxy_that_lists_a_start() {
+        let Ok(folder) = std::env::var("KSP_TEST_STARTS") else {
+            return;
+        };
+        let mut env = Env::from_process();
+        env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
+        let list = started::open_list(&env).unwrap();
+        let mut ssh = exec::command("sleep", &env).arg("60").spawn().unwrap();
+        let pid = i32::try_from(ssh.id()).unwrap();
+        let program = |started_at| Program {
+            program: "sleep",
+            group: false,
+            started_at,
+            socket: None,
+        };
+        listed().insert("/s".into(), (pid, started::noted(Some(ssh.id()), &program(None))));
+        let starts = || {
+            let file = fs::read_dir(format!("{folder}/started"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap();
+            let kept = js::parse(&fs::read_to_string(file.path()).unwrap()).unwrap();
+            let programs = kept["programs"].as_array().unwrap().clone();
+            programs
+                .iter()
+                .map(|one| one["startedAt"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        let before = starts();
+        // Another open has listed its own connection meanwhile.
+        list_again("/s", pid + 1, &program(Some(7)));
+        assert_eq!(starts(), before);
+        list_again("/s", pid, &program(Some(7)));
+        assert_eq!(starts(), [7]);
+        drop(list);
+        ssh.wait().unwrap();
+    }
+
+    #[test]
+    fn a_start_goes_only_to_the_entry_of_its_pid() {
+        run_alone(STARTS, "KSP_TEST_STARTS");
+    }
+
+    #[test]
     fn an_entry_goes_only_with_its_own_pid() {
         let program = Program {
             program: "ssh",
@@ -743,13 +849,18 @@ mod tests {
     // The end of ksproxy comes after the start of the ssh and before it is in the list.
     #[test]
     fn an_ssh_that_no_list_takes_any_more_is_ended() {
-        let folder = std::env::temp_dir().join(format!("ksp-end-{}", std::process::id()));
+        run_alone(HELPER, "KSP_TEST_ENDING");
+    }
+
+    /// Runs one test in a process of its own, with a new folder in the variable.
+    fn run_alone(test: &str, variable: &str) {
+        let folder = std::env::temp_dir().join(format!("{variable}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let mut env = Env::from_process();
-        env.insert("KSP_TEST_ENDING".into(), folder.to_str().unwrap().into());
+        env.insert(variable.into(), folder.to_str().unwrap().into());
         let own = std::env::current_exe().unwrap();
         let ran = exec::command(own.to_str().unwrap(), &env)
-            .args(["--exact", HELPER])
+            .args(["--exact", test])
             .output()
             .unwrap();
         fs::remove_dir_all(&folder).unwrap();

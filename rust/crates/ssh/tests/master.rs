@@ -894,6 +894,20 @@ async fn a_ksproxy_that_ends() {
         .soon()
         .await
         .expect("a connection");
+    // A new connection takes the socket of one that no exit ended: both stay in the list.
+    let taken = at("ssh-taken");
+    let old = Masters
+        .open_master(plain(&taken, "web1"), &deaf)
+        .soon()
+        .await
+        .expect("a connection");
+    let new = Masters
+        .open_master(plain(&taken, "web1"), &deaf)
+        .soon()
+        .await
+        .expect("a connection");
+    fs::write(at("old"), old.pid.expect("a pid").to_string()).expect("a file");
+    fs::write(at("new"), new.pid.expect("a pid").to_string()).expect("a file");
     fs::write(at("one"), opened.pid.expect("a pid").to_string()).expect("a file");
     fs::write(at("ask"), "hang").expect("the questions");
     env.insert("KSPROXY_FAKE_PIDLOG".into(), at("two"));
@@ -916,7 +930,7 @@ async fn a_ksproxy_that_ends_leaves_no_ssh() {
         .soon()
         .await;
     assert_eq!(gave.code, Some(7), "{}", gave.out);
-    for name in ["one", "two"] {
+    for name in ["one", "two", "old", "new"] {
         let pid = read(&fake.dir.at(name)).trim_end_matches('\n').parse().expect("a pid");
         until("the end of an ssh", || !pid_alive(pid)).await;
     }
@@ -1142,11 +1156,23 @@ async fn an_open_right_after_one_that_was_dropped_keeps_its_connection() {
     until("the end of the connection", || !pid_alive(pid)).await;
 }
 
-// No check answers and no exit works: the process is found by the socket on its command line.
+// No check answers and no exit works: the process is found by the words of its ssh.
 #[tokio::test]
 async fn a_check_that_never_answers_ends_the_connection_too() {
-    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done # -M"), ("MUTE", "1")]);
+    let mut fake = Fake::new(&[("PROCESS", "while :; do sleep 0.05; done # -M -N -f "), ("MUTE", "1")]);
     fake.set("DEAF", "1");
+    // Another program, started before, whose line names -M and the socket too, as `less -M SOCKET` does.
+    let mut foreign = exec::command("/bin/sh", &fake.env)
+        .args([
+            "-c",
+            STAYS,
+            "less",
+            "-M",
+            &fake.socket,
+            &format!("ControlPath={}", fake.socket),
+        ])
+        .spawn()
+        .expect("a program");
     let pid = async {
         until("the connection", || {
             fs::metadata(&fake.socket).is_ok_and(|stat| stat.len() > 0)
@@ -1157,4 +1183,32 @@ async fn a_check_that_never_answers_ends_the_connection_too() {
     let (opened, pid) = tokio::join!(open(&fake, plain(&fake.socket, "web1")).soon(), pid.soon());
     assert_eq!(opened, Err("the connection did not stay open".into()));
     until("the end of the connection", || !pid_alive(pid)).await;
+    assert!(foreign.try_wait().expect("its state").is_none(), "it was ended");
+    foreign.kill().expect("its end");
+    foreign.wait().expect("its end");
+}
+
+// An open that waits for its turn ends with its login, as when start ends.
+#[tokio::test]
+async fn an_open_that_waits_for_its_turn_ends_with_its_login() {
+    let mut fake = Fake::new(&[]);
+    let helper = Helper::new(&mut fake, None);
+    let wait = fake.dir.at("exitwait");
+    fs::write(&wait, "").expect("a file");
+    let mut slow = fake.env.clone();
+    slow.insert("KSPROXY_FAKE_EXITWAIT".into(), wait.clone());
+    let acting = async {
+        until("the exit", || fake.steps().len() == 1).await;
+        let closing = async {
+            sleep(Duration::from_millis(100)).await;
+            helper.server.close().soon().await;
+        };
+        let failed = tokio::join!(Saved::new(&helper).error(&fake).soon(), closing.soon()).0;
+        assert_eq!((failed.as_str(), fake.steps().len()), ("stopped", 1));
+        fs::remove_file(&wait).expect("the file");
+    };
+    tokio::join!(
+        close_master(&fake.socket, "web1", None, &slow, CloseTimes::default()).soon(),
+        acting.soon()
+    );
 }
