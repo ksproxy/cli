@@ -640,14 +640,25 @@ fn holders(listing: &str, own: u32, fd: i32) -> Vec<String> {
         .collect()
 }
 
-// A run of the tests on a Mac says who holds a pipe that did not end and has nothing to read: the test that fails then
-// shows it. Not in a build for users.
+// When a program was started and when its end was noticed, for what is said of a pipe that did not end.
 #[cfg(all(target_os = "macos", debug_assertions))]
-fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, looks: u32) {
+#[derive(Clone, Copy)]
+struct Times {
+    started: Instant,
+    reaped: Option<Instant>,
+}
+
+// A run of the tests on a Mac says who holds a pipe that did not end and has nothing to read: the test that fails then
+// shows it, with process numbers, program names and descriptors alone, since an argument can be a secret. Not in a
+// build for users.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, looks: u32, times: Times) {
     let Some(fd) = stream.as_ref().map(AsRawFd::as_raw_fd) else {
         return;
     };
     let readable = readable(stream);
+    let started = times.started.elapsed();
+    let reaped = times.reaped.map(|at| at.elapsed());
     let env = Env::from([("PATH".into(), "/usr/sbin:/usr/bin:/bin".into())]);
     let listed = run_sync("lsof", &["-nP", "-w", "-F", "pcfdn"], &env, Duration::from_secs(10));
     let listing = listed.map(|(_, out)| String::from_utf8_lossy(&out).into_owned());
@@ -655,8 +666,8 @@ fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, lo
         .as_deref()
         .map(|listing| holders(listing, std::process::id(), fd));
     eprintln!(
-        "{name} of the program {child:?} did not end: descriptor {fd}, readable {readable} after {looks} looks, ends of \
-         the other side {held:?}"
+        "{name} of the program {child:?} did not end: started {started:?} and reaped {reaped:?} before the cut, \
+         descriptor {fd}, readable {readable} after {looks} looks, ends of the other side {held:?}"
     );
 }
 
@@ -732,6 +743,11 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             return ran;
         }
     };
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    let mut times = Times {
+        started: Instant::now(),
+        reaped: None,
+    };
     let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
     let target = Target {
         pid,
@@ -802,6 +818,10 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             }
             status = child.wait(), if !ending.target.exited => {
                 ending.target.exited = true;
+                #[cfg(all(target_os = "macos", debug_assertions))]
+                {
+                    times.reaped = Some(Instant::now());
+                }
                 match status {
                     Ok(status) => {
                         ran.exit_code = status.code();
@@ -832,8 +852,8 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     #[cfg(all(target_os = "macos", debug_assertions))]
                     {
-                        say_holders(&stdout, "standard output", pid, looks);
-                        say_holders(&stderr, "standard error", pid, looks);
+                        say_holders(&stdout, "standard output", pid, looks, times);
+                        say_holders(&stderr, "standard error", pid, looks, times);
                     }
                     ran.cut_off = true;
                     break;
