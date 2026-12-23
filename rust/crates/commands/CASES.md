@@ -610,7 +610,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --all-projects --all: every project with a target; a project without one is not served, and a start that begins later is | `all_projects_all_serves_each_project_with_a_target`; a start that begins later: Root |
 | a token that is there: its dates and the addresses; --new-token and a typed new-token; without a terminal no token | `a_token_that_is_there_shows_its_dates_and_without_a_terminal_none_is_made` |
 | a port that is taken, a second expose, and a log that cannot be written | `a_port_that_is_taken_a_second_expose_and_a_log_that_cannot_be_written` |
-| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`; a panic: DIFFERENCES.md; the program of a call: Root |
+| a closed output and a crash end it with 1, and the program of a call that runs does not stay | `a_closed_output_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1`, `a_closed_standard_error_ends_it_with_1_at_the_log_rows_too` (expose_more.rs), `a_pipe_that_is_closed_ends_it_with_1`, `each_signal_ends_it_with_0_and_nothing_stays`, the program of a call too (expose_process.rs); a panic: `a_panic_that_nothing_catches_ends_it_with_1` (src/expose_cli.rs), DIFFERENCES.md |
 | TLS: https, and the key file of expose refused to every local target while it runs, a local agent too | Root |
 | a brokered call inside start keeps the key file of a listener that runs, and no longer once it is gone | part agent: the tools read `listen_status::key_file` |
 | --all-projects --all: tools/list is that of ksproxy mcp, whatever the inventory file says by now | `tools_list_of_all_projects_all_stays_that_of_mcp_whatever_the_file_says_by_now` |
@@ -622,6 +622,10 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | expose with the flags of start: what each line serves, and nothing of the rest | `the_flags_of_start_serve_what_they_name_and_nothing_of_the_rest` |
 | expose --all and a kind flag without --project serve inventory.json beside an old project named default | `an_old_project_named_default_changes_nothing_for_a_line_that_does_not_say_default` |
 | expose --project a,b --all leaves out the projects without a target, and says so only when none is left | `projects_without_a_target_are_left_out_and_said_only_when_none_is_left` |
+
+`lines_of_expose_made_at_random_do_as_node` (expose_random.rs) replays `tests/random/expose.jsonl.gz`: 3,000 lines on made-up folders with what Node 24 did (streams, code, changed files, and what an expose that listens answers to a few messages); `tests/random/expose.mjs` makes them again. `expose_more.rs` has the calls of the network that a made-up session carries out.
+
+No call gets a credential variable of any inventory (test/expose-run.test.js): `no_project_is_served_with_a_credential_variable_of_any_inventory` (src/expose_cli.rs).
 
 ## test/listen-origin.test.js
 
