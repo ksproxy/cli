@@ -312,25 +312,25 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | with start |
-| storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | with start |
-| the variable: a reconnect opens with the value it had when start began, also after the environment changed | with start |
-| the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | with start |
-| the command: a command that exits 3 at a reconnect gives its text, and it ran again | with start |
-| the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | with start |
-| no question: a name that nothing gives is not set at a reconnect, and nothing is asked | with start |
-| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | with start |
-| the passphrase: without a terminal the reconnect is C10, with no wait message | with start |
-| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | with start |
-| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | with start |
-| a stop ends a passphrase question of a reconnect at once, and start closes as usual | with start |
-| the passphrase: a target that needs two names from the store gets one wait and one question | with start |
-| a reconnect of one target runs no command of another target and asks nothing for it | with start |
-| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | with start |
-| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | with start |
-| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | with start |
-| a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | with start |
-| a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | with start |
+| storeOfReconnect: each use tells first, the text of a store without a terminal becomes C10, the rest is the store | no counterpart: the wrapper is private to start; that a use tells first and that a locked store without a terminal has its own text: reconnect_secrets `the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked`, `without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| storeOfReconnect: the store has the five methods it wraps and the four it passes through, and no other | no counterpart: the trait `Store` makes the wrapper have every method |
+| the variable: a reconnect opens with the value it had when start began, also after the environment changed | reconnect_secrets `a_variable_has_at_a_reconnect_the_value_it_had_when_start_began` |
+| the command: run again at a reconnect, without the terminal and outside its lock; its new value opens the target | reconnect_secrets `a_command_runs_again_at_a_reconnect_without_the_terminal_and_its_new_value_opens_the_target` |
+| the command: a command that exits 3 at a reconnect gives its text, and it ran again | reconnect_secrets `a_command_that_exits_3_at_a_reconnect_gives_its_text` |
+| the store: a value remembered after start began opens the target at a reconnect; a keychain store asks nothing and sends no wait | reconnect_secrets `a_value_remembered_after_the_begin_opens_at_a_reconnect_and_a_keychain_asks_nothing` |
+| no question: a name that nothing gives is not set at a reconnect, and nothing is asked | reconnect_secrets `a_name_that_nothing_gives_is_not_set_at_a_reconnect_and_nothing_is_asked` |
+| the passphrase: the wait comes before the prompt, the question is asked in the terminal of start, then UP | reconnect_secrets `the_passphrase_is_asked_in_the_terminal_of_start_and_the_store_stays_unlocked` |
+| the passphrase: without a terminal the reconnect is C10, with no wait message | reconnect_secrets `without_a_terminal_a_locked_store_is_said_with_no_wait` |
+| the passphrase: three wrong answers at one reconnect lock the store, and the next reconnect asks again | reconnect_secrets `three_wrong_answers_lock_the_store_and_the_next_reconnect_asks_again` |
+| Ctrl-C at the passphrase of a reconnect cancels only the question: start runs on, raw mode is off | reconnect_secrets `a_ctrl_c_at_the_passphrase_cancels_only_the_question` |
+| a stop ends a passphrase question of a reconnect at once, and start closes as usual | reconnect_secrets `a_stop_ends_a_passphrase_question_of_a_reconnect_at_once` |
+| the passphrase: a target that needs two names from the store gets one wait and one question | reconnect_secrets `a_target_that_needs_two_names_from_the_store_gets_one_wait_and_one_question` |
+| a reconnect of one target runs no command of another target and asks nothing for it | reconnect_secrets `a_reconnect_runs_no_command_of_another_target_and_asks_nothing_for_it` |
+| no secret on the control socket, in an output or in a log: a variable, a command, the store and the passphrase | reconnect_secrets `no_secret_is_on_the_control_socket_in_an_output_or_in_a_file` |
+| startMany: a reconnect asked while another project is in its begin waits untouched, then runs once all are ready | reconnect_secrets `a_reconnect_waits_for_the_begin_of_another_project_and_runs_once_all_are_ready` |
+| a browser login remembered in a locked store: Ctrl-C at the passphrase cancels only it, the right one opens, no terminal is C10 | reconnect_secrets `a_browser_login_in_a_locked_store_is_opened_by_the_passphrase_of_a_reconnect` |
+| a reconnect whose new value is short: the command prints UP on stdout alone, and exits 0 | reconnect_secrets `a_reconnect_whose_new_value_is_short_says_up_alone` |
+| a reconnect whose short value is refused sends no warning: the open failed, so start wrote none | reconnect_secrets `a_short_value_that_is_refused_gets_no_warning` |
 
 ### test/reconnect-projects.test.js
 
@@ -344,18 +344,18 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| a reviewed target keeps its review after a reconnect: REVIEW follows UP, and a call outside its rules still asks the reviewer | with start |
-| a reviewed target skipped at start while no target had review: UP, then the WARN C15, which is the result, and no review | with start |
-| a review service that could not start does not run: a reconnect of a reviewed target says C15, as its result | with start |
-| the key of the reviewer at a reconnect: none needed, held, never looked up, and a lookup that failed | with start |
-| the entry of review is out while a reconnect runs and after it failed, and back after one that opened | with start |
-| a reconnect of a brokered target while calls are off says calls are off again after UP and after its review line, as its result | with start |
-| review off and calls off at one reconnect: the earlier WARN comes as an error, the last WARN is the result | with start |
-| the warning of the open and review off at one reconnect: the warning of the open comes as an error, review off is the result | with start |
-| a call to a connecting brokered target is refused at once: before its rules, the review service and call_start | with start |
-| a reconnect with the call service and no review prints no line after its result | with start |
-| the audit log has target_reconnect before target_opening for each reconnect, and ksproxy log shows REOPEN | with start |
-| a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value | with start |
+| a reviewed target keeps its review after a reconnect: REVIEW follows UP, and a call outside its rules still asks the reviewer | reconnect_review `a_reviewed_target_keeps_its_review_after_a_reconnect` |
+| a reviewed target skipped at start while no target had review: UP, then the WARN C15, which is the result, and no review | reconnect_review `a_target_skipped_while_no_target_had_review_says_review_is_off_as_its_result` |
+| a review service that could not start does not run: a reconnect of a reviewed target says C15, as its result | reconnect_review `a_review_service_that_could_not_start_leaves_review_off_at_a_reconnect` |
+| the key of the reviewer at a reconnect: none needed, held, never looked up, and a lookup that failed | reconnect_review `the_key_of_the_reviewer_at_a_reconnect_is_the_one_that_the_begin_gave` |
+| the entry of review is out while a reconnect runs and after it failed, and back after one that opened | reconnect_review `the_entry_of_review_is_out_while_a_reconnect_runs_and_after_it_failed`; its step of a kind that fails: `a_step_that_fails_after_the_review_was_given_back_takes_the_entry_out_again`, ignored: rust-start does not catch a panic of a kind in a reconnect |
+| a reconnect of a brokered target while calls are off says calls are off again after UP and after its review line, as its result | reconnect_review `a_reconnect_while_calls_are_off_says_so_again_as_its_result` |
+| review off and calls off at one reconnect: the earlier WARN comes as an error, the last WARN is the result | reconnect_review `review_off_and_calls_off_at_one_reconnect_give_the_last_warning_as_its_result` |
+| the warning of the open and review off at one reconnect: the warning of the open comes as an error, review off is the result | reconnect_review `the_warning_of_the_open_comes_as_an_error_before_review_off` |
+| a call to a connecting brokered target is refused at once: before its rules, the review service and call_start | reconnect_review `a_call_to_a_connecting_brokered_target_is_refused_before_its_rules_and_the_reviewer` |
+| a reconnect with the call service and no review prints no line after its result | reconnect_review `a_reconnect_with_calls_and_no_review_prints_no_line_after_its_result` |
+| the audit log has target_reconnect before target_opening for each reconnect, and ksproxy log shows REOPEN | reconnect_review `the_log_has_the_reconnect_before_the_opening_and_shows_reopen` |
+| a short value with review off and calls off: review off on stderr, calls off on stdout, nothing about the value | reconnect_review `a_short_value_with_review_and_calls_off_is_in_no_output` |
 
 ### test/reconnect-kinds.test.js
 
@@ -378,16 +378,16 @@ No JavaScript test reaches it without a whole start. The tests use a stand-in `R
 
 | Case | Test |
 | --- | --- |
-| the log reader gives nothing for a log that is made but still empty | with start |
-| the shared connection is opened again only when it is down | with start |
-| two reconnects at the same time while the shared connection is down open one new connection | with start |
-| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | with start |
-| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | with start |
-| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | with start |
-| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | with start |
-| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | with start |
-| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | with start |
-| options cannot switch BatchMode off: the setting is refused in the inventory | with start |
+| the log reader gives nothing for a log that is made but still empty | no counterpart: a case of a helper of the JavaScript file |
+| the shared connection is opened again only when it is down | reconnect_tunnel `the_shared_connection_is_opened_again_only_when_it_is_down` |
+| two reconnects at the same time while the shared connection is down open one new connection | reconnect_tunnel `two_reconnects_while_the_shared_connection_is_down_open_one_new_connection` |
+| a first server that failed at start: a reconnect opens it once it lets ksproxy in, and the other target stays skipped until its own reconnect | reconnect_tunnel `a_first_server_that_failed_at_start_is_opened_by_a_reconnect_once_it_lets_ksproxy_in` |
+| a reconnect during a stop opens no shared connection, also when it outlives the wait of the stop, and nothing is left | reconnect_tunnel `a_reconnect_during_a_stop_opens_no_shared_connection_also_when_it_outlives_the_wait` |
+| a stop during the reconnect of an ssh target ends its ssh at once, and nothing is left | reconnect_tunnel `a_stop_during_the_reconnect_of_an_ssh_target_ends_its_ssh_at_once` |
+| a stop during the -M of a shared connection that a reconnect opens ends that ssh at once, and nothing is left | reconnect_tunnel `a_stop_during_the_m_of_a_shared_connection_of_a_reconnect_ends_that_ssh_at_once` |
+| a stop while a reconnect waits in its tunnel step for the -M that another reconnect started: no line of it after CLOSING | reconnect_tunnel `a_stop_while_a_reconnect_waits_for_the_m_of_another_leaves_no_line_of_it` |
+| a stop during the route step of a reconnect: the target is not opened, and no line or audit entry of it comes after CLOSING | reconnect_tunnel `a_stop_during_the_route_step_of_a_reconnect_does_not_open_the_target` |
+| options cannot switch BatchMode off: the setting is refused in the inventory | reconnect_tunnel `options_cannot_switch_batch_mode_off` |
 
 ### test/server-change-start.test.js
 

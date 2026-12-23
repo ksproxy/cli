@@ -7,6 +7,12 @@
 
 #[path = "support/fake.rs"]
 mod fake;
+#[allow(dead_code)]
+#[path = "../../mcpkind/tests/common/http.rs"]
+mod http;
+#[allow(dead_code)]
+#[path = "../../mcpkind/tests/common/mcp.rs"]
+mod mcp;
 #[path = "reconnect_support/mod.rs"]
 mod reconnect;
 #[path = "support/session.rs"]
@@ -15,15 +21,17 @@ mod support;
 #[path = "support/term.rs"]
 mod term;
 
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ksp_base::traits::Kinds;
+use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
+use ksp_base::traits::{Boxed, Kinds};
 use ksp_base::{Env, js, paths};
+use ksp_mcpkind::kind::McpKind;
 use ksp_secrets::vault_access::{Numbers, Settings, VaultAccess, WRONG_PASSPHRASE};
 use ksp_start::signals::Signal;
-use ksp_start::start::StartOptions;
+use ksp_start::start::{Host, StartOptions};
 use ksp_start::targets::Named;
 use ksp_wire::control::Asked;
 use reconnect::again::{Control, lock};
@@ -91,6 +99,10 @@ fn set(targets: Value, mut more: Value, commands: &[&str], vars: &[(&str, &str)]
 impl Set {
     // A second object of the store, as `ksproxy secrets set` uses one: it types the passphrase when it is asked.
     async fn remember(&self, keychain: bool, name: &str, value: &str) {
+        self.keep(keychain, "secret", name, &value.into()).await;
+    }
+
+    async fn keep(&self, keychain: bool, kind: &str, name: &str, value: &Value) {
         let tty = Tty::new(true);
         *lock(&tty.enter_at) = None;
         for _ in 0..3 {
@@ -108,11 +120,21 @@ impl Set {
             ..Settings::default()
         };
         let store = VaultAccess::with(env, terminal, settings).expect("a store");
-        store.write("secret", name, &value.into()).await.expect("written");
+        store.write(kind, name, value).await.expect("written");
     }
 
     // `begin`: start with a terminal on a fake TTY; a question for a secret at its begin is answered with Enter.
     async fn begin(&self, is_tty: bool, keychain: bool, options: StartOptions) -> (Running, Arc<Tty>) {
+        self.begin_with(is_tty, keychain, options, |_| {}).await
+    }
+
+    async fn begin_with(
+        &self,
+        is_tty: bool,
+        keychain: bool,
+        options: StartOptions,
+        adjust: impl FnOnce(&mut Host),
+    ) -> (Running, Arc<Tty>) {
         let tty = Tty::new(is_tty);
         *lock(&tty.enter_at) = Some(SECRET_QUESTION);
         let mut env = self.env.clone();
@@ -126,6 +148,7 @@ impl Set {
             host.limits.opening_ms = 600_000;
             host.limits.reconnect_stop = Duration::from_secs(20);
             host.terminal = Some(used.terminal(host.io.stderr.clone(), host.signals.clone()));
+            adjust(host);
         });
         ready_all(&run, &self.env).await;
         tty.ready.store(true, Ordering::SeqCst);
@@ -765,4 +788,109 @@ async fn a_ctrl_c_while_a_reconnect_waits_for_another_project_ends_everything_at
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sigterm_while_a_reconnect_waits_for_another_project_ends_everything_at_once() {
     stopped_while_it_waits(false, "terminated").await;
+}
+
+/// The network of the mcp kind: nothing is reached until `reachable` is on, then every request goes to 127.0.0.1.
+#[derive(Default)]
+struct Switched {
+    reachable: AtomicBool,
+    there: http::Loopback,
+}
+
+impl Fetch for Switched {
+    fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+        if self.reachable.load(Ordering::SeqCst) {
+            return self.there.fetch(request);
+        }
+        Box::pin(async {
+            Err(FetchError {
+                reason: Some("the connection was refused"),
+            })
+        })
+    }
+}
+
+// The authorization server of the remembered login: only its metadata, which is read before the store. Its token is
+// still good, so nothing else of it is ever asked.
+async fn auth_server() -> http::Server {
+    let issuer: Arc<Mutex<String>> = Arc::default();
+    let known = issuer.clone();
+    let server = http::Server::new(move |_, steps| {
+        let base = lock(&known).clone();
+        let metadata = js::stringify(&json!({"issuer": base,
+            "authorization_endpoint": format!("{base}/authorize"), "token_endpoint": format!("{base}/token"),
+            "registration_endpoint": format!("{base}/register"), "response_types_supported": ["code"],
+            "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"]}));
+        for step in http::reply(200, &[("content-type", "application/json")], &metadata) {
+            steps.send(step).ok();
+        }
+    })
+    .await;
+    lock(&issuer).clone_from(&server.base);
+    server
+}
+
+// An mcp target whose browser login is remembered in a passphrase store. At the begin of start no server of the login
+// can be reached, so the target is skipped before the store is used; then the login is written to the store, and the
+// reconnect reads it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_login_in_a_locked_store_is_opened_by_the_passphrase_of_a_reconnect() {
+    let auth = auth_server().await;
+    let tools = json!([{"name": "get_issue", "description": "Get one issue", "inputSchema": {"type": "object"}}]);
+    let server = mcp::McpHttp::new(json!({"tools": tools, "oauth": {"authServer": auth.base}})).await;
+    lock(&server.tokens).accept = Some(Box::new(|_| true));
+    let entry = json!({"name": "cloudflare", "url": server.url, "login": "oauth", "allow": ["get_issue"]});
+    let mut set = set(json!([target("a2")]), json!({"mcp": [entry]}), &[], &[]);
+    let network = Arc::new(Switched::default());
+    let mut kinds = Kinds(set.kinds.0.clone());
+    kinds.0.retain(|kind| kind.names().key != "mcp");
+    kinds.0.push(Arc::new(McpKind::new(network.clone())));
+    set.kinds = Arc::new(kinds);
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let browser = |host: &mut Host| {
+        let opened = opened.clone();
+        host.hooks.open_browser = Some(Arc::new(move |address: &str| lock(&opened).push(address.to_owned())));
+    };
+
+    let (run, tty) = set.begin_with(true, false, all(), browser).await;
+    assert!(
+        rows(&run.err.text())
+            .iter()
+            .any(|row| row.starts_with("mcp SKIPPED cloudflare the browser login failed")),
+        "{}",
+        run.err.text()
+    );
+    let login = json!({"version": 1, "url": server.url, "issuer": auth.base, "clientId": "client-q7w3",
+        "scopes": [], "accessToken": "access-q7w3", "refreshToken": null, "expiresAt": null});
+    set.keep(false, "login", "default/cloudflare", &login).await;
+    network.reachable.store(true, Ordering::SeqCst);
+
+    let going = asking(&set.env, "cloudflare");
+    questions(&run, 1).await;
+    tty.types("\u{3}");
+    let locked = (
+        vec![waited(), line("mcp cloudflare SKIPPED the store is locked")],
+        Asked::End(false),
+    );
+    assert_eq!(going.await.expect("asked"), locked);
+    assert_eq!(tty.interrupts.load(Ordering::SeqCst), 0, "no SIGINT");
+    assert!(!run.err.text().contains("CLOSING"));
+    raw_off(&tty);
+    let again = asking(&set.env, "cloudflare");
+    questions(&run, 2).await;
+    tty.types(&format!("{PASSPHRASE}\r"));
+    let up = (vec![waited(), line("mcp cloudflare UP")], Asked::End(true));
+    assert_eq!(again.await.expect("asked"), up);
+    raw_off(&tty);
+    assert_eq!(run.stop().await.0, Ok(0));
+
+    // Without a terminal: the text for a locked store, and no wait.
+    network.reachable.store(false, Ordering::SeqCst);
+    let (alone, _tty) = set.begin_with(false, false, all(), browser).await;
+    network.reachable.store(true, Ordering::SeqCst);
+    let refused = (vec![line(&format!("mcp cloudflare SKIPPED {C10}"))], Asked::End(false));
+    assert_eq!(reconnect(&set.env, "cloudflare").await, refused);
+    assert_eq!(count(&alone, T16), 0);
+    assert!(lock(&opened).is_empty(), "no browser");
+    assert_eq!(alone.stop().await.0, Ok(0));
 }
