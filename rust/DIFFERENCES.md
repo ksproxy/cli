@@ -322,7 +322,7 @@ A server of the older era answers `initialize` with status 200 and its headers, 
 
 ## A fault of the program itself
 
-Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy doctor` of Node closes what it opened first, with the line `-- doctor FAIL stopped: error: ...`; after a panic the next `doctor` or `start` cleans up, as after a killed `doctor`. A panic of the check of a kind is the line `the check failed` in both.
+Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value. `ksproxy doctor` of Node closes what it opened first, with the line `-- doctor FAIL stopped: error: ...`; after a panic the next `doctor` or `start` cleans up, as after a killed `doctor`. `ksproxy expose` says `[listen] error: internal error` and ends with 1 for a panic while it answers a message; a panic of the listener itself only cuts that connection, and expose goes on. A panic of the check of a kind is the line `the check failed` in both.
 
 ## A terminal that refuses raw mode when `start -i` opens its screen
 
