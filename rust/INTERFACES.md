@@ -31,6 +31,8 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Code:** no `unwrap`, `expect` or indexing on data from outside; `unsafe` only where libc needs it, each block with one line on why it is right; comments say why, in short plain sentences. No safety rule that Node does not have.
 
+**`String(value)`** of something from a file or an agent is `js::try_to_text`: None where JavaScript throws (an object with a key "toString"), and then do what Node does with the throw. `js::to_text` is for values that are known.
+
 **Addresses.** `new URL(text)` is `js::url::parse(text)`, with `href()`, `protocol()`, `username()`, `password()`, `hostname()`, `port()`, `pathname()`, `search()`, `hash()`, `origin()` as JavaScript gives them. Do not use the package `url` directly: it reads some addresses otherwise than Node (hosts with `xn--`, `a:/..`, empty pieces of a `file:` path, a user part without a host).
 
 **Builds.** `rust/.cargo/config.toml` keeps `aws-lc-sys` to its own source; a build started outside `rust/` does not read it and sets `AWS_LC_SYS_USE_SYSTEM=0` itself.

@@ -289,7 +289,20 @@ pub fn is_enclosing_mark(c: char) -> bool {
     in_ranges(marks::ENCLOSING, c)
 }
 
-/// `String(value)`.
+/// `String(value)` of a value that may come from a file or an agent: None where it throws, for an object with a key
+/// "toString" of its own, which is no function (also inside a list).
+pub fn try_to_text(value: &Value) -> Option<String> {
+    fn throws(value: &Value) -> bool {
+        match value {
+            Value::Object(object) => object.contains_key("toString"),
+            Value::Array(items) => items.iter().any(throws),
+            _ => false,
+        }
+    }
+    (!throws(value)).then(|| to_text(value))
+}
+
+/// `String(value)`, for a value that is known not to throw (see `try_to_text`).
 pub fn to_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
