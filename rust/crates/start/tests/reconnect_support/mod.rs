@@ -23,6 +23,9 @@ use again::lock;
 
 use crate::support::kept;
 
+/// The longest a test waits for an answer of the start.
+const LIMIT: Duration = Duration::from_secs(60);
+
 pub fn kinds(control: &Arc<again::Control>) -> Arc<Kinds> {
     let mut kinds = ksp_kinds::all();
     kinds.0.push(Arc::new(again::agn(control.clone())));
@@ -62,7 +65,9 @@ pub async fn command(
         named: project.is_some(),
         rest: &rest,
     };
-    let code = reconnect_command(kinds, asked, &env, &io).await;
+    let code = tokio::time::timeout(LIMIT, reconnect_command(kinds, asked, &env, &io))
+        .await
+        .expect("the command ends");
     (code, out.text(), err.text())
 }
 
@@ -91,7 +96,7 @@ pub async fn nonce_behind(env: &Env, name: &str) -> String {
 pub async fn control(env: &Env, name: &str) -> (Vec<Said>, Asked) {
     let socket = paths::control_socket_path(env).expect("the socket");
     let mut said = Vec::new();
-    let ended = ask_control(&socket, name, |message| {
+    let asking = ask_control(&socket, name, |message| {
         said.push(match message {
             Message::Line(line) => Said::Line(line),
             Message::Error(error) => Said::Error(error),
@@ -100,8 +105,8 @@ pub async fn control(env: &Env, name: &str) -> (Vec<Said>, Asked) {
             Message::End(ok) => Said::Other(format!("end {ok}")),
         });
         true
-    })
-    .await;
+    });
+    let ended = tokio::time::timeout(LIMIT, asking).await.expect("the reconnect ends");
     (said, ended)
 }
 

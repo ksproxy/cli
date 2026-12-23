@@ -520,6 +520,8 @@ async fn no_secret_is_on_the_control_socket_in_an_output_or_in_a_file() {
         tokio::task::spawn_blocking(move || {
             use std::io::{Read, Write};
             let mut stream = std::os::unix::net::UnixStream::connect(socket).expect("the socket");
+            let limit = Some(std::time::Duration::from_secs(60));
+            stream.set_read_timeout(limit).expect("set");
             stream.write_all(request.as_bytes()).expect("sent");
             let mut text = String::new();
             stream.read_to_string(&mut text).ok();

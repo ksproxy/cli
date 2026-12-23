@@ -131,7 +131,13 @@ async fn a_reconnect_that_waits_for_every_project_goes_on_once_one_is_left_out()
         let shop = shop.clone();
         tokio::spawn(async move { control(&shop, "s1").await })
     };
-    until("the request", || logged(&shop, "session_start").len() == 1).await;
+    // Nothing shows that the request waits; a reconnect that did not wait would have closed s1 long before this ends.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!asking.is_finished(), "the reconnect waits for every project");
+    assert!(
+        lock(&made.closed).is_empty(),
+        "nothing of shop is closed while ops opens"
+    );
     let so_far = run.out.text();
     assert!(!so_far.contains("Leave this running"), "ops still opens");
     assert!(
