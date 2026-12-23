@@ -356,10 +356,10 @@ fn a_failure_names_the_secret_and_the_code_only() {
 
 #[test]
 fn what_is_removed_and_what_is_left() {
-    answers::check("secret-file", "leftSecretFiles", |a| {
+    answers::check_in_real_tmp("secret-file", "leftSecretFiles", |a| {
         Ok(left_secret_files(a[0].as_str().unwrap()).into())
     });
-    answers::check("secret-file", "removeSecretFiles", |a| {
+    answers::check_in_real_tmp("secret-file", "removeSecretFiles", |a| {
         Ok(remove_secret_files(a[0].as_str().unwrap()).into())
     });
     let (temp, dir, files) = setup();
