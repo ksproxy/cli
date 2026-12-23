@@ -1,0 +1,952 @@
+//! test/start-many*.test.js and kind-live-projects.test.js, the cases that `startMany` decides itself, with a stand-in
+//! for the start of one project (CASES-rows.md).
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ksp_base::Object;
+use ksp_base::traits::Boxed;
+use ksp_base::{Env, paths, session};
+use ksp_inventory::select::Item;
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+
+use super::*;
+use crate::screen_host::ScreenHost;
+use crate::signals::{ProcessSignals, Signal};
+use crate::targets::Picker;
+use ksp_base::js;
+use ksp_wire::log_format::Format;
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use tokio::sync::{broadcast, watch};
+
+async fn within<T>(work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(60), work)
+        .await
+        .expect("no answer")
+}
+
+#[derive(Default)]
+struct Text {
+    text: Mutex<String>,
+    closed: AtomicBool,
+}
+
+impl Text {
+    fn text(&self) -> String {
+        self.text.lock().unwrap().clone()
+    }
+}
+
+impl Stream for Text {
+    fn write(&self, text: &str) -> std::io::Result<()> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        self.text.lock().unwrap().push_str(text);
+        Ok(())
+    }
+    fn is_tty(&self) -> bool {
+        false
+    }
+    fn columns(&self) -> Option<u64> {
+        Some(77)
+    }
+    fn rows(&self) -> Option<u64> {
+        None
+    }
+    fn device(&self) -> Option<u64> {
+        None
+    }
+}
+
+#[test]
+fn a_line_stream_writes_whole_lines_with_the_prefix() {
+    let real = Arc::new(Text::default());
+    let stream = LineStream::new(real.clone(), "[shop] ".into());
+    stream.write("one\ntw").unwrap();
+    assert_eq!(real.text(), "[shop] one\n");
+    stream.write("o").unwrap();
+    assert_eq!(real.text(), "[shop] one\n");
+    stream.write("\nthree\n\n").unwrap();
+    let four = "[shop] one\n[shop] two\n[shop] three\n[shop] \n";
+    assert_eq!(real.text(), four);
+    stream.flush().unwrap();
+    assert_eq!(real.text(), four, "nothing waits");
+    stream.write("last").unwrap();
+    stream.flush().unwrap();
+    assert!(real.text().ends_with("[shop] last\n"));
+    assert_eq!(
+        (stream.is_tty(), stream.columns(), stream.rows(), stream.device()),
+        (false, Some(77), None, None)
+    );
+    real.closed.store(true, Ordering::SeqCst);
+    assert!(stream.write("gone\n").is_err());
+}
+
+struct World {
+    folder: String,
+    env: Env,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn ssh(name: &str) -> Value {
+    json!({"ssh": [{"name": name, "host": "web1.example.com", "description": format!("{name} box"),
+        "allow": ["uptime"]}]})
+}
+
+// The inventories of `projects`, None the default one.
+fn world(projects: &[(Option<&str>, Value)]) -> World {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let folder = format!(
+        "/tmp/ksm-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    );
+    std::fs::create_dir_all(format!("{folder}/c/projects")).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap().to_str().unwrap().to_owned();
+    for (project, inventory) in projects {
+        let file = match project {
+            Some(name) => format!("{folder}/c/projects/{name}.json"),
+            None => format!("{folder}/c/inventory.json"),
+        };
+        let text = match inventory {
+            Value::String(text) => text.clone(),
+            _ => js::stringify(inventory),
+        };
+        std::fs::write(file, text).unwrap();
+    }
+    // Only the owner may change an inventory.
+    let env = [
+        ("PATH", "/usr/bin:/bin".to_owned()),
+        ("HOME", folder.clone()),
+        ("KSPROXY_STATE_DIR", format!("{folder}/s")),
+        ("KSPROXY_CONFIG_DIR", format!("{folder}/c")),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    World { folder, env }
+}
+
+fn live(w: &World, project: Option<&str>) {
+    let dir = paths::session_dir(&paths::with_project(&w.env, project)).unwrap();
+    paths::ensure_dir(&dir).unwrap();
+    let file = json!({"version": 1, "pid": std::process::id(), "startedAt": "2026-12-05T00:00:00.000Z",
+        "targets": []});
+    session::write_session(&dir, &file).unwrap();
+}
+
+/// What the stand-in for the start of a project does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Does {
+    /// Writes a row, is ready, waits for a stop.
+    Runs,
+    /// Opens nothing and ends on its own, never ready.
+    Empty,
+    /// Opens, is ready and ends on its own.
+    Ends,
+    Rejects,
+    Panics,
+    /// As `Runs`, with 1 as its code.
+    Fails,
+}
+
+/// What a session was given.
+struct Given {
+    project: Option<String>,
+    label: String,
+    several: bool,
+    named: Named,
+    all: bool,
+    log_names: Vec<String>,
+    credentials: Vec<String>,
+    vault: bool,
+}
+
+#[derive(Default)]
+struct Stand {
+    does: Mutex<HashMap<String, Does>>,
+    // A session named here waits for its release before it does anything.
+    held: Mutex<HashMap<String, Arc<Notify>>>,
+    given: Mutex<Vec<Given>>,
+    reasons: Mutex<Vec<String>>,
+    order: Mutex<Vec<String>>,
+}
+
+impl Stand {
+    fn hold(&self, name: &str) -> Arc<Notify> {
+        let release = Arc::new(Notify::new());
+        self.held.lock().unwrap().insert(name.into(), release.clone());
+        release
+    }
+    fn set(&self, name: &str, does: Does) {
+        self.does.lock().unwrap().insert(name.into(), does);
+    }
+}
+
+fn start_of(stand: &Arc<Stand>) -> StartOne {
+    let stand = stand.clone();
+    Arc::new(move |options, env, host, session| {
+        let stand = stand.clone();
+        Box::pin(async move { one(stand, options, env, host, session.expect("a session")).await })
+    })
+}
+
+async fn one(
+    stand: Arc<Stand>,
+    options: StartOptions,
+    env: Env,
+    host: Host,
+    mut session: Session,
+) -> Result<i32, String> {
+    let project = paths::project_of(&env)?.map(str::to_owned);
+    let name = crate::targets::name_of(project.as_deref()).to_owned();
+    stand.given.lock().unwrap().push(Given {
+        project: project.clone(),
+        label: session.label.clone(),
+        several: session.several,
+        named: options.named.clone(),
+        all: options.all,
+        log_names: session.log_names.iter().map(|n| n.target.clone()).collect(),
+        credentials: session.all_credentials.clone(),
+        vault: session.vault.is_some(),
+    });
+    assert!(host.rows.is_some() && host.terminal.is_some());
+    let held = stand.held.lock().unwrap().get(&name).cloned();
+    if let Some(held) = held {
+        held.notified().await;
+    }
+    let does = stand.does.lock().unwrap().get(&name).copied().unwrap_or(Does::Runs);
+    let say = |text: &str| host.io.stderr.write(&format!("{text}\n"));
+    match does {
+        Does::Rejects => return Err("it could not start".into()),
+        Does::Panics => panic!("x"),
+        _ => {}
+    }
+    let table = session.table.clone();
+    let entry = |event: &str| {
+        let entry = json!({"event": event, "kind": "ssh", "target": "web1", "count": "1 rule"});
+        entry.as_object().cloned().unwrap_or_default()
+    };
+    if let Some(table) = &table {
+        // Whole lines of the log go past the prefix.
+        let rows = host.rows.as_ref().expect("rows");
+        if let Some(header) = table.header(None) {
+            rows.text(Which::Stderr, &format!("{header}\n"));
+        }
+        let event = if does == Does::Empty {
+            "target_skipped"
+        } else {
+            "target_up"
+        };
+        rows.text(
+            Which::Stderr,
+            &format!("{}\n", table.row(&entry(event), project.as_deref(), None, false)),
+        );
+    }
+    say(&format!("opened {name}")).ok();
+    let write = |text: &str| {
+        host.rows.as_ref().expect("rows").text(Which::Stderr, text);
+    };
+    // As start: the clean-up does not wait for its part; only a start that runs on does.
+    let finish = async {
+        if let Some(table) = &table {
+            table.finish(project.as_deref(), &write).await;
+        }
+    };
+    let part_done = || {
+        if let Some(table) = &table {
+            drop(table.finish(project.as_deref(), &write));
+        }
+    };
+    let code = match does {
+        Does::Empty => {
+            (session.ended)(false);
+            part_done();
+            0
+        }
+        Does::Ends => {
+            (session.ready)();
+            (session.ended)(true);
+            part_done();
+            0
+        }
+        _ => {
+            (session.ready)();
+            let stopped = async {
+                loop {
+                    tokio::select! {
+                        heard = session.signals.recv() => {
+                            if matches!(heard, Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp)) {
+                                return "signal".to_owned();
+                            }
+                        }
+                        reason = session.stop.wait_for(Option::is_some) => {
+                            return reason.ok().and_then(|r| r.clone()).unwrap_or_default();
+                        }
+                    }
+                }
+            };
+            tokio::pin!(stopped);
+            tokio::select! {
+                () = finish => {}
+                reason = &mut stopped => {
+                    // As start: a stop that was asked ends the table.
+                    if let Some(table) = &table {
+                        table.close();
+                    }
+                    stand.reasons.lock().unwrap().push(format!("{name}: {reason}"));
+                    stand.order.lock().unwrap().push(name.clone());
+                    // Half a line, which the flush ends.
+                    host.io.stdout.write("closing").ok();
+                    return Ok(i32::from(does == Does::Fails));
+                }
+            }
+            let reason = stopped.await;
+            stand.reasons.lock().unwrap().push(format!("{name}: {reason}"));
+            host.io.stdout.write("closing").ok();
+            i32::from(does == Does::Fails)
+        }
+    };
+    Ok(code)
+}
+
+#[derive(Default)]
+struct Picks {
+    // The answer of each call, in order; None: cancelled.
+    answers: Mutex<VecDeque<Option<Vec<usize>>>>,
+    titles: Mutex<Vec<String>>,
+}
+
+impl Picker for Picks {
+    fn pick<'a>(&'a self, title: &'a str, _: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>> {
+        self.titles.lock().unwrap().push(title.into());
+        let answer = self.answers.lock().unwrap().pop_front().flatten();
+        Box::pin(async move { Ok(answer) })
+    }
+}
+
+struct Run {
+    out: Arc<Text>,
+    err: Arc<Text>,
+    signals: ProcessSignals,
+    stand: Arc<Stand>,
+    done: tokio::task::JoinHandle<Result<i32, String>>,
+}
+
+#[derive(Default)]
+struct With {
+    every: bool,
+    all: bool,
+    picker: Option<Arc<Picks>>,
+    screen: Option<Arc<Screen>>,
+    named: Named,
+    log_format: Option<Format>,
+    web: bool,
+    page: Option<OpenPage>,
+}
+
+fn all() -> With {
+    With {
+        all: true,
+        ..With::default()
+    }
+}
+
+fn run(w: &World, projects: &[Option<&str>], stand: Arc<Stand>, with: With) -> Run {
+    run_as(w, projects, stand, with, None)
+}
+
+fn run_as(w: &World, projects: &[Option<&str>], stand: Arc<Stand>, with: With, start: Option<StartOne>) -> Run {
+    let (out, err) = (Arc::new(Text::default()), Arc::new(Text::default()));
+    let io = Io {
+        stdout: out.clone(),
+        stderr: err.clone(),
+    };
+    let signals = ProcessSignals::listen().unwrap();
+    let null = std::fs::File::open("/dev/null").unwrap();
+    let input = crate::input::Input::from_fd(std::os::fd::IntoRawFd::into_raw_fd(null));
+    let mut host = Host::new(Arc::new(ksp_kinds::all()), io, input, signals.clone());
+    host.screen = with.screen.map(|screen| screen as Arc<dyn ScreenHost>);
+    let plan = Plan {
+        projects: projects.iter().map(|p| p.map(str::to_owned)).collect(),
+        every_project: with.every,
+        options: StartOptions {
+            all: with.all,
+            named: with.named,
+            log_format: with.log_format,
+            web: with.web,
+            ..StartOptions::default()
+        },
+    };
+    let hooks = Hooks {
+        start: start.unwrap_or_else(|| start_of(&stand)),
+        page: with.page.unwrap_or_else(|| Arc::new(|_| Box::pin(async { None }))),
+        picker: with.picker.map(|picker| picker as Arc<dyn Picker>),
+    };
+    let env = w.env.clone();
+    let done = tokio::spawn(async move { run_many(plan, env, host, hooks).await });
+    Run {
+        out,
+        err,
+        signals,
+        stand,
+        done,
+    }
+}
+
+impl Run {
+    async fn says(&self, stream: &Arc<Text>, part: &str) {
+        within(async {
+            while !stream.text().contains(part) {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await;
+    }
+    async fn ended(self) -> (Result<i32, String>, String, String) {
+        let code = within(self.done).await.unwrap();
+        (code, self.out.text(), self.err.text())
+    }
+    fn reasons(&self) -> Vec<String> {
+        let mut reasons = self.stand.reasons.lock().unwrap().clone();
+        reasons.sort();
+        reasons
+    }
+}
+
+const HINT: &str = "Connect your agent (once): ksproxy mcp-template claude --all-projects";
+
+fn two() -> World {
+    world(&[(Some("shop"), ssh("web1")), (Some("ops"), ssh("web2"))])
+}
+
+#[tokio::test]
+async fn every_line_carries_its_project_and_ctrl_c_stops_all_with_0() {
+    let w = two();
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), all());
+    got.says(&got.out, HINT).await;
+    got.signals.send(Signal::Interrupt);
+    let reasons = |r: &Run| r.reasons();
+    within(async {
+        while reasons(&got).len() < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    assert_eq!(got.reasons(), ["ops: signal", "shop: signal"]);
+    let given: Vec<_> = got
+        .stand
+        .given
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|g| (g.label.clone(), g.several, g.all, g.log_names.clone(), g.vault))
+        .collect();
+    assert_eq!(given.len(), 2);
+    assert!(given.contains(&("[shop] ".into(), true, true, vec!["web1".into(), "web2".into()], true)));
+    let (code, out, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    // The hint is said once, with no prefix; a line without its end is ended with its prefix.
+    assert_eq!(out.matches(HINT).count(), 1);
+    assert!(
+        out.contains("[shop] closing\n") && out.contains("[ops] closing\n"),
+        "{out}"
+    );
+    assert!(
+        err.contains("[shop] opened shop\n") && err.contains("[ops] opened ops\n"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn a_session_that_ends_on_its_own_or_cannot_start_stops_the_others() {
+    for (does, said) in [
+        (Does::Ends, ""),
+        (Does::Rejects, "[shop] ksproxy: it could not start\n"),
+        (Does::Panics, ""),
+    ] {
+        let w = two();
+        let stand: Arc<Stand> = Arc::default();
+        stand.set("shop", does);
+        let release = stand.hold("shop");
+        let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
+        got.says(&got.err, "opened ops").await;
+        release.notify_one();
+        let stand = got.stand.clone();
+        let (code, _, err) = got.ended().await;
+        assert_eq!(code, Ok(1), "{does:?}");
+        assert_eq!(
+            *stand.reasons.lock().unwrap(),
+            ["ops: another project stopped"],
+            "{does:?}"
+        );
+        assert!(err.contains(said), "{err}");
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_gives_1_is_a_failed_run() {
+    let w = two();
+    let stand: Arc<Stand> = Arc::default();
+    stand.set("shop", Does::Fails);
+    let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
+    got.says(&got.out, HINT).await;
+    got.signals.send(Signal::Terminate);
+    assert_eq!(got.ended().await.0, Ok(1));
+}
+
+#[tokio::test]
+async fn each_pre_check_in_order_stops_before_anything_opens() {
+    let refused = async |w: &World, projects: &[Option<&str>], with: With| {
+        let got = run(w, projects, Arc::default(), with);
+        let stand = got.stand.clone();
+        let (code, out, err) = got.ended().await;
+        assert!(stand.given.lock().unwrap().is_empty());
+        (code, out, err)
+    };
+    // An inventory that does not load, then a session that runs.
+    let w = world(&[(Some("shop"), ssh("web1")), (Some("ops"), "{".into())]);
+    live(&w, Some("shop"));
+    let (code, _, err) = refused(&w, &[Some("shop"), Some("ops")], all()).await;
+    assert_eq!(code, Ok(1));
+    assert!(err.contains("is not valid JSON"), "{err}");
+    let w = two();
+    live(&w, Some("ops"));
+    let (code, _, err) = refused(&w, &[Some("shop"), Some("ops")], all()).await;
+    let running = format!(
+        "[ops] a session is already running (pid {}); stop it with Ctrl-C in its terminal\n",
+        std::process::id()
+    );
+    assert_eq!((code, err), (Ok(1), running));
+    // Without --all and without a terminal.
+    let w = two();
+    let (code, _, err) = refused(&w, &[Some("shop"), Some("ops")], With::default()).await;
+    assert_eq!(
+        (code, err.as_str()),
+        (Ok(1), "several projects need --all when not running in a terminal\n")
+    );
+    // A project name that breaks the rule rejects.
+    let (code, _, _) = refused(&w, &[Some("Shop")], all()).await;
+    assert_eq!(code, Err(paths::PROJECT_RULE.to_owned()));
+    // An inventory that others can change.
+    let w = two();
+    let file = format!("{}/c/projects/ops.json", w.folder);
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o666)).unwrap();
+    let (code, _, err) = refused(&w, &[Some("shop"), Some("ops")], all()).await;
+    assert_eq!(code, Ok(1));
+    assert!(
+        err.starts_with("the inventory can be changed by other users, so it is not used:\n"),
+        "{err}"
+    );
+}
+
+fn every() -> With {
+    With { every: true, ..all() }
+}
+
+#[tokio::test]
+async fn all_projects_skips_a_running_one_and_leaves_out_one_with_nothing() {
+    let w = world(&[
+        (None, ssh("web0")),
+        (Some("shop"), ssh("web1")),
+        (Some("ops"), "not json".into()),
+        (Some("zz"), json!({})),
+    ]);
+    live(&w, Some("ops"));
+    let got = run(
+        &w,
+        &[None, Some("ops"), Some("shop"), Some("zz")],
+        Arc::default(),
+        every(),
+    );
+    got.says(&got.out, HINT).await;
+    got.signals.send(Signal::HangUp);
+    let stand = got.stand.clone();
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    let skipped = format!(
+        "[ops] already running (pid {}): skipped\n[zz] nothing to open: left out\n",
+        std::process::id()
+    );
+    assert!(err.starts_with(&skipped), "{err}");
+    let mut projects: Vec<_> = stand.given.lock().unwrap().iter().map(|g| g.project.clone()).collect();
+    projects.sort();
+    assert_eq!(projects, [None, Some("shop".to_owned())]);
+
+    // Every project running; nothing to open anywhere; a wrong inventory of one that does not run.
+    let w = two();
+    live(&w, Some("shop"));
+    live(&w, Some("ops"));
+    let (code, _, err) = run(&w, &[Some("shop"), Some("ops")], Arc::default(), every())
+        .ended()
+        .await;
+    assert_eq!(code, Ok(1));
+    assert!(err.ends_with("every project is already running\n"), "{err}");
+    let w = world(&[(Some("shop"), json!({}))]);
+    let (code, _, err) = run(&w, &[Some("shop")], Arc::default(), every()).ended().await;
+    assert_eq!(
+        (code, err.as_str()),
+        (
+            Ok(1),
+            "[shop] nothing to open: left out\nno project has anything to open\n"
+        )
+    );
+    let w = world(&[(Some("shop"), ssh("web1")), (Some("ops"), "{".into())]);
+    let (code, _, err) = run(&w, &[Some("ops"), Some("shop")], Arc::default(), every())
+        .ended()
+        .await;
+    assert_eq!(code, Ok(1));
+    assert!(err.starts_with("[ops] "), "{err}");
+}
+
+#[tokio::test]
+async fn a_project_whose_only_target_does_not_open_is_left_out_and_its_count_line_comes_after() {
+    let w = two();
+    let stand: Arc<Stand> = Arc::default();
+    stand.set("ops", Does::Empty);
+    let release = stand.hold("ops");
+    let got = run(&w, &[Some("shop"), Some("ops")], stand, every());
+    got.says(&got.err, "opened shop").await;
+    release.notify_one();
+    got.says(&got.err, "\n2 targets: 1 up, 1 skipped\n\n").await;
+    got.signals.send(Signal::Interrupt);
+    let (code, out, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    let left = err.find("[ops] nothing to open: left out").expect("the left out line");
+    let count = err.find("targets:").expect("the count line");
+    assert!(left < count, "{err}");
+    assert!(out.contains(HINT));
+}
+
+#[tokio::test]
+async fn a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_without_a_count() {
+    let w = two();
+    let stand: Arc<Stand> = Arc::default();
+    stand.set("ops", Does::Empty);
+    let release = stand.hold("ops");
+    let got = run(&w, &[Some("shop"), Some("ops")], stand, every());
+    got.says(&got.err, "opened shop").await;
+    got.signals.send(Signal::Interrupt);
+    release.notify_one();
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(!err.contains("target:") && !err.contains("targets:"), "{err}");
+}
+
+#[tokio::test]
+async fn nothing_opened_anywhere_is_1() {
+    let w = two();
+    let stand: Arc<Stand> = Arc::default();
+    stand.set("shop", Does::Empty);
+    stand.set("ops", Does::Empty);
+    let (code, out, err) = run(&w, &[Some("shop"), Some("ops")], stand, every()).ended().await;
+    assert_eq!(code, Ok(1));
+    assert!(err.ends_with("no project has anything to open\n"), "{err}");
+    assert!(!out.contains(HINT));
+}
+
+#[tokio::test]
+async fn one_project_has_no_prefix_and_no_hint_of_every_project() {
+    let w = two();
+    let got = run(&w, &[Some("shop")], Arc::default(), all());
+    got.says(&got.err, "opened shop").await;
+    got.signals.send(Signal::Interrupt);
+    let stand = got.stand.clone();
+    let (code, out, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    let given = stand.given.lock().unwrap();
+    assert_eq!((given[0].label.as_str(), given[0].several), ("", false));
+    assert!(
+        err.contains("\nopened shop\n") && !out.contains("Connect"),
+        "{out}{err}"
+    );
+}
+
+#[tokio::test]
+async fn the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_key() {
+    let w = two();
+    let picks = Arc::new(Picks::default());
+    picks.answers.lock().unwrap().extend([Some(vec![0]), Some(vec![])]);
+    let with = With {
+        picker: Some(picks.clone()),
+        ..With::default()
+    };
+    // A list with a project where nothing was picked stops.
+    let (code, _, err) = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with)
+        .ended()
+        .await;
+    assert_eq!((code, err.as_str()), (Ok(1), "[ops] nothing selected\n"));
+    assert_eq!(
+        *picks.titles.lock().unwrap(),
+        ["[shop] Which ssh targets?", "[ops] Which ssh targets?"]
+    );
+    // With --all-projects it is left out, and a cancelled picker stops all.
+    picks.answers.lock().unwrap().extend([Some(vec![0]), Some(vec![])]);
+    let with = With {
+        every: true,
+        picker: Some(picks.clone()),
+        ..With::default()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    got.says(&got.err, "opened shop").await;
+    got.signals.send(Signal::Interrupt);
+    let stand = got.stand.clone();
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(err.starts_with("[ops] nothing to open: left out\n"), "{err}");
+    {
+        let given = stand.given.lock().unwrap();
+        assert_eq!(given.len(), 1);
+        assert_eq!(given[0].named.kinds["ssh"], ["web1"]);
+        assert_eq!(given[0].named.kinds.len(), 14);
+        assert_eq!(given[0].named.ports, Some(Vec::new()));
+    }
+    picks.answers.lock().unwrap().extend([None]);
+    let with = With {
+        every: true,
+        picker: Some(picks.clone()),
+        ..With::default()
+    };
+    let (code, _, err) = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with)
+        .ended()
+        .await;
+    assert_eq!((code, err.as_str()), (Ok(1), "[shop] nothing selected\n"));
+}
+
+#[tokio::test]
+async fn names_that_are_given_go_to_every_start_as_they_are() {
+    let w = two();
+    let with = With {
+        named: Named {
+            kinds: [("ssh".to_owned(), vec!["web1".to_owned()])].into(),
+            ports: None,
+        },
+        ..With::default()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    got.says(&got.out, HINT).await;
+    got.signals.send(Signal::Interrupt);
+    let stand = got.stand.clone();
+    assert_eq!(got.ended().await.0, Ok(0));
+    let given = stand.given.lock().unwrap();
+    for one in given.iter() {
+        assert_eq!(one.named.kinds.len(), 1);
+        // The name that a project does not have gives no chosen name; its start says so.
+        assert_eq!(one.log_names, ["web1"]);
+    }
+}
+
+#[derive(Default)]
+struct Screen {
+    calls: Mutex<Vec<String>>,
+    fails: bool,
+}
+
+impl ScreenHost for Screen {
+    fn targets(&self, _: &[crate::table::ChosenName]) {}
+    fn register(&self, _: crate::screen_host::Registered) {}
+    fn connect(&self, part: Connect) {
+        let text = match part {
+            Connect::Local(command) => command,
+            Connect::Web(address) => address,
+            Connect::WebEnded => "ended".into(),
+        };
+        self.calls.lock().unwrap().push(text);
+    }
+    fn open(&self) -> Result<(), String> {
+        self.calls.lock().unwrap().push("open".into());
+        match self.fails {
+            true => Err("no terminal".into()),
+            false => Ok(()),
+        }
+    }
+    fn close(&self) {}
+}
+
+#[tokio::test]
+async fn the_screen_opens_once_every_project_is_ready_and_one_that_cannot_stops_all() {
+    for fails in [false, true] {
+        let w = two();
+        let screen = Arc::new(Screen {
+            fails,
+            ..Screen::default()
+        });
+        let with = With {
+            screen: Some(screen.clone()),
+            ..all()
+        };
+        let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+        if !fails {
+            got.says(&got.out, HINT).await;
+            got.signals.send(Signal::Interrupt);
+        }
+        let stand = got.stand.clone();
+        let (code, _, _) = got.ended().await;
+        assert_eq!(code, Ok(i32::from(fails)));
+        let calls = screen.calls.lock().unwrap().clone();
+        assert_eq!(calls, ["ksproxy mcp-template claude --all-projects", "open"]);
+        if fails {
+            let mut reasons = stand.reasons.lock().unwrap().clone();
+            reasons.sort();
+            assert_eq!(reasons, ["ops: error: no terminal", "shop: error: no terminal"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_line_of_start_many_that_cannot_be_written_stops_every_session() {
+    let w = two();
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), all());
+    got.out.closed.store(true, Ordering::SeqCst);
+    let stand = got.stand.clone();
+    assert_eq!(got.ended().await.0, Ok(1));
+    let mut reasons = stand.reasons.lock().unwrap().clone();
+    reasons.sort();
+    assert_eq!(reasons, ["ops: output closed", "shop: output closed"]);
+}
+
+#[tokio::test]
+async fn a_start_that_is_dropped_ends_its_sessions() {
+    let w = two();
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), all());
+    got.says(&got.out, HINT).await;
+    let stand = got.stand.clone();
+    got.done.abort();
+    within(async {
+        // Each session holds the stand-in until its task is gone.
+        while Arc::strong_count(&stand) > 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+}
+
+// The signal is in every receiver before any session can act on it: a session that is over at once is not one that
+// ended on its own, however late the task of the signals runs.
+#[test]
+fn a_signal_counts_as_a_stop_as_soon_as_it_is_sent() {
+    let (signals, heard) = broadcast::channel(4);
+    let running = Running {
+        says: Says {
+            out: Arc::new(Text::default()),
+            err: Arc::new(Text::default()),
+            several: true,
+        },
+        sessions: 1,
+        heard: Mutex::new(heard),
+        stopping: Arc::default(),
+        table: None,
+        stops: Vec::new(),
+        progress: Mutex::default(),
+        every_ready: watch::Sender::new(false),
+        settled: watch::Sender::new(false),
+    };
+    assert!(!running.stopping());
+    signals.send(Signal::Resize).unwrap();
+    assert!(!running.stopping());
+    signals.send(Signal::Interrupt).unwrap();
+    running.ended_alone();
+    assert!(running.stopping() && !lock(&running.progress).failed);
+}
+
+#[derive(Default)]
+struct Page {
+    lines: Arc<Mutex<Vec<String>>>,
+    closed: Arc<AtomicBool>,
+}
+
+struct Open(Arc<Mutex<Vec<String>>>, Arc<AtomicBool>);
+
+impl PageSend for Open {
+    fn send(&self, line: &Value) {
+        self.0.lock().unwrap().push(js::stringify(line));
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.1.store(true, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_names() {
+    let w = two();
+    let stand: Arc<Stand> = Arc::default();
+    stand.set("ops", Does::Empty);
+    let release = stand.hold("ops");
+    let page = Page::default();
+    let (lines, closed) = (page.lines.clone(), page.closed.clone());
+    let shared: Arc<Mutex<Option<SharedPage>>> = Arc::default();
+    let keep = shared.clone();
+    let screen = Arc::new(Screen::default());
+    let with = With {
+        web: true,
+        screen: Some(screen.clone()),
+        page: Some(Arc::new(move |ask: PageAsk| {
+            let open = Open(lines.clone(), closed.clone());
+            Box::pin(async move {
+                (ask.say)("the page is here");
+                assert!(!(ask.stopped)());
+                (ask.on_address)(Some("http://127.0.0.1:1/#k=ab"));
+                (ask.on_address)(None);
+                // A line that is no test is dropped.
+                (ask.on_line)(&Object::new());
+                Some(Arc::new(open) as Arc<dyn PageSend>)
+            })
+        })),
+        ..every()
+    };
+    let start: StartOne = {
+        let inner = start_of(&stand);
+        Arc::new(move |options, env, host, session| {
+            let web = session.as_ref().and_then(|s| s.web.clone()).expect("the page");
+            *keep.lock().unwrap() = Some(web.clone());
+            (web.send)(json!({"project": "x"}));
+            inner(options, env, host, session)
+        })
+    };
+    let got = run_as(&w, &[Some("shop"), Some("ops")], stand, with, Some(start));
+    got.says(&got.err, "opened shop").await;
+    release.notify_one();
+    got.says(&got.out, HINT).await;
+    let send = shared.lock().unwrap().clone().expect("the page").send;
+    send(json!({"stopping": true}));
+    send(json!({"stopping": true}));
+    got.signals.send(Signal::Interrupt);
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(err.starts_with("the page is here\n"), "{err}");
+    let lines = page.lines.lock().unwrap().clone();
+    let count = |line: &str| lines.iter().filter(|one| *one == line).count();
+    assert_eq!(count(r#"{"ended":"ops"}"#), 1, "{lines:?}");
+    assert_eq!(count(r#"{"stopping":true}"#), 1, "{lines:?}");
+    assert_eq!(count(r#"{"remembered":[]}"#), 1, "{lines:?}");
+    assert_eq!(screen.calls.lock().unwrap()[..2], ["http://127.0.0.1:1/#k=ab", "ended"]);
+    // The page is closed with the run, though a send of it is kept.
+    assert!(page.closed.load(Ordering::SeqCst));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_does_not_open_leaves_the_run_without_one() {
+    let w = two();
+    let with = With {
+        web: true,
+        page: Some(Arc::new(|_| Box::pin(async { None }))),
+        ..all()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    got.says(&got.out, HINT).await;
+    got.signals.send(Signal::Interrupt);
+    assert_eq!(got.ended().await.0, Ok(0));
+}
