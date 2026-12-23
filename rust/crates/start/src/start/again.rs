@@ -404,9 +404,10 @@ impl Run {
                             }
                         }),
                     });
-                    // The name of the login of this route: given to ksp-kube once it takes it.
-                    let _ = label;
-                    let again = ksp_kube::routes::Again { access };
+                    let again = ksp_kube::routes::Again {
+                        access,
+                        name: Some(label),
+                    };
                     masters.open_again(&route, Some(stop), Some(again)).await;
                 }
                 if run.is_stopping() {
@@ -533,7 +534,7 @@ impl Run {
             let mut route = Object::new();
             route.insert("host".into(), host.into());
             Box::pin(async move {
-                let again = ksp_kube::routes::Again { access };
+                let again = ksp_kube::routes::Again { access, name: None };
                 let got = masters.open_again(&route, Some(stop), Some(again)).await;
                 *lock(&opened) = Some(got);
             }) as Boxed<'_, ()>
@@ -616,7 +617,10 @@ impl Run {
                 }),
             });
             Box::pin(async move {
-                let again = ksp_kube::routes::Again { access };
+                let again = ksp_kube::routes::Again {
+                    access,
+                    name: Some(first_server_label(&format!("portforward:{name}"))),
+                };
                 let got = owners.reconnect(&name, stop, Some(again)).await;
                 *lock(&answer) = got;
             }) as Boxed<'_, ()>

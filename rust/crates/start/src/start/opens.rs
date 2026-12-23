@@ -268,33 +268,48 @@ fn ensure_state_dir(env: &Env, project: Option<&str>) -> Result<(), String> {
     paths::ensure_dir(&state)
 }
 
+// The inventory, once who can change its files is checked; None once the refusal was said. It holds no checker over
+// an await.
+fn checked_inventory(
+    run: &Arc<Run>,
+    begin: &Begin,
+    env: &Env,
+    project: Option<&str>,
+) -> Result<Option<Inventory>, String> {
+    let checker = Checker::own();
+    // Who can change the inventory is checked before anything else is read, asked or opened.
+    if !begin.permissions_checked {
+        let access = check_access(&[project], env, &checker)?;
+        if let Some(lines) = access.refusal {
+            lines.iter().for_each(|line| run.out.say(line));
+            return Ok(None);
+        }
+    }
+    let inventory = match load_inventory(&paths::inventory_path(env)?, &paths::init_command(env)?, &run.kinds) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            run.out.say(&error.0);
+            return Ok(None);
+        }
+    };
+    // The files that the inventory names and that ksproxy trusts are held to the same rule.
+    if let Some(lines) = check_named(&[&inventory], &checker).refusal {
+        lines.iter().for_each(|line| run.out.say(line));
+        return Ok(None);
+    }
+    Ok(Some(inventory))
+}
+
 /// The run from the checks of the files to the wait for the stop. The exit code, or what Node throws before any
 /// target is opened; the caller cleans up after both.
 pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String> {
     let kinds = run.kinds.clone();
     let mut env = begin.env.clone();
     let project = paths::project_of(&env)?.map(str::to_owned);
-    // Who can change the inventory is checked before anything else is read, asked or opened.
-    let checker = Checker::own();
-    if !begin.permissions_checked {
-        let access = check_access(&[project.as_deref()], &env, &checker)?;
-        if let Some(lines) = access.refusal {
-            lines.iter().for_each(|line| run.out.say(line));
-            return Ok(1);
-        }
-    }
-    let inventory = match load_inventory(&paths::inventory_path(&env)?, &paths::init_command(&env)?, &kinds) {
-        Ok(inventory) => inventory,
-        Err(error) => {
-            run.out.say(&error.0);
-            return Ok(1);
-        }
+    let inventory = match checked_inventory(run, &begin, &env, project.as_deref())? {
+        Some(inventory) => inventory,
+        None => return Ok(1),
     };
-    // The files that the inventory names and that ksproxy trusts are held to the same rule.
-    if let Some(lines) = check_named(&[&inventory], &checker).refusal {
-        lines.iter().for_each(|line| run.out.say(line));
-        return Ok(1);
-    }
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
     let credentials = inventory.credential_variables(&kinds);
     let mut held = Env::new();
