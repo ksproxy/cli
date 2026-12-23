@@ -254,7 +254,12 @@ impl Proxies {
 
     /// The proxy of `fetch` for a request to `hostname`, an IPv6 address in brackets, at `port`: as undici 7 reads the
     /// variables, which is what `send` imitates for `http` of Node. Loopback hosts go through the proxy too.
-    pub fn choose_for_fetch(&self, https: bool, hostname: &str, port: u16) -> Result<Option<Proxy>, Unusable> {
+    pub fn choose_for_fetch(
+        &self,
+        https: bool,
+        hostname: &str,
+        port: u16,
+    ) -> Result<Option<Proxy>, Option<&'static str>> {
         let http = counted(&self.http_lower, &self.http_upper).filter(|value| !value.is_empty());
         let chosen = if https {
             counted(&self.https_lower, &self.https_upper)
@@ -266,16 +271,19 @@ impl Proxies {
         let Some(address) = chosen else {
             return Ok(None);
         };
-        // Unlike `http`, `fetch` takes the scheme in any case and fails on every other address.
-        let url = url::parse(address).ok_or(Unusable)?;
-        if url.protocol() != "http:" && url.protocol() != "https:" {
-            return Err(Unusable);
-        }
         let no_proxy = counted(&self.no_lower, &self.no_upper).unwrap_or_default();
         if fetch_goes_direct(no_proxy, &js::lower(hostname), port) {
             return Ok(None);
         }
-        Proxy::of(&url).map(Some)
+        // Unlike `http`, `fetch` takes the scheme in any case and fails on every other address.
+        let url = url::parse(address).ok_or(None)?;
+        // Node speaks SOCKS with such a proxy. It is not gone around: the request fails, and says why.
+        let socks = url.protocol().starts_with("socks");
+        if url.protocol() != "http:" && url.protocol() != "https:" {
+            let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
+            return Err(why);
+        }
+        Proxy::of(&url).map(Some).map_err(|_| None)
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is

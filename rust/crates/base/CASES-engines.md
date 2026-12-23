@@ -213,7 +213,7 @@ Open: `validateBaseUrl` (waits for `checks::check_service_url`), the replies tha
 
 ## http::fetch (`send/fetch.rs`)
 
-Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 24 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY.
+Tests: `http::send::fetch::tests`: 1,500 random requests with what `fetch` of Node 24 puts on the wire (tests/data/make-fetch-cases.mjs), the forms of a reply, a body that stays open, a drop, the compressed bodies of the decoder cases, a proxy, NO_PROXY. The bytes of a plain request to a proxy are those of undici 7 without a tunnel; Node 26 itself was not run.
 
 Recorded with Node 24.24.0. Open: the callers' own cases belong to their parts.
 

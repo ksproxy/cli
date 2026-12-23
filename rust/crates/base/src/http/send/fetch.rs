@@ -3,8 +3,8 @@
 //! whoever calls drops the future or the reply, and that closes the connection. No task is spawned.
 //!
 //! It shares the connection, TLS, the refused ports, the head of a reply and the decoders with `send`, and differs from
-//! it as `fetch` differs from `http` of Node: `connection: keep-alive`, the order of the headers, and a proxy that is
-//! asked for a tunnel also for plain http, with NO_PROXY read as `fetch` reads it.
+//! it as `fetch` differs from `http` of Node: `connection: keep-alive`, the order of the headers, and NO_PROXY read as
+//! `fetch` reads it. A plain request goes to a proxy as Node 26 sends it (Node 24 asked for a tunnel).
 
 use super::watched::{Head, Watched};
 use super::{
@@ -115,7 +115,13 @@ fn method_of(method: &str) -> Option<String> {
 }
 
 /// The headers in the order of `fetch`; `None` for one that it refuses.
-fn headers_of(address: &Address, method: &str, given: &[(String, String)], body: Option<&[u8]>) -> Option<HeaderMap> {
+fn headers_of(
+    address: &Address,
+    method: &str,
+    given: &[(String, String)],
+    body: Option<&[u8]>,
+    login: Option<&str>,
+) -> Option<HeaderMap> {
     let mut connection = if method == "HEAD" { "close" } else { "keep-alive" }.to_owned();
     let mut own: Vec<(String, String)> = Vec::new();
     let mut said = None;
@@ -183,6 +189,8 @@ fn headers_of(address: &Address, method: &str, given: &[(String, String)], body:
         ("accept-encoding", encodings),
     ];
     let added: Vec<_> = defaults.into_iter().filter(|(name, _)| !has(name)).collect();
+    // The login of a proxy that gets the request itself.
+    list.extend(login.map(|login| ("proxy-authorization".to_owned(), login.to_owned())));
     list.extend(own);
     list.extend(added.into_iter().map(|(n, v)| (n.to_owned(), v.to_owned())));
     // An empty body is said to have no length only for a method that is expected to have one.
@@ -221,6 +229,7 @@ async fn tunnel(mut stream: Box<dyn Duplex>, address: &Address, proxy: &Proxy) -
     granted(stream).await
 }
 
+/// A plain request goes to a proxy itself, an https one through a tunnel of it.
 async fn connect(address: &Address, proxy: Option<&Proxy>) -> Result<Box<dyn Duplex>, NoReply> {
     let stream = match proxy {
         None => open(address.host(), address.number()).await?,
@@ -229,7 +238,11 @@ async fn connect(address: &Address, proxy: Option<&Proxy>) -> Result<Box<dyn Dup
             if proxy.tls {
                 stream = secured(stream, &proxy.host).await?;
             }
-            tunnel(stream, address, proxy).await?
+            if address.secure() {
+                tunnel(stream, address, proxy).await?
+            } else {
+                stream
+            }
         }
     };
     if address.secure() {
@@ -330,10 +343,16 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
     if request.body.is_some() && (method == "GET" || method == "HEAD") {
         return Err(REFUSED);
     }
-    let headers = headers_of(&address, &method, request.headers, request.body).ok_or(REFUSED)?;
     let proxy = proxies
         .choose_for_fetch(address.secure(), &address.hostname, address.number())
-        .map_err(|_| REFUSED)?;
+        .map_err(|reason| FetchError { reason })?;
+    let own_login = |(name, _): &(String, String)| name.eq_ignore_ascii_case("proxy-authorization");
+    if proxy.is_some() && request.headers.iter().any(own_login) {
+        return Err(REFUSED);
+    }
+    let plain = proxy.as_ref().filter(|_| !address.secure());
+    let login = plain.and_then(|proxy| proxy.authorization.as_deref());
+    let headers = headers_of(&address, &method, request.headers, request.body, login).ok_or(REFUSED)?;
 
     let head = Head::default();
     let stream = Watched::new(connect(&address, proxy.as_ref()).await?, head.clone(), false);
@@ -348,11 +367,13 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
     *message.method_mut() = hyper::Method::from_bytes(method.as_bytes()).map_err(|_| REFUSED)?;
     // `fetch` keeps a "?" with nothing behind it, which `http` of Node drops.
     let bare = address.href.split('#').next().is_some_and(|href| href.ends_with('?'));
-    let target = if bare {
-        format!("{}?", address.target)
-    } else {
-        address.target.clone()
-    };
+    let mut target = address.target.clone();
+    if bare {
+        target.push('?');
+    }
+    if plain.is_some() {
+        target = format!("{}//{}{target}", address.protocol, address.authority());
+    }
     *message.uri_mut() = target.parse().map_err(|_| REFUSED)?;
     *message.headers_mut() = headers;
     let unasked = Arc::new(Notify::new());
@@ -397,7 +418,7 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
         return Err(REFUSED);
     }
     let reader = (!codings.is_empty()).then(|| BodyReader::streaming(&codings));
-    let body = Body {
+    let mut body = Body {
         incoming: Some(response.into_body()),
         connection,
         reader,
@@ -405,6 +426,10 @@ pub(super) async fn fetch_through(request: FetchRequest<'_>, proxies: &Proxies) 
         taken: 0,
         cut: false,
     };
+    // Node gives a 205 no body, whatever it says of one.
+    if status == 205 {
+        body.end();
+    }
     Ok(Reply {
         status,
         headers,

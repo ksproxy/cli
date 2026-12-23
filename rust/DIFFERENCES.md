@@ -139,7 +139,12 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 
 ## fetch (the MCP transport, the logins, the reviewer)
 
-Rust follows `fetch` of Node 24.24 (undici 7).
+Rust follows `fetch` of Node 24.24 (undici 7), and of Node 26 where the two differ: a plain request goes to a proxy whole, not through a tunnel.
+
+- A proxy login with a password and no user name is sent by Rust; no Node sends it.
+- Events of a zstd stream are held until the window of the frame is full or the stream ends; `fetch` never asks for zstd.
+- A body without a length that ends in a reset: Node takes it as whole, Rust as broken off.
+- A damaged size of a chunk gives a reason in Rust where Node gives none; blanks at the end of a header value are dropped; a `connection` header of another word than close or keep-alive can be taken or refused differently; `sec-fetch-mode` of the caller, and `proxy-connection: keep-alive` in CONNECT, follow Node 24.
 
 - A `socks5://` proxy: Node speaks SOCKS5 with it; Rust does not, and the request fails.
 
