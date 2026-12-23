@@ -16,7 +16,7 @@ use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use ksp_base::http::Fetch;
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::traits::{Hook, OwnerTerminal, ShowAddress, Stop, Turn, Typed, stopped};
@@ -32,6 +32,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+/// A connection that has not sent the head of its request after this long is ended, as the server of Node does.
+pub const HEADERS_LIMIT: Duration = Duration::from_secs(60);
 /// The wait for the answer of the browser.
 pub const WAIT_MS: Duration = Duration::from_millis(300_000);
 
@@ -317,7 +319,7 @@ impl Shared {
 
 /// One connection, one request. The wait is told after the page is written, so that closing the listener then does not
 /// cut the page off.
-async fn serve(stream: TcpStream, shared: Arc<Shared>) {
+async fn serve(stream: TcpStream, shared: Arc<Shared>, headers_limit: Duration) {
     let slot = Arc::new(Mutex::new(None));
     let (held, kept) = (shared.clone(), slot.clone());
     let service = service_fn(move |request: Request<Incoming>| {
@@ -338,7 +340,10 @@ async fn serve(stream: TcpStream, shared: Arc<Shared>) {
         }
     });
     let mut server = http1::Builder::new();
-    server.keep_alive(false);
+    server
+        .keep_alive(false)
+        .timer(TokioTimer::new())
+        .header_read_timeout(headers_limit);
     server.serve_connection(TokioIo::new(stream), service).await.ok();
     let answered = lock(&slot).take();
     if let Some(answered) = answered {
@@ -362,6 +367,11 @@ impl Drop for Listener {
 
 /// Listens on 127.0.0.1 only, at `port` (0 for a free one), for the answer of the browser at /callback.
 pub async fn listen_for_answer(port: u16) -> Result<Listener, String> {
+    listen_for_answer_within(port, HEADERS_LIMIT).await
+}
+
+/// `listen_for_answer` with its own limit for the head of a request.
+pub async fn listen_for_answer_within(port: u16, headers_limit: Duration) -> Result<Listener, String> {
     let unusable = || format!("the port {port} for the answer of the browser cannot be used");
     let listener = TcpListener::bind(("127.0.0.1", port)).await.map_err(|_| unusable())?;
     let port = listener.local_addr().map_err(|_| unusable())?.port();
@@ -378,7 +388,7 @@ pub async fn listen_for_answer(port: u16) -> Result<Listener, String> {
         loop {
             match listener.accept().await {
                 Ok((stream, _)) => {
-                    connections.spawn(serve(stream, served.clone()));
+                    connections.spawn(serve(stream, served.clone(), headers_limit));
                 }
                 // A failed accept ends nothing: the wait goes on until its time limit.
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,

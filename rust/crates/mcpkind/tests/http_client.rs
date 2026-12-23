@@ -1769,3 +1769,129 @@ async fn a_server_out_of_reach_gives_a_reason_from_the_fixed_list() {
         );
     }
 }
+
+/// What reaches the server from now on, as method and authorization.
+fn since(server: &McpHttp, from: usize) -> Vec<(String, String)> {
+    let requests = server.requests().split_off(from);
+    requests
+        .iter()
+        .map(|request| {
+            (
+                request.method.clone(),
+                request.header("authorization").unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_renewal_of_the_session_under_way_at_close_sends_nothing_more_after_the_delete() {
+    // The renewal is answered 401, and the login takes a while; the client is closed meanwhile.
+    let server = guarded(&["T1", "T2"], json!({})).await;
+    server.set("era", "legacy".into());
+    server.set("expireAt", json!([1]));
+    let (current, armed) = (Arc::new(Mutex::new("T1")), Arc::new(AtomicUsize::new(0)));
+    let renewing = Arc::new(AtomicBool::new(false));
+    let mut with = options(&server.url);
+    let (token, count) = (current.clone(), armed.clone());
+    with.headers = Arc::new(move || {
+        // Once armed: the call, then the initialize of the renewal, whose token the server does not take.
+        let left = count.load(Ordering::SeqCst);
+        if left > 0 {
+            count.store(left - 1, Ordering::SeqCst);
+        }
+        let header = if left == 1 {
+            "Bearer T0".to_owned()
+        } else {
+            format!("Bearer {}", token.lock().unwrap())
+        };
+        Box::pin(async move { Ok(vec![("authorization".to_owned(), header)]) })
+    });
+    let (token, told) = (current.clone(), renewing.clone());
+    with.on_unauthorized = Some(Arc::new(move |_| {
+        let (token, told) = (token.clone(), told.clone());
+        Box::pin(async move {
+            told.store(true, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            *token.lock().unwrap() = "T2";
+            true
+        })
+    }));
+    let client = connected(with).await;
+    let from = server.requests().len();
+    armed.store(2, Ordering::SeqCst);
+    let (outcome, ()) = tokio::join!(call(&client, json!({})), async {
+        wait_for("the renewal of the login", || renewing.load(Ordering::SeqCst)).await;
+        client.close().await;
+    });
+    assert_eq!(outcome, Outcome::Ended(closed_by_us()));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let sent = |method: &str, token: &str| (method.to_owned(), format!("Bearer {token}"));
+    assert_eq!(
+        since(&server, from),
+        [sent("POST", "T1"), sent("POST", "T0"), sent("DELETE", "T1")]
+    );
+}
+
+#[tokio::test]
+async fn a_renewal_answered_after_close_sends_nothing_more_and_is_not_kept() {
+    let (server, client) = open(json!({ "era": "legacy", "expireAt": [1], "slowRenewMs": 400 })).await;
+    let from = server.requests().len();
+    let (outcome, ()) = tokio::join!(call(&client, json!({})), async {
+        wait_for("the renewal", || server.sent("initialize").len() == 2).await;
+        client.close().await;
+    });
+    assert_eq!(outcome, Outcome::Ended(closed_by_us()));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    // The call, the initialize of the renewal, then the DELETE of the old session, and nothing after it.
+    let requests = server.requests().split_off(from);
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[2].method, "DELETE");
+    assert_eq!(requests[2].header("mcp-session-id"), Some("session-1"));
+}
+
+#[tokio::test]
+async fn a_line_over_the_limit_before_the_answer_in_the_same_piece_is_too_large() {
+    let mut with = fake(|message| {
+        let answer = answer_line(&message["id"], "after");
+        (SSE, format!("data: {}\ndata: {answer}\n\n", "x".repeat(5000)))
+    });
+    with.max_message_bytes = 1000;
+    let client = connected(with).await;
+    assert_eq!(call(&client, json!({})).await, Outcome::TooLarge);
+}
+
+#[tokio::test]
+async fn only_one_blank_after_data_is_left_out() {
+    // The bytes of an answer count against the limit of a list of tools: all blanks but the first are of the answer.
+    let line = |id: &Value| json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": [] } }).to_string();
+    let mut with = fake(move |message| (SSE, format!("data:{}{}\n\n", " ".repeat(11), line(&message["id"]))));
+    with.max_list_bytes = line(&json!(2)).len() + 9;
+    let client = connected(with).await;
+    assert!(
+        list_error(&client)
+            .await
+            .starts_with("the list of tools of the MCP server takes more than")
+    );
+}
+
+#[tokio::test]
+async fn a_call_whose_future_is_dropped_has_its_line_and_an_older_server_is_told() {
+    for era in ["modern", "legacy"] {
+        let (server, client, seen) = recorded(json!({ "era": era, "slowCallMs": 60000 }), |_| {}).await;
+        let before = shape(&seen).len();
+        tokio::select! {
+            _ = call(&client, json!({})) => panic!("answered"),
+            () = wait_for("the call to arrive", || server.calls().len() == 1) => {}
+        }
+        // Over HTTP 2026-07-28 the closed stream is the notice.
+        assert_eq!(shape(&seen)[before..], [told_call(None, ReportKind::None)], "{era}");
+        if era == "legacy" {
+            wait_for("the cancel", || !server.cancels().is_empty()).await;
+            assert_eq!(server.cancels()[0].1["params"]["requestId"], server.calls()[0].1["id"]);
+        }
+        client.close().await;
+        assert_eq!(server.cancels().len(), usize::from(era == "legacy"));
+        assert_eq!(shape(&seen).iter().filter(|one| one.0 == "tools/call").count(), 1);
+    }
+}

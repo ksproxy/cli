@@ -14,8 +14,8 @@ use ksp_base::opening_line::Exclusive;
 use ksp_base::traits::{Boxed, Hook, OwnerTerminal, ShowAddress, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, js};
 use ksp_mcpkind::browser_login::{
-    AnswerWait, Listener, LoggedIn, Login, LoginTarget, WAIT_MS, authorize_address, browser_login, challenge_of,
-    listen_for_answer, new_state, open_browser, pkce_pair, read_tokens,
+    AnswerWait, HEADERS_LIMIT, Listener, LoggedIn, Login, LoginTarget, WAIT_MS, authorize_address, browser_login,
+    challenge_of, listen_for_answer, listen_for_answer_within, new_state, open_browser, pkce_pair, read_tokens,
 };
 use ksp_mcpkind::discover::{Found, MAX_SCOPES};
 use serde_json::{Value, json};
@@ -1454,4 +1454,34 @@ async fn a_browser_that_keeps_its_connection_still_ends_the_wait_and_gets_the_pa
     );
     assert_eq!(code.expect("the wait did not end"), Ok("c1".to_owned()));
     assert!(page.starts_with("HTTP/1.1 200") && page.ends_with(DONE_PAGE), "{page}");
+}
+
+/// Sends `start` and nothing more; gives whether the listener ended the connection.
+async fn ended_by_the_listener(port: u16, start: &str) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(start.as_bytes()).await.unwrap();
+    let mut read = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut read))
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn a_connection_that_sends_no_whole_request_is_ended() {
+    assert_eq!(HEADERS_LIMIT, Duration::from_secs(60), "as the server of Node has it");
+    let listener = listen_for_answer_within(0, Duration::from_millis(300)).await.unwrap();
+    let port: u16 = listener
+        .redirect_uri()
+        .split(':')
+        .nth(2)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    for start in ["", "GET /callback", "GET /callback HTTP/1.1\r\nHost: 127.0.0.1\r\n"] {
+        assert!(ended_by_the_listener(port, start).await, "{start:?}");
+    }
 }

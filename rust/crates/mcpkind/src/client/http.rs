@@ -19,7 +19,7 @@ use ksp_base::traits::{Boxed, stopped};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{OnceCell, watch};
@@ -282,6 +282,22 @@ fn unanswered(outcome: &Outcome) -> bool {
     matches!(outcome, Outcome::TooLarge | Outcome::NotJson | Outcome::CutOff)
 }
 
+/// A request whose future is dropped is left as one that was stopped: its line, and the cancel of a call. `entry` is
+/// None once the wait has its end.
+struct Left<'a> {
+    session: &'a Arc<Session>,
+    entry: Option<&'a Entry>,
+    call: bool,
+}
+
+impl Drop for Left<'_> {
+    fn drop(&mut self) {
+        if let Some(entry) = self.entry {
+            self.session.leave(entry, &Outcome::TimedOut, false, self.call);
+        }
+    }
+}
+
 /// What one message is for the request `id`: its answer, or None to read on.
 fn take(session: &Arc<Session>, message: &Value, id: u64, bytes: usize) -> Option<Outcome> {
     let object = message.as_object()?;
@@ -323,10 +339,11 @@ async fn read_events(session: &Arc<Session>, mut reply: Reply, id: u64) -> Outco
             Ok(Some(chunk)) => chunk,
             Ok(None) | Err(_) => return Outcome::CutOff,
         };
-        // Both closures may end the reading: the second is told of a line past the limit.
-        let mut too_long = false;
+        // Both closures may end the reading: the second is told of a line past the limit. The first end counts, so no
+        // line after a line past the limit is read.
+        let too_long = AtomicBool::new(false);
         let mut on_line = |line: &[u8]| {
-            if outcome.is_some() {
+            if outcome.is_some() || too_long.load(Ordering::SeqCst) {
                 return;
             }
             let text = String::from_utf8_lossy(line);
@@ -347,11 +364,11 @@ async fn read_events(session: &Arc<Session>, mut reply: Reply, id: u64) -> Outco
                 }
             }
         };
-        lines.push(&chunk, &mut on_line, || too_long = true);
+        lines.push(&chunk, &mut on_line, || too_long.store(true, Ordering::SeqCst));
         if let Some(outcome) = outcome.take() {
             return outcome;
         }
-        if too_long {
+        if too_long.load(Ordering::SeqCst) {
             return Outcome::TooLarge;
         }
         // A server that never stops writing leaves the other tasks their turn.
@@ -740,7 +757,12 @@ impl Session {
                         deadline: Some(Instant::now() + session.settings.limit),
                         ..RequestOptions::default()
                     };
-                    session.initialize(&options, Some(Again::Renew)).await.ok();
+                    // A close ends the renewal: nothing more is sent, a resend with a renewed login least of all.
+                    tokio::select! {
+                        biased;
+                        () = closed(session.closing.subscribe()) => {}
+                        _ = session.initialize(&options, Some(Again::Renew)) => {}
+                    }
                     lock(&session.state).renewing = None;
                     done.send_replace(true);
                 });
@@ -778,6 +800,11 @@ impl Session {
             return Outcome::TimedOut;
         }
         let entry = self.entry(method, params, options.limit_ms);
+        let mut left = Left {
+            session: self,
+            entry: Some(&entry),
+            call: options.call,
+        };
         // What ends the wait before the answer: the closing, a stop, the limit.
         let (outcome, by_timeout) = tokio::select! {
             biased;
@@ -786,18 +813,27 @@ impl Session {
             () = until(options.deadline) => (Outcome::TimedOut, true),
             outcome = self.exchange(&entry) => {
                 if !unanswered(&outcome) {
+                    left.entry = None;
                     return outcome;
                 }
                 (outcome, false)
             }
         };
+        left.entry = None;
+        self.leave(&entry, &outcome, by_timeout, options.call);
+        outcome
+    }
+
+    /// The end of a wait that got no answer that counts.
+    fn leave(self: &Arc<Self>, entry: &Entry, outcome: &Outcome, by_timeout: bool, call: bool) {
         let record = lock(&entry.record).take();
-        self.report(record, &outcome, by_timeout);
+        self.report(record, outcome, by_timeout);
         // The answer will not be read: a call of the older era is cancelled, as closing its stream does not cancel it.
-        if options.call && lock(&self.state).era != MODERN_VERSION && !*self.closing.borrow() {
+        let older = lock(&self.state).era != MODERN_VERSION;
+        // A drop can come as the runtime ends: then nothing is sent.
+        if call && older && !*self.closing.borrow() && tokio::runtime::Handle::try_current().is_ok() {
             self.cancel(entry.id);
         }
-        outcome
     }
 
     /// The version that initialize answered.

@@ -1251,3 +1251,23 @@ async fn half_a_surrogate_pair_in_a_line_is_read_as_a_replacement_character() {
     let got = first_text(&client, "tool_1", json!({ "standIn": { "raw": raw } })).await;
     assert_eq!(got, "cut \u{fffd}, \u{fffd} alone, whole 😀, written \\ud800");
 }
+
+#[tokio::test]
+async fn the_lines_of_the_requests_open_when_the_server_dies_are_in_the_order_they_were_made() {
+    // Only a health check does not wait its turn, so two requests can be open at once. A wrong order would come from
+    // a map: many runs, so that it cannot pass by luck.
+    for _ in 0..12 {
+        let server = StandIn::new(json!({ "era": "legacy", "slowCallMs": 60000, "exitAt": 3 }));
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let into = seen.clone();
+        let mut with = options(&server);
+        with.on_activity = Some(Arc::new(move |report: &Report| {
+            into.lock().unwrap().push(report.step.clone())
+        }));
+        let client = connect_stdio(with).await.expect("a client");
+        let before = seen.lock().unwrap().len();
+        tokio::join!(call(&client, "tool_1", json!({})), ping(&client));
+        assert_eq!(seen.lock().unwrap()[before..], ["tools/call", "ping"]);
+        client.close().await;
+    }
+}

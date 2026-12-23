@@ -309,7 +309,9 @@ impl Session {
         let (reports, watchers) = {
             let mut state = self.lock();
             state.ended = Some(end.clone());
-            let ids: Vec<u64> = state.entries.keys().copied().collect();
+            // Their lines come in the order the requests were made.
+            let mut ids: Vec<u64> = state.entries.keys().copied().collect();
+            ids.sort_unstable();
             let reports: Vec<Report> = ids
                 .into_iter()
                 .filter_map(|id| self.finish(&mut state, id, Outcome::Ended(end.clone()), false))
