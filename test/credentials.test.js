@@ -545,6 +545,19 @@ test('lookup reads the source of a reference, and its error names the key of cre
   assert.deepEqual(sources.origins([a]), []);
 });
 
+test('two targets with a plain user name each get their own', async () => {
+  const inventory = load({
+    http: ['viewer', 'root', 'viewer'].map((user, i) => http(`w${i}`, { credentials: { user, password: secret('TOK') } })),
+    redis: ['reader', 'admin'].map((user, i) => ({
+      name: `r${i}`, host: 'db1', allow: ['get'], credentials: { user, password: secret('TOK') },
+    })),
+  });
+  const { sources } = sourcesOf(inventory);
+  const users = [...inventory.http.map((target) => target.auth.basicUserEnv), ...inventory.redis.map((target) => target.userEnv)];
+  const got = await Promise.all(users.map((ref) => sources.lookup(ref, 'a')));
+  assert.deepEqual(got.map(({ value }) => value), ['viewer', 'root', 'viewer', 'reader', 'admin']);
+});
+
 test('a value of many lines is hidden line by line, the lines of 8 characters or more', () => {
   const value = 'first-line-of-key\r\n}\nsecond-line-of-key';
   assert.equal(hideSecrets('a first-line-of-key b } c second-line-of-key', [value]), 'a [hidden] b } c [hidden]');
