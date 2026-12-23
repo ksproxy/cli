@@ -26,14 +26,14 @@ pub const LIST_POLL: Duration = Duration::from_millis(2000);
 const LIST_CHANGED: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n";
 // How many lines are read ahead while a call runs, as `readline` of Node holds them.
 const READ_AHEAD: usize = 1024;
-// How long an answer that goes to an empty output is waited for to be taken before the next message is looked at: a
-// client that is gone says so within it, and then its call never starts.
+// How long after the output got something to write it is waited for to be taken before the next message is looked at:
+// a client that is gone says so within it, and then its call never starts.
 const WRITE_WAIT: Duration = Duration::from_millis(100);
 
-// A client that reads late holds up no call: with an answer still unread, the output is only tried once, which finds a
-// client that is gone.
+// Asked after an answer was pushed. The time counts from the first line that is not yet taken: an answer pushed a moment
+// before is still waited for, and a client that reads late holds up no call, as its time has passed.
 pub(crate) fn write_wait<W: AsyncWrite + Unpin>(out: &Output<W>) -> Duration {
-    if out.idle() { WRITE_WAIT } else { Duration::ZERO }
+    WRITE_WAIT.saturating_sub(out.unflushed_for())
 }
 
 /// `loadInventory(file)` of the part inventory, which the program hands over.
@@ -464,8 +464,8 @@ where
         if let Some(response) = response
             && switch.code().is_none()
         {
-            let wait = write_wait(&out);
             out.push(&response_line(&response));
+            let wait = write_wait(&out);
             if let Ok(Err(_)) = tokio::time::timeout(wait, out.drain()).await {
                 switch.client_gone();
             }

@@ -571,7 +571,9 @@ Line coverage is measured as `INTERFACES.md` says, read per line from `llvm-cov 
 | a tool of the session with the name of a fixed tool, or one name twice | `tools_calls`: a_tool_of_the_session_with_a_taken_name |
 | perform hears its time limit and has a grace; the tunnel gate is held while it runs; a plain user name is shown | `tools_broker`: perform_hears_the_time_limit, the_gate_of_the_tunnel, a_plain_user_name |
 | a client that reads late holds up no call, in both servers | `mcp_serve`, `mcp_all_serve`: a_client_that_reads_late_holds_up_no_call |
-| the first look at the tool list comes one poll after `initialized` | `mcp_serve`, `mcp_all_serve`: a_change_before_the_first_look_is_announced |
+| a client that is gone and shows it only a moment after a write starts no further call, also when an answer pushed just before is not yet taken | `mcp_serve`: a_client_that_is_gone_shows_late_and_still_starts_no_call; `mcp_all_serve`: a_client_that_is_gone_shows_late_and_still_starts_no_further_call |
+| the first look at the tool list comes one poll after the start of the watch, in both servers | `mcp_serve`: a_change_before_the_first_look_is_announced; `mcp_all_serve`: the_first_look_of_every_project_comes_one_poll_after_the_start |
+| a client that sends more often than the poll still gets its notification, in both servers | `mcp_serve`, `mcp_all_serve`: messages_do_not_put_off_the_look_at_the_list |
 | a panic in the call of one project ends no server | `mcp_all_serve`: a_panic_in_the_call_of_one_project |
 | every project: a linked folder gives no tools; a tool without a short name is not listed | `all_projects`: a_linked_project_folder, a_tool_without_a_short_name |
 | every project: the call leaves at a stop, ends with its session, a second signal does not wait, a client that is gone starts no waiting call | `mcp_all_serve`: a_signal_ends_the_wait_for_the_reviewer, a_program_of_a_project_ends_with_its_session, a_second_signal, a_call_that_waits_behind_an_answer |

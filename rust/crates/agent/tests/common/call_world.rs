@@ -162,3 +162,43 @@ impl SessionLink for Link {
         Box::pin(async { self.review.clone() })
     }
 }
+
+/// An output as standard output of tokio is: a write is taken at once, and that the client is gone shows only at a
+/// later try, a moment after.
+#[derive(Default)]
+pub struct Late {
+    first: Option<std::time::Instant>,
+}
+
+impl tokio::io::AsyncWrite for Late {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.first.get_or_insert_with(std::time::Instant::now);
+        std::task::Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if self.first.is_some_and(|at| at.elapsed() > Duration::from_millis(30)) {
+            return std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
+        let waker = cx.waker().clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            waker.wake();
+        });
+        std::task::Poll::Pending
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}

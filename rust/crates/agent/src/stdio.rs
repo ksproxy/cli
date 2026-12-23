@@ -3,6 +3,7 @@
 
 use ksp_base::started;
 use std::io;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
@@ -106,6 +107,8 @@ pub struct Output<W> {
     output: W,
     pending: Vec<u8>,
     flushed: bool,
+    // When the output, with everything taken until then, got a line.
+    since: Instant,
 }
 
 impl<W: AsyncWrite + Unpin> Output<W> {
@@ -114,10 +117,14 @@ impl<W: AsyncWrite + Unpin> Output<W> {
             output,
             pending: Vec::new(),
             flushed: true,
+            since: Instant::now(),
         }
     }
 
     pub fn push(&mut self, line: &str) {
+        if self.flushed {
+            self.since = Instant::now();
+        }
         self.pending.extend_from_slice(line.as_bytes());
         self.flushed = false;
     }
@@ -125,6 +132,11 @@ impl<W: AsyncWrite + Unpin> Output<W> {
     /// Whether the client has taken everything.
     pub fn idle(&self) -> bool {
         self.flushed
+    }
+
+    /// How long ago the first line that is not yet taken was pushed.
+    pub(crate) fn unflushed_for(&self) -> Duration {
+        self.since.elapsed()
     }
 
     /// Writes what is kept. It can be dropped while it waits: what is not written stays.

@@ -314,8 +314,6 @@ where
                 if watch.started() && !watched {
                     ticks.reset();
                 }
-                // Before the push: only an answer to an empty output is waited for.
-                let wait = write_wait(&out);
                 if let Some(response) = &done.response
                     && !done.dropped
                     && switch.code().is_none()
@@ -323,6 +321,7 @@ where
                     out.push(&response_line(response));
                 }
                 if let Some(queue) = &done.queued {
+                    let wait = write_wait(&out);
                     // When the client is gone, the write has failed by then and the calls that wait are dropped, so
                     // none of them starts.
                     if switch.code().is_none()

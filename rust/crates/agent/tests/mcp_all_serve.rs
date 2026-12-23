@@ -9,13 +9,15 @@ use ksp_base::traits::{Boxed, CallOptions, Kinds, Reviewed, SessionLink, Stop};
 use ksp_base::{Object, js};
 use serde_json::{Value, json};
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
 
 mod common;
-use common::{Link, World, diff_kinds};
+use common::{Late, Link, World, diff_kinds};
 
 fn load(_: &str) -> Result<Object, InventoryError> {
     Err(InventoryError("not read".to_owned()))
@@ -498,4 +500,141 @@ async fn a_second_signal_does_not_wait_for_a_call_that_does_not_end() {
         silent("all-second", format!("{line}\n"), &[libc::SIGTERM, libc::SIGINT]).await,
         143
     );
+}
+
+// An answer pushed a moment before is still on its way: the next answer waits for what is left of its time, so that a
+// client that is gone starts no further call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_is_gone_shows_late_and_still_starts_no_further_call() {
+    let world = World::new("all-late-gone");
+    project(&world, "shop");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let lines = format!("{}{}{}", ping(1), call_of(2, "shop", "no"), call(3, "shop"));
+    // Sent after the server has been up for longer than the wait: the time counts from the answer, not from the start.
+    let talking = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        mine.write_all(lines.as_bytes()).await.unwrap();
+        mine
+    };
+    let serving = serve_all(input, Late::default(), &all, &world.env, LIST_POLL, &mut signals);
+    let (code, _) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talking) })
+        .await
+        .expect("serve ends");
+    assert_eq!(code, 0);
+    assert_eq!(log(&world, "shop").len(), 1, "the refused call alone");
+}
+
+// The first look at the list is one poll after the start: what changed until then without a change of a stamp is seen.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_look_of_every_project_comes_one_poll_after_the_start() {
+    let world = World::new("all-look-later");
+    project(&world, "shop");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let changed = Arc::new(AtomicBool::new(false));
+    let seen = changed.clone();
+    let load = move |_: &str| -> Result<Object, InventoryError> {
+        let text = if seen.load(Ordering::SeqCst) {
+            r#"{"fakeb":[{}]}"#
+        } else {
+            "{}"
+        };
+        Ok(js::parse(text).unwrap().as_object().cloned().unwrap())
+    };
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    let (output, theirs) = tokio::io::duplex(1 << 16);
+    let (send, mut signals) = mpsc::unbounded_channel();
+    let serving = serve_all(
+        input,
+        output,
+        &all,
+        &world.env,
+        Duration::from_millis(600),
+        &mut signals,
+    );
+    let talking = async {
+        let lines = [INIT, INITIALIZED, LIST];
+        mine.write_all(format!("{}\n", lines.join("\n")).as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        changed.store(true, Ordering::SeqCst);
+        let announced = announced(theirs, Duration::from_secs(3)).await;
+        send.send(libc::SIGTERM).unwrap();
+        (announced, mine)
+    };
+    let (_, (announced, _mine)) =
+        tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talking) })
+            .await
+            .expect("serve ends");
+    assert!(announced);
+}
+
+// A client that sends more often than the poll still gets its notification.
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_do_not_put_off_the_look_at_the_list() {
+    let world = World::new("all-busy");
+    project(&world, "shop");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {});
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    let (output, theirs) = tokio::io::duplex(1 << 16);
+    let (send, mut signals) = mpsc::unbounded_channel();
+    let serving = serve_all(
+        input,
+        output,
+        &all,
+        &world.env,
+        Duration::from_millis(300),
+        &mut signals,
+    );
+    let talking = async {
+        let lines = [INIT, INITIALIZED, LIST];
+        mine.write_all(format!("{}\n", lines.join("\n")).as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let definition = json!({"name": "jira__get", "description": "d", "inputSchema": {"type": "object"}});
+        let file = json!({"version": 1, "pid": std::process::id(), "processStartedAt": null,
+            "tools": [{"target": "jira", "tool": "get", "timeoutSeconds": 7, "definition": definition}]});
+        world
+            .dir
+            .write("st/p/shop/session/mcp-tools.json", js::stringify(&file));
+        let busy = async {
+            for id in 10.. {
+                mine.write_all(ping(id).as_bytes()).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let announced = tokio::select! {
+            () = busy => unreachable!(),
+            announced = announced(theirs, Duration::from_secs(3)) => announced,
+        };
+        send.send(libc::SIGTERM).unwrap();
+        announced
+    };
+    let (_, announced) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talking) })
+        .await
+        .expect("serve ends");
+    assert!(announced);
+}
+
+const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
+const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+const LIST: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
+
+// Whether the notification of a changed list comes within the time.
+async fn announced(mut output: DuplexStream, within: Duration) -> bool {
+    let mut text = String::new();
+    let mut piece = [0u8; 4096];
+    let wait = async {
+        while !text.contains("list_changed") {
+            let n = output.read(&mut piece).await.expect("read");
+            text.push_str(std::str::from_utf8(&piece[..n]).expect("text"));
+        }
+    };
+    tokio::time::timeout(within, wait).await.is_ok()
 }

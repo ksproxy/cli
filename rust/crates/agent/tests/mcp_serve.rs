@@ -20,7 +20,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream
 use tokio::sync::mpsc;
 
 mod common;
-use common::{Link, World, diff_kinds};
+use common::{Late, Link, World, diff_kinds};
 
 fn load(_file: &str) -> Result<Object, InventoryError> {
     Err(InventoryError("not read".to_owned()))
@@ -778,4 +778,98 @@ async fn a_change_before_the_first_look_is_announced() {
         .await
         .expect("serve ends");
     assert_eq!((code, announced), (143, true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_is_gone_shows_late_and_still_starts_no_call() {
+    let world = stalling("late-gone");
+    let (kinds, link) = (diff_kinds(), Link::default());
+    let lines = format!(
+        "{}{}",
+        ping(1),
+        call_line(2, "fake_exec", json!({"target": "one", "command": "ls"}))
+    );
+    let (_send, mut signals) = mpsc::unbounded_channel();
+    let (mut mine, input) = tokio::io::duplex(1 << 16);
+    // Sent after the server has been up for longer than the wait: the time counts from the answer, not from the start.
+    let talking = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        mine.write_all(lines.as_bytes()).await.unwrap();
+        mine
+    };
+    let serving = run(&world, &link, &kinds, input, Late::default(), &mut signals);
+    let (code, _) = tokio::join!(serving, talking);
+    assert_eq!(code, 0);
+    assert!(world.audit().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_do_not_put_off_the_look_at_the_list() {
+    let state = Arc::new(Mutex::new((0, 0)));
+    let watch = ListWatch::new(Changing(state.clone()));
+    let backend = Plain;
+    let (mut client, input) = tokio::io::duplex(1 << 16);
+    let (output, mut taken) = tokio::io::duplex(1 << 16);
+    let (send, mut signals) = mpsc::unbounded_channel();
+    let talk = async {
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        ];
+        client
+            .write_all(format!("{}\n", lines.join("\n")).as_bytes())
+            .await
+            .unwrap();
+        // A list is given, and then changes.
+        watch_given(&mut client, &mut taken).await;
+        *state.lock().unwrap() = (1, 1);
+        let mut text = String::new();
+        let mut piece = [0u8; 4096];
+        let announced = tokio::time::timeout(Duration::from_secs(3), async {
+            while !text.contains("list_changed") {
+                tokio::select! {
+                    n = taken.read(&mut piece) => text.push_str(std::str::from_utf8(&piece[..n.unwrap()]).unwrap()),
+                    () = tokio::time::sleep(Duration::from_millis(50)) => {
+                        client.write_all(ping(9).as_bytes()).await.unwrap();
+                    }
+                }
+            }
+        })
+        .await
+        .is_ok();
+        send.send(libc::SIGTERM).unwrap();
+        announced
+    };
+    let serving = serve(input, output, &backend, watch, Duration::from_millis(300), &mut signals);
+    let (_, announced) = tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serving, talk) })
+        .await
+        .expect("serve ends");
+    assert!(announced);
+}
+
+/// A backend that lists one tool and whose calls never end.
+struct Plain;
+
+impl Backend for Plain {
+    fn instructions(&self) -> Result<String, String> {
+        Ok(String::new())
+    }
+    fn tools(&self) -> Result<Vec<Value>, String> {
+        Ok(vec![json!(0)])
+    }
+    fn call<'a>(&'a self, _: &'a str, _: &'a Value, _: How) -> Boxed<'a, Answer> {
+        Box::pin(std::future::pending())
+    }
+}
+
+// Asks for the tool list and waits for the answer.
+async fn watch_given(client: &mut DuplexStream, taken: &mut DuplexStream) {
+    let list = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n";
+    client.write_all(list.as_bytes()).await.unwrap();
+    let mut text = String::new();
+    let mut piece = [0u8; 4096];
+    while !text.contains("\"id\":2") {
+        let n = taken.read(&mut piece).await.unwrap();
+        text.push_str(std::str::from_utf8(&piece[..n]).unwrap());
+    }
 }
