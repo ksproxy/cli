@@ -1,6 +1,8 @@
 //! The cases of test/kube-routes.test.js (CASES.md), with stand-ins for the proxies of the forwards, their health and
 //! their streams.
 
+use ksp_base::password_login::{Found, NotFound};
+use ksp_base::traits::OwnerTerminal;
 use ksp_base::traits::{Boxed, RouteStream, Stop, StreamEnd, stopped};
 use ksp_base::{Env, Object, js};
 use ksp_kube::forward::{ForwardHandle, ForwardOpen, ForwardOptions, Forwards, Place};
@@ -8,9 +10,11 @@ use ksp_kube::routes::{
     ASK_REUSE_MS, Access, Again, Cluster, ClusterForwards, Masters, Passwords, Proxy, RouteMasters, RouteOpen, Setup,
     cluster_down, forwards_again, not_open, open_may_ask, own_cluster_down, places_through,
 };
+use ksp_secrets::cleared::Cleared;
+use ksp_secrets::terminal::{Console, Keys, Terminal};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -103,6 +107,8 @@ struct State {
     panics: bool,
     /// The next close of a proxy panics.
     close_panics: bool,
+    /// A start looks the saved password up, as the proxy does before its ssh.
+    looks_up: bool,
 }
 
 struct OpenedWith {
@@ -226,6 +232,11 @@ impl Forwards for Io {
             assert!(!panics, "a start that panics");
             if let Some(gate) = wait {
                 gate.wait().await;
+            }
+            if me.state().looks_up
+                && let Some(password) = &options.password
+            {
+                password.access.lookup("B2_PASSWORD", &password.name).await.ok();
             }
             let mut state = me.state();
             if let Some(next) = &state.next {
@@ -1391,4 +1402,96 @@ async fn the_name_of_a_reconnect_reaches_the_ssh_connections() {
     };
     m.open_again(&ssh, None, Some(again)).await;
     assert_eq!(*calls.lock().unwrap(), ["ssh openAgain bastion1 for web1"]);
+}
+
+// The terminal of a process whose input holds one Ctrl-C, and the Ctrl-C that it passed on to the process.
+#[derive(Default)]
+struct Typed {
+    interrupts: AtomicUsize,
+}
+
+struct OneCtrlC(bool);
+
+impl Keys for OneCtrlC {
+    fn next(&mut self) -> Boxed<'_, std::io::Result<Cleared>> {
+        Box::pin(async move {
+            if std::mem::replace(&mut self.0, true) {
+                std::future::pending::<()>().await;
+            }
+            Ok(Cleared::from("\u{3}".to_owned()))
+        })
+    }
+    fn end(&mut self) -> Vec<Cleared> {
+        Vec::new()
+    }
+}
+
+impl Console for Typed {
+    fn is_terminal(&self) -> bool {
+        true
+    }
+    fn raw(&self) -> std::io::Result<Box<dyn std::any::Any + Send>> {
+        Ok(Box::new(()))
+    }
+    fn keys(&self) -> std::io::Result<Box<dyn Keys>> {
+        Ok(Box::new(OneCtrlC(false)))
+    }
+    fn write(&self, _: &str) {}
+    fn interrupt(&self) {
+        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    }
+    fn hung_up(&self) -> Boxed<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
+// The lookup asks a question, as that of a store that is locked does.
+struct Asks {
+    terminal: Arc<Terminal>,
+    answered: Mutex<Vec<String>>,
+}
+
+impl Access for Asks {
+    fn lookup<'a>(&'a self, _: &'a str, _: &'a str) -> Boxed<'a, Result<Found, NotFound>> {
+        Box::pin(async move {
+            let (_keep, stop) = watch::channel(false);
+            let answer = self.terminal.ask_alone("passphrase: ", stop).await;
+            let kind = match answer {
+                ksp_base::traits::Typed::Cancelled => "cancelled",
+                _ => "answered",
+            };
+            self.answered.lock().unwrap().push(kind.to_owned());
+            Err(NotFound {
+                error: "locked".into(),
+                unasked: true,
+            })
+        })
+    }
+    fn say(&self, _: &str, _: &str) {}
+}
+
+#[tokio::test]
+async fn a_password_that_the_proxy_looks_up_at_a_reconnect_is_asked_inside_the_scope_of_the_reconnect() {
+    let w = saved(&Arc::new(Run::default()));
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    w.io.state().healthy = Some("gone");
+    w.io.state().looks_up = true;
+    let console = Arc::new(Typed::default());
+    let asks = Arc::new(Asks {
+        terminal: Arc::new(Terminal::with(console.clone())),
+        answered: Mutex::default(),
+    });
+    let again = Again {
+        access: asks.clone(),
+        name: None,
+    };
+    let terminal = asks.terminal.clone();
+    let clusters = &w.clusters;
+    let work = Box::pin(async move {
+        clusters.open_again("k8s-dev", None, None, Some(again)).await.ok();
+    });
+    terminal.ctrl_c_cancels(None, None, work).await;
+    assert_eq!(*asks.answered.lock().unwrap(), ["cancelled"]);
+    // The Ctrl-C cancelled the question and nothing else.
+    assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
 }
