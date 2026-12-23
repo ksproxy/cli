@@ -2,6 +2,7 @@
 //! and the reading of the logs.
 
 pub mod log_format;
+pub mod log_read;
 pub mod token;
 
 #[cfg(test)]

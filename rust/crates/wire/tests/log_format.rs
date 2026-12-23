@@ -4,31 +4,13 @@
 mod common;
 
 use ksp_base::text::sanitize_for_terminal;
-use ksp_base::{Env, Object, exec, js, stand_ins};
+use ksp_base::{Object, js, stand_ins};
 use ksp_wire::log_format::{
     Format, LineOptions, LogPrinter, MAX_NAME, Named, PrinterOptions, RuleFinder, Said, fit_name, parse_log_format,
     places_of,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
-
-// Whether this is the run in UTC; else it makes that run, and fails when that fails.
-fn in_utc(test: &str) -> bool {
-    if std::env::var("KSP_IN_UTC").is_ok() {
-        return true;
-    }
-    let mut env = Env::from_process();
-    env.insert("TZ".into(), "UTC".into());
-    env.insert("KSP_IN_UTC".into(), "1".into());
-    let program = std::env::current_exe().unwrap();
-    let args = ["--exact", test, "--nocapture"];
-    let ran = exec::run_sync(program.to_str().unwrap(), &args, &env, Duration::from_secs(300));
-    let (code, out) = ran.unwrap();
-    let out = String::from_utf8_lossy(&out);
-    assert!(code == Some(0) && out.contains("1 passed"), "{out}");
-    false
-}
 
 fn text(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str)
@@ -151,7 +133,7 @@ fn play(line: &Value) -> (usize, usize) {
 
 #[test]
 fn what_the_javascript_tests_asked() {
-    if !in_utc("what_the_javascript_tests_asked") {
+    if !common::in_utc("what_the_javascript_tests_asked") {
         return;
     }
     let sums = common::lines("tests/cases/log-format.jsonl.gz")
@@ -164,7 +146,7 @@ fn what_the_javascript_tests_asked() {
 
 #[test]
 fn random_printers() {
-    if !in_utc("random_printers") {
+    if !common::in_utc("random_printers") {
         return;
     }
     let mut compared = 0;

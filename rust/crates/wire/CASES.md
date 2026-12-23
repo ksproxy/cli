@@ -115,3 +115,37 @@ Recorded answers (`the_recorded_answers`): `idOf`, `parseLogFormat`, `placesOf`.
 | log cuts the lines at the width of a terminal and colours the status, read from the stream | part commands; the lines: `replay` |
 | log at 80 columns: a made-up target with a fake status inside keeps the real status at its place | part commands; the lines: `replay` |
 | log on a terminal: the id of the call first (8 characters of its callId), blank for an entry without one; a pipe has no id column | part commands; the lines: `replay` |
+
+## test/log-files.test.js
+
+The tests of src/log-read.js. Recorded answers (`the_recorded_answers`): `bare`. Random: `random_log_read` (2,500 log folders, 3,000 session files with broken and wrong types). The start of a call without its end: `the_start_of_a_call_is_shown_until_its_end_was_read`. Lines without a test: none.
+
+| Case | Covered by |
+| --- | --- |
+| log goes on into the rotated files, newest first, when -n asks for more than the current file has | part commands; the rows of a file: `the_rows_of_a_file`, `random_log_read` |
+| log does not read a rotated file it does not need | part commands (`showLog` reads the files); the same for the summary: `a_file_that_is_not_needed_is_not_read` |
+| log --denied and --json work across files | part commands; the rows: `the_rows_of_a_file`, `random_log_read` |
+| log shows rotated files when the current file is missing, and says no log yet only when there is nothing | part commands |
+| log ignores a file in the logs folder with another name | part commands; the same for the summary: `a_file_that_is_not_needed_is_not_read` |
+| status counts the calls of the session across a rotation | `the_calls_of_the_session_are_counted_across_a_rotation` |
+
+## test/log-kind.test.js
+
+`replay` is that of log-format.
+
+| Case | Covered by |
+| --- | --- |
+| a log line gets the kind the release gave it, whichever of tool and kind disagree | `replay`; the columns: `ksp-base`, `audit` |
+| a target_up line shows the description and the count, the count alone, or the message of an old entry | `replay`; the columns: `ksp-base`, `audit` |
+
+## test/reconnect-agent.test.js
+
+The cases on the order of the lines of status (`lineSubjects`). The lines themselves are of the part commands, the other cases of the file of the parts agent and start.
+
+| Case | Covered by |
+| --- | --- |
+| status lists a selected target that is not open, in the order of the selection | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
+| a selected target that has no record is skipped, also when it is being connected | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
+| a repeated kind and name in selected prints one line, the first | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
+| a record that selected does not name is listed after the ones that it names | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
+| a session without a usable selected prints the lines of today | `the_lines_are_in_the_order_of_the_selection`, `random_log_read` |
