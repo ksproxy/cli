@@ -39,6 +39,9 @@ const SPACES = [' ', ' ', ' ', ' ', '\t', '\n', '\r', '\r\n', '  '];
 const ODD = ['\\', '\\*', '$', '$$', '$tag$', '$1', '--', '/*', '*/', '/*!', '#', '...', '\u0000', '\u0001', '\u000b', '\u007f',
   '\u0085', '\u00a0', '\u2028', '\ufeff', 'é', 'İ', 'ſ', 'K', '😀', 'ｓ', '𝐀', '\n/\n', '\ngo\n', '\n  GO \r\n', 'e\'x\'',
   'E"', "u&'a'", "U&\"a\"", "n'x'", "_utf8'a'", "B'0'", "X'", 'x"', 'x`', 'x['];
+// The forms of main 0.26.0: a line that starts with delimiter, and the client words of MariaDB 11.4.
+const LINES = ['delimiter', 'DeLiMiTeR', 'delimiters', 'delimiter_1', 'delimite', 'costs', 'sandbox', 'clear', '?'];
+const BREAKS = ['', '', ' ', '\n', '\n', '\r\n', '\r', '\t', '\n ', '\n\t', '\n\n', ' \n', "'\n", '"\n', '`\n', '/*\n', '-- x\n', '#\n', ';\n'];
 const NAMES = ['a', 't', 'users', 'T1', '_x', 'shop', 'load_extension', 'current_user', 'definer', 'cron', 'schedule'];
 
 function piece(dialect) {
@@ -97,7 +100,18 @@ function sqliteStatement() {
   return words.join(chance(0.9) ? ' ' : pick(['\n', '\t', '']));
 }
 
+function lineStatement(dialect) {
+  let text = '';
+  for (let i = many(6); i > 0; i -= 1) {
+    text += pick(BREAKS);
+    text += chance(0.45) ? pick(LINES) : chance(0.7) ? pick(['select', '1', 'a', ',', 'x', "'a'", '.']) : piece(dialect);
+    if (chance(0.3)) text += pick(BREAKS);
+  }
+  return text;
+}
+
 function statement(dialect) {
+  if (chance(0.12)) return lineStatement(dialect);
   if (dialect === 'sqlite' && chance(0.5)) return sqliteStatement();
   // Half of the texts are of pieces that a reader takes, so that most of them are read to their end.
   const clean = chance(0.5);

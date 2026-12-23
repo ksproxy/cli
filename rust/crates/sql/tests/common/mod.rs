@@ -70,7 +70,10 @@ pub fn run(function: &str, a: &[Value]) -> Value {
             None => json!({}),
         },
         "calledFunctions" => {
-            let called = sql::called_functions(&texts(&a[0]), &refs(&texts(&a[1])), &refs(&texts(&a[2])));
+            let columns = a.get(3).filter(|v| !v.is_null()).map(texts);
+            let columns = columns.as_deref().map(refs);
+            let (words, names, prefixes) = (texts(&a[0]), texts(&a[1]), texts(&a[2]));
+            let called = sql::called_functions(&words, &refs(&names), &refs(&prefixes), columns.as_deref());
             let listed: Vec<Value> = called
                 .into_iter()
                 .map(|(name, at)| json!({ "name": name, "at": at }))

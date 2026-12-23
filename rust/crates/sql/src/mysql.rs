@@ -206,11 +206,11 @@ fn statement_findings(words: &[String]) -> Vec<Finding> {
             found.push(finding(&at, reason, "server object"));
         }
     }
-    for (name, at) in called_functions(words, &SERVER_FUNCTIONS, &[]) {
+    for (name, at) in called_functions(words, &SERVER_FUNCTIONS, &[], None) {
         let reason = format!("the function {name} reads server files or runs a program");
         found.push(finding(&at, reason, "server function"));
     }
-    for (name, at) in called_functions(words, &WAIT_FUNCTIONS, &[]) {
+    for (name, at) in called_functions(words, &WAIT_FUNCTIONS, &[], None) {
         let reason = format!(
             "the function {name} waits, repeats work or takes a lock on the server, and the time limit may not stop it there"
         );
