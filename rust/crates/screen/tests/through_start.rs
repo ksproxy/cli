@@ -10,7 +10,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ksp_base::{Env, js, started};
@@ -28,16 +28,33 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 // A stream that keeps what is written, as a terminal of 120 by 24.
 #[derive(Default)]
-struct Kept(Mutex<String>);
+struct Kept(Mutex<String>, Stall);
+
+// While set, a write waits, as to a terminal that nobody reads.
+#[derive(Default)]
+struct Stall {
+    set: Mutex<bool>,
+    ended: Condvar,
+}
 
 impl Kept {
     fn text(&self) -> String {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+
+    fn stall(&self, on: bool) {
+        *self.1.set.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        self.1.ended.notify_all();
+    }
 }
 
 impl Stream for Kept {
     fn write(&self, text: &str) -> std::io::Result<()> {
+        let mut stalled = self.1.set.lock().unwrap_or_else(PoisonError::into_inner);
+        while *stalled {
+            stalled = self.1.ended.wait(stalled).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(stalled);
         self.0.lock().unwrap_or_else(PoisonError::into_inner).push_str(text);
         Ok(())
     }
@@ -314,6 +331,41 @@ async fn the_end_while_a_box_is_open_gives_the_terminal_back() {
     running.signals.send(Signal::Terminate);
     let err = running.ended().await;
     assert!(err.ends_with(LEAVE) || err.contains(LEAVE));
+}
+
+// Lifts the stall when it is dropped: also when the test fails, so that it does not hang.
+struct Stalled(Arc<Kept>);
+
+impl Drop for Stalled {
+    fn drop(&mut self) {
+        self.0.stall(false);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_start_when_nobody_reads_the_terminal() {
+    let _one = ONE.lock().await;
+    let world = World::new(&two_servers());
+    let running = run(&world);
+    running.shows("2 targets: 2 up").await;
+    running.shows(" following").await;
+    let _stalled = Stalled(running.err.clone());
+    running.err.stall(true);
+    // Rows of calls come while the terminal takes nothing: the screen gets stuck in the drawing of them.
+    let log = world.dir.join("s/logs/audit.log");
+    for id in 0..5 {
+        let entry = json!({"ts": "2026-01-02T03:04:05.000Z", "kind": "ssh", "target": "web1", "decision": "allowed",
+            "callId": format!("{id:016x}"), "command": "uptime", "event": "call_start"});
+        let mut log = fs::OpenOptions::new().append(true).open(&log).expect("the log");
+        writeln!(log, "{}", js::stringify(&entry)).expect("the entry");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    running.signals.send(Signal::Terminate);
+    let code = tokio::time::timeout(DEADLINE / 2, running.done).await;
+    assert_eq!(code.expect("start ends").expect("no panic"), Ok(0));
+    // The session is ended as at any stop.
+    let text = fs::read_to_string(&log).expect("the log");
+    assert!(text.contains("session_end"), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
