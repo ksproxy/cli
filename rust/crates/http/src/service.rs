@@ -6,7 +6,7 @@ use crate::block::{block_field, block_lines, check_http_block, http_rule_warning
 use crate::http::{
     ADDRESS_WHY, PAGING_HINT, QUERY_NOTE, address_of, allow_of, allow_value, audited, auth_secrets, check_input,
     decide_call, definition_of, description_of, detail_text, endings_note, is_https, opened_or_failed, pairs,
-    send_call, shown, word_places,
+    send_call, shown,
 };
 use ksp_base::allowlist::{Allow, Refusal, describe_allow, is_regex_rule};
 use ksp_base::checks::{
@@ -20,7 +20,6 @@ use ksp_base::http::request::{Request, RequestOptions, read_request};
 use ksp_base::http::rule::{Split, ending_problem, rule_problem, split_rule};
 use ksp_base::http::send::{Call, Sent, send, url_address, validate_base_url};
 use ksp_base::shared::REVIEWED;
-use ksp_base::spans::Places;
 use ksp_base::traits::{
     Boxed, CallCtx, CheckCtx, Checkup, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, RecordCtx,
     Secrets, Tool, TunnelWay, ValidateCtx,
@@ -443,14 +442,6 @@ impl Kind for Service {
                 way_out: None,
             }
         })
-    }
-
-    fn has_word_places(&self) -> bool {
-        true
-    }
-
-    fn word_places(&self, input: &Value) -> Option<Places> {
-        word_places(input)
     }
 
     fn brokered(&self) -> bool {

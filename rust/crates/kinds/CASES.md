@@ -80,8 +80,8 @@ tests of their parts, each seen to fail with a fault planted:
 
 ## What main refuses since 0.26.0 (`tests/refused_by_node.rs`)
 
-The four cases of 1fa4d19 and f84fb88; Their statements are
-in `tests/data/make-inventory.mjs` too.
+The four cases of 1fa4d19 and f84fb88. Their statements are in
+ `tests/data/make-inventory.mjs` too.
 
 ## Tasks that a kind starts by itself (`tests/tasks.rs`)
 

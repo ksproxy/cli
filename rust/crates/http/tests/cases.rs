@@ -20,7 +20,6 @@ fn the_contract(kind: &dyn Kind) {
     assert!(kind.brokered() && kind.cut_hint().is_some());
     assert!(matches!(kind.tunnel_way(), TunnelWay::Streams));
     assert!(!kind.back_message().is_empty());
-    assert!(kind.has_word_places());
     for sample in kind.sample() {
         assert!(sample.contains_key("name") && sample.contains_key("allow"));
     }
@@ -94,9 +93,13 @@ async fn open_of_a_service_kind_checks_its_auth() {
 }
 
 #[test]
-fn a_service_kind_places_words_and_compares_a_segment_decoded() {
+fn a_service_kind_places_no_words_and_compares_a_segment_decoded() {
+    // Node has no wordPlaces for the two, so its rule tester answers "kind" for them.
     let input = js::parse(r#"{"method":"GET","path":"/_cat/indices"}"#).expect("JSON");
-    assert_eq!(ELASTICSEARCH.word_places(&input).expect("places").words.len(), 3);
+    for kind in [&ELASTICSEARCH, &RABBITMQ] {
+        assert!(!kind.has_word_places());
+        assert_eq!(kind.word_places(&input), None);
+    }
     // A "%" that no reader lets through stays as it is written.
     let request = Request {
         method: "GET".into(),
