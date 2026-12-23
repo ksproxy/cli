@@ -3,9 +3,9 @@
 //!   KSPROXY_NODE=/path/to/node cargo test -p ksp-secrets --test both -- --ignored
 
 use ksp_base::stand_ins::StandInTerminal;
-use ksp_base::traits::Typed;
+use ksp_base::traits::{StoreRead, Typed};
 use ksp_base::{Env, exec, js, paths};
-use ksp_secrets::vault_access::{Numbers, Read, Settings, VaultAccess};
+use ksp_secrets::vault_access::{Numbers, Settings, VaultAccess};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -83,7 +83,7 @@ async fn burst(vault: &VaultAccess, who: &str, times: usize, damaged: usize) -> 
         let value: Value = format!("{who} {i}").into();
         bad += usize::from(vault.write("secret", &own, &value).await.is_err());
         bad += usize::from(vault.write("secret", &shared, &value).await.is_err());
-        bad += usize::from(!matches!(vault.read("secret", &shared).await, Read::Value { .. }));
+        bad += usize::from(!matches!(vault.read("secret", &shared).await, StoreRead::Value { .. }));
         if i % 4 == 0 {
             bad += usize::from(vault.remove("secret", &own).await != Ok(true));
         }
@@ -185,11 +185,11 @@ async fn node_and_rust_share_a_store() {
                 let want = model.get(&at);
                 assert_eq!(theirs.get("value").map(js::stringify), want.map(js::stringify));
                 match vault.read(kind, name).await {
-                    Read::Value { value, written } => {
+                    StoreRead::Value { value, written } => {
                         assert_eq!(Some(js::stringify(&value)), want.map(js::stringify));
                         assert_eq!(theirs["written"], written);
                     }
-                    other => assert_eq!((other, want), (Read::Missing, None)),
+                    other => assert_eq!((other, want), (StoreRead::Missing, None)),
                 }
             }
             compare(&mut node, &vault, &model, damaged).await;
@@ -205,7 +205,7 @@ async fn node_and_rust_share_a_store() {
                 }
             }
             for i in 0..3 {
-                let Read::Value { value, .. } = vault.read("secret", &format!("SHARED_{i}")).await else {
+                let StoreRead::Value { value, .. } = vault.read("secret", &format!("SHARED_{i}")).await else {
                     panic!("a shared entry is there");
                 };
                 model.insert(("secret".into(), format!("SHARED_{i}")), value);

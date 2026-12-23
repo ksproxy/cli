@@ -3,9 +3,10 @@
 
 use super::*;
 use crate::temp::Temp;
+use crate::vault_access::VaultAccess;
 use ksp_base::js;
 use ksp_base::opening_line::Exclusive;
-use ksp_base::traits::Turn;
+use ksp_base::traits::{Boxed, Turn};
 use serde_json::json;
 use std::collections::VecDeque;
 use std::fs;
@@ -112,7 +113,7 @@ struct FakeStore {
 }
 
 impl Store for FakeStore {
-    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Read> {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead> {
         Box::pin(async move {
             assert!(!self.terminal.inside(), "the store is never read inside the lock");
             note(&self.events, json!(["read", kind, name]));
@@ -122,16 +123,22 @@ impl Store for FakeStore {
             // As the real store, it lets others run.
             tokio::task::yield_now().await;
             if let Some(error) = self.read_error {
-                return Read::Failed {
+                return StoreRead::Failed {
                     error: error.to_owned(),
                     damaged: false,
                 };
             }
-            lock(&self.items).get(name).map_or(Read::Missing, |value| Read::Value {
-                value: value.clone(),
-                written: "2026-12-01".to_owned(),
-            })
+            lock(&self.items)
+                .get(name)
+                .map_or(StoreRead::Missing, |value| StoreRead::Value {
+                    value: value.clone(),
+                    written: "2026-12-01".to_owned(),
+                })
         })
+    }
+
+    fn item_path<'a>(&'a self, _: &'a str, _: &'a str) -> Boxed<'a, Result<String, String>> {
+        unreachable!("the sources never ask for a file")
     }
 
     fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>> {

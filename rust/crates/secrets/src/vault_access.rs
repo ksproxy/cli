@@ -12,7 +12,7 @@ use ksp_base::js::{self, path};
 use ksp_base::paths::{PLATFORM, ensure_dir, random_bytes, random_hex, root_state_dir, vault_dir};
 use ksp_base::store_file::{UNREADABLE, read_file_of_store};
 use ksp_base::time::now_ms;
-use ksp_base::traits::{OwnerTerminal, Turn, Typed};
+use ksp_base::traits::{Boxed, OwnerTerminal, Store, StoreRead, Turn, Typed};
 use ksp_base::{Env, Object};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
@@ -187,31 +187,6 @@ fn linked(link: io::Result<()>) -> Published {
         Ok(()) => Published::Made,
         Err(ErrorKind::AlreadyExists) => Published::Lost,
         Err(_) => Published::Failed,
-    }
-}
-
-/// What `VaultAccess::read` found.
-#[derive(Clone, PartialEq)]
-pub enum Read {
-    Missing,
-    Value {
-        value: Value,
-        written: String,
-    },
-    Failed {
-        error: String,
-        /// A damaged login, which is no login: it tells it from an error of the store.
-        damaged: bool,
-    },
-}
-
-impl std::fmt::Debug for Read {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Read::Missing => f.write_str("Missing"),
-            Read::Value { written, .. } => write!(f, "Value(***, {written})"),
-            Read::Failed { error, damaged } => write!(f, "Failed({error}, damaged {damaged})"),
-        }
     }
 }
 
@@ -479,21 +454,21 @@ impl VaultAccess {
     }
 
     /// The remembered thing of this type (`secret` or `login`) and name.
-    pub async fn read(&self, kind: &str, name: &str) -> Read {
-        let failed = |error: &str| Read::Failed {
+    pub async fn read(&self, kind: &str, name: &str) -> StoreRead {
+        let failed = |error: &str| StoreRead::Failed {
             error: error.to_owned(),
             damaged: false,
         };
         if !self.exists() {
-            return Read::Missing;
+            return StoreRead::Missing;
         }
         let key = match self.key().await {
             Ok(key) => key,
             Err(error) => return failed(error),
         };
         match read_item(&self.dir, &key, kind, name) {
-            Ok(None) => Read::Missing,
-            Ok(Some(mut item)) => Read::Value {
+            Ok(None) => StoreRead::Missing,
+            Ok(Some(mut item)) => StoreRead::Value {
                 value: item.take_value(),
                 written: std::mem::take(&mut item.written),
             },
@@ -503,7 +478,7 @@ impl VaultAccess {
                 "secret" => failed(&format!(
                     "{name}: the remembered value cannot be read; replace it with ksproxy secrets set {name}"
                 )),
-                "login" => Read::Failed {
+                "login" => StoreRead::Failed {
                     error: format!("the remembered login of {name} cannot be read; the next login replaces it"),
                     damaged: true,
                 },
@@ -564,6 +539,20 @@ impl VaultAccess {
         let key = self.key().await?;
         let file = item_file(&key, kind, name).map_err(|VaultError(text)| text.to_owned())?;
         path::resolve(&[&self.dir, &file]).map_err(|_| STORE_NOT_WRITTEN.to_owned())
+    }
+}
+
+impl Store for VaultAccess {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead> {
+        Box::pin(self.read(kind, name))
+    }
+
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>> {
+        Box::pin(self.write(kind, name, value))
+    }
+
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>> {
+        Box::pin(self.item_path(kind, name))
     }
 }
 

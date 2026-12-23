@@ -184,7 +184,7 @@ By random input against Node (`tests/cases/secret_file.mjs`): the names and cont
 | place gives a path as it is, and writes the value of a reference | `secret_file::place_gives_a_path_or_writes_the_value` |
 | place checks a kubeconfig with the env of secretFiles | `secret_file::place_gives_a_path_or_writes_the_value` |
 | removeTarget removes every file of a target and only those; close ends every write | `secret_file::the_files_of_a_target_and_the_end_of_the_run` |
-| fetchPrivate looks the value up first, and writes nothing after a stop | not here: only the parts ssh (src/kinds/engines/tunnel.js) and kube (src/kinds/kubernetes/forward.js) call it, and they cannot use this crate |
+| fetchPrivate looks the value up first, and writes nothing after a stop | `traits::fetch_private` of ksp-base |
 
 Rust alone: `secret_file::a_drop_removes_the_files`.
 

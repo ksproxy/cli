@@ -161,15 +161,15 @@ fn access(env: &Env, platform: &'static str, terminal: Arc<FakeTerminal>) -> Vau
     VaultAccess::with(env.clone(), terminal, settings(platform)).unwrap()
 }
 
-fn value(text: &str) -> Read {
-    Read::Value {
+fn value(text: &str) -> StoreRead {
+    StoreRead::Value {
         value: text.into(),
         written: NOW_TEXT.to_owned(),
     }
 }
 
-fn failed(error: &str) -> Read {
-    Read::Failed {
+fn failed(error: &str) -> StoreRead {
+    StoreRead::Failed {
         error: error.to_owned(),
         damaged: false,
     }
@@ -272,7 +272,7 @@ async fn the_first_write_makes_a_store_with_the_keychain() {
         assert!(!names(&vault_folder(&env)).iter().any(|name| name.contains(".tmp")));
         let again = access(&env, platform, terminal.clone());
         assert_eq!(again.read("secret", NAME).await, value("v1"));
-        assert_eq!(again.read("secret", "JIRA_TOKEN").await, Read::Missing);
+        assert_eq!(again.read("secret", "JIRA_TOKEN").await, StoreRead::Missing);
         // A save, a load to check it, and a load to unlock; the key is on the standard input of the save alone.
         let calls = log(&temp);
         assert_eq!(calls.len(), 3);
@@ -416,7 +416,7 @@ async fn a_new_passphrase_that_is_not_given_locks() {
         assert!(!vault.exists());
         // The failure is kept, and without a store a read is still missing.
         assert_eq!(vault.write("secret", NAME, &"v1".into()).await, no(LOCKED));
-        assert_eq!(vault.read("secret", NAME).await, Read::Missing);
+        assert_eq!(vault.read("secret", NAME).await, StoreRead::Missing);
         assert_eq!(terminal.asked().len(), answers.len());
     }
     let temp = Temp::new();
@@ -565,7 +565,7 @@ async fn a_key_file_is_taken_or_refused_as_in_node() {
             fs::write(format!("{}/{name}", vault_folder(&env)), text.as_str().unwrap()).unwrap();
         }
         let vault = access(&env, "linux", types(&[case["passphrase"].as_str().unwrap()]));
-        let Read::Value { value, .. } = vault.read("secret", "JIRA_TOKEN").await else {
+        let StoreRead::Value { value, .. } = vault.read("secret", "JIRA_TOKEN").await else {
             panic!("{case:?}");
         };
         assert_eq!(value, case["value"]);
@@ -587,7 +587,7 @@ async fn without_a_store_nothing_runs_and_nothing_is_asked() {
         let vault = access(&env, platform, types(&[]));
         vault.forget_lock();
         assert!(!vault.exists() && !vault.needs_passphrase());
-        assert_eq!(vault.read("secret", NAME).await, Read::Missing);
+        assert_eq!(vault.read("secret", NAME).await, StoreRead::Missing);
         assert_eq!(vault.remove("secret", NAME).await, Ok(false));
         assert_eq!(vault.list().await, Ok(Listed::default()));
         assert_eq!(vault.names_if_open(), Some(Vec::new()));
@@ -628,7 +628,7 @@ async fn the_functions_on_a_store() {
     assert!(file.starts_with(&vault_folder(&env)) && fs::exists(&file).unwrap());
     assert_eq!(vault.remove("secret", "JIRA_TOKEN").await, Ok(true));
     assert_eq!(vault.remove("secret", "JIRA_TOKEN").await, Ok(false));
-    assert_eq!(vault.read("secret", "JIRA_TOKEN").await, Read::Missing);
+    assert_eq!(vault.read("secret", "JIRA_TOKEN").await, StoreRead::Missing);
     // A damaged entry: the text of a secret, of a login and of another type, and its place in the list.
     let damaged = [file, vault.item_path("login", "shop/jira").await.unwrap()];
     for file in &damaged {
@@ -636,7 +636,7 @@ async fn the_functions_on_a_store() {
     }
     let told = format!("{NAME}: the remembered value cannot be read; replace it with ksproxy secrets set {NAME}");
     assert_eq!(vault.read("secret", NAME).await, failed(&told));
-    let told = Read::Failed {
+    let told = StoreRead::Failed {
         error: "the remembered login of shop/jira cannot be read; the next login replaces it".to_owned(),
         damaged: true,
     };
@@ -1070,18 +1070,25 @@ async fn the_defaults() {
     let before = now_ms();
     let vault = VaultAccess::new(env.clone(), types(&["pw", "pw"])).unwrap();
     vault.write("secret", NAME, &"v1".into()).await.unwrap();
-    let Read::Value { written, .. } = vault.read("secret", NAME).await else {
+    let StoreRead::Value { written, .. } = vault.read("secret", NAME).await else {
         panic!("no value");
     };
     assert!(ksp_base::time::date_ms(&written.into()).unwrap() >= before);
     assert_eq!(read_key(&env)["scrypt"]["N"], 131_072);
 }
 
-#[test]
-fn a_read_hides_its_value() {
-    let shown = format!("{:?} {:?} {:?}", value(VALUE), failed(LOCKED), Read::Missing);
-    assert_eq!(
-        shown,
-        format!("Value(***, {NOW_TEXT}) Failed({LOCKED}, damaged false) Missing")
-    );
+// As the browser login and a reconnect hold it.
+#[tokio::test]
+async fn through_the_trait_of_ksp_base() {
+    let (_temp, env) = keychain_store("darwin").await;
+    let vault: Arc<dyn Store> = Arc::new(access(&env, "darwin", types(&[])));
+    assert_eq!(vault.write("login", "shop/jira", &json!({"a": 1})).await, Ok(()));
+    assert!(matches!(
+        vault.read("login", "shop/jira").await,
+        StoreRead::Value { .. }
+    ));
+    assert_eq!(vault.read("secret", NAME).await, value("v1"));
+    let file = vault.item_path("login", "shop/jira").await.unwrap();
+    assert!(fs::exists(file).unwrap());
+    assert_eq!(vault.item_path("other", "a").await, no("an unknown type of entry"));
 }

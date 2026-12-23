@@ -6,10 +6,10 @@ use super::*;
 use crate::fakes;
 use crate::temp::Temp;
 use crate::vault_access::{
-    ASK_AGAIN, ASK_NEW_PASSPHRASE, ASK_PASSPHRASE, LOCKED, Numbers, Read as Got, Settings, VaultAccess,
-    WRONG_PASSPHRASE,
+    ASK_AGAIN, ASK_NEW_PASSPHRASE, ASK_PASSPHRASE, LOCKED, Numbers, Settings, VaultAccess, WRONG_PASSPHRASE,
 };
 use ksp_base::js;
+use ksp_base::traits::StoreRead;
 use serde_json::{Value, json};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -642,12 +642,12 @@ async fn store(fake: &Fake, temp: &Temp) -> VaultAccess {
     VaultAccess::with(fakes::env(temp, &[]), fake.terminal.clone(), settings).unwrap()
 }
 
-fn is_value(got: &Got) -> bool {
-    matches!(got, Got::Value { value, .. } if value == "v1")
+fn is_value(got: &StoreRead) -> bool {
+    matches!(got, StoreRead::Value { value, .. } if value == "v1")
 }
 
-fn is_locked(got: &Got) -> bool {
-    matches!(got, Got::Failed { error, .. } if error == LOCKED)
+fn is_locked(got: &StoreRead) -> bool {
+    matches!(got, StoreRead::Failed { error, .. } if error == LOCKED)
 }
 
 #[tokio::test]

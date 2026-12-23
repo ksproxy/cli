@@ -3,14 +3,13 @@
 
 use crate::cleared::{Cleared, clear_value};
 use crate::secret_command::{SECRET_MAX_BYTES, SecretRun, UNUSABLE_VALUE, ValueOf, run_secret_command, value_of};
-use crate::vault_access::{Read, VaultAccess};
 use ksp_base::Env;
 use ksp_base::credentials::{Reference, Source};
 use ksp_base::js::error_code;
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::refs::secret_name_of;
 use ksp_base::time::{iso_string, now_ms};
-use ksp_base::traits::{Boxed, Hook, OwnerTerminal, Stop, Typed};
+use ksp_base::traits::{Hook, OwnerTerminal, Stop, Store, StoreRead, Typed};
 use ksp_base::trust::{ReadError, read_limited_file};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -24,22 +23,6 @@ mod tests;
 // Variables that make bash run a file first, or trace its commands with their values: a bash source never gets them.
 const BASH_SETTINGS: [&str; 5] = ["BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "BASH_XTRACEFD"];
 
-/// The store, as far as the sources need it: `VaultAccess`, or what a reconnect puts around it to be told of each use.
-pub trait Store: Send + Sync {
-    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Read>;
-    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
-}
-
-impl Store for VaultAccess {
-    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Read> {
-        Box::pin(self.read(kind, name))
-    }
-
-    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>> {
-        Box::pin(self.write(kind, name, value))
-    }
-}
-
 /// What the sources of one project are made of. It has no `Debug`.
 pub struct Sources {
     /// The variables read at start.
@@ -48,6 +31,7 @@ pub struct Sources {
     pub commands: BTreeMap<String, Vec<String>>,
     /// The environment of a command: that of start without the credential variables.
     pub command_env: Env,
+    /// `VaultAccess`, or what a reconnect puts around it.
     pub vault: Arc<dyn Store>,
     pub terminal: Arc<dyn OwnerTerminal>,
     /// A name that nothing gives is asked for, when the terminal can ask.
@@ -246,11 +230,11 @@ impl SecretSources {
         }
         let name = &item.name;
         match self.with.vault.read("secret", name).await {
-            Read::Failed { error, .. } => Kept::Failed(error),
+            StoreRead::Failed { error, .. } => Kept::Failed(error),
             // A whole file cannot be typed into the one-line question.
-            Read::Missing if item.whole => Kept::Missing { unasked: false },
-            Read::Missing => self.ask_owner(name, about).await,
-            Read::Value {
+            StoreRead::Missing if item.whole => Kept::Missing { unasked: false },
+            StoreRead::Missing => self.ask_owner(name, about).await,
+            StoreRead::Value {
                 value: Value::String(value),
                 written,
             } if !value.is_empty() => {
@@ -258,7 +242,7 @@ impl SecretSources {
                 Kept::Value(value.into(), "store")
             }
             // ksproxy writes a secret only as a text that is not empty.
-            Read::Value { .. } => Kept::Failed(format!(
+            StoreRead::Value { .. } => Kept::Failed(format!(
                 "{name}: the remembered value cannot be read; replace it with ksproxy secrets set {name}"
             )),
         }
