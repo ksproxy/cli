@@ -1,6 +1,6 @@
 // Writes random requests with what `fetch` of Node puts on the wire for them, or null where it refuses to send:
 // [method, path, headers, body or null, the request as one text of bytes with PORT for the port]. The server is one of
-// this script on 127.0.0.1. Recorded with Node 22 (undici 6); Node 24 and 26 were not tried.
+// this script on 127.0.0.1. Recorded with Node 24.24.0 (undici 7.30.0).
 //
 //   node rust/crates/base/tests/data/make-fetch-cases.mjs [count] [seed] [file]
 //
