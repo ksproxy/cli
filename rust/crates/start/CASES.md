@@ -52,7 +52,7 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | --- | --- |
 | the stand-in kinds meet the contract | the stand-in kind of the Rust tests, `tests/support/tunnelled.rs` |
 | a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh | `open::a_stream_kind_gets_connect_the_trial_runs_through_it_and_close_leaves_no_ssh` |
-| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | `open::a_listener_kind_gets_host_port_and_hold_and_the_listener_takes_only_while_held`; not down: the health round of `start` |
+| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | `open::a_listener_kind_gets_host_port_and_hold_and_the_listener_takes_only_while_held`; not down: `tunnel::a_tunnel_that_is_down_is_not_held` |
 | tunnelControl and holdTunnel of an entry without a tunnel, or of none | `ksp-agent` |
 | a first server that failed skips the target with the text of ssh, and says that it was the first server, never its host | `open::a_first_server_that_failed_skips_the_target_with_the_text_of_ssh_and_never_its_host_twice` |
 | tunnelTo: a refusal, a throw, another shape and a broken address each skip the target, and nothing opens | `open::a_refusal_of_the_address_skips_the_target_and_nothing_opens`; a throw and another shape cannot be written in Rust, a broken address is the connector of `ksp-ssh` |
@@ -154,3 +154,14 @@ The tables of the JavaScript files of `start` are being written; the cases below
 | start-inproc: health checks report a lost and a recovered connection | `start::a_lost_connection_is_reported_down_and_its_return_up` |
 | start-inproc: a stop while an ssh target is opening closes that connection again | `start::a_stop_while_a_target_opens_closes_it_again_and_opens_no_other` |
 | start: the lines of the calls and the counts of CLOSED | `start::the_calls_that_others_write_in_the_log_are_shown_and_counted` |
+
+## What a review found unseen in the tunnel and the routes
+
+| Case | Covered by |
+| --- | --- |
+| a check that ends after the close, or meets it, leaves a closed tunnel down | `tunnel::a_check_that_ends_after_the_close_leaves_the_tunnel_down`, `tunnel::a_close_that_meets_a_check_leaves_the_tunnel_down` |
+| the stop of a call ends its run on the last server | `tunnel_faults::the_stop_of_a_call_ends_its_run` |
+| a doctor run: the ssh of the tunnel of a cluster may ask | `route_faults::the_ssh_of_a_tunnel_of_its_own_may_ask_at_a_doctor_run` |
+| the proxy of a cluster: the time and the stop of the run, the saved password of its tunnel | `route_faults::the_proxy_of_a_cluster_is_given_the_time_of_the_run_to_start`, `route_faults::the_stop_of_the_run_ends_the_start_of_the_proxy_of_a_cluster`, `route_faults::the_saved_password_of_the_tunnel_of_a_cluster_is_looked_up` |
+| openAgain: the stop, the lookup and the name reach the shared connections | `route_faults::the_stop_of_a_reconnect_ends_its_ssh`, `route_faults::a_reconnect_looks_up_with_its_own_access_and_logs_in_under_its_name`, `route_faults::a_password_that_a_reconnect_did_not_need_is_said_under_its_name` |
+| routesOf: the ports of the owner have their routes too | `route_faults::the_ports_of_the_owner_have_their_routes_too` |
