@@ -248,7 +248,11 @@ impl Follow {
     }
 }
 
-/// A follower that runs, on a thread of its own. Its drop ends it: nothing more is read, and the files are closed.
+/// A follower that runs, on a thread of its own.
+///
+/// - `stop` blocks: it waits for a look that is under way and reads the rest on the calling thread. Async code calls it
+///   in `spawn_blocking` or `block_in_place`, and `on_entry` never calls it: it would wait for itself.
+/// - Its drop does not wait: the entry that is under way ends, nothing comes after it, and the files are closed.
 pub struct Follower {
     follow: Arc<Mutex<Follow>>,
     cut: Arc<AtomicBool>,

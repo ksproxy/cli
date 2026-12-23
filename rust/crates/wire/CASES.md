@@ -163,3 +163,52 @@ Recorded answers (`the_recorded_answers`): `renamedFile`. Random: `random_logs_a
 | a line longer than MAX_LINE_BYTES is dropped whole, and eachLine gives the end of the last whole line | `a_line_that_is_too_long_is_dropped_whole` |
 | a file renamed by another process with no new file yet: its rest is read, then the new file when it comes | `a_renamed_file_without_a_new_one_is_read_to_its_end` |
 | stop(false) reads nothing more and closes the renamed files it holds | `a_stop_without_a_read_reads_nothing_more`, `a_stop_closes_the_renamed_files` |
+
+## test/review.test.js
+
+Recorded answers (`the_recorded_answers`): `buildRequest`, `parseAnswer`, `judge`. Random: `random_review` (3,000 answers of a model, 500 verdicts, 2,500 requests to the server as raw bytes in pieces, 1,500 replies to `ask_review`). What sends the request (`fetch`) is an argument, `ModelClient`; the one of the program **waits** for `http::send`.
+
+| Case | Covered by |
+| --- | --- |
+| the request holds only the model and two messages, with the command as data | `the_golden_request`, `the_recorded_answers` |
+| the instructions say that a word written as ?name=value is the query of an HTTP request | `the_golden_request` |
+| parseAnswer accepts the object alone or wrapped in text, and tidies the reason | `an_answer_is_an_object_in_any_text`, `random_review` |
+| parseAnswer returns null for anything else | `an_answer_is_an_object_in_any_text`, `random_review` |
+| askModel posts to chat/completions with the key and returns the answer | `the_model_gets_the_key_in_a_header_alone`; the URL `chat/completions` under the base and the redirect that is an error **wait** for `http::send` in the trunk |
+| askModel sends no authorization header without a key | `the_model_gets_the_key_in_a_header_alone` |
+| askModel reports every failure as a problem without leaking the key | `each_failure_of_a_model_is_a_problem` |
+| askModel stops reading an answer that never ends at the size limit | `each_failure_of_a_model_is_a_problem` |
+| askModel really stops at the timeout | `a_model_is_stopped_at_its_time_limit_and_by_a_stop` |
+| askModel stops at the timeout even when fetch ignores the signal | `a_model_is_stopped_at_its_time_limit_and_by_a_stop` |
+| askModel stops when the stop signal fires, and does not start when it already has | `a_model_is_stopped_at_its_time_limit_and_by_a_stop` |
+| judge approves only an allow whose certainty is accepted | `the_recorded_answers`, `a_review_without_what_it_accepts_approves_nothing`, `random_review` |
+
+## test/review-socket.test.js
+
+The socket itself (mode, an old file, a link in its place, the texts of its errors) is in `src/unix.rs`. More than the JavaScript tests: `a_client_that_ends_its_side_gets_only_an_answer_that_is_there`, `an_approval_after_the_limit_is_too_late`, `a_server_that_is_dropped_ends_its_reviews_and_its_socket`.
+
+| Case | Covered by |
+| --- | --- |
+| an approved command comes back approved, and the socket is private | `an_approval_and_a_refusal_come_back` |
+| a refusal carries the short reason | `an_approval_and_a_refusal_come_back` |
+| the same command is asked once; a failure is asked again | `a_command_is_asked_once_and_a_failure_again` |
+| the call budget of a reviewer is enforced | `the_budget_of_a_reviewer_is_kept_over_its_targets` |
+| the answer cache keeps the newest 500 commands | `the_newest_500_answers_are_kept` |
+| an unknown target and a malformed request are refused | `an_unknown_target_and_a_broken_request_are_refused` |
+| a local command is reviewed only for a program the user listed, whatever the request claims | `a_kind_can_refuse_on_the_server_whatever_the_request_claims` |
+| a request that is not JSON, too large or never finished gets no approval | `a_request_that_is_broken_too_long_or_too_slow_gets_no_approval` |
+| a client that leaves while the model is asked does not upset the server | `a_client_that_leaves_does_not_end_the_review` |
+| startReviewServer replaces a stale socket file and fails cleanly when it cannot listen | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`, `a_socket_is_private_and_goes_with_its_listener` |
+| askReview never rejects: no socket, a silent server, a bad reply | `an_ask_never_fails` |
+| a caller that leaves gets not available at once, also when it has left already, and its connection is closed | `a_caller_that_leaves_gets_no_approval_at_once` |
+| close ends a review that is still waiting on the model | `a_close_ends_a_review_that_waits_for_the_model` |
+| identical requests at the same time share one model call, one budget unit and one reply | `equal_requests_at_the_same_time_share_one_call` |
+| a failed call shared by requests at the same time is not kept for later ones | `a_failed_call_that_was_shared_is_not_kept` |
+| a review that throws on the server is answered as not available and the server keeps going | `a_review_that_fails_inside_is_not_available_and_the_server_goes_on` |
+| startReviewServer rejects and stops listening when the socket cannot be made private | `a_socket_that_cannot_be_made_private_is_closed` |
+| askReview answers not available for a request it cannot write, without connecting | `a_subject_that_cannot_be_written_is_not_sent` |
+| askReview accepts an approval only with a real certainty and keeps texts short | `an_ask_never_fails` |
+
+## The other files on reviews
+
+review-audit, review-cli, review-hook-order, review-inventory, review-local, review-start, review-tools and reconnect-review test the parts agent, commands, inventory, local and start.

@@ -4,7 +4,9 @@
 pub mod log_follow;
 pub mod log_format;
 pub mod log_read;
+pub mod review;
 pub mod token;
+mod unix;
 
 #[cfg(test)]
 mod testing;
