@@ -171,6 +171,10 @@ fn a_host_that_node_26_keeps_from_the_proxy_does_not_go_to_it() {
         ("example.com.:80", "web1.example.com."),
         // What Node 24 keeps from it stays so: an address in brackets with its port.
         ("[2001:db8::1]:80", "[2001:db8::1]"),
+        // Under the name it covers as before; Node 24 alone takes the name itself in these two.
+        ("*.web1.", "a.web1"),
+        ("*.web1", "web1"),
+        ("*.web1.", "web1."),
     ] {
         assert!(fetch_goes_direct(entry, host, 80), "{entry:?} {host}");
     }
@@ -181,6 +185,10 @@ fn a_host_that_node_26_keeps_from_the_proxy_does_not_go_to_it() {
         ("2001:db8::2", "[2001:db8::1]"),
         ("db8::1", "[2001:db8::1]"),
         ("x*", "web1.example.com"),
+        // An entry that begins with "*." never covers the name itself in Node 26, also with a dot or an address.
+        ("*.web1.", "web1"),
+        ("*.web1.:80", "web1"),
+        ("*.2001:db8::1", "[2001:db8::1]"),
     ] {
         assert!(!fetch_goes_direct(entry, host, 80), "{entry:?} {host}");
     }

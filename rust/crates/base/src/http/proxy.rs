@@ -196,6 +196,8 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
             }
             _ => (entry.as_str(), Some(port)),
         };
+        // In Node 26 an entry that began with "*." covers only what is under the name, not the name itself.
+        let under_only = name.starts_with("*.");
         let name = name
             .strip_prefix("*.")
             .or_else(|| name.strip_prefix('.'))
@@ -211,7 +213,8 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
             covers(&raw, name)
         };
         let name = plain(name);
-        let newer = name == "*" || (!name.is_empty() && covers(&host, &name));
+        let itself = under_only && host == name;
+        let newer = name == "*" || (!name.is_empty() && !itself && covers(&host, &name));
         wanted == Some(port) && (older || newer)
     })
 }
