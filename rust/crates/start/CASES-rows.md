@@ -1,6 +1,6 @@
 # The cases of the JavaScript tests: `ksp-start`, the rows half
 
-The half of `ksp-start` with the table and rows, the owner's ports, the rule tester and reconnect. The other half has `CASES.md`. "with start": the case runs a whole start; it is done when the other half is in.
+The half of `ksp-start` with the table and rows, the owner's ports, the rule tester and reconnect. The other half has `CASES.md`. A name of a test of another crate has the crate in front of it.
 
 ## test/start-live.test.js (`src/live_tests.rs`)
 
@@ -110,7 +110,7 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 | Case | Test |
 | --- | --- |
 | hideRoute hides hosts, addresses and paths; the fixed reasons stay | ksp-inventory `portforward::tests`; the reasons: `the_fixed_reasons_of_a_stream_are_shown_as_they_are` |
-| routeSaid; the texts of start name the port forward | routeSaid: ksp-inventory; the texts of start.js (`routeText`, `forwardGoneText`, `goneTextOf`): with start |
+| routeSaid; the texts of start name the port forward | routeSaid: ksp-inventory; the texts of start.js, through a real start: rows_forward_cluster `the_trial_and_the_calls_of_a_redis_through_a_cluster_go_over_pod_streams` (the route in the log), `the_proxy_of_the_forwards_goes_and_a_reconnect_of_the_cluster_brings_the_target_back` and `a_cluster_that_is_not_picked_opens_for_the_port_only` (the two texts of a forward that is gone) |
 | hideRoute keeps the text of a missing secret | ksp-inventory `portforward::tests` |
 
 ## Tests of the ports that run a whole start
@@ -135,30 +135,30 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| ksproxy start --portforward with one entry of each of the four forms: each port answers; the rows and the log show name and description only; the agent sees none | with start |
-| a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port | with start |
-| a redis target through a new cluster opens it for the port forwards only; the cluster goes and comes back with a reconnect of the target | with start |
-| a port of a port forward that another project holds, and the tunnel port of a new cluster that another file names, are SKIPPED with the reason | with start |
-| Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left | with start |
-| a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED | with start |
-| a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED | with start |
-| ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description | with start |
+| ksproxy start --portforward with one entry of each of the four forms: each port answers; the rows and the log show name and description only; the agent sees none | rows_forwards `each_of_the_four_forms_opens_its_port_and_the_agent_sees_none` |
+| a new cluster: what a killed run left of it is closed by the next start; it goes and comes back with the reconnect of its port | rows_forwards `what_a_killed_run_left_of_a_new_cluster_is_closed_and_the_reconnect_of_its_port_opens_it_again` |
+| a redis target through a new cluster opens it for the port forwards only; the cluster goes and comes back with a reconnect of the target | rows_forwards `a_redis_target_through_a_new_cluster_comes_back_with_a_reconnect_of_the_target` |
+| a port of a port forward that another project holds, and the tunnel port of a new cluster that another file names, are SKIPPED with the reason | rows_forwards `a_port_and_a_tunnel_port_that_another_project_names_are_skipped_with_the_reason` |
+| Ctrl-C while doctor opens a new cluster of a port forward: it gets no line, nothing more is checked, and nothing is left | ksproxy `forwards_doctor` `ctrl_c_while_doctor_opens_a_new_cluster_of_a_port_forward_leaves_nothing` |
+| a reconnect of a port reads the ports of the other projects again: one that another file names since the start is SKIPPED | rows_forwards `a_reconnect_of_a_port_reads_the_ports_of_the_other_projects_again` |
+| a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED | rows_forwards `a_new_cluster_that_answers_keeps_its_tunnel_and_one_that_is_gone_reads_the_ports_again` |
+| ksproxy doctor tests each new server and cluster of the port forwards, without a host or a path; list names them with their description | ksproxy `forwards_doctor` `doctor_tests_each_new_server_and_cluster_and_list_names_them_with_their_description` |
 
 ### test/portforward-cluster-start.test.js
 
 | Case | Test |
 | --- | --- |
-| a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent | with start |
-| a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED | with start |
-| a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target | with start |
-| the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back | with start |
-| Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone | with start |
-| ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes | with start |
-| ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot | with start |
-| a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN | with start |
-| a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN | with start |
-| a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port | with start |
-| session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster | with start |
+| a redis target through a cluster: the trial and the calls go over pod streams; nothing of the entry reaches the agent | rows_forward_cluster `the_trial_and_the_calls_of_a_redis_through_a_cluster_go_over_pod_streams` |
+| a way through a cluster that opens slowly: the OPENING row of its target shows the description alone; one that fails ends with SKIPPED | rows_forward_cluster `a_slow_way_through_a_cluster_shows_an_opening_row_and_one_that_fails_ends_with_skipped` |
+| a cluster whose rules write: nothing about a moved service, for a target or a port of the owner; a login that fails skips the target | rows_forward_cluster `a_cluster_whose_rules_write_says_nothing_of_a_moved_service_and_a_refused_login_skips_the_target` |
+| the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back | rows_forward_cluster `the_proxy_of_the_forwards_goes_and_a_reconnect_of_the_cluster_brings_the_target_back` |
+| Ctrl-C while the proxy of the forwards starts: the stop ends that start at once, and the proxy is gone | rows_forward_cluster `ctrl_c_while_the_proxy_of_the_forwards_starts_ends_that_start_at_once` |
+| ksproxy doctor of a target through a cluster opens only the proxy of the forwards, and passes | ksproxy `forwards_doctor` `doctor_of_a_target_through_a_cluster_opens_only_the_proxy_of_the_forwards_and_passes` |
+| ksproxy doctor of a target through a cluster with an ssh tunnel opens that tunnel too, and says when it cannot | ksproxy `forwards_doctor` `doctor_of_a_target_through_a_cluster_with_a_tunnel_opens_that_tunnel_too_and_says_when_it_cannot` |
+| a cluster that does not open skips its targets; a reconnect of a cluster that fails leaves them down; a failed reopen of the forwards is a WARN | rows_forward_cluster `a_cluster_that_does_not_open_skips_its_targets_and_a_failed_reopen_of_the_forwards_is_a_warning` |
+| a port whose namespace the login may not read is skipped with the reason; a failed stream of an open port says one WARN | rows_forward_cluster `a_namespace_that_may_not_be_read_skips_the_port_and_a_failed_stream_says_one_warning` |
+| a kubernetes target that is not picked opens for the port forwards only: no row, proxy or line of it for the agent; its health and reconnect are those of the port | rows_forward_cluster `a_cluster_that_is_not_picked_opens_for_the_port_only` |
+| session.json follows the state of a port of the owner: down when its cluster goes, up again after a reconnect of the cluster | rows_forward_cluster `session_json_follows_the_state_of_a_port_of_the_owner` |
 
 ## test/rule-tester.test.js (`src/rule_tester_tests.rs`)
 
@@ -190,8 +190,8 @@ Whole starts against the stand-in ssh; the part that `Rows` does alone is tested
 
 | Case | Test |
 | --- | --- |
-| start --view answers the tests of its page | with start |
-| several projects share one page | with start |
+| start --view answers the tests of its page | ksproxy `start_rule_tester` `the_page_of_start_tries_a_command_reads_a_line_and_gets_examples_with_no_audit_entry_and_no_field`; a line of a target that did not open: `rule_tester_tests` `a_line_has_marks_only_when_deciding_again_agrees`; dropped lines: `garbage_is_dropped_and_counted_and_a_known_project_gets_its_tester`; no tester after the end: `a_project_is_tested_on_its_targets_while_it_is_registered` |
+| several projects share one page | ksproxy `start_rule_tester` `several_projects_share_one_page_and_each_test_goes_to_the_start_of_its_project` |
 
 ## test/reconnect-cli.test.js (`src/reconnect_cli_tests.rs`)
 
@@ -367,12 +367,12 @@ The cases under `passphrase::` are Linux only: they are about a store that a pas
 | kubernetes: a reconnect keeps the proxy port, in kubeconfig and in the record, and the old proxy process is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
 | kubernetes: a port that another project took meanwhile skips the target at its reconnect, with the text of start | rows_reconnect_kinds `a_port_that_another_project_took_meanwhile_skips_the_cluster_with_the_text_of_start` |
 | mcp: after a reconnect the tools file holds the new tool list, the session keeps its pid, and ksproxy mcp is told once | rows_reconnect_kinds `after_a_reconnect_the_tools_file_holds_the_new_list_and_the_session_keeps_its_pid` |
-| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | with start: rows_reconnect_kinds `a_reconnect_over_the_budget_of_the_session_cuts_only_its_own_list` (ignored: session.json still names the tools that were cut) |
-| closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | with start |
+| mcp: when the budget of a session runs out at a reconnect, only the list of the target connected again is cut, and each UP count is what the file gives | rows_reconnect_kinds `a_reconnect_over_the_budget_of_the_session_cuts_only_its_own_list` |
+| closeCluster: a proxy that ignores SIGTERM gets SIGKILL, and its exit is waited for before closeCluster ends | ksp-kube `a_proxy_that_ignores_sigterm_gets_sigkill` |
 | kubernetes: a reconnect of a target whose proxy ignores SIGTERM ends UP, and the old proxy is gone | rows_reconnect_kinds `a_reconnect_keeps_the_proxy_port_and_the_old_proxy_is_gone` |
-| kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | with start |
-| kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | with start |
-| kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | with start |
+| kubernetes behind a jump host: a reconnect closes its own ssh connection, so its local port is free for the new one, with the same ports and nothing left | rows_reconnect_jump `a_reconnect_closes_its_own_ssh_connection_so_that_its_local_port_is_free_for_the_new_one` |
+| kubernetes behind a jump host: a stop during the ssh of its reconnect ends that ssh at once, and nothing is left | rows_reconnect_jump `a_stop_during_the_ssh_of_a_reconnect_ends_that_ssh_at_once` |
+| kubernetes behind a jump host: the ssh of a reconnect cannot ask a question, and the ssh at the begin of start is as before | rows_reconnect_jump `the_ssh_of_a_reconnect_cannot_ask_a_question_and_that_of_the_begin_of_start_is_as_before` |
 | kubernetes with fileRoots: a reconnect keeps the record, and --from-file gets the same four answers after it | rows_reconnect_kinds `from_file_gets_the_same_four_answers_after_a_reconnect` |
 | kubernetes with fileRoots: an inventory file that could not be read when start began keeps --from-file refused after a reconnect that follows its fix | rows_reconnect_kinds `an_inventory_that_could_not_be_read_at_the_begin_keeps_from_file_refused_after_its_fix` |
 | kubernetes with fileRoots: while lab is connecting, --from-file is refused as every call, and the record keeps fileRoots and protected | rows_reconnect_kinds `while_the_cluster_is_connecting_from_file_is_refused_as_every_call` |
