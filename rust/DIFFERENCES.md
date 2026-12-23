@@ -82,6 +82,15 @@ Where `decide` of a kind throws, as on a session file that was edited, Node give
 
 A run ends with `kill EPERM` when its program refuses a signal, as one that became another user does (`sudo`). Where another process of its group took the signal, the program has 1 s after a kill to end with its own code, and `kill EPERM` comes only then; Node waits for such a program without end, but for the output limit: there it signals again at the next output, and gives `kill EPERM` then if the group has no other member left. Rust then closes what it read from the program, so one that still writes ends at its next write (a broken pipe); Node keeps reading it while ksproxy runs. Example: `sudo tail -f log` ends with the next line of the log in Rust, and stays in Node.
 
+## A few addresses of odd shapes
+
+`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
+
+## The CA bundle of psql and mysql with `extraCaFiles`
+
+Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
+
+A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
 ## TLS connections of the engines (http, redis)
 
 The TLS library is rustls, with checks beside it for what Node asks and it does not. Rust refuses these, which Node takes:
@@ -111,13 +120,4 @@ A server that offers only old ciphers gives a handshake failure with no code, wh
 - Some damaged zstd replies are read in Rust where Node says `the reply was cut off`: the library checks the content size and the check sum, not all of what libzstd checks inside a block. 121 of 20,000 random bodies with a flipped bit or other damage, all of them of the flipped kind.
 - A reply that does not decode can show more or less of the text before the damage than Node shows.
 - A zstd frame holds its text back until it is past the window of the frame (at most 128 MB, as Node), so the memory of one reply can reach that.
-## A few addresses of odd shapes
-
-`js::url` reads an address as `new URL` of Node does, checked on 1.6 million made at random: one differed, `file:/%2e/C|/x`, where Node writes the drive `C:` and Rust keeps `C|`. A text that holds `x0--` is read by the package `url` alone (the marks that make it read as Node does would be taken for part of it): there `http://xn--a/x0--` is refused in Rust and read in Node, and `http://web1/a:/../x0--` keeps `a:`.
-
-## The CA bundle of psql and mysql with `extraCaFiles`
-
-Node writes into the bundle its own built-in CAs (Mozilla's), those of `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Rust has the built-in ones only as trust anchors, not as certificates (the package that holds them, `webpki-root-certs`, is not on the list), so its bundle holds `NODE_EXTRA_CA_CERTS`, the system's and the extra ones. Example: a server with a public certificate on a machine whose own store has no such root: psql trusts it through the bundle of Node, not through that of Rust. ksproxy's own TLS connections trust the built-in CAs in both.
-
-A certificate that OpenSSL reads and that is no strict DER (a BER form) is refused by Rust with `holds a certificate that cannot be read`.
 

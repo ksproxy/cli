@@ -111,7 +111,7 @@ fn the_bundle_holds_each_certificate_once_and_answers_as_node() {
         Ok(shown(read_extra_cas(&[], read_ca_text)))
     });
     answers::check("trust", "trustExtraCas", |_| {
-        let none = apply_extra_cas(&[], &Env::new(), &|_| {}, |_| Err("called".into()));
+        let none = apply_extra_cas(&[], &Env::new(), &|_| {});
         Ok(if none == Ok(None) {
             Value::Null
         } else {
