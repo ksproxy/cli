@@ -204,7 +204,11 @@ export async function exposeCommand(entries, plan, env, host) {
     }
     // The token is read, and a new one made, only once this listener runs: an expose whose listener is refused never
     // touches the token of the one that runs.
-    if (!said.token(listener.bound, plan.newToken)) return refuse(`${LISTEN}${said.NO_TERMINAL}`);
+    try {
+      if (!said.token(listener.bound, plan.newToken)) return refuse(`${LISTEN}${said.NO_TERMINAL}`);
+    } catch (err) {
+      return refuse(TEXTS.cannotListen(err.message));
+    }
     bound = listener.bound.join(', ');
     rows('session_exposed', (count) => TEXTS.exposed(count, bound));
     timer = said.watchExpiry(host.limits?.warnMs ?? WARN_MS);

@@ -10,7 +10,9 @@ import { listenPath } from '../src/listen.js';
 import { readListener } from '../src/listen-status.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { PROJECT_KEY } from '../src/paths.js';
-import { revokeToken, tokenState } from '../src/token.js';
+import {
+  newToken, revokeToken, tokenPath, tokenState,
+} from '../src/token.js';
 import { KINDS } from '../src/kinds/index.js';
 import { handleMessage } from '../src/mcp.js';
 import { answerCall, callTool } from '../src/tools.js';
@@ -129,6 +131,7 @@ async function call(port, token, name, args, options) {
 
 const logOf = (w, project) => path.join(w.env[STATE_KEY], ...(project === null ? [] : ['p', project]), 'logs', 'audit.log');
 const entriesOf = (w, project) => fs.readFileSync(logOf(w, project), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+const entriesExist = (w, project) => fs.existsSync(logOf(w, project));
 const exposure = (w, project) => entriesOf(w, project).filter((e) => e.event.startsWith('session_') && e.event.includes('expose'));
 
 async function refusedRun(w, args, proc = ttyProcess()) {
@@ -441,4 +444,63 @@ test('--all: tools/list is that of ksproxy mcp, whatever the inventory file says
   assert.deepEqual(unreadable, local.result.tools.map((tool) => tool.name));
   assert.equal(await stop(served), 0);
   assert.equal(await stop(session), 0);
+});
+
+test('each check before it listens: the first failure is printed, exit 1, and the running token stays as it is', async () => {
+  const w = await world();
+  const at = `127.0.0.1:${w.port}`;
+  newToken(w.env);
+  const tokenText = fs.readFileSync(tokenPath(w.env), 'utf8');
+  const cert = path.join(w.base, 'cert.pem');
+  fs.writeFileSync(cert, 'not checked here');
+  const check = async (args, message, proc) => {
+    const { code, out, err } = await refusedRun(w, ['expose', '--all', ...args], proc);
+    assert.equal(code, 1, args.join(' '));
+    if (message instanceof RegExp) assert.match(err, message);
+    else assert.equal(err, `${message}\n`);
+    assert.equal(out, '');
+  };
+  const listen = ['--listen', at];
+  await check([...listen, '--listen', '192.0.2.10:7443'], '--listen: 192.0.2.10 is not a loopback or private address of this machine');
+  await check([...listen, '--tls-cert', `${cert}x`, '--tls-key', cert], `--tls-cert: cannot read ${cert}x`);
+  await check([...listen, '--tls-cert', cert, '--tls-key', `${cert}y`], `--tls-key: cannot read ${cert}y`);
+  await check([...listen, '--tls-cert', cert, '--tls-key', cert], /^--tls-cert and --tls-key cannot be used together: .*\n$/);
+  // Another live listener: refused also with --new-token, so its token stays as it is.
+  fs.writeFileSync(listenPath(w.env), JSON.stringify({ version: 1, pid: process.ppid }));
+  for (const extra of [[], ['--new-token']]) {
+    await check([...listen, ...extra], `another ksproxy expose is listening (pid ${process.ppid})`);
+  }
+  fs.rmSync(listenPath(w.env));
+  assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText);
+  fs.writeFileSync(tokenPath(w.env), 'not a token file');
+  await check(listen, `cannot read ${tokenPath(w.env)}: run expose with --new-token to replace it`);
+  const piped = () => Object.assign(fakeProcess(), { exit: () => {} });
+  await check([...listen, '--new-token'], 'a new token is shown only on a terminal: run this expose once with its output on a terminal', piped());
+  // An unreadable token is replaced with --new-token.
+  const served = await exposeOf(w, ['staging', '--new-token']);
+  assert.ok(served.token);
+  assert.equal(await stop(served), 0);
+});
+
+test('a token that cannot be made once it listens: the listener is closed again, exit 1', async () => {
+  const w = await world();
+  // A folder where token.json goes: listen.json can still be claimed, so the listener starts.
+  fs.mkdirSync(tokenPath(w.env), { recursive: true });
+  const proc = ttyProcess();
+  assert.equal(await main(['expose', 'staging', '--listen', `127.0.0.1:${w.port}`, '--new-token'], w.env, { process: proc }), 1);
+  assert.match(proc.stdout.text, /^\[listen\] listening on /);
+  assert.match(proc.stderr.text, /^\[listen\] cannot listen: /);
+  assert.equal(fs.existsSync(listenPath(w.env)), false);
+  assert.equal(listenerTotal(proc), 0);
+  assert.equal(entriesExist(w, 'staging'), false, 'no row says that anything was exposed');
+});
+
+test('the expiry warning: at the start and on each tick of host.limits.warnMs', async () => {
+  const w = await world();
+  const day = 24 * 60 * 60 * 1000;
+  newToken(w.env, new Date(Date.now() - 350 * day));
+  const served = await exposeOf(w, ['staging'], { limits: { warnMs: 20 } });
+  const warning = /^\[listen\] the token expires on \d{4}-\d\d-\d\d; type new-token to replace it$/gm;
+  await waitFor(() => (served.proc.stdout.text.match(warning) ?? []).length >= 3, 5000, 'three warnings');
+  assert.equal(await stop(served), 0);
 });

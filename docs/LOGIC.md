@@ -13079,6 +13079,7 @@ flowchart TD
     E5 -->|"no"| E6["listening, the counts of each project with countText, then a line for each that runningSession says is not running"]
     E6 --> E7{"token of terminalLines: false?"}
     E7 -->|"yes"| X3["LISTEN a new token is shown only on a terminal, 1"]
+    E7 -->|"it threw: no token can be written"| X2
     E7 -->|"no"| E8["an EXPOSED row in the log of each project, watchExpiry, and with a terminal on stdin the typed new-token"]
     E8 --> E9["wait: a signal gives 0; a crash, a closed output or a line that cannot be written gives 1"]
     E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a CLOSED row in each log, remove the handlers"]
