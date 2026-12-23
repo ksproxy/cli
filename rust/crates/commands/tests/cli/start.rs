@@ -260,7 +260,7 @@ async fn log_and_check_refuse_extra_ca_file_as_any_flag_they_do_not_know() {
 }
 
 // A start that runs through the command line, with the stand-in ssh: its host, its end and what it wrote.
-struct Running {
+pub(crate) struct Running {
     signals: ProcessSignals,
     out: Arc<Keep>,
     err: Arc<Keep>,
@@ -268,7 +268,7 @@ struct Running {
 }
 
 impl Running {
-    async fn new(w: &World, args: &[&str]) -> Running {
+    pub(crate) async fn new(w: &World, args: &[&str]) -> Running {
         let out = Arc::new(Keep::default());
         let err = Arc::new(Keep::default());
         let signals = ProcessSignals::listen().unwrap();
@@ -292,7 +292,7 @@ impl Running {
         run
     }
 
-    async fn stop(self) -> (i32, String) {
+    pub(crate) async fn stop(self) -> (i32, String) {
         self.signals.send(Signal::Interrupt);
         until("the run to end", || self.done.is_finished()).await;
         let code = self.done.await.unwrap();
