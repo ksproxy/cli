@@ -493,6 +493,16 @@ fn a_manifest_root_written_through_a_link_is_the_folder_that_the_link_leads_to()
         at.said(&format!("{w}/link/../st"), &format!("{w}/st/x")),
         "-f: outside manifestRoots"
     );
+    // The file of that folder is allowed where it is not the state folder.
+    let mut elsewhere = Linked::new("root-elsewhere");
+    elsewhere
+        .1
+        .insert("KSPROXY_STATE_DIR".into(), format!("{}/st", elsewhere.0));
+    let v = &elsewhere.0;
+    assert_eq!(
+        elsewhere.said(&format!("{v}/link/../st"), &format!("{v}/real/st/key")),
+        "allowed"
+    );
 }
 
 #[test]
