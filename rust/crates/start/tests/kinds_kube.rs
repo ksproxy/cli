@@ -8,6 +8,8 @@ mod fake;
 mod kinds;
 #[path = "support/kubectl.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -48,10 +50,7 @@ async fn a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_o
     let mut world = World::new(&json!({}));
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a port")
-        .port();
+    let port = pick::free_port();
     inventory(
         &world,
         &json!({ "targets": { "kubernetes": [
@@ -129,7 +128,7 @@ fn rejected(port: u16) -> World {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_open_keeps_of_a_cluster_is_warned_about_and_recorded() {
-    let world = rejected(free_port());
+    let world = rejected(pick::free_port());
     let running = run(&world.env, kinds::all(), |_| {});
     ready(&running).await;
     let lines = rows(&running.err.text());
@@ -154,7 +153,7 @@ async fn what_open_keeps_of_a_cluster_is_warned_about_and_recorded() {
 #[ignore = "needs Node: KSPROXY_NODE"]
 async fn a_cluster_that_rejects_the_credential_is_that_of_node() {
     // The same port for both, which run one after the other: it is in the lines.
-    let port = free_port();
+    let port = pick::free_port();
     let (ours, theirs) = (rejected(port), rejected(port));
     let script = Script {
         format: None,
@@ -163,11 +162,4 @@ async fn a_cluster_that_rejects_the_credential_is_that_of_node() {
         stop: Signal::Interrupt,
     };
     compare(&ours, &theirs, &script).await;
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a port")
-        .port()
 }

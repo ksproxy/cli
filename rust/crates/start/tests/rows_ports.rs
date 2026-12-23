@@ -4,6 +4,8 @@
 
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/relay.rs"]
 mod relay;
 #[path = "support/session.rs"]
@@ -262,15 +264,6 @@ async fn a_wrong_name_is_refused_and_a_start_without_a_terminal_names_the_flag()
     );
 }
 
-fn ports(count: usize) -> Vec<u16> {
-    let held: Vec<_> = (0..count)
-        .map(|_| TcpListener::bind("127.0.0.1:0").expect("a port"))
-        .collect();
-    held.iter()
-        .map(|l| l.local_addr().expect("its address").port())
-        .collect()
-}
-
 // The service behind the streams: each line PING is answered with PONG.
 fn service() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -383,7 +376,7 @@ async fn reconnect(env: &Env, name: &str) -> (i32, String, String) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them() {
-    let [admin_port, jump_port] = ports(2)[..] else {
+    let [admin_port, jump_port] = pick::ports(2)[..] else {
         panic!("two ports")
     };
     let inventory = json!({
@@ -519,7 +512,7 @@ async fn all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_with_only_ports_starts_and_one_taken_is_skipped() {
-    let port = ports(1)[0];
+    let port = pick::ports(1)[0];
     let s = streams(&json!({"portforwards": {"ssh": [
         {"name": "admin-ui", "to": "db1.example.com:5433", "host": "bastion1", "localPort": port}]}}));
     let run = started(&s.env, false, named(&["admin-ui"], &[]));
@@ -552,7 +545,7 @@ async fn a_project_with_only_ports_starts_and_one_taken_is_skipped() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_named_port_opens_alone_with_no_target_and_beside_the_flag_of_a_kind() {
-    let [admin_port, other_port] = ports(2)[..] else {
+    let [admin_port, other_port] = pick::ports(2)[..] else {
         panic!("two ports")
     };
     let s = streams(&json!({
@@ -656,7 +649,7 @@ fn entry(name: &str, local: u16) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is() {
-    let [admin_port, ops_port, busy_port] = ports(3)[..] else {
+    let [admin_port, ops_port, busy_port] = pick::ports(3)[..] else {
         panic!("three ports")
     };
     let mut admin = entry("admin-ui", admin_port);
@@ -751,7 +744,7 @@ async fn the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_with_only_ports_that_ends_on_its_own_stops_the_others() {
-    let port = ports(1)[0];
+    let port = pick::ports(1)[0];
     let ops = json!({"portforwards": {"ssh": [entry("ops-ui", port)]}});
     let shop = json!({"http": [{"name": "api", "baseUrl": "https://api.example.com/", "allow": ["GET /x"]}]});
     let s = projects(&[("ops", ops), ("shop", shop)], &[]);

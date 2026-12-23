@@ -2,6 +2,7 @@
 //! never a value.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ksp_base::traits::Stop;
 use ksp_base::{Env, Object};
@@ -47,7 +48,12 @@ type OnAddress = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
 /// The page is killed when a run drops it, and it passes on what it was told in a process of its own: after the word of a
 /// stop it gets this long.
-pub(crate) const LAST_WORD: std::time::Duration = std::time::Duration::from_millis(200);
+pub(crate) const LAST_WORD: Duration = Duration::from_millis(200);
+
+/// What is left of that time `now`, for a page that was told at `told`.
+pub(crate) fn left_of(told: Instant, now: Instant) -> Duration {
+    LAST_WORD.saturating_sub(now.saturating_duration_since(told))
+}
 
 const WEB_ENDED: &str = "WARN the web page has ended";
 
@@ -96,4 +102,23 @@ pub(crate) async fn open_web_page(
         }
     });
     Some(Arc::new(page))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{LAST_WORD, left_of};
+
+    // The time of the word counts from when the page was told, so that a stop that took longer does not wait again.
+    #[test]
+    fn what_is_left_of_the_time_of_the_last_word() {
+        let told = Instant::now();
+        assert_eq!(left_of(told, told), LAST_WORD);
+        assert_eq!(
+            left_of(told, told + Duration::from_millis(50)),
+            LAST_WORD - Duration::from_millis(50)
+        );
+        assert_eq!(left_of(told, told + LAST_WORD * 3), Duration::ZERO);
+    }
 }

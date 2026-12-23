@@ -8,6 +8,8 @@ mod fake;
 mod kinds;
 #[path = "support/kubectl.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -82,11 +84,7 @@ impl Folders {
         ] {
             self.world.env.insert(key.to_owned(), value.to_owned());
         }
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-            .expect("a port")
-            .local_addr()
-            .expect("a port")
-            .port();
+        let port = pick::free_port();
         json!({ "name": name, "kubeconfig": kubeconfig, "proxyPort": port, "description": "lab cluster", "allow": ["get ..."] })
     }
 

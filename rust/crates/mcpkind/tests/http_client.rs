@@ -2198,3 +2198,48 @@ async fn the_headers_of_a_cancel_are_made_inside_the_scope_of_the_call() {
     // The Ctrl-C cancelled the question and nothing else.
     assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
 }
+
+// Makes one call inside the scope of a reconnect. The headers of the second request of that call ask a question, as a
+// login that is renewed with a locked store does; the first is the call itself. The request is sent by a task that the
+// call began, so the Ctrl-C typed there cancels the question and nothing else only if that task counts for the scope.
+async fn asked_in_the_second_request(given: Value) {
+    let console = Arc::new(Typed::default());
+    let terminal = Arc::new(Terminal::with(console.clone()));
+    // Not counted before the call: connecting makes requests of its own.
+    let requests = Arc::new(AtomicUsize::new(100));
+    let answered = Arc::new(Mutex::new(Vec::new()));
+    let made: Headers = {
+        let (terminal, requests, answered) = (terminal.clone(), requests.clone(), answered.clone());
+        Arc::new(move || {
+            let (terminal, requests, answered) = (terminal.clone(), requests.clone(), answered.clone());
+            Box::pin(async move {
+                if requests.fetch_add(1, Ordering::SeqCst) == 1 {
+                    let (_keep, stop) = watch::channel(false);
+                    let answer = terminal.ask_alone("passphrase: ", stop).await;
+                    let cancelled = matches!(answer, ksp_base::traits::Typed::Cancelled);
+                    answered.lock().unwrap().push(cancelled);
+                }
+                Ok(vec![("authorization".to_owned(), AUTH.to_owned())])
+            })
+        })
+    };
+    let (_server, client) = open_with(given, |options| options.headers = made).await;
+    requests.store(0, Ordering::SeqCst);
+    let work = Box::pin(async {
+        client.call_tool("tool_1", &Map::new(), within(20000)).await;
+        wait_for("the question", || !answered.lock().unwrap().is_empty()).await;
+    });
+    terminal.ctrl_c_cancels(None, None, work).await;
+    assert_eq!(*answered.lock().unwrap(), [true]);
+    assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_headers_of_an_answer_to_the_server_are_made_inside_the_scope_of_the_call() {
+    asked_in_the_second_request(json!({ "era": "legacy", "sse": true, "pingClient": true })).await;
+}
+
+#[tokio::test]
+async fn the_headers_of_a_session_renewal_are_made_inside_the_scope_of_the_call() {
+    asked_in_the_second_request(json!({ "era": "legacy", "expireAt": [1] })).await;
+}
