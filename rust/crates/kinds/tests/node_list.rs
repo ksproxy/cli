@@ -57,7 +57,10 @@ fn texts(kind: &dyn Kind) -> Value {
     }
     if let Some(close) = kind.close_limit() {
         out.insert("closeLimit".into(), close.name.into());
-        out.insert("closeMs".into(), u64::try_from(close.limit.as_millis()).expect("ms").into());
+        out.insert(
+            "closeMs".into(),
+            u64::try_from(close.limit.as_millis()).expect("ms").into(),
+        );
     }
     if kind.brokered() {
         out.insert("brokered".into(), true.into());

@@ -6,8 +6,20 @@ use ksp_base::traits::Kinds;
 
 /// The keys of src/kinds/index.js, in its order.
 pub const KEYS: [&str; 14] = [
-    "ssh", "kubernetes", "local", "http", "command", "elasticsearch", "rabbitmq", "redis", "postgres", "mysql",
-    "sqlite", "mongodb", "kafka", "mcp",
+    "ssh",
+    "kubernetes",
+    "local",
+    "http",
+    "command",
+    "elasticsearch",
+    "rabbitmq",
+    "redis",
+    "postgres",
+    "mysql",
+    "sqlite",
+    "mongodb",
+    "kafka",
+    "mcp",
 ];
 
 /// The kinds that are not in `all()` yet. Their places hold the stand-ins of `ksp-base` here: real names and tools,
@@ -20,11 +32,7 @@ pub fn full() -> Kinds {
     let stand_in = stand_ins::kinds();
     Kinds(
         KEYS.iter()
-            .map(|key| {
-                real.shared(key)
-                    .or_else(|| stand_in.shared(key))
-                    .expect("a kind")
-            })
+            .map(|key| real.shared(key).or_else(|| stand_in.shared(key)).expect("a kind"))
             .collect(),
     )
 }
