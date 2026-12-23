@@ -269,6 +269,47 @@ async fn a_stream_that_is_dropped_kills_its_ssh_at_once_and_what_it_started() {
     until("the end of both", || all_gone(&fake)).await;
 }
 
+/// A stream whose service sent more than fits and that nobody reads, so that every pipe on the way is full.
+async fn with_unread_output() -> (Service, Fake, TunnelStream, i32) {
+    let service = Service::new(|mut socket| async move {
+        let data = many_bytes();
+        for _ in 0..4 {
+            if socket.write_all(&data).await.is_err() {
+                return;
+            }
+        }
+        sleep(Duration::from_secs(60)).await;
+    })
+    .soon()
+    .await;
+    let fake = streams(Some(&service), &[]);
+    let stream = open(&fake);
+    let pid = pid_of(&fake).soon().await;
+    until("the connection", || service.open() == 1).await;
+    sleep(Duration::from_millis(500)).await;
+    (service, fake, stream, pid)
+}
+
+#[tokio::test]
+async fn a_stream_destroyed_with_much_output_that_nobody_read_closes() {
+    let (_service, _fake, stream, pid) = with_unread_output().await;
+    let handle = stream.handle();
+    handle.destroy();
+    handle.closed().soon().await;
+    assert_eq!(handle.exited().soon().await, None);
+    until("the end of the ssh", || pid_gone(pid)).await;
+}
+
+#[tokio::test]
+async fn a_stream_whose_ssh_ended_while_its_output_waited_closes_once_destroyed() {
+    let (_service, _fake, stream, pid) = with_unread_output().await;
+    let handle = stream.handle();
+    session::signal(pid, libc::SIGKILL).unwrap();
+    until("the end of the ssh", || pid_gone(pid)).await;
+    handle.destroy();
+    handle.closed().soon().await;
+}
+
 #[tokio::test]
 async fn an_ssh_whose_output_ended_is_told_that_its_input_ended() {
     let service = Service::new(|mut socket| async move {
