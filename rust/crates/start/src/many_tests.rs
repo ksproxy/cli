@@ -950,3 +950,32 @@ async fn a_page_that_does_not_open_leaves_the_run_without_one() {
     got.signals.send(Signal::Interrupt);
     assert_eq!(got.ended().await.0, Ok(0));
 }
+
+#[tokio::test]
+async fn a_named_file_that_others_can_change_and_a_ca_file_that_is_not_there_stop_before_anything_opens() {
+    let refused = async |w: &World| {
+        let got = run(w, &[Some("shop"), Some("ops")], Arc::default(), all());
+        let stand = got.stand.clone();
+        let (code, _, err) = got.ended().await;
+        assert!(stand.given.lock().unwrap().is_empty());
+        (code, err)
+    };
+    let mut keyed = ssh("web2");
+    let w = two();
+    let key = format!("{}/key", w.folder);
+    std::fs::write(&key, "k").unwrap();
+    std::fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o666)).unwrap();
+    keyed["extraCaFiles"] = json!([key]);
+    std::fs::write(format!("{}/c/projects/ops.json", w.folder), js::stringify(&keyed)).unwrap();
+    let (code, err) = refused(&w).await;
+    assert_eq!(code, Ok(1));
+    assert!(err.contains(&key), "{err}");
+    // In a folder that only the owner writes: the access check passes, and the trust of the file fails.
+    let w = two();
+    let mut trusting = ssh("web2");
+    trusting["extraCaFiles"] = json!([format!("{}/no-such-ca.pem", w.folder)]);
+    std::fs::write(format!("{}/c/projects/ops.json", w.folder), js::stringify(&trusting)).unwrap();
+    let (code, err) = refused(&w).await;
+    assert_eq!(code, Ok(1));
+    assert!(err.contains("no-such-ca.pem"), "{err}");
+}
