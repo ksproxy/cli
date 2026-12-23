@@ -1,1 +1,7 @@
-//! The part `wire` of ksproxy (plans: rust, section 2). Nothing is ported yet.
+//! The part `wire` of ksproxy (plans: rust, section 2): the sockets of a session, the network listener with its token,
+//! and the reading of the logs.
+
+pub mod token;
+
+#[cfg(test)]
+mod testing;
