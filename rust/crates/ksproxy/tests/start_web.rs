@@ -164,3 +164,40 @@ fn a_rule_test_of_the_page_is_answered_by_start() {
     assert_ne!(allowed, refused);
     start.stop();
 }
+
+// An open tab of the page, read until the page is gone: what it was told.
+fn tab(port: u16, key: &str) -> std::thread::JoinHandle<String> {
+    let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    socket.set_read_timeout(Some(web::LIMIT)).unwrap();
+    let text = format!("GET /api/stream HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\r\n");
+    socket.write_all(text.as_bytes()).unwrap();
+    // The picture is there before anything is asked of start.
+    let mut first = [0; 64];
+    socket.read_exact(&mut first).unwrap();
+    std::thread::spawn(move || {
+        let mut got = Vec::new();
+        socket.read_to_end(&mut got).ok();
+        String::from_utf8_lossy(&got).into_owned()
+    })
+}
+
+// An open tab hears that start ends before its connection closes, once also where several projects end.
+#[test]
+fn an_open_tab_is_told_that_start_stops() {
+    for several in [false, true] {
+        let world = World::new(TOOL);
+        let mut words = vec!["start", "--all", "--view"];
+        if several {
+            std::fs::create_dir_all(format!("{}/c/projects", world.folder)).unwrap();
+            std::fs::write(format!("{}/c/projects/shop.json", world.folder), TOOL).unwrap();
+            words.push("--all-projects");
+        }
+        let mut start = Start::new(&world, &words);
+        let (port, key) = start.page();
+        until(&start, if several { "2 targets: 2 up" } else { "1 target: 1 up" });
+        let tab = tab(port, &key);
+        start.stop();
+        let told = tab.join().unwrap();
+        assert_eq!(told.matches("\"stopping\":true").count(), 1, "{several}: {told}");
+    }
+}

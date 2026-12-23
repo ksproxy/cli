@@ -26,6 +26,8 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
+        // A stop that was asked, which the page of this run is told of; a project of start_many leaves the page to it.
+        let told = self.stopping.load(Ordering::SeqCst) && self.ended.is_none() && self.page.get().is_some();
         // Dropped last, also when a step before it panics.
         let _remains = Remains(self.folders.get().cloned());
         self.request_stop(None, true);
@@ -112,6 +114,9 @@ impl Run {
         let askpass = lock(&self.askpass).take();
         if let Some(askpass) = askpass {
             askpass.close().await;
+        }
+        if told {
+            tokio::time::sleep(super::page::LAST_WORD).await;
         }
     }
 
