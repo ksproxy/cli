@@ -110,6 +110,35 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | a reconnect opens with its own stop, lookup and name | `routes::a_reconnect_opens_with_its_own_stop_lookup_and_name` |
 | the routes of the ports of the owner come last | `routes::the_routes_of_the_ports_of_the_owner_come_last` |
 
+## start: test/start.test.js
+
+| Case | Covered by |
+| --- | --- |
+| start --all opens the targets, serves the session and shuts down cleanly | `start_cli::all_opens_the_targets_serves_the_session_and_shuts_down_cleanly` |
+| SIGTERM shuts down the same way | `start_cli::a_terminate_and_a_hang_up_shut_down_the_same_way` |
+| SIGUSR1 does not open the inspector of a running start, and start keeps running | Root: the program ignores SIGUSR1 as `bin/ksproxy.js` does |
+| a stale session is cleaned up and replaced | `start_cli::a_stale_session_and_a_stale_socket_are_cleaned_and_replaced` |
+| start --ssh with an unknown name fails and lists the known names | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1` |
+| start without flags and without a terminal asks for a selection flag | the same test |
+| start --ssh web1 exits 1 when nothing could be opened | `start_cli::a_start_that_can_open_nothing_says_so_and_gives_1` |
+| a target that fails to open is skipped and the rest stay up | the same test, and `start::a_target_that_does_not_open_is_skipped_and_a_start_with_none_ends_with_1` |
+| a socket path that is too long is reported before anything is opened | `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
+| an invalid inventory is reported and start exits 1 | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1` |
+| SIGHUP shuts down the same way | `start_cli::a_terminate_and_a_hang_up_shut_down_the_same_way` |
+| a stale socket is closed with -O exit and removed when start begins | `start_cli::a_stale_session_and_a_stale_socket_are_cleaned_and_replaced` |
+| the session records when the process started | the same test (a time of the past); the field itself: `ksp-base` |
+| a write error on stdout shuts start down and cleans up | `start::an_output_that_fails_stops_the_session` |
+| after a hard kill the next start reaps the leftover proxy | Root: it needs a process to kill |
+| one session prints the standard lines, reports DOWN and UP, and closes with counts | `start_cli::one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts` |
+| --verbose adds the rule and sizes, and failed calls are counted as failed | `start_cli::verbose_adds_the_rule_and_sizes_and_a_failed_call_is_counted` |
+| without --verbose the rule is not printed | `start_cli::one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts` |
+| a timed-out call prints TIMEOUT and an unreachable program prints ERROR, both counted as failed | `start_cli::a_timed_out_call_and_one_without_its_program_are_shown_and_counted_as_failed` |
+| kube states that are not up are reported as WARN lines, an empty allowlist too | `start_cli::a_cluster_that_is_not_up_is_a_warn_line_and_its_empty_allow_list_too` |
+| an ssh target with an empty allowlist warns before it opens | `start_cli::an_ssh_target_with_an_empty_allow_list_warns_before_it_opens` |
+| a log larger than 5 MiB is rotated to a stamped file when start begins, and that file is kept | `start_cli::a_log_over_5_mib_is_rotated_at_a_start_and_a_small_one_is_not` |
+| the health check never runs two checks at once and does not delay shutdown | `start_cli::the_health_check_never_runs_two_checks_at_once_and_does_not_delay_the_end` |
+| reapStaleProxies only kills a live, matching proxy process | `ksp-kube` |
+
 ## start: whole sessions
 
 Against Node itself (`KSPROXY_NODE=... -- --ignored`): `tests/node.rs` (four sessions) and `tests/node_random.rs` (one per seed): the audit log, both streams, the answers of the calls and of reconnect, session.json and AGENT.md.
@@ -118,10 +147,6 @@ The tables of the JavaScript files of `start` are being written; the cases below
 
 | Case | Covered by |
 | --- | --- |
-| start: --all opens the targets, serves the session and shuts down cleanly | `start::a_start_opens_its_targets_writes_the_session_and_closes_at_a_ctrl_c` |
-| start: SIGTERM and SIGHUP shut down the same way, each with its reason | `start::a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_reason`, `start::a_hang_up_stops_with_its_own_reason` |
-| start: a target that fails to open is skipped and the rest stay up; with none, exit 1 | `start::a_target_that_does_not_open_is_skipped_and_a_start_with_none_ends_with_1` |
-| start: unknown names, no selection without a terminal, an empty name list, an invalid and a missing inventory, a broken project name | `start::what_stops_a_start_before_it_opens_anything_is_said_and_gives_1`, `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
 | start-inproc: the answers of the picker decide what opens; a cancel | `start::the_answers_of_the_picker_decide_what_opens_and_a_cancel_selects_nothing` |
 | start-inproc: a live session blocks a second start | `start::a_second_start_of_the_same_folder_is_refused_and_a_signal_names_the_reason` |
 | start-inproc: a socket path that is too long | `start::a_missing_inventory_is_reported_and_a_state_folder_that_is_too_long_before_anything_opens` |
