@@ -49,7 +49,6 @@ pub const NO_USER: &str = " names no user; the target needs credentials.user and
 pub const NO_PASSWORD: &str = " holds no password; add credentials.password to the target";
 pub const NO_DATABASE: &str = " names no database; add \"database\" to the target";
 pub const USER_WITHOUT_PASSWORD: &str = " names a user without a password; add credentials.password to the target";
-pub const NO_LOGIN: &str = " holds no login";
 
 /// Items joined as English: "a", "a or b", "a, b or c".
 fn listed<S: AsRef<str>>(items: &[S], word: &str) -> String {
