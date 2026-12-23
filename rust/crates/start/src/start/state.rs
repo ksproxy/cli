@@ -345,6 +345,15 @@ impl Run {
         if let Some(reason) = reason {
             lock(&self.reason).get_or_insert_with(|| reason.to_owned());
         }
+        // A stop ends the table without a summary: every line after it is a log line. Before the run says that it stops:
+        // a clean-up that hears it goes on at once, and would let the table write a summary that the handler of Node,
+        // which runs in one piece, never lets through.
+        if !ended
+            && !self.is_stopping()
+            && let Some(table) = self.out.table()
+        {
+            table.close();
+        }
         if self.stopping.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -355,10 +364,6 @@ impl Run {
             // run.
             self.tell_page(&serde_json::json!({ "stopping": true }));
             let _ = self.told_stop.set(std::time::Instant::now());
-        }
-        // A stop ends the table without a summary: every line after it is a log line.
-        if !ended && let Some(table) = self.out.table() {
-            table.close();
         }
         if ended {
             if let Some(tell) = &self.ended {
