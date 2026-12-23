@@ -520,14 +520,18 @@ mod tests {
     /// The milliseconds that a call takes, as they are when it begins.
     static TAKES: AtomicUsize = AtomicUsize::new(40);
     static SLOW: Repeats = Repeats::new(first, slow);
-    /// The first signal answers as on macOS, where a group of which only the dead leader is left refuses it.
+    /// How the first signal answers for a group of which only the dead leader is left, on every system: true as macOS,
+    /// which refuses it, false as Linux, which takes it.
     static REFUSES: AtomicBool = AtomicBool::new(false);
 
     fn first(leader: i32) -> io::Result<()> {
         if REFUSES.load(Ordering::SeqCst) && has_ended(leader) {
             return Err(io::Error::from_raw_os_error(libc::EPERM));
         }
-        repeat::kill_group(leader)
+        repeat::kill_group(leader).or_else(|error| {
+            let dead = error.raw_os_error() == Some(libc::EPERM) && has_ended(leader);
+            if dead { Ok(()) } else { Err(error) }
+        })
     }
 
     fn slow(groups: &[i32]) {
@@ -554,6 +558,7 @@ mod tests {
         CALLS.lock().unwrap().clear();
         EARLY.store(false, Ordering::SeqCst);
         MOST.store(0, Ordering::SeqCst);
+        REFUSES.store(false, Ordering::SeqCst);
         turn
     }
 
@@ -716,20 +721,30 @@ mod tests {
     #[test]
     fn a_runtime_that_ends_waits_for_a_repeat_that_runs() {
         let _turn = turn();
-        TAKES.store(500, Ordering::SeqCst);
-        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-        let group = runtime.block_on(async {
-            let stream = sh("exec sleep 60");
-            pid(&stream)
-        });
-        while AT_ONCE.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(Duration::from_millis(1));
+        for refuses in [false, true] {
+            CALLS.lock().unwrap().clear();
+            REFUSES.store(refuses, Ordering::SeqCst);
+            TAKES.store(500, Ordering::SeqCst);
+            let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+            let group = runtime.block_on(async {
+                let stream = sh("exec sleep 60");
+                pid(&stream)
+            });
+            while AT_ONCE.load(Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            while !has_ended(group) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            TAKES.store(0, Ordering::SeqCst);
+            drop(runtime);
+            TAKES.store(40, Ordering::SeqCst);
+            // A dead ssh that refuses the second signal needs no second repeat.
+            let want = vec![vec![group]; if refuses { 1 } else { 2 }];
+            assert_eq!(calls(), want);
+            assert!(!EARLY.load(Ordering::SeqCst), "the ssh was let go during the repeat");
         }
-        TAKES.store(0, Ordering::SeqCst);
-        drop(runtime);
-        TAKES.store(40, Ordering::SeqCst);
-        assert_eq!(calls(), [[group], [group]]);
-        assert!(!EARLY.load(Ordering::SeqCst), "the ssh was let go during the repeat");
+        REFUSES.store(false, Ordering::SeqCst);
     }
 
     /// A task that is dropped with its runtime: when the watch over the stream is dropped already, it holds the end up
@@ -814,42 +829,52 @@ mod tests {
     #[test]
     fn a_stream_that_is_dropped_while_its_runtime_ends_leaves_no_repeat() {
         let _turn = turn();
-        let runtime = Builder::new_current_thread()
-            .enable_all()
-            .max_blocking_threads(1)
-            .build()
-            .unwrap();
-        let (release, held) = std::sync::mpsc::channel::<()>();
-        let stream = runtime.block_on(async {
-            tokio::task::spawn_blocking(move || held.recv().ok());
-            sh("exec sleep 60")
-        });
-        let (group, runs) = (pid(&stream), runtime.handle().clone());
-        let (ended, end) = std::sync::mpsc::channel();
-        HELD.store(true, Ordering::SeqCst);
-        std::thread::spawn(move || {
-            // It drops its tasks first, and then waits for the one thread of the pool.
-            drop(runtime);
-            ended.send(()).unwrap();
-        });
-        while AT_ONCE.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(Duration::from_millis(1));
+        for refuses in [false, true] {
+            CALLS.lock().unwrap().clear();
+            REFUSES.store(refuses, Ordering::SeqCst);
+            let runtime = Builder::new_current_thread()
+                .enable_all()
+                .max_blocking_threads(1)
+                .build()
+                .unwrap();
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let stream = runtime.block_on(async {
+                tokio::task::spawn_blocking(move || held.recv().ok());
+                sh("exec sleep 60")
+            });
+            let (group, runs) = (pid(&stream), runtime.handle().clone());
+            let (ended, end) = std::sync::mpsc::channel();
+            HELD.store(true, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                // It drops its tasks first, and then waits for the one thread of the pool.
+                drop(runtime);
+                ended.send(()).unwrap();
+            });
+            while AT_ONCE.load(Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            while !has_ended(group) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            {
+                let _runs = runs.enter();
+                drop(stream);
+            }
+            HELD.store(false, Ordering::SeqCst);
+            // A dead ssh that refuses the second signal needs no second repeat.
+            let want = vec![vec![group]; if refuses { 1 } else { 2 }];
+            let limit = Instant::now() + Duration::from_secs(5);
+            while calls().len() < want.len() && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let done = calls();
+            release.send(()).unwrap();
+            end.recv().unwrap();
+            assert_eq!(done, want, "the end waits for a repeat that nobody does");
+            assert_eq!(calls(), done);
+            assert!(!EARLY.load(Ordering::SeqCst));
         }
-        {
-            let _runs = runs.enter();
-            drop(stream);
-        }
-        HELD.store(false, Ordering::SeqCst);
-        let limit = Instant::now() + Duration::from_secs(5);
-        while calls().len() < 2 && Instant::now() < limit {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let done = calls();
-        release.send(()).unwrap();
-        end.recv().unwrap();
-        assert_eq!(done, [[group], [group]], "the end waits for a repeat that nobody does");
-        assert_eq!(calls(), done);
-        assert!(!EARLY.load(Ordering::SeqCst));
+        REFUSES.store(false, Ordering::SeqCst);
     }
 
     // The same when the streams were dropped before and their ssh are dead: then the end itself has nothing to signal,
