@@ -77,6 +77,7 @@ const ERRORS: [(&str, &str, u16); 7] = [
 const UNSUPPORTED: (&str, &str, u16) = ("unsupported", "this test is not available for this target", 422);
 const NAME_MAX: usize = 200;
 
+#[cfg(test)]
 pub(crate) fn status_of(code: &str) -> Option<u16> {
     let found = ERRORS.iter().find(|(known, ..)| *known == code);
     found.map(|(_, _, status)| *status)

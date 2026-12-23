@@ -2,6 +2,8 @@
 //! serves the page with a new key, and writes its address once on standard output. When start ends, also by kill -9, its
 //! end of the pipe closes, and the page ends at once.
 
+use std::net::TcpListener;
+use std::os::fd::AsFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -10,13 +12,19 @@ use ksp_base::traits::{Boxed, Kinds};
 use ksp_base::{Env, js};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::unix::pipe;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::lock::{limit_heap, lock};
 use crate::page_files::{PageFile, page_files};
 use crate::process::{Lines, MAX_LINE, parse_line};
+use crate::server::{Ask, PageLimits, PageState, start_page};
 use crate::state::{Options, State};
 use crate::tester_route::{Asker, Limits, Sender, SystemClock, TestState};
+
+// The most that the heap of the page process may hold, as --max-old-space-size=64 of Node.
+const MOST_HEAP: usize = 64 * 1024 * 1024;
 
 /// What the page server is started with.
 pub(crate) struct Setup {
@@ -142,7 +150,61 @@ where
 /// makes its own runtime of one thread and reads. Landlock binds the calling thread and those it starts, so **no thread and no runtime may exist
 /// when it is called.**
 pub fn run_page(env: Env, kinds: Kinds) -> i32 {
-    todo!()
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)) else {
+        return 1;
+    };
+    let Ok(port) = listener.local_addr().map(|address| address.port()) else {
+        return 1;
+    };
+    // No lock, no page.
+    if lock(&env, port).is_err() {
+        return 1;
+    }
+    limit_heap(MOST_HEAP);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+        return 1;
+    };
+    runtime.block_on(async {
+        let Some((input, output)) = standard_pipes() else {
+            return 1;
+        };
+        run(env, kinds, input, output, page_server(listener)).await
+    })
+}
+
+// Standard input and output, which start makes as pipes. The features of tokio in this crate have no other way to read
+// them without a thread that stays.
+fn standard_pipes() -> Option<(pipe::Receiver, pipe::Sender)> {
+    let input = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    let output = std::io::stdout().as_fd().try_clone_to_owned().ok()?;
+    let input = pipe::Receiver::from_owned_fd(input).ok()?;
+    let output = pipe::Sender::from_owned_fd(output).ok()?;
+    Some((input, output))
+}
+
+// The page server on the socket that listens already.
+fn page_server(listener: TcpListener) -> Start {
+    Box::new(move |setup: Setup| {
+        Box::pin(async move {
+            let asker = setup.asker;
+            let ask: Ask = Arc::new(move |body: &Value| asker.ask(body));
+            let state = setup.state as Arc<dyn PageState>;
+            let server = start_page(
+                &setup.key,
+                setup.files,
+                state,
+                Some(ask),
+                PageLimits::default(),
+                listener,
+            )
+            .ok()?;
+            let port = server.port();
+            Some(Serving {
+                port,
+                server: Box::new(server),
+            })
+        })
+    })
 }
 
 #[cfg(test)]

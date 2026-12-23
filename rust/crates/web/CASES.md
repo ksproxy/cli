@@ -176,7 +176,7 @@ The recorded answers of `web.lines`, `web.tally` and `web.project-lines` are che
 
 | Test | Rust |
 | --- | --- |
-| the folder of the page holds the files that the server serves, with their types, and nothing else | server step |
+| the folder of the page holds the files that the server serves, with their types, and nothing else | the_program_holds_the_files_of_the_folder_and_nothing_else |
 | no file of the page makes markup from text, runs text as code, writes a style as text or holds an address of the internet | stays JavaScript (the files of the page) |
 | the scan refuses any scheme, a socket, a beacon, and a cookie outside theme.js, theme-init.js and panels.js | stays JavaScript (the files of the page) |
 | the licence comment of the vendored style sheet is the one place of an address: first bytes, first */, Pico only, that file only | stays JavaScript (the files of the page) |
@@ -255,9 +255,9 @@ Tests in `src/tester_route_tests.rs`.
 | the asker: one test with start at a time, the answer of its id only, then the next in the queue | one_test_with_start_at_a_time_and_then_the_next_in_the_queue |
 | the asker: a full queue and more than five a second are busy; a test with no answer in 2 s times out | a_full_queue_and_more_than_five_a_second_are_busy_and_a_test_without_an_answer_times_out |
 | the asker: a send that throws gives timeout, with the real timers | a_send_that_fails_gives_timeout_with_the_real_clock |
-| POST /api/test: its checks and limits, each with a fixed answer; then ask\'s answer | server step |
-| POST /api/test: a body sent in pieces past the limit is cut after the answer | server step |
-| runPage: a test goes to start on standard output, and start\'s answer, {tested}, goes back to the request | page step |
+| POST /api/test: its checks and limits, each with a fixed answer; then ask\'s answer | the_test_route_has_its_checks_and_limits_each_with_a_fixed_answer_then_the_answer_of_ask |
+| POST /api/test: a body sent in pieces past the limit is cut after the answer | a_body_of_a_test_sent_in_pieces_past_the_limit_is_answered_and_cut |
+| runPage: a test goes to start on standard output, and start\'s answer, {tested}, goes back to the request | a_rule_test_goes_to_start_and_its_answer_comes_back; whole::the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input |
 | state.testLine: the call of a line of the log, with what it says; null for anything that is not a call | the_call_of_a_line_of_the_log_for_a_line_test |
 
 ## The lock of the page (no test of Node: Node has no lock)
@@ -268,3 +268,56 @@ Tests in `src/tester_route_tests.rs`.
 | a kernel without Landlock: the lock says why and there is no page | a_system_that_cannot_lock_says_so |
 | the heap of the page has a limit | more_heap_than_the_limit_ends_the_process |
 | folders that are missing are made before the page starts, only in folders of ksproxy | the_folders_that_are_missing_are_made_before_the_page_starts |
+
+## test/web-server.test.js
+
+| Test | Rust |
+| --- | --- |
+| the fixed files need no key, any other path is 404 | the_fixed_files_need_no_key_any_other_path_is_404 |
+| files may be a Map, and no index.html means / is 404 | no_index_html_means_that_the_root_is_404 (the files are a fixed list, not a map) |
+| hostile paths are 404 and never touch the file system | hostile_paths_are_404; the files are in the program |
+| the three api routes need the key, with one text for every failure | the_api_routes_need_the_key_with_one_text_for_every_failure |
+| Host and Origin are checked first, on every route | host_and_origin_are_checked_first_on_every_route |
+| only GET: POST, PUT and HEAD are 405 with Allow: GET | only_get_and_on_the_test_route_only_post |
+| /api/log and /api/record give the data of the state | log_and_record_give_the_data_of_the_state |
+| a project or place that is not valid, a null answer and repeated parameters are 404 | a_project_or_place_that_is_not_valid_a_null_answer_and_repeated_parameters_are_404 |
+| a state that throws gives 500 without text, and the server goes on | a_state_that_fails_gives_500_without_text_and_the_server_goes_on |
+| a stream gives the picture, then each change, as lines | a_stream_gives_the_picture_then_each_change_as_lines |
+| an empty picture still opens the answer | an_empty_picture_still_opens_the_answer |
+| a change given inside open waits for the picture | a_change_given_inside_open_waits_for_the_picture |
+| five tabs: the fifth gets 429, a closed tab frees a slot; open and close once | five_tabs_the_fifth_gets_429_a_closed_tab_frees_a_slot_open_and_close_once |
+| a first picture of 3 MB reaches a slow reader whole and in order, and changes come after it | a_first_picture_of_3_mb_reaches_a_slow_reader_whole_and_in_order_and_changes_come_after_it |
+| a tab that takes nothing for stallMs is cut, and leaves no timer | a_tab_that_takes_nothing_for_the_stall_time_is_cut |
+| a tab that drains again is not cut | a_tab_that_drains_again_is_not_cut |
+| a tab whose waiting changes pass 8 MiB is cut, the others go on | a_tab_whose_waiting_changes_pass_8_mib_is_cut_the_others_go_on |
+| a change that is not JSON ends every tab | no test: a change is a JSON value by its type |
+| undefined, a function and a symbol are not JSON either | no test: a change is a JSON value by its type |
+| a key that is not 64 hex characters is refused by a rejection | a_key_that_is_not_64_hex_characters_is_refused_without_showing_it |
+| Expect is refused with 417 and the safe headers | expect_is_refused_with_417_and_the_safe_headers |
+| garbage on a socket that already has an answer cuts it without a 400 | garbage_on_a_socket_that_already_has_an_answer_cuts_it_without_a_400 |
+| a tab cut while it opens leaves no timer and no state.close inside open | a_tab_cut_while_it_opens_does_not_close_the_state_inside_a_call |
+| a single big change that a fast tab takes does not cut it | a_single_big_change_that_a_fast_tab_takes_does_not_cut_it |
+| a picture that is not JSON ends that tab | no test: the picture is a list of JSON values by its type |
+| a close that throws is ignored | a_close_of_the_state_that_fails_is_ignored |
+| close ends open tabs, can be called twice, and leaves no timer or socket | a_dropped_server_ends_the_open_tabs_and_closes_the_state_once (a close is a drop) |
+| the server listens on 127.0.0.1 only | the_server_listens_on_127_0_0_1_only |
+| a request the parser refuses gets 400 with the safe headers | a_request_that_the_parser_refuses_gets_400_with_the_safe_headers |
+| (no test of Node) the versions, Host, CONNECT, Connection and Keep-Alive of answers, as Node 24 gives them | the_versions_and_the_connection_of_an_answer_are_those_of_node |
+| (no test of Node) a stream for HTTP/1.0 | a_stream_for_http_1_0_is_not_in_chunks |
+| (no test of Node) pipelined requests, a body that is not read | requests_on_one_connection_are_answered_in_turn_and_a_body_is_passed_over |
+| (no test of Node) a request that does not end, an idle connection | a_request_that_does_not_end_is_given_up_and_an_idle_connection_closed |
+
+## test/web-page-process.test.js
+
+| Test | Rust |
+| --- | --- |
+| runPage: the server starts with the key, the ready line goes out once, lines go to state.told | the_server_starts_with_a_new_key_the_ready_line_goes_out_once_and_lines_go_to_the_state |
+| runPage: an error of standard input or of standard output ends it at once | an_error_of_the_output_ends_it_at_once; an input that fails is an input that ends |
+| runPage: a server that cannot start ends it with code 1 and no ready line | a_server_that_cannot_start_ends_it_with_code_1_and_no_ready_line |
+| runPage: standard input ends while the server starts: the server is closed, no ready line | the_input_ends_while_the_server_starts_no_ready_line |
+| runPage with its defaults: a new random key and the files of the page | whole::the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input |
+| pageFiles: the files of the folder with a known type; a placeholder without the folder | the_program_holds_the_files_of_the_folder_and_nothing_else, each_file_has_its_type_and_the_style_of_pico_comes_first; no placeholder: the files are in the program |
+| the state that runPage makes has the methods the server uses; closed, it holds nothing | the trait PageState of server.rs; a_dropped_server_ends_the_open_tabs_and_closes_the_state_once |
+| main.js runs the page: the ready line, the page, and the end with its standard input | whole::the_locked_page_serves_its_files_and_the_log_and_ends_with_its_input |
+| assetFiles: the page files of a program file, the same names and types as pageFiles | the_program_holds_the_files_of_the_folder_and_nothing_else |
+| ownPageFiles: the folder from npm, the assets inside a program file | the_types_are_those_of_node (one way only: include_bytes) |
