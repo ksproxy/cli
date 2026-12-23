@@ -1,6 +1,7 @@
 //! The shared connections of one start, of one doctor run of a project or of `ksproxy portforward` (`sharedMasters` of
 //! src/kinds/engines/tunnel.js): at most one per first server, for the tunnels of the targets.
 
+use crate::fault::{Panicked, caught, caught_call};
 use crate::master::{CloseTimes, GivenUp, OPEN_LIMIT, check_master, close_master, open_master_within};
 use crate::stream::{Place, TunnelStream};
 use crate::tunnel::{jumps_of, not_looked_up, run_args, stream_args};
@@ -23,6 +24,7 @@ pub const MAX_JUMP_CONNECTIONS: usize = 8;
 pub const MAX_TARGET_JUMP_CONNECTIONS: usize = 6;
 
 const NOT_OPEN: &str = "the shared connection is not open";
+const OPEN_FAILED: &str = "the open of the shared connection failed";
 
 /// The route of a target to its service: the checked field `tunnel` (`checks::check_tunnel`), or a port forward.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -252,9 +254,12 @@ impl Inner {
     }
 
     fn remove_key(&self, one: &One) {
-        if let Some(files) = self.private_files() {
-            files.remove_target(&one.key_target());
-        }
+        // A panic there must not keep the connection itself, or the next ones, from their close.
+        let _ = caught_call(|| {
+            if let Some(files) = self.private_files() {
+                files.remove_target(&one.key_target());
+            }
+        });
     }
 
     /// The path of the key: that of its private file for a key from a source, written from the value that is looked up,
@@ -418,6 +423,17 @@ impl Inner {
         self.opened(one, route, how).await
     }
 
+    /// The end of an open that panicked: whatever it made goes, so that the next one begins anew.
+    async fn broken(&self, one: &One) -> Opening {
+        self.remove_key(one);
+        close_master(&one.socket, &one.host, None, &self.env, CloseTimes::default()).await;
+        if let Some(entry) = self.table().entries.get_mut(one.at) {
+            (entry.ok, entry.opened, entry.pid) = (false, false, None);
+            entry.round += 1;
+        }
+        Opening::failed(OPEN_FAILED)
+    }
+
     /// Waits for an open that runs, or gives what the last one gave.
     async fn wait(mut opening: Running) -> Opening {
         let ended = opening.wait_for(Option::is_some).await;
@@ -439,10 +455,16 @@ impl Inner {
             };
             let (inner, route) = (self.clone(), route.clone());
             tokio::spawn(async move {
-                let opening = if again {
-                    inner.reopened(&one, &route, &how).await
-                } else {
-                    inner.opened(&one, &route, &how).await
+                let work = async {
+                    if again {
+                        inner.reopened(&one, &route, &how).await
+                    } else {
+                        inner.opened(&one, &route, &how).await
+                    }
+                };
+                let opening = match caught(work).await {
+                    Ok(opening) => opening,
+                    Err(Panicked) => inner.broken(&one).await,
                 };
                 if let Some(entry) = inner.table().entries.get_mut(at) {
                     entry.busy = false;

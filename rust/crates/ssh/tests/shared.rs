@@ -1096,6 +1096,8 @@ struct Run {
     /// What was asked, said, remembered and removed.
     told: Arc<Mutex<Vec<String>>>,
     on_lookup: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The call that panics, once.
+    fault: Mutex<Option<&'static str>>,
 }
 
 impl Run {
@@ -1105,6 +1107,7 @@ impl Run {
             folder: "/no/folder".into(),
             fails: true,
             told: told.clone(),
+            faulty: Arc::default(),
         };
         Arc::new(Run {
             askpass,
@@ -1113,6 +1116,7 @@ impl Run {
             told,
             stopped: AtomicBool::new(false),
             on_lookup: Mutex::default(),
+            fault: Mutex::default(),
         })
     }
 
@@ -1121,6 +1125,14 @@ impl Run {
         files.told = run.told.clone();
         run.files = Some(Arc::new(files));
         Arc::new(run)
+    }
+
+    fn fault(&self, here: &str) {
+        let hit = {
+            let mut fault = self.fault.lock().unwrap();
+            fault.take_if(|fault| *fault == here).is_some()
+        };
+        assert!(!hit, "a planted fault in {here}");
     }
 
     fn tell(&self, what: String) {
@@ -1166,11 +1178,15 @@ impl Access for Run {
 
 impl Passwords for Run {
     fn askpass(&self) -> Option<Arc<dyn Askpass>> {
+        self.fault("askpass");
         self.askpass.clone()
     }
 
     fn remember<'a>(&'a self, names: &'a [String]) -> Boxed<'a, ()> {
-        Box::pin(async move { self.tell(format!("remember {}", names.join(","))) })
+        Box::pin(async move {
+            self.fault("remember");
+            self.tell(format!("remember {}", names.join(",")));
+        })
     }
 
     fn stopped(&self) -> bool {
@@ -1346,6 +1362,7 @@ struct Files {
     folder: String,
     fails: bool,
     told: Arc<Mutex<Vec<String>>>,
+    faulty: Arc<AtomicBool>,
 }
 
 impl SecretFiles for Files {
@@ -1369,6 +1386,7 @@ impl SecretFiles for Files {
     }
     fn remove_target(&self, target: &str) -> bool {
         self.told.lock().unwrap().push(format!("remove {target}"));
+        assert!(!self.faulty.load(Ordering::SeqCst), "a planted fault in remove_target");
         true
     }
 }
@@ -1378,6 +1396,7 @@ fn files(fake: &Fake, fails: bool) -> Files {
         folder: fake.dir.path.clone(),
         fails,
         told: Arc::default(),
+        faulty: Arc::default(),
     }
 }
 
@@ -1473,4 +1492,47 @@ async fn a_close_during_the_lookup_of_a_key_opens_nothing() {
     *run.on_lookup.lock().unwrap() = Some(Box::new(move || drop(masters.close_all())));
     assert_eq!(w.masters.open(&key_from_source(), None).soon().await, closed());
     assert_eq!(w.fake.calls().len(), 0);
+}
+
+// A fault in the code of the run fails that open only: a reconnect tries again, and a connection that was up already
+// does not stay behind.
+#[tokio::test]
+async fn an_open_that_panics_can_be_tried_again() {
+    let (w, run, _helper) = asking(Ok((VALUE, "store")));
+    let why = failed("the open of the shared connection failed");
+    for fault in ["askpass", "remember"] {
+        *run.fault.lock().unwrap() = Some(fault);
+        let host = route(fault, &[]).host;
+        let to = TunnelRoute {
+            host: host.clone(),
+            ..with_password()
+        };
+        assert_eq!(w.masters.open(&to, None).soon().await, why, "{fault}");
+        w.refuses(&route(&host, &[]), NOT_OPEN);
+        until("the end of what it made", || fs::metadata(w.socket(&host)).is_err()).await;
+        let again = w.masters.open_again(&to, None, run.again()).soon().await;
+        assert!(again.is_ok(), "{fault}: {again:?}");
+        assert!(w.masters.check(&host).soon().await);
+    }
+    w.masters.close_all().soon().await;
+    assert_eq!(w.fake.steps().iter().filter(|step| *step == "-M").count(), 3);
+}
+
+#[tokio::test]
+async fn a_panic_at_the_removal_of_a_key_leaves_no_connection_open() {
+    let fake = streams(None, &[("PROCESS", STAYS)]);
+    let keys = files(&fake, false);
+    let faulty = keys.faulty.clone();
+    let run = Run::with_files(keys, Ok(("", "")));
+    let w = World::with(fake, Some(run));
+    let hosts = ["bastion1", "bastion2"].map(|host| route(host, &[]));
+    let mut pids = Vec::new();
+    for host in &hosts {
+        assert_eq!(w.masters.open(host, None).soon().await, ok());
+        let pid: i32 = fs::read_to_string(w.socket(&host.host)).unwrap().parse().unwrap();
+        pids.push(pid);
+    }
+    faulty.store(true, Ordering::SeqCst);
+    w.masters.close_all().soon().await;
+    until("the end of both", || pids.iter().all(|pid| pid_gone(*pid))).await;
 }

@@ -2,9 +2,9 @@
 //! a program.
 
 use crate::askpass::listen_error;
+use crate::fault::caught_call;
 use ksp_base::traits::RouteStream;
 use std::collections::{HashMap, HashSet};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::copy_bidirectional;
@@ -91,7 +91,7 @@ impl Inner {
         }
         // It is code of the route: a panic there costs this client, as an error does, and not the port. Nothing of the
         // listener is half done meanwhile.
-        let Ok(Ok(stream)) = catch_unwind(AssertUnwindSafe(connect)) else {
+        let Ok(Ok(stream)) = caught_call(connect) else {
             return;
         };
         let (end, ends) = watch::channel(false);

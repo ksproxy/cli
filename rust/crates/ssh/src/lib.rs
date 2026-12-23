@@ -6,6 +6,7 @@ mod alone;
 pub mod askpass;
 pub mod connection_words;
 mod error_lines;
+mod fault;
 pub mod init;
 mod kind;
 pub mod listener;

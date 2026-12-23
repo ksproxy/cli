@@ -992,3 +992,35 @@ async fn a_helper_that_is_dropped_without_its_close_leaves_nothing() {
     assert!(fs::metadata(&path).is_err() && fs::metadata(&program).is_err());
     drop(root);
 }
+
+// A fault in the code that asks the owner ends its own login: the question is not open any more, and the ssh is told.
+#[tokio::test]
+async fn a_question_that_panics_ends_its_login_only() {
+    let w = World::new();
+    let faults: [Option<Arc<dyn Questions>>; 2] = [
+        other(|_, _, _| async { panic!("a planted fault in a question") }),
+        Some(Arc::new(Faulty)),
+    ];
+    for fault in faults {
+        let login = w.login(fault);
+        login.started(10);
+        let asked = asks(&*login, 10, Q_HOST_KEY);
+        assert_eq!(raw(socket(&*login), &asked).soon().await, "");
+        assert!(!login.question_open());
+        assert_eq!(result(&*login), (false, false, why(HELPER_NO_ANSWER)));
+        assert!(is_aborted(&login.stop()));
+    }
+    let next = w.login(None);
+    next.started(10);
+    let asked = asks(&*next, 10, Q_PASSWORD);
+    assert_eq!(raw(socket(&*next), &asked).soon().await, answer_line(VALUE));
+    w.server.close().soon().await;
+}
+
+struct Faulty;
+
+impl Questions for Faulty {
+    fn ask<'a>(&'a self, _: Question<'a>) -> Boxed<'a, Answered> {
+        panic!("a planted fault before a question")
+    }
+}
