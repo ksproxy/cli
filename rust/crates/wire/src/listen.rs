@@ -296,7 +296,7 @@ fn origin(from: &str, client: &str) -> Object {
 }
 
 // The errors are those of Node's OpenSSL, and name no file and no part of the key.
-fn tls_acceptor(tls: &Tls) -> Result<TlsAcceptor, String> {
+pub(crate) fn tls_acceptor(tls: &Tls) -> Result<TlsAcceptor, String> {
     const NO_CERTIFICATE: &str = "error:0480006C:PEM routines::no start line";
     const BAD_CERTIFICATE: &str = "error:068000A8:asn1 encoding routines::wrong tag";
     const BAD_KEY: &str = "error:1E08010C:DECODER routines::unsupported";
