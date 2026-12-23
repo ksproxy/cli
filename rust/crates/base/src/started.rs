@@ -238,14 +238,17 @@ impl Starting {
     }
 }
 
-// Held around a spawn that takes no `Starting`, that of `run_sync`, and by `port_is_held`. The order is `STARTING`,
-// then this; who holds it takes no other lock, awaits nothing and runs nothing.
+// Held around a spawn, and by `port_is_held`. The order is `STARTING`, then this; who holds it takes no other lock,
+// awaits nothing and runs nothing.
 static SPAWNING: Mutex<()> = Mutex::new(());
 
-/// Starts a program of `run_sync`, which also runs under `STARTING` and so cannot take it. `spawn` returns once the
-/// program runs its own file, or failed to.
-pub(crate) fn spawn_beside_looks<T>(spawn: impl FnOnce() -> T) -> T {
-    let _no_look = lock(&SPAWNING);
+/// Starts one program while no other one is being started: `spawn` is the call of the standard library or of tokio,
+/// which returns once the program runs its own file, or failed to. Until then the child holds the pipes that were open
+/// when it was forked, those of a neighbour too, whose output would not end; a Mac can take long over it. A child that
+/// hangs before that, as with a program or a folder on a dead network share, holds up every other start and
+/// `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
+pub fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T {
+    let _no_other = lock(&SPAWNING);
     spawn()
 }
 

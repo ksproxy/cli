@@ -1195,7 +1195,8 @@ async fn a_question_claims_the_signals() {
     env.insert(CHILD.to_owned(), "1".to_owned());
     env.insert("KSPROXY_STATE_DIR".to_owned(), temp.join("state"));
     let program = std::env::current_exe().unwrap();
-    let child = ksp_base::exec::command(program.to_str().unwrap(), &env)
+    let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+    command
         .args([
             "--exact",
             "--nocapture",
@@ -1203,9 +1204,8 @@ async fn a_question_claims_the_signals() {
         ])
         .stdin(side.try_clone().unwrap())
         .stderr(side.try_clone().unwrap())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(std::process::Stdio::piped());
+    let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
     let mut shown = Vec::new();
     let mut piece = [0; 256];
     while !String::from_utf8_lossy(&shown).contains("asked: ") {

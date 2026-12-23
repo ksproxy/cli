@@ -50,6 +50,11 @@ fn command() -> tokio::process::Command {
     command
 }
 
+// One at a time with the others: a child holds the pipes of its neighbours until it runs its own file.
+fn spawn(command: &mut tokio::process::Command) -> tokio::process::Child {
+    ksp_base::started::spawn_alone(|| command.spawn()).expect("the child")
+}
+
 fn got(output: &[u8]) -> String {
     let text = String::from_utf8_lossy(output);
     let line = text
@@ -66,7 +71,7 @@ async fn numbers_from_a_pipe() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command.spawn().expect("the child");
+        let mut child = spawn(&mut command);
         let mut stdin = child.stdin.take().expect("a pipe");
         stdin.write_all(input.as_bytes()).await.expect("written");
         drop(stdin);
@@ -131,7 +136,7 @@ async fn keys_from_a_terminal_and_a_signal() {
         let mut command = command();
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
         command.stdin(end()).stderr(end()).stdout(Stdio::piped());
-        let mut child = command.spawn().expect("the child");
+        let mut child = spawn(&mut command);
         let pid = i32::try_from(child.id().expect("a pid")).expect("a pid");
         let seen = drain(&screen);
         wait_for(&seen, "q cancels)").await;
@@ -163,7 +168,7 @@ async fn what_is_typed_after_the_picker_is_the_next_question_s() {
         command.env(NEXT, "1");
         let end = || Stdio::from(other.try_clone().expect("the terminal"));
         command.stdin(end()).stderr(end()).stdout(Stdio::piped());
-        let mut child = command.spawn().expect("the child");
+        let mut child = spawn(&mut command);
         let seen = drain(&screen);
         wait_for(&seen, "q cancels)").await;
         screen.write_all(b"\r").expect("typed");
@@ -195,10 +200,7 @@ async fn an_input_that_cannot_be_read_fails_the_picker() {
         .stdin(Stdio::from(folder))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let done = tokio::time::timeout(
-        Duration::from_secs(20),
-        command.spawn().expect("the child").wait_with_output(),
-    );
+    let done = tokio::time::timeout(Duration::from_secs(20), spawn(&mut command).wait_with_output());
     let done = done.await.expect("the child ends").expect("the end");
     let got = got(&done.stdout);
     assert!(got.starts_with("Err(\"EISDIR"), "{got}");
@@ -210,7 +212,7 @@ async fn the_rows_are_cut_to_the_width_of_the_terminal() {
     let mut command = command();
     let end = || Stdio::from(other.try_clone().expect("the terminal"));
     command.stdin(end()).stderr(end()).stdout(Stdio::piped());
-    let child = command.spawn().expect("the child");
+    let child = spawn(&mut command);
     let seen = drain(&screen);
     // One sign less than the terminal is wide.
     wait_for(&seen, "\n(up/down or j/k move, space t\r\n").await;

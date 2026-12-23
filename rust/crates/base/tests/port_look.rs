@@ -22,6 +22,17 @@ fn a_free_port_stays_free_while_programs_start() {
                 }
             });
         }
+        // `run` starts its programs under `Starting`, `run_sync` does not.
+        threads.spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            while !over.load(Ordering::Relaxed) {
+                let ran = runtime.block_on(exec::run("true", &[], exec::Options::new(&env)));
+                assert_eq!(ran.exit_code, Some(0));
+            }
+        });
         let begun = Instant::now();
         let (mut looks, mut held) = (0, 0);
         while begun.elapsed() < Duration::from_secs(3) {

@@ -554,7 +554,8 @@ async fn a_call_ends_when_the_process_of_its_session_is_gone() {
     // A process of the test itself stands for the session.
     #[allow(clippy::disallowed_methods)]
     let mut other = std::process::Command::new("sleep");
-    let mut other = other.arg("30").spawn().expect("sleep");
+    other.arg("30");
+    let mut other = ksp_base::started::spawn_alone(|| other.spawn()).expect("sleep");
     let mut session = World::session_value(json!([fake("one")]));
     session["pid"] = other.id().into();
     world.write_session(&session);

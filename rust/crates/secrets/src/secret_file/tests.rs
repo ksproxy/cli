@@ -6,6 +6,7 @@ use ksp_base::{answers, exec};
 use serde_json::json;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::watch;
@@ -192,10 +193,14 @@ fn whatever_the_umask() {
     // The second takes the right to write from the owner too.
     for mask in ["000", "277"] {
         let script = "umask \"$1\"; exec \"$2\" --exact secret_file::tests::whatever_the_umask";
-        let done = exec::command("sh", &env)
+        let mut command = exec::command("sh", &env);
+        command
             .args(["-c", script, "sh", mask, own.to_str().unwrap()])
-            .output()
-            .unwrap();
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+        let done = child.wait_with_output().unwrap();
         let said = String::from_utf8_lossy(&done.stdout).into_owned();
         assert!(done.status.success() && said.contains("1 passed"), "{mask}: {said}");
     }
