@@ -69,6 +69,22 @@ fn names() {
     ] {
         show(&path);
     }
+    std::fs::write(
+        format!("{base}/p.plist"),
+        "<?xml version=\"1.0\"?><plist version=\"1.0\"><string>content of p</string></plist>",
+    )
+    .unwrap();
+    let plist = std::fs::metadata(format!("{base}/p.plist")).unwrap();
+    for path in [
+        format!("{base}/p.plist"),
+        format!("/.file/id=6571367.2{base}/p.plist"),
+        format!("/.file/id=6571367.{}", plist.ino()),
+        format!("file:///.file/id=6571367.{}", plist.ino()),
+        format!("/.nofollow{base}/p.plist"),
+    ] {
+        let out = std::process::Command::new("plutil").arg("-p").arg(&path).output();
+        println!("plutil {path}: {out:?}");
+    }
     for e in std::fs::read_dir("/Volumes").unwrap() {
         show(&e.unwrap().path().to_string_lossy());
     }
