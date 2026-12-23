@@ -144,6 +144,8 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = spawn_alone(|| command.spawn()).ok()?;
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    crate::started::note_spawn(Some(child.id()));
     let deadline = Instant::now() + timeout;
     let (send, receive) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
@@ -610,71 +612,6 @@ fn readable(stream: &Option<impl AsRawFd>) -> bool {
 // which a few reads take; the bound is for a program left behind that goes on writing.
 const LOOKS_AFTER_GRACE: u32 = 64;
 
-// Who holds the other end of the pipe at descriptor `fd` of the process `own`, from what `lsof -nP -F pcfdn` lists:
-// each open end of it, as "pid command fd".
-#[cfg(any(test, all(target_os = "macos", debug_assertions)))]
-fn holders(listing: &str, own: u32, fd: i32) -> Vec<String> {
-    // (pid, command, fd, the pipe, its other end)
-    let mut ends: Vec<(u32, &str, &str, &str, &str)> = Vec::new();
-    let (mut pid, mut command) = (0, "");
-    for line in listing.lines() {
-        let Some((kind, value)) = line.split_at_checked(1) else {
-            continue;
-        };
-        match (kind, ends.last_mut()) {
-            ("p", _) => pid = value.parse().unwrap_or(0),
-            ("c", _) => command = value,
-            ("f", _) => ends.push((pid, command, value, "", "")),
-            ("d", Some(end)) => end.3 = value,
-            ("n", Some(end)) => end.4 = value.strip_prefix("->").unwrap_or_default(),
-            _ => {}
-        }
-    }
-    let fd = fd.to_string();
-    let Some(other) = ends.iter().find(|end| end.0 == own && end.2 == fd).map(|end| end.4) else {
-        return Vec::new();
-    };
-    ends.iter()
-        .filter(|end| !other.is_empty() && end.3 == other)
-        .map(|end| format!("{} {} {}", end.0, end.1, end.2))
-        .collect()
-}
-
-// When a program was started and when its end was noticed, for what is said of a pipe that did not end.
-#[cfg(all(target_os = "macos", debug_assertions))]
-#[derive(Clone, Copy)]
-struct Times {
-    started: Instant,
-    reaped: Option<Instant>,
-}
-
-// A run of the tests on a Mac says who holds a pipe that did not end and has nothing to read: the test that fails then
-// shows it, with process numbers, program names and descriptors alone, since an argument can be a secret. Not in a
-// build for users.
-#[cfg(all(target_os = "macos", debug_assertions))]
-fn say_holders(stream: &Option<impl AsRawFd>, name: &str, child: Option<i32>, looks: u32, times: Times, cut: Instant) {
-    let Some(fd) = stream.as_ref().map(AsRawFd::as_raw_fd) else {
-        return;
-    };
-    let readable = readable(stream);
-    let lived = cut.duration_since(times.started);
-    let noticed = times.reaped.map(|at| at.duration_since(times.started));
-    let env = Env::from([("PATH".into(), "/usr/sbin:/usr/bin:/bin".into())]);
-    // A holder that left while lsof was getting there is not in its list: an empty list is read by these two times.
-    let asked = cut.elapsed();
-    let listed = run_sync("lsof", &["-nP", "-w", "-F", "pcfdn"], &env, Duration::from_secs(10));
-    let answered = cut.elapsed();
-    let listing = listed.map(|(_, out)| String::from_utf8_lossy(&out).into_owned());
-    let held = listing
-        .as_deref()
-        .map(|listing| holders(listing, std::process::id(), fd));
-    eprintln!(
-        "{name} of the program {child:?} did not end: cut {lived:?} after its start, its exit noticed {noticed:?} after \
-         its start, descriptor {fd}, readable {readable} after {looks} looks, lsof started {asked:?} and returned \
-         {answered:?} after the cut, ends of the other side {held:?}"
-    );
-}
-
 async fn read_some<R: AsyncRead + Unpin>(stream: &mut Option<R>, buffer: &mut [u8]) -> usize {
     match stream {
         Some(stream) => stream.read(buffer).await.unwrap_or(0),
@@ -747,10 +684,11 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             return ran;
         }
     };
+    // For what a test run on a Mac says of a pipe that did not end.
     #[cfg(all(target_os = "macos", debug_assertions))]
-    let mut times = Times {
-        started: Instant::now(),
-        reaped: None,
+    let (started_at, mut reaped, mut at_exit) = {
+        crate::started::note_spawn(child.id());
+        (Instant::now(), None, [None, None])
     };
     let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
     let target = Target {
@@ -824,7 +762,13 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 ending.target.exited = true;
                 #[cfg(all(target_os = "macos", debug_assertions))]
                 {
-                    times.reaped = Some(Instant::now());
+                    reaped = Some(Instant::now());
+                    // A pipe with nothing to read is held by someone at this very moment.
+                    let open = [stdout.as_ref().map(AsRawFd::as_raw_fd), stderr.as_ref().map(AsRawFd::as_raw_fd)];
+                    at_exit = [
+                        open[0].filter(|_| !readable(&stdout)).map(|fd| crate::held::look(fd, false)),
+                        open[1].filter(|_| !readable(&stderr)).map(|fd| crate::held::look(fd, false)),
+                    ];
                 }
                 match status {
                     Ok(status) => {
@@ -856,9 +800,15 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 } else {
                     #[cfg(all(target_os = "macos", debug_assertions))]
                     {
-                        let cut = Instant::now();
-                        say_holders(&stdout, "standard output", pid, looks, times, cut);
-                        say_holders(&stderr, "standard error", pid, looks, times, cut);
+                        let open = [
+                            ("standard output", stdout.as_ref().map(AsRawFd::as_raw_fd), readable(&stdout), &at_exit[0]),
+                            ("standard error", stderr.as_ref().map(AsRawFd::as_raw_fd), readable(&stderr), &at_exit[1]),
+                        ];
+                        for (name, fd, readable, at_exit) in open {
+                            if let Some(fd) = fd.filter(|_| !readable) {
+                                crate::held::say(fd, name, pid, looks, started_at, reaped, at_exit.as_deref());
+                            }
+                        }
                     }
                     ran.cut_off = true;
                     break;
@@ -1123,24 +1073,13 @@ mod tests {
         let started = Instant::now();
         let ran = script("cat /dev/zero & cat /dev/zero >&2 & exit 0", options).await;
         assert!(ran.cut_off && ran.truncated);
-        // On a Mac a debug build may ask lsof who holds the pipes.
+        // On a Mac a debug build may look at length for who holds the pipes.
         let limit = if cfg!(target_os = "macos") { 30 } else { 3 };
         assert!(
             started.elapsed() < Duration::from_secs(limit),
             "{:?}",
             started.elapsed()
         );
-    }
-
-    #[test]
-    fn the_holders_of_a_pipe_are_read_from_the_list_of_lsof() {
-        let listing = "p10\ncksproxy\nf7\nd0xaaa\nn->0xbbb\nf8\nd0xccc\nn->0xddd\np11\ncsleep\nf1\nd0xbbb\n\
-            n->0xaaa\nf2\nd0x1\nn/dev/null\np12\ncsh\nf9\nd0xbbb\nn->0xaaa\n\nf\n";
-        assert_eq!(holders(listing, 10, 7), ["11 sleep 1", "12 sh 9"]);
-        assert!(holders(listing, 10, 8).is_empty());
-        assert!(holders(listing, 10, 3).is_empty());
-        assert!(holders(listing, 99, 7).is_empty());
-        assert!(holders("", 10, 7).is_empty());
     }
 
     #[tokio::test]
