@@ -20,6 +20,8 @@ const IDLE_BUFFER: Duration = Duration::from_millis(1000);
 /// How long a closing connection is still read: until nothing came for `QUIET`, and at most `LINGER`.
 const QUIET: Duration = Duration::from_millis(50);
 const LINGER: Duration = Duration::from_millis(1000);
+/// The most pieces of it while many places are taken.
+const PIECES: usize = 16;
 const BUSY: &str = "too many calls at once; try again soon";
 
 /// An answer. A refusal is plain text, and the connection is closed after it, so a body that was not read is not read
@@ -514,15 +516,26 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Connection<S> {
     async fn hang_up(&mut self) {
         self.stream.shutdown().await.ok();
         // What comes after the close would break the connection for a client that did not read its answer yet: it is
-        // read until nothing came for a moment, and never for long.
+        // read until nothing came for a moment, and never for long. While many places are taken, only what is there.
         let until = Instant::now() + LINGER;
-        loop {
+        for piece in 0.. {
             self.buffer.clear();
-            let quiet = Instant::now() + QUIET;
+            let (now, crowded) = (Instant::now(), self.crowded());
+            // The time is looked at here too: a read that never waits would never let it end.
+            if now >= until || crowded && piece >= PIECES {
+                break;
+            }
+            let quiet = now + if crowded { Duration::ZERO } else { QUIET };
             if timeout_at(until.min(quiet), self.fill()).await != Ok(true) {
                 break;
             }
         }
+    }
+
+    // Whether half of the places are taken, of all or of this address.
+    fn crowded(&self) -> bool {
+        let (book, limits) = (self.shared.book(), &self.shared.limits);
+        2 * book.open() >= limits.max_connections || 2 * book.open_of(&self.from) >= limits.max_per_address
     }
 }
 
@@ -550,7 +563,13 @@ impl Drop for Place {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Limits;
+    use super::super::tests::server::world;
     use super::*;
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::ReadBuf;
 
     #[test]
     fn the_date_is_the_text_of_the_header() {
@@ -591,5 +610,56 @@ mod tests {
         assert_eq!(key("[FE80::1%en0]:7443").as_deref(), Some("[fe80::1]:7443"));
         assert_eq!(key("[0:0::1%lo]").as_deref(), Some("[::1]:80"));
         assert_eq!((key("[%lo]:1"), key("[127.0.0.1]:1")), (None, None));
+    }
+
+    // A client that always has more to say, and counts how often it was read.
+    struct Endless(usize);
+
+    impl AsyncRead for Endless {
+        fn poll_read(mut self: Pin<&mut Self>, _: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            self.0 += 1;
+            buffer.put_slice(b"x");
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for Endless {
+        fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(bytes.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn while_places_are_taken_a_flood_is_read_for_16_pieces_only() {
+        // This connection has no place itself: with 0 places they are always crowded.
+        for (max_connections, crowded) in [(0, true), (64, false)] {
+            let world = world();
+            let limits = Limits {
+                max_connections,
+                ..Limits::default()
+            };
+            let listener = world.start(limits).await;
+            let mut connection = Connection {
+                stream: Endless(0),
+                shared: listener.shared.clone(),
+                from: "192.0.2.1".into(),
+                parser: Parser::new(),
+                buffer: Vec::new(),
+            };
+            connection.stream.write_all(b"HTTP/1.1 404").await.unwrap();
+            connection.stream.flush().await.unwrap();
+            connection.hang_up().await;
+            let reads = connection.stream.0;
+            assert!(if crowded { reads == PIECES } else { reads > PIECES }, "{reads}");
+            listener.close().await;
+        }
     }
 }
