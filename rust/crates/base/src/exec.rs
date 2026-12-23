@@ -3,7 +3,7 @@
 use crate::Env;
 use crate::js::{error_code, system_error};
 use crate::session::{self, end_group, signal as send, signal_group};
-use crate::started::{Noted, Program, spawn_beside_looks, starting, take_signals_back};
+use crate::started::{Noted, Program, spawn_alone, starting, take_signals_back};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -143,7 +143,7 @@ pub fn run_sync(program: &str, args: &[&str], env: &Env, timeout: Duration) -> O
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = spawn_beside_looks(|| command.spawn()).ok()?;
+    let mut child = spawn_alone(|| command.spawn()).ok()?;
     let deadline = Instant::now() + timeout;
     let (send, receive) = mpsc::channel();
     if let Some(mut stdout) = child.stdout.take() {
@@ -674,7 +674,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
         ran.spawn_error = Some(format!("spawn {file}: ksproxy is ending"));
         return ran;
     };
-    let mut child = match command.spawn() {
+    let mut child = match spawn_alone(|| command.spawn()) {
         Ok(child) => child,
         Err(err) => {
             let why = error_code(&err).map_or_else(|| err.to_string(), Into::into);
