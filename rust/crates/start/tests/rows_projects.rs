@@ -2,7 +2,7 @@
 
 #[path = "support/fake.rs"]
 mod fake;
-#[path = "support/kubectl.rs"]
+#[path = "support/kubectl_rows.rs"]
 mod kubectl;
 #[path = "support/live_kind.rs"]
 mod live_kind;

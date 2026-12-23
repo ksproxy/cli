@@ -75,6 +75,8 @@ impl Store for NoStore {
 
 /// One open without a tunnel, with what a test puts into its context.
 struct One {
+    /// A stop was asked before the open.
+    stopping: bool,
     folder: Folder,
     kind: Arc<dyn Kind>,
     steer: Arc<Steer>,
@@ -95,6 +97,7 @@ impl One {
         std::fs::create_dir_all(&dir).expect("the session folder");
         let files = Arc::new(PrivateFiles::new(&dir, folder.env()).expect("private files"));
         One {
+            stopping: false,
             folder,
             kind,
             steer,
@@ -127,7 +130,7 @@ impl One {
             lock(&self.lines).push(format!("{} {}", text("event"), text("message")));
         };
         let on_secrets = |secrets: &Env| lock(&self.secrets_seen).push(secrets.clone());
-        let stopping = watch::Sender::new(false);
+        let stopping = watch::Sender::new(self.stopping);
         let mut request = OpenRequest::new(
             self.kind.clone(),
             target,
@@ -260,7 +263,7 @@ async fn a_name_that_could_not_be_asked_may_be_missing_at_a_start_too() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_path_is_in_no_line_and_its_file_goes_with_a_target_that_is_not_open() {
-    let one = One::new();
+    let mut one = One::new();
     *lock(&one.steer.places) = Some("secret KEY".to_owned());
     *lock(&one.steer.warn) = Some("careful".to_owned());
     *lock(&one.steer.notes) = vec!["a note".to_owned()];
@@ -284,6 +287,11 @@ async fn a_private_path_is_in_no_line_and_its_file_goes_with_a_target_that_is_no
     assert!(shown.contains("target_skipped no such key [secret KEY]"), "{shown}");
     assert_eq!(one.private(), 0, "after a failed open");
     *lock(&one.steer.open_fails) = None;
+
+    // A stop asked while the kind opened: what it opened is closed again.
+    one.stopping = true;
+    assert!(matches!(one.open().await, OpenResult::Late));
+    assert_eq!(one.private(), 0, "after a late open");
 }
 
 #[tokio::test(flavor = "multi_thread")]
