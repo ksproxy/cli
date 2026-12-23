@@ -134,6 +134,22 @@ is not tried, as `Host` has no place for a made-up store.
 | a key that was enough | `a_key_that_was_enough_for_the_first_server_says_the_value_not_needed` |
 | reconnect | `a_cluster_that_never_asked_opens_with_a_note_and_a_reconnect_logs_in_with_the_value`, `a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_the_value` |
 
+## tests/kinds_tunnel.rs
+
+The stand-in kind is `support/tunnelled.rs`, put into `Host.kinds`. Calls of its targets are not made: it has no tool of
+its own.
+
+| JavaScript (tunnel-start; doctor is elsewhere) | Test |
+| --- | --- |
+| the first servers, then each target; Ctrl-C | `the_first_servers_open_one_at_a_time_then_each_target_and_a_ctrl_c_closes_all` |
+| a first server that fails; a trial that fails | `a_first_server_that_failed_skips_every_target_behind_it_and_the_others_open`, `a_trial_that_fails_skips_the_target_and_its_open_never_runs_the_route_then_the_service` |
+| a stop in the first-server phase, the trial, open | `a_stop_during_the_first_servers_closes_what_opened_and_opens_no_target`, `a_stop_during_the_trial_closes_the_tunnel_and_open_never_runs`, `a_stop_during_open_closes_again_a_kind_with_a_close_and_one_without` |
+| a dead shared connection; a check that fails once | `a_dead_shared_connection_makes_its_targets_down_and_they_stay_down`, `a_shared_connection_whose_check_fails_once_comes_back_down_then_up` |
+| nothing of the route or the port | `nothing_of_the_route_or_the_port_reaches_the_agent` |
+| a socket path too long | `a_socket_path_of_a_first_server_that_is_too_long_stops_start_before_anything_opens` |
+
+The TLS case is in `tests/kinds_sql.rs`; identityFile and options in `tests/kinds_private.rs`.
+
 ## tests/kinds_local.rs
 
 | JavaScript (local-start) | Test |
