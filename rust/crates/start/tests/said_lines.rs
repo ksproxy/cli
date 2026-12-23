@@ -10,6 +10,8 @@ mod fake;
 mod kubectl;
 #[path = "support/live_kind.rs"]
 mod live_kind;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -328,23 +330,18 @@ async fn a_target_that_opens_before_the_opening_time_has_no_opening_row_and_no_d
     stop(run).await;
 }
 
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ssh_target_and_a_cluster_with_a_tunnel_show_their_opening_rows_at_once() {
     let mut world = world(json!({}));
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
     let lab = |name: &str| {
-        json!({"name": name, "kubeconfig": kubeconfig, "proxyPort": free_port(), "description": "lab cluster",
+        json!({"name": name, "kubeconfig": kubeconfig, "proxyPort": pick::free_port(), "description": "lab cluster",
             "allow": ["get ..."]})
     };
     let mut tunnelled = lab("tun");
     tunnelled["description"] = "tunnelled".into();
-    tunnelled["tunnel"] = json!({"host": "tunhost", "localPort": free_port(), "remote": "127.0.0.1:6443"});
+    tunnelled["tunnel"] = json!({"host": "tunhost", "localPort": pick::free_port(), "remote": "127.0.0.1:6443"});
     let inventory = json!({"ssh": [web1()], "kubernetes": [lab("lab"), tunnelled]});
     std::fs::write(world.folder.at("c/inventory.json"), js::stringify(&inventory)).expect("written");
     let mut env = world.env.clone();

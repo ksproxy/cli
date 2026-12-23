@@ -96,15 +96,7 @@ pub fn ping(port: u16) -> String {
     ask(port, b"PING\n").unwrap_or_else(|e| panic!("port {port}: {e}"))
 }
 
-/// `count` free ports, all held at once while they are chosen.
-pub fn ports(count: usize) -> Vec<u16> {
-    let held: Vec<TcpListener> = (0..count)
-        .map(|_| TcpListener::bind("127.0.0.1:0").expect("a port"))
-        .collect();
-    held.iter()
-        .map(|l| l.local_addr().expect("an address").port())
-        .collect()
-}
+pub use crate::pick::ports;
 
 fn namespace(name: &str) -> String {
     format!("/api/v1/namespaces/{name}")

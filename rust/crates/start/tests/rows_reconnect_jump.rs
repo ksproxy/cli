@@ -3,6 +3,8 @@
 
 #[path = "support/fake.rs"]
 mod fake;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -64,9 +66,7 @@ impl Made {
         let mut world = World::new(&json!({}));
         let kubeconfig = world.folder.at("kube.yaml");
         std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("written");
-        let held = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").expect("a port"));
-        let [proxy_port, local_port] = held.each_ref().map(|l| l.local_addr().expect("its address").port());
-        drop(held);
+        let (proxy_port, local_port) = (pick::free_port(), pick::free_port());
         let mut tunnel = json!({"host": "tunhost", "localPort": local_port, "remote": "127.0.0.1:6443"});
         if options.is_array() {
             tunnel["options"] = options;
