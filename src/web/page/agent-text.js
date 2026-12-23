@@ -1,6 +1,6 @@
 // The text that the Agents screen gives to copy: the command or the JSON that connects an agent. It is built here, in the
 // browser, from the names of the projects and the addresses of the listener, and mirrors claudeCommand and mcpConfig of
-// src/agent-md.js and the command of src/start-many.js (a test compares them for many inputs, so that they never differ).
+// src/agent-md.js and the command of src/listener-lines.js (a test compares them for many inputs, so that they never differ).
 // The page never has the token: the text holds the word TOKEN.
 
 export const TOKEN = 'TOKEN';

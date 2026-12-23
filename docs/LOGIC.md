@@ -12851,19 +12851,19 @@ flowchart TD
     N1["nameOf of a project"] --> N2["its name, or default for null"]
 ```
 
-Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, so the terminal prints a URL on another address when there is one. The listener serves each project with the env from `servedEnvs`: no credential variable of any project whose inventory this start loaded reaches it, and each session holds its own.
+Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, so the terminal prints a URL on another address when there is one. `ksproxy expose` serves each project with the env from `servedEnvs`, of an env less `everyCredential`: no credential variable of any inventory reaches its calls, and each session holds its own.
 
 ## src/listener-lines.js
 
-What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, `projectUrl` the URL that it prints, and `addCommand` the line `claude mcp add ...` that an owner pastes on another machine. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
+What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `ksproxy expose` runs `checkListen` before it listens, which calls `parseAddresses`, `readTls`, `listenerProblem` and `tokenProblem` in order; the first failure stops. `terminalLines` gives what one terminal says about its listener, `projectUrl` the URL that it prints, and `addCommand` the line `claude mcp add ...` that an owner pastes on another machine. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
 
 ### checkListen: the checks before it listens
 
 ```mermaid
 flowchart TD
-    L1["checkListen of plan, env, now, terminal"] --> L2{"3, parseAddresses: each --listen value, parseListen with the interfaces of this machine, throws?"}
+    L1["checkListen of plan, env, now, terminal"] --> L2{"parseAddresses: each --listen value, parseListen with the interfaces of this machine, throws?"}
     L2 -->|"yes"| X1["ERROR: its message, such as --listen: HOST is not a loopback or private address of this machine"]
-    L2 -->|"no"| L3{"4, readTls of the two file names: TLS files given?"}
+    L2 -->|"no"| L3{"readTls of the two file names: TLS files given?"}
     L3 -->|"no"| L6["tls null"]
     L3 -->|"yes"| L4{"the cert file, then the key file: readLimitedFile with pipes, see src/trust.js,<br/>so a process substitution such as a pass command works: can it be read?"}
     L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
@@ -12871,18 +12871,18 @@ flowchart TD
     L4 -->|"yes"| L5["tls: both files as buffers, read once here and kept in memory"]
     L5 --> L10{"createSecureContext of the cert and the key throws?"}
     L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]
-    L10 -->|"no"| L7{"5, listenerProblem: liveListener of env, a live pid in listen.json?"}
+    L10 -->|"no"| L7{"listenerProblem: liveListener of env, a live pid in listen.json?"}
     L6 --> L7
     L7 -->|"yes"| X3["ERROR: another ksproxy expose is listening, pid N"]
     L7 -->|"no"| L11["tokenProblem: tokenState of env at now"]
-    L11 --> L8{"6: no --new-token, and the state is unreadable?"}
+    L11 --> L8{"no --new-token, and the state is unreadable?"}
     L8 -->|"yes"| X4["ERROR: cannot read FILE: run expose with --new-token to replace it"]
-    L8 -->|"no"| L12{"7: a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
+    L8 -->|"no"| L12{"a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
     L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this expose once with its output on a terminal"]
     L12 -->|"no"| L9["OK: the addresses and tls"]
 ```
 
-The exact text of check 5: `another ksproxy expose is listening (pid N)`. Check 5 refuses before anything opens, also with `--new-token`, so the token of the running listener is never replaced from here. Check 4 makes the TLS context the servers will use, so a pair that cannot work together stops the start before any session opens. Check 7 keeps a new token out of a file: with `start ... --listen ... | tee start.log`, the token would be written into `start.log`, so such a start is refused before anything opens, whether the token is missing, revoked or expired, or `--new-token` asks for one.
+`listenerProblem` refuses a second `expose` before it listens, also with `--new-token`, so the token of the running listener is never replaced from here. `readTls` makes the TLS context the servers will use, so a pair that cannot work together stops `expose` before it listens. The last check keeps a new token out of a file: with `ksproxy expose ... | tee expose.log`, the token would be written into `expose.log`, so it is refused, whether the token is missing, revoked or expired, or `--new-token` asks for one.
 
 ### token of terminalLines: the token of a listener that runs
 
@@ -12890,7 +12890,7 @@ The exact text of check 5: `another ksproxy expose is listening (pid N)`. Check 
 flowchart TD
     K1["token of bound and wantsNew"] --> K2["tokenState of the root env, read only now that the listener runs"]
     K2 --> K3{"wantsNew, or the state is not ok: none, revoked, expired or unreadable?"}
-    K3 -->|"yes"| K4{"terminal? Else the token changed since check 7"}
+    K3 -->|"yes"| K4{"terminal? Else the token changed since checkListen"}
     K4 -->|"no"| K5["false: none is made"]
     K4 -->|"yes"| K6["showNewToken, true"]
     K3 -->|"no"| K7["print LISTEN token from DAY, expires DAY, then for each of projects LISTEN NAME: its projectUrl, true"]
@@ -12908,7 +12908,7 @@ flowchart TD
     T5 -->|"yes"| T8{"stdout is a terminal?"}
     T8 -->|"no"| T9["LISTEN a new token is shown only on a terminal, on the real stderr: nothing changes"]
     T8 -->|"yes"| N1["showNewToken with the bound addresses"]
-    N1 --> N2["make: newToken of the root env at now, the old token stops at once, only its digest is kept.<br/>start with host.screen keeps its text in memory, in made"]
+    N1 --> N2["newToken of the root env at now: the old token stops at once, only its digest is kept"]
     N2 -->|"it threw, before anything is printed"| T7["from a typed line: LISTEN cannot make a new token: MESSAGE on the real stderr, the old token stays.<br/>From token: the throw goes on to the caller"]
     N2 --> N3["print LISTEN a new token was made, it is shown only now"]
     N3 --> N4["for each of projects, without any prefix so it can be copied: claude mcp add --transport http ksproxy-NAME URL<br/>--header Authorization: Bearer TOKEN, the URL from projectUrl, ksproxy-default for the default"]
@@ -12918,7 +12918,7 @@ flowchart TD
     W3 -->|"no"| W5["nothing"]
 ```
 
-The exact texts with a semicolon: `[listen] a new token was made; it is shown only now` and `[listen] the token expires on DAY; type new-token to replace it`. The client line is `claude mcp add --transport http ksproxy-shop http://192.168.1.20:7443/p/shop/mcp --header "Authorization: Bearer ksp_…"`. The token is printed only in these lines, once, when it is made, and only when the real stdout is a terminal (`terminal`, its `isTTY` is true): a stdout that is a file or a pipe never gets a token. The one other place is the page of the key `c` of `--interactive`, on a terminal too.
+The exact texts with a semicolon: `[listen] a new token was made; it is shown only now` and `[listen] the token expires on DAY; type new-token to replace it`. The client line is `claude mcp add --transport http ksproxy-shop http://192.168.1.20:7443/p/shop/mcp --header "Authorization: Bearer ksp_…"`. The token is printed only in these lines, once, when it is made, and only when the real stdout is a terminal (`terminal`, its `isTTY` is true): a stdout that is a file or a pipe never gets a token.
 
 ### onEvent and listening
 
@@ -12931,7 +12931,7 @@ flowchart TD
     V2 -->|"no, refused"| V4["print LISTEN refused N wrong token (for 1) or wrong tokens (for more) from ADDRESS"]
 ```
 
-LISTEN is `[listen] `. In `startMany` every line of the listener, the token and the warning goes to the real stdout with no project prefix, one line each. Its errors go to the real stderr through `complain`: `[listen] cannot listen: MESSAGE`, `[listen] cannot make a new token: MESSAGE` and `[listen] a new token is shown only on a terminal`; so does an error that stops the start before any session opens. The listener closes first at every stop: `stopAll` and `relay` close it before any session is told to stop. When no listener was opened, both tell every session at once, with nothing awaited before: a session calls `stopAll` only after a step of its own run, never while `startMany` starts it, so every `host.stop` is there to settle. A new token is made only once `startListener` has resolved, so a start whose listener is refused never replaces the token of the one that runs.
+LISTEN is `[listen] `. Every line of the listener, the token and the warning goes to the standard output of `expose`, one line each, and its errors to standard error. A new token is made only once `startListener` has resolved, so an `expose` whose listener is refused never replaces the token of the one that runs.
 
 ### projectUrl
 
@@ -19148,7 +19148,7 @@ flowchart TD
 
 A file on a server has no program and no protected list in its record, only `onServer: true`, and nothing of its route: the core keeps the route outside the target. The protected list of a file of this machine is written to `session.json` with the record, as the local kind writes its own.
 
-`ksproxy check` has no session, so `forCheck` makes the target that `decide` would see in one: a file on a server is marked `onServer`, and its path, which names a file of the server, is never looked at on this machine; a file here gets the list of `record`, so `check` refuses what `start` refuses. `check` has no `--listen` and no `--extra-ca-file`, so its list leaves out the TLS key of `--listen` and the files of `--extra-ca-file`, which `start` adds.
+`ksproxy check` has no session, so `forCheck` makes the target that `decide` would see in one: a file on a server is marked `onServer`, and its path, which names a file of the server, is never looked at on this machine; a file here gets the list of `record`, so `check` refuses what `start` refuses. `check` has no `--extra-ca-file`, so its list leaves out the files of `--extra-ca-file`, which `start` adds, and the TLS key of a running `ksproxy expose`.
 
 ## src/kinds/engines/mcp-client.js
 
@@ -22437,7 +22437,7 @@ flowchart TD
 
 ## src/web/page/agent-text.js
 
-The text that Agents gives to copy, built in the browser from the names of the projects and the addresses of the listener. It mirrors `claudeCommand` and `mcpConfig` of `src/agent-md.js` and the command of `src/start-many.js`, and a test compares them for many inputs. The page never has the token: the text holds the word `TOKEN`. `serverWords` gives the words that start the server: `ksproxy mcp ...`, or with full paths the words of `claudeCommand`. `shellWord` quotes a word for the shell. `claudeText` is the command for Claude Code and `jsonText` the JSON. `projectUrl` is the address of a project on the listener, as `projectUrl` of `src/start-many.js`, and `remoteText` the text for another machine, one server for each project. `agentText` chooses among them.
+The text that Agents gives to copy, built in the browser from the names of the projects and the addresses of the listener. It mirrors `claudeCommand` and `mcpConfig` of `src/agent-md.js` and `addCommand` of `src/listener-lines.js`, and a test compares them for many inputs. The page never has the token: the text holds the word `TOKEN`. `serverWords` gives the words that start the server: `ksproxy mcp ...`, or with full paths the words of `claudeCommand`. `shellWord` quotes a word for the shell. `claudeText` is the command for Claude Code and `jsonText` the JSON. `projectUrl` is the address of a project on the listener, as `projectUrl` of `src/listener-lines.js`, and `remoteText` the text for another machine, one server for each project. `agentText` chooses among them.
 
 ```mermaid
 flowchart TD
