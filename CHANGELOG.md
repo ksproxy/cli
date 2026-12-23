@@ -7,18 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking: `ksproxy start` and `ksproxy doctor` have no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more.** The network is served by `ksproxy expose`, in a second terminal. One of these options given to `start` or `doctor` ends with exit code 1 and the line to run. The token stays the same, so with the same address and projects your clients keep working.
+
+  | Before | Now: first terminal | Now: second terminal |
+  |---|---|---|
+  | `ksproxy start --all --listen 192.0.2.20:7443` | `ksproxy start --all` | `ksproxy expose default --listen 192.0.2.20:7443` |
+  | `ksproxy start --project shop,ops --all --listen 192.0.2.20:7443` | `ksproxy start --project shop,ops --all` | `ksproxy expose shop,ops --listen 192.0.2.20:7443` |
+  | `ksproxy start --all-projects --all --listen 192.0.2.20:7443` | `ksproxy start --all-projects --all` | `ksproxy expose --all --listen 192.0.2.20:7443` |
+
 ### Added
 
-- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and the `ksproxy expose` command that serves another machine. The page shows no token.
+- **`ksproxy expose ENTRY[,ENTRY...] --listen HOST:PORT` serves only what you name** to the network: a project (`staging`), a kind (`default/ssh`) or one target (`default/ssh/dev`). `--all` serves every target of every project. In zsh, write `staging`, or `'staging/*'` in quotes. It opens no target and asks for no password: it hands each call to the `start` that runs. Stop it, and the targets stay open. See [docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md).
+- **`ksproxy status` shows what is exposed** of each project, and the log of each project says when `expose` began and ended.
+- **`start --interactive`: the key `c` shows how to connect.** It opens a page of plain text to copy from: the address of the web page of `--view`, the command for an agent on this machine, and the `ksproxy expose` line for another machine. It shows no token.
 
 ### Changed
 
-- **Breaking: `start --listen` is now `ksproxy expose`.** `start` has no `--listen`, `--new-token`, `--tls-cert` or `--tls-key` any more, and `doctor` checks no listener. Run `ksproxy start` as before, and in a second terminal `ksproxy expose --all --listen HOST:PORT`, with `--new-token`, `--tls-cert FILE --tls-key FILE` as you gave them to `start`. Name targets in place of `--all` to serve fewer. The token you have stays valid, and the URLs are the same.
 - **`start --interactive`:** in a narrow window the keys bar uses fewer words, so that every key still shows at 80 columns.
 
 ### Fixed
 
-- **`--listen` shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.168.1.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`, and two programs on one computer keep their own names in the log when their `User-Agent` differs.
+- **The network listener shows the name of a client that speaks the MCP version 2026-07-28,** such as a new Claude Code: `[listen] 192.0.2.31 claude-code 2.1 connected`, no longer `unknown`. A client that gives no name is shown by its `User-Agent`, and two programs on one computer keep their own names in the log when their `User-Agent` differs.
 
 ## [0.26.0] - 2026-12-23
 

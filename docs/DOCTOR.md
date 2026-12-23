@@ -96,7 +96,7 @@ $ ksproxy doctor --project a --all-projects
 
 Each one is followed by the usage of ksproxy and exit code 2.
 
-Doctor checks nothing of [`ksproxy expose`](NETWORK-ACCESS.md). Its options end with exit code 1:
+The options of the network are those of [`ksproxy expose`](NETWORK-ACCESS.md) now. Doctor ends with exit code 1:
 
 ```text
 $ ksproxy doctor --listen 127.0.0.1:7443
@@ -120,6 +120,8 @@ Doctor runs them in the order of `start`. A failed one is a `FAIL` with the mess
 1. The inventory of each project loads.
 2. No session of the project runs.
 3. The extra CA files are checked only when some are named (by `extraCaFiles` or `--extra-ca-file`). They are readable regular files of at most 4 MiB that hold certificates.
+
+Doctor checks nothing of the network: [`ksproxy expose`](NETWORK-ACCESS.md) checks its address, its TLS files and its token before it listens.
 
 ## Each target
 

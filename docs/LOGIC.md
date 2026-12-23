@@ -8762,16 +8762,16 @@ flowchart TD
     Z11 -->|"no"| Z5["shutDown: every server closes and every connection is destroyed,<br/>a call still running included: its answer is never sent"]
     Z11 -->|"yes"| Z12{"what comes first?"}
     Z12 -->|"idle: the running count comes to 0, a killed call was audited"| Z5
-    Z12 -->|"closeWaitMs passed, such as for a brokered call: it ends when its session stops, after this close"| Z5
+    Z12 -->|"closeWaitMs passed: a message that does not end"| Z5
     Z5 --> Z6["releaseListen of listen.json"]
     Z6 --> Z7{"it reads as JSON and names the pid of this process?"}
     Z7 -->|"yes"| Z8["removeListen: removed, an error ignored"]
     Z7 -->|"no: no file, not JSON, or the file of another start"| Z9["left as it is"]
 ```
 
-So Ctrl-C ends the programs that calls through the listener run, such as a `local_exec` or an `ssh_exec`, before the start goes on: none keeps running after the start has stopped, whatever its time limit. The answer of a call that was killed may still reach its client just before the connections are cut. A brokered call gets no signal: it runs in its session, which ends it when it stops, so a close with a brokered call running waits `closeWaitMs`.
+So the close ends the programs that calls through the listener run, such as a `local_exec` or an `ssh_exec`: none keeps running after it, whatever its time limit. The answer of a call that was killed may still reach its client just before the connections are cut. A brokered call gets no signal: it runs in its session and goes on to its end or its own time limit. The close does not wait for it, as the wait of the listener for its answer ends at the close (`leave` of `stdioCall`), and the caller is told that the session did not answer.
 
-`listen.json`: `{ version: 1, pid, processStartedAt, addresses, tls, clients }`, `processStartedAt` only when `ps` gave the start time of this process. The claim holds the same record with no addresses and no clients; `ksproxy status` shows the listener once a write gives it its addresses. Only the claim must work; the writes after it are best effort. The listener never writes the token, the Authorization header or a body to it, to an event or to an error text.
+`listen.json`: `{ version: 1, pid, processStartedAt, addresses, tls, keyFile, counts, clients }`, `processStartedAt` only when `ps` gave the start time of this process. The claim holds the same record with no addresses and no clients; `ksproxy status` shows the listener once a write gives it its addresses. Only the claim must work; the writes after it are best effort. The listener never writes the token, the Authorization header or a body to it, to an event or to an error text.
 
 ### liveListener
 
@@ -12978,12 +12978,13 @@ flowchart TD
     E5 -->|"no"| E6["listening, the counts of each project with countText, then a line for each that runningSession says is not running"]
     E6 --> E7{"token of terminalLines: false?"}
     E7 -->|"yes"| X3["LISTEN a new token is shown only on a terminal, 1"]
+    E7 -->|"it threw: no token can be written"| X2
     E7 -->|"no"| E8["an EXPOSED row in the log of each project, watchExpiry, and with a terminal on stdin the typed new-token"]
     E8 --> E9["wait: a signal gives 0; a crash, a closed output or a line that cannot be written gives 1"]
     E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a CLOSED row in each log, remove the handlers"]
 ```
 
-The TLS key file goes into `listen.json` as `keyFile`, an absolute path, or null without TLS: see `withListenerKey` in the `src/tools.js` section. The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_unexposed`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer exposed on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on.
+The TLS key file goes into `listen.json` as `keyFile`, an absolute path, or null without TLS: see `withListenerKey` in the `src/tools.js` section. The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_unexposed`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer exposed on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on. The end of `expose` ends the programs that its calls run, those of `ssh`, `kubectl` and `local`; a brokered call runs in `start` and goes on to its end or its own time limit, as after the end of `ksproxy mcp`. With `--all` the listener gets no `only`, so that its tool list is that of `ksproxy mcp`; the counts are of `exposedOf`.
 
 ## src/terminal.js
 

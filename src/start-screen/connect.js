@@ -5,8 +5,6 @@
 const LABEL_WIDTH = 16;
 const labelled = (label, text) => ` ${label.padEnd(LABEL_WIDTH)}${text}`;
 
-// The line that an owner pastes on another machine, for one project of the listener.
-
 // web is the address of the page of --view, 'ended' once that page has ended by itself, or null without one; local the
 // command for an agent on this machine.
 export function connectLines({ web, local }) {

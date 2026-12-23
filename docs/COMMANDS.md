@@ -16,7 +16,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 |---|---|
 | `ksproxy init` | Write a sample inventory. |
 | `ksproxy start` | Open targets and serve the agent: `--all`, the kind flags, `--portforward` (the [ports for yourself](PORTFORWARDS.md#a-port-for-yourself-localport)), `-v` (more on each line: [what it shows](#the-log)), `--log-format`, `--project`, `--all-projects`, `--extra-ca-file`, `-i` or `--interactive` (a [full screen](START-INTERACTIVE.md), not with `--log-format`). |
-| `ksproxy expose (--all \| ENTRY[,ENTRY...]) --listen HOST:PORT` | Serve named targets of the running `start` to other machines, over HTTP on your local network: `--new-token`, `--tls-cert`, `--tls-key` ([NETWORK-ACCESS.md](NETWORK-ACCESS.md)). It opens no target. |
+| `ksproxy expose ENTRY[,ENTRY...] --listen HOST:PORT` | Serve only the named projects, kinds or targets of the running `start` over HTTP on your local network, from a second terminal. `--all` in place of the list serves everything. Also `--new-token`, `--tls-cert`, `--tls-key` ([NETWORK-ACCESS.md](NETWORK-ACCESS.md)). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy validate [--project NAME \| --all-projects]` | Check that the inventory is well formed and every `secret` and `env` value is provided, without contacting a target ([ksproxy validate](#ksproxy-validate)). |
 | `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |

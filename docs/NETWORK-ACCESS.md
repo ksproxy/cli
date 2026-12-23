@@ -212,7 +212,7 @@ A target that you did not name does not exist for a caller from the network.
 
 ## Stopping and running
 
-- **Stop `expose`** with Ctrl-C in its terminal. The programs of its running network calls end, and no port stays open. The targets stay open, and agents on this machine notice nothing.
+- **Stop `expose`** with Ctrl-C in its terminal. No port stays open. A running `ssh`, `kubectl` or `local` call of the network ends with it. A running call to a database, `http`, `command` or `mcp` target runs in `start`: it goes on to its end or its time limit, as with a local agent. The targets stay open, and agents on this machine notice nothing.
 - **Stop `start`** and the targets close. `expose` keeps listening, and each call answers that no session is active.
 - **Start `start` again** and `expose` serves the new session. You need not restart `expose`.
 - **Without a terminal:** make the token first, in a terminal. Then give `expose` no stdin:

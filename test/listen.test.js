@@ -522,7 +522,7 @@ test('the client record, the connected event and listen.json: its contents, its 
   assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
   assert.equal(listenPath(env), file);
   assert.deepEqual(readJson(file), {
-    version: 1, pid: process.pid, processStartedAt: processStartTime(process.pid), addresses: [`127.0.0.1:${port}`], tls: false, clients: [],
+    version: 1, pid: process.pid, processStartedAt: processStartTime(process.pid), addresses: [`127.0.0.1:${port}`], tls: false, keyFile: null, clients: [],
   });
   assert.deepEqual(listener.bound, [`127.0.0.1:${port}`]);
 
