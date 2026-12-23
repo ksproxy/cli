@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Read;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
@@ -592,6 +593,23 @@ pub fn signal_name(signal: i32) -> Option<&'static str> {
         .map(|&(_, name)| name)
 }
 
+// Whether a read would give something at once: output, or the end of it.
+fn readable(stream: &Option<impl AsRawFd>) -> bool {
+    stream.as_ref().is_some_and(|stream| {
+        let mut asked = libc::pollfd {
+            fd: stream.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: poll reads and writes the one entry that it is given, and with a time of 0 it returns at once.
+        unsafe { libc::poll(&raw mut asked, 1, 0) > 0 }
+    })
+}
+
+// How often the pipes are asked once the grace has passed. A program that has ended leaves no more than one pipe holds,
+// which a few reads take; the bound is for a program left behind that goes on writing.
+const LOOKS_AFTER_GRACE: u32 = 64;
+
 async fn read_some<R: AsyncRead + Unpin>(stream: &mut Option<R>, buffer: &mut [u8]) -> usize {
     match stream {
         Some(stream) => stream.read(buffer).await.unwrap_or(0),
@@ -702,6 +720,7 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
     let mut time_limit = Instant::now().checked_add(options.timeout);
     let (mut kill_at, mut grace_at) = (None, None);
     let mut refused = None;
+    let mut looks = 0;
     while refused.is_none() && (!ending.target.exited || stdout.is_some() || stderr.is_some()) {
         let unanswered = ending.target.unanswered.as_ref().filter(|_| !ending.target.exited);
         let give_up = unanswered.map(|&(until, _)| until);
@@ -755,8 +774,15 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
                 refused = ending.target.signal(libc::SIGKILL).await;
             }
             () = at(grace_at) => {
-                ran.cut_off = true;
-                break;
+                // The thread may have stood still over the grace, with output or its end there to be read: that is
+                // read first, whichever of the two was looked at first.
+                if looks < LOOKS_AFTER_GRACE && (readable(&stdout) || readable(&stderr)) {
+                    looks += 1;
+                    grace_at = Instant::now().checked_add(Duration::from_millis(1));
+                } else {
+                    ran.cut_off = true;
+                    break;
+                }
             }
         }
     }
@@ -979,6 +1005,46 @@ mod tests {
             (Some(0), true, Some("still writing"))
         );
         assert!(started.elapsed() >= Duration::from_millis(200) && started.elapsed() < Duration::from_secs(10));
+    }
+
+    // On a busy machine the thread can stand still over the whole grace: what waits to be read then, output or its
+    // end, is read all the same. Here the thread is put to sleep, ten times, since which branch is taken is chance.
+    #[tokio::test]
+    async fn what_waits_after_the_grace_is_read_first() {
+        let env = env();
+        for turn in 0..10 {
+            let options = Options {
+                grace: Duration::from_millis(200),
+                ..Options::new(&env)
+            };
+            let held_up = async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                std::thread::sleep(Duration::from_millis(900));
+            };
+            let (ran, ()) = tokio::join!(script("(sleep 0.4; echo late) & echo now", options), held_up);
+            assert_eq!(
+                (ran.exit_code, ran.cut_off, text(&ran.stdout).as_str()),
+                (Some(0), false, "now\nlate\n"),
+                "turn {turn}"
+            );
+        }
+    }
+
+    // A program left behind that never stops writing does not hold the run.
+    #[tokio::test]
+    async fn output_without_end_after_the_grace_is_left() {
+        let env = env();
+        let options = Options {
+            grace: Duration::from_millis(200),
+            max_bytes: 100,
+            ..Options::new(&env)
+        };
+        let started = Instant::now();
+        let ran = script("set -m; while :; do echo x >&2; done & echo $!", options).await;
+        let pid: i32 = text(&ran.stdout).trim_ascii().parse().unwrap();
+        signal(pid, libc::SIGKILL).ok();
+        assert!(ran.cut_off && ran.truncated);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[tokio::test]
