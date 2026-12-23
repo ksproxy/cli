@@ -43,3 +43,56 @@ The cases of src/start.js and src/start-many.js that use these are in the tables
 | ssh-password-start: sshTooOld: below 8.4 only; nothing readable, or no program, counts as new enough | `askpass::ssh_older_than_8_4_is_too_old_and_an_unreadable_version_is_not` |
 | ssh-password-start: openAskpass: null without a target with the field, else one server per project that close removes | `askpass::a_helper_is_opened_only_for_a_login_with_a_saved_password`, `askpass::a_helper_that_cannot_start_is_an_error_and_a_dropped_one_leaves_nothing` |
 | the login of the helper: its environment, the owner asked or not, a closed helper | `askpass::a_login_of_the_helper_asks_the_terminal_only_when_the_owner_can_be_asked` |
+
+## open: test/tunnel-open.test.js (openTarget, openTunnel, closeTarget)
+
+The cases of routesOf, routeText, checkRouteSockets and openFirstServers are under "routes and askpass".
+
+| Case | Covered by |
+| --- | --- |
+| the stand-in kinds meet the contract | the stand-in kind of the Rust tests, `tests/support/tunnelled.rs` |
+| a stream kind: the tunnel is { connect }, the trial runs through it, and close leaves no ssh | `open::a_stream_kind_gets_connect_the_trial_runs_through_it_and_close_leaves_no_ssh` |
+| a listener kind: the tunnel is { host, port, hold }, and the listener accepts only while held and not down | `open::a_listener_kind_gets_host_port_and_hold_and_the_listener_takes_only_while_held`; not down: the health round of `start` |
+| tunnelControl and holdTunnel of an entry without a tunnel, or of none | `ksp-agent` |
+| a first server that failed skips the target with the text of ssh, and says that it was the first server, never its host | `open::a_first_server_that_failed_skips_the_target_with_the_text_of_ssh_and_never_its_host_twice` |
+| tunnelTo: a refusal, a throw, another shape and a broken address each skip the target, and nothing opens | `open::a_refusal_of_the_address_skips_the_target_and_nothing_opens`; a throw and another shape cannot be written in Rust, a broken address is the connector of `ksp-ssh` |
+| a listener that cannot open skips the target | no test: the system chooses the port, so a test cannot make the listen fail |
+| a trial whose ssh ended with an error is a failure of the route, with its reason on one line | `open::a_trial_whose_ssh_ended_with_an_error_is_a_failure_of_the_route`, `tunnel::a_reason_is_put_on_one_line` |
+| a trial whose connection could not be made is a failure of the route | `open::a_trial_whose_connection_could_not_be_made_is_a_failure_of_the_route` |
+| a trial that fails with no reason of its route, while the shared connection no longer answers, is a failure of the route | `open::a_trial_without_a_reason_while_the_shared_connection_does_not_answer_is_a_failure_of_the_route` |
+| a new server of a port forward: its failure and a shared connection that no longer answers name the port forward, never the server | the same test, its second route |
+| the check after a failed trial runs once and leaves the shared connection alone: a check that fails once does not stop the next target | `open::a_trial_that_fails_through_a_route_that_works_is_a_failure_of_the_service` |
+| a stop during the check of the shared connection after a failed trial says nothing more | `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` (the stop before the check) |
+| a trial that fails through a route that works is a failure of the service | `open::a_trial_that_fails_through_a_route_that_works_is_a_failure_of_the_service` |
+| a doctor hook that throws, gives another shape, or does not finish in time fails the trial | `open::a_doctor_hook_that_does_not_finish_in_time_fails_the_trial`; a throw and another shape cannot be written in Rust |
+| a stop during the trial closes the tunnel and gives late, for both kinds | `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` |
+| a stop that comes while a failed trial waits for its reason gives late, and nothing is said | the same test (one stop for both waits) |
+| a way out counts only when it and the reason are texts that are not empty | `open::a_way_out_counts_only_when_it_and_the_reason_are_texts_that_are_not_empty` |
+| tunnelChecked: a check sets down, and once the control was closed it stays down whatever a late check says | the health round of `start` |
+| closeTarget: the kind closes first, then its tunnel, within the limit of each | `open::close_target_closes_the_kind_first_then_its_tunnel_within_the_limit_of_each`, `open::a_close_past_its_limit_runs_on_and_the_kind_is_told` |
+| openTarget with a tunnel: OPENING names the route, one WARN without a checked certificate, the entry gets the tunnel | `open::a_stream_kind_gets_connect_...`, `open::the_lines_of_a_target_without_a_tunnel`; the certificate warning is the kind's own |
+| openTarget with a tunnel: the gate is held while open runs, and released after | `open::a_listener_kind_gets_host_port_and_hold_...` |
+| openTarget with a tunnel: a skip of the tunnel, a failed open, a late open and a throwing open close everything | `open::a_failed_open_a_late_open_and_a_dropped_target_close_everything`; a throwing open cannot be written in Rust |
+| openTarget: a tunnel step that fails after the stop keeps its SKIPPED line at the begin, and is late at a reconnect | `open::a_step_that_fails_after_the_stop_keeps_its_line_at_the_begin_and_is_late_at_a_reconnect` |
+
+## open: test/tunnel-run-open.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a runs kind: the tunnel is { run }, the trial runs through it, and its result has no reason | `open::a_runs_kind_gets_run_the_trial_runs_through_it_and_its_result_has_no_reason` |
+| close stops every run that is still going, and waits until each ssh is gone | `open::the_close_of_a_runs_tunnel_stops_every_run_and_waits_for_its_ssh` |
+| a trial whose ssh fails on the route, a trial that fails on a route that works, a jump that uses -J or ProxyJump | `open::a_runs_trial_that_fails_says_the_layer` |
+| a trial whose run could not start, a run whose working folder cannot be made | the runs themselves: `ksp-ssh`, `tests/shared.rs`; no test here |
+| the trial of a runs kind has a step for the first server and each jump, and one more; the run is stopped at the end | `open::a_doctor_hook_that_does_not_finish_in_time_fails_the_trial` (the steps), `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` |
+| a first server that failed skips a runs target with the text of ssh and its name, and runs nothing | `open::a_first_server_that_failed_skips_the_target_...` |
+| a stop during the trial stops its run and gives late | `open::a_stop_during_the_trial_closes_the_tunnel_and_gives_late` |
+| openTarget of a runs kind: OPENING names the route, no WARN about a certificate, open and the entry get the tunnel | `open::a_runs_kind_gets_run_...` |
+
+## open: the rest of openTarget, and prepareTargets and healthEvery
+
+| What | Covered by |
+| --- | --- |
+| the lines of a target: the empty allow list, OPENING, UP, WARN and notes | `open::the_lines_of_a_target_without_a_tunnel` |
+| readSecrets: names and files, what may be missing at a reconnect, a stop after the lookup | `open::the_secrets_of_a_target_are_read_before_it_opens` |
+| healthEvery | `open::the_time_between_two_health_rounds` |
+| prepareTargets | `open::prepare_targets_gives_what_each_kind_prepared_or_the_first_error` |

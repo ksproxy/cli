@@ -70,6 +70,26 @@ impl Folder {
         env.insert("KSPROXY_FAKE_LOG".into(), self.at("ssh.log"));
         env
     }
+
+    /// The same, with streams that reach the service at `port` and runs of the client through them; the pid of each
+    /// is in the file `pids`.
+    pub fn env_with_streams(&self, port: u16, relay: &str) -> Env {
+        let mut env = self.env_with_ssh();
+        let own = std::env::current_exe().expect("this program");
+        let more = [
+            ("KSPROXY_FAKE_STREAM", relay.to_owned()),
+            ("KSPROXY_FAKE_PROGRAM", own.to_str().expect("UTF-8").to_owned()),
+            ("KSPROXY_FAKE_PORT", port.to_string()),
+            ("KSPROXY_FAKE_PIDLOG", self.at("pids")),
+        ];
+        env.extend(more.into_iter().map(|(name, value)| (name.to_owned(), value)));
+        env
+    }
+
+    /// The pids of the file `pids`.
+    pub fn pids(&self) -> Vec<i32> {
+        self.read("pids").lines().filter_map(|pid| pid.parse().ok()).collect()
+    }
 }
 
 impl Drop for Folder {
