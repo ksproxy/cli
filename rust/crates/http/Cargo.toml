@@ -15,3 +15,5 @@ tokio.workspace = true
 [dev-dependencies]
 flate2.workspace = true
 ksp-base = { workspace = true, features = ["answers"] }
+rustls.workspace = true
+tokio-rustls.workspace = true
