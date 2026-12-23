@@ -4,14 +4,14 @@
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 static ONE: Mutex<()> = Mutex::new(());
 
-fn trial(name: &str, fork: bool, locked: bool) {
-    let (over, more, count) = (AtomicBool::new(false), AtomicUsize::new(0), AtomicUsize::new(0));
+fn trial(name: &str, makers: usize, fork: bool, locked: bool) {
+    let (over, seen_all) = (AtomicBool::new(false), Mutex::new(std::collections::BTreeMap::<usize, usize>::new()));
     std::thread::scope(|s| {
-        for _ in 0..4 {
+        for _ in 0..makers {
             s.spawn(|| {
                 while !over.load(Ordering::Relaxed) {
                     let _turn = locked.then(|| ONE.lock().unwrap());
@@ -37,10 +37,8 @@ fn trial(name: &str, fork: bool, locked: bool) {
                         let child = command.spawn().unwrap();
                         drop(turn);
                         let seen = child.wait_with_output().unwrap().stdout;
-                        count.fetch_add(1, Ordering::Relaxed);
-                        if String::from_utf8_lossy(&seen).lines().count() > 4 {
-                            more.fetch_add(1, Ordering::Relaxed);
-                        }
+                        let lines = String::from_utf8_lossy(&seen).lines().count();
+                        *seen_all.lock().unwrap().entry(lines).or_default() += 1;
                     }
                 })
             })
@@ -48,13 +46,15 @@ fn trial(name: &str, fork: bool, locked: bool) {
         all.into_iter().for_each(|one| one.join().unwrap());
         over.store(true, Ordering::Relaxed);
     });
-    println!("PIPES {name}: {} of {} programs got a pipe of another thread", more.into_inner(), count.into_inner());
+    println!("PIPES {name}: open files of a program, and how many had so many: {:?}", seen_all.into_inner().unwrap());
 }
 
 #[test]
 fn a_program_that_starts_while_a_pipe_is_made() {
-    trial("as std starts it", false, false);
-    trial("with a session of its own", true, false);
-    trial("one after the other", false, true);
-    trial("one after the other, own session", true, true);
+    trial("no other thread", 0, false, false);
+    trial("no other thread, own session", 0, true, false);
+    trial("as std starts it", 4, false, false);
+    trial("own session", 4, true, false);
+    trial("one after the other", 4, false, true);
+    trial("one after the other, own session", 4, true, true);
 }
