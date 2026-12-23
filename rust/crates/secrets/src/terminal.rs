@@ -12,6 +12,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{OwnedMutexGuard, watch};
+use tokio::task::JoinHandle;
 
 const ESC: char = '\u{1b}';
 const CTRL_C: char = '\u{3}';
@@ -208,7 +209,7 @@ impl Scope {
 }
 
 tokio::task_local! {
-    // It follows the calls of the work itself, not a task that it spawns.
+    // It follows the calls of the work itself, not a task that it spawns: that takes `spawn_within`.
     static SCOPE: Arc<Scope>;
 }
 
@@ -225,6 +226,19 @@ async fn scope_stopped(scope: Option<&Arc<Scope>>) {
 
 fn live_scope() -> Option<Arc<Scope>> {
     SCOPE.try_with(Arc::clone).ok().filter(|scope| scope.is_active())
+}
+
+/// `tokio::spawn` that takes the scope of `ctrl_c_cancels` of the caller into the task, as the AsyncLocalStorage of Node
+/// follows the work that is begun inside it. The scope still ends with its own work. Without a scope, a plain spawn.
+pub fn spawn_within<F>(work: F) -> JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match SCOPE.try_with(Arc::clone) {
+        Ok(scope) => tokio::spawn(SCOPE.scope(scope, work)),
+        Err(_) => tokio::spawn(work),
+    }
 }
 
 fn quiet(scope: Option<&Arc<Scope>>) -> bool {

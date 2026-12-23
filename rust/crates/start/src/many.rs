@@ -518,6 +518,31 @@ impl Running {
     }
 }
 
+// Before the sessions Node has no handler of its own, so that a stop signal ends its process: the exit code that a shell
+// gives such an end, of the first signal that `ends` takes. Pends while there is none.
+async fn ended_by(heard: &mut broadcast::Receiver<Signal>, ends: impl Fn(Signal) -> bool + Send) -> i32 {
+    loop {
+        match heard.recv().await {
+            Ok(signal) if ends(signal) => {
+                if let Some(code) = code_of(signal) {
+                    return code;
+                }
+            }
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => return std::future::pending().await,
+        }
+    }
+}
+
+fn code_of(signal: Signal) -> Option<i32> {
+    match signal {
+        Signal::Interrupt => Some(128 + libc::SIGINT),
+        Signal::Terminate => Some(128 + libc::SIGTERM),
+        Signal::HangUp => Some(128 + libc::SIGHUP),
+        Signal::Resize | Signal::Continue => None,
+    }
+}
+
 // One session, from its start to what is said when it is over.
 async fn session(
     start: Boxed<'static, Result<i32, String>>,
@@ -582,6 +607,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         stdout: rows.stream(Which::Stdout),
         stderr: rows.stream(Which::Stderr),
     };
+    // Before anything else, so that no signal is lost. Read before the sessions begin, and by the run after that.
+    let mut heard = host.signals.subscribe();
     // A list of two or more, or --all-projects, also when one project is left: their lines then carry the project.
     let several = every || projects.len() > 1;
     let says = Says {
@@ -657,7 +684,11 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
                 }
             }),
         };
-        page = (hooks.page)(ask).await;
+        page = tokio::select! {
+            biased;
+            code = ended_by(&mut heard, |_| true) => return Ok(code),
+            page = (hooks.page)(ask) => page,
+        };
         if let Some(page) = &page {
             let _ = shown.set(Arc::downgrade(page));
         }
@@ -679,7 +710,13 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         Some(given) => Some(given),
         None => host.input.is_tty().then(|| picker(&host.input, &io, &host.signals)),
     };
-    let chosen = match choose_all(&host, &checked, &options, picker.as_deref(), every, &says).await {
+    // A SIGTERM or a SIGHUP cancels the picker, which takes it itself.
+    let chosen = tokio::select! {
+        biased;
+        code = ended_by(&mut heard, |signal| signal == Signal::Interrupt) => return Ok(code),
+        chosen = choose_all(&host, &checked, &options, picker.as_deref(), every, &says) => chosen,
+    };
+    let chosen = match chosen {
         Ok(chosen) => chosen,
         Err(line) => return says.refuse(&line),
     };
@@ -709,11 +746,18 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         Err(_) => None,
     };
 
+    // One that came between the steps above.
+    while let Ok(signal) = heard.try_recv() {
+        if let Some(code) = code_of(signal) {
+            return Ok(code);
+        }
+    }
+
     let stops: Vec<watch::Sender<Option<String>>> = chosen.iter().map(|_| watch::Sender::new(None)).collect();
     let run = Arc::new(Running {
         says: says.clone(),
         sessions: chosen.len(),
-        heard: Mutex::new(host.signals.subscribe()),
+        heard: Mutex::new(heard),
         stopping,
         table: table.clone(),
         stops,
@@ -798,6 +842,14 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         own.rows = Some(rows.clone());
         own.terminal = Some(terminal.clone());
         own.extra_ca_files = host.extra_ca_files.clone();
+        // `...host` of Node: what a test replaced goes to every start.
+        own.limits = host.limits.clone();
+        own.hooks.picker = host.hooks.picker.clone();
+        own.hooks.open_browser = host.hooks.open_browser.clone();
+        own.hooks.fail_review = host.hooks.fail_review.clone();
+        own.hooks.fail_calls = host.hooks.fail_calls.clone();
+        own.hooks.control = host.hooks.control.clone();
+        own.hooks.review_client = host.hooks.review_client.clone();
         let env_of = paths::with_project(&env, project.as_deref());
         let start = (hooks.start)(one.options, env_of, own, Some(given));
         let over = session(

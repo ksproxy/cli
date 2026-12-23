@@ -18,6 +18,7 @@ use crate::screen_host::ScreenHost;
 use crate::signals::{ProcessSignals, Signal};
 use crate::targets::Picker;
 use ksp_base::js;
+use ksp_secrets::vault_access::VaultAccess;
 use ksp_wire::log_format::Format;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
@@ -170,6 +171,12 @@ struct Given {
     log_names: Vec<String>,
     credentials: Vec<String>,
     vault: bool,
+    // What the start of a project got of what the run shares.
+    ca_files: usize,
+    trusted: usize,
+    every_ready: watch::Receiver<bool>,
+    terminal: Arc<dyn OwnerTerminal>,
+    store: Option<Arc<VaultAccess>>,
 }
 
 #[derive(Default)]
@@ -219,6 +226,14 @@ async fn one(
         log_names: session.log_names.iter().map(|n| n.target.clone()).collect(),
         credentials: session.all_credentials.clone(),
         vault: session.vault.is_some(),
+        ca_files: host.extra_ca_files.len(),
+        trusted: session
+            .extra_cas
+            .as_ref()
+            .map_or(0, |trusted| trusted.certificates.len()),
+        every_ready: session.every_ready.clone(),
+        terminal: host.terminal.clone().expect("a terminal"),
+        store: session.vault.clone(),
     });
     assert!(host.rows.is_some() && host.terminal.is_some());
     let held = stand.held.lock().unwrap().get(&name).cloned();
@@ -353,6 +368,8 @@ struct With {
     log_format: Option<Format>,
     web: bool,
     page: Option<OpenPage>,
+    ca_files: Vec<CaFile>,
+    ask: Option<Arc<dyn Picker>>,
 }
 
 fn all() -> With {
@@ -377,6 +394,7 @@ fn run_as(w: &World, projects: &[Option<&str>], stand: Arc<Stand>, with: With, s
     let input = crate::input::Input::from_fd(std::os::fd::IntoRawFd::into_raw_fd(null));
     let mut host = Host::new(Arc::new(ksp_kinds::all()), io, input, signals.clone());
     host.screen = with.screen.map(|screen| screen as Arc<dyn ScreenHost>);
+    host.extra_ca_files = with.ca_files;
     let plan = Plan {
         projects: projects.iter().map(|p| p.map(str::to_owned)).collect(),
         every_project: with.every,
@@ -391,7 +409,7 @@ fn run_as(w: &World, projects: &[Option<&str>], stand: Arc<Stand>, with: With, s
     let hooks = Hooks {
         start: start.unwrap_or_else(|| start_of(&stand)),
         page: with.page.unwrap_or_else(|| Arc::new(|_| Box::pin(async { None }))),
-        picker: with.picker.map(|picker| picker as Arc<dyn Picker>),
+        picker: with.ask.or_else(|| with.picker.map(|picker| picker as Arc<dyn Picker>)),
     };
     let env = w.env.clone();
     let done = tokio::spawn(async move { run_many(plan, env, host, hooks).await });
@@ -635,6 +653,13 @@ async fn a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_wi
     stand.set("ops", Does::Empty);
     let release = stand.hold("ops");
     let got = run(&w, &[Some("shop"), Some("ops")], stand, every());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    eprintln!(
+        "ERR {:?} OUT {:?} {}",
+        got.err.text(),
+        got.out.text(),
+        got.stand.given.lock().unwrap().len()
+    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     release.notify_one();
@@ -659,6 +684,13 @@ async fn nothing_opened_anywhere_is_1() {
 async fn one_project_has_no_prefix_and_no_hint_of_every_project() {
     let w = two();
     let got = run(&w, &[Some("shop")], Arc::default(), all());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    eprintln!(
+        "ERR {:?} OUT {:?} {}",
+        got.err.text(),
+        got.out.text(),
+        got.stand.given.lock().unwrap().len()
+    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -698,6 +730,13 @@ async fn the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_
         ..With::default()
     };
     let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    eprintln!(
+        "ERR {:?} OUT {:?} {}",
+        got.err.text(),
+        got.out.text(),
+        got.stand.given.lock().unwrap().len()
+    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -917,6 +956,13 @@ async fn the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_na
         })
     };
     let got = run_as(&w, &[Some("shop"), Some("ops")], stand, with, Some(start));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    eprintln!(
+        "ERR {:?} OUT {:?} {}",
+        got.err.text(),
+        got.out.text(),
+        got.stand.given.lock().unwrap().len()
+    );
     got.says(&got.err, "opened shop").await;
     release.notify_one();
     got.says(&got.out, HINT).await;
@@ -947,6 +993,187 @@ async fn a_page_that_does_not_open_leaves_the_run_without_one() {
     };
     let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
     got.says(&got.out, HINT).await;
+    got.signals.send(Signal::Interrupt);
+    assert_eq!(got.ended().await.0, Ok(0));
+}
+
+#[tokio::test]
+async fn a_named_file_that_others_can_change_and_a_ca_file_that_is_not_there_stop_before_anything_opens() {
+    let refused = async |w: &World| {
+        let got = run(w, &[Some("shop"), Some("ops")], Arc::default(), all());
+        let stand = got.stand.clone();
+        let (code, _, err) = got.ended().await;
+        assert!(stand.given.lock().unwrap().is_empty());
+        (code, err)
+    };
+    let mut keyed = ssh("web2");
+    let w = two();
+    let key = format!("{}/key", w.folder);
+    // A certificate, so that nothing but who can change it refuses it.
+    std::fs::write(&key, include_str!("../../commands/tests/cli/certs/shop.pem")).unwrap();
+    std::fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o666)).unwrap();
+    keyed["extraCaFiles"] = json!([key]);
+    std::fs::write(format!("{}/c/projects/ops.json", w.folder), js::stringify(&keyed)).unwrap();
+    let (code, err) = refused(&w).await;
+    assert_eq!(code, Ok(1));
+    assert!(
+        err.contains("can be changed by other users") && err.contains(&key),
+        "{err}"
+    );
+    // In a folder that only the owner writes: the access check passes, and the trust of the file fails.
+    let w = two();
+    let mut trusting = ssh("web2");
+    trusting["extraCaFiles"] = json!([format!("{}/no-such-ca.pem", w.folder)]);
+    std::fs::write(format!("{}/c/projects/ops.json", w.folder), js::stringify(&trusting)).unwrap();
+    let (code, err) = refused(&w).await;
+    assert_eq!(code, Ok(1));
+    assert!(err.contains("no-such-ca.pem"), "{err}");
+}
+
+// A picker that never answers; `asked` once it was called.
+#[derive(Default)]
+struct Silent {
+    asked: AtomicBool,
+}
+
+impl Picker for Silent {
+    fn pick<'a>(&'a self, _: &'a str, _: &'a [Item]) -> Boxed<'a, Result<Option<Vec<usize>>, String>> {
+        self.asked.store(true, Ordering::SeqCst);
+        Box::pin(std::future::pending())
+    }
+}
+
+async fn until(what: impl Fn() -> bool) {
+    within(async {
+        while !what() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+}
+
+// As the process of Node, which has no handler yet: the signal ends it.
+#[tokio::test]
+async fn a_signal_before_any_session_ends_the_run_with_the_code_of_the_signal() {
+    let w = two();
+    let silent = Arc::new(Silent::default());
+    let with = With {
+        ask: Some(silent.clone()),
+        ..With::default()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    until(|| silent.asked.load(Ordering::SeqCst)).await;
+    got.signals.send(Signal::Interrupt);
+    let stand = got.stand.clone();
+    let (code, ..) = got.ended().await;
+    assert_eq!(code, Ok(130));
+    assert!(stand.given.lock().unwrap().is_empty());
+    for (signal, number) in [
+        (Signal::Interrupt, 130),
+        (Signal::Terminate, 143),
+        (Signal::HangUp, 129),
+    ] {
+        let opening = Arc::new(AtomicBool::new(false));
+        let opened = opening.clone();
+        let with = With {
+            web: true,
+            page: Some(Arc::new(move |_| {
+                opened.store(true, Ordering::SeqCst);
+                Box::pin(std::future::pending())
+            })),
+            ..all()
+        };
+        let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+        until(|| opening.load(Ordering::SeqCst)).await;
+        got.signals.send(signal);
+        let stand = got.stand.clone();
+        let (code, ..) = got.ended().await;
+        assert_eq!(code, Ok(number));
+        assert!(stand.given.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn every_session_gets_the_ca_files_and_a_signal_ends_the_question_of_the_shared_terminal() {
+    let w = two();
+    let file = format!("{}/ca.pem", w.folder);
+    std::fs::write(&file, include_str!("../../commands/tests/cli/certs/shop.pem")).unwrap();
+    let with = With {
+        ca_files: vec![CaFile {
+            written: file.clone(),
+            path: file,
+        }],
+        ..all()
+    };
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
+    got.says(&got.out, HINT).await;
+    let terminal = {
+        let given = got.stand.given.lock().unwrap();
+        assert_eq!(given.len(), 2);
+        assert!(given.iter().all(|one| one.ca_files == 1 && one.trusted == 1));
+        given[0].terminal.clone()
+    };
+    assert!(!terminal.stopped());
+    got.signals.send(Signal::Interrupt);
+    until(|| terminal.stopped()).await;
+    assert_eq!(got.ended().await.0, Ok(0));
+}
+
+#[tokio::test]
+async fn every_session_is_ready_only_once_the_last_one_is() {
+    let stand = Arc::new(Stand::default());
+    let release = stand.hold("ops");
+    let w = two();
+    let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    eprintln!(
+        "ERR {:?} OUT {:?} {}",
+        got.err.text(),
+        got.out.text(),
+        got.stand.given.lock().unwrap().len()
+    );
+    got.says(&got.err, "opened shop").await;
+    let ready = got.stand.given.lock().unwrap()[0].every_ready.clone();
+    assert!(!*ready.borrow(), "not while ops is still opening");
+    release.notify_one();
+    until(|| *ready.borrow()).await;
+    got.signals.send(Signal::Interrupt);
+    assert_eq!(got.ended().await.0, Ok(0));
+}
+
+// A keychain program of the store gets no credential variable of an inventory, also of a project that is not started.
+#[tokio::test]
+async fn the_store_is_made_without_the_variables_of_every_project() {
+    let mut other = ssh("web3");
+    other["redis"] =
+        json!([{"name": "cache", "host": "db1.example.com", "passwordEnv": "OTHER_PW", "allow": ["GET *"]}]);
+    let w = world(&[
+        (Some("shop"), ssh("web1")),
+        (Some("ops"), ssh("web2")),
+        (Some("other"), other),
+    ]);
+    let (seen, program) = (format!("{}/seen", w.folder), format!("{}/keychain", w.folder));
+    std::fs::write(&program, format!("#!/bin/sh\nenv >> '{seen}'\nexit 1\n")).unwrap();
+    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut w = w;
+    for (name, value) in [
+        ("KSPROXY_SECRET_TOOL", program.as_str()),
+        ("KSPROXY_SECURITY", program.as_str()),
+        ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere/bus"),
+        ("OTHER_PW", "not-for-a-program"),
+        ("PLAIN_MARK", "passed-on"),
+    ] {
+        w.env.insert(name.into(), value.into());
+    }
+    let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), all());
+    got.says(&got.out, HINT).await;
+    let store = got.stand.given.lock().unwrap()[0].store.clone().expect("a store");
+    // The program says no, so the store would ask a passphrase, which no terminal gives.
+    let written = store.write("kind", "name", &json!("value")).await;
+    assert!(written.is_err(), "{written:?}");
+    let seen = std::fs::read_to_string(seen).expect("the program ran");
+    assert!(seen.contains("PLAIN_MARK=passed-on"), "{seen}");
+    assert!(!seen.contains("not-for-a-program"), "{seen}");
     got.signals.send(Signal::Interrupt);
     assert_eq!(got.ended().await.0, Ok(0));
 }
