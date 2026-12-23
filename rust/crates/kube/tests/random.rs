@@ -76,6 +76,32 @@ fn ran_out_of_time(want: &Value) -> bool {
     said.contains("took longer than 100 ms") || said.contains("was too slow on this command")
 }
 
+/// The answer for a manifest under /proc, which was recorded where there is one: the file is there. A system without
+/// /proc, as a Mac, does not find it, and says so at that flag: where Node said it is outside the roots, and also where
+/// a root "/" holds it and Node went on to refuse a later `--from-file`. None for every other call.
+fn without_proc(target: &Value, command: &[String], want: &Value) -> Option<Value> {
+    const FILE: &str = "/proc/self/environ";
+    let flag = command.iter().enumerate().find_map(|(i, word)| {
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (word.as_str(), command.get(i + 1).map(String::as_str)),
+        };
+        (["-f", "--filename", "--patch-file"].contains(&name) && value == Some(FILE)).then_some(name)
+    })?;
+    let reason = want["reason"].as_str()?;
+    let every_root = target["manifestRoots"]
+        .as_array()
+        .is_some_and(|roots| roots.iter().any(|root| root == "/"));
+    let outside = reason.ends_with(" path is outside the configured manifestRoots");
+    if !(outside || every_root && reason.starts_with("--from-file ")) {
+        return None;
+    }
+    let mut out = want.clone();
+    out["reason"] = format!("{flag} path does not exist: {FILE}").into();
+    out["short"] = format!("{flag}: file not found").into();
+    Some(out)
+}
+
 /// The text with the digits of each world folder left out: a text that is cut can keep a part of them.
 fn same_world(text: &str) -> String {
     let mut parts = text.split("ksp-kube-world-");
@@ -106,6 +132,8 @@ struct Counts {
     slow: usize,
     stricter: usize,
     tails: usize,
+    /// The answers that are another one on a system without /proc.
+    proc_rows: usize,
     wrong: Vec<String>,
 }
 
@@ -143,6 +171,22 @@ impl Counts {
             _ => json!(KubeKind.rule_warnings(&object(first)).unwrap_or_default()),
         };
         let got = answers::in_node_words(got);
+        let command = if function == "decide" {
+            texts(second)
+        } else {
+            Vec::new()
+        };
+        let want = want.map(|want| match without_proc(first, &command, &want) {
+            Some(elsewhere) => {
+                self.proc_rows += 1;
+                if std::path::Path::new("/proc/self/environ").exists() {
+                    want
+                } else {
+                    elsewhere
+                }
+            }
+            None => want,
+        });
         let Some(want) = want else {
             // Where Node throws, a call is refused here.
             self.threw += 1;
@@ -222,8 +266,13 @@ fn random_calls_answer_as_node() {
         slow,
         stricter,
         tails,
+        proc_rows,
         wrong,
     } = counts;
+    // In the recorded sample, so that none is changed for a Mac without being seen.
+    if std::env::var_os("KSPROXY_RANDOM").is_none() {
+        assert_eq!(proc_rows, 8, "rows of a manifest under /proc");
+    }
     println!(
         "{calls} calls: {allowed} allowed, {opened} opened a path, {warned} warned, {threw} where Node throws, {slow} too slow for Node, {stricter} stricter here, {tails} logs"
     );
