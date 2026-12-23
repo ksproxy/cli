@@ -17,7 +17,8 @@ What a session that writes one part needs. It may change only its own crate and 
 
 **Processes and the terminal:**
 
-- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again. A test helper that stands for ksproxy calls it too.
+- `main` calls `exec::at_start()` first, before any thread, as Node does at its own start: a descriptor that ksproxy inherited (`3<secret` in the shell that started it) goes to no program it starts, while ksproxy itself still reads `/dev/fd/N`; a signal that was handed over ignored (`nohup`, `&` in a script) has its default again, and none stays blocked. A test helper that stands for ksproxy calls it too.
+- A bind that only looks whether a port is free holds `started::starting()` while its listener lives: a program that another thread forks holds the listener until its exec, and the port seems taken (seen in 1,640 of 3,000 looks).
 - A process group is ended with `session::end_group(leader)`, never with one SIGKILL: macOS misses a child that is being forked while the signal goes through the group. It blocks a few ms as a rule, 100 ms at most, needs no runtime, and no lock is held around it. Who must send the first SIGKILL under a lock sends it with `session::signal_group` there, and after the lock calls `session::kill_again(&leaders)` once, with those whose kill succeeded.
 - Run a program with `exec::run`. Where a part must spawn by itself: build it with `exec::command` (the whole environment, nothing inherited; on macOS also no descriptor but 0, 1 and 2, so a start that must hand one over has to say so to the trunk), take `started::starting()` before the spawn and give it the program (`Starting::noted`); `None` means ksproxy is ending, so start nothing. A program that runs on its own gets a session of its own (`setsid`), never only a group.
 - `exec::run_sync`, `exec::programs_below` and `exec::end_programs` block: from async code call them in `tokio::task::spawn_blocking`.
@@ -67,7 +68,7 @@ Crates cannot import each other in a circle. In `src/`, `start` and `commands` d
 | start ↔ commands | `start.js`, `start-many.js` use `rule-tester.js` (`answerTest`, `makeTestRouter`) | the whole file into `ksp-start` |
 | start ↔ commands, web → commands | `start.js` (`recordRules`, `ruleLookup`), `web/state.js` (`ruleLookup`, `ruleTextAt`) and `rule-tester.js` (`rulesAt`) use `rules-history.js` | the whole file into `ksp-web` |
 
-One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` and `kinds/index.js` are the program crate `ksproxy`; the list of kinds is handed to every part as an argument.
+One way only, and they stay: `commands` → `start` (`cli.js`, `doctor.js`, `portforward-cli.js`, `validate.js`: `start`, `startMany`, `loadProject`, `openTarget`, `makeStartTable` and the like), `commands` → `screen` (`makeScreen`), `screen` → `start` (`makeRows`), `screen` → `web` (`fieldsOf`, `rulesOf`), `start` → `web` (`openPage`). `entry.js` is the program crate `ksproxy`; `kinds/index.js` is the crate `ksp-kinds` (`ksp_kinds::all() -> Kinds`), which `ksproxy`, `start` and `commands` take; the other parts get the list as an argument.
 
 ## A kind of target
 
@@ -227,6 +228,10 @@ pub struct LoginCtx {
     pub open_browser: Option<Hook>,
     /// At a reconnect: gives the address to `ksproxy reconnect`; false when it could not be sent.
     pub show_address: Option<ShowAddress>,
+    /// The store of the run, where the login keeps its tokens. At a reconnect `start` gives one of its own around it, as
+    /// `storeOfReconnect` of src/start.js: it is told before each use that may unlock the store (so that the command is
+    /// told to wait for the passphrase), and the text of a store with no terminal to ask at says what to do.
+    pub store: Arc<dyn Store>,
 }
 
 /// The context of `open`, in `start`, `reconnect` and `doctor`.
@@ -558,7 +563,7 @@ pub trait Kind: Send + Sync {
     fn tunnel_checks_certificate(&self, target: &Object) -> bool { ... }
 }
 
-/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it.
+/// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 /// The shared ssh connections (`openMaster`, `closeMaster`, `checkMaster` of src/kinds/ssh/master.js): written by the
@@ -1169,13 +1174,46 @@ pub trait StreamEnd: Send + Sync {
 
 `traits::fetch_private(files, target, key, value, lookup, stop)` is `fetchPrivate` of src/secret-file.js.
 
+## The secret store
+
+`traits::Store` is what the sources of secrets and the browser login see of the store: `read`, `write`, `item_path` (`StoreRead::{Missing, Value { value, written }, Failed { error, damaged }}`). `ksp-secrets` implements it for `VaultAccess`; a reconnect may put its own `Store` around the `VaultAccess`. `list`, `remove` and `names_if_open` stay on `VaultAccess`, for commands and start. A browser login gets it as `ctx.login.store`; `stand_ins::StandInStore` keeps one in memory for tests.
+
+```rust
+pub trait Store: Send + Sync {
+    fn read<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, StoreRead>;
+    fn write<'a>(&'a self, kind: &'a str, name: &'a str, value: &'a Value) -> Boxed<'a, Result<(), String>>;
+    fn item_path<'a>(&'a self, kind: &'a str, name: &'a str) -> Boxed<'a, Result<String, String>>;
+}
+```
+
+## `fetch`
+
+`ksp_base::http::{Fetch, NodeFetch, FetchRequest, Reply, Chunks, FetchError, header_of}` is `fetch` of Node for the MCP transport, the logins and the reviewer's model: one request, the reply's status and headers, the body piece by piece.
+
+```rust
+pub struct FetchRequest<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    /// The names in lower case, each once.
+    pub headers: &'a [(String, String)],
+    pub body: Option<&'a [u8]>,
+}
+pub struct Reply { pub status: u16, pub headers: Vec<(String, String)>, pub body: Box<dyn Chunks> }
+pub trait Chunks: Send { fn next(&mut self) -> Boxed<'_, Result<Option<Vec<u8>>, FetchError>>; }
+pub struct FetchError { pub reason: Option<&'static str> }
+pub trait Fetch: Send + Sync { fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>>; }
+```
+
+- The caller sets `content-type` itself: `fetch` of Node adds it for some kinds of body, and here the body is bytes.
+- A redirect (3xx) is given as it is; nothing follows it.
+- There is no time limit: drop the future, or the `Reply`, and its connection is closed. No task is spawned.
+- `Reply::header(name)` and `header_of(headers, name)` are `headers.get(name)`.
+
 ## Not there yet
 
-- The engines that are not in yet: `validateBaseUrl`.
 - **The inventory for `mcp.js`** (part agent): a part does not call another, so the program hands it `load_inventory: &(dyn Fn(&str) -> Result<Object, checks::InventoryError> + Send + Sync)` (`loadInventory(file)` of the part inventory), as `listen` gets `handleMessage`.
 - **`projects`:** `ksp-base` has what only reads folders (lines 1 to 95 of src/projects.js). The rest, what the other inventory files keep from a command (`otherInventories`, `everySecretFile`, `usedPorts`, `portTaken`), stays with the part inventory.
 - The tunnel engine and the port forwards of a cluster are not behind a trait of their own: `ssh` has the engine, `start` builds `ctx.tunnel` with it.
-- The `vault` of a browser login (`LoginCtx`): the part `mcp` asks the main session for it.
 
 ## ksp-base
 
@@ -2040,7 +2078,7 @@ The folders of the projects and the live sessions.
 - `checks::check_service_url(value: &Value, at: &str) -> Checked<String>`: the `href` of a service URL.
 - `checks::plain_http_warnings(value: &str, field: &str) -> Vec<String>`, `checks::LOCAL_HOSTS`.
 - `checks::address_findings(href) -> Vec<Finding { at, hide }>`, `checks::shown_address(href) -> Option<String>` (None for no URL), `checks::query_values`, `checks::address_hidden`, `checks::address_warnings(href, field, why)`.
-- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it, and no package of your own, for a hash.
+- `rules_id::sha256(data: &[u8]) -> Result<[u8; 32], &'static str>`: always Ok; use it for a hash. Only `token.rs` of wire keeps `sha2` itself (it cannot fail there).
 
 - `rules_id::rules_id(kind: &str, allow: Option<&Value>, block: Option<&Value>) -> Option<String>` and `rules_id::target_rules_id(kind: &str, target: &Object) -> Option<String>`: the `rulesVersion` of an entry. Always Some (None was the answer while SHA-256 was missing; code written for None keeps working).
 - `rules_id::rules_id_text(kind, allow, block) -> String`: what is hashed.

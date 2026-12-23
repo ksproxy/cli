@@ -352,10 +352,10 @@ export function statementFieldWarnings(target, { findings, writing, dialect }) {
 // the same: a call of nextval or setval, also with its schema, quoted or with spaces before the bracket (MariaDB,
 // TiDB, PostgreSQL). In mysql also NEXT VALUE FOR (MariaDB, TiDB) or FROM (Vitess); NEXT n VALUES, with one to three
 // words between NEXT and VALUES and no comma, bracket or FROM among them (Vitess: NEXT 1000 VALUES FROM s); and
-// .nextval after a name, also quoted (MariaDB in Oracle mode). PostgreSQL has none of these, where they are a column,
-// an alias or a VALUES list. The word that the refusal names: the function, next or nextval; or undefined. PREVIOUS
-// VALUE FOR, lastval and currval only read, and pass. Each word is looked at once, and the words after NEXT only up to
-// VALUES, so the time grows with the length of the statement.
+// .nextval after a name, also quoted (MariaDB in Oracle mode). In postgres these are a column, an alias or a VALUES
+// list, and its read-only transaction stops what sets a sequence. The word that the refusal names: the function, next
+// or nextval; or undefined. PREVIOUS VALUE FOR, lastval and currval only read, and pass. Each word is looked at once,
+// and the words after NEXT only up to VALUES, so the time grows with the length of the statement.
 function sequenceWord(words, dialect) {
   const called = calledFunction(words, SEQUENCE_FUNCTIONS, []);
   if (called !== undefined || dialect !== 'mysql') return called;
