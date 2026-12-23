@@ -889,6 +889,7 @@ dependencies = [
  "ksp-agent",
  "ksp-base",
  "ksp-inventory",
+ "ksp-local",
  "ksp-secrets",
  "ksp-wire",
  "libc",
