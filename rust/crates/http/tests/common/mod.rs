@@ -4,15 +4,12 @@
 
 use ksp_base::allowlist::marked;
 use ksp_base::answers;
-use ksp_base::checks::Checked;
 use ksp_base::http::request::Request;
 use ksp_base::traits::{Kind, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, js};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
-
-pub const ADDRESS_WAITS: &str = "a URL cannot be read yet";
 
 pub fn object(value: &Value) -> Object {
     value.as_object().cloned().unwrap_or_default()
@@ -99,44 +96,32 @@ fn check_decide(kind: &dyn Kind, module: &str) {
     println!("decide: {node_gave_up} calls that Node gave up on");
 }
 
-/// The functions that show an address, in all but the address: that waits for `ksp-base`. `field` is the name of the
-/// address in the inventory.
-pub fn check_around_address(kind: &dyn Kind, module: &str, field: &str) {
+/// The functions that show an address, or are about one.
+pub fn check_address(kind: &dyn Kind, module: &str) {
     let env = Env::default();
-    for pair in recorded(module, "default.record") {
-        let a = &pair["a"];
+    answers::check(module, "default.record", |a| {
         let reviewed = a[1]["reviewed"] == true;
-        let mut record = kind.record(&opened(object(&a[0]["target"])), &record_ctx(&env, reviewed));
-        // Only the address may differ until it can be shown.
-        if record.contains_key("baseUrl") {
-            record.insert("baseUrl".into(), pair["r"]["baseUrl"].clone());
-        }
-        assert_eq!(js::stringify(&record.into()), js::stringify(&pair["r"]), "{a}");
-    }
-    for pair in recorded(module, "default.openingMessage") {
-        let got = kind.opening_message(&object(&pair["a"][0]), None);
-        let after = |text: &str| text.split_once(", ").map(|(_, auth)| auth.to_owned());
-        assert_eq!(
-            after(&got),
-            after(pair["r"].as_str().unwrap_or_default()),
-            "{}",
-            pair["a"]
-        );
-    }
+        Ok(kind
+            .record(&opened(object(&a[0]["target"])), &record_ctx(&env, reviewed))
+            .into())
+    });
+    answers::check(module, "default.openingMessage", |a| {
+        Ok(kind.opening_message(&object(&a[0]), None).into())
+    });
     for pair in recorded(module, "default.ruleWarnings") {
         let got = kind.rule_warnings(&object(&pair["a"][0])).expect("warnings");
-        let of_address = |w: &String| w.starts_with(&format!("{field}:")) || w.starts_with(&format!("{field}."));
-        let want: Vec<String> = texts(&pair["r"]).into_iter().filter(|w| !of_address(w)).collect();
         let got = answers::in_node_words(got.into());
-        assert_eq!(texts(&got), want, "{}", pair["a"]);
+        assert_eq!(js::stringify(&got), js::stringify(&pair["r"]), "{}", pair["a"]);
     }
+    answers::check(module, "default.hiddenNow", |a| {
+        Ok(kind.hidden_now(&opened(object(&a[0]["target"]))).into())
+    });
     answers::check(module, "default.tunnelTo", |a| {
         Ok(kind.tunnel_to(&object(&a[0]), &Env::default()).map(Value::from)?)
     });
-    for pair in recorded(module, "default.tunnelChecksCertificate") {
-        let got = kind.tunnel_checks_certificate(&object(&pair["a"][0]));
-        assert_eq!(Value::Bool(got), pair["r"], "{}", pair["a"]);
-    }
+    answers::check(module, "default.tunnelChecksCertificate", |a| {
+        Ok(kind.tunnel_checks_certificate(&object(&a[0])).into())
+    });
 }
 
 /// Every function of the kind object that needs no address, against the recorded answers.
@@ -212,47 +197,22 @@ fn without_undefined(value: &Value) -> Value {
     }
 }
 
-/// The rest of `validate` of a kind, after the address: the entry, the address, the place and the reviewers.
-pub type Rest<'a> = dyn Fn(&Object, String, &str, &mut ValidateCtx<'_>) -> Checked<Object> + 'a;
-
-/// `validate` against the recorded answers. The address of a target waits for the URL reader of `ksp-base`; until then
-/// `rest` is called with the address that Node made of it, and the calls that Node refuses for the address wait. Returns
-/// how many were compared and how many wait.
-pub fn check_validate(kind: &dyn Kind, module: &str, rest: &Rest<'_>) -> (usize, usize) {
-    let (mut compared, mut waits) = (0, 0);
+/// `validate` against the recorded answers.
+pub fn check_validate(kind: &dyn Kind, module: &str) {
     for pair in recorded(module, "default.validate") {
         let a = &pair["a"];
         let entry = object(&without_undefined(&a[0]));
-        let place = a[1].as_str().expect("a place");
         let reviewers = object(&a[2]["reviewers"]);
         let mut seen = BTreeSet::new();
         let mut ctx = ValidateCtx {
             reviewers: &reviewers,
             seen_ports: &mut seen,
         };
-        let message = pair["e"]["message"].as_str();
-        let got = match kind.validate(&entry, place, &mut ctx) {
-            Err(error) if error.0.contains(ADDRESS_WAITS) => {
-                let of_address = message.is_some_and(|m| {
-                    m.strip_prefix(place)
-                        .is_some_and(|m| m.starts_with(": baseUrl:") || m.starts_with(": url:"))
-                });
-                if of_address {
-                    waits += 1;
-                    continue;
-                }
-                let href = pair["r"]["baseUrl"].as_str().unwrap_or("https://web1.example.com/");
-                rest(&entry, href.to_owned(), place, &mut ctx)
-            }
-            got => got,
-        };
-        compared += 1;
-        match got {
+        match kind.validate(&entry, a[1].as_str().expect("a place"), &mut ctx) {
             Ok(target) => assert_eq!(js::stringify(&target.into()), js::stringify(&pair["r"]), "{a}"),
-            Err(error) => assert_eq!(Some(error.0.as_str()), message, "{a}"),
+            Err(error) => assert_eq!(Some(error.0.as_str()), pair["e"]["message"].as_str(), "{a}"),
         }
     }
-    (compared, waits)
 }
 
 pub fn record_ctx<'a>(env: &'a Env, reviewed: bool) -> RecordCtx<'a> {

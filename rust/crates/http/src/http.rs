@@ -1,15 +1,14 @@
 //! src/kinds/http/index.js: the custom http kind, a target that the user defines in the inventory. ksproxy start holds
 //! the credential and sends the request through the http engine.
 
-use crate::address;
 use crate::block::{block_field, block_lines, check_http_block, http_block_refusal, http_rule_warnings};
 use ksp_base::allowlist::{
     Allow, AllowError, Decision, Refused, describe_allow, is_regex_rule, reader_trace, trace_when_marking,
 };
 use ksp_base::block::read_block;
 use ksp_base::checks::{
-    Checked, InventoryError, check_allow, check_header_fields, check_keys, check_review, check_secret_variable,
-    header_warnings,
+    Checked, InventoryError, address_hidden, address_warnings, check_allow, check_header_fields, check_keys,
+    check_review, check_secret_variable, header_warnings, plain_http_warnings, shown_address,
 };
 use ksp_base::http::auth::{Auth, auth_problem, encoded_forms, secret_headers_problem, trimmed_forms};
 use ksp_base::http::header_name::{header_name_problem, header_name_warnings};
@@ -82,6 +81,16 @@ pub(crate) fn endings_note(names: &str) -> String {
 /// The text of a field of a target, as a template string writes it.
 pub(crate) fn shown(target: &Object, key: &str) -> String {
     target.get(key).map_or_else(|| "undefined".to_owned(), js::to_text)
+}
+
+/// The address of a target as it is shown; an address that cannot be read is not shown at all.
+pub(crate) fn address_of(target: &Object) -> String {
+    shown_address(&shown(target, "baseUrl")).unwrap_or_else(|| "[hidden]".to_owned())
+}
+
+/// Whether the certificate is checked through a tunnel. For an address that cannot be read it is.
+pub(crate) fn is_https(target: &Object) -> bool {
+    js::url::parse(&shown(target, "baseUrl")).is_none_or(|url| url.protocol() == "https:")
 }
 
 /// The `auth` of a validated target or of a record; None without auth.
@@ -478,37 +487,6 @@ fn keys_of(target: &Object, field: &str) -> Option<Value> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Http;
 
-impl Http {
-    /// `validate` after the address: a function of its own, so that the tests reach it while the address waits for the
-    /// URL reader.
-    #[doc(hidden)]
-    pub fn validate_after_address(
-        &self,
-        entry: &Object,
-        base_url: String,
-        place: &str,
-        ctx: &mut ValidateCtx<'_>,
-    ) -> Checked<Object> {
-        let auth = check_auth(entry.get("auth"), place)?;
-        let header_fields = check_header_fields(entry, place, false)?;
-        same_header_name(&auth, &header_fields, place)?;
-        let allow = check_allow(entry, place, true, false)?;
-        check_rules(&allow, place)?;
-        let block = check_http_block(entry, place, "GET /api/search", RequestOptions::default())?;
-        let mut target = Object::new();
-        target.insert("kind".into(), "http".into());
-        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
-        target.insert("baseUrl".into(), base_url.into());
-        target.insert("auth".into(), auth);
-        target.extend(header_fields);
-        target.insert("description".into(), description_of(entry));
-        target.insert("allow".into(), allow_value(&allow));
-        target.insert("block".into(), block.into());
-        target.extend(check_review(entry, place, ctx.reviewers, &allow, false)?);
-        Ok(target)
-    }
-}
-
 impl Kind for Http {
     fn names(&self) -> &'static Names {
         &NAMES
@@ -552,7 +530,23 @@ impl Kind for Http {
         check_keys(entry, &HTTP_KEYS, place)?;
         let written = entry.get("baseUrl").unwrap_or(&Value::Null);
         let base_url = validate_base_url(written, &format!("{place}: baseUrl"))?;
-        self.validate_after_address(entry, base_url, place, ctx)
+        let auth = check_auth(entry.get("auth"), place)?;
+        let header_fields = check_header_fields(entry, place, false)?;
+        same_header_name(&auth, &header_fields, place)?;
+        let allow = check_allow(entry, place, true, false)?;
+        check_rules(&allow, place)?;
+        let block = check_http_block(entry, place, "GET /api/search", RequestOptions::default())?;
+        let mut target = Object::new();
+        target.insert("kind".into(), "http".into());
+        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
+        target.insert("baseUrl".into(), base_url.into());
+        target.insert("auth".into(), auth);
+        target.extend(header_fields);
+        target.insert("description".into(), description_of(entry));
+        target.insert("allow".into(), allow_value(&allow));
+        target.insert("block".into(), block.into());
+        target.extend(check_review(entry, place, ctx.reviewers, &allow, false)?);
+        Ok(target)
     }
 
     fn secrets(&self, target: &Object) -> Secrets {
@@ -568,10 +562,11 @@ impl Kind for Http {
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let mut warnings = http_rule_warnings(target, RequestOptions::default());
         let address = shown(target, "baseUrl");
+        warnings.extend(plain_http_warnings(&address, "baseUrl"));
         if let Some(Auth::Header { name, .. }) = auth_of(target) {
             warnings.extend(header_name_warnings(&name, "auth.headerName"));
         }
-        warnings.extend(address::address_warnings(&address, "baseUrl", ADDRESS_WHY));
+        warnings.extend(address_warnings(&address, "baseUrl", ADDRESS_WHY));
         warnings.extend(header_warnings(
             target.get("headers").and_then(Value::as_object),
             "headers",
@@ -580,11 +575,7 @@ impl Kind for Http {
     }
 
     fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
-        format!(
-            "{}, {}",
-            address::shown_address(&shown(target, "baseUrl")),
-            auth_text(auth_of(target).as_ref())
-        )
+        format!("{}, {}", address_of(target), auth_text(auth_of(target).as_ref()))
     }
 
     fn tunnel_way(&self) -> TunnelWay {
@@ -596,7 +587,7 @@ impl Kind for Http {
     }
 
     fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        shown(target, "baseUrl").starts_with("https:")
+        is_https(target)
     }
 
     fn value_problem(&self, target: &Object, secrets: &Env, _tunnelled: bool) -> Option<String> {
@@ -625,10 +616,7 @@ impl Kind for Http {
         if let Some(block) = block_field(target) {
             record.insert("block".into(), block);
         }
-        record.insert(
-            "baseUrl".into(),
-            address::shown_address(&shown(target, "baseUrl")).into(),
-        );
+        record.insert("baseUrl".into(), address_of(target).into());
         if let Some(auth) = target.get("auth") {
             record.insert("auth".into(), auth.clone());
         }
@@ -680,7 +668,7 @@ impl Kind for Http {
     }
 
     fn hidden_now(&self, opened: &Opened) -> Vec<String> {
-        address::address_hidden(&shown(&opened.target, "baseUrl"))
+        address_hidden(&shown(&opened.target, "baseUrl"))
     }
 
     fn check_input(&self, words: &[String]) -> Value {

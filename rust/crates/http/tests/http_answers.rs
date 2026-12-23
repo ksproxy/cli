@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check_around_address, check_texts, check_validate, object, recorded};
+use common::{check_address, check_texts, check_validate, object};
 use ksp_base::js;
 use ksp_base::traits::Kind;
 use ksp_http::http::Http;
@@ -15,8 +15,8 @@ fn the_texts_and_decisions_answer_as_node() {
 }
 
 #[test]
-fn the_functions_that_show_an_address_answer_as_node_around_it() {
-    check_around_address(&Http, MODULE, "baseUrl");
+fn the_functions_about_the_address_answer_as_node() {
+    check_address(&Http, MODULE);
 }
 
 #[test]
@@ -44,11 +44,6 @@ fn down_message_and_word_places_answer_as_node() {
 }
 
 #[test]
-fn validate_answers_as_node_up_to_the_address() {
-    let (compared, waits) = check_validate(&Http, MODULE, &|entry, href, place, ctx| {
-        Http.validate_after_address(entry, href, place, ctx)
-    });
-    assert_eq!(compared + waits, recorded(MODULE, "default.validate").len());
-    assert!(compared > 0);
-    println!("validate: {compared} compared, {waits} wait");
+fn validate_answers_as_node() {
+    check_validate(&Http, MODULE);
 }

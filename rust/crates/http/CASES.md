@@ -2,7 +2,6 @@
 
 `http_answers`, `service_answers` and `block_answers` compare the recorded answers of `rust/answers/`, `random` random calls of `decide`
 from raw JSON texts with Node (400,000 for http, 350,000 each for elasticsearch and rabbitmq, no difference), `cases` what the recorded answers do not reach.
-The address is hidden or refused until `ksp-base` has its functions (src/address.rs); 11 recorded `validate` calls wait.
 
 ## test/http-block.test.js
 
@@ -41,19 +40,19 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | Case | Covered by |
 | --- | --- |
 | http is a brokered kind after the three original kinds and meets the contract | cases::the_http_kind_keeps_the_contract; the list of kinds is the program's |
-| an http entry is validated into a target, and every mistake is an inventory error that names the field | http_answers (recorded calls); 5 calls about the address wait for check_service_url |
+| an http entry is validated into a target, and every mistake is an inventory error that names the field | http_answers (recorded calls) |
 | decide: the rules, a body that needs +body, and a body that is never sent to the reviewer | http_answers (recorded calls), random |
-| the opening line, the session record, the secrets and the notes | http_answers (recorded calls); the address in them waits |
+| the opening line, the session record, the secrets and the notes | http_answers (recorded calls) |
 | the audit keeps the method, the path and whether a body was sent, and the log line shows them | http_answers (recorded calls) |
 | ksproxy check http takes the method, the path and +body as words | http_answers (recorded calls) |
-| ksproxy check http says the warning for plain http to another host, after the warnings of the rules | waits: the address functions of ksp-base |
+| ksproxy check http says the warning for plain http to another host, after the warnings of the rules | http_answers (recorded calls) (ruleWarnings) |
 | tools/list: the three original tools always, http_request only when the inventory holds an http target or cannot be read | the program's parts (start, commands, agent), not this crate |
 | AGENT.md lists the original tools, and http_request only when the session holds an http target | the program's parts (start, commands, agent), not this crate |
 | the usage lists the flags from the list of kinds, a brokered kind on a line of its own, wrapped | the program's parts (start, commands, agent), not this crate |
 | without a terminal and without a selection start names --http only when the inventory holds an http target | the program's parts (start, commands, agent), not this crate |
 | a session with an http target: rules on the wire, refusals before the service, every audit once, no secret anywhere | waits: perform and doctor |
 | a secret that could split a header skips the target at open, and an unlisted request goes to the reviewer | cases::open_refuses_a_secret_that_cannot_be_sent_and_keeps_the_target_else; the review is the program's |
-| a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written | waits: the address functions of ksp-base |
+| a secret in the path of the base URL, in a rule and in a description: warned, hidden in the log, session.json, AGENT.md and answers; sent as written | http_answers (recorded calls) (record, hiddenNow, ruleWarnings); the session and its log are the program's |
 
 ## test/http-named.test.js
 
@@ -92,7 +91,7 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | a plain header that looks like a secret is refused, a weak one is a warning, and the value is never named | http_answers (validate); the warning: http_answers (recorded calls) |
 | auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, with one space and name= at most; Bearer and Basic say the field to use | http_answers (validate) |
 | the engine: the scheme header, the variable that holds the scheme already, the secret headers and the forms to hide | ksp-base, part engines |
-| the kind: opening line, secrets with each variable once, record with names only, open and warnings | http_answers (recorded calls); the address waits |
+| the kind: opening line, secrets with each variable once, record with names only, open and warnings | http_answers (recorded calls) |
 | on the wire: the scheme, the secret headers and the plain headers are sent; accept takes the place of ksproxy's own; nothing goes to another host after a redirect | waits: perform and doctor |
 | a variable that already starts with the scheme, or holds a line end, skips the target and names the variable only | http_answers (recorded calls) (open) |
 | no marker secret in the terminal, the log, session.json, AGENT.md, any answer or error: start, calls, errors, refusals, doctor, check, secrets, reconnect, list_targets | the program's parts (start, commands, agent), not this crate; waits: perform and doctor |
@@ -248,7 +247,7 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | Case | Covered by |
 | --- | --- |
 | elasticsearch is a brokered kind after http and meets the contract | cases::the_elasticsearch_kind_keeps_the_contract; the list of kinds is the program's |
-| an elasticsearch entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate); 3 calls about the address wait |
+| an elasticsearch entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate) |
 | every fixed refusal is refused under rules that do not name it, with its own text | service_answers (recorded calls), random |
 | a double slash, an encoded slash or a slash at the end never reaches an OpenSearch admin path | service_answers (recorded calls), random |
 | an OpenSearch admin path opens only under a rule that names its segments, as its neighbours do | service_answers (recorded calls), random |
@@ -256,7 +255,7 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | a body sent in the query as source is refused, and so is a method override in the query | service_answers (recorded calls), random |
 | what is near a fixed refusal but is not one is decided by the rules | service_answers (recorded calls), random |
 | decide: one allowed read for each rule of the example, a body that needs +body, and a body that is never reviewed | service_answers (recorded calls), random |
-| the session pieces: opening line, secrets, open, record, messages and the agent notes | service_answers (recorded calls); the address waits; open: cases |
+| the session pieces: opening line, secrets, open, record, messages and the agent notes | service_answers (recorded calls); open: cases |
 | the agent notes say how a rule is written, that the query is not matched and what is refused | service_answers (recorded calls) |
 | tools/list names the tool only when the inventory holds an elasticsearch target | the program's parts (start, commands, agent), not this crate |
 | ksproxy check elasticsearch runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
@@ -268,11 +267,11 @@ The address is hidden or refused until `ksp-base` has its functions (src/address
 | Case | Covered by |
 | --- | --- |
 | rabbitmq is a brokered kind after elasticsearch and meets the contract | cases::the_rabbitmq_kind_keeps_the_contract; the list of kinds is the program's |
-| a rabbitmq entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate); 3 calls about the address wait |
+| a rabbitmq entry is validated into a target, and every mistake is an inventory error that names the field | service_answers (recorded calls) (validate) |
 | every fixed refusal is refused under rules that do not name it, with its own text | service_answers (recorded calls), random |
 | what is near a fixed refusal but is not one is decided by the rules | service_answers (recorded calls), random |
 | decide: one allowed read for each rule of the example, and the rest is refused | service_answers (recorded calls), random |
-| the session pieces and the agent notes | service_answers (recorded calls); the address waits |
+| the session pieces and the agent notes | service_answers (recorded calls) |
 | ksproxy check rabbitmq runs the fixed refusals before the rules | service_answers (recorded calls) (decide, checkInput); the command is the program's |
 | a session: every fixed refusal stays away from the service, basic auth and none on the wire, no secret anywhere | waits: perform and doctor |
 | a user name with a colon skips the target at open | service_answers (recorded calls) (valueProblem through open) |

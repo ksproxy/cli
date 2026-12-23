@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check_around_address, check_texts, check_validate, object, request, texts};
+use common::{check_address, check_texts, check_validate, object, request, texts};
 use ksp_base::answers;
 use ksp_base::http::rule::Split;
 use ksp_base::js;
@@ -42,12 +42,8 @@ fn item(value: &Value) -> FixedItem {
 
 fn check_kind(kind: &Service, module: &str, fixed: fn(&ksp_base::http::request::Request) -> Vec<FixedItem>) {
     check_texts(kind, module);
-    check_around_address(kind, module, "url");
-    let (compared, waits) = check_validate(kind, module, &|entry, href, place, ctx| {
-        kind.validate_after_address(entry, href, place, ctx)
-    });
-    println!("{module}: validate: {compared} compared, {waits} wait");
-    assert!(compared > 0);
+    check_address(kind, module);
+    check_validate(kind, module);
     answers::check(module, "fixedRefusals", |a| {
         Ok(fixed(&request(&a[0])).iter().map(item_json).collect::<Vec<_>>().into())
     });

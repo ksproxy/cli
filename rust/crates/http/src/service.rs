@@ -2,14 +2,17 @@
 //! rabbitmq. A kind gives its names, its notes and its fixed refusals; this gives the inventory checks for `url` and the
 //! auth fields, the session, the decision and the request. The fixed refusals run before any rule.
 
-use crate::address;
 use crate::block::{block_field, block_lines, check_http_block, http_rule_warnings};
 use crate::http::{
-    ADDRESS_WHY, PAGING_HINT, QUERY_NOTE, allow_of, allow_value, audited, auth_secrets, check_input, decide_call,
-    definition_of, description_of, detail_text, endings_note, opened_or_failed, pairs, shown, word_places,
+    ADDRESS_WHY, PAGING_HINT, QUERY_NOTE, address_of, allow_of, allow_value, audited, auth_secrets, check_input,
+    decide_call, definition_of, description_of, detail_text, endings_note, is_https, opened_or_failed, pairs, shown,
+    word_places,
 };
 use ksp_base::allowlist::{Allow, Refusal, describe_allow, is_regex_rule};
-use ksp_base::checks::{Checked, InventoryError, check_allow, check_keys, check_review, check_secret_variable};
+use ksp_base::checks::{
+    Checked, InventoryError, address_hidden, address_warnings, check_allow, check_keys, check_review,
+    check_secret_variable, plain_http_warnings,
+};
 use ksp_base::http::auth::{Auth, auth_problem, encoded_forms};
 use ksp_base::http::matching::{Checked as Refused, not_named};
 use ksp_base::http::request::{Request, RequestOptions};
@@ -231,32 +234,6 @@ impl Service {
         }
         Ok(())
     }
-
-    /// `validate` after the address: a function of its own, so that the tests reach it while the address waits for the
-    /// URL reader.
-    #[doc(hidden)]
-    pub fn validate_after_address(
-        &self,
-        entry: &Object,
-        base_url: String,
-        place: &str,
-        ctx: &mut ValidateCtx<'_>,
-    ) -> Checked<Object> {
-        let auth = read_auth(entry, place)?;
-        let allow = check_allow(entry, place, true, false)?;
-        self.check_rules(&allow, place)?;
-        let block = check_http_block(entry, place, self.0.example, self.options())?;
-        let mut target = Object::new();
-        target.insert("kind".into(), self.0.names.key.into());
-        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
-        target.insert("baseUrl".into(), base_url.into());
-        target.insert("auth".into(), auth);
-        target.insert("description".into(), description_of(entry));
-        target.insert("allow".into(), allow_value(&allow));
-        target.insert("block".into(), block.into());
-        target.extend(check_review(entry, place, ctx.reviewers, &allow, false)?);
-        Ok(target)
-    }
 }
 
 impl Kind for Service {
@@ -298,7 +275,20 @@ impl Kind for Service {
         check_keys(entry, &keys, place)?;
         let written = entry.get("url").unwrap_or(&Value::Null);
         let base_url = validate_base_url(written, &format!("{place}: url"))?;
-        self.validate_after_address(entry, base_url, place, ctx)
+        let auth = read_auth(entry, place)?;
+        let allow = check_allow(entry, place, true, false)?;
+        self.check_rules(&allow, place)?;
+        let block = check_http_block(entry, place, self.0.example, self.options())?;
+        let mut target = Object::new();
+        target.insert("kind".into(), self.0.names.key.into());
+        target.insert("name".into(), entry.get("name").cloned().unwrap_or(Value::Null));
+        target.insert("baseUrl".into(), base_url.into());
+        target.insert("auth".into(), auth);
+        target.insert("description".into(), description_of(entry));
+        target.insert("allow".into(), allow_value(&allow));
+        target.insert("block".into(), block.into());
+        target.extend(check_review(entry, place, ctx.reviewers, &allow, false)?);
+        Ok(target)
     }
 
     fn secrets(&self, target: &Object) -> Secrets {
@@ -307,16 +297,14 @@ impl Kind for Service {
 
     fn rule_warnings(&self, target: &Object) -> Option<Vec<String>> {
         let mut warnings = http_rule_warnings(target, self.options());
-        warnings.extend(address::address_warnings(&shown(target, "baseUrl"), "url", ADDRESS_WHY));
+        let address = shown(target, "baseUrl");
+        warnings.extend(plain_http_warnings(&address, "url"));
+        warnings.extend(address_warnings(&address, "url", ADDRESS_WHY));
         Some(warnings)
     }
 
     fn opening_message(&self, target: &Object, _extra_ca_bundle: Option<&str>) -> String {
-        format!(
-            "{}, {}",
-            address::shown_address(&shown(target, "baseUrl")),
-            auth_text(target)
-        )
+        format!("{}, {}", address_of(target), auth_text(target))
     }
 
     fn tunnel_way(&self) -> TunnelWay {
@@ -328,7 +316,7 @@ impl Kind for Service {
     }
 
     fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        shown(target, "baseUrl").starts_with("https:")
+        is_https(target)
     }
 
     fn value_problem(&self, target: &Object, secrets: &Env, _tunnelled: bool) -> Option<String> {
@@ -355,10 +343,7 @@ impl Kind for Service {
         if let Some(block) = block_field(target) {
             record.insert("block".into(), block);
         }
-        record.insert(
-            "baseUrl".into(),
-            address::shown_address(&shown(target, "baseUrl")).into(),
-        );
+        record.insert("baseUrl".into(), address_of(target).into());
         if let Some(auth) = target.get("auth") {
             record.insert("auth".into(), auth.clone());
         }
@@ -399,7 +384,7 @@ impl Kind for Service {
     }
 
     fn hidden_now(&self, opened: &Opened) -> Vec<String> {
-        address::address_hidden(&shown(&opened.target, "baseUrl"))
+        address_hidden(&shown(&opened.target, "baseUrl"))
     }
 
     fn check_input(&self, words: &[String]) -> Value {
