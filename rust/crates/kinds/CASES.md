@@ -1,7 +1,7 @@
 # The list of all kinds: what is checked, and by what
 
-`ksp_kinds::all()` is `KINDS` of src/kinds/index.js. It holds the kinds that are ported. Open: `kubernetes`, `mcp`,
-`elasticsearch` and `rabbitmq` (`tests/common`, `OPEN`; `the_list_holds_all_fourteen_kinds` is ignored until then).
+`ksp_kinds::all()` is `KINDS` of src/kinds/index.js. It holds the kinds that are ported. Open: `kubernetes` and `mcp`
+(`tests/common`, `OPEN`; `the_list_holds_all_fourteen_kinds` is ignored until then).
 The other functions of index.js are methods of `ksp_base::traits::Kinds` (`by_key`, `by_flag`, `by_tool`, `flagged`,
 `by_cli_name`, `secret_files_of`, `cli_name`, `count_of`).
 
@@ -55,3 +55,26 @@ which is wave 2. `kind-again.test.js` and `kind-live.test.js` check two kinds of
 
 `tests/node_list.rs` against `tests/data/list.json`, which `tests/data/make-list.mjs` records from
 src/kinds/index.js.
+
+## One inventory of every kind (`tests/inventory.rs`)
+
+An entry of every kind of the list, one set of names and ports, through `check_common`, `validate` and `decide`, with
+random entries and calls, against Node (`tests/data/make-inventory.mjs`). Nothing may be allowed here and refused
+there; every other answer is the same, but for one: a mongodb call that is null (`without_short`, open).
+
+## Tasks that a kind starts by itself (`tests/tasks.rs`)
+
+Only the part ssh starts tasks. A panic in one is caught by tokio: the program lives, and the standard hook of Rust
+writes `thread '...' panicked at FILE:LINE:COLUMN:` and the message to stderr. `ksproxy` sets no hook yet.
+
+| Task | After a panic | Test |
+| --- | --- | --- |
+| `listener.rs`, accepts | the port is closed, `close()` never ends (open) | `a_listener_whose_stream_panics_still_closes` |
+| `listener.rs`, joins one connection | by reading: its count stays, so `close()` does not end | none: no stream that panics can be made outside the part |
+| `shared.rs`, one open | the connection stays busy, no open is tried again (open); `close_all()` ends | `an_open_that_panics_leaves_the_connections_usable` |
+| `askpass.rs`, one question | its connection ends, the next login works | `a_question_that_panics_ends_its_connection_only` |
+| the same | the question counts as open for good (open) | `a_question_that_panics_is_not_left_open` |
+| `askpass.rs`, accepts | by reading: it calls nothing of another part | none |
+| `error_lines.rs`, reads the lines of an ssh | by reading: the lines of that ssh stop; nothing waits for it | none: reached only through an ssh |
+| `master.rs`, ends a given up open | by reading: its turn is dropped with it | none |
+| `stream.rs`, watches one ssh | by reading: it calls nothing of another part | none |

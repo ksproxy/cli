@@ -34,6 +34,8 @@ fn call_of(key: &str) -> Value {
         "local" => json!("rm x"),
         "http" => json!({ "method": "DELETE", "path": "/api/x" }),
         "command" => json!("usage x"),
+        "elasticsearch" => json!({ "method": "DELETE", "path": "/logs-old" }),
+        "rabbitmq" => json!({ "method": "DELETE", "path": "/api/queues/%2F/orders" }),
         "redis" => json!("DEL k"),
         "postgres" | "mysql" | "sqlite" => json!("delete from orders"),
         "mongodb" => json!({ "command": { "delete": "orders", "deletes": [{ "q": {}, "limit": 0 }] } }),

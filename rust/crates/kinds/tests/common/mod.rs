@@ -24,7 +24,7 @@ pub const KEYS: [&str; 14] = [
 
 /// The kinds that are not in `all()` yet. Their places hold the stand-ins of `ksp-base` here: real names and tools,
 /// and nothing else.
-pub const OPEN: [&str; 4] = ["kubernetes", "elasticsearch", "rabbitmq", "mcp"];
+pub const OPEN: [&str; 2] = ["kubernetes", "mcp"];
 
 /// All 14 kinds in the order of the list: the real ones of `all()` and the stand-ins for those that are open.
 pub fn full() -> Kinds {

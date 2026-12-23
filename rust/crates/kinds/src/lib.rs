@@ -12,6 +12,8 @@ pub fn all() -> Kinds {
         Arc::new(ksp_local::LocalKind),
         Arc::new(ksp_http::http::Http),
         Arc::new(ksp_data::command::CommandKind),
+        Arc::new(ksp_http::elasticsearch::ELASTICSEARCH),
+        Arc::new(ksp_http::rabbitmq::RABBITMQ),
         Arc::new(ksp_data::redis::RedisKind),
         Arc::new(ksp_sql::postgres::kind()),
         Arc::new(ksp_sql::mysql::kind()),
