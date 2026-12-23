@@ -649,3 +649,40 @@ pub(super) fn kept_values(targets: &[(Arc<dyn Kind>, Object)], held: &Env, conne
     }
     kept
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // test/start-units.test.js: keptValues.
+    #[test]
+    fn only_a_value_that_is_not_empty_is_kept_for_a_name_that_a_secret_of_a_target_or_a_route_has() {
+        let kinds = ksp_kinds::all();
+        let kind = |key: &str| kinds.shared(key).expect("a kind");
+        let object = |value: Value| value.as_object().cloned().unwrap_or_default();
+        let targets = vec![(
+            kind("ssh"),
+            object(json!({ "name": "web1", "host": "web1", "passwordEnv": "A_VALUE" })),
+        )];
+        let held: Env = [
+            ("A_VALUE", "good-value"),
+            ("B_VALUE", ""),
+            ("C_VALUE", "of a route"),
+            ("D_VALUE", "a key"),
+            ("E_VALUE", "not named"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        let connections = [
+            object(json!({ "host": "b1", "passwordEnv": "B_VALUE" })),
+            object(json!({ "host": "b2", "passwordEnv": "env C_VALUE", "identityFile": "env D_VALUE" })),
+        ];
+        let kept = kept_values(&targets, &held, &connections);
+        let names: Vec<&str> = kept.keys().map(String::as_str).collect();
+        assert_eq!(names, ["A_VALUE", "C_VALUE", "D_VALUE"]);
+        assert_eq!(kept["A_VALUE"], "good-value");
+        assert!(kept_values(&[], &held, &[]).is_empty());
+    }
+}

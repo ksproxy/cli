@@ -9,6 +9,8 @@ mod opens;
 mod output;
 mod page;
 mod state;
+#[cfg(test)]
+mod told;
 
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
