@@ -240,3 +240,43 @@ The tables of the JavaScript files of `start` are being written; the cases below
 | the proxy of a cluster: the time and the stop of the run, the saved password of its tunnel | `route_faults::the_proxy_of_a_cluster_is_given_the_time_of_the_run_to_start`, `route_faults::the_stop_of_the_run_ends_the_start_of_the_proxy_of_a_cluster`, `route_faults::the_saved_password_of_the_tunnel_of_a_cluster_is_looked_up` |
 | openAgain: the stop, the lookup and the name reach the shared connections | `route_faults::the_stop_of_a_reconnect_ends_its_ssh`, `route_faults::a_reconnect_looks_up_with_its_own_access_and_logs_in_under_its_name`, `route_faults::a_password_that_a_reconnect_did_not_need_is_said_under_its_name` |
 | routesOf: the ports of the owner have their routes too | `route_faults::the_ports_of_the_owner_have_their_routes_too` |
+
+## start: test/start-said.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a line that a target says through ctx.say is written as a row | `said_lines::the_table_has_a_header_a_row_for_each_line_a_late_opening_row_and_the_summary_before_the_session_lines` (the row of a `say`); the line of an MCP server: `ksp-mcpkind` |
+
+## start: test/start-no-connection.test.js
+
+| Case | Covered by |
+| --- | --- |
+| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection::no_line_of_the_screen_holds_a_host_a_user_or_a_port` (ssh, a jump, http); the other kinds: their own texts are tried in their crates, and no kind of them in a whole start here |
+
+## start: test/stale-order.test.js
+
+| Case | Covered by |
+| --- | --- |
+| what a killed run left is cleaned in reverse list order, and each kind's lines are printed in that order | `stale_order::what_a_killed_run_left_is_cleaned_in_reverse_list_order_and_each_kind_prints_in_that_order` |
+
+## start: test/cli-inproc.test.js
+
+| Case | Covered by |
+| --- | --- |
+| all cases | the command line: `ksp-commands` (CASES.md there) |
+
+## start: test/e2e-processes.test.js (Root)
+
+| Case | Covered by |
+| --- | --- |
+| a start killed with SIGKILL leaves its program; the next start, of another project, ends it and says so; the ssh of a shared connection | `ksproxy/tests/e2e_processes.rs: a_killed_start_leaves_its_ssh_and_the_next_start_of_another_project_ends_it_and_says_so` |
+| Ctrl-C leaves no program and no file | `ksproxy/tests/e2e_processes.rs: a_ctrl_c_leaves_no_program` |
+| doctor, portforward and start of several projects end what was left | `ksp-commands`, rows |
+| the browser of a kubectl login lives on | `ksp-kube`; in a whole start: not written |
+
+## start: test/started.test.js, test/free-ports.test.js (Root)
+
+| Case | Covered by |
+| --- | --- |
+| the lists of the programs that run | `ksp-base` (CASES.md there) |
+| freePorts | a helper of the JavaScript tests: the Rust tests ask the system for a free port |
