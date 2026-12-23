@@ -1,0 +1,648 @@
+{
+ "FULL": {
+  "reviewers": {
+   "rev1": {
+    "baseUrl": "https://web1.example.com/v1",
+    "model": "model1",
+    "keyEnv": "REVIEW_KEY"
+   }
+  },
+  "secrets": {
+   "PG_PASS": {
+    "command": [
+     "/usr/local/bin/getpw",
+     "--name",
+     "SECRET-MARK-60"
+    ]
+   },
+   "REVIEW_KEY": {
+    "command": [
+     "getkey",
+     "SECRET-MARK-61"
+    ]
+   }
+  },
+  "portforwards": {
+   "ssh": [
+    {
+     "name": "shop-way",
+     "to": "192.0.2.29:5433",
+     "host": "bastion3",
+     "jumps": [
+      "ssh SECRET-MARK-62@bastion2"
+     ],
+     "identityFile": "/home/someone/SECRET-MARK-63",
+     "localPort": 18082,
+     "description": "SECRET-MARK-64"
+    }
+   ]
+  },
+  "ssh": [
+   {
+    "name": "web1",
+    "host": "web1.example.com",
+    "identityFile": "/home/someone/SECRET-MARK-1",
+    "options": [
+     "ProxyJump=SECRET-MARK-2"
+    ],
+    "jumps": [
+     "ssh SECRET-MARK-3@bastion1",
+     "ssh bastion2"
+    ],
+    "init": [
+     "sudo -u SECRET-MARK-4 bash"
+    ],
+    "description": "web box",
+    "allow": [
+     "uptime",
+     "df -h"
+    ],
+    "block": [
+     "rm *"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-5",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    },
+    "maxOutputKiB": 2048,
+    "fileRoots": [
+     "/srv/data",
+     "/srv/more"
+    ]
+   }
+  ],
+  "kubernetes": [
+   {
+    "name": "kube1",
+    "kubeconfig": "/home/someone/SECRET-MARK-6",
+    "proxyPort": 18001,
+    "manifestRoots": [
+     "/srv/manifests"
+    ],
+    "tunnel": {
+     "host": "bastion1",
+     "localPort": 16443,
+     "remote": "192.0.2.10:6443",
+     "identityFile": "/home/someone/SECRET-MARK-7",
+     "options": [
+      "User=SECRET-MARK-8"
+     ]
+    },
+    "description": "lab cluster",
+    "allow": [
+     "get pods"
+    ],
+    "block": [
+     "delete pods"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-41",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "local": [
+   {
+    "name": "infra",
+    "cwd": "/srv/infra",
+    "description": "infra folder",
+    "allow": [
+     "ls ...",
+     "cat ..."
+    ],
+    "block": [
+     "cat secret.txt"
+    ],
+    "protect": [
+     "secret.txt"
+    ],
+    "paths": [
+     "docs/**",
+     "notes"
+    ],
+    "programs": [
+     "cat"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-9",
+     "programs": [
+      "ls"
+     ]
+    }
+   }
+  ],
+  "http": [
+   {
+    "name": "api",
+    "baseUrl": "https://web1.example.com:8443/SECRET-MARK-10",
+    "description": "status api",
+    "auth": {
+     "headerName": "X-SECRET-MARK-12",
+     "headerEnv": "API_KEY"
+    },
+    "allow": [
+     "GET /status"
+    ],
+    "block": [
+     "GET /status/secret"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-42",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    },
+    "tunnel": {
+     "host": "bastion1",
+     "jumps": [
+      "ssh SECRET-MARK-13@bastion2"
+     ],
+     "identityFile": "/home/someone/SECRET-MARK-43",
+     "options": [
+      "User=SECRET-MARK-44"
+     ]
+    }
+   }
+  ],
+  "command": [
+   {
+    "name": "report",
+    "program": "/usr/local/bin/report",
+    "description": "reports",
+    "args": [
+     "--x",
+     "SECRET-MARK-14"
+    ],
+    "env": {
+     "CHILD_TOKEN": {
+      "fromEnv": "REPORT_TOKEN"
+     }
+    },
+    "allow": [
+     "usage *"
+    ],
+    "block": [
+     "usage --all"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-45",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "elasticsearch": [
+   {
+    "name": "es1",
+    "url": "https://192.0.2.20:9200/SECRET-MARK-15",
+    "description": "search",
+    "apiKeyEnv": "ES_KEY",
+    "allow": [
+     "GET /_cat/indices"
+    ],
+    "block": [
+     "GET /_cat/indices/secret"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-46",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "es2",
+    "url": "https://192.0.2.27:9200",
+    "userEnv": "ES_USER",
+    "passwordEnv": "ES_PASS",
+    "allow": [
+     "GET /_cat/indices"
+    ]
+   }
+  ],
+  "rabbitmq": [
+   {
+    "name": "mq1",
+    "url": "http://192.0.2.21:15672/SECRET-MARK-16",
+    "description": "queues",
+    "userEnv": "MQ_USER",
+    "passwordEnv": "MQ_PASS",
+    "allow": [
+     "GET /api/queues"
+    ],
+    "block": [
+     "GET /api/queues/secret"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-47",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "redis": [
+   {
+    "name": "cache",
+    "host": "192.0.2.22",
+    "port": 6380,
+    "tls": true,
+    "db": 2,
+    "userEnv": "R_USER",
+    "passwordEnv": "R_PASS",
+    "description": "cache",
+    "allow": [
+     "GET *"
+    ],
+    "block": [
+     "GET secret*"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-48",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "cache2",
+    "uriEnv": "R_URI",
+    "db": 4,
+    "userEnv": "R_USER",
+    "passwordEnv": "R_PASS",
+    "allow": [
+     "GET *"
+    ]
+   }
+  ],
+  "postgres": [
+   {
+    "name": "pg",
+    "host": "192.0.2.23",
+    "port": 5433,
+    "database": "shop",
+    "user": "reader",
+    "passwordEnv": "PG_PASS",
+    "readOnly": false,
+    "tls": "verify",
+    "caFile": "/etc/ssl/shop-ca.pem",
+    "description": "shop db",
+    "allow": [
+     "select *"
+    ],
+    "block": [
+     "select * from secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-49",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "pg2",
+    "uriEnv": "PG_URI",
+    "caFile": "/etc/ssl/shop-ca.pem",
+    "allow": [
+     "select *"
+    ]
+   },
+   {
+    "name": "pg3",
+    "host": "192.0.2.28",
+    "database": "shop",
+    "userEnv": "PG_USER",
+    "passwordEnv": "PG_PASS",
+    "allow": [
+     "select *"
+    ]
+   },
+   {
+    "name": "pg4",
+    "portforward": "shop-way",
+    "database": "shop",
+    "user": "reader",
+    "passwordEnv": "PG_PASS",
+    "allow": [
+     "select *"
+    ]
+   }
+  ],
+  "mysql": [
+   {
+    "name": "my",
+    "host": "192.0.2.24",
+    "port": 3307,
+    "database": "billing",
+    "user": "reader",
+    "passwordEnv": "MY_PASS",
+    "readOnly": false,
+    "tls": "require",
+    "client": "mariadb",
+    "description": "billing db",
+    "allow": [
+     "select *"
+    ],
+    "block": [
+     "select * from secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-50",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "my2",
+    "uriEnv": "MY_URI",
+    "database": "billing",
+    "userEnv": "MY_USER",
+    "passwordEnv": "MY_PASS",
+    "tls": "require",
+    "allow": [
+     "select *"
+    ]
+   }
+  ],
+  "sqlite": [
+   {
+    "name": "lite",
+    "file": "/srv/data/app.db",
+    "readOnly": false,
+    "description": "app db",
+    "allow": [
+     "select *"
+    ],
+    "block": [
+     "select * from secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-51",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "mongodb": [
+   {
+    "name": "mongo",
+    "uriEnv": "MONGO_URI",
+    "database": "shop",
+    "writes": true,
+    "joins": true,
+    "description": "docs",
+    "allow": [
+     "find orders"
+    ],
+    "block": [
+     "find secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-52",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "kafka": [
+   {
+    "name": "events",
+    "bootstrap": "192.0.2.25:9092",
+    "clientConfig": "/home/someone/SECRET-MARK-17",
+    "binDir": "/opt/SECRET-MARK-18/bin",
+    "writes": true,
+    "description": "events",
+    "allow": [
+     "topics --list"
+    ],
+    "block": [
+     "topics --describe"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-53",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   }
+  ],
+  "mcp": [
+   {
+    "name": "jira",
+    "description": "tickets",
+    "command": [
+     "/usr/local/bin/jira-mcp",
+     "--token",
+     "SECRET-MARK-19"
+    ],
+    "env": {
+     "JIRA_URL": "https://SECRET-MARK-20",
+     "JIRA_TOKEN": {
+      "fromEnv": "JIRA_TOKEN"
+     }
+    },
+    "allow": [
+     "jira_get_issue",
+     {
+      "tool": "jira_add_comment",
+      "arguments": {
+       "issue_key": "regex(SHOP-[0-9]+)"
+      }
+     }
+    ],
+    "block": [
+     "jira_delete"
+    ],
+    "arguments": {
+     "x": "SECRET-MARK-21"
+    },
+    "timeoutSeconds": 30
+   },
+   {
+    "name": "remote",
+    "url": "https://web1.example.com:9443/SECRET-MARK-22?k=SECRET-MARK-23",
+    "login": "basic",
+    "tokenEnv": "MCP_TOKEN",
+    "userEnv": "MCP_USER",
+    "allow": [
+     "search"
+    ],
+    "pingTimeoutSeconds": 25
+   },
+   {
+    "name": "oauth1",
+    "url": "http://192.0.2.26/mcp",
+    "login": "oauth",
+    "scopes": [
+     "SECRET-MARK-24"
+    ],
+    "callbackPort": 40123,
+    "allow": [
+     "search"
+    ]
+   }
+  ]
+ },
+ "MINIMAL": {
+  "ssh": [
+   {
+    "name": "web1",
+    "host": "web1.example.com"
+   }
+  ],
+  "kubernetes": [
+   {
+    "name": "kube1",
+    "kubeconfig": "/home/someone/kube.yaml",
+    "proxyPort": 18001
+   }
+  ],
+  "local": [
+   {
+    "name": "infra",
+    "cwd": "/srv/infra",
+    "allow": [
+     "ls"
+    ]
+   }
+  ],
+  "http": [
+   {
+    "name": "api",
+    "baseUrl": "https://web1.example.com"
+   }
+  ],
+  "command": [
+   {
+    "name": "report",
+    "program": "/usr/local/bin/report"
+   }
+  ],
+  "elasticsearch": [
+   {
+    "name": "es1",
+    "url": "https://192.0.2.20:9200"
+   }
+  ],
+  "rabbitmq": [
+   {
+    "name": "mq1",
+    "url": "http://192.0.2.21:15672"
+   }
+  ],
+  "redis": [
+   {
+    "name": "cache",
+    "host": "192.0.2.22"
+   }
+  ],
+  "postgres": [
+   {
+    "name": "pg",
+    "host": "192.0.2.23",
+    "database": "shop",
+    "user": "reader",
+    "passwordEnv": "PG_PASS"
+   }
+  ],
+  "mysql": [
+   {
+    "name": "my",
+    "host": "192.0.2.24",
+    "database": "billing",
+    "user": "reader",
+    "passwordEnv": "MY_PASS"
+   }
+  ],
+  "sqlite": [
+   {
+    "name": "lite",
+    "file": "/srv/data/app.db"
+   }
+  ],
+  "mongodb": [
+   {
+    "name": "mongo",
+    "uriEnv": "MONGO_URI",
+    "database": "shop"
+   }
+  ],
+  "kafka": [
+   {
+    "name": "events",
+    "bootstrap": "192.0.2.25:9092"
+   }
+  ],
+  "mcp": [
+   {
+    "name": "jira",
+    "command": [
+     "/usr/local/bin/jira-mcp"
+    ]
+   },
+   {
+    "name": "remote",
+    "url": "https://web1.example.com/mcp"
+   }
+  ]
+ },
+ "CONNECTION": [
+  "example.com",
+  "192.0.2.",
+  "bastion",
+  "/srv/",
+  "/usr/local/",
+  "/etc/ssl",
+  "/home/someone",
+  "/opt/",
+  "18001",
+  "18082",
+  "16443",
+  "6443",
+  "6380",
+  "5433",
+  "3307",
+  "9092",
+  "9200",
+  "9443",
+  "15672",
+  "40123",
+  "reader",
+  "mariadb",
+  "jira-mcp"
+ ]
+}
