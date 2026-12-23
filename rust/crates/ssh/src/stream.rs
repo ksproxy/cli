@@ -2,7 +2,6 @@
 
 use crate::repeat::{self, Repeats};
 use ksp_base::js::{self, error_code};
-use ksp_base::session::signal_group;
 use ksp_base::started::{self, Noted, Program};
 use ksp_base::{Env, exec, paths};
 use std::io;
@@ -12,7 +11,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::watch;
@@ -21,8 +20,6 @@ use tokio::sync::watch;
 pub const STDERR_CAP: usize = 4096;
 /// After its output ended, an ssh is given this long to exit by itself before it is killed.
 const EXIT_GRACE: Duration = Duration::from_millis(1000);
-/// How long a runtime that ends waits for repeats that run: `kill_again` takes at most 100 ms, and one can be before.
-const REPEATS_LIMIT: Duration = Duration::from_millis(300);
 
 /// A place among the sessions that may be open at once: given back when it is dropped.
 pub(crate) struct Place(Vec<Arc<AtomicUsize>>);
@@ -103,7 +100,7 @@ impl Shared {
     fn kill_group(&self, state: &mut State) -> Option<i32> {
         let group = state.pid.filter(|_| !state.gone)?;
         state.killed = true;
-        signal_group(group, libc::SIGKILL).ok()?;
+        self.repeats.map_or(repeat::kill_group as _, |repeats| repeats.first)(group).ok()?;
         self.repeats?;
         state.repeating += 1;
         Some(group)
@@ -175,29 +172,48 @@ struct Watched {
 
 impl Drop for Watched {
     fn drop(&mut self) {
-        let group = self.shared.kill_group(&mut self.shared.state());
-        if let Some((group, repeats)) = group.zip(self.shared.repeats) {
-            // The runtime is going, and with it the ssh that nobody waits for: before that, and here.
-            repeats.here(group);
-            self.shared.repeated();
+        let shared = &self.shared;
+        let group = {
+            let mut state = shared.state();
+            if state.gone {
+                // The usual end: `watch_over` told it.
+                return;
+            }
+            shared.kill_group(&mut state)
+        };
+        // The runtime is going, and with it the ssh that nobody waits for: the repeats come before that, and here. An
+        // earlier signal can still wait for its own, also when this one found nothing: macOS refuses it for a group of
+        // which only the dead ssh is left.
+        if let Some((group, repeats)) = group.zip(shared.repeats) {
+            let shared = shared.clone();
+            repeats.wait(group, move || shared.repeated());
         }
-        // Repeats that another thread has begun: the ssh is let go right after this, and its number with it.
-        let limit = Instant::now() + REPEATS_LIMIT;
-        while self.shared.state().repeating > 0 && Instant::now() < limit {
+        loop {
+            if let Some(repeats) = shared.repeats {
+                repeats.here();
+            }
+            let mut state = shared.state();
+            if state.repeating == 0 {
+                // Under the same lock: from now on nothing is sent to the number, which is free after this.
+                state.gone = true;
+                break;
+            }
+            drop(state);
+            // Another thread has begun with it, and ends soon.
             std::thread::sleep(Duration::from_millis(1));
         }
         if let Some(listed) = self.listed.take() {
             listed.forget();
         }
-        let mut state = self.shared.state();
-        if !std::mem::replace(&mut state.gone, true) {
-            state.stdin = None;
-            if let Some(writer) = state.writer.take() {
-                writer.wake();
-            }
-            self.shared.gone.send_replace(true);
-            self.shared.settle(&mut state);
+        let mut state = shared.state();
+        // Whoever still reads or writes is told, and never takes what came so far for a whole answer.
+        state.destroyed = true;
+        state.stdin = None;
+        if let Some(writer) = state.writer.take() {
+            writer.wake();
         }
+        shared.gone.send_replace(true);
+        shared.settle(&mut state);
     }
 }
 
@@ -485,8 +501,11 @@ impl AsyncWrite for TunnelStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alone::run_alone;
     use ksp_base::session::pid_gone;
     use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+    use tokio::io::AsyncWriteExt;
     use tokio::runtime::Builder;
 
     // The tests of the repeats use a slow stand-in, as Linux repeats nothing. They take turns: it keeps its calls here.
@@ -498,15 +517,27 @@ mod tests {
     /// How many calls ran at once, and the most of them.
     static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
     static MOST: AtomicUsize = AtomicUsize::new(0);
-    static SLOW: Repeats = Repeats::new(slow);
+    /// The milliseconds that a call takes, as they are when it begins.
+    static TAKES: AtomicUsize = AtomicUsize::new(40);
+    static SLOW: Repeats = Repeats::new(first, slow);
+    /// The first signal answers as on macOS, where a group of which only the dead leader is left refuses it.
+    static REFUSES: AtomicBool = AtomicBool::new(false);
+
+    fn first(leader: i32) -> io::Result<()> {
+        if REFUSES.load(Ordering::SeqCst) && has_ended(leader) {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        repeat::kill_group(leader)
+    }
 
     fn slow(groups: &[i32]) {
+        let takes = Duration::from_millis(TAKES.load(Ordering::SeqCst) as u64);
         MOST.fetch_max(AT_ONCE.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
         let limit = Instant::now() + Duration::from_secs(5);
         while HELD.load(Ordering::SeqCst) && Instant::now() < limit {
             std::thread::sleep(Duration::from_millis(1));
         }
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(takes);
         // The number of each is taken until its repeats are done.
         let early = groups.iter().any(|group| pid_gone(*group));
         EARLY.fetch_or(early, Ordering::SeqCst);
@@ -679,6 +710,269 @@ mod tests {
             }
             drop(stream);
         }
+    }
+
+    // A thread has begun with the group already: its number stays taken until that call is over.
+    #[test]
+    fn a_runtime_that_ends_waits_for_a_repeat_that_runs() {
+        let _turn = turn();
+        TAKES.store(500, Ordering::SeqCst);
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let group = runtime.block_on(async {
+            let stream = sh("exec sleep 60");
+            pid(&stream)
+        });
+        while AT_ONCE.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        TAKES.store(0, Ordering::SeqCst);
+        drop(runtime);
+        TAKES.store(40, Ordering::SeqCst);
+        assert_eq!(calls(), [[group], [group]]);
+        assert!(!EARLY.load(Ordering::SeqCst), "the ssh was let go during the repeat");
+    }
+
+    /// A task that is dropped with its runtime: when the watch over the stream is dropped already, it holds the end up
+    /// until the writer was told, at most 2 s, and notes whether it was.
+    struct Waits {
+        stream: Arc<Mutex<Option<StreamHandle>>>,
+        told: Arc<AtomicBool>,
+        seen: Arc<Mutex<Vec<bool>>>,
+    }
+
+    impl Drop for Waits {
+        fn drop(&mut self) {
+            if !self.stream.lock().unwrap().as_ref().unwrap().0.state().gone {
+                return;
+            }
+            let limit = Instant::now() + Duration::from_secs(2);
+            while !self.told.load(Ordering::SeqCst) && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            self.seen.lock().unwrap().push(self.told.load(Ordering::SeqCst));
+        }
+    }
+
+    // No thread is free for the queue: what waits there is done by the end itself, and nothing comes later.
+    #[test]
+    fn a_runtime_that_ends_with_a_full_pool_leaves_no_repeat() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (ended, end) = std::sync::mpsc::channel();
+        let pids: Vec<i32> = runtime.block_on(async {
+            tokio::task::spawn_blocking(move || {
+                held.recv().ok();
+                ended.send(()).unwrap();
+            });
+            let streams: Vec<_> = (0..8).map(|_| sh("exec sleep 60")).collect();
+            streams.iter().map(pid).collect()
+        });
+        runtime.shutdown_background();
+        let done = calls();
+        assert!(pids.iter().all(|pid| done.concat().contains(pid)), "{done:?}");
+        assert!(done.len() <= 8 + 1, "{done:?}");
+        release.send(()).unwrap();
+        end.recv().unwrap();
+        // The thread would take the queue now.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(calls(), done, "a signal went to a number that is free");
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // A stream that ends by itself leaves the repeats of the others to their thread.
+    #[test]
+    fn a_stream_that_ends_does_no_repeat_of_another() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            let (one, other) = (sh("exec sleep 60"), sh("exit 0"));
+            let (dropped, handle) = (one.handle(), other.handle());
+            drop(one);
+            assert_eq!(handle.exited().await, None);
+            // The watch over it is over by then.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(calls().len(), 0, "the worker did it");
+            release.send(()).unwrap();
+            dropped.closed().await;
+            assert_eq!(calls().len(), 1);
+        });
+    }
+
+    // A drop in another thread while the end does its repeats: it signals once more, and that repeat waits in the queue
+    // for a thread that never comes.
+    #[test]
+    fn a_stream_that_is_dropped_while_its_runtime_ends_leaves_no_repeat() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let stream = runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            sh("exec sleep 60")
+        });
+        let (group, runs) = (pid(&stream), runtime.handle().clone());
+        let (ended, end) = std::sync::mpsc::channel();
+        HELD.store(true, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            // It drops its tasks first, and then waits for the one thread of the pool.
+            drop(runtime);
+            ended.send(()).unwrap();
+        });
+        while AT_ONCE.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        {
+            let _runs = runs.enter();
+            drop(stream);
+        }
+        HELD.store(false, Ordering::SeqCst);
+        let limit = Instant::now() + Duration::from_secs(5);
+        while calls().len() < 2 && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let done = calls();
+        release.send(()).unwrap();
+        end.recv().unwrap();
+        assert_eq!(done, [[group], [group]], "the end waits for a repeat that nobody does");
+        assert_eq!(calls(), done);
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // The same when the streams were dropped before and their ssh are dead: then the end itself has nothing to signal,
+    // but the queue still holds their repeats.
+    #[test]
+    fn a_runtime_that_ends_does_the_repeats_of_a_dead_ssh() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let pids: Vec<i32> = runtime.block_on(async {
+            tokio::task::spawn_blocking(move || held.recv().ok());
+            let streams: Vec<_> = (0..3).map(|_| sh("exec sleep 60")).collect();
+            streams.iter().map(pid).collect()
+        });
+        while !pids.iter().all(|pid| has_ended(*pid)) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        REFUSES.store(true, Ordering::SeqCst);
+        let (ended, end) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            runtime.shutdown_background();
+            ended.send(()).unwrap();
+        });
+        let hangs = end.recv_timeout(Duration::from_secs(5)).is_err();
+        REFUSES.store(false, Ordering::SeqCst);
+        release.send(()).unwrap();
+        assert!(!hangs, "the runtime hangs in its end");
+        assert_eq!(calls(), [pids], "one call, by the end itself");
+        assert!(!EARLY.load(Ordering::SeqCst));
+    }
+
+    // Whoever waits for the stream in another runtime hears of the end.
+    #[test]
+    fn a_runtime_that_ends_tells_those_who_wait() {
+        let _turn = turn();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        // The end of the runtime itself wakes a writer too, later. tokio drops the tasks in an order of its own, by a
+        // few lists: with this many on both sides of the watch, one of them goes after it.
+        let (told, seen, known) = (Arc::new(AtomicBool::new(false)), Arc::default(), Arc::default());
+        let wait = || {
+            let waits = Waits {
+                stream: Arc::clone(&known),
+                told: told.clone(),
+                seen: Arc::clone(&seen),
+            };
+            tokio::spawn(async move {
+                let _waits = waits;
+                std::future::pending::<()>().await;
+            });
+        };
+        let stream = runtime.block_on(async {
+            (0..16).for_each(|_| wait());
+            let stream = sh("exec sleep 60");
+            (0..16).for_each(|_| wait());
+            stream
+        });
+        *known.lock().unwrap() = Some(stream.handle());
+        let (handle, other, tells) = (stream.handle(), stream.handle(), told.clone());
+        let (begun, begins) = std::sync::mpsc::channel();
+        let waiting = std::thread::spawn(move || {
+            let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(async move {
+                let limit = Duration::from_secs(5);
+                let mut stream = stream;
+                // A task of its own: the wake of another wait in the same task would wake it too.
+                let writing = tokio::spawn(async move {
+                    let wrote = stream.write_all(&[b'x'; 1 << 20]).await;
+                    tells.store(true, Ordering::SeqCst);
+                    wrote.map_err(|error| error.to_string())
+                });
+                let begin = async { begun.send(()).unwrap() };
+                let all = async { tokio::join!(writing, handle.exited(), other.closed(), begin) };
+                let (wrote, why, (), ()) = tokio::time::timeout(limit, all).await.expect("nobody told");
+                (wrote.unwrap(), why)
+            })
+        });
+        begins.recv().unwrap();
+        // The pipe is full by then.
+        std::thread::sleep(Duration::from_millis(100));
+        drop(runtime);
+        assert_eq!(waiting.join().unwrap(), (Err(CLOSED.into()), None));
+        let seen = seen.lock().unwrap();
+        assert!(
+            !seen.is_empty() && seen.iter().all(|told| *told),
+            "the writer was not told: {seen:?}"
+        );
+    }
+
+    const LISTED: &str = "stream::tests::a_ksproxy_whose_runtime_ends_before_its_list";
+
+    /// Run by the test below in a process of its own, which has a list.
+    #[test]
+    fn a_ksproxy_whose_runtime_ends_before_its_list() {
+        let Ok(folder) = std::env::var("KSP_TEST_LISTED") else {
+            return;
+        };
+        let mut env = Env::from_process();
+        env.insert("KSPROXY_STATE_DIR".into(), folder.clone());
+        let _list = started::open_list(&env).unwrap();
+        let listed = || std::fs::read_dir(format!("{folder}/started")).map_or(0, Iterator::count);
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        let stream = runtime.block_on(async { sh("exec sleep 60") });
+        assert_eq!(listed(), 1);
+        HELD.store(true, Ordering::SeqCst);
+        let ending = std::thread::spawn(move || drop(runtime));
+        while AT_ONCE.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // An end of ksproxy at this moment has to find it.
+        assert_eq!(listed(), 1);
+        HELD.store(false, Ordering::SeqCst);
+        ending.join().unwrap();
+        assert_eq!(listed(), 0);
+        drop(stream);
+    }
+
+    #[test]
+    fn an_ssh_stays_in_the_list_until_its_repeats_are_done() {
+        run_alone(LISTED, "KSP_TEST_LISTED");
     }
 
     #[test]

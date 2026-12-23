@@ -724,6 +724,7 @@ impl SshConnections for Masters {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alone::run_alone;
 
     const HELPER: &str = "master::tests::a_ksproxy_that_is_ending";
 
@@ -850,22 +851,6 @@ mod tests {
     #[test]
     fn an_ssh_that_no_list_takes_any_more_is_ended() {
         run_alone(HELPER, "KSP_TEST_ENDING");
-    }
-
-    /// Runs one test in a process of its own, with a new folder in the variable.
-    fn run_alone(test: &str, variable: &str) {
-        let folder = std::env::temp_dir().join(format!("{variable}-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let mut env = Env::from_process();
-        env.insert(variable.into(), folder.to_str().unwrap().into());
-        let own = std::env::current_exe().unwrap();
-        let ran = exec::command(own.to_str().unwrap(), &env)
-            .args(["--exact", test])
-            .output()
-            .unwrap();
-        fs::remove_dir_all(&folder).unwrap();
-        let out = String::from_utf8_lossy(&ran.stdout);
-        assert!(ran.status.success() && out.contains("1 passed"), "{out}");
     }
 
     #[test]
