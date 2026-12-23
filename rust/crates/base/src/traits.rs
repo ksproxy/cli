@@ -763,12 +763,6 @@ pub trait Kind: Send + Sync {
         Vec::new()
     }
 
-    /// The forms of `hidden_forms` that are only a user name.
-    fn user_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
-        let _ = (target, secrets);
-        Vec::new()
-    }
-
     /// Why the values of the secrets cannot be used (`valueProblem`), before anything is opened.
     fn value_problem(&self, target: &Object, secrets: &Env, tunnelled: bool) -> Option<String> {
         let _ = (target, secrets, tunnelled);
@@ -791,11 +785,6 @@ pub trait Kind: Send + Sync {
     fn tunnel_problem(&self, target: &Object) -> Option<String> {
         let _ = target;
         None
-    }
-
-    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        let _ = target;
-        false
     }
 }
 
@@ -1552,10 +1541,9 @@ mod tests {
         assert_eq!(kind.secrets(&target), Secrets::default());
         assert!(kind.refused_reason(&opened).is_none() && kind.hidden_now(&opened).is_empty());
         assert!(kind.hidden_forms(&target, &env).is_empty() && kind.shown_secrets(&target).is_empty());
-        assert!(kind.user_forms(&target, &env).is_empty() && kind.value_problem(&target, &env, false).is_none());
+        assert!(kind.value_problem(&target, &env, false).is_none());
         assert_eq!(kind.tunnel_way(), TunnelWay::None);
         assert!(kind.tunnel_to(&target, &env).is_err() && kind.tunnel_problem(&target).is_none());
-        assert!(!kind.tunnel_checks_certificate(&target));
 
         struct NoTunnel;
         impl Tunnel for NoTunnel {}
