@@ -475,10 +475,16 @@ mod login {
         });
     }
 
-    // Ctrl-C stops start from the bottom line, as in Node from any mode: Esc is the key that ends the question alone.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question() {
-        let _one = ONE.lock().await;
+    // A reconnect whose login writes the store from a spawned task, up to the passphrase question on the bottom line.
+    struct AtTheQuestion {
+        running: Running,
+        world: World,
+        sent: Arc<Mutex<Vec<String>>>,
+        asked: tokio::task::JoinHandle<Asked>,
+        _servers: (auth::AuthServer, mcp::McpHttp),
+    }
+
+    async fn at_the_question() -> AtTheQuestion {
         let auth = auth::AuthServer::new(json!({})).await;
         let tools = json!([{"name": "get_issue", "description": "Get one issue",
             "inputSchema": {"type": "object", "properties": {}}}]);
@@ -500,7 +506,7 @@ mod login {
         kinds.0.retain(|kind| kind.names().key != "mcp");
         kinds.0.push(Arc::new(McpKind::new(network.clone())));
         let opener: Hook = Arc::new(browse);
-        let mut running = run_with(&world, kinds, |host| host.hooks.open_browser = Some(opener));
+        let running = run_with(&world, kinds, |host| host.hooks.open_browser = Some(opener));
         running.shows("the browser login failed").await;
         running.shows(" following").await;
         network.reachable.store(true, Ordering::SeqCst);
@@ -537,6 +543,26 @@ mod login {
             assert!(started.elapsed() < DEADLINE, "no wait: {sent:?}");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        AtTheQuestion {
+            running,
+            world,
+            sent,
+            asked,
+            _servers: (auth, server),
+        }
+    }
+
+    // Ctrl-C stops start from the bottom line, as in Node from any mode: Esc is the key that ends the question alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question() {
+        let _one = ONE.lock().await;
+        let AtTheQuestion {
+            mut running,
+            world: _world,
+            sent,
+            asked,
+            _servers,
+        } = at_the_question().await;
         running
             .press("\u{1b}", "the login was not remembered: the store is locked")
             .await;
@@ -551,5 +577,32 @@ mod login {
         running.press("q", "stop ksproxy and close every target? y/n").await;
         running.press("y", LEAVE).await;
         running.ended().await;
+    }
+
+    // Node runs on its SIGINT before the question that it cancelled is gone on with: nothing of the target is said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_c_at_the_passphrase_of_a_store_that_a_reconnect_makes_stops_start() {
+        let _one = ONE.lock().await;
+        for _ in 0..5 {
+            let AtTheQuestion {
+                mut running,
+                world,
+                sent,
+                asked,
+                _servers,
+            } = at_the_question().await;
+            running.press("\u{3}", LEAVE).await;
+            let vault = world.dir.join("s/vault/key.json");
+            let err = running.ended().await;
+            tokio::time::timeout(DEADLINE, asked)
+                .await
+                .expect("an answer")
+                .expect("no panic");
+            let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            assert!(!sent.iter().any(|line| line.contains("cloudflare UP")), "{sent:?}");
+            let (_, after) = err.rsplit_once(LEAVE).expect("left");
+            assert!(!after.contains("cloudflare"), "{after:?}");
+            assert!(!vault.exists());
+        }
     }
 }
