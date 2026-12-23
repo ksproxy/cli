@@ -1,6 +1,7 @@
 //! What a call makes of an outcome when the target is refused, or is being refused by another call.
 
 use super::*;
+use ksp_base::mcp_names::REFUSED_REASONS;
 
 const REFUSED: &str = "the target jira is not available: its login must be renewed by the owner";
 
@@ -90,7 +91,7 @@ fn the_reasons_of_a_refused_target_are_a_closed_list() {
         REFUSED_REASONS,
         [
             "the server refused the token",
-            "the login ended: the service no longer takes it"
+            "the login ended: log in again"
         ]
     );
 }

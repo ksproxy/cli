@@ -19,6 +19,7 @@ use ksp_base::command::{resolve_program, work_root};
 use ksp_base::http::auth::{Auth, auth_header, extra_headers};
 use ksp_base::http::hide::hide_secrets;
 use ksp_base::http::{Fetch, NodeFetch};
+use ksp_base::mcp_names::{TOKEN_REFUSED, refused_text};
 use ksp_base::session::process_start_time;
 use ksp_base::text::clip;
 use ksp_base::traits::{
@@ -34,20 +35,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 use tokio::time::Instant;
 
-const TOKEN_REFUSED: &str = "the server refused the token";
-const LOGIN_ENDED: &str = "the login ended: the service no longer takes it";
-/// The closed list of the reasons of a target whose credential the server refused after the open.
-pub const REFUSED_REASONS: [&str; 2] = [TOKEN_REFUSED, LOGIN_ENDED];
 const FAILED: &str = "the MCP server failed; its last lines are in the start terminal";
 const UNREACHED: &str = "the MCP server could not be reached; the reason is in the start terminal";
 const NO_FOLDER: &str = "could not make the private folder of the MCP server";
 const FOLDER_PREFIX: &str = "mcp-";
 const TAIL_LINES: usize = 20;
-
-/// The one text the agent gets for a refused target.
-pub fn refused_text(target: &str) -> String {
-    format!("the target {target} is not available: its login must be renewed by the owner")
-}
 
 /// The time limits, the line limit and the limit of all the pages of tools/list. Tests may lower them.
 #[derive(Debug, Clone)]
