@@ -29,7 +29,6 @@ function paintOf(line) {
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const QUIT = 'stop ksproxy and close every target? y/n';
-const RENEW = 'make a new token? the one before stops at once. y/n';
 const BOX_WIDTH = 100;
 const MAX_SEARCH = 200;
 const PAGE = 10;
@@ -66,7 +65,7 @@ export function makeScreen({
   const calls = new Map();
   const buffers = { stdout: '', stderr: '' };
   // What the page of the key c shows: see connectLines.
-  const connection = { web: null, local: null, listener: null };
+  const connection = { web: null, local: null };
   let seen = null;
   let opened = false;
   let closed = false;
@@ -185,46 +184,23 @@ export function makeScreen({
 
   real = makeTerminal?.(rows) ?? null;
 
-  // The page of the key c: plain lines on the normal screen, to copy them whole. lines come first, a blank line and the
-  // keys of the page after them.
-  function pageOf(lines) {
-    const key = (name) => (s.color ? `${KEY}${name}${RESET}` : name);
-    const renew = connection.listener === null ? '' : `     ${key('n')}  make a new token`;
-    term.page([...lines, '', ` ${key('enter')}  back to the screen${renew}`]);
-  }
+  // The page of the key c: plain lines on the normal screen, to copy them whole.
   function openConnect() {
-    s.mode = { type: 'page', asking: false };
-    pageOf(['', ...connectLines(connection)]);
+    s.mode = { type: 'page' };
+    const enter = s.color ? `${KEY}enter${RESET}` : 'enter';
+    term.page(['', ...connectLines(connection), '', ` ${enter}  back to the screen`]);
   }
   function closeConnect() {
     s.mode = null;
     term.back();
-  }
-  function inConnect(mode, key) {
-    if (mode.asking) {
-      mode.asking = false;
-      if (key !== 'y') {
-        pageOf([' nothing changed']);
-        return;
-      }
-      try {
-        connection.listener.renew();
-      } catch (err) {
-        pageOf([` cannot make a new token: ${clean(err.message)}`]);
-        return;
-      }
-      openConnect();
-    } else if (key === 'enter' || key === 'esc' || key === 'c') closeConnect();
-    else if (key === 'n' && connection.listener !== null) {
-      mode.asking = true;
-      term.page([` ${RENEW}`]);
-    }
   }
 
   // The question on the bottom line, typed hidden: { value } or { cancelled: true }. It ends the page of the key c.
   function askBottom(prompt, stop) {
     if (stop?.aborted) return Promise.resolve({ cancelled: true });
     if (s.mode?.type === 'page') closeConnect();
+    // The way back can end the screen: then no question can be shown.
+    if (closed) return Promise.resolve({ cancelled: true });
     return new Promise((resolve) => {
       const previous = s.mode;
       const finish = (result) => {
@@ -435,7 +411,7 @@ export function makeScreen({
       return;
     }
     if (mode.type === 'page') {
-      inConnect(mode, key);
+      if (key === 'enter' || key === 'esc' || key === 'c') closeConnect();
       return;
     }
     if (mode.type === 'confirm') {
@@ -521,7 +497,7 @@ export function makeScreen({
     register(info) {
       registry.set(JSON.stringify(info.project ?? null), info);
     },
-    // A part of what the page of the key c shows: web, local or listener, as connectLines takes them.
+    // A part of what the page of the key c shows: web or local, as connectLines takes them.
     connect(part) {
       Object.assign(connection, part);
     },

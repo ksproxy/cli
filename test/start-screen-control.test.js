@@ -944,18 +944,7 @@ test('colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=
   for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }]) assert.ok(!bottom(env).includes('\u001b'));
 });
 
-// The page of the key c: a listener whose token is known only when it was made in this start.
-function connectable(over = {}) {
-  const made = [];
-  const listener = {
-    servers: [{ name: 'default', url: 'http://192.0.2.20:7443/mcp' }],
-    token: () => ({ text: made.at(-1) ?? null, state: 'ok', record: { created: NOW, expires: '2027-11-20T14:20:10.000Z' } }),
-    renew: () => { made.push(`ksp_new${made.length + 1}`); },
-    ...over,
-  };
-  return { made, listener };
-}
-const FOOTER = ' enter  back to the screen     n  make a new token';
+const FOOTER = ' enter  back to the screen';
 
 test('c opens the page of what an agent and a browser need, in the table and in the log; enter, esc and c go back', () => {
   const world = fixture({ targets: TARGETS });
@@ -969,12 +958,12 @@ test('c opens the page of what an agent and a browser need, in the table and in 
       '',
       ' Web page:       http://127.0.0.1:52144/#k=4fa9',
       ' This machine:   ksproxy mcp-template claude',
-      ' Other machines: none (start with --listen)',
+      ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal',
       '',
-      ' enter  back to the screen',
+      FOOTER,
     ].join('\n'));
-    // Without a listener there is no token to make, and every other key is nothing.
-    world.key('n', 'y', 'x', 'q', 'tab', { paste: 'c' });
+    // Every other key is nothing, n and y too, and a paste.
+    world.key('n', 'y', 'x', 'q', 'tab', { paste: 'cqy' });
     assert.equal(world.term.pages.length, i + 1);
     assert.equal(world.term.paged, true);
     world.key(key);
@@ -984,44 +973,12 @@ test('c opens the page of what an agent and a browser need, in the table and in 
   assert.ok(!world.text().includes('52144'), 'the address is on the page only');
 });
 
-test('c: n asks first; y makes the token and shows the page again with it, any other key changes nothing', () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
-  const { made, listener } = connectable();
-  world.screen.connect({ local: 'x', listener });
-  world.key('c');
-  assert.ok(world.term.pages[0].includes('Token:          from 2026-11-20, expires 2027-11-20; only the start that made it can show it'));
-  assert.ok(world.term.pages[0].endsWith(`\n\n${FOOTER}`));
-  world.key('n');
-  assert.equal(world.term.pages[1], ' make a new token? the one before stops at once. y/n');
-  world.key('enter');
-  assert.equal(world.term.pages[2], ` nothing changed\n\n${FOOTER}`);
-  assert.deepEqual(made, []);
-  assert.equal(world.term.paged, true, 'enter answered the question only');
-  world.key('n', 'y');
-  assert.deepEqual(made, ['ksp_new1']);
-  assert.ok(world.term.pages[4].includes('claude mcp add --transport http ksproxy-default http://192.0.2.20:7443/mcp --header "Authorization: Bearer ksp_new1"'));
-  assert.ok(world.term.pages[4].endsWith(FOOTER));
-  world.key('enter');
-  assert.equal(world.term.paged, false);
-  assert.ok(!world.text().includes('ksp_'), 'no token on the full screen');
-});
-
-test('c: a token that cannot be made says why, cleaned, and the page stays', () => {
-  const world = fixture();
-  ready(world);
-  world.screen.connect({ local: 'x', listener: connectable({ renew: () => { throw new Error('no space\u001b[2J left'); } }).listener });
-  world.key('c', 'n', 'y');
-  assert.equal(world.term.pages.at(-1), ` cannot make a new token: no space\\u001b[2J left\n\n${FOOTER}`);
-  assert.equal(world.term.paged, true);
-});
-
-test('c: the keys of the page are painted as those of the bar', () => {
+test('c: the key of the page is painted as those of the bar', () => {
   const world = fixture({ env: {} });
   ready(world);
-  world.screen.connect({ local: 'x', listener: connectable().listener });
+  world.screen.connect({ local: 'x' });
   world.key('c');
-  assert.ok(world.term.pages[0].endsWith(' \u001b[1;36menter\u001b[0m  back to the screen     \u001b[1;36mn\u001b[0m  make a new token'));
+  assert.ok(world.term.pages[0].endsWith(' \u001b[1;36menter\u001b[0m  back to the screen'));
 });
 
 test('c is a letter where text is typed, and nothing in a box or a question', () => {
@@ -1052,9 +1009,25 @@ test('the page of c: rows that come meanwhile are on the screen after it, a ques
   world.key('s', 'enter');
   assert.deepEqual(await answer, { value: 's' });
   assert.ok(world.lines().at(-1).includes('q quit'), 'the screen, not the page, follows the question');
+  // The keys are those of the screen again, not those of the page that the question ended.
+  world.key('q');
+  assert.ok(world.lines().at(-1).includes('stop ksproxy'), world.lines().at(-1));
+  world.key('esc');
   let stopped = 0;
   world.proc.on('SIGINT', () => { stopped += 1; });
   world.key('c', 'ctrl-c');
   assert.equal(stopped, 1);
   assert.equal(world.term.state, 'closed');
+});
+
+test('the page of c: when the way back ends the screen, the question that ended the page is cancelled', async () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.screen.connect({ local: 'x' });
+  world.key('c');
+  world.term.back = () => world.term.handlers.onEnd(new Error('gone'));
+  let settled = null;
+  world.screen.terminal.ask('Passphrase: ').then((result) => { settled = result; });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(settled, { cancelled: true });
 });

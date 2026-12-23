@@ -10,6 +10,9 @@ const CSI = `${ESC}[`;
 // The modes of the full screen: the cursor hidden, automatic wrapping off, bracketed paste on.
 const FULL_MODES = `${CSI}?25l${CSI}?7l${CSI}?2004h`;
 const ENTER_FULL = `${CSI}?1049h${FULL_MODES}`;
+// Bracketed paste alone, on and off: the page on the normal screen keeps it, so that a paste there is not typed keys.
+const PASTE_ON = `${CSI}?2004h`;
+const PASTE_OFF = `${CSI}?2004l`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
 const CSI_CODE = /(\u001b\[[0-?]*[ -/]*[@-~])/;
@@ -64,6 +67,8 @@ export function makeTerm({
   let keys = KEYS_START;
   let decoder = new StringDecoder('utf8');
   let fullOn = false;
+  // Whether the plain lines of page show instead of the full screen.
+  let paged = false;
   let rawOn = false;
   let reading = false;
 
@@ -141,6 +146,7 @@ export function makeTerm({
   // every row is painted again.
   const onContinue = () => safely(() => {
     if (fullOn) output.write(FULL_MODES);
+    if (paged) output.write(PASTE_ON);
     input.setRawMode(false);
     input.setRawMode(true);
     drawn = [];
@@ -167,6 +173,10 @@ export function makeTerm({
       fullOn = false;
       try { output.write(LEAVE_FULL); } catch { /* the terminal is gone */ }
     }
+    if (paged) {
+      paged = false;
+      try { output.write(PASTE_OFF); } catch { /* the terminal is gone */ }
+    }
     if (rawOn) {
       rawOn = false;
       try { input.setRawMode(false); } catch { /* the terminal is gone */ }
@@ -185,8 +195,9 @@ export function makeTerm({
       if (fullOn) {
         if (drawTimer !== null) clock.clearTimeout(drawTimer);
         drawTimer = null;
-        output.write(LEAVE_FULL);
+        output.write(`${LEAVE_FULL}${PASTE_ON}`);
         fullOn = false;
+        paged = true;
       }
       output.write(`${lines.map((line) => fitRow(line, Infinity)).join('\n')}\n`);
     });
@@ -196,6 +207,7 @@ export function makeTerm({
     if (state !== 'full' || fullOn) return;
     safely(() => {
       fullOn = true;
+      paged = false;
       output.write(ENTER_FULL);
       drawn = [];
       draw(latest);

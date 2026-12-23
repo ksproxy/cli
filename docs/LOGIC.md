@@ -42,6 +42,7 @@ How to read the diagrams:
 - [src/doctor-folder.js](#srcdoctor-folderjs)
 - [src/doctor.js](#srcdoctorjs)
 - [src/exec.js](#srcexecjs)
+- [src/expose.js](#srcexposejs)
 - [src/inventory-access.js](#srcinventory-accessjs)
 - [src/inventory.js](#srcinventoryjs)
 - [src/json-place.js](#srcjson-placejs)
@@ -2618,7 +2619,7 @@ This diagram shows how a lifecycle event gets its status, kind, target and detai
 
 ```mermaid
 flowchart TD
-    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>session_exposed EXPOSED, session_hidden HIDDEN, both written by ksproxy expose,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
+    Y0["comes from: entryColumns, a lifecycle event"] --> Y1["status: target_opening OPENING, target_reconnect REOPEN, target_up UP, target_skipped SKIPPED,<br/>target_warn WARN, target_review REVIEW, target_down DOWN, target_recovered UP,<br/>session_start READY, session_closing CLOSING, session_end CLOSED,<br/>session_exposed EXPOSED, session_unexposed CLOSED, both written by ksproxy expose,<br/>doctor_ok OK, doctor_fail FAIL: the lines of ksproxy doctor, never written to a log"]
     Y1 --> Y2{"event starts with session_?"}
     Y2 -->|"yes"| Y3["kind two dashes, target session, the line belongs to no target"]
     Y2 -->|"no"| Y4["lifecycleKind: the label of the first kind in list order that namesKind finds by the entry kind field alone, a tool field plays no part, else fwd when the kind field is PORT_KIND, else two dashes,<br/>target from the entry, the line belongs to a target"]
@@ -4576,6 +4577,64 @@ flowchart TD
     R5 -->|"yes"| R6["OK: the buffer up to the total, as written"]
     R5 -->|"no"| R7["OK: the buffer from at to its end, then from its start up to at: the last size bytes in order"]
 ```
+
+## src/expose.js
+
+The list of `ksproxy expose`: the targets that it serves to the network. Each word of the command line is `ENTRY[,ENTRY...]`. An entry is `PROJECT`, `PROJECT/KIND` or `PROJECT/KIND/NAME`, with `default` for the default project. `KIND` is the key of a kind (`postgres`) or its flag of `start` (`pg`). A `*` stands for the last part only, and says what leaving that part out says. The list opens nothing and allows nothing.
+
+### parseExpose and parseEntry
+
+```mermaid
+flowchart TD
+    P1["parseExpose of the words"] --> P2["each word split at each comma, parseEntry of each text"]
+    P2 --> E0{"parseEntry: more than three parts, a star counted too?"}
+    E0 -->|"yes"| E4
+    E0 -->|"no"| E1{"a last part that is a single star, after the project?"}
+    E1 -->|"yes"| E2["that part is left out"]
+    E1 -->|"no"| E3
+    E2 --> E3{"the project matches PROJECT_RE, the others NAME_RE?"}
+    E3 -->|"no, also an empty part or another star"| E4["error: TEXT: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME"]
+    E3 -->|"yes"| E5{"a second part that is no key and no flag of a kind?"}
+    E5 -->|"yes"| E6["error: TEXT: WORD is no kind of target"]
+    E5 -->|"no"| E7["entry: text, project, null for default, kind as its key or null, name or null"]
+    E4 --> P3["the first error is the answer"]
+    E6 --> P3
+    E7 --> P4["kept unless an entry with the same project, kind and name is there"]
+    P4 --> P5{"any entry?"}
+    P5 -->|"no"| P6["error: nothing is named"]
+    P5 -->|"yes"| P7["OK: entries, in the order given"]
+```
+
+### exposeProblem
+
+```mermaid
+flowchart TD
+    X1["exposeProblem of the entries and the inventories, a Map from project to inventory"] --> X2{"next entry?"}
+    X2 -->|"no more"| X3["null"]
+    X2 -->|"yes"| X4{"its project in the Map?"}
+    X4 -->|"no"| X5["TEXT: there is no project PROJECT"]
+    X4 -->|"yes"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
+    X6 -->|"yes"| X2
+    X6 -->|"no"| X7["TEXT: the project PROJECT has no KIND target NAME, less the parts that the entry does not have"]
+```
+
+`targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of the kinds. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
+
+### exposedOf and countText
+
+```mermaid
+flowchart TD
+    O1["exposedOf of the entries and a project, null for default"] --> O2{"entries null, as for --all?"}
+    O2 -->|"yes"| O3["a function that is always true"]
+    O2 -->|"no"| O4{"any entry of this project?"}
+    O4 -->|"no"| O5["null: nothing of the project is exposed"]
+    O4 -->|"yes"| O6["only, a function of kind and name: true when names holds for one of those entries"]
+    C1["countText of only and an inventory"] --> C2{"only gives every one of targetsOf the inventory?"}
+    C2 -->|"yes"| C3["all N targets"]
+    C2 -->|"no"| C4["N of M targets, then each one that is given as KEY/name, sorted, when there is one"]
+```
+
+What a caller with `only` gets is in the `src/tools.js` section.
 
 ## src/inventory-access.js
 
@@ -8316,7 +8375,7 @@ flowchart TD
 
 ## src/listen-status.js
 
-What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null; its second argument `live` tells whether the listener runs, `isLive` by default, and the web page passes one that uses signal 0 alone. The file is read by `readLimitedFile` of `src/trust.js`: without waiting, so a named pipe never blocks, only a regular file, at most 4 MiB. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
+What `ksproxy status` shows of the network listener. `readListener` reads `listen.json` in `listenDir` and gives its record, or null; its second argument `live` tells whether the listener runs, `isLive` by default, and the web page passes one that uses signal 0 alone. The file is read by `readLimitedFile` of `src/trust.js`: without waiting, so a named pipe never blocks, only a regular file, at most 4 MiB. `listenerLines` gives the lines to print. The helpers: `isCount`, `isText`, `isTimeOrNull` and `isTexts` check a field, `isClient` checks one client record, `clean` is `sanitizeForTerminal`, `stamp` writes a time in local time, `dayOf` gives the day of a time in UTC, `tokenLine` gives the token line, `countLines` the lines `exposed PROJECT: ...` of the `counts` that `ksproxy expose` wrote, none when they have another shape, and `clientLine` the line of one client. The file can be written by any process of the user, so its shape is checked and every text taken from it is cleaned before it is printed. The listener never changes the exit code of `status`.
 
 ### readListener
 
@@ -8376,7 +8435,7 @@ flowchart TD
 
 The network listener, of `ksproxy expose`: MCP over HTTP on loopback or private addresses of this machine, behind the global token of `src/token.js`. `parseListen` checks one `--listen` value, `startListener` starts the servers and gives `close`, `clients` and `bound`, `listenPath` is `listen.json` in `listenDir`, `allowedHosts` gives the Host header values of one address, `clientName` reads the client name of a `clientInfo`, `namedBy` finds it in a message, and `clientBook` keeps the client records, the wrong tokens, the block and the events. `LISTEN_LIMITS` holds the limits below.
 
-The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `backendOf` gives what answers the messages of one project: `oneProject` of `src/mcp.js` with the project's `only`, so that a caller sees what is exposed, and each call with the options of `stdioCall`, as it runs outside `start`, and with `protect`; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
+The helpers: `blockList` builds a `net.BlockList` of address ranges, for the lists `LOOPBACK` (127.0.0.0/8 and ::1), `PRIVATE` and `LINK_LOCAL6` (fe80::/10); `typeOf` gives ipv4 or ipv6 for a family; `normalAddress` writes an IPv6 address in one form, so `::1` and `0:0:0:0:0:0:0:1` are the same; `hostText` puts an IPv6 address in brackets; `withoutZone` drops the `%ZONE` of an address; `ownAddress` looks the address up in the interfaces; `hostKey` reads a Host header; `livePid` reads `listen.json`; `listenText` gives its text; `createListen` makes it with an exclusive create, `claimListen` claims it before anything listens, `refuseLive` refuses a file that names a live listener with the text of `listeningText`, `moveAside` moves a file in the way aside, and `cannotWrite` gives the error of a claim that fails; `writeListen` writes it later, `removeListen` removes a file, and `releaseListen` removes it at the close while it names this process; `reportRefused` runs one tick of the refused events; `servedProject` reads the path; `backendOf` gives what answers the messages of one project: `oneProject` of `src/mcp.js` with the project's `only`, so that a caller sees what is exposed, and each call with the options of `stdioCall`, as it runs outside `start`; `bearerOf` reads the Authorization header; `mediaType` reads the Content-Type header; `refuse` and `answer` write an answer; `readBody` reads the body; `serve` handles one request; `makeServer` makes one server; `listenOn` starts it; `callsEnded` waits at the close for the messages being handled; `shutDown` stops every server.
 
 | `LISTEN_LIMITS` | Default | What it limits |
 |---|---|---|
@@ -8475,7 +8534,7 @@ A request is let through only when `hostKey` of its Host header is one of the `a
 
 ```mermaid
 flowchart TD
-    S1["startListener of addresses, tls, projects with env and only for each, counts for listen.json, protect,<br/>env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
+    S1["startListener of addresses, tls, projects with env and only for each, counts and keyFile for listen.json,<br/>env, onEvent, now, limits"] --> S2["limit: LISTEN_LIMITS with the limits given over them,<br/>and an AbortController, whose signal every message gets and close aborts"]
     S2 --> S3["processStartTime of this pid, before anything else"]
     S3 --> S4["clientBook, then claimListen of listenPath, listen.json in listenDir, the root state folder,<br/>with listenText of the record: the addresses still empty, and before anything listens"]
     S4 --> S5{"claimed?"}
@@ -8767,7 +8826,7 @@ flowchart TD
 
 ## src/mcp.js
 
-The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together, and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
+The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together (with `only`, the list and the calls keep to the targets that it gives, see `exposes` in the `src/tools.js` section), and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
 
 ### serve
 
@@ -8871,9 +8930,9 @@ This diagram shows the backend of one project, the one of the env. `allProjects`
 
 ```mermaid
 flowchart TD
-    B1["oneProject of env: nothing is read until one of the three is called"] --> B2["instructions: instructionsFor of env, below"]
-    B1 --> B3["tools: listedTools of env, below"]
-    B1 --> B4["call of a name, arguments and options: callTool with env, in the src/tools.js section"]
+    B1["oneProject of env and only, undefined for every target: nothing is read until one of the three is called"] --> B2["instructions: instructionsFor of env, below"]
+    B1 --> B3["tools: listedTools of env and only, below"]
+    B1 --> B4["call of a name, arguments and options: callTool with env, and only in the place of one in the options,<br/>in the src/tools.js section"]
 ```
 
 ### answerOnStdio, watchesTools and listedTools
@@ -8897,9 +8956,9 @@ flowchart TD
     W1["watchesTools of env"] --> W2{"mayHaveMcp: inventoryForTools is null, or holds an mcp target?"}
     W2 -->|"yes"| W3["true"]
     W2 -->|"no, or it throws"| W4["false: initialize answers as before, and no poll runs"]
-    T1["listedTools of env"] --> T5{"mayHaveMcp of inventoryForTools?"}
-    T5 -->|"yes"| T2["toolDefinitions of the inventory, with directTools of env, in the src/tools.js section"]
-    T5 -->|"no"| T3["toolDefinitions of the inventory alone: the session is never read, so no ps runs"]
+    T1["listedTools of env and only"] --> T5{"mayHaveMcp of inventoryForTools?"}
+    T5 -->|"yes"| T2["toolDefinitions of the inventory and only, with directTools of env and only, in the src/tools.js section"]
+    T5 -->|"no"| T3["toolDefinitions of the inventory and only alone: the session is never read, so no ps runs"]
 ```
 
 ### listWatch
@@ -11852,7 +11911,7 @@ Each caller calls it at most once per run, before any target opens, and a `start
 
 ### The page of --view: openWebPage
 
-`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, for the page of the key `c` of `--interactive`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
+`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, which the page of the key `c` of `--interactive` shows as `ended`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
 
 ```mermaid
 flowchart TD
@@ -12052,7 +12111,7 @@ The lifecycle events `start` records, each with the status the log prints:
 | `session_start` | READY | session.json is written, the line goes to stdout |
 | `session_closing` | CLOSING | a stop was requested, with the reason |
 | `session_exposed` | EXPOSED | written by `ksproxy expose`, not by `start`: it serves targets of this project, with how many and where |
-| `session_hidden` | HIDDEN | written by `ksproxy expose` when it ends |
+| `session_unexposed` | CLOSED | written by `ksproxy expose` when it ends |
 | `session_end` | CLOSED | clean-up is done, with the call counts |
 | `target_down` | DOWN | the health check finds a target that was up now down |
 | `target_recovered` | UP | the health check finds a target that was down up again |
@@ -12062,7 +12121,7 @@ The lifecycle events `start` records, each with the status the log prints:
 
 ```mermaid
 flowchart TD
-    E1["the follower delivers an entry"] --> E2{"event list, session_exposed or session_hidden?"}
+    E1["the follower delivers an entry"] --> E2{"event list, session_exposed or session_unexposed?"}
     E2 -->|"yes"| E3["print on stdout"]
     E2 -->|"no"| E4{"event set and not call?"}
     E4 -->|"yes"| E5["ignored: lifecycle lines are printed when recorded,<br/>and a call_start is neither printed nor counted, the line of the call follows when it ends"]
@@ -12836,8 +12895,7 @@ flowchart TD
     L4 --> L6{"token of terminalLines, read only now that this listener runs: false,<br/>as a new token is needed and stdout is no terminal?"}
     L6 -->|"yes"| X3["fail: close this listener, LISTEN a new token is shown only on a terminal on the real stderr, null"]
     L6 -->|"no"| L9["watchExpiry every warnMs, a day unless host.limits names it"]
-    L9 --> L14["with host.screen: connect of the listener, its servers, token and renew, for the page of the key c"]
-    L14 --> L10{"the real stdin is a terminal?"}
+    L9 --> L10{"the real stdin is a terminal?"}
     L10 -->|"yes"| L11["read its lines with readline, terminal false, so Ctrl-C stays a signal, for typed of terminalLines,<br/>and lend the input to the shared terminal, see the lender below"]
     L10 -->|"no"| L12["OK: the listener"]
     L11 --> L12
@@ -12864,18 +12922,6 @@ flowchart TD
     D1 --> D4["again: read, a new readline on the real stdin, terminal false, with the same handler of a typed line"]
     D4 -->|"it threw"| D5["no reader: nothing reads the typed lines until the again of the next question tries once more.<br/>Nothing is thrown, so the question keeps its answer"]
     D4 -->|"no throw"| D6
-```
-
-With `host.screen` the listener is told to the screen as `{ servers, token, renew }` (`connectable`): `serversOf` of `terminalLines` gives the name and URL of each project in `opened`, `renew` is `makeToken` and prints nothing, and `token` gives the text of a token that this start made, or null:
-
-```mermaid
-flowchart TD
-    C1["token of connectable"] --> C2{"made holds the text of a token?"}
-    C2 -->|"no"| C5["text null, with the state and record of tokenState: the page shows the dates"]
-    C2 -->|"yes"| C3{"checkToken of it at now is ok?"}
-    C3 -->|"no: replaced elsewhere, revoked or expired"| C4["made is forgotten"]
-    C4 --> C5
-    C3 -->|"yes"| C6["its text: the page shows the whole claude mcp add line"]
 ```
 
 ### LineStream and wrapProcess
@@ -12910,7 +12956,7 @@ Only a link-local IPv6 address has a zone after `%`, as `parseListen` requires, 
 
 ## src/listener-lines.js
 
-What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, and `projectUrl` the URL that it prints. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
+What stands around the network listener of `src/listen.js`: the checks before it listens, and the lines of the terminal that runs it. `parseAddresses` (check 3), `readTls` (4), `listenerProblem` (5) and `tokenProblem` (6 and 7) are each a function, so that `ksproxy doctor` reports each one, and `checkListen` calls them in order. `terminalLines` gives what one terminal says about its listener, `projectUrl` the URL that it prints, and `addCommand` the line `claude mcp add ...` that an owner pastes on another machine. `LISTEN` is the prefix of those lines, and `WARN_MS` the default time between two expiry warnings.
 
 ### checkListen: the checks before it listens
 
@@ -13035,10 +13081,10 @@ flowchart TD
     E7 -->|"yes"| X3["LISTEN a new token is shown only on a terminal, 1"]
     E7 -->|"no"| E8["an EXPOSED row in the log of each project, watchExpiry, and with a terminal on stdin the typed new-token"]
     E8 --> E9["wait: a signal gives 0; a crash, a closed output or a line that cannot be written gives 1"]
-    E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a HIDDEN row in each log, remove the handlers"]
+    E9 --> E10["finally: close the reader and the timer, close the listener, which ends the programs of its calls,<br/>a CLOSED row in each log, remove the handlers"]
 ```
 
-The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_hidden`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on. The TLS key file is given to the listener as `protect`, so that no local target reads it for a caller of the network.
+The TLS key file goes into `listen.json` as `keyFile`, an absolute path, or null without TLS: see `withListenerKey` in the `src/tools.js` section. The counts go into `listen.json` as `counts`, one `{ project, targets }` each. The two rows are log entries of the events `session_exposed` and `session_unexposed`, with the message `N of M targets on HOST:PORT` (or `all M targets on ...`) and `no longer exposed on HOST:PORT`; `start` shows them in its terminal as it reads its log. A row that cannot be written gives a line on standard error, and expose goes on.
 
 ## src/terminal.js
 
@@ -13219,7 +13265,7 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web`, `local` or `listener`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
@@ -13243,20 +13289,18 @@ flowchart TD
     K11 --> K12
 ```
 
-The page to connect holds the address of the web page and a token, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen. `pageOf` adds the keys of the page, `closeConnect` goes back, and `inConnect` takes the keys while it shows. A question of `start` (`askBottom`) closes the page first.
+The page to connect holds the address of the web page, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen, with the key of the page after them. It shows no token.
 
 ```mermaid
 flowchart TD
-    P1["c"] --> P2["openConnect: connectLines of web, local and listener, then the keys of the page"]
-    P2 --> P3{"inConnect: which key?"}
+    P1["c"] --> P2["openConnect: connectLines of web and local, then enter  back to the screen"]
+    P2 --> P3{"inMode, the page: which key?"}
     P3 -->|"enter, esc or c"| P4["closeConnect: the screen again"]
-    P3 -->|"n, with a listener"| P5["ask: make a new token? the one before stops at once. y/n"]
-    P3 -->|"any other"| P3
-    P5 --> P6{"y?"}
-    P6 -->|"no"| P7["nothing changed, the page stays"]
-    P6 -->|"yes"| P8["renew of the listener"]
-    P8 -->|"it threw"| P9["cannot make a new token: MESSAGE, cleaned, the page stays"]
-    P8 -->|"no throw"| P2
+    P3 -->|"any other, also a paste"| P3
+    Q1["askBottom: a question of start while the page shows"] --> Q2["closeConnect first"]
+    Q2 --> Q3{"did the way back end the screen?"}
+    Q3 -->|"yes"| Q4["cancelled: no question can be shown"]
+    Q3 -->|"no"| Q5["the question on the bottom line"]
 ```
 
 A terminal sends each step of the wheel or the trackpad as `up` or `down`, and a swipe goes on after the fingers have left. So `f` and `end` also end a scroll up in the log:
@@ -13357,7 +13401,7 @@ flowchart TD
 
 ## src/start-screen/term.js
 
-The full screen on one terminal. `makeTerm` gives `open`, `draw`, `page`, `back`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `page` leaves the alternate screen and writes plain lines on the normal one, uncut, so that the terminal wraps them and a long line is copied whole; raw mode stays, the keys still come, and nothing is painted until `back`; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
+The full screen on one terminal. `makeTerm` gives `open`, `draw`, `page`, `back`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `page` leaves the alternate screen and writes plain lines on the normal one, uncut, so that the terminal wraps them and a long line is copied whole; raw mode stays, the keys still come, and nothing is painted until `back`. Bracketed paste stays on there, so that a paste on the page is not read as typed keys; `close` puts back everything it changed, each step on its own, on every way out, and turns bracketed paste off when the page shows. `fitRow` cuts one row to the width, lets only the reset, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again (those of the full screen, or bracketed paste alone while the page shows), `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
 
 ```mermaid
 flowchart TD
@@ -13406,20 +13450,14 @@ flowchart TD
 
 ## src/start-screen/connect.js
 
-The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page or null, the command for an agent on this machine, and the listener of `--listen` or null, and gives the lines; `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/start-many.js` prints too when a token is made. The helpers are private: `listenerLines`, `tokenText` (what is said of a token whose text is not known here: its dates, `expired DAY`, `revoked`, `none` or `the token file cannot be read`), `labelled`, which puts a label of `LABEL_WIDTH` (16) places before the first of some lines, and `dayOf`.
+The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, and the command for an agent on this machine. It gives three lines, and none holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made. The private `labelled` puts a label of `LABEL_WIDTH` (16) places before a text.
 
 ```mermaid
 flowchart TD
-    C1["connectLines of web, local and listener"] --> C2["Web page: the address, or none (start with --view)"]
+    C1["connectLines of web and local"] --> C2["Web page: the address or ended, or none (start with --view)"]
     C2 --> C3["This machine: the command of connectCommand"]
-    C3 --> C4{"a listener?"}
-    C4 -->|"no"| C5["Other machines: none (start with --listen)"]
-    C4 -->|"yes"| C6{"listenerLines: the text of the token is known, since this start made it?"}
-    C6 -->|"yes"| C7["Other machines: addCommand of each project, whole"]
-    C6 -->|"no"| C8["Other machines: the URL of each project, with its name when there are several"]
-    C8 --> C9["Token: tokenText of its state and record, never the token"]
+    C3 --> C4["Other machines: ksproxy expose --all --listen HOST:PORT, in a second terminal"]
 ```
-
 
 ## src/text.js
 
@@ -13583,6 +13621,8 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs), `newCallId` (a new `callId`, also for a refusal) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
+A caller of `ksproxy expose` gives `only`, a function of `exposedOf` in `src/expose.js`, and `exposes` asks it about one target. A target that `only` does not give does not exist for that caller. It is in no tool list and not in `list_targets`, and a call to it gets the answer of an unknown name. The log says `refused`, short `not exposed`, with the target and `from`. `only` is asked in four places: `sessionTools`, `listedTargets`, `listOpen` and the lookup of `execTool`. The session is never copied with fewer targets, because `scrubOutput` hides the local folders and cluster proxy addresses of all of them, and a local target takes the folders of all local targets out of `PATH`. The rules and the review are the same with and without `only`.
+
 The decisions, the commands, the state checks and the output rewrites of each kind live in the kind objects (`src/kinds/ssh/index.js`, `src/kinds/kubernetes/index.js`, `src/kinds/local/index.js`). This file finds the kind with `kindByTool` or `kindByKey` and calls it. It imports nothing under `src/kinds/` except the list.
 
 `reviewRoute` of kind, decision and whether review is on gives null when review does not apply (review off, allowed, or refused for a reason other than no rule matching), a note `It was not sent to the reviewer: WHY.` when a mechanical check stops it (the local `notReviewed` reason from `reviewProblem`, `reviewWordsProblem`, or the kind's `notForReview`, today a cluster verb outside `READ_VERBS`), else the argument list to send. `ksproxy check` uses the same function. `reviewWordsProblem` refuses more than 64 words, a word over 200 characters, and any whitespace, control character or double quote, then asks the kind's `wordsNotForReview` when it has one (today only ssh: the three equals rules).
@@ -13591,18 +13631,24 @@ The decisions, the commands, the state checks and the output rewrites of each ki
 
 This diagram shows which tools `tools/list` gives. Listing a tool grants nothing: `callTool` answers the tool of every kind in the list. A tool whose `listed` is `false`, today `mcp_call`, is never listed: the agent sees the tools of an MCP server under their own names instead, and `mcp_call` still answers when called.
 
+While a listener with TLS runs, its key file is kept from every target that has a list of protected files (`local`, `sqlite`, the file roots of `kubernetes`), for every caller, a local agent too: `withListenerKey` reads `keyFile` of `listen.json` with `readListener` and a live check that sends signal 0 alone, so no `ps` runs, and gives the target with it, in `execTool` and in `answerCall`. A local target whose folder holds the file is refused at the call with `FOLDER_HOLDS_PROTECTED`, which `holdsListenerKey` tells. Without a listener, or one without a key, nothing changes; when `expose` ends, the target works again.
+
 ```mermaid
 flowchart TD
-    D1["toolDefinitions of an inventory, an empty one by default, and direct, none by default"] --> D2["list_targets first"]
+    D1["toolDefinitions of an inventory, an empty one by default, direct, none by default, and only"] --> D2["list_targets first"]
     D2 --> D0{"for each kind in list order: its tool has listed false?"}
     D0 -->|"yes"| D7b["never listed, today mcp_call, whatever the inventory"]
-    D0 -->|"no"| D3{"not brokered?"}
+    D0 -->|"no"| E1{"only given?"}
+    E1 -->|"yes"| E2{"only gives a target of that kind in the inventory?"}
+    E2 -->|"yes"| D4b
+    E2 -->|"no, also an inventory that is null"| D7
+    E1 -->|"no"| D3{"not brokered?"}
     D3 -->|"yes"| D4["its tool is listed: today ssh_exec, kubectl and local_exec, always"]
     D3 -->|"no"| D5{"the inventory is null, it could not be read?"}
     D5 -->|"yes"| D4b["its tool is listed"]
     D5 -->|"no"| D6{"the inventory holds a target of that kind?"}
     D6 -->|"yes"| D4b
-    D6 -->|"no"| D7["left out, today http_request without an http target"]
+    D6 -->|"no"| D7["left out, such as http_request without an http target"]
     D1 --> D8["then each tool of direct, from directTools, in its order: none by default, so the list of before"]
 ```
 
@@ -13610,17 +13656,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, protect: files that no local target may read,<br/>those of the listener, watchSession: true for ksproxy mcp and the listener, leave: undefined, or the AbortSignal<br/>that ends the waits for start, and view: plainView of env unless one is given"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
     C5 -->|"yes"| C6["noSession of the view, by default noSessionText of env, see below, isError unless the tool is list_targets"]
     C5 -->|"no"| C7{"list_targets?"}
-    C7 -->|"yes"| C8["listTargets, through listedTargets: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
-    C8 --> C9["OK: JSON with startedAt and each target's kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
+    C7 -->|"yes"| C8["listTargets, through listedTargets with only: audit an entry with event list, and from and client when there is an origin,<br/>a failed write is reported on stderr"]
+    C8 --> C9["OK: JSON with startedAt and, for each target that exposes gives, its kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession and the view, next diagrams"]
+    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession, the view and only, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
 
@@ -13653,18 +13699,20 @@ flowchart TD
     G2 -->|"yes"| G4["sessionTools of env"]
     G4 --> G5{"a tool of its list has that name?"}
     G5 -->|"no: stale, not exported, of another project, or no session"| G6["unknown tool: NAME, isError, as for any unknown tool"]
-    G5 -->|"yes"| G7{"isPlainObject of args?"}
+    G5 -->|"yes"| E1{"exposes gives its mcp target?"}
+    E1 -->|"no"| E2["execTool all the same: it refuses the call and logs it as not exposed.<br/>The answer is unknown tool: NAME, isError"]
+    E1 -->|"yes"| G7{"isPlainObject of args?"}
     G7 -->|"no"| G8["invalid arguments: expected an object, isError"]
     G7 -->|"yes"| G9["execTool of ROUTED_TOOL, mcp_call, with the session read and the view: target and tool of the entry,<br/>arguments the args whole, timeout_seconds the timeoutSeconds of the target"]
     G9 --> G10["the refusals, the audit entry and the answer are those of mcp_call, diagram 8.1"]
-    S1["sessionTools of env"] --> S2["sessionDirOf env, then liveSession of it"]
+    S1["sessionTools of env and only"] --> S2["sessionDirOf env, then liveSession of it"]
     S2 --> S3{"live, with a list of targets?"}
     S3 -->|"no"| S4["no tools"]
     S3 -->|"yes"| S5["readSessionTools of the folder and the session, in the src/session-tools.js section"]
-    S5 --> S6["less each tool named as a fixed tool, list_targets or the tool of any kind, listed or not,<br/>and each name that comes more than once: no copy of it"]
+    S5 --> S6["less each tool named as a fixed tool, list_targets or the tool of any kind, listed or not,<br/>and each name that comes more than once: no copy of it,<br/>and each tool of an mcp target that exposes does not give"]
     S6 --> S7["the session, the folder and the tools, in the order of the file"]
     S1 -->|"anything throws"| S4
-    T1["directTools of env"] --> T2["the tools of sessionTools, for toolDefinitions"]
+    T1["directTools of env and only"] --> T2["the tools of sessionTools, for toolDefinitions"]
 ```
 
 ### plainView and listOpen
@@ -13681,7 +13729,7 @@ flowchart TD
     V4 -->|"unknown target"| V6["the text for the agent: unknown KIND, target of the view for the name, cut to 64 characters,<br/>and listOpen with the view"]
     V4 -->|"any other"| V7["the view is not used"]
     V6 --> V8["the reason in the audit entry: the same text with plainView, so with the short names"]
-    L1["listOpen of the session, a kind and a view"] --> L2{"an open target of that kind?"}
+    L1["listOpen of the session, a kind, a view and only"] --> L2{"an open target of that kind that exposes gives?"}
     L2 -->|"yes"| L3["target of the view for each of them, in the order of the session, with commas"]
     L2 -->|"no"| L4["none"]
 ```
@@ -13752,8 +13800,10 @@ flowchart TD
     X6 -->|"yes"| X7["timeout is timeout_seconds or 60"]
     X7 --> X8{"an open target of this kind with this name?"}
     X8 -->|"no"| R2["REFUSE: unknown target, see plainView and listOpen"]
-    X8 -->|"yes"| Z0["continues in: execTool, a connecting target and a brokered kind"]
-    R1 & R2 & R6 --> Z2["continues in: execTool, the audit of a refusal"]
+    X8 -->|"yes"| X9{"exposes gives it?"}
+    X9 -->|"no"| R3["REFUSE: not exposed, with the answer of an unknown target"]
+    X9 -->|"yes"| Z0["continues in: execTool, a connecting target and a brokered kind"]
+    R1 & R2 & R3 & R6 --> Z2["continues in: execTool, the audit of a refusal"]
 ```
 
 #### execTool, a connecting target and a brokered kind
@@ -14185,6 +14235,7 @@ flowchart TD
 
 | Short reason | Where |
 | --- | --- |
+| `not exposed` | `execTool`: `only` does not give the open target that the call names; the agent gets the answer of an unknown target, and `reason` is `this target is not exposed`: before the check for a connecting target, the review, the call socket and any program |
 | `target not open` | `answerCall`: the brokered target is not in the list of targets `start` opened, with the text `this target is not open in the session` |
 | `target down` | `answerCall`: the last check of the shared connection of the target's tunnel failed, with the text `the connection to this target is down`; or the server of the target refused its credential, with the text `the target TARGET is not available: its login must be renewed by the owner` and the reason of the refusal (`the server refused the token` or `the login ended: log in again`) as `reason`; `perform` is not called and no `call_start` is written |
 | `call failed` | `answerCall`: `auditedDetailOf`, `decide`, `hiddenForms`, the read limit or `perform` threw, or `perform` gave a result of the wrong shape, with the text `the call failed inside the session` |

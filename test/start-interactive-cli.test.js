@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fakeSsh } from './start-helpers.js';
 import { main } from '../src/cli.js';
 import { appendAudit } from '../src/audit.js';
-import { checkToken, newToken, revokeToken } from '../src/token.js';
+import { newToken } from '../src/token.js';
 import {
   cleanupAll, fakeProcess, freePorts, makeWorld, waitFor,
 } from './start-helpers.js';
@@ -156,65 +156,66 @@ test('--listen with --interactive: no reader of typed lines exists, so Enter, a 
   assert.equal(await done, 0);
 });
 
-const TOKEN = /ksp_[A-Za-z0-9_-]+/g;
+const OTHERS = ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal\n';
 
-test('start -i --view --listen: c shows the address of the page and the line with the token of this start; n, then y, replaces it', async () => {
+test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
   const world = await makeWorld();
-  const [port] = await freePorts(1);
+  const config = world.env.KSPROXY_CONFIG_DIR;
+  fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
+  fs.copyFileSync(path.join(config, 'inventory.json'), path.join(config, 'projects', 'shop.json'));
   const proc = terminalProcess();
   let ended = null;
   const openPage = async ({ onEnd }) => {
     ended = onEnd;
     return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
   };
-  const done = main(['start', '--all', '-i', '--view', '--listen', `127.0.0.1:${port}`], world.env, { process: proc, openPage });
-  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-  const [first] = proc.stdout.text.match(TOKEN);
-  assert.ok(!proc.stderr.text.includes('ksp_'));
-  // What a key gives on the normal screen: the text after the last way out of the full screen.
-  const press = (text) => {
-    for (const key of text) proc.stdin.emit('data', Buffer.from(key));
-    return proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE) + LEAVE.length);
-  };
-  const page = press('c');
-  assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
-  assert.ok(page.includes(' This machine:   ksproxy mcp-template claude\n'), page);
-  assert.ok(page.includes(` Other machines: claude mcp add --transport http ksproxy-default http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${first}"\n`), page);
-  const second = press('ny').match(TOKEN).at(-1);
-  assert.notEqual(second, first);
-  assert.equal(checkToken(world.env, second), 'ok');
-  assert.equal(checkToken(world.env, first), 'wrong');
-  // A token that was revoked since is not shown again, nor the address of a page that has ended.
-  assert.equal(revokeToken(world.env), 'revoked');
-  ended();
-  const later = press('\rc');
-  assert.ok(later.includes(' Web page:       none (start with --view)\n'), later);
-  assert.ok(later.includes(' Token:          revoked\n'), later);
-  assert.ok(!later.includes('ksp_'), later);
-  proc.stdin.emit('data', Buffer.from('\u0003'));
-  assert.equal(await done, 0);
-  // The token stands in no file of ksproxy.
-  const files = fs.readdirSync(world.base, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  assert.ok(files.length > 3);
-  for (const file of files) {
-    const text = fs.readFileSync(path.join(file.parentPath, file.name), 'utf8');
-    assert.ok(!text.includes(first) && !text.includes(second), file.name);
+  const done = main(['start', '--all', '-i', '--view', '--project', 'shop'], world.env, { process: proc, openPage });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    // What a key gives on the normal screen: the text after the last way out of the full screen.
+    const press = (text) => {
+      for (const key of text) proc.stdin.emit('data', Buffer.from(key));
+      return proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE) + LEAVE.length);
+    };
+    const page = press('c');
+    assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
+    assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --project shop\n'), page);
+    assert.ok(page.includes(OTHERS), page);
+    ended();
+    const later = press('\rc');
+    assert.ok(later.includes(' Web page:       ended\n'), later);
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
   }
 });
 
-test('start -i --listen with the token of an earlier start: c shows its dates only, and the warning names the keys of the screen', async () => {
+test('start -i --all-projects --view --listen: c shows the page of every project with no token; the warning of a token names --new-token', async () => {
   const world = await makeWorld();
   const [port] = await freePorts(1);
   newToken(world.env, new Date(Date.now() - 340 * 24 * 60 * 60 * 1000));
   const proc = terminalProcess();
-  const done = main(['start', '--all-projects', '--all', '-i', '--listen', `127.0.0.1:${port}`], world.env, { process: proc });
-  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-  assert.match(proc.stdout.text, /\[listen\] the token expires on \d{4}-\d\d-\d\d; press c, then n, to replace it\n/);
-  proc.stdin.emit('data', Buffer.from('c'));
-  const page = proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
-  assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page);
-  assert.ok(page.includes(` Other machines: http://127.0.0.1:${port}/mcp\n`), page);
-  assert.match(page, / Token: {10}from \d{4}-\d\d-\d\d, expires \d{4}-\d\d-\d\d; only the start that made it can show it\n/);
-  proc.stdin.emit('data', Buffer.from('\u0003'));
-  assert.equal(await done, 0);
+  let ended = null;
+  const openPage = async ({ onEnd }) => {
+    ended = onEnd;
+    return { address: 'http://127.0.0.1:52144/#k=4fa9', send() {}, close() {} };
+  };
+  const done = main(['start', '--all-projects', '--all', '-i', '--view', '--listen', `127.0.0.1:${port}`], world.env, { process: proc, openPage });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    assert.match(proc.stdout.text, /\[listen\] the token expires on \d{4}-\d\d-\d\d; start again with --new-token to replace it\n/);
+    const page = () => proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
+    proc.stdin.emit('data', Buffer.from('c'));
+    assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());
+    assert.ok(page().includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page());
+    assert.ok(page().includes(OTHERS), page());
+    assert.ok(!page().includes('Token') && !page().includes('Bearer'), page());
+    ended();
+    proc.stdin.emit('data', Buffer.from('\r'));
+    proc.stdin.emit('data', Buffer.from('c'));
+    assert.ok(page().includes(' Web page:       ended\n'), page());
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
 });

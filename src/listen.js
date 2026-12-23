@@ -486,10 +486,10 @@ function readBody(req, maxBody) {
 // of the listener, which close aborts, so a call that runs a program here ends at once.
 // What answers the messages of one project: only its targets that only allows, everything without one. A call runs as one
 // of ksproxy mcp does, outside start: its waits for the session end at the close, and a program that runs here ends with
-// its session. protect names files that no local target of such a call may read.
-function backendOf({ env, only }, protect) {
+// its session.
+function backendOf({ env, only }) {
   const project = oneProject(env, { only });
-  return { ...project, call: (name, args, options) => project.call(name, args, { ...stdioCall(options), protect }) };
+  return { ...project, call: (name, args, options) => project.call(name, args, stdioCall(options)) };
 }
 
 async function serve(context, req, res, continued) {
@@ -537,7 +537,7 @@ async function serve(context, req, res, continued) {
   let reply;
   try {
     reply = await handleMessage(message, project.env, {
-      origin: { from, client }, signal: context.signal, backend: backendOf(project, context.protect),
+      origin: { from, client }, signal: context.signal, backend: backendOf(project),
     });
   } finally {
     context.running -= 1;
@@ -597,12 +597,12 @@ function shutDown(servers, sockets) {
 
 // Starts the listener on every address. addresses: values of parseListen; tls: null or { cert, key }; projects: a Map
 // of project name, null for the default, to { env, only }, the env that serves it and what of it is exposed (exposedOf
-// of src/expose.js), everything without only; counts: what listen.json says of that; protect: files that no local target
-// may read; env: the root env, for the token and listen.json; onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
+// of src/expose.js), everything without only; counts: what listen.json says of that; keyFile: the TLS key file as an
+// absolute path, or null, which execTool of src/tools.js keeps from every target while this runs; env: the root env, for the token and listen.json; onEvent: the connected and refused events. Gives { close, clients, bound }, bound being HOST:PORT as listened on.
 // listen.json is claimed before anything listens; when that fails, the start fails and nothing listens. Any failure
 // after the claim, such as TLS material that cannot make a server, releases it before the error is thrown.
 export async function startListener({
-  addresses, tls, projects, counts, protect = [], env, onEvent, now = () => new Date(), limits = {},
+  addresses, tls, projects, counts, keyFile = null, env, onEvent, now = () => new Date(), limits = {},
 }) {
   const limit = { ...LISTEN_LIMITS, ...limits };
   const started = processStartTime(process.pid);
@@ -619,6 +619,7 @@ export async function startListener({
     ...(started === null ? {} : { processStartedAt: started }),
     addresses: bound,
     tls: Boolean(tls),
+    keyFile,
     ...(counts === undefined ? {} : { counts }),
     clients: book.list(),
   });
@@ -640,7 +641,6 @@ export async function startListener({
     now,
     env,
     projects,
-    protect,
     hosts: new Set(),
     defaultPort: tls ? 443 : 80,
     running: 0,

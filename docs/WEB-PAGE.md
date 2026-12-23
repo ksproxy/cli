@@ -25,7 +25,7 @@ ksproxy start --all-projects --all --view
 
 ## How to open it
 
-1. Add `--view` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--listen` and `--log-format json`:
+1. Add `--view` to `ksproxy start`. It works with every other option, such as `--all-projects`, `--extra-ca-file` and `--log-format json`:
 
    ```text
    $ ksproxy start --all-projects --all --view
@@ -164,7 +164,7 @@ The header is one row of 56 px: the title at the left, and at the right the swit
 <summary>Agents: the choices and the network table</summary>
 
 - **Agents has three choices:** Program (Claude Code or JSON), Machine (this one or another) and Projects. Under them stands the text to copy, the same that `ksproxy mcp-template` prints.
-- **Network table.** It shows each address of `--listen` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project without `--listen` shows as `default not listening`.
+- **Network table.** It shows each address of `ksproxy expose` with its program, state, last call, calls and projects. A wrong token shows as the state `wrong token`. A project that no `expose` serves shows as `default not listening`.
 - Each project in the choice has a dot: filled when the project runs in this `start`, empty when it does not.
 
 </details>
@@ -182,7 +182,7 @@ The Commands screen (`#/commands`, the last entry of the menu, with a terminal i
 | Run | `start`, `doctor`, `portforward`, `status`, `list`, `reconnect`, `check` |
 | Log | `log` |
 | Agents | `mcp`, `mcp-template` |
-| Network | `token`, `token revoke`, `start ... --listen` |
+| Network | `expose`, `token`, `token revoke` |
 | Secrets | `secrets`, `secrets set`, `secrets forget` |
 | Global options | `--help`, `--version`, `--project` |
 
@@ -620,7 +620,7 @@ The page does not show:
 
 - the agents on this machine that are connected now (an agent on this machine has no name in the log);
 - the results of `ksproxy doctor`;
-- the certificate of `--listen`;
+- the certificate of `ksproxy expose`;
 - the end date of a CA file.
 
 It has no button that reconnects, stops or changes anything. Use the commands for that ([RECONNECT.md](RECONNECT.md)). It needs a browser on the same machine as `start`.

@@ -28,7 +28,7 @@ ksproxy reconnect [--project NAME] TARGET
 - **The agent waits.** While the target is `connecting`, a call to it is refused at once, and the agent may try again a little later.
 
 > [!IMPORTANT]
-> A reconnect happens only when you run the command. The listener of `--listen` has no way to ask for it.
+> A reconnect happens only when you run the command. The listener of `ksproxy expose` has no way to ask for it.
 
 ## Set it up
 
@@ -425,7 +425,7 @@ session pid 4321, started 2026-12-05T10:00:00.000Z
 <details>
 <summary>The tool list and a skipped target</summary>
 
-- **`mcp-tools.json`.** The tools of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL` come from this file. When `start` writes it again with a different list, `ksproxy mcp` tells the agent with a `list_changed` notice and the agent asks for the list again. That notice is sent by `ksproxy mcp` over standard input and output only: the listener of `--listen` never sends it.
+- **`mcp-tools.json`.** The tools of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL` come from this file. When `start` writes it again with a different list, `ksproxy mcp` tells the agent with a `list_changed` notice and the agent asks for the list again. That notice is sent by `ksproxy mcp` over standard input and output only: the listener of `ksproxy expose` never sends it.
 - **A target that was skipped at the start** has no record in `session.json` until it is open, so for the agent it is an unknown target (`unknown ... "NAME". Open targets: ...`) until its reconnect ends. `ksproxy status` shows it as `skipped`.
 
 </details>
@@ -437,4 +437,4 @@ session pid 4321, started 2026-12-05T10:00:00.000Z
 > - **It talks only to a local socket of the same user.** It makes no request to another host and downloads nothing. The one program it may start is the opener of the browser, for a login address of a browser login, without the credential variables of the inventory.
 > - **It prints only what the running `start` answered,** with control characters written out, and its own fixed texts above. A login address is printed only when it is an `http` or `https` address, in its plain form.
 > - **It never changes another target, the selection, the allow lists or the addresses.** Only the target you name is closed and opened; no other target is closed, opened or written differently, and the session keeps the same targets, allow lists and addresses.
-> - **It starts nothing by itself.** A reconnect happens only when you run the command. It is not a tool of `ksproxy mcp`, and the listener of `--listen` has no way to ask for it.
+> - **It starts nothing by itself.** A reconnect happens only when you run the command. It is not a tool of `ksproxy mcp`, and the listener of `ksproxy expose` has no way to ask for it.

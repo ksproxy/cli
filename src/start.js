@@ -1380,7 +1380,7 @@ export async function start(options, startEnv = process.env, host = {}) {
   };
   const onEntry = (entry) => {
     // The rows that ksproxy expose writes, beside the lists that an agent asked for.
-    if (['list', 'session_exposed', 'session_hidden'].includes(entry.event)) {
+    if (['list', 'session_exposed', 'session_unexposed'].includes(entry.event)) {
       show(entry, 'stdout');
       return;
     }
@@ -1776,7 +1776,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         stopped: () => stopping,
         stop: stopRequested,
         onLine: testRouter.onLine,
-        onAddress: (web) => host.screen?.connect({ web }),
+        onAddress: (web) => host.screen?.connect({ web: web ?? 'ended' }),
       });
       // A stop during the wait ends the run as a stop at the picker does, with no question asked.
       if (stopping) {
