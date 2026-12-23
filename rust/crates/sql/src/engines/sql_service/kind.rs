@@ -124,10 +124,6 @@ pub trait SqlKind: Send + Sync + 'static {
     fn tunnel_problem(&self, _target: &Object) -> Option<String> {
         None
     }
-    /// The client checks the certificate against the real host name even through a tunnel.
-    fn checks_certificate(&self) -> bool {
-        false
-    }
 }
 
 pub struct SqlService<K>(pub K);
@@ -924,9 +920,5 @@ impl<K: SqlKind> Kind for SqlService<K> {
 
     fn tunnel_problem(&self, target: &Object) -> Option<String> {
         self.0.tunnel_problem(target)
-    }
-
-    fn tunnel_checks_certificate(&self, target: &Object) -> bool {
-        self.0.checks_certificate() && text(target, "tls") == Some("verify")
     }
 }

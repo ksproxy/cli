@@ -508,8 +508,4 @@ impl SqlKind for Postgres {
             "- COPY with a file, a directory or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, ADD, REMOVE, ASSUME and EXIT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.".to_owned(),
         ]
     }
-
-    fn checks_certificate(&self) -> bool {
-        true
-    }
 }

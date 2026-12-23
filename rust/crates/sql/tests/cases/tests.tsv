@@ -38,7 +38,6 @@ portforward-inventory	postgres, mysql and redis with uriEnv: the string names th
 portforward-inventory	postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made (the kinds under "targets")	23
 portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds at the top level)	3
 portforward-inventory	the same-server rule: new servers, targets that an entry uses, and tunnels share one connection per first server (the kinds under "targets")	3
-redis-uri-env	the short check: the user of a string (default) gives no warning, a short password does; the user stays hidden	6
 spans-corpus		7149
 spans-corpus	corpus: every mark lies in the words joined by single spaces, or in the call the reader read	426
 spans-corpus	corpus: the spans of every marked decision lie in the logged call, sorted, at most 32, with known roles	1152
@@ -157,22 +156,21 @@ sql-reader	the words of a statement: lower-cased words, quoted words as written,
 sql-reader	the words of the mysql client at the start of a statement are left to the fixed list of the mysql kind, in any case	521
 sql-session	a TLS check that fails skips the target at start and fails it in doctor, with the reason and the way out; local targets cannot reach caFile	119
 sql-session	a server that takes read-only and writes all the same: start and doctor warn the owner, the agent never sees it	79
-sql-session	a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere	3123
-sql-session	an unlisted statement goes to the reviewer; a fixed refusal never does; a client that is missing skips the target	77
-sql-session	block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer	78
+sql-session	a session with postgres and mysql targets: the exact call, every fixed refusal before any start, limits, notes, no secret anywhere	3119
+sql-session	an unlisted statement goes to the reviewer; a fixed refusal never does; a client that is missing skips the target	75
+sql-session	block: a blocked statement stops in a call of a session and in ksproxy check, never starts a client and never reaches the reviewer	76
 sql-session	ksproxy check: the warning for a bare star, the verdict, the fixed refusals and the reviewer note	108
-sql-tunnel	a real doctor: a TLS failure through a tunnel is named as without one, once, with its way out before SKIPPED and FAIL	43
-sql-tunnel	a real doctor: tunnelled postgres and mysql targets pass, through the same open path	54
-sql-tunnel	a real start: postgres and mysql targets behind a tunnel open (trial, then open); a call gets the tunnel; nothing of the route or the port is shown	106
+sql-tunnel	a real doctor: a TLS failure through a tunnel is named as without one, once, with its way out before SKIPPED and FAIL	41
+sql-tunnel	a real doctor: tunnelled postgres and mysql targets pass, through the same open path	50
+sql-tunnel	a real start: postgres and mysql targets behind a tunnel open (trial, then open); a call gets the tunnel; nothing of the route or the port is shown	96
 sql-tunnel	doctor on an entry without extras (the trial before open) finds the program and the family itself	8
 sql-tunnel	doctor on an entry without extras: a program that is missing, a family that cannot be learned, and the MariaDB client with require	10
 sql-tunnel	mysqlInvocation: without a tunnel it is what it was; with one the client gets --host=127.0.0.1, the tunnel port and --protocol=TCP	7
 sql-tunnel	open and perform: the TLS check and a call get the tunnel; without one nothing changes	8
 sql-tunnel	psqlInvocation: without a tunnel it is what it was; with one only the port and PGHOSTADDR differ, and --host stays the real name	7
-sql-tunnel	the extra CAs through a tunnel: the trial, the TLS check of open and a call of a postgres verify target get the bundle, in start and in doctor	32
+sql-tunnel	the extra CAs through a tunnel: the trial, the TLS check of open and a call of a postgres verify target get the bundle, in start and in doctor	31
 sql-tunnel	the inventory: a route on postgres always validates; on mysql verify is refused with a way out, also the verify of a caFile	27
 sql-tunnel	the trial through a tunnel names a TLS failure as open does: the fixed reason and the way out	14
-sql-tunnel	tunnelChecksCertificate: only postgres with verify, also the verify a caFile gives; never mysql	25
 sql-tunnel	tunnelTo: the target's own host and port, the default port of the kind, an IPv6 host in brackets	13
 sql-uri-env	TLS: an entry that names tls wins, also a weaker one; every TLS option is then named as not used	122
 sql-uri-env	TLS: what the string asks for against the tls of an entry that does not name it, with and without a tunnel	60
@@ -196,31 +194,30 @@ sql-uri-env	open: a refused string skips the target before any client runs; a go
 sql-uri-env	open: the note of unused options comes after the notes of the kind, and a failed open has none	6
 sql-uri-env	perform and doctor: the client gets the parts of the string, the password only in its environment; perform throws a fixed error	12
 sql-uri-env	require_auth: a list of known methods is kept on postgres as requireAuth and reaches psql as PGREQUIREAUTH; any other value is refused	37
-sql-uri-env	start, a reconnect and doctor: a target with a string and a portforward opens when the string names the server of "to", and no text shows another one	62
-sql-uri-env	start: a mysql target whose string names another server at a reconnect gets the line once	20
-sql-uri-env	start: a reconnect reads the string again, and the new server is used from then on; another server is said once, compared with the last one used	42
-sql-uri-env	start: a target with a string behind a tunnel: the tunnel goes to the host and port of the string, and the client gets the tunnel	103
-sql-uri-env	start: each refused string skips its target with its text, and no piece of it is in any text	61
-sql-uri-env	start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record; the short one is warned of	69
-sql-uri-env	start: the string from a variable and from a command reaches the client; no part of it is in a record, and the password in no output	56
+sql-uri-env	start, a reconnect and doctor: a target with a string and a portforward opens when the string names the server of "to", and no text shows another one	57
+sql-uri-env	start: a mysql target whose string names another server at a reconnect gets the line once	18
+sql-uri-env	start: a reconnect reads the string again, and the new server is used from then on; another server is said once, compared with the last one used	38
+sql-uri-env	start: a target with a string behind a tunnel: the tunnel goes to the host and port of the string, and the client gets the tunnel	92
+sql-uri-env	start: each refused string skips its target with its text, and no piece of it is in any text	52
+sql-uri-env	start: the Neon form, a jdbc password option and a short password: hidden in every answer and in no record	65
+sql-uri-env	start: the string from a variable and from a command reaches the client; no part of it is in a record, and the password in no output	54
 sql-uri-env	the filled target gives the client what a written entry with the same parts gives, byte for byte	19
 sql-uri-env	the kinds meet the contract with a uriEnv entry; secrets names uriEnv first, without nulls; the user is shown only from userEnv	13
 sql-uri-env	the opening line names the variable of the string, never a part of it	10
 sql-uri-env	tunnelTo: the host and port of the string, from the secrets; the text of a broken string; a target of today as before	16
 sql-uri-env	validate: uriEnv in place of host and port; user and database may be left out; tls is remembered as named or not	47
-sql-user-env	a call to a local mcp server still works beside a target with a shown user	22
-sql-user-env	a short user and an equal short password: only the password is named as short	4
-sql-user-env	a short user name from a variable gets no warning of a short secret	4
+sql-user-env	a call to a local mcp server still works beside a target with a shown user	21
+sql-user-env	a short user name from a variable is read as a secret like any other	3
 sql-user-env	an entry of today gives the client the same arguments, byte for byte	18
 sql-user-env	connectionOf: the user from its variable, checked as a written user; the text never holds the value	24
 sql-user-env	ksproxy check reports a mistake of userEnv	1
 sql-user-env	ksproxy doctor hides the user from its variable on the owner's screen	10
 sql-user-env	open: a user that fails its check skips the target before anything runs, and the text holds no value	11
 sql-user-env	perform and doctor give the client the user from its variable; perform throws a fixed error when it cannot	14
-sql-user-env	start: a user from a command and a user from the store	34
-sql-user-env	start: a user name that is part of other words stays visible; a password equal to the user stays hidden	34
-sql-user-env	start: a user with a space or a leading dash skips the target, and its value is in no text	17
-sql-user-env	start: the user from a variable reaches the client and the agent, never the records; the variable is not passed on	43
+sql-user-env	start: a user from a command and a user from the store	32
+sql-user-env	start: a user name that is part of other words stays visible; a password equal to the user stays hidden	32
+sql-user-env	start: a user with a space or a leading dash skips the target, and its value is in no text	15
+sql-user-env	start: the user from a variable reaches the client and the agent, never the records; the variable is not passed on	41
 sql-user-env	the kinds still meet the contract with a userEnv entry; secrets, users and shownSecrets name userEnv	17
 sql-user-env	the opening line names the variable, never its value	10
 sql-user-env	validate: userEnv in place of user, never both; one of them is needed; the same variable twice is refused	64
@@ -265,11 +262,11 @@ sqlite-start	start skips a server without sqlite3, a server with an old one, and
 sqlite-start	start: a call on the server that the time limit stops says so first, with no stderr, and its run ends	43
 sqlite-start	start: a file here swapped for a link to a protected path after start is refused at the next call, and nothing runs	43
 sqlite-start	start: the health check says why the guard refuses a file here in the DOWN line, and UP once the file is plain again	39
-trust-sql	a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs	17
+trust-sql	a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs	16
 trust-sql	doctor writes the bundle in its temporary folder before the targets open, uses it as start does, and removes it at the end	73
 trust-sql	open: only a verify target without a caFile checks TLS with the bundle and keeps it; the others are what they were	24
 trust-sql	perform and doctor: the bundle that open kept, or for the trial before open the bundle of the context	14
 trust-sql	psqlInvocation and mysqlInvocation take the bundle only where no caFile is named; nothing else changes	15
-trust-sql	start --all writes one bundle in the session folder of each project, and removes each when it stops	42
-trust-sql	start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops	129
+trust-sql	start --all writes one bundle in the session folder of each project, and removes each when it stops	40
+trust-sql	start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops	121
 trust-sql	the opening line and the way out of a certificate that did not verify name the extra CAs only for a target that uses them	29

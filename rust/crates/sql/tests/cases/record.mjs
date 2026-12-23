@@ -44,7 +44,6 @@ const METHODS = {
   ruleWarnings: first,
   secrets: first,
   shownSecrets: first,
-  tunnelChecksCertificate: first,
   tunnelProblem: first,
   wordPlaces: first,
   tunnelTo: (a) => [a[0], a[1] ?? {}],

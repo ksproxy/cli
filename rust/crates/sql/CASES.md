@@ -233,7 +233,6 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | Case | Covered by |
 | --- | --- |
 | tunnelTo: the target's own host and port, the default port of the kind, an IPv6 host in brackets | `replay`, 13 |
-| tunnelChecksCertificate: only postgres with verify, also the verify a caFile gives; never mysql | `replay`, 25 |
 | the inventory: a route on postgres always validates; on mysql verify is refused with a way out, also the verify of a caFile | `replay`, 27 |
 | psqlInvocation: without a tunnel it is what it was; with one only the port and PGHOSTADDR differ, and --host stays the real name | `replay`, 7 |
 | mysqlInvocation: without a tunnel it is what it was; with one the client gets --host=127.0.0.1, the tunnel port and --protocol=TCP | `replay`, 7 |
