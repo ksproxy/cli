@@ -33,7 +33,7 @@ fn outcome(inspected: &Inspected, what: &str) -> serde_json::Map<String, Value> 
         .map(|p| json!({"path": p.path, "reasons": p.reasons, "fixes": p.fixes}))
         .collect();
     let value = json!({
-        "problems": problems, "warn": inspected.warn, "lines": refusal_lines(&inspected.problems, what),
+        "problems": problems, "lines": refusal_lines(&inspected.problems, what),
         "line": refusal_text(&inspected.problems, what),
     });
     value.as_object().cloned().expect("an object")

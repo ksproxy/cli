@@ -140,21 +140,15 @@ pub struct Problem {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Inspected {
     pub problems: Vec<Problem>,
-    /// The user can change one of the files: the user owns it or a folder above it. Only meaningful with no problem.
-    pub warn: bool,
 }
 
 /// The check of the files of some projects, or of the files that inventories name.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Access {
-    /// The lines of a refusal; with one there is no warn.
+    /// The lines of a refusal.
     pub refusal: Option<Vec<String>>,
     pub problems: Vec<Problem>,
-    pub warn: bool,
 }
-
-/// The one line of a start that the user can change the inventory of.
-pub const CAN_CHANGE: &str = "you can change the inventory, so an agent that runs as you could change the rules before your next start; see Inventory permissions in the README";
 
 impl Checker<'static> {
     /// The check of this process on this machine.
@@ -374,7 +368,6 @@ fn is_missing(error: &FsError) -> bool {
 /// names, has its nearest folder checked. There is one problem for each file or folder that fails.
 pub fn inspect_files(files: &[String], checker: &Checker<'_>, missing: bool) -> Inspected {
     let mut found = Found::default();
-    let mut warn = false;
     let Some(uid) = checker.uid else {
         return Inspected::default();
     };
@@ -449,7 +442,6 @@ pub fn inspect_files(files: &[String], checker: &Checker<'_>, missing: bool) -> 
                     }
                     found.refuse(&key, name, reasons, fixes);
                 }
-                warn |= st.uid == uid;
                 if st.is_link {
                     match fs.readlink(name) {
                         Ok(target) => {
@@ -465,7 +457,6 @@ pub fn inspect_files(files: &[String], checker: &Checker<'_>, missing: bool) -> 
     }
     Inspected {
         problems: found.problems,
-        warn,
     }
 }
 
@@ -504,14 +495,9 @@ pub fn files_of(projects: &[Option<&str>], env: &Env) -> Result<Vec<String>, Str
 
 /// The check for projects of `env` (`checkAccess`).
 pub fn check_access(projects: &[Option<&str>], env: &Env, checker: &Checker<'_>) -> Result<Access, String> {
-    let Inspected { problems, warn } = inspect_files(&files_of(projects, env)?, checker, false);
+    let Inspected { problems } = inspect_files(&files_of(projects, env)?, checker, false);
     let refusal = (!problems.is_empty()).then(|| refusal_lines(&problems, "the inventory"));
-    let warn = warn && refusal.is_none();
-    Ok(Access {
-        refusal,
-        problems,
-        warn,
-    })
+    Ok(Access { refusal, problems })
 }
 
 // The folder that holds a file to write, or the nearest folder above it that is there, and its owner.
@@ -565,13 +551,9 @@ pub fn named_files(inventories: &[&Inventory]) -> Vec<String> {
     files
 }
 
-/// The check of the files that inventories name (`checkNamed`). There is no warn.
+/// The check of the files that inventories name (`checkNamed`).
 pub fn check_named(inventories: &[&Inventory], checker: &Checker<'_>) -> Access {
     let problems = inspect_files(&named_files(inventories), checker, true).problems;
     let refusal = (!problems.is_empty()).then(|| refusal_lines(&problems, "a file that the inventory names"));
-    Access {
-        refusal,
-        problems,
-        warn: false,
-    }
+    Access { refusal, problems }
 }

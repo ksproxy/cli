@@ -7,8 +7,8 @@ use ksp_base::Env;
 use ksp_base::stand_ins::kinds;
 use ksp_inventory::inventory::validate_inventory;
 use ksp_inventory::inventory_access::{
-    CAN_CHANGE, Checker, FileSystem, FsError, Inspected, Problem, Real, Stat, check_access, check_named, files_of,
-    inspect_files, is_private_group, named_files, refusal_lines, refusal_text, unwritable_text,
+    Checker, FileSystem, FsError, Inspected, Problem, Real, Stat, check_access, check_named, files_of, inspect_files,
+    is_private_group, named_files, refusal_lines, refusal_text, unwritable_text,
 };
 use serde_json::{Value, json};
 use standin::StandIn;
@@ -101,18 +101,11 @@ fn fixes(result: &Inspected) -> Vec<(&str, Vec<&str>)> {
         .collect()
 }
 
-const NONE: Inspected = Inspected {
-    problems: Vec::new(),
-    warn: false,
-};
-const WARN: Inspected = Inspected {
-    problems: Vec::new(),
-    warn: true,
-};
+const NONE: Inspected = Inspected { problems: Vec::new() };
 
 #[test]
-fn your_own_file_warns_and_a_file_of_root_does_not() {
-    assert_eq!(check(home(), &[INVENTORY]), WARN);
+fn your_own_file_and_a_file_of_root_are_fine() {
+    assert_eq!(check(home(), &[INVENTORY]), NONE);
     assert_eq!(check(home(), &[ROOT_INVENTORY]), NONE);
     assert_eq!(check(home(), &["/etc/ksproxy/none.json"]), NONE);
     assert_eq!(check(home(), &[&format!("{ROOT_INVENTORY}/x")]), NONE);
@@ -180,8 +173,8 @@ fn only_a_sticky_folder_of_root_may_be_written_by_others() {
         )
     };
     let at = ["/tmp/ksp/inventory.json"];
-    assert_eq!(check(under(dir(0, 0o1777)), &at), WARN);
-    assert_eq!(check(under(dir(0, 0o1775)), &at), WARN);
+    assert_eq!(check(under(dir(0, 0o1777)), &at), NONE);
+    assert_eq!(check(under(dir(0, 0o1775)), &at), NONE);
     assert_eq!(
         texts(&check(under(dir(0, 0o777)), &at)),
         ["/tmp: writable by its group and others"]
@@ -214,13 +207,13 @@ fn a_link_is_checked_by_its_owner_and_its_target_as_the_real_path() {
             "/tmp/mine": link(1000, "/etc/ksproxy"),
         }),
     );
-    assert_eq!(check(tree.clone(), &["/home/alice/etc/inventory.json"]), WARN);
+    assert_eq!(check(tree.clone(), &["/home/alice/etc/inventory.json"]), NONE);
     assert_eq!(check(tree.clone(), &["/srv/ksproxy/inventory.json"]), NONE);
     assert_eq!(
         texts(&check(tree.clone(), &["/tmp/ksp/inventory.json"])),
         ["/tmp/ksp: owned by user 1001, not by you or root"]
     );
-    assert_eq!(check(tree, &["/tmp/mine/inventory.json"]), WARN);
+    assert_eq!(check(tree, &["/tmp/mine/inventory.json"]), NONE);
 }
 
 #[test]
@@ -259,7 +252,7 @@ fn the_file_itself_may_be_a_link() {
         home(),
         json!({"/home/alice/inv.json": link(1000, ROOT_INVENTORY), "/home/alice/bad.json": link(1001, ROOT_INVENTORY)}),
     );
-    assert_eq!(check(tree.clone(), &["/home/alice/inv.json"]), WARN);
+    assert_eq!(check(tree.clone(), &["/home/alice/inv.json"]), NONE);
     assert_eq!(
         texts(&check(tree, &["/home/alice/bad.json"])),
         ["/home/alice/bad.json: owned by user 1001, not by you or root"]
@@ -267,7 +260,7 @@ fn the_file_itself_may_be_a_link() {
 }
 
 #[test]
-fn as_root_there_is_no_chown_fix_and_root_is_warned_of_its_own_file() {
+fn as_root_there_is_no_chown_fix_and_a_file_of_root_is_fine_for_root() {
     let result = inspect(&stand_in(home()), &[INVENTORY], 0, 0, false);
     let paths = [
         INVENTORY,
@@ -276,7 +269,7 @@ fn as_root_there_is_no_chown_fix_and_root_is_warned_of_its_own_file() {
         "/home/alice",
     ];
     assert_eq!(fixes(&result), paths.map(|path| (path, Vec::new())));
-    assert_eq!(inspect(&stand_in(home()), &[ROOT_INVENTORY], 0, 0, false), WARN);
+    assert_eq!(inspect(&stand_in(home()), &[ROOT_INVENTORY], 0, 0, false), NONE);
 }
 
 #[test]
@@ -362,7 +355,6 @@ fn the_refusal_says_why_then_one_line_for_each() {
         refusal_text(&problems, "the inventory"),
         "the inventory can be changed by other users, so it is not used: /a b/x: writable by others; fix: chmod go-w '/a b/x' | /c\\u001b[31m: cannot be checked: EACCES"
     );
-    assert!(!CAN_CHANGE.contains('\n') && CAN_CHANGE.starts_with("you can change the inventory"));
 }
 
 #[test]
@@ -396,11 +388,10 @@ fn real_files_one_that_only_you_can_write_and_one_that_others_can() {
         check_access(&[None], &env, &Checker::own()).unwrap()
     };
     let empty = checked(None);
-    assert!(empty.refusal.is_none() && !empty.warn && empty.problems.is_empty());
+    assert!(empty.refusal.is_none() && empty.problems.is_empty());
     let own = checked(Some(0o600));
-    assert!(own.refusal.is_none() && own.warn, "{own:?}");
+    assert!(own.refusal.is_none() && own.problems.is_empty(), "{own:?}");
     let open = checked(Some(0o606));
-    assert!(!open.warn);
     assert_eq!(
         open.refusal.unwrap(),
         [
@@ -463,7 +454,7 @@ fn a_group_writable_node_passes_only_when_its_group_is_your_private_group() {
         home(),
         json!({INVENTORY: file(1000, 0o660), "/home/alice/.config": dir(1000, 0o775)}),
     );
-    assert_eq!(check(mine.clone(), &[INVENTORY]), WARN);
+    assert_eq!(check(mine.clone(), &[INVENTORY]), NONE);
     let of_group = |path: &str| format!("{path}: writable by its group");
     let refused = [of_group(INVENTORY), of_group("/home/alice/.config")];
     for other in [file(0, 0o660), gid(file(1000, 0o660), 50)] {
@@ -583,7 +574,7 @@ fn the_files_that_inventories_name_are_checked_and_never_key_files() {
         ]
     );
     let none = check_named(&[&of(json!({}))], &checker);
-    assert!(none.refusal.is_none() && none.problems.is_empty() && !none.warn);
+    assert!(none.refusal.is_none() && none.problems.is_empty());
 }
 
 #[test]
@@ -597,7 +588,7 @@ fn a_named_file_that_is_not_there_holds_its_nearest_folder_to_the_rule() {
         [format!("/tmp: writable by its group and others; {note}")]
     );
     assert!(run("/tmp/kh").problems[0].fixes.is_empty());
-    assert_eq!(run("/tmp/kh-dir/a/b/kh"), WARN);
+    assert_eq!(run("/tmp/kh-dir/a/b/kh"), NONE);
     // The same folder met above a file that is there, where the sticky bit is fine, does not hide it.
     let there = with(tree.clone(), json!({"/tmp/kh-dir/ca.pem": file(1000, 0o600)}));
     let both = inspect(&stand_in(there), &["/tmp/kh-dir/ca.pem", "/tmp/kh"], 1000, 1000, true);
@@ -653,7 +644,7 @@ fn the_links_of_macos_pass_and_a_link_that_is_the_file_is_checked_strictly() {
         "/var/folders/zz/inventory.json",
         "/private/tmp/x/inventory.json",
     ] {
-        assert_eq!(check(mac(), &[path]), WARN, "{path}");
+        assert_eq!(check(mac(), &[path]), NONE, "{path}");
     }
     let tree = with(
         mac(),
@@ -674,7 +665,7 @@ fn the_links_of_macos_pass_and_a_link_that_is_the_file_is_checked_strictly() {
     let new = inspect(&stand_in(mac()), &["/tmp/new.json"], 1000, 1000, true);
     assert_eq!(new.problems[0].path, "/private/tmp");
     assert!(new.problems[0].fixes.is_empty());
-    assert_eq!(inspect(&stand_in(mac()), &["/tmp/x/new.json"], 1000, 1000, true), WARN);
+    assert_eq!(inspect(&stand_in(mac()), &["/tmp/x/new.json"], 1000, 1000, true), NONE);
 }
 
 // The real path as `fs.realpathSync` of Node gives it.

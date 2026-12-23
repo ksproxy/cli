@@ -290,9 +290,9 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 
 | JavaScript | Test | Rust |
 | --- | --- | --- |
-| test/inventory-access.test.js | a file in your own home is fine, and you can change it: warn | `access::your_own_file_warns_and_a_file_of_root_does_not` |
-| test/inventory-access.test.js | a file and folders of root that others cannot write are fine, and you cannot change them: no warn | `access::your_own_file_warns_and_a_file_of_root_does_not` |
-| test/inventory-access.test.js | a file that is not there is left out, as is a path under a file | `access::your_own_file_warns_and_a_file_of_root_does_not` |
+| test/inventory-access.test.js | a file in your own home is fine, though you can change it | `access::your_own_file_and_a_file_of_root_are_fine` |
+| test/inventory-access.test.js | a file and folders of root that others cannot write are fine | `access::your_own_file_and_a_file_of_root_are_fine` |
+| test/inventory-access.test.js | a file that is not there is left out, as is a path under a file | `access::your_own_file_and_a_file_of_root_are_fine` |
 | test/inventory-access.test.js | a file that the group or others can write fails, with the fix | `access::a_file_that_the_group_or_others_can_write_fails_with_the_fix` |
 | test/inventory-access.test.js | a folder above the file that the group or others can write fails, whoever owns it, and a root folder asks for sudo | `access::the_folders_above_are_checked_and_a_folder_of_root_asks_for_sudo` |
 | test/inventory-access.test.js | a node of another user fails: owner, and the fix is chown; both reasons come with both fixes | `access::the_folders_above_are_checked_and_a_folder_of_root_asks_for_sudo` |
@@ -301,7 +301,7 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access.test.js | a link in the path: its target is checked as the real path, and the link itself by its owner | `access::a_link_is_checked_by_its_owner_and_its_target_as_the_real_path` |
 | test/inventory-access.test.js | a chain of links: the folder of each link on the way is checked, and a link that cannot be read fails | `access::each_link_of_a_chain_is_checked_and_a_link_that_cannot_be_read_fails` |
 | test/inventory-access.test.js | the inventory file itself a link: its owner counts, and its target is checked | `access::the_file_itself_may_be_a_link` |
-| test/inventory-access.test.js | as root, a node of another user is refused with no chown fix | `access::as_root_there_is_no_chown_fix_and_root_is_warned_of_its_own_file` |
+| test/inventory-access.test.js | as root, a node of another user is refused with no chown fix | `access::as_root_there_is_no_chown_fix_and_a_file_of_root_is_fine_for_root` |
 | test/inventory-access.test.js | a link to a folder of another user is checked at its real path, and named as the path as given first | `access::a_link_to_a_folder_of_another_user_is_named_as_given_first` |
 | test/inventory-access.test.js | a file named twice, or two files in one folder, name the failing folder once | `access::a_failing_folder_is_named_once_and_a_path_that_cannot_be_checked_says_its_code` |
 | test/inventory-access.test.js | a path that cannot be checked fails with its code: realpath, lstat, and an error with no code | `access::a_failing_folder_is_named_once_and_a_path_that_cannot_be_checked_says_its_code` |
@@ -309,14 +309,13 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | test/inventory-access.test.js | ownUid is the id of the process, or null without getuid | `access::without_a_user_id_nothing_is_checked` |
 | test/inventory-access.test.js | the refusal: a line that says why, then one line for each file or folder; or all as one line | `access::the_refusal_says_why_then_one_line_for_each` |
 | test/inventory-access.test.js | a path with a quote is quoted for the fix | `access::a_path_with_a_quote_is_quoted_for_the_fix` |
-| test/inventory-access.test.js | real files: a file only you can write is fine and warns; one that others can write is refused with its path | `access::real_files_one_that_only_you_can_write_and_one_that_others_can` |
-| test/inventory-access.test.js | the line of a start that you can change the inventory is one line | `access::the_refusal_says_why_then_one_line_for_each` |
+| test/inventory-access.test.js | real files: a file only you can write is fine; one that others can write is refused with its path | `access::real_files_one_that_only_you_can_write_and_one_that_others_can` |
 | test/inventory-access.test.js | init that cannot write: a folder of root needs sudo, and the text never advises sudo ksproxy | `access::a_write_that_is_not_allowed_says_who_may` |
 | test/inventory-access.test.js | init that cannot write: a folder of another user, a folder that cannot be read at all, and an error that is not a refusal | `access::a_write_that_is_not_allowed_says_who_may` |
 | test/inventory-access.test.js | a group-writable node of yours passes only when its group is your private group | `access::a_group_writable_node_passes_only_when_its_group_is_your_private_group` |
 | test/inventory-access.test.js | on macOS the group staff lists root and every user: a group-writable file is refused | `access::a_private_group_needs_one_line_of_its_gid_local_sources_and_plain_numbers` |
 | test/inventory-access.test.js | ownGid is the group id of the process, or null without getgid | `access::without_a_user_id_nothing_is_checked` |
-| test/inventory-access.test.js | root runs ksproxy on a file of root: the WARN, since root can change it, and no problem | `access::as_root_there_is_no_chown_fix_and_root_is_warned_of_its_own_file` |
+| test/inventory-access.test.js | root runs ksproxy on a file of root: no problem | `access::as_root_there_is_no_chown_fix_and_a_file_of_root_is_fine_for_root` |
 | test/inventory-access.test.js | the files that inventories name: extra CA files and known hosts files, never key files | `access::the_files_that_inventories_name_are_checked_and_never_key_files` |
 | test/inventory-access.test.js | the private group needs one line of its gid, local sources only and plain numbers | `access::a_private_group_needs_one_line_of_its_gid_local_sources_and_plain_numbers` |
 | test/inventory-access.test.js | a private group with others writing too: only the others are named; a file of root with group 0 is not exempt | `access::only_a_sticky_folder_of_root_may_be_written_by_others` |
