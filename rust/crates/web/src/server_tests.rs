@@ -89,7 +89,7 @@ impl Fake {
         let Some(mut on_change) = taken else {
             return;
         };
-        on_change(value);
+        on_change(&js::stringify(value).into());
         self.on_change.lock().unwrap().get_or_insert(on_change);
     }
 }
@@ -114,14 +114,19 @@ impl PageState for Fake {
         self.fail("close");
     }
 
-    fn picture(&self) -> Vec<Value> {
+    fn picture(&self) -> Vec<Arc<str>> {
         self.fail("picture");
         if *self.inside.lock().unwrap() == Inside::PictureChangesBig {
             self.in_call.store(true, Ordering::SeqCst);
             self.change(&json!({"pad": "z".repeat(9 << 20)}));
             self.in_call.store(false, Ordering::SeqCst);
         }
-        self.picture.lock().unwrap().clone()
+        self.picture
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|line| js::stringify(line).into())
+            .collect()
     }
 
     fn projects(&self) -> Vec<String> {

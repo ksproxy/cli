@@ -46,7 +46,7 @@ pub(crate) const OLDER_LINES: usize = 200;
 
 pub(crate) type Now = Arc<dyn Fn() -> i64 + Send + Sync>;
 pub(crate) type Live = Arc<dyn Fn(&Value) -> bool + Send + Sync>;
-pub(crate) type OnChange = Box<dyn FnMut(&Value) + Send>;
+pub(crate) type OnChange = Box<dyn FnMut(&Arc<str>) + Send>;
 
 #[derive(Clone)]
 pub(crate) struct Options {
@@ -99,7 +99,10 @@ struct Told {
 
 // One log line and what is needed to take it away again.
 struct Kept {
-    line: Value,
+    // The line, encoded once: the picture of every tab and what waits for a tab hold this very text.
+    line: Arc<str>,
+    // Its place, to take it away again.
+    at: String,
     bytes: usize,
     project: String,
     call_id: Option<String>,
@@ -175,8 +178,8 @@ struct Run {
     projects: Arc<Projects>,
     watched: Vec<Entry>,
     ring: Ring,
-    // Each keyed line as it was sent last, by its key, in the order of the picture.
-    shown: Object,
+    // Each keyed line as it was sent last, with its key, in the order of the picture.
+    shown: Vec<(String, Arc<str>)>,
     sent: Sent,
     // listen.json and the dates of its token.
     listener: Value,
@@ -287,7 +290,7 @@ impl State {
             projects: Arc::clone(&projects),
             watched: Vec::new(),
             ring: Ring::default(),
-            shown: Object::new(),
+            shown: Vec::new(),
             sent: Sent::default(),
             listener: json!({"record": null, "token": null}),
             tasks: Vec::new(),
@@ -304,7 +307,7 @@ impl State {
         run.sent.dirty.clear();
         run.sent.unlogs.clear();
         for (key, line) in keyed(shared, &run, &inner.told, &inner.names) {
-            run.shown.insert(key, js::stringify(&line).into());
+            keep(&mut run.shown, key, &line);
         }
         run.tasks
             .push(tokio::spawn(ticks(Arc::downgrade(shared), id, shared.options.session)).abort_handle());
@@ -363,20 +366,16 @@ impl State {
     }
 
     /// The whole state as lines: what a new tab gets first. Empty while closed.
-    pub(crate) fn picture(&self) -> Vec<Value> {
+    pub(crate) fn picture(&self) -> Vec<Arc<str>> {
         let inner = self.shared.lock();
         let Some(run) = &inner.run else {
             return Vec::new();
         };
-        let shown = run
-            .shown
-            .values()
-            .filter_map(|line| js::parse_lossy(line.as_str()?).ok());
-        let mut lines: Vec<Value> = shown.collect();
-        lines.extend(count_lines(&self.shared, run, None));
+        let mut lines: Vec<Arc<str>> = run.shown.iter().map(|(_, line)| Arc::clone(line)).collect();
+        lines.extend(count_lines(&self.shared, run, None).iter().map(encoded));
         // As of the last flush: what came since goes to every tab with the next one.
         let logs = run.ring.items.iter().filter(|item| item.seq <= run.sent.sent);
-        lines.extend(logs.map(|item| item.line.clone()));
+        lines.extend(logs.map(|item| Arc::clone(&item.line)));
         lines
     }
 
@@ -609,11 +608,16 @@ fn take(shared: &Shared, sent: &mut Sent, w: &mut Entry, entry: &Object, place: 
     }
     let project = out_name(w.name()).to_owned();
     let ms = time_of(entry);
-    let line = log_line(&json!({"project": project, "at": place_text(place), "ms": ms, "cells": cells}));
+    let at = place_text(place);
+    let line = encoded(&log_line(
+        &json!({"project": project, "at": at, "ms": ms, "cells": cells}),
+    ));
     sent.seq += 1;
     let item = Kept {
-        bytes: js::len(&js::stringify(&line)),
+        // As Node, which limits the characters of the lines.
+        bytes: js::len(&line),
         line,
+        at,
         call_id: text_of(entry, "callId").map(str::to_owned),
         start: text_of(entry, "event") == Some("call_start"),
         order: ms.unwrap_or(0),
@@ -625,7 +629,8 @@ fn take(shared: &Shared, sent: &mut Sent, w: &mut Entry, entry: &Object, place: 
         // Only a line that was sent is taken away on the page.
         && gone.seq <= sent.sent
     {
-        sent.unlogs.push(unlog_line(&gone.line));
+        sent.unlogs
+            .push(unlog_line(&json!({"project": gone.project, "at": gone.at})));
     }
     ring.push(item, &shared.options);
 }
@@ -779,6 +784,22 @@ fn count_lines(shared: &Shared, run: &Run, only: Option<&HashSet<(Option<String>
     lines
 }
 
+// A line as it goes out, without its end.
+fn encoded(line: &Value) -> Arc<str> {
+    js::stringify(line).into()
+}
+
+// Keeps a keyed line in its place, a new one at the end; gives it when it is not what was there.
+fn keep(shown: &mut Vec<(String, Arc<str>)>, key: String, line: &Value) -> Option<Arc<str>> {
+    let line = encoded(line);
+    match shown.iter_mut().find(|(known, _)| *known == key) {
+        Some((_, kept)) if *kept == line => return None,
+        Some((_, kept)) => *kept = Arc::clone(&line),
+        None => shown.push((key, Arc::clone(&line))),
+    }
+    Some(line)
+}
+
 // What changed since the last time: each keyed line that is new, then the counts that a call changed, the lines to take
 // away, and the log lines kept that were not sent yet; all to on_change together.
 fn flush(shared: &Shared, inner: &mut Inner) {
@@ -792,18 +813,16 @@ fn flush(shared: &Shared, inner: &mut Inner) {
     let mut seen = HashSet::new();
     let mut changes = Vec::new();
     for (key, line) in lines {
-        let text = Value::from(js::stringify(&line));
-        if run.shown.get(&key) != Some(&text) {
-            run.shown.insert(key.clone(), text);
+        if let Some(line) = keep(&mut run.shown, key.clone(), &line) {
             changes.push(line);
         }
         seen.insert(key);
     }
-    run.shown.retain(|key, _| seen.contains(key));
-    changes.extend(counts);
-    changes.append(&mut run.sent.unlogs);
+    run.shown.retain(|(key, _)| seen.contains(key));
+    changes.extend(counts.iter().map(encoded));
+    changes.extend(run.sent.unlogs.drain(..).map(|line| encoded(&line)));
     let new = run.ring.items.iter().filter(|item| item.seq > run.sent.sent);
-    changes.extend(new.map(|item| item.line.clone()));
+    changes.extend(new.map(|item| Arc::clone(&item.line)));
     run.sent.dirty.clear();
     run.sent.sent = run.sent.seq;
     for line in &changes {
