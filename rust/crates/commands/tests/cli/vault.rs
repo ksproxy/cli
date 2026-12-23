@@ -131,6 +131,10 @@ impl Kind for Vault {
                 let token = ctx.secrets.get(&text(target, "tokenEnv")).cloned().unwrap_or_default();
                 return Err(format!("denied with {token}").into());
             }
+            if name == "chatty" {
+                let token = ctx.secrets.get(&text(target, "tokenEnv")).cloned().unwrap_or_default();
+                (ctx.say)(&format!("opening with {token}"), false);
+            }
             lock(&self.0.opened).push(name.clone());
             let notes = if name == "noted" {
                 vec!["a note from open".to_owned()]
