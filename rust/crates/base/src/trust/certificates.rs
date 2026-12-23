@@ -151,7 +151,8 @@ fn pem_block<'a>(name: &str, lines: &mut impl Iterator<Item = &'a str>) -> Optio
             header = !data.is_empty();
             data.clear();
         } else {
-            data.extend(line.chars().filter(|c| *c > ' '));
+            // Blanks, tabs and carriage returns are passed over; any other sign stays, and is no base64.
+            data.extend(line.chars().filter(|c| !matches!(c, ' ' | '\t' | '\r')));
         }
     }
     // The base64 ends at the first "-".
@@ -162,9 +163,10 @@ fn pem_block<'a>(name: &str, lines: &mut impl Iterator<Item = &'a str>) -> Optio
     (whole && !body.is_empty()).then(|| (base64_decode(body), header))
 }
 
-// A line as OpenSSL looks at it: without the blanks and control characters at its end.
+// A line as OpenSSL looks at it: without the blanks and control characters at its end, and without bytes above ASCII
+// there, which its signed characters take for such.
 fn trimmed(line: &str) -> &str {
-    line.trim_end_matches(|c: char| c <= ' ')
+    line.trim_end_matches(|c: char| c <= ' ' || !c.is_ascii())
 }
 
 // The certificate at the start of the bytes, its own bytes, and whether nothing follows it.
