@@ -549,6 +549,9 @@ fn the_private_files_of_a_session_are_refused_in_from_file_and_f_whatever_the_ro
             let from = format!("--from-file={file}");
             assert!(!decide(&target, &["create", "configmap", "x", &from]), "{root} {from}");
             assert!(!decide(&target, &["apply", "-f", file]), "{root} -f {file}");
+            // The layer of the files of ksproxy answers, before any look at the roots.
+            let decided = KubeKind.decide(&target, &json!(["apply", "-f", file]), &env).to_json();
+            assert_eq!(decided["short"], "-f: ksproxy files", "{root} -f {file}");
             let long = format!("--filename={file}");
             assert!(!decide(&target, &["apply", &long]), "{root} {long}");
         }
