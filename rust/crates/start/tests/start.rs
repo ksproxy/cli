@@ -335,3 +335,13 @@ async fn the_calls_that_others_write_in_the_log_are_shown_and_counted() {
     assert!(out.contains("exit 3"), "{out}");
     assert!(err.contains("3 calls: 1 ok, 1 failed, 1 denied"), "{err}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_folder_that_is_a_file_is_reported_at_the_file_that_cannot_be_cleared() {
+    let world = World::new(&two_servers());
+    std::fs::create_dir_all(world.folder.at("s")).expect("the state folder");
+    std::fs::write(world.state("session"), "").expect("a file");
+    let (code, _, _) = run(&world.env, all(), |_| {}).ended().await;
+    let file = world.state("session/session.json");
+    assert_eq!(code, Err(format!("ENOTDIR: not a directory, lstat '{file}'")));
+}
