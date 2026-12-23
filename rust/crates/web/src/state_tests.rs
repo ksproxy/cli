@@ -192,7 +192,7 @@ fn opened_with(w: &World, options: Options, told: &[Value]) -> Opened {
     }
     let changes = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&changes);
-    state.open(Box::new(move |change| kept.lock().unwrap().push(change.clone())));
+    state.open(Box::new(move |change| kept.lock().unwrap().push(value_of(change))));
     Opened { state, changes }
 }
 
@@ -210,7 +210,7 @@ impl Opened {
     }
 
     fn picture(&self, t: &str) -> Vec<Value> {
-        of_type(&self.state.picture(), t).into_iter().cloned().collect()
+        of_type(&read(self.state.picture()), t).into_iter().cloned().collect()
     }
 
     fn changed(&self, t: &str) -> Vec<Value> {
@@ -219,7 +219,7 @@ impl Opened {
 
     // The latest line of a type and test in the picture and the changes.
     fn latest(&self, t: &str, test: impl Fn(&Value) -> bool) -> Value {
-        let mut all = self.state.picture();
+        let mut all = read(self.state.picture());
         all.extend(self.changes());
         all.into_iter()
             .rfind(|line| line["t"] == t && test(line))
@@ -239,7 +239,7 @@ impl Opened {
     }
 
     fn states(&self) -> Value {
-        let mut all = self.state.picture();
+        let mut all = read(self.state.picture());
         all.extend(self.changes());
         let mut out = Object::new();
         for line in of_type(&all, "target") {
@@ -249,7 +249,7 @@ impl Opened {
     }
 
     fn commands(&self) -> Vec<String> {
-        let mut all = self.state.picture();
+        let mut all = read(self.state.picture());
         all.extend(self.changes());
         of_type(&all, "log")
             .iter()
@@ -313,8 +313,8 @@ async fn nothing_is_read_before_open_and_after_close() {
     let changes = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&changes);
     state.open(Box::new(|_| {}));
-    state.open(Box::new(move |change| kept.lock().unwrap().push(change.clone())));
-    assert!(state.picture().iter().any(|line| line["t"] == "log"));
+    state.open(Box::new(move |change| kept.lock().unwrap().push(value_of(change))));
+    assert!(read(state.picture()).iter().any(|line| line["t"] == "log"));
     wait_for("the first sessions", || {
         changes.lock().unwrap().iter().any(|line| line["t"] == "project")
     })
@@ -526,7 +526,7 @@ async fn many_long_lines_stay_under_the_limit_also_with_five_projects() {
         assert!(logs.iter().all(|l| l["cut"] == true
             && js::len(l["command"].as_str().unwrap()) == CELL_MAX
             && l["command"].as_str().unwrap().ends_with('…')));
-        assert!(js::len(&js::stringify(&Value::Array(s.state.picture()))) < MAX_BYTES);
+        assert!(js::len(&js::stringify(&Value::Array(read(s.state.picture())))) < MAX_BYTES);
     }
     let shop = json!({"targets": {"ssh": [web1()]}});
     let names = ["p1", "p2", "p3", "p4", "p5"];
@@ -983,7 +983,7 @@ async fn a_target_of_each_kind_only_fields_rules_names_and_states_leave() {
     .await;
     w.say(&[opening("ssh", "web1")]);
     wait_for("the OPENING line as it comes", || !s.changed("log").is_empty()).await;
-    let mut lines = s.state.picture();
+    let mut lines = read(s.state.picture());
     lines.extend(s.changes());
     lines.retain(|l| l["t"] != "paths");
     let mut openings: Vec<(String, String)> = of_type(&lines, "log")
@@ -1068,7 +1068,7 @@ async fn the_json_view_of_an_invalid_inventory_shows_no_mark() {
     let s = opened(&w);
     let of = |kind: &str| s.latest("target", |l| l["project"] == "later" && l["kind"] == kind);
     wait_for("the target lines", || !of("ssh").is_null()).await;
-    let mut lines = s.state.picture();
+    let mut lines = read(s.state.picture());
     lines.extend(s.changes());
     lines.retain(|l| l["t"] != "paths");
     assert_eq!(leaks(&json!(lines)), Vec::<String>::new());
@@ -1250,7 +1250,7 @@ async fn the_text_an_agent_typed_stands_in_its_line_and_nothing_of_the_connectio
         json!({"ts": ago(800), "tool": "elasticsearch_request", "kind": "es", "target": "es-prod", "request": {"method": "GET", "path": "/"}, "decision": "allowed", "rule": "GET /", "exitCode": 0, "durationMs": 10, "httpStatus": 200}),
     ]);
     let s = opened(&w);
-    let lines = s.state.picture();
+    let lines = read(s.state.picture());
     let text = js::stringify(&json!(lines));
     assert_eq!(of_type(&lines, "project")[0]["error"], Value::Null);
     assert!(of_type(&lines, "target").iter().all(|l| !l["rules"].is_null()));
@@ -1528,7 +1528,7 @@ async fn an_on_change_that_panics_does_not_stop_the_state() {
     let (kept, failing) = (Arc::clone(&changes), Arc::clone(&fail));
     state.open(Box::new(move |change| {
         assert!(!failing.swap(false, Ordering::SeqCst), "cannot take it");
-        kept.lock().unwrap().push(change.clone());
+        kept.lock().unwrap().push(value_of(change));
     }));
     let has = |t: &str| changes.lock().unwrap().iter().any(|l: &Value| l["t"] == t);
     wait_for("the first tick", || has("project")).await;
@@ -1693,7 +1693,10 @@ async fn the_paths_line_once_in_the_picture_only() {
     assert_eq!(s.picture("paths"), [json!({"t": "paths", "node": node, "bin": bin})]);
     settle(150).await;
     let at = s.picture("log")[0]["at"].as_str().unwrap().to_string();
-    let mut others: Vec<Value> = s.state.picture().into_iter().filter(|l| l["t"] != "paths").collect();
+    let mut others: Vec<Value> = read(s.state.picture())
+        .into_iter()
+        .filter(|l| l["t"] != "paths")
+        .collect();
     others.extend(s.changes());
     others.extend(s.state.older("shop", &at).unwrap());
     others.push(s.state.record("shop", &at).unwrap());
@@ -1843,4 +1846,13 @@ async fn two_records_of_one_name_in_a_session_are_one_line() {
     w.session("shop", &live(json!([record("app9"), other])));
     let s = opened(&w);
     wait_for("the sessions", || s.picture("target").len() == 3).await;
+}
+
+// A line of the state as the value that it says.
+fn value_of(line: &Arc<str>) -> Value {
+    js::parse_lossy(line).unwrap()
+}
+
+fn read(lines: Vec<Arc<str>>) -> Vec<Value> {
+    lines.iter().map(value_of).collect()
 }
