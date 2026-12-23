@@ -30,7 +30,7 @@ use ksp_wire::control::Message;
 use ksp_wire::log_format::{ID_WIDTH, RuleFinder};
 use serde_json::Value;
 use tokio::runtime::RuntimeFlavor;
-use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot};
+use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 
 use crate::boxes::{Content, row_box, target_box};
 use crate::connect::connect_lines;
@@ -166,6 +166,8 @@ struct Core {
     ui: Mutex<Ui>,
     // The terminal takes no drawing and a stop came.
     stuck: AtomicBool,
+    // A task of the screen ended by a panic.
+    broke: watch::Sender<bool>,
     rows: Box<dyn RowsSide>,
     send: Box<dyn Fn(Signal) + Send + Sync>,
     listen: Box<dyn Fn() -> broadcast::Receiver<Signal> + Send + Sync>,
@@ -890,7 +892,7 @@ impl Core {
         });
         let going = (project.reconnect)(target.name, send);
         let core = Arc::downgrade(self);
-        tokio::spawn(async move {
+        watched(core.clone(), async move {
             if let (false, Some(core)) = (going.await, core.upgrade()) {
                 core.note("the reconnect failed");
             }
@@ -913,7 +915,7 @@ impl Core {
             return;
         };
         let core = Arc::downgrade(self);
-        tokio::spawn(async move {
+        watched(core.clone(), async move {
             let answer = answer.await;
             let Some(core) = core.upgrade() else {
                 return;
@@ -1001,6 +1003,24 @@ fn go_to_id(state: &mut State, text: &str) {
     if !text.is_empty() && !state.select_id_start(text) {
         state.note = format!("no row with an id that starts with {text}");
     }
+}
+
+// What start says of a fault of its own, and ends with. The words of a panic can hold a value: never print them.
+const FAULT: &str = "internal error";
+
+// Runs a task of the screen. A panic of it gives the terminal back, writes the line that the panic itself could not show,
+// and tells start, which ends as with any error of its own.
+fn watched(core: Weak<Core>, work: impl Future<Output = ()> + Send + 'static) {
+    let work = tokio::spawn(work);
+    tokio::spawn(async move {
+        if work.await.is_err_and(|ended| ended.is_panic())
+            && let Some(core) = core.upgrade()
+        {
+            core.leave();
+            core.rows.write_error(&format!("ksproxy: {FAULT}\n"));
+            core.broke.send_replace(true);
+        }
+    });
 }
 
 // Closes the screen when its task ends: also in a panic, and when the runtime goes.
@@ -1335,6 +1355,7 @@ impl Screen {
         state.can_secret = Some(offers_secret);
         let core = Arc::new(Core {
             stuck: AtomicBool::new(false),
+            broke: watch::Sender::new(false),
             ui: Mutex::new(Ui {
                 state,
                 term: Term::new(parts.output, parts.console),
@@ -1463,8 +1484,20 @@ impl ScreenHost for Screen {
         if let Some(mut ui) = core.ui() {
             core.redraw(&mut ui);
         }
-        tokio::spawn(drive(Closes(Arc::downgrade(core)), core.wake.clone(), keys, signals));
+        let closes = Closes(Arc::downgrade(core));
+        watched(Arc::downgrade(core), drive(closes, core.wake.clone(), keys, signals));
         Ok(())
+    }
+
+    fn failed(&self) -> Boxed<'static, String> {
+        let mut broke = self.core.broke.subscribe();
+        Box::pin(async move {
+            // A screen that is gone has not failed.
+            if broke.wait_for(|broke| *broke).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            FAULT.to_owned()
+        })
     }
 
     fn close(&self) {

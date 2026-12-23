@@ -2104,3 +2104,60 @@ async fn a_channel_of_signals_that_is_gone_leaves_the_screen_open() {
     drawn(&clock, || shows("search \"zz\"")).await;
     assert!(w.core().showing());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_while_it_draws_gives_the_terminal_back_and_tells_start() {
+    let mut w = fixture();
+    w.core().add_project(Project {
+        rule_text: Arc::new(|_, _, _, _| panic!("a value that is never printed")),
+        ..quiet_project()
+    });
+    let failed = w.screen.failed();
+    w.screen.open().expect("open");
+    let (output, clock) = (w.output.clone(), w.clock.clone());
+    drawn(&clock, || output.screen_rows()[0].contains("ksproxy")).await;
+    w.info(
+        1,
+        call(json!({"callId": "aaaaaaaaaaaaaaaa", "ruleAt": "allow[0]", "rulesVersion": "v"})),
+    );
+    w.core().text(Which::Stdout, "aaaaaaaa  the call\n", true);
+    drawn(&clock, || {
+        output.screen_rows().iter().any(|row| row.contains("the call"))
+    })
+    .await;
+    w.pad.send(b"v");
+    let words = tokio::time::timeout(DEADLINE, failed).await.expect("start is told");
+    assert_eq!(words, "internal error");
+    assert!(!output.model().alternate && !w.pad.raw().on);
+    assert!(!w.core().showing());
+    assert_eq!(*lock(&w.rows.normal), "ksproxy: internal error\n");
+    // Who asks later hears it too.
+    assert_eq!(w.screen.failed().await, "internal error");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_of_a_task_of_r_tells_start() {
+    let mut w = fixture();
+    w.core().add_project(Project {
+        reconnect: Arc::new(|_, _| Box::pin(async { panic!("never printed") })),
+        ..quiet_project()
+    });
+    let failed = w.screen.failed();
+    w.ready();
+    w.keys(&[Key::Tab, Key::Sign('r'), Key::Sign('y')]);
+    let words = tokio::time::timeout(DEADLINE, failed).await.expect("start is told");
+    assert_eq!(words, "internal error");
+    assert!(!w.core().showing() && !w.output.model().alternate);
+}
+
+#[tokio::test]
+async fn a_screen_that_ends_well_has_not_failed() {
+    let mut w = fixture();
+    w.ready();
+    let mut failed = w.screen.failed();
+    w.screen.close();
+    let waited = tokio::time::timeout(Duration::from_millis(50), &mut failed).await;
+    assert!(waited.is_err());
+    drop(w);
+    assert!(tokio::time::timeout(Duration::from_millis(50), failed).await.is_err());
+}
