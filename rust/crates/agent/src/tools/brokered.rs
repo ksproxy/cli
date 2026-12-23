@@ -181,7 +181,9 @@ struct Run {
 
 // `perform` of the kind with the time limit and a signal that turns at the limit, when the session stops or when a
 // reconnect cuts the call. A perform that is still busy GRACE after the limit counts as timed out, and runs on.
-async fn perform_within(run: Run, signal: Stop) -> Outcome {
+// The call stays counted until its end is taken here: a reconnect cuts once none is counted, and a count that the work
+// gave up by itself would let it cut a call that had ended. Where the work is left behind, it keeps the count.
+async fn perform_within(run: Run, signal: Stop) -> (Outcome, Option<Guard>) {
     let Run {
         kind,
         open,
@@ -196,7 +198,6 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
     let (abort, stop) = watch::channel(false);
     let cut = open.cut.clone();
     let mut work = tokio::spawn(async move {
-        let _counted = counted;
         let ctx = CallCtx {
             env: &env,
             secrets: &open.secrets,
@@ -207,24 +208,26 @@ async fn perform_within(run: Run, signal: Stop) -> Outcome {
             opened: &open.opened,
         };
         // The record, not the inventory target, which is only in `opened`.
-        contain_future(async { kind.perform(&target, &decided, ctx).await }).await
+        let done = contain_future(async { kind.perform(&target, &decided, ctx).await }).await;
+        (done, counted)
     });
     let limit = async {
         tokio::time::sleep(time_limit).await;
         abort.send_replace(true);
         tokio::time::sleep(GRACE).await;
     };
-    tokio::select! {
+    let outcome = tokio::select! {
         biased;
         () = stop_of(Some(signal)) => { abort.send_replace(true); Outcome::Stopped }
         () = stop_of(cut) => { abort.send_replace(true); Outcome::Stopped }
-        done = &mut work => match done {
-            Ok(Some(Ok(performed))) => Outcome::Done(performed),
+        done = &mut work => return match done {
+            Ok((Some(Ok(performed)), counted)) => (Outcome::Done(performed), counted),
             // The error of a kind is never shown, and a panic is one.
-            _ => Outcome::Failed,
+            _ => (Outcome::Failed, None),
         },
         () = limit => Outcome::Late,
-    }
+    };
+    (outcome, None)
 }
 
 async fn brokered_call(
@@ -342,7 +345,7 @@ async fn brokered_call(
         input,
         counted,
     };
-    let outcome = perform_within(run, ctx.signal.clone()).await;
+    let (outcome, _counted) = perform_within(run, ctx.signal.clone()).await;
     drop(release);
     let result = match outcome {
         Outcome::Done(performed) => performed,

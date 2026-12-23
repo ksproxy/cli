@@ -356,3 +356,11 @@ A request to the page of `start --view` that does not arrive whole in 10 s is an
 ## A call that waits for its review at a stop
 
 A call that still waits for its review when `ksproxy start` is stopped is written to the log by both. Rust also shows its row (`DENIED`, `review stopped`) and counts it in `CLOSED`; Node has stopped reading the log by then, and does neither. Example: Ctrl-C while the reviewer of a command has not answered: Node `0 calls: 0 ok, 0 failed, 0 denied`, Rust `1 calls: 0 ok, 0 failed, 1 denied`.
+
+## A stop signal before the projects of several projects begin
+
+While `ksproxy start` of several projects opens the page of `--view` or shows the picker, Node has no handler for SIGINT, so its process ends by the signal; also for SIGTERM and SIGHUP while the page opens. Rust ends with the exit code that a shell gives such an end (130, 143, 129), not by the signal. Example: `kill -INT` at the picker; a program that waits for ksproxy sees "exit 130" where Node gives "killed by SIGINT".
+
+## Several projects: the rows of a stop
+
+The projects run at the same time, on several threads. When two projects fail at the same moment, Rust can stop the second before it wrote the `SKIPPED` row of its target, so its reason is not shown; Node shows both. The `CLOSING` rows of the projects come in any order; Node writes them in the order of the projects in most runs. Example: `ksproxy start --project shop,ops --all` with both servers down, or Ctrl-C while both run.

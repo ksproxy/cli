@@ -826,3 +826,26 @@ async fn a_reply_that_the_kind_cut_off_reads_the_same_whatever_the_length_of_the
         "exit code: 1\n[stdout cut: the stream did not end on its own, so its end was left out]\n--- stderr ---\nthe reply is larger than the output limit and was cut off"
     );
 }
+
+// A reconnect cuts the calls of a target once none is counted. A call that is counted out before its result is taken
+// would be cut though it ran to its end. The call and the reconnect are one task on the one worker, which looks at the
+// reconnect first at each wake: so the moment between the two is held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_call_that_has_ended_is_never_cut_by_the_reconnect_that_waited_for_it() {
+    let mut call = Call::new("ended-then-cut");
+    call.extras["wait"] = 1.into();
+    let both = tokio::spawn(async move {
+        let reconnect = async {
+            while call.running.count() == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            call.running.idle().await;
+            call.cut.send_replace(true);
+        };
+        let ((), answer) = tokio::join!(biased; reconnect, call.run(60));
+        (answer, call.logged())
+    });
+    let (answer, logged) = both.await.expect("no panic");
+    assert_eq!(answer.text, "exit code: 0\n--- stdout ---\nok");
+    assert_eq!(logged, ["call_start allowed ", "call allowed "]);
+}
