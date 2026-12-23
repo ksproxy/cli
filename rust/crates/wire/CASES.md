@@ -241,7 +241,7 @@ Random: `random_broker` (3,000 requests to the server as raw bytes in pieces, wi
 | a client that does not read a large answer is dropped requestTimeoutMs after the answer, so it gives its place back | `a_client_that_does_not_read_its_answer_is_dropped` |
 | sendAndClose destroys a connection whose answer is never sent once waitMs has passed, and clears its timer on close | `a_client_that_does_not_read_its_answer_is_dropped`, `clients_that_never_close_give_their_place_back_after_the_answer` |
 | a client that sent its line and waits for a long call keeps its place, and gets the answer | `a_long_call_keeps_its_place_past_the_time_for_a_request` |
-| closing the server mid-call ends the call as a refusal, aborts the handler, removes the socket, and does not wait | `a_close_ends_a_running_call_as_no_answer_and_does_not_wait_for_it` |
+| closing the server mid-call ends the call as a refusal, aborts the handler, removes the socket, and does not wait | `a_close_ends_a_running_call_as_no_answer`; the handler that it stopped is waited for, `STOP_HANDLER_WAIT` at most: `a_close_waits_a_short_time_for_the_handlers_that_it_stops` |
 | a handler that answers after its client left does not upset the server | `a_client_that_leaves_does_not_end_its_call_and_gives_its_place_back` |
 | callSocketOpen says whether something accepts a connection on the socket | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`; `ksp-base`, `broker` |
 | startCallServer replaces a stale socket file and fails cleanly when it cannot listen or chmod | `an_old_file_is_replaced_and_a_missing_folder_is_an_error`; the mode: `a_socket_that_cannot_be_made_private_is_closed` in `src/unix.rs` |

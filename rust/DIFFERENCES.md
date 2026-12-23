@@ -180,6 +180,8 @@ A wait of less than 1 ms counts as over: the call is not sent. Node would ask wi
 
 ## A client that ends its side with its request
 
+At a stop, the close of the call socket waits for the calls that it stopped to end, 1 s at most, so that their end is in the log before `start` counts them; Node needs no wait. Example: a call whose reviewer does not answer when the session stops: the stop takes 1 s longer.
+
 A client of the call socket or the control socket that ends its own side right after its request, without waiting, gets what the handler answers without any wait from Node (a refusal, as a rule), and in Rust nothing. Both give it nothing when the call takes longer. ksproxy itself never does so. Example: `printf '...\n' | nc -N -U call-sock`. A client that sends a whole request and closes at once has its call run by Rust, and by Node not always.
 
 ## The network listener

@@ -8,11 +8,11 @@ mod diff_kinds;
 
 use ksp_agent::tools::{BrokerContext, CallContext, OpenState, OpenTarget, Review, Running, answer_call, call_tool};
 use ksp_base::broker::Answer;
-use ksp_base::traits::{Boxed, Kinds, Opened, Reviewed, Stop};
+use ksp_base::traits::{Boxed, CallOptions, Kinds, Opened, Reviewed, Stop};
 use ksp_base::{Env, js, paths, session};
 use ksp_wire::broker::{
     ACK_LINE, CallServer, CallServerOptions, GO_LINE, GO_MARGIN, Handle, Link, MAX_CONNECTIONS, REQUEST_TIMEOUT,
-    start_call_server,
+    ask_call, start_call_server,
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -498,5 +498,41 @@ async fn a_client_that_leaves_a_session_that_does_not_answer() {
         let (answer, _held) = tokio::join!(call_tool(tool, &args, &ctx), reads);
         assert!(answer.is_error);
         assert_eq!(session.log_of(1).await, refused(short));
+    }
+}
+
+// `start` counts the calls of the log right after the close of the socket, so the end of each call that ran is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_each_call_is_in_the_log_once_close_returns() {
+    for (calls, round) in [1, 5]
+        .iter()
+        .flat_map(|calls| (0..10).map(move |round| (*calls, round)))
+    {
+        let session = Session::new(target(), waits(30)).await;
+        let request = json!({"kind": "fakeb", "name": "db1", "input": "ls", "timeoutSeconds": 60});
+        let mut callers = tokio::task::JoinSet::new();
+        for _ in 0..calls {
+            let (socket, request) = (session.socket(), request.clone());
+            callers.spawn(async move {
+                let options = CallOptions {
+                    word: Some("fakeb"),
+                    acks: true,
+                    leave: None,
+                };
+                ask_call(&socket, &request, Duration::from_secs(20), options).await
+            });
+        }
+        let starts = |log: &[String]| log.iter().filter(|line| line.starts_with("call_start")).count();
+        while starts(&session.log()) < calls {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        session.stop().await;
+        let log = session.log();
+        let ends = log
+            .iter()
+            .filter(|line| *line == "call refused: session stopped")
+            .count();
+        assert_eq!(ends, calls, "round {round}: {log:?}");
+        callers.join_all().await;
     }
 }
