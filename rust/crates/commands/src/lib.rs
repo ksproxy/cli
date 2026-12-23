@@ -1,9 +1,6 @@
 //! The part `commands` of ksproxy: the command line (src/cli.js) and its commands (doctor, validate, portforward,
 //! expose, secrets). See "Wave 2" of rust/INTERFACES.md.
 
-// Until the part is ported: some bodies are `todo!()`. The last step takes this line out.
-#![allow(unused_variables, dead_code)]
-
 use std::sync::Arc;
 
 use ksp_base::Env;

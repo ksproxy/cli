@@ -347,3 +347,48 @@ pub fn parse_log_args(args: &[String]) -> Result<LogArgs, String> {
     }
     Ok(taken)
 }
+
+// The cases of test/cli.test.js, cli-inproc.test.js and local-cli.test.js about the arguments that are handed to
+// `start`; what `start` does with the names is the part start.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(words: &[&str], doctor: bool) -> Result<StartArgs, NotTaken> {
+        let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+        parse_start_args(&words, &ksp_kinds::all(), false, doctor)
+    }
+
+    fn named(taken: &StartArgs) -> Vec<(&str, Vec<&str>)> {
+        let names = taken.named.iter();
+        names
+            .map(|(flag, names)| (flag.as_str(), names.iter().map(String::as_str).collect()))
+            .collect()
+    }
+
+    #[test]
+    fn v_and_verbose_are_options_of_start() {
+        for flag in ["-v", "--verbose"] {
+            let taken = read(&[flag, "--ssh", "nope"], false).unwrap();
+            assert!(taken.verbose);
+            assert_eq!(named(&taken), [("ssh", vec!["nope"])]);
+        }
+    }
+
+    #[test]
+    fn the_lists_of_a_flag_are_merged_and_trimmed() {
+        let taken = read(&["--ssh", "web1, nope", "--ssh=other"], false).unwrap();
+        assert_eq!(named(&taken), [("ssh", vec!["web1", "nope", "other"])]);
+        let taken = read(&["--kube=lab", "--kube", "ghost", "--portforward", "db,,"], false).unwrap();
+        assert_eq!(
+            named(&taken),
+            [("kube", vec!["lab", "ghost"]), ("portforward", vec!["db"])]
+        );
+        let taken = read(&["--local", "infra, nope", "--local=other"], false).unwrap();
+        assert_eq!(named(&taken), [("local", vec!["infra", "nope", "other"])]);
+        let taken = read(&["-v", "--verbose", "--all", "--view", "-i"], false).unwrap();
+        assert!(taken.all && taken.verbose && taken.web && taken.interactive);
+        let missing = NotTaken::Error("--local needs a comma-separated list of names".into());
+        assert_eq!(read(&["--local"], false), Err(missing));
+    }
+}

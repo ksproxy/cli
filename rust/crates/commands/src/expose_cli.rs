@@ -13,12 +13,9 @@ use ksp_base::projects::project_names;
 use ksp_base::traits::{Kinds, Stop};
 use ksp_base::{Env, Object, js, paths, text};
 use ksp_inventory::inventory::{Inventory, load_inventory};
-use ksp_inventory::portforward::FORWARD_KEY;
 use ksp_start::io::Stream;
 use ksp_start::signals::{ProcessSignals, Signal};
-use ksp_start::targets::{
-    Named, NotLoaded, choose_targets, load_project, running_session, served_envs, without_variables,
-};
+use ksp_start::targets::{NotLoaded, choose_targets, load_project, running_session, served_envs, without_variables};
 use ksp_wire::broker::Link;
 use ksp_wire::listen::{Event, Handed, Limits, ListenOptions, Listener, Served};
 use ksp_wire::listen_status::key_file;
@@ -26,8 +23,8 @@ use ksp_wire::listener_lines::{LISTEN, NO_TERMINAL, Plan, TerminalLines, check_l
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use crate::cli::Host;
 use crate::cli::args::{names_flag, valued_flag};
+use crate::cli::{Host, named_of};
 
 pub const NEEDS_LISTEN: &str = "expose needs --listen HOST:PORT";
 pub const NEEDS_WHAT: &str = "expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev";
@@ -143,14 +140,7 @@ async fn flag_entries(
 ) -> Result<Result<Vec<Entry>, String>, String> {
     let mut words = Vec::new();
     let some = loaded.iter().any(|(_, inventory)| has_targets(kinds, inventory));
-    let named = Named {
-        kinds: plan
-            .named
-            .iter()
-            .filter_map(|(flag, names)| Some((kinds.by_flag(flag)?.names().key.to_owned(), names.clone())))
-            .collect(),
-        ports: plan.named.get(FORWARD_KEY).cloned(),
-    };
+    let named = named_of(kinds, &plan.named);
     for (project, inventory) in loaded {
         let shown = shown(project.as_deref());
         if plan.all {
