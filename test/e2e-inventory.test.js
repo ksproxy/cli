@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateInventory } from '../src/inventory.js';
+import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { inventory } from '../e2e/driver/inventory.js';
 import { PROJECT_INVENTORY as TUNNEL_PROJECT } from '../e2e/driver/tunnels.js';
 import { PROJECT_INVENTORY as PASSWORD_PROJECT } from '../e2e/driver/ssh-password.js';
+import { MSSQL_INVENTORY } from '../e2e/driver/mssql-inventory.js';
 
 // The e2e servers cannot run without Docker, but the inventories that the driver writes must load with the real
 // validator, so that a target under the wrong kind or a bad passwordEnv fails here and not in a run of scripts/e2e.sh.
@@ -109,4 +110,19 @@ test('e2e drivers: no two Grafana searches use the same words, so the log of the
   }
   assert.ok(words.length >= 7, `found only ${words.length} search words`);
   assert.deepEqual(words.filter((word, i) => words.indexOf(word) !== i), []);
+});
+
+// Group m of scripts/e2e.sh has its own driver (e2e/driver/mssql.js) and inventory.
+test('the inventory of the mssql group loads: the three kinds of tls, a wrong CA, a tunnel and a server that demands encryption', () => {
+  const checked = validateInventory(structuredClone(MSSQL_INVENTORY));
+  const targets = checked.mssql;
+  const tls = Object.fromEntries(targets.map((t) => [t.name, t.tls]));
+  assert.deepEqual(tls, {
+    'ms-verify': 'verify', 'ms-require': 'require', 'ms-none': 'off', 'ms-bad-ca': 'verify', 'ms-rw': 'verify', 'ms-tunnel': 'verify', 'ms-wrong-login': 'require', 'ms-forced-require': 'require', 'ms-forced-none': 'off',
+  });
+  assert.equal(tunnelRoute(checked, 'mssql', 'ms-tunnel').host, 'web1');
+  const made = read('e2e/setup/secrets.sh');
+  for (const variable of new Set(targets.map((t) => t.passwordEnv))) {
+    assert.ok(made.includes(`runner/${variable.toLowerCase()}`), variable);
+  }
 });
