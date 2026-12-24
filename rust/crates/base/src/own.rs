@@ -143,7 +143,11 @@ pub fn raw_kinds(kinds: &Kinds, raw: &Value) -> Kinds {
 /// `sessionKinds`: the value of `kinds` in the session file, the own kinds that `selected`, a list of `{ kind, name }`,
 /// names.
 pub fn session_kinds(kinds: &Kinds, selected: &[Value]) -> Option<Value> {
-    let named = |key: &str| selected.iter().any(|one| one.get("kind").and_then(Value::as_str) == Some(key));
+    let named = |key: &str| {
+        selected
+            .iter()
+            .any(|one| one.get("kind").and_then(Value::as_str) == Some(key))
+    };
     let used: Vec<Value> = kinds
         .iter()
         .filter(|kind| kind.base_key() != kind.names().key && named(kind.names().key))
@@ -166,7 +170,9 @@ pub fn checked_kind(kinds: &Kinds, name: &str, definition: &Value) -> Checked<Ar
     let refused = |text: String| Err(InventoryError(text));
     let quoted = format!("inventory: kinds: {}", js::stringify(&clip(name, 64).into()));
     if RESERVED.contains(&name) {
-        return refused(format!("{quoted} is a word that ksproxy uses itself; choose another name"));
+        return refused(format!(
+            "{quoted} is a word that ksproxy uses itself; choose another name"
+        ));
     }
     if of_ksproxy(kinds, name) {
         return refused(format!("{quoted} is a kind of ksproxy itself; choose another name"));

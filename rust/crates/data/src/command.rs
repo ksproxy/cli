@@ -907,34 +907,34 @@ impl Kind for CommandKind {
 
 /// The section of `AGENT.md` of a target of the command kind, or of a kind of the owner.
 fn section(target: &Object, title: &str, tool: &str) -> String {
-        let name = shown(target, "name");
-        let description = if target.get("description").is_some_and(js::is_truthy) {
-            format!(" - {}", shown(target, "description"))
-        } else {
-            String::new()
-        };
-        let allow = Allow::read(target.get("allow").unwrap_or(&Value::Null)).unwrap_or(Allow::Rules(Vec::new()));
-        let mut lines = vec![
-            format!("### {title} `{name}`{description}"),
-            String::new(),
-            format!(
-                "- Tool: `{tool}` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
-            ),
-            format!("- Allowed commands: {}", describe_allow(&allow)),
-        ];
-        let block = rules_of(target, "block");
-        if !block.is_empty() {
-            let blocked = describe_block(&block);
-            lines.push(format!(
-                "- Blocked commands: {blocked} (refused whatever is allowed, and never sent to a reviewer)"
-            ));
-        }
-        lines.push(format!("- {PLAIN_WORDS}"));
-        lines.push("- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.".to_owned());
-        lines.push("- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.".to_owned());
-        lines.push("- ksproxy does not know what this program does: the rules only say which words may be passed. Do not look for words that make it read files or start other programs.".to_owned());
-        if target.get("review") == Some(&Value::Bool(true)) {
-            lines.push(shared::REVIEWED.to_owned());
-        }
-        lines.join("\n")
+    let name = shown(target, "name");
+    let description = if target.get("description").is_some_and(js::is_truthy) {
+        format!(" - {}", shown(target, "description"))
+    } else {
+        String::new()
+    };
+    let allow = Allow::read(target.get("allow").unwrap_or(&Value::Null)).unwrap_or(Allow::Rules(Vec::new()));
+    let mut lines = vec![
+        format!("### {title} `{name}`{description}"),
+        String::new(),
+        format!(
+            "- Tool: `{tool}` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
+        ),
+        format!("- Allowed commands: {}", describe_allow(&allow)),
+    ];
+    let block = rules_of(target, "block");
+    if !block.is_empty() {
+        let blocked = describe_block(&block);
+        lines.push(format!(
+            "- Blocked commands: {blocked} (refused whatever is allowed, and never sent to a reviewer)"
+        ));
+    }
+    lines.push(format!("- {PLAIN_WORDS}"));
+    lines.push("- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.".to_owned());
+    lines.push("- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.".to_owned());
+    lines.push("- ksproxy does not know what this program does: the rules only say which words may be passed. Do not look for words that make it read files or start other programs.".to_owned());
+    if target.get("review") == Some(&Value::Bool(true)) {
+        lines.push(shared::REVIEWED.to_owned());
+    }
+    lines.join("\n")
 }
