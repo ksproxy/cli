@@ -938,7 +938,7 @@ impl AsyncWrite for Pod {
 }
 
 // Descriptors kept free for each test that runs, under a low limit of open files.
-const EACH: u64 = 64;
+const EACH: u64 = 85;
 
 // As `tunnels::streams`, once this test has its place.
 fn streams(service: Option<&Service>, settings: &[(&str, &str)]) -> Fake {
