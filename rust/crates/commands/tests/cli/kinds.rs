@@ -1389,7 +1389,9 @@ fn the_sample_has_a_list_for_echo_after_the_others_and_none_for_sqlite() {
             "oracle",
             "mongodb",
             "kafka",
+            "cassandra",
             "mcp",
+            "mssql",
             "echo"
         ]
     );

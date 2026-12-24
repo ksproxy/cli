@@ -1,0 +1,12 @@
+{
+  "name": "@ksproxy/cli",
+  "type": "module",
+  "bin": {
+    "ksproxy": "bin/ksproxy.js"
+  },
+  "files": ["bin/ksproxy.js", "README.md", "LICENSE", "CHANGELOG.md"],
+  "engines": {
+    "node": "^22.14.0 || >=23.7.0"
+  },
+  "os": ["darwin", "linux"]
+}

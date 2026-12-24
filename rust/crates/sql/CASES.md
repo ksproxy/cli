@@ -407,6 +407,18 @@ The tests are those of `tests/dialects.rs`, where no other file is named.
 | the contract check takes an optional doctor hook, and holds it to a function | a test of the JavaScript check itself; the trait gives these rules by its types |
 | every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched | `replay`, 54 |
 
+## test/cassandra-kind.test.js
+
+| Case | Covered by |
+| --- | --- |
+| names, port, tls values, no database or uriEnv | `calls_cassandra::the_names_of_the_kind_and_its_entry` |
+| keyspace optional, the opening line, the agent notes | `calls_cassandra`: `a_keyspace_is_optional`, `the_opening_line_names_tls_only_where_the_target_has_it`, `the_notes_for_the_agent` |
+| a call: options, stdin, the credentials file, one ";", tunnel, failed statement | `calls_cassandra`: `a_call_gives_cqlsh_fixed_options_the_statement_on_stdin_and_the_password_in_a_private_file`, `a_failed_statement_keeps_the_code_and_the_version_warning_is_dropped`; `random_cassandra`: `random_calls_answer_as_node`, `cqlsh_is_given_what_node_gives_it` |
+| open and doctor: the help, scylla-cqlsh, the password the file cannot hold | `calls_cassandra`: `open_finds_the_program_and_runs_its_help_in_a_private_home`, `scylla_cqlsh_and_a_program_that_cannot_say_its_help_stop_the_target`, `a_password_that_the_credentials_file_cannot_hold_stops_the_target`, `the_doctor_check_asks_the_version_of_the_server` |
+| decide: read-only words, commands of cqlsh, first word, reader and block first | `calls_cassandra`: `a_read_only_target_passes_only_select_list_describe_and_desc`, `a_command_of_cqlsh_is_refused_on_every_target_and_under_every_rule`, `a_first_word_that_is_not_letters_is_refused`, `the_reader_and_the_block_list_come_first`; `answers_cassandra::the_kind_answers_as_node`; `random_cassandra` |
+| rule warnings, hidden forms, the sample | `calls_cassandra`: `the_warnings_of_the_rules`, `the_password_as_cqlsh_prints_it_is_hidden`, `the_sample_of_init_is_a_valid_entry` |
+| TLS through the relay, wrong CA or name, plain without tls | `calls_cassandra`: `with_tls_cqlsh_talks_plain_to_a_loopback_port_of_the_call`, `a_certificate_of_the_wrong_ca_or_name_stops_the_target`, `without_tls_cqlsh_talks_to_the_server_itself` |
+
 ## Lines without a test
 
 34 of 4115 lines (the commands of INTERFACES.md):
