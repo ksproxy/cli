@@ -256,3 +256,50 @@ test('a kind that asks for no relay gets none', async (t) => {
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(invoked[0].relay, undefined);
 });
+
+// A server that speaks no TLS: it answers the first bytes of any client in plain text and closes.
+async function plainServer(t) {
+  const listening = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'));
+  });
+  await new Promise((resolve) => { listening.listen(0, '127.0.0.1', resolve); });
+  t.after(() => listening.close());
+  return listening.address().port;
+}
+
+test('a server without TLS is named by open, the doctor check and a call, with the way out', async (t) => {
+  const port = await plainServer(t);
+  for (const tlsMode of ['require', 'verify']) {
+    const env = world();
+    const of = target({ port, tls: tlsMode });
+    const said = [];
+    assert.deepEqual(await kind.open(of, ctxOf(env, said)), { ok: false, error: 'the server does not offer TLS' });
+    const wayOut = `"tls" is "${tlsMode}", which needs TLS; set "tls" to "prefer" to connect without it`;
+    assert.deepEqual(said, [wayOut]);
+    assert.deepEqual(await kind.doctor({ target: of, program: fake }, ctxOf(env)), { ok: false, detail: 'the server does not offer TLS', wayOut });
+    const result = await perform(of, env);
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.stderr, `the server does not offer TLS; ${wayOut}`);
+    assert.equal(starts(env), 0);
+  }
+});
+
+test('a server without TLS has no way out to "prefer" where the kind has no such mode', async (t) => {
+  const port = await plainServer(t);
+  const strict = sqlServiceKind({ ...spec, key: 'strict', tls: { modes: ['verify', 'require'], byDefault: 'require', withCaFile: 'verify' } });
+  const of = strict.validate({
+    name: 'ring', host: 'localhost', port, database: 'shop', user: 'agent_ro', passwordEnv: 'RING_PASSWORD', allow: ['select ...'],
+  }, 'entry "ring"', { reviewers: [] });
+  const said = [];
+  await strict.open(of, ctxOf(world(), said));
+  assert.deepEqual(said, ['"tls" is "require", which needs TLS']);
+});
+
+test('through a tunnel the way out of a certificate that does not verify names the portforward entry', async (t) => {
+  const { port } = await server(t, { dnsName: 'localhost' });
+  const said = [];
+  const opened = await kind.open(target({ port, tls: 'verify' }), { ...ctxOf(world(), said), tunnel: { host: '127.0.0.1', port, forward: 'ring-way' } });
+  assert.deepEqual(opened, { ok: false, error: 'the server\'s TLS certificate did not verify' });
+  assert.match(said[0], /the host in "to" of portforward ring-way/);
+});

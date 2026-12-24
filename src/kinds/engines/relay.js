@@ -6,6 +6,9 @@ import { openListener } from './tunnel.js';
 // The local relay of one run, for a client that cannot check a certificate: ksproxy opens the TLS connections to the
 // server itself, and the client talks in plain text to a loopback port that lives as long as the run.
 
+// What OpenSSL says when what answers is no TLS at all.
+const NOT_TLS = ['ERR_SSL_WRONG_VERSION_NUMBER', 'ERR_SSL_PACKET_LENGTH_TOO_LONG'];
+
 // The TLS connections to address ({ host, port }, the server or the listener of a tunnel). With checked, the
 // certificate must be signed by the CA of caFile, else by a default CA of the process (the extra CAs among them) or one
 // of the system, and must name name, the host of the target, whatever the address; without it nothing is checked.
@@ -48,7 +51,7 @@ function handshake(socket, timeoutMs, signal) {
 // client starts, then a listener of openListener on 127.0.0.1, each connection to which gets a TLS connection of its
 // own, checked the same way. Node sends nothing of the client before that check passed. The listener takes connections
 // of any process of this machine while it is open, as a tunnel's listener does. Gives { host, port, close }, or
-// { error } with the reason, or { timedOut: true }.
+// { error } with the reason, and noTls true when the server offers no TLS, or { timedOut: true }.
 export async function openRelay({ timeoutMs, signal, ...server }) {
   let connect;
   let outcome;
@@ -59,7 +62,10 @@ export async function openRelay({ timeoutMs, signal, ...server }) {
     outcome = { error };
   }
   // An error of a name with several addresses has a code and no message.
-  if (outcome.error !== undefined) return { error: [outcome.error.message, outcome.error.code].find(Boolean) };
+  if (outcome.error !== undefined) {
+    const { message, code } = outcome.error;
+    return { error: [message, code].find(Boolean), ...(NOT_TLS.includes(code) ? { noTls: true } : {}) };
+  }
   if (outcome.timedOut === true) return outcome;
   const listener = await openListener(connect);
   const release = listener.hold();

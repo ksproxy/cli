@@ -18295,6 +18295,7 @@ flowchart TD
     C1 -->|"a caFile or the CAs cannot be read"| E1["error: the message, else the code"]
     C1 --> H1["handshake of one connection, which is then ended"]
     H1 -->|"it fails"| E1
+    H1 -->|"what answers is no TLS: a wrong version number or too long a packet"| E3["error, and noTls true"]
     H1 -->|"the time limit or a stop"| E2["timedOut true"]
     H1 -->|"it passes"| L1["openListener: each connection to it is joined to a new connection of connector, checked the same way; Node sends nothing of the client before the check passed"]
     L1 --> L2["hold, then host, port and close, which releases the hold and closes the listener"]
@@ -18333,7 +18334,7 @@ A spec may also give, with no value to take its place: `passed({ exitCode, stdou
 flowchart TD
     R0["runMade of the spec, the target, the program, invoke, the tunnel and the options"] --> Q1{"spec.relay says so for the target?"}
     Q1 -->|"yes"| Q2["openRelay to the tunnel, else the host and port of the target; no check for tls require"]
-    Q2 -->|"it failed"| Q3["relayFailure: exit code 1 with the reason as stderr, or timed out; no client starts"]
+    Q2 -->|"it failed"| Q3["relayFailure: exit code 1 with the reason as stderr, or timed out; with noTls, stderr is noTlsFailure and its way out; no client starts"]
     Q2 -->|"open"| R1
     Q1 -->|"no"| R1["invoke, given relay host and port when there is one"] --> R2{"the spec has programEnv?"}
     R2 -->|"yes"| R3["its variables for folderOf the program: the folder of the file behind the links, of the path as it is when it cannot be found"]
@@ -18538,7 +18539,7 @@ With a tunnel the context of `open` holds `tunnel`, and the question goes throug
 
 `ctx.extraCaBundle` is the bundle of the extra CAs that `start` or `doctor` wrote, or null. Only a target with `"tls": "verify"` and no `caFile` uses it, and then psql gets it as `PGSSLROOTCERT` and the MySQL and MariaDB clients as `--ssl-ca`, so such a target trusts the default CAs of the process, the system's CAs and the extra ones, and psql 16 is not needed, since `system` is not used. The system's CAs are those that Node reads from the operating system's store, such as the macOS keychain or `/etc/ssl/certs`, so a database whose CA is only there keeps working when extra CAs are set. A target with its own `caFile` still trusts only that CA, `require` and `prefer` still check no certificate, and without any extra CA every target gets what it got before: the extras gain `caBundle` only when it is not null.
 
-### askServer, tlsFailure and certificateWayOut
+### askServer, failedTls, tlsFailure, noTlsFailure and certificateWayOut
 
 ```mermaid
 flowchart TD
@@ -18552,7 +18553,9 @@ flowchart TD
     C4 -->|"yes"| N1["no failure and no server: the target opens, and the text of a client that was stopped is never read"]
     C4 -->|"no"| C5{"exit code 0?"}
     C5 -->|"yes"| V1["no failure; the server is serverIn: what serverIn of the kind reads in the answer, else serverOf of the second line, the first being the name of the column"]
-    C5 -->|"no"| C6{"tls is prefer or off?"}
+    C5 -->|"no"| C7{"failedTls: noTls of the relay?"}
+    C7 -->|"yes"| F3["the failure is noTlsFailure: the server does not offer TLS"]
+    C7 -->|"no"| C6{"tls is prefer or off?"}
     C6 -->|"yes"| N1
     C6 -->|"no"| F0["the failure is tlsFailure of the standard error, the target and caBundle, drawn below"]
 ```
@@ -18660,7 +18663,7 @@ flowchart TD
     D3 --> DB{"opened did not have startupOptions false, and startupRefused of the result, as in askServer?"}
     DB -->|"yes"| DB2["the invocation again with startupOptions false, and runClient once more: its result is the result"]
     DB -->|"no"| D3a
-    DB2 --> D3a{"exit code not 0, not timed out or stopped, tls verify or require, and tlsFailure of stderr, the target and caBundle gives a failure?"}
+    DB2 --> D3a{"exit code not 0, not timed out or stopped, and failedTls of the result gives a failure?"}
     D3a -->|"yes"| D3b["FAIL: its error as the detail, its way out as wayOut, as open's TLS check names them"]
     D3a -->|"no"| D4["clientVerdict named for the kind, with the detail select 1 answered for any exit code 0, and the secret values hidden"]
     D4 --> D5["OK: select 1 answered, or FAIL: authentication failed, connection refused, could not connect, exited with code N, could not be started, timed out or stopped"]
