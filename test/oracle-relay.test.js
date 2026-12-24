@@ -102,6 +102,15 @@ function client(relay) {
     socket, got: () => Buffer.concat(got), until, closed,
   };
 }
+// Whether the relay ended the connection within the time given, so that a relay that keeps it fails a test and does not
+// hang it.
+const endsWithin = (one, ms = 5000) => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(false), ms);
+  one.closed.then(() => {
+    clearTimeout(timer);
+    resolve(true);
+  });
+});
 const later = (ms = 150) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 test('a RESEND with the TLS flag as the first bytes of the server starts a second handshake, and the client gets it', async (t) => {
@@ -203,12 +212,12 @@ test('a RESEND with the TLS flag that is not those 8 bytes ends the connection',
 });
 
 test('a REDIRECT packet ends the connection, before and after the second handshake: the client never leaves the relay', async (t) => {
-  const redirect = Buffer.from('000a000005000000000000', 'hex').subarray(0, 10);
+  const redirect = Buffer.from('000a0000050000000000', 'hex');
   const first = await listener(t, answer([redirect]));
   const one = client(await relayTo(t, first.port));
   one.socket.write('connect-1');
-  await one.closed;
-  assert.equal(one.got().length, 0);
+  assert.equal(await endsWithin(one), true, 'the connection is ended');
+  assert.equal(one.got().length, 0, 'no byte of the redirect is passed on');
   const second = await listener(t, answer([RESEND], (start) => {
     const session = start(good);
     session.once('data', () => session.write(redirect));
@@ -217,15 +226,19 @@ test('a REDIRECT packet ends the connection, before and after the second handsha
   two.socket.write('connect-1');
   await two.until(8);
   two.socket.write('connect-2');
-  await two.closed;
-  assert.equal(two.got().length, 8);
+  assert.equal(await endsWithin(two), true, 'the connection is ended');
+  assert.deepEqual(two.got(), RESEND, 'no byte of the redirect is passed on');
 });
 
-test('a server that speaks before the client gets no second handshake: the connection ends', async (t) => {
-  const { port, seen } = await listener(t, (start, raw, first) => { first.once('secure', () => first.write(RESEND)); });
+test('a server that speaks before the client gets no second handshake, also when it would take one: the connection ends', async (t) => {
+  // The server is ready for a second handshake, so that only the relay can refuse it.
+  const { port, seen } = await listener(t, (start, raw, first) => {
+    first.once('secure', () => first.write(RESEND, () => setImmediate(() => start(good))));
+  });
   const one = client(await relayTo(t, port));
-  await one.closed;
+  assert.equal(await endsWithin(one), true, 'the connection is ended');
   assert.equal(one.got().length, 0);
+  assert.equal(seen.handshakes, 1);
   assert.equal(seen.data.length, 0);
 });
 
