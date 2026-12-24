@@ -625,6 +625,24 @@ pub(crate) struct View {
 }
 
 // What a view read, for the next call.
+#[cfg(test)]
+impl View {
+    /// What a session file would make of a view, for the tests of what reads one.
+    pub(crate) fn stand_in(word: &'static str, pid: Option<i32>, targets: Vec<TargetView>) -> View {
+        View {
+            project: None,
+            word,
+            pid,
+            started_at: Some("2026-01-02T00:00:00Z".to_owned()),
+            targets,
+            more_targets: 0,
+            calls: 0,
+            last_call: None,
+            cache: Cache::default(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Cache {
     log: Option<Arc<LogState>>,

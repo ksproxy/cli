@@ -432,3 +432,70 @@ fn a_start_clears_what_an_earlier_one_said() {
     feed(&mut tally, json!({"event": "session_end"}), None);
     assert!(tally.missing.is_empty() && tally.states.is_empty());
 }
+
+#[test]
+fn a_target_that_is_up_has_no_missing_secret_and_one_that_is_closed_keeps_it() {
+    let mut tally = Tally::default();
+    let line =
+        |event: &str, message: &str| json!({"event": event, "kind": "ssh", "target": "web1", "message": message});
+    feed(&mut tally, line("target_warn", "review is off: KEY is not set"), None);
+    feed(&mut tally, line("target_skipped", "PASS is not set"), None);
+    feed(&mut tally, line("target_closed", ""), None);
+    assert_eq!(tally.missing.len(), 2, "{:?}", tally.missing);
+    feed(&mut tally, line("target_up", ""), None);
+    assert!(tally.missing.is_empty(), "{:?}", tally.missing);
+}
+
+#[test]
+fn a_running_call_keeps_the_ts_of_its_start() {
+    let mut tally = Tally::default();
+    let line = json!({"event": "call_start", "target": "web1", "callId": "c1", "ts": "2026-01-02T03:04:05Z"});
+    feed(&mut tally, line, Some("ssh"));
+    assert_eq!(
+        tally.running["c1"],
+        json!({"key": "ssh:web1", "at": "2026-01-02T03:04:05Z"})
+    );
+}
+
+#[test]
+fn a_block_rule_is_named_by_one_to_four_digits_of_a_word_of_its_own() {
+    assert_eq!(block_named("block[1] says no"), Some(1));
+    assert_eq!(block_named("by block[0042]"), Some(42));
+    assert_eq!(block_named("unblock[1]"), None);
+    assert_eq!(block_named("block[+1]"), None);
+    assert_eq!(block_named("block[00001]"), None);
+}
+
+#[test]
+fn an_index_one_past_the_rules_of_the_file_is_no_rule_of_it() {
+    let rules = RuleLines {
+        allow: vec!["uptime".into()],
+        block: vec![],
+    };
+    let call = entry(json!({"decision": "allowed", "ruleAt": "allow[1]", "rulesVersion": "v1"}));
+    assert_eq!(rule_of(&call, Some(&rules), false, Some("v1"), |_| None), "allow");
+}
+
+#[test]
+fn what_is_too_old_leaves_the_counts_and_the_first_of_what_counts_stays() {
+    fn utc(ms: i64) -> time::Broken {
+        time::Broken {
+            minute: u32::try_from(ms / MINUTE_MS % 60).unwrap(),
+            second: u32::try_from(ms / 1000 % 60).unwrap(),
+            ..time::local(ms)
+        }
+    }
+    let now = 1000 * HOUR_MS;
+    let first = now - 23 * HOUR_MS;
+    let mut counts = Counts::default();
+    assert!(count_call_in(&mut counts, Some(first), true, "allow", now, utc));
+    assert!(count_call_in(&mut counts, Some(now - HOUR_MS), true, "allow", now, utc));
+    let hours = |counts: &Counts| counts.hours.keys().copied().collect::<Vec<_>>();
+    let minutes = |counts: &Counts| counts.minutes.keys().copied().collect::<Vec<_>>();
+    assert_eq!(hours(&counts), [first, now - HOUR_MS]);
+    assert_eq!(minutes(&counts), [now - HOUR_MS]);
+    let later = now + HOUR_MS;
+    assert!(count_call_in(&mut counts, Some(later), true, "allow", later, utc));
+    assert_eq!(hours(&counts), [now - HOUR_MS, later]);
+    assert_eq!(minutes(&counts), [later]);
+}

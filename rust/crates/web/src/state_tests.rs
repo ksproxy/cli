@@ -1856,3 +1856,193 @@ fn value_of(line: &Arc<str>) -> Value {
 fn read(lines: Vec<Arc<str>>) -> Vec<Value> {
     lines.iter().map(value_of).collect()
 }
+
+fn kept(text: &str, call_id: Option<&str>, start: bool) -> Kept {
+    Kept {
+        line: text.into(),
+        at: text.to_owned(),
+        bytes: text.len(),
+        project: "shop".to_owned(),
+        call_id: call_id.map(str::to_owned),
+        start,
+        order: 0,
+        seq: 0,
+    }
+}
+
+fn lines_of_ring(ring: &Ring) -> Vec<&str> {
+    ring.items.iter().map(|item| &*item.line).collect()
+}
+
+#[test]
+fn a_ring_holds_the_bytes_of_its_limit_and_takes_away_the_start_of_the_call_named() {
+    let options = Options {
+        max_bytes: 4,
+        ..Options::default()
+    };
+    let mut ring = Ring::default();
+    ring.push(kept("aa", Some("c1"), true), &options);
+    ring.push(kept("bb", Some("c2"), true), &options);
+    assert_eq!(lines_of_ring(&ring), ["aa", "bb"]);
+    assert!(ring.drop_start("shop", "c1").is_some());
+    assert_eq!(lines_of_ring(&ring), ["bb"]);
+}
+
+#[test]
+fn a_session_whose_record_has_no_pid_is_not_live() {
+    let live = Options::default().live;
+    assert!(!live(&json!({})));
+    assert!(live(&json!({"pid": std::process::id()})));
+}
+
+#[test]
+fn told_names_are_variables_and_since_is_a_date() {
+    let items = json!([
+        {"name": "1A", "source": "env"},
+        {"name": "", "source": "env"},
+        {"name": "_A", "source": "env", "since": "1-bad"},
+        {"name": "B", "source": "env", "since": "2026-01-02T00:00:00Z"},
+    ]);
+    assert_eq!(
+        told_items(Some(&items), true),
+        [
+            json!({"name": "_A", "source": "env", "since": null}),
+            json!({"name": "B", "source": "env", "since": "2026-01-02T00:00:00Z"}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn at_most_max_told_projects_keep_their_secrets_and_an_ended_one_loses_them() {
+    let w = world();
+    let state = State::new(w.env.clone(), kinds(), fast());
+    for i in 0..=MAX_TOLD {
+        state.told(&json!({"secrets": {"project": format!("p{i}"), "items": []}}));
+    }
+    assert_eq!(state.shared.lock().told.secrets.len(), MAX_TOLD);
+    state.told(&json!({"project": "p1"}));
+    state.told(&json!({"project": "p2"}));
+    state.told(&json!({"ended": "p1"}));
+    let inner = state.shared.lock();
+    assert_eq!(inner.told.own, [Some("p2".to_owned())]);
+    assert!(!inner.told.secrets.contains_key(&Some("p1".to_owned())));
+    assert!(inner.told.secrets.contains_key(&Some("p2".to_owned())));
+}
+
+#[tokio::test]
+async fn what_the_first_read_found_is_not_sent_again_and_close_ends_the_tasks() {
+    let w = world();
+    let started = with(call(json!({"callId": "c1"})), json!({"event": "call_start"}));
+    w.say(&[ready(ago(5000)), started, call(json!({"callId": "c1"}))]);
+    let s = opened(&w);
+    settle(300).await;
+    let changes = s.changes();
+    assert!(of_type(&changes, "unlog").is_empty(), "{changes:?}");
+    assert!(of_type(&changes, "counts").is_empty(), "{changes:?}");
+    let tasks = s.state.shared.lock().run.as_ref().unwrap().tasks.clone();
+    s.state.close();
+    wait_for("the tasks to end", || {
+        tasks.iter().all(tokio::task::AbortHandle::is_finished)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn what_start_told_goes_out_without_waiting_for_a_tick() {
+    let w = world();
+    let options = Options {
+        follow: Duration::from_secs(3600),
+        session: Duration::from_secs(3600),
+        ..fast()
+    };
+    let s = opened_with(&w, options, &[]);
+    settle(100).await;
+    s.state.told(&json!({"stopping": true}));
+    wait_for("stopping", || {
+        s.changes()
+            .iter()
+            .any(|line| line["t"] == "hello" && line["stopping"] == true)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn older_lines_and_a_record_name_their_project_as_the_stream_does() {
+    let w = world();
+    let refused = refused(json!({"from": "192.0.2.7"}));
+    w.say(&[ready(ago(5000)), refused, call(json!({}))]);
+    let s = opened(&w);
+    let stream = s.picture("log");
+    assert_eq!(stream.len(), 3, "{stream:?}");
+    let older = s.state.older("shop", stream[2]["at"].as_str().unwrap()).unwrap();
+    assert_eq!(older.iter().collect::<Vec<_>>(), stream[..2].iter().collect::<Vec<_>>());
+    let record = s.state.record("shop", stream[1]["at"].as_str().unwrap()).unwrap();
+    assert_eq!(record["name"], stream[1]["name"]);
+}
+
+#[tokio::test]
+async fn a_line_that_is_no_call_has_no_rule_test() {
+    let w = world();
+    let said = said("target_warn", "web1", "a warning", ago(100), "ssh");
+    w.say(&[with(said, json!({"command": "uptime"}))]);
+    let s = opened(&w);
+    let mut at = Vec::new();
+    crate::read::first_read(&w.log_of("shop"), 0.0, |_, place| {
+        at.push(crate::read::place_text(place))
+    })
+    .unwrap();
+    assert_eq!(s.state.test_line("shop", &at[0]), None);
+}
+
+// The options of `fast`, without the ticks after the first one.
+fn followed_only() -> Options {
+    Options {
+        session: Duration::from_secs(3600),
+        ..fast()
+    }
+}
+
+#[tokio::test]
+async fn a_followed_call_goes_out_at_once_and_takes_its_sent_started_line_away() {
+    let w = world();
+    w.say(&[ready(ago(5000))]);
+    let s = opened_with(&w, followed_only(), &[]);
+    settle(100).await;
+    w.say(&[with(call(json!({"callId": "c1"})), json!({"event": "call_start"}))]);
+    wait_for("the STARTED line", || {
+        s.changed("log").iter().any(|line| line["status"] == "STARTED")
+    })
+    .await;
+    settle(100).await;
+    w.say(&[call(json!({"callId": "c1"}))]);
+    wait_for("the line taken away", || !s.changed("unlog").is_empty()).await;
+}
+
+#[tokio::test]
+async fn only_the_counts_that_a_call_changed_are_sent_and_once() {
+    let w = world();
+    w.say(&[ready(ago(5000)), call(json!({})), call(json!({"target": "db1"}))]);
+    let s = opened(&w);
+    w.say(&[call(json!({}))]);
+    wait_for("counts", || !s.changed("counts").is_empty()).await;
+    w.say(&[said("target_warn", "web1", "a warning", ago(10), "ssh")]);
+    wait_for("the warning", || {
+        s.changed("log").iter().any(|line| line["command"] == "a warning")
+    })
+    .await;
+    settle(100).await;
+    let names: Vec<Value> = s.changed("counts").iter().map(|line| line["name"].clone()).collect();
+    assert_eq!(names, [json!("web1")]);
+}
+
+#[tokio::test]
+async fn a_line_of_a_target_that_is_gone_leaves_the_picture() {
+    let w = world();
+    w.say(&[ready(ago(5000))]);
+    w.session("shop", &live(json!([record("web1"), record("extra")])));
+    let s = opened(&w);
+    let extra = || s.picture("target").iter().any(|line| line["name"] == "extra");
+    wait_for("the target of the session", extra).await;
+    w.session("shop", &live(json!([record("web1")])));
+    wait_for("its line to go", || !extra()).await;
+}

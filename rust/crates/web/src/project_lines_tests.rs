@@ -261,6 +261,10 @@ fn the_saved_passwords_of_tunnels_routes_and_new_clusters_by_kind_and_name_only(
         json!([by("pg", "bdb"), by("fwd", "pg"), by("fwd", "adm")])
     );
     assert_eq!(used("CL_PW"), json!([by("fwd", "rep")]));
+    // A password is typed or stored, never a whole file.
+    for name in ["TUN_PW", "PF_PW", "CL_PW"] {
+        assert!(by_name(&line, name).get("file").is_none(), "{name}");
+    }
     assert!(!names(&line).contains(&"ES_U"), "a user name variable is no secret");
     assert_eq!(used("DB_PW"), json!([by("pg", "bdb")]));
     let text = js::stringify(&line);
@@ -349,4 +353,63 @@ fn of_two_of_one_key_the_later_counts_in_the_place_of_the_first() {
     );
     assert_eq!(items[0].at, 2);
     assert_eq!(compare_names("a-b", "a_b"), Ordering::Greater);
+}
+
+fn view(word: &'static str, pid: Option<i32>, targets: &[(&str, &'static str)]) -> Arc<View> {
+    let targets = targets.iter().map(|&(name, state)| TargetView {
+        kind: "ssh".into(),
+        name: name.into(),
+        state,
+        other_rules: false,
+    });
+    Arc::new(View::stand_in(word, pid, targets.collect()))
+}
+
+fn state_and_since(line: &Value) -> (Value, Value) {
+    (line["state"].clone(), line["since"].clone())
+}
+
+// The state of a target comes from the session file while the session runs, from the log only while it opens, and the
+// start of the session is the time only of a state that is known.
+#[test]
+fn where_the_state_of_a_target_comes_from() {
+    let (_root, project) = project(&json!({"ssh": [{"name": "web1", "host": "web1.example.com", "allow": []}]}));
+    let mut tally = Tally::default();
+    let up = json!({"event": "target_up", "kind": "ssh", "target": "web1", "ts": "2026-01-01T00:00:00Z"});
+    feed_tally(&mut tally, up.as_object().unwrap(), None);
+    let mut w = watched(project, tally);
+    w.view = Some(view(words::STOPPED, None, &[]));
+    assert_eq!(
+        state_and_since(&target_lines(&kinds(), &w)[0]),
+        (Value::Null, Value::Null)
+    );
+    w.view = Some(view(words::OPENING, None, &[]));
+    assert_eq!(target_lines(&kinds(), &w)[0]["state"], "up");
+    w.view = Some(view(words::HERE, Some(1), &[]));
+    assert_eq!(
+        state_and_since(&target_lines(&kinds(), &w)[0]),
+        (Value::Null, Value::Null)
+    );
+}
+
+#[test]
+fn each_target_of_the_file_and_of_the_session_once_and_the_description_of_each() {
+    let (_root, project) = project(&json!({"ssh": [
+        {"name": "web1", "host": "web1.example.com", "description": "web box", "allow": []},
+        {"name": "db1", "host": "db1.example.com", "allow": []},
+    ]}));
+    let mut w = watched(project, Tally::default());
+    w.view = Some(view(words::HERE, Some(1), &[("web1", "up"), ("extra", "down")]));
+    let lines = target_lines(&kinds(), &w);
+    let shown: Vec<(&Value, &Value)> = lines.iter().map(|line| (&line["name"], &line["description"])).collect();
+    assert_eq!(
+        shown,
+        [
+            (&json!("web1"), &json!("web box")),
+            (&json!("db1"), &Value::Null),
+            (&json!("extra"), &Value::Null),
+        ]
+    );
+    w.items.clear();
+    assert_eq!(target_lines(&kinds(), &w).len(), 2);
 }
