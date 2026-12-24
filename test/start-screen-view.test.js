@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
+  screenLines, tableLines, boxOver, boxKeys, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 
 const widthOf = (line) => placesIn(line.split(REVERSE).join('').split(RESET).join(''));
@@ -368,17 +368,17 @@ test('boxOver: wide signs keep the edges of the box in their places, in the text
   assert.ok(!out.join('').includes('\ufe0f'));
 });
 
-test('the keys bars: v view and c connect in all three, and the box has its own keys', () => {
-  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit');
-  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit');
+test('the keys bars: v view and a agent in all three, and the box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit');
+  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  a agent  tab switch  t hide table  q quit');
   assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
 test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
-  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  g id  f follow  a agent  tab switch  t table  q quit');
   assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
-  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit');
   assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
   assert.ok(barOf(80).endsWith(`${cyan('t')} table  ${red('q')} quit`));
 });
@@ -395,9 +395,9 @@ function barOf(columns, { color = true, focus = 'log', secret = false, mode = nu
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
   // The controller gives the words that the box itself shows.
   assert.equal(barOf(100, { mode: { type: 'box', keys: ' v or Esc close' } }), ` ${cyan('v')} or ${cyan('Esc')} close`);
@@ -429,4 +429,28 @@ test('screenLines: a question, a note, a search and an id input on the bottom li
   assert.equal(barOf(80, { note: 'v q', mode: { type: 'box' } }), ' v q');
   assert.equal(barOf(80, { mode: { type: 'search', bottom: ' / q▌' } }), ' / q▌');
   assert.equal(barOf(80, { mode: { type: 'id', bottom: ' id: f▌' } }), ' id: f▌');
+});
+
+test('popupWidth: that of the box of v, wider when a line needs it, never wider than the window', () => {
+  const lines = (places) => ['x', 'y'.repeat(places)];
+  assert.equal(popupWidth(lines(10), 80), 80);
+  assert.equal(popupWidth(lines(10), 120), 100);
+  assert.equal(popupWidth(lines(96), 120), 100);
+  assert.equal(popupWidth(lines(97), 120), 101);
+  assert.equal(popupWidth(lines(200), 120), 120);
+});
+
+test('boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key', () => {
+  const size = { columns: 120, rows: 8 };
+  assert.equal(boxKeys(2, size, 'a', 110), 'a or Esc close');
+  assert.equal(boxKeys(20, size, 'a', 110), '↑↓ PgUp PgDn scroll · a or Esc close');
+  assert.equal(boxKeys(20, { columns: 32, rows: 8 }, 'a', 32), '↑↓ scroll · a or Esc close');
+  assert.equal(boxKeys(20, { columns: 24, rows: 8 }, 'a', 24), 'a or Esc close');
+  const base = Array.from({ length: 8 }, () => '');
+  const out = boxOver(base, {
+    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a',
+  }, size);
+  assert.equal(out[2], `     ${topRow('t', 110)}`);
+  assert.equal(out[4], `     ${bottomRow('a or Esc close', 110)}`);
+  assert.equal(barOf(100, { mode: { type: 'box', keys: ' a or Esc close' } }), ` ${cyan('a')} or ${cyan('Esc')} close`);
 });

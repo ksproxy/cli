@@ -16,9 +16,9 @@ const KEY_CODE = '1;36';
 const QUIT_CODE = '1;31';
 export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
-export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit';
-export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit';
+export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit';
+export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  a agent  tab switch  t hide table  q quit';
 export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
@@ -71,7 +71,7 @@ const shortBar = (bar) => bar.replace('↑↓ select', '↑↓').replace('t hide
 
 // The keys of a bar: the word that starts each of its parts, or for the bar of a box, which words them in one line, each key.
 const PART_KEYS = /(?<=^ |  )\S+/g;
-const BOX_KEYS = /↑↓|PgUp|PgDn|\bv\b|Esc/g;
+const BOX_KEYS = /↑↓|PgUp|PgDn|\b[av]\b|Esc/g;
 
 // A keys bar, or its short form, cut to the width. With colour, each key that `keys` finds is painted when the cut left the whole key:
 // from the last to the first, so that the codes of one do not move the place of the next.
@@ -154,14 +154,16 @@ export function screenLines(api, { columns, rows }) {
   return out.slice(0, rows);
 }
 
-// The box of the key v is at most BOX_WIDTH wide. A smaller screen than these shows no box.
+// The box of the key v is at most BOX_WIDTH wide, that of the key a wider when a line needs it (popupWidth). A smaller
+// screen than these shows no box.
 const BOX_WIDTH = 100;
 const BOX_MIN_COLUMNS = 20;
 const BOX_MIN_ROWS = 5;
 // The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
 // the box is scrolled.
-const SCROLL_KEYS = ['↑↓ PgUp PgDn scroll · v or Esc close', '↑↓ scroll · v or Esc close', 'v or Esc close'];
-const CLOSE_KEYS = ['v or Esc close'];
+// close is the key that opened the box and closes it too.
+const closeKeys = (close) => `${close} or Esc close`;
+const scrollKeys = (close) => [`↑↓ PgUp PgDn scroll · ${closeKeys(close)}`, `↑↓ scroll · ${closeKeys(close)}`, closeKeys(close)];
 const CODE = /\u001b\[[0-9;]*m/g;
 // The emoji form selector: some terminals draw the sign before it two places wide, which would move the edge of a box.
 const EMOJI_FORM = /\ufe0f/g;
@@ -171,14 +173,17 @@ const boxFits = ({ columns, rows }) => columns >= BOX_MIN_COLUMNS && rows >= BOX
 // The places of the text in a row of a box, and the rows of text that a box of a screen of `rows` rows has at most.
 export const boxInner = (columns) => boxWidth(columns) - 4;
 export const boxRoom = (rows) => Math.max(1, rows - 4);
+// The width of a box whose lines are not to be wrapped: that of the box of v, or as much more as the longest line needs,
+// up to the window.
+export const popupWidth = (lines, columns) => Math.min(columns, Math.max(BOX_WIDTH, ...lines.map((line) => placesIn(line) + 4)));
 // The first line shown: not before the first one, and not so far that the box ends below the last one.
 export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
 
 // The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen too
 // small for a box scrolls nothing that shows.
-export function boxKeys(total, size) {
-  const keys = boxFits(size) && total > boxRoom(size.rows) ? SCROLL_KEYS : CLOSE_KEYS;
-  return keys.find((text) => placesIn(text) <= boxWidth(size.columns) - 5) ?? keys.at(-1);
+export function boxKeys(total, size, close = 'v', width = boxWidth(size.columns)) {
+  const keys = boxFits(size) && total > boxRoom(size.rows) ? scrollKeys(close) : [closeKeys(close)];
+  return keys.find((text) => placesIn(text) <= width - 5) ?? keys.at(-1);
 }
 
 // The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest, always at least one █. It touches
@@ -211,12 +216,14 @@ function skip(text, places) {
 const dim = (text) => (text.trim() === '' ? text : `${DIM}${text}${RESET}`);
 
 // A box in the middle of the screen, over the rows of base: the title in its top line, the keys in its bottom line, the
-// text of lines (cut to boxInner by wrapText) scrolled by `scroll` rows, and, when the text is longer than the box, a bar
+// text of lines (cut by wrapText or fit to the width less 4) scrolled by `scroll` rows, and, when the text is longer than the box, a bar
 // in its right edge and the lines in view in the top line. The first and the last row of the screen, the header and the
 // keys bar, stay in sight. With color the screen behind is dimmed. A screen too small for a box is base as it is.
-export function boxOver(base, { title, lines, scroll }, { columns, rows, color = false }) {
+export function boxOver(base, shown, { columns, rows, color = false }) {
   if (!boxFits({ columns, rows })) return base.slice(0, rows);
-  const width = boxWidth(columns);
+  const {
+    title, lines, scroll, close, width = boxWidth(columns),
+  } = shown;
   const height = Math.min(rows - 2, lines.length + 2);
   const room = height - 2;
   const start = boxScroll(scroll, lines.length, rows);
@@ -226,8 +233,8 @@ export function boxOver(base, { title, lines, scroll }, { columns, rows, color =
   if (placesIn(count) > width - 7) count = '';
   const name = title.replace(EMOJI_FORM, '');
   const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));
-  const keys = ` ${boxKeys(lines.length, { columns, rows })} `;
-  const inner = boxInner(columns);
+  const keys = ` ${boxKeys(lines.length, { columns, rows }, close, width)} `;
+  const inner = width - 4;
   const box = [
     `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,
     ...lines.slice(start, start + room).map((line, i) => `│ ${cutPad(line.replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),

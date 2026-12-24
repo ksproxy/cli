@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`c connect` is now `a agent` in `start --interactive`:** `a` opens a popup over the screen with the lines that the page of `c` had, and `a` or `Esc` closes it. `c` does nothing any more, and nothing is printed outside the screen. See [the box to connect](docs/START-INTERACTIVE.md#the-box-to-connect).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed
