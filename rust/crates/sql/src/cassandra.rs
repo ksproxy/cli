@@ -548,8 +548,4 @@ impl Kind for Cassandra {
     fn tunnel_to(&self, target: &Object, secrets: &Env) -> Result<String, String> {
         SERVICE.tunnel_to(target, secrets)
     }
-
-    fn tunnel_problem(&self, target: &Object) -> Option<String> {
-        SERVICE.tunnel_problem(target)
-    }
 }
