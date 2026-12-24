@@ -106,11 +106,14 @@ fn the_tail_of_a_renamed_file_that_is_removed_at_once_is_delivered() {
     append(&file, &line(1, 400));
     wait_for("the tail", || got.lock().unwrap().len() == 2);
     wait_for("the rotation", || !fs::exists(&file).expect("asked"));
-    let names = folder.names();
-    assert_eq!(names.len(), 5, "{names:?}");
-    assert!(names.iter().all(|name| name.starts_with("audit-2099")), "{names:?}");
     append(&file, &line(3, 0));
     wait_for("the new file", || *got.lock().unwrap() == [1, 2, 3]);
+    // Only now: the follower removes the old files after the rename, on its own thread. A later look alone reads the
+    // new file, and none starts before the one that rotated has ended.
+    let mut names = folder.names();
+    names.retain(|name| name != "audit.log");
+    assert_eq!(names.len(), 5, "{names:?}");
+    assert!(names.iter().all(|name| name.starts_with("audit-2099")), "{names:?}");
     follower.stop(true);
 }
 
