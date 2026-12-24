@@ -313,16 +313,16 @@ const REPEATED = [
   ...KINDS.map(({ key }) => [`{"targets": {\n"${key}": ${JSON.stringify(MINIMAL[key])},\n"${key}": []}}`, AGAIN(key, IN, 3, 1)]),
   ...SETTINGS.flatMap((key) => ['', '"ssh": [],', '"targets": {},'].map((rest) => [`{${rest}"${key}": 1,\n"${key}": {}}`, AGAIN(key, '', 2, 1)])),
 ];
-// Files with a key that stands twice deeper in the file: they are read as before, and the last one counts.
+// Files with a key that stands twice deeper in the file, then the key and its column.
 const REPEATED_DEEPER = [
-  '{"targets": {"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}}',
-  '{"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}',
-  '{"ssh": [], "reviewers": {"r1": {}, "r1": {"baseUrl": "https://review.example.com/v1", "model": "m", "keyEnv": "REVIEW_KEY"}}}',
+  ['{"targets": {"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}}', 'name', 39],
+  ['{"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}', 'name', 27],
+  ['{"ssh": [], "reviewers": {"r1": {}, "r1": {"baseUrl": "https://review.example.com/v1", "model": "m", "keyEnv": "REVIEW_KEY"}}}', 'r1', 37],
 ];
 // The same key in two objects is no key written twice.
 const NOT_REPEATED = ['{"targets": {"ssh": []}, "secrets": {}, "reviewers": {}}', '{"ssh": [], "targets": {"ssh": []}}', '{"targets": {"targets": {"targets": 1}}}'];
 
-test('a file with a key twice at the top level or in "targets" is refused with the key and its place, in both forms', async () => {
+test('a file with a key written twice is refused with the key and its place, in both forms', async () => {
   const w = await world();
   const load = (text) => {
     writeText(w, null, text);
@@ -333,9 +333,12 @@ test('a file with a key twice at the top level or in "targets" is refused with t
     assert.equal(repeatedKeyProblem(text), problem);
     assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`, text.slice(0, 80));
   }
-  for (const text of [...REPEATED_DEEPER, ...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
-  assert.deepEqual(REPEATED_DEEPER.slice(0, 2).map((text) => load(text).ssh[0].name), ['web2', 'web2']);
-  assert.equal(load(REPEATED_DEEPER[2]).reviewers.r1.model, 'm');
+  for (const text of [...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
+  for (const [text, key, column] of REPEATED_DEEPER) {
+    const problem = `"${key}" is written twice, again at line 1, column ${column}: keep one`;
+    assert.equal(repeatedKeyProblem(text), problem);
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`);
+  }
   // No value of the file is in the text.
   const value = 'made-up-value';
   for (const text of [`{"ssh": ["${value}"], "ssh": "${value}", "${value}": 1}`, `{"targets": {"ssh": ["${value}"], "ssh": "${value}"}, "${value}": 1}`]) {

@@ -162,6 +162,9 @@ function usageError(ctx, message) {
   return 2;
 }
 
+// usageError of ctx, for a command that finds a usage mistake only once its files are read.
+const usageFor = (ctx) => (message) => usageError(ctx, message);
+
 // The first of projects/default.json in the config folder and p/default in the root state folder that exists, or null.
 function oldDefaultProject(env) {
   return [path.join(projectsDir(env), `${PROJECT_DEFAULT}.json`), path.join(rootStateDir(env), 'p', PROJECT_DEFAULT)]
@@ -727,7 +730,7 @@ async function expose(args, env, ctx, host) {
   else if (choice.projects === undefined) hasDefault = choice.entries.some((entry) => entry.project === null);
   const old = hasDefault ? oldDefaultRefusal(env) : null;
   if (old !== null) return usageError(ctx, old);
-  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc });
+  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc, usage: usageFor(ctx) });
   // A program that a call did not leave in time would keep the process alive: what is still listed ends at the exit.
   ctx.proc.exit(code);
   return code;
@@ -756,7 +759,7 @@ export async function main(argv, env = process.env, host = {}) {
     const vault = host.vault ?? vaultAccess({
       env: withoutVariables(secretsEnv, [...everyCredential(secretsEnv), ...nameOfSet(args)]), terminal,
     });
-    return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault, hints: proc.stdout.isTTY === true });
+    return secretsCommand(args, { ...ctx, usage: usageFor(ctx) }, { terminal, vault, hints: proc.stdout.isTTY === true });
   }
   const taken = takeProject(args, {
     beforeKind: command === 'check',
@@ -841,7 +844,7 @@ export async function main(argv, env = process.env, host = {}) {
       return list(taken, withProject(env, null), ctx);
     case 'reconnect':
       if (unsafeInventories(withProject(env, null), ctx, host)) return 1;
-      return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: (message) => usageError(ctx, message) }, { openBrowser: host.openBrowser });
+      return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: usageFor(ctx) }, { openBrowser: host.openBrowser });
     case 'log': {
       const parsed = parseLogArgs(taken.rest);
       if (parsed.error) return usageError(ctx, parsed.error);

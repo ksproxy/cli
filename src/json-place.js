@@ -98,8 +98,8 @@ function scanSimple(text, i) {
 // The index of the first character that cannot continue a valid document, the length of the text when it ends too
 // early, or -1 when the text is one valid document. Containers are kept on a stack, so that no depth can overflow.
 // onKey gets each key: how deep its object is, 1 for the outermost one, and the indexes where the text of the key, with
-// its quotes, starts and ends.
-function scanText(text, onKey = () => {}) {
+// its quotes, starts and ends. onOpen gets the depth of each container that has something in it, before its first key.
+function scanText(text, onKey = () => {}, onOpen = () => {}) {
   const stack = [];
   let i = 0;
   let want = 'value';
@@ -123,6 +123,7 @@ function scanText(text, onKey = () => {}) {
         i = inner + 1;
       } else {
         stack.push(closer);
+        onOpen(stack.length);
         i += 1;
         want = c === '{' ? 'key' : 'value';
         continue;
@@ -172,26 +173,27 @@ export function jsonErrorPlace(text) {
   return index < 0 ? null : placeOf(text, index);
 }
 
-// The first key of text, a valid JSON document, that stands a second time in one object: { parent, key, line, column },
-// the place being the one of the second, or null. Two objects are looked at: the outermost one, parent null, and the one
-// directly under each of its keys that inside names, that key being the parent. Two spellings of one key, with and
-// without an escape, are the same key. It goes through the text once, with the stack of scanText, so no depth can
-// overflow.
+// The first key of text, a valid JSON document, that stands a second time in one object, the place being the one of the
+// second, or null. In the outermost object it is { parent: null, key, line, column }, and in the one directly under a key
+// of it that inside names, that key is the parent. In any other object, at any depth, it is { deep: true, key, line,
+// column }. Two spellings of one key, with and without an escape, are the same key. It goes through the text once, with
+// the stack of scanText, so no depth can overflow.
 export function repeatedKey(text, inside) {
-  const outer = new Set();
-  const inner = new Set();
+  // The keys seen so far of the open object at each depth.
+  const seen = [];
   let parent = null;
   let found = null;
   scanText(text, (depth, start, end) => {
-    if (found !== null || depth > 2 || (depth === 2 && !inside.includes(parent))) return;
+    if (found !== null) return;
     const key = JSON.parse(text.slice(start, end));
-    const seen = depth === 1 ? outer : inner;
-    if (seen.has(key)) found = { parent: depth === 1 ? null : parent, key, ...placeOf(text, start) };
-    seen.add(key);
-    if (depth === 1) {
-      parent = key;
-      inner.clear();
+    if (seen[depth].has(key)) {
+      const named = depth === 1 || (depth === 2 && inside.includes(parent));
+      found = { ...(named ? { parent: depth === 1 ? null : parent } : { deep: true }), key, ...placeOf(text, start) };
     }
+    seen[depth].add(key);
+    if (depth === 1) parent = key;
+  }, (depth) => {
+    seen[depth] = new Set();
   });
   return found;
 }
