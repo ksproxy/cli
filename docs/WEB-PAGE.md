@@ -289,7 +289,7 @@ It holds a list of items joined with dots: `c:KEY` for a panel you closed and `o
 
 ### The test of a rule
 
-A click on a rule of the Rules panel (Targets) opens a popup, a dialog of the browser like the one of a line, with the test of that target. It runs only for ssh, local, command, kubernetes, http, postgres, mysql, sqlite, redis and kafka. The rules of elasticsearch, rabbitmq, mongodb and mcp targets, whose input is not a line of text, are plain text with no button, and their log lines have no `Test this`.
+A click on a rule of the Rules panel (Targets) opens a popup, a dialog of the browser like the one of a line, with the test of that target. It runs only for ssh, local, command, kubernetes, http, postgres, mysql, sqlite, redis, kafka and mssql. The rules of elasticsearch, rabbitmq, mongodb and mcp targets, whose input is not a line of text, are plain text with no button, and their log lines have no `Test this`.
 
 1. Type in the monospace field (at most 1,000 characters; a counter such as `912 / 1000` shows from 900). It is labelled `Command`, `Query` or `Request` by the kind, and empty at first, with the examples under it.
 2. After 80 ms without a key the page asks `start` (`POST /api/test`, mode `try`, with the kind label of the page and the target's name; one request at a time, and an answer for a text that has changed since is not shown).
@@ -509,7 +509,7 @@ For a line, `verdict` and `ruleAt` are the line's, and the marks come only when 
 
 ### The answer of examples
 
-The answer (200) is `{"ok":true,"examples":{"allowed":[...],"refused":[...]}}`, each list at most 3 of `{"input","ruleAt","rule"}`, `input` in the form that try takes. Only for ssh, local, command, kubernetes, http, postgres, mysql and sqlite.
+The answer (200) is `{"ok":true,"examples":{"allowed":[...],"refused":[...]}}`, each list at most 3 of `{"input","ruleAt","rule"}`, `input` in the form that try takes. Only for ssh, local, command, kubernetes, http, postgres, mysql, sqlite and mssql.
 
 <details>
 <summary>Example: the examples of `web1`</summary>

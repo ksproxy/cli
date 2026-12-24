@@ -1,0 +1,277 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mssql, { mssqlPrintedForms, mssqlServer, mssqlWriting, sqlcmdVersion } from '../src/kinds/mssql/index.js';
+import { InventoryError, validateInventory } from '../src/inventory.js';
+import { KINDS, kindByCliName, kindByFlag, kindByKey, kindByTool } from '../src/kinds/index.js';
+import { TSQL_STATEMENT_WORDS, readStatement } from '../src/kinds/engines/sql.js';
+import { workRoot } from '../src/kinds/engines/command.js';
+import { checkKind } from './kind-contract.js';
+import { answerTest } from '../src/rule-tester.js';
+import { fieldOf, testable } from '../src/web/page/test-parts.js';
+import { prettyOf } from '../src/web/page/pretty.js';
+import { WORDS } from '../src/web/page/words.js';
+import { tempDir } from './temp.js';
+
+const fake = fileURLToPath(new URL('./fixtures/fake-sqlcmd.js', import.meta.url));
+const PASSWORD = 'Pa"ss word';
+const secrets = { ORDERS_DB_PASSWORD: PASSWORD };
+
+const entry = (extra = {}) => ({
+  name: 'orders', host: 'db1.example.com', database: 'orders', user: 'agent_ro', passwordEnv: 'ORDERS_DB_PASSWORD', allow: ['select ...'], ...extra,
+});
+const one = (extra) => validateInventory({ mssql: [entry(extra)] }).mssql[0];
+
+function world() {
+  const root = tempDir('ksproxy-mssql-');
+  return { PATH: process.env.PATH, HOME: root, KSPROXY_STATE_DIR: path.join(root, 'state'), TMPDIR: root, KSPROXY_SQLCMD: fake };
+}
+
+// The stand-in under another name, which changes its answer to --version.
+function renamed(env, name) {
+  const link = path.join(env.HOME, name);
+  fs.symlinkSync(fake, link);
+  return { ...env, KSPROXY_SQLCMD: link };
+}
+
+const ctxOf = (env, said = []) => ({
+  env, secrets, signal: new AbortController().signal, say: (text) => said.push(text), timeoutMs: 20000, maxBytes: 65536,
+});
+
+async function perform(target, statement, { env = world(), opened = {}, timeoutMs = 20000 } = {}) {
+  return mssql.perform({ ...target, program: fake }, { allowed: true }, { ...ctxOf(env), timeoutMs, input: statement, opened });
+}
+async function seen(target, statement, options) {
+  const result = await perform(target, statement, options);
+  assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+  return JSON.parse(result.stdout);
+}
+const allowed = (statement, extra) => mssql.decide(one(extra), statement);
+const reason = (statement, extra = { allow: ['select ...', 'with ...', 'delete ...', 'exec ...', '...'] }) => allowed(statement, extra).reason;
+
+test('mssql is a brokered kind without a flag and meets the contract', () => {
+  assert.equal(KINDS.at(-1), mssql);
+  checkKind(mssql, KINDS);
+  assert.equal(kindByKey('mssql'), mssql);
+  assert.equal(kindByCliName('mssql'), mssql);
+  assert.equal(kindByTool('mssql_query'), mssql);
+  assert.equal(mssql.flag, undefined);
+  assert.equal(kindByFlag('mssql'), undefined);
+  assert.deepEqual([mssql.label, mssql.word, mssql.brokered], ['ms', 'mssql', true]);
+});
+
+test('an entry has port 1433, read-only and TLS verify when it names none', () => {
+  assert.deepEqual(one({}), {
+    kind: 'mssql', name: 'orders', host: 'db1.example.com', port: 1433, database: 'orders', user: 'agent_ro', passwordEnv: 'ORDERS_DB_PASSWORD', readOnly: true, tls: 'verify', caFile: null, description: '', allow: ['select ...'], block: [],
+  });
+  assert.equal(one({ caFile: '/etc/ca.pem' }).tls, 'verify');
+  assert.equal(one({ tls: 'require' }).tls, 'require');
+});
+
+test('an entry takes verify and require only, and a host is one name or address', () => {
+  const refused = (extra, message) => assert.throws(() => one(extra), (err) => {
+    assert.ok(err instanceof InventoryError);
+    assert.equal(err.message, message);
+    return true;
+  });
+  refused({ tls: 'prefer' }, 'mssql "orders": tls: must be "verify" or "require"');
+  const host = 'mssql "orders": host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"';
+  refused({ host: 'db1\\SQLEXPRESS' }, host);
+  refused({ host: 'db1,1433' }, host);
+  assert.throws(() => one({ uriEnv: 'ORDERS_URI' }), /unknown key "uriEnv"/);
+});
+
+test('the run of a call: the arguments, the file and the environment', async () => {
+  const env = { ...world(), SQLCMDSERVER: 'other.example.com', SQLCMDINI: '/x', LANG: 'C' };
+  const got = await seen(one({}), 'select name from dbo.t;', { env });
+  assert.deepEqual(got.argv, [
+    '-S', 'tcp:db1.example.com,1433', '-U', 'agent_ro', '-d', 'orders', '-x', '-b', '-l', '5', '-N', 'true',
+    '-k', '1', '-s', '0x1F', '-y', '0', '-i', 'query.sql',
+  ]);
+  const lines = got.text.split('\n');
+  assert.equal(lines.length, 5);
+  assert.equal(lines[0], 'select name from dbo.t;');
+  assert.equal(lines[1], 'GO');
+  assert.match(lines[2], /^print N'ksproxy-end-[0-9a-f-]+'$/);
+  assert.deepEqual(lines.slice(3), ['GO', '']);
+  assert.equal(got.mode, 0o600);
+  assert.equal(got.env.HOME, got.cwd);
+  assert.deepEqual(got.home, ['query.sql']);
+  assert.equal(got.env.SQLCMDUSER, 'agent_ro');
+  assert.equal(got.env.SQLCMDPASSWORD, PASSWORD);
+  assert.deepEqual(Object.keys(got.env).filter((key) => key.startsWith('SQL') || key.startsWith('SSL')).sort(), ['SQLCMDPASSWORD', 'SQLCMDUSER']);
+  assert.equal(fs.existsSync(got.cwd), false);
+  assert.deepEqual(fs.readdirSync(workRoot(env)), []);
+});
+
+test('each call has a marker of its own', async () => {
+  const markers = [];
+  for (let i = 0; i < 2; i += 1) markers.push((await seen(one({}), 'select 1')).text.split('\n')[2]);
+  assert.notEqual(markers[0], markers[1]);
+});
+
+test('require adds -C, a tunnel dials the loopback address under the real name, a CA file goes in SSL_CERT_FILE', async () => {
+  const required = await seen(one({ tls: 'require', port: 1500 }), 'select 1');
+  assert.deepEqual(required.argv.slice(1, 2), ['tcp:db1.example.com,1500']);
+  assert.deepEqual(required.argv.slice(10, 13), ['-N', 'true', '-C']);
+  const tunnelled = await seen(one({}), 'select 1', { opened: { tunnel: { host: '127.0.0.1', port: 40001 } } });
+  assert.equal(tunnelled.argv[1], 'tcp:127.0.0.1,40001');
+  assert.deepEqual(tunnelled.argv.slice(12, 14), ['--server-name', 'db1.example.com']);
+  assert.equal(mssql.tunnelProblem, undefined);
+  const named = await seen(one({ caFile: '/etc/ca.pem' }), 'select 1');
+  assert.equal(named.env.SSL_CERT_FILE, '/etc/ca.pem');
+  const bundled = await seen(one({}), 'select 1', { opened: { caBundle: '/tmp/bundle.pem' } });
+  assert.equal(bundled.env.SSL_CERT_FILE, '/tmp/bundle.pem');
+});
+
+test('a call passed only when sqlcmd ended with 0 and the last line is the marker, which is cut', async () => {
+  const passed = await perform(one({}), 'select newline');
+  assert.equal(passed.exitCode, 0);
+  assert.equal(passed.stdout, 'row\n');
+  const unfinished = await perform(one({}), "select 'unfinished'");
+  assert.equal(unfinished.exitCode, 1);
+  assert.equal(unfinished.stdout, 'half\n');
+  const failed = await perform(one({}), 'select * from fail');
+  assert.equal(failed.exitCode, 1);
+  assert.match(failed.stdout, /Invalid object name 'fail'/);
+});
+
+test('a line that only looks like a marker is neither taken as one nor cut', async () => {
+  const { cleanStdout, passed } = await import('../src/kinds/mssql/marker.js');
+  const forged = 'ksproxy-end-0123456789abcdef-0123456789abcdef';
+  assert.equal(passed({ exitCode: 0, stdout: `${forged}\n` }), false);
+  assert.equal(cleanStdout(`${forged}\n`), `${forged}\n`);
+  assert.equal(cleanStdout(''), '');
+  assert.equal(passed({ exitCode: 0, stdout: '' }), false);
+});
+
+test('open knows the program by its --version and refuses any other sqlcmd', async () => {
+  const env = world();
+  const opened = await mssql.open(one({}), ctxOf(env));
+  assert.equal(opened.ok, true, opened.error);
+  assert.equal(opened.extras.server, 'sqlserver');
+  for (const name of ['sqlcmd-old', 'sqlcmd-odbc']) {
+    const said = [];
+    assert.deepEqual(await mssql.open(one({}), ctxOf(renamed(env, name), said)), { ok: false, error: "this sqlcmd is not Microsoft's Go sqlcmd 1.10.0 or newer" });
+    assert.deepEqual(said, ["install Microsoft's sqlcmd (the Go version) 1.10.0 or newer, or name it in KSPROXY_SQLCMD"]);
+  }
+  assert.deepEqual(fs.readdirSync(workRoot(env)), []);
+});
+
+test('open of a tunnelled target asks through the tunnel', async () => {
+  const opened = await mssql.open(one({}), { ...ctxOf(world()), tunnel: { host: '127.0.0.1', port: 40001 } });
+  assert.equal(opened.ok, true, opened.error);
+});
+
+test('the doctor check asks select 1 and checks the program first', async () => {
+  const env = world();
+  assert.deepEqual(await mssql.doctor({ target: one({}) }, ctxOf(env)), { ok: true, detail: 'select 1 answered' });
+  const old = await mssql.doctor({ target: one({}) }, ctxOf(renamed(env, 'sqlcmd-old')));
+  assert.equal(old.ok, false);
+  assert.equal(old.detail, "this sqlcmd is not Microsoft's Go sqlcmd 1.10.0 or newer");
+});
+
+test('the version of sqlcmd', () => {
+  assert.equal(sqlcmdVersion('Version: v1.10.0\n'), true);
+  assert.equal(sqlcmdVersion('sqlcmd\n\nVersion: v2.0.0\n'), true);
+  assert.equal(sqlcmdVersion('Version: v1.9.9\n'), false);
+  assert.equal(sqlcmdVersion('Version 18.3.0001.1 Linux\n'), false);
+});
+
+test('the server in the answer to select @@version', () => {
+  assert.equal(mssqlServer('Microsoft SQL Server 2022 (RTM) \n'), 'sqlserver');
+  assert.equal(mssqlServer('Microsoft SQL Azure (RTM) - 12.0.2000.8\n'), 'azure');
+  assert.equal(mssqlServer('PostgreSQL 16\n'), undefined);
+});
+
+test('the forms in which sqlcmd can show a password', () => {
+  assert.deepEqual(mssqlPrintedForms('plain'), []);
+  assert.deepEqual(mssqlPrintedForms('a\tb"c/d<&>'), ['a b"c/d<&>', 'a\\tb\\"c/d<&>', 'a\\tb\\"c\\/d<&>', 'a\tb&quot;c/d&lt;&amp;&gt;']);
+});
+
+test('a command of sqlcmd at the start is refused, whatever the rules say', () => {
+  const open = { allow: ['...', 'exit ...', 'go', ': r x'], readOnly: false };
+  for (const [statement, command] of [
+    [':r /etc/passwd', ':'], [' :out x', ':'], ['!! ls', '!!'], ['exit (select 1)', 'exit'], ['QUIT', 'quit'], ['GO', 'go'], ['reset', 'reset'], ['ed', 'ed'], ['on error ignore', 'on error'],
+  ]) {
+    const decision = mssql.decide(one(open), statement);
+    assert.equal(decision.allowed, false, statement);
+    assert.equal(decision.reason, `"${command}" is a command of sqlcmd, not SQL`, statement);
+    assert.equal(decision.short, 'client command', statement);
+  }
+  assert.equal(mssql.decide(one(open), 'select 1 go').allowed, true);
+});
+
+test('a read-only target takes texts that start with SELECT or WITH and hold no statement word', () => {
+  assert.equal(allowed('select name from dbo.t').allowed, true);
+  assert.equal(allowed('with x as (select 1 as a) select a from x', { allow: ['with ...'] }).allowed, true);
+  assert.equal(allowed('select [open], [set] from dbo.t').allowed, true);
+  assert.equal(allowed("select 'delete from t'").allowed, true);
+  assert.equal(reason('delete from dbo.t'), '"delete" can change data or the schema, and this target is read-only');
+  assert.equal(reason('exec sp_who'), '"exec" can change data or the schema, and this target is read-only');
+  assert.equal(reason('sp_who'), '"sp_who" can change data or the schema, and this target is read-only');
+  assert.equal(reason('(select 1)'), '"(" can change data or the schema, and this target is read-only');
+  for (const word of TSQL_STATEMENT_WORDS) {
+    assert.equal(reason(`select 1 ${word} x`), `"${word}" can change data or the schema, and this target is read-only`);
+    assert.equal(mssqlWriting(readStatement(`select 1 ${word} x`, 'tsql')), word);
+  }
+  assert.equal(allowed('delete from dbo.t', { allow: ['delete ...'], readOnly: false }).allowed, true);
+  assert.equal(allowed('select 1 drop table x', { readOnly: false }).allowed, true);
+  assert.equal(allowed('delete from dbo.t', { allow: ['delete ...'] }).needs, 'set "readOnly": false on the target');
+});
+
+test('the block list and the words of the log', () => {
+  const target = { allow: ['select ...'], block: ['select \\* from secret'] };
+  assert.equal(allowed('select * from secret', target).allowed, false);
+  const decision = allowed('select * from t', target);
+  assert.deepEqual(decision.argv, ['select', '*', 'from', 't']);
+  assert.deepEqual(mssql.wordPlaces('select * from t').words.length, 4);
+  assert.equal(allowed('select 1 -- x', target).short, 'comment');
+});
+
+test('a rule that a read-only target stops gets a warning', () => {
+  const warnings = mssql.ruleWarnings(one({ allow: ['select ...', 'delete from t'] }));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^allow\[1\]: /);
+  assert.deepEqual(mssql.ruleWarnings(one({ allow: ['delete from t'], readOnly: false })), []);
+});
+
+test('the agent notes of a target speak of T-SQL', () => {
+  const text = mssql.agentSection(one({}));
+  assert.match(text, /Tool: `mssql_query`/);
+  assert.ok(text.includes("- One line of T-SQL: no comments, a `;` only at the very end. Quote a string with `'...'` or `N'...'` and double a quote inside it; quote a name with `[...]` or `\"...\"`."), text);
+  assert.equal(text.includes('no prefixed strings'), false);
+  assert.ok(text.includes('- Read-only: a statement that changes data or the schema is refused.'), text);
+  assert.ok(text.includes('- On this target a statement starts with SELECT or WITH and holds, outside quotes, no word that can begin a T-SQL statement, such as INSERT, EXEC, SET or FETCH; write a column of such a name as `[name]`.'), text);
+  assert.equal(mssql.agentSection(one({ readOnly: false })).includes('On this target a statement starts'), false);
+  assert.ok(text.includes('- A command of sqlcmd at the start of a statement (`:`, `!!`, GO, EXIT, QUIT, RESET, ED, ON ERROR) is refused.'), text);
+  assert.ok(text.includes('- A result has no column names, and its columns are separated by the character U+001F.'), text);
+});
+
+test('a portforward gives an mssql target its host and port', () => {
+  const inventory = validateInventory({
+    portforwards: { ssh: [{ name: 'orders-route', to: 'db1.example.com:14330', host: 'bastion1' }] },
+    targets: { mssql: [entry({ host: undefined, portforward: 'orders-route' })] },
+  });
+  assert.deepEqual([inventory.mssql[0].host, inventory.mssql[0].port], ['db1.example.com', 14330]);
+});
+
+test('the rule tester makes examples for an mssql target', () => {
+  const target = {
+    kind: 'mssql', name: 'orders', allow: ['select \\* from dbo.orders'], host: 'db1.example.com', port: 1433, database: 'orders', user: 'agent_ro', state: 'up',
+  };
+  const env = { KSPROXY_STATE_DIR: tempDir('ksproxy-mssql-rt-') };
+  const answer = answerTest({
+    id: 1, mode: 'examples', project: 'default', kind: 'mssql', name: 'orders', input: null, logged: null,
+  }, { env, targetOf: () => ({ state: 'open', target }) });
+  assert.deepEqual(answer.examples.allowed.map((example) => example.input), ['select * from dbo . orders']);
+  assert.ok(answer.examples.refused.some((example) => example.input === 'drop table x'));
+});
+
+test('the web page reads an mssql command as SQL and names its test field Query', () => {
+  assert.equal(testable('ms'), true);
+  assert.equal(fieldOf('ms'), WORDS.inputs.query);
+  assert.equal(prettyOf('select a from t where b = 1', 'ms').changed, true);
+});

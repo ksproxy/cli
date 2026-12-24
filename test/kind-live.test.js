@@ -75,8 +75,8 @@ test('the lookups: no kind without a flag is found by a flag, check finds it by 
   assert.equal(kindByCliName(undefined), undefined);
   assert.deepEqual(flaggedKinds(), KINDS.filter((kind) => kind.flag !== undefined));
   assert.ok(!flaggedKinds().includes(live));
-  // mcp, sqlite and live have no flag.
-  assert.equal(flaggedKinds().length, KINDS.length - 3);
+  // mcp, sqlite, mssql and live have no flag.
+  assert.equal(flaggedKinds().length, KINDS.length - 4);
 });
 
 test('the said line: the columns of a log line, no status, the text cleaned and never clipped', () => {
@@ -117,12 +117,12 @@ test('the usage shows no flag for a kind without one, and names it by its key fo
   KINDS.push(live);
   assert.ok(!withLive.includes('undefined'), withLive);
   assert.ok(!withLive.includes('--live'), withLive);
-  assert.ok(withLive.includes('|mongo|kafka|mcp|live>'), withLive);
-  assert.equal(withLive.replace('|mcp|live>', '|mcp>'), without);
+  assert.ok(withLive.includes('|mongo|kafka|mcp|mssql|live>'), withLive);
+  assert.equal(withLive.replace('|mssql|live>', '|mssql>'), without);
 
   const proc = fakeProcess();
   assert.equal(await main(['check'], {}, { process: proc }), 2);
-  assert.ok(proc.stderr.text.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp|live> <name> <command...>\n'));
+  assert.ok(proc.stderr.text.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp|mssql|live> <name> <command...>\n'));
 });
 
 test('no argument of start or doctor reads as the flag of a kind without one', async () => {

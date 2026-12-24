@@ -44,6 +44,7 @@ const PAGES = {
   'docs/kinds/local.md': 3,
   'docs/kinds/mcp.md': 3,
   'docs/kinds/mongodb.md': 2,
+  'docs/kinds/mssql.md': 2,
   'docs/kinds/mysql.md': 2,
   'docs/kinds/postgres.md': 2,
   'docs/kinds/rabbitmq.md': 2,

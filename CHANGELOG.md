@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The `mssql` kind:** one statement at a time on SQL Server or Azure SQL, through Microsoft's Go `sqlcmd`. See [docs/kinds/mssql.md](docs/kinds/mssql.md).
+
 ## [0.28.0] - 2026-12-23
 
 ### Changed

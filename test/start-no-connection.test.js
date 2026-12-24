@@ -412,6 +412,16 @@ const CASES = [
     opening: ['my', 'myw'],
   },
   {
+    kind: 'mssql',
+    env: { NC_PASSWORD: SECRET, [key('SQLCMD')]: fixture('fake-sqlcmd.js') },
+    targets: () => [{
+      name: 'ms', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'msw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['ms', 'msw'],
+  },
+  {
     // The whole connection from a variable, with and without a route, and only the user from one. The password of one
     // string is short, and an option of it is not used.
     kind: 'postgres',

@@ -33,7 +33,7 @@ Every kind page has the same sections in the same order: In short, Set it up, Th
 | [kubernetes](kinds/kubernetes.md) | kubectl through a gate |
 | [local](kinds/local.md) | a short list of programs in one folder, as you |
 | [http](kinds/http.md), [elasticsearch](kinds/elasticsearch.md), [rabbitmq](kinds/rabbitmq.md) | requests to an API |
-| [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [sqlite](kinds/sqlite.md) | one SQL statement |
+| [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [sqlite](kinds/sqlite.md), [mssql](kinds/mssql.md) | one SQL statement |
 | [redis](kinds/redis.md), [mongodb](kinds/mongodb.md), [kafka](kinds/kafka.md) | client commands |
 | [command](kinds/command.md) | one program of yours, with fixed arguments |
 | [mcp](kinds/mcp.md) | the tools of an MCP server |

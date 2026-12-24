@@ -138,7 +138,7 @@ A target names a port forward with its field `portforward`.
 
 | Kind | What `portforward` does |
 |---|---|
-| `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
+| `postgres`, `mysql`, `mssql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
 | `postgres`, `mysql`, `redis` with `credentials.uri` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string). It must be the same as `to`, in any letter case. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | Refused. |
@@ -465,7 +465,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>More about what is shown</summary>
 
-- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql and redis the `to` is the target's address.
+- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql, mssql and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
 
 </details>

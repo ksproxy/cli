@@ -12,10 +12,11 @@ import sqlite from './sqlite/index.js';
 import mongodb from './mongodb/index.js';
 import kafka from './kafka/index.js';
 import mcp from './mcp/index.js';
+import mssql from './mssql/index.js';
 import { countRules } from '../allowlist.js';
 
 // The order is the order of opening, of the session file, of the agent notes and of the tools.
-export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp];
+export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp, mssql];
 
 export const kindByKey = (key) => KINDS.find((kind) => kind.key === key);
 // A kind without a flag is never found by its flag, not even by an undefined one.

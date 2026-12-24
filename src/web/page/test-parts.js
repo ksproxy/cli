@@ -11,15 +11,15 @@ export const DEBOUNCE_MS = 80;
 export const TEST_RETRY_MS = 1000;
 const VERDICTS = ['allowed', 'refused', 'reviewer'];
 
-// The kinds (by their label) that the page can test: those whose input is a text (ssh, loc, cmd, pg, my, sqlt, rds, kfk), a list of
+// The kinds (by their label) that the page can test: those whose input is a text (ssh, loc, cmd, pg, my, sqlt, rds, kfk, ms), a list of
 // words (kube) or the request of http. The kinds whose input is an object that a line of text cannot give (es, mq, mgo, mcp) and a
 // port forward have no test: the page offers none for them. A test keeps this list as the server has it (the kinds whose tool takes
 // no object, and http).
-export const TESTABLE_KINDS = Object.freeze(['ssh', 'kube', 'loc', 'http', 'cmd', 'rds', 'pg', 'my', 'sqlt', 'kfk']);
+export const TESTABLE_KINDS = Object.freeze(['ssh', 'kube', 'loc', 'http', 'cmd', 'rds', 'pg', 'my', 'sqlt', 'kfk', 'ms']);
 export const testable = (kind) => TESTABLE_KINDS.includes(kind);
 
 // The label of the field of a kind: a statement is a Query, a call of http a Request, the rest a Command.
-const QUERY_KINDS = new Set(['pg', 'my', 'sqlt']);
+const QUERY_KINDS = new Set(['pg', 'my', 'sqlt', 'ms']);
 export const fieldOf = (kind) => {
   if (QUERY_KINDS.has(kind)) return WORDS.inputs.query;
   return kind === 'http' ? WORDS.inputs.request : WORDS.inputs.command;

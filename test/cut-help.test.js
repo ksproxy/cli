@@ -676,6 +676,7 @@ test('every kind has the hint of the design, and no kind has words of its own fo
     kafka: 'a narrower command or option',
     command: 'a narrower command or option',
     mcp: "the tool's own filter or paging arguments",
+    mssql: 'fewer columns, a WHERE and a LIMIT, or count(*) first',
   };
   assert.deepEqual(Object.fromEntries(realKinds.map((kind) => [kind.key, kind.cutHint])), hints);
   // The line of a brokered stream says what was left out, the same for every kind: a kind no longer gives its words.

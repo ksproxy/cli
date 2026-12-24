@@ -1,6 +1,6 @@
 # Kinds of target
 
-A kind of target is one folder under `src/kinds/`. ksproxy has fourteen: `ssh`, `kubernetes` and `local`, and eleven brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
+A kind of target is one folder under `src/kinds/`. ksproxy has fifteen: `ssh`, `kubernetes` and `local`, and twelve brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mssql`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
 Kinds are files in this repository. Nothing loads a kind from the inventory, from an environment variable or from another package. To add a kind you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
 
@@ -73,6 +73,8 @@ src/kinds/mcp/rules.js              its rules on tools and arguments, and the pi
 src/kinds/mcp/pin.js                the pinned-version check of a local server's command
 src/kinds/mcp/export.js             what the agent's tool list gets, and mcp-tools.json
 src/kinds/mcp/answer.js             the answer of one tools/call as the result of perform
+src/kinds/mssql/index.js            the mssql kind (brokered, on the SQL engine, no flag)
+src/kinds/mssql/marker.js           the line that says sqlcmd reached the end of its file
 
 src/checks.js                       inventory checks that the kinds share
 ```
@@ -83,7 +85,7 @@ A kind is a plain object, the default export of `src/kinds/<name>/index.js`. The
 
 ## The list and the order
 
-`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
+`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`, `mssql`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
 
 - targets are opened in list order, and the session file, `AGENT.md`, `tools/list` and the menu follow it;
 - the clean-up after a killed run goes in reverse list order, so the cluster proxies are stopped before the sockets are closed.
@@ -385,11 +387,11 @@ An engine knows how to talk to a service or how to read a call; a kind knows one
 |---|---|---|
 | `http.js` | The strict reader of a request, its words for the rules, and sending one request. | `http`, and through `http-service.js` `elasticsearch` and `rabbitmq` |
 | `http-service.js` | Builds a whole kind on `http.js` from names, a sample, notes and `fixedRefusal(request)`. | `elasticsearch`, `rabbitmq` |
-| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` |
+| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mssql` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
-| `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
+| `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite`, `mssql` |
 | `relay.js` | Opens the TLS connections of one run itself and gives the client a loopback port. | a kind on `sql-service.js` |
-| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql` |
+| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql`, `mssql` |
 | `mcp-client.js` | Speaks MCP to one server, in both protocol eras: `connectStdio` runs a local server as a program, `connectHttp` reaches a remote one. | `mcp` |
 
 ### What a kind on sql-service.js may choose

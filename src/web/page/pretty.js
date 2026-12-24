@@ -2,7 +2,7 @@
 // only outside strings, quoted names and comments. Anything it cannot read safely comes back as it was run.
 
 const MAX_CHARS = 200000;
-const SQL_KINDS = new Set(['pg', 'my', 'sqlt']);
+const SQL_KINDS = new Set(['pg', 'my', 'sqlt', 'ms']);
 const JSON_KINDS = new Set(['http', 'es', 'mgo']);
 const INDENT = '  ';
 const LIST_CHARS = 60;
@@ -328,7 +328,7 @@ function jsonOf(text) {
   return text;
 }
 
-// The command text of a log row for the popup: { text, changed }. kind is the label of the kind: pg, my and sqlt hold
+// The command text of a log row for the popup: { text, changed }. kind is the label of the kind: pg, my, sqlt and ms hold
 // SQL; http, es and mgo may hold a JSON document; any other kind is not changed. Never throws.
 export function prettyOf(text, kind) {
   try {

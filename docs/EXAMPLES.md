@@ -30,6 +30,7 @@ How to read the examples:
 | [mongodb](kinds/mongodb.md#examples) | read orders | also update orders and add notes |
 | [kafka](kinds/kafka.md#examples) | describe topics and groups | also create one topic and reset one group |
 | [mcp](kinds/mcp.md#examples) | read Jira issues | also comment on issues of one project |
+| [mssql](kinds/mssql.md#examples) | read customers | also assign tickets |
 
 ## A service behind a server and a service in a cluster
 
