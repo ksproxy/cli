@@ -617,7 +617,7 @@ The token file (mode 0600, folder mode 0700) keeps the dates it was made, expire
 **Who:** anyone whose service target, or a port for yourself, reaches its service through a Kubernetes cluster, with an entry of the list `kubernetes` of the section `portforwards` (see [docs/TUNNELS.md](docs/PORTFORWARDS.md#in-short)). The entry goes through a kubernetes target of the file (`"target": "NAME"`) or a cluster of its own (`"kubeconfig"`, and an optional `tunnel`).
 
 > [!WARNING]
-> **A moved service can give the password to a pod of the agent.** The traffic goes to the pod the service names. An agent that may change the service can point it at a pod of its own, and that pod gets what the client sends, the password too. Check the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for http, elasticsearch and rabbitmq; a mysql target never checks it), or give the cluster only read rules.
+> **A moved service can give the password to a pod of the agent.** The traffic goes to the pod the service names. An agent that may change the service can point it at a pod of its own, and that pod gets what the client sends, the password too. Check the certificate of the service (`"tls": "verify"` for postgres, oracle, cassandra and mssql, `tls` for redis, an `https` URL for http, elasticsearch and rabbitmq; a mysql target never checks it), or give the cluster only read rules.
 
 > [!WARNING]
 > **Read rules bind only an agent without a shell.** An agent with a shell can send any call to the API server through the kubectl proxy of its own cluster target, so with such an agent only the certificate check keeps the password from a moved service.
@@ -915,7 +915,7 @@ Inside your home the folders above the file are yours, so the only way is a conf
 > **The socket of the shared connection of a `tunnel`** can be used by any process of this user, as the socket of an ssh target can: it gives a shell on the first server, a stream to any address that server reaches, and the keys the `jumps` read there. It exists even when no ssh target was opened.
 
 > [!WARNING]
-> **Every server on the route of a `tunnel` can read and change the traffic to the service,** a password sent in clear included, unless the target checks the certificate of the service (`"tls": "verify"` for postgres, `tls` for redis, an `https` URL for `http`, `elasticsearch` and `rabbitmq`). TLS stays your choice.
+> **Every server on the route of a `tunnel` can read and change the traffic to the service,** a password sent in clear included, unless the target checks the certificate of the service (`"tls": "verify"` for postgres, oracle, cassandra and mssql, `tls` for redis, an `https` URL for `http`, `elasticsearch` and `rabbitmq`). TLS stays your choice.
 
 - **A `sqlite` target with a `tunnel`:** the program on the server can keep running after the time limit, and every server of the route can read and change the statement and the answer.
 - **The route can leak in an answer:** the error text of a client can name `127.0.0.1` and the loopback port, and a rule that allows `select inet_client_addr()`, `USER()` or `whatsmyuri` gives the address of the last server. Allow such calls only when the agent may know it.

@@ -175,7 +175,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **The trial time** is 10 seconds for the first server and for each jump, and 10 seconds more.
 
 > [!IMPORTANT]
-> The way out that a failed TLS check gives (postgres and mysql) names the target's fields and host name, never the route or the loopback port.
+> The way out that a failed TLS check gives (postgres, mysql, oracle, cassandra and mssql) names the target's fields and host name, never the route or the loopback port.
 
 - **The log.** The audit log entry `target_opening` ends with `, through bastion1` or `, through bastion1, then 1 jump`. The `OPENING` row in the terminal shows the target's description and never the route.
 
@@ -197,7 +197,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **A typed password** is remembered as soon as that login works, before the targets behind it have opened. A password is looked up once per server.
 - **The route failed.** What follows is ssh's own text, on one line, at most 300 characters. Or it is ksproxy's own reason when no connection could be made (`the shared connection is not open`, or a limit of connections with jumps). Or, when the trial failed with no word from ssh and the shared connection no longer answers its check: `the shared connection of its tunnel does not answer`.
 - **A `sqlite` target** reaches no service: its reason is the text of the failed check as it is (see [A client on a server](#a-client-on-a-server)).
-- **TLS on postgres and mysql.** With `"tls": "verify"` or `"require"`, the reason is the one the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`. The same way out stands on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). A route that failed in the same trial is still `the route failed: ...`.
+- **TLS on postgres, mysql, oracle, cassandra and mssql.** With `"tls": "verify"` or `"require"`, the reason is the one the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`. The same way out stands on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). A route that failed in the same trial is still `the route failed: ...`.
 - **The trial of each http kind.** An `http` target sends `OPTIONS *` on plain http (a request with no path and no credential; any reply that starts with `HTTP/` is an answer), and only the TLS handshake on https, with the certificate checked against the real host. An `elasticsearch` target sends `GET /_cluster/health` and a `rabbitmq` target `GET /api/whoami`, the fixed request of its `ksproxy doctor` check, with its credential, through the tunnel.
 - **The `OPENING` row** of such a target shows at once, when its own open begins (after the first server is open).
 
