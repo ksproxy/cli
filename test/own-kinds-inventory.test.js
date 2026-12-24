@@ -83,7 +83,7 @@ test('a name that ksproxy uses, or of another form, is no name of a kind', () =>
     name(one, 'is a kind of ksproxy itself; choose another name');
   }
   for (const one of ['a', 'a2345678901234567', 'Shop', '2shop', 'my-shop', '__proto__']) {
-    refused(JSON.parse(`{"kinds":{"${one}":{"program":"x"}}}`), `inventory: kinds: "${one}": name: must match /^[a-z][a-z0-9]{1,15}$/`);
+    refused(JSON.parse(`{"kinds":{"${one}":{"program":"x"}}}`), `inventory: kinds: "${one}": name: must be 2 to 16 lower-case letters and digits, starting with a letter`);
   }
   for (const one of ['ab', 'a234567890123456']) assert.doesNotThrow(() => validateInventory({ kinds: { [one]: { program: 'x' } } }));
 });
@@ -99,7 +99,7 @@ test('a label of ksproxy is refused, written or by default', () => {
   taken('shop', { label: 'fwd' }, 'fwd');
   assert.doesNotThrow(() => validateInventory({ kinds: { httpie: { program: 'x', label: 'hpie' } } }));
   for (const label of ['', 'shops', 'A', '1a', 7]) {
-    refused({ kinds: { shop: { program: 'x', label } } }, 'inventory: kinds: "shop": label: must match /^[a-z][a-z0-9-]{0,3}$/');
+    refused({ kinds: { shop: { program: 'x', label } } }, 'inventory: kinds: "shop": label: must be 1 to 4 lower-case letters, digits and "-", starting with a letter');
   }
 });
 
