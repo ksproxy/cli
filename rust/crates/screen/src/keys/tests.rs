@@ -4,6 +4,17 @@ use serde_json::{Value, json};
 
 use Key::*;
 
+// The keys as a list of the test's own, to compare them.
+fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
+    let (keys, state) = super::read_keys(text, state);
+    (keys.to_vec(), state)
+}
+
+fn flush_keys(state: &State) -> (Vec<Key>, State) {
+    let (keys, state) = super::flush_keys(state);
+    (keys.to_vec(), state)
+}
+
 fn name(key: &Key) -> Value {
     let text = match key {
         Up => "up",

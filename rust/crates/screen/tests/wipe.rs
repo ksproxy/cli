@@ -33,6 +33,10 @@ const MASK: u8 = 0x5a;
 const LENGTH: usize = 48;
 // Enough of its end that no other text of the program has it, and past what the allocator overwrites.
 const TAIL: usize = 24;
+// How far apart the signs of a list of keys lie, one key for each.
+const KEY: usize = 24;
+// The signs of a list of keys that are looked for: a freed one may keep a part.
+const FEW: usize = 8;
 
 fn masked(at: usize) -> u8 {
     // Letters, each in a place of its own.
@@ -43,12 +47,29 @@ fn sign(at: usize) -> u8 {
     black_box(masked(at)) ^ black_box(MASK)
 }
 
+// What a search reads into, made once before anything is searched for: a search that takes memory and gives it back
+// writes over the very blocks that were freed.
+struct Search {
+    maps: String,
+    piece: Vec<u8>,
+}
+
 // How often the end of the marker stands in the memory that this process can write. It builds no copy of it.
-fn copies() -> usize {
-    let maps = std::fs::read_to_string("/proc/self/maps").expect("the maps");
+fn copies(search: &mut Search) -> usize {
+    spread(search).iter().sum()
+}
+
+// The same, apart: in UTF-8, in UTF-32 and in a list of keys.
+fn spread(search: &mut Search) -> [usize; 3] {
+    let Search { maps, piece } = search;
+    maps.clear();
+    File::open("/proc/self/maps")
+        .and_then(|mut file| file.read_to_string(maps))
+        .expect("the maps");
     let mut memory = File::open("/proc/self/mem").expect("the memory");
-    let mut piece = vec![0_u8; 1 << 16];
-    let mut found = 0;
+    // What the search itself read is no copy.
+    let own = piece.as_ptr() as u64..piece.as_ptr() as u64 + piece.len() as u64;
+    let mut found = [0; 3];
     let tail: [u8; TAIL] = std::array::from_fn(|at| masked(LENGTH - TAIL + at));
     for line in maps.lines() {
         let mut words = line.split(' ');
@@ -68,24 +89,31 @@ fn copies() -> usize {
             if memory.seek(SeekFrom::Start(at)).is_err() || memory.read_exact(piece).is_err() {
                 break;
             }
-            for step in [1, 4] {
-                // Each sign of the text takes `step` bytes, the first of them the sign itself.
-                found += piece
-                    .windows((TAIL - 1) * step + 1)
-                    .filter(|window| {
+            for (step, found) in [1, 4, KEY].into_iter().zip(&mut found) {
+                // Each sign of the text takes `step` bytes, the first of them the sign itself. Past the four of a sign, a key
+                // has bytes of its own.
+                let signs = if step == KEY { FEW } else { TAIL };
+                *found += piece
+                    .windows((signs - 1) * step + 1)
+                    .enumerate()
+                    .filter(|(from, _)| !own.contains(&(at + *from as u64)))
+                    .filter(|(_, window)| {
                         window
                             .iter()
                             .step_by(step)
-                            .zip(tail)
-                            .all(|(byte, hidden)| byte ^ MASK == hidden)
-                            && window.iter().enumerate().all(|(at, byte)| at % step == 0 || *byte == 0)
+                            .zip(tail.iter().skip(TAIL - signs))
+                            .all(|(byte, hidden)| byte ^ MASK == *hidden)
+                            && window
+                                .iter()
+                                .enumerate()
+                                .all(|(at, byte)| at % step == 0 || at % step >= 4 || *byte == 0)
                     })
                     .count();
             }
             if at + (length as u64) >= to {
                 break;
             }
-            at += (length - TAIL * 4) as u64;
+            at += (length - TAIL * KEY) as u64;
         }
     }
     found
@@ -138,6 +166,15 @@ fn paste(typing: &mut File) {
     black_box(&bytes);
 }
 
+// The marker in one piece with no paste marks: each sign of it is a key of its own.
+fn unmarked(typing: &mut File) {
+    let mut bytes = Vec::with_capacity(LENGTH);
+    bytes.extend((0..LENGTH).map(sign));
+    typing.write_all(&bytes).expect("typed");
+    bytes.fill(0);
+    black_box(&bytes);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     let (mut own, mut other) = (0, 0);
@@ -148,16 +185,21 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     // SAFETY: both are new descriptors that nothing else owns.
     let (mut typing, side) = unsafe { (File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) };
 
+    let mut search = Search {
+        maps: String::with_capacity(1 << 20),
+        piece: vec![0; 1 << 16],
+    };
+
     // The search finds it while it is held, in both forms.
     let held: String = (0..LENGTH).map(|at| char::from(sign(at))).collect();
     let wide: Vec<char> = held.chars().collect();
-    assert_eq!(copies(), 2, "the search itself");
+    assert_eq!(copies(&mut search), 2, "the search itself");
     drop(Cleared::from(held));
     let mut wide = wide;
     wide.fill('\0');
     black_box(&wide);
     drop(wide);
-    assert_eq!(copies(), 0, "before");
+    assert_eq!(copies(&mut search), 0, "before");
 
     let folder = std::env::temp_dir().join(format!("ksc-wipe-{}", std::process::id()));
     std::fs::remove_dir_all(&folder).ok();
@@ -205,7 +247,27 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     };
     assert!(js::len(&answer) == LENGTH, "the paste came whole");
     drop(Cleared::from(answer));
-    assert_eq!(copies(), 0, "after a hidden question");
+    assert_eq!(copies(&mut search), 0, "after a hidden question");
+
+    // Pasted by a terminal that marks no paste.
+    let asks = screen.terminal();
+    let question = tokio::spawn(async move { asks.exclusive(true).await.ask("again: ", None).await });
+    shows(&kept, "again: ").await;
+    unmarked(&mut typing);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The keys are gone by now; looked for before the question ends, so that little has been made since.
+    assert_eq!(spread(&mut search)[2], 0, "a list of keys that is left");
+    typing.write_all(b"\r").expect("typed");
+    let answer = tokio::time::timeout(DEADLINE, question)
+        .await
+        .expect("an end")
+        .expect("no panic");
+    let Typed::Text(answer) = answer else {
+        panic!("no text");
+    };
+    assert!(js::len(&answer) == LENGTH, "the text came whole");
+    drop(Cleared::from(answer));
+    assert_eq!(copies(&mut search), 0, "after a paste without marks");
 
     drop(screen);
 
@@ -279,7 +341,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     shows(&kept, "new passphrase").await;
     typing.write_all(b"\x1b").expect("typed");
     shows(&kept, "the store is locked").await;
-    assert_eq!(copies(), 0, "after s");
+    assert_eq!(copies(&mut search), 0, "after s");
 
     signals.send(Signal::Interrupt);
     let ended = tokio::time::timeout(DEADLINE, done)

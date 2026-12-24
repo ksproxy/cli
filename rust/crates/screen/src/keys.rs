@@ -132,6 +132,32 @@ pub enum Key {
     Paste(Hidden),
 }
 
+/// The keys of one chunk. Where no terminal marks a paste, each sign of it is a key of its own: the drop writes over
+/// them. It has its room from the start, as a list that grows leaves the old one behind.
+#[derive(Default)]
+pub struct Pressed(Vec<Key>);
+
+impl Pressed {
+    fn with_room(keys: usize) -> Pressed {
+        Pressed(Vec::with_capacity(keys))
+    }
+}
+
+impl Deref for Pressed {
+    type Target = [Key];
+
+    fn deref(&self) -> &[Key] {
+        &self.0
+    }
+}
+
+impl Drop for Pressed {
+    fn drop(&mut self) {
+        self.0.fill(Key::Enter);
+        black_box(&mut self.0);
+    }
+}
+
 /// What waits between two chunks: the start of a sequence, and a paste that is open.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct State {
@@ -300,13 +326,14 @@ fn key_of(sign: char) -> Option<Key> {
 /// The keys of one chunk, read after `state`, and the state after it. Inside a bracketed paste nothing is a key, but for
 /// a chunk that is one Ctrl-C alone: a terminal sends the bytes of a paste together with its marks, so that Ctrl-C was
 /// typed. It ends a paste whose end mark never came.
-pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
+pub fn read_keys(text: &str, state: &State) -> (Pressed, State) {
     if state.paste && text == CTRL_C {
-        return (vec![Key::CtrlC], State::default());
+        return (Pressed(vec![Key::CtrlC]), State::default());
     }
     let chunk = Signs::of(&state.pending, text);
     let signs = &chunk.0;
-    let mut keys = Vec::new();
+    // Each turn below takes a sign at least and gives a key at most.
+    let mut keys = Pressed::with_room(signs.len() + 1);
     let mut paste = state.paste;
     let room = state.text.len() + text.len();
     let mut pasted = Hidden::with_room(room);
@@ -318,7 +345,7 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
         if sign != ESC {
             let key = key_of(sign);
             if !paste {
-                keys.extend(key);
+                keys.0.extend(key);
             } else if length < MAX_PASTE && sign >= ' ' && !('\u{7f}'..='\u{9f}').contains(&sign) {
                 pasted.push(sign);
                 length += sign.len_utf16();
@@ -346,14 +373,14 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
                 };
                 let done = std::mem::replace(&mut pasted, next);
                 if !paste && !done.is_empty() {
-                    keys.push(Key::Paste(done));
+                    keys.0.push(Key::Paste(done));
                 }
                 length = 0;
                 at = end;
             }
             Sequence::Key { end, key } => {
                 if !paste {
-                    keys.extend(key);
+                    keys.0.extend(key);
                 }
                 at = end;
             }
@@ -371,9 +398,9 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
 
 /// The end of the wait for a next sign: a lone esc that waits is esc, unless a paste is open; any other start of a
 /// sequence is dropped. A paste stays open: only its end mark ends it.
-pub fn flush_keys(state: &State) -> (Vec<Key>, State) {
+pub fn flush_keys(state: &State) -> (Pressed, State) {
     let esc = &*state.pending == "\u{1b}" && !state.paste;
-    let keys = if esc { vec![Key::Esc] } else { Vec::new() };
+    let keys = Pressed(if esc { vec![Key::Esc] } else { Vec::new() });
     (
         keys,
         State {

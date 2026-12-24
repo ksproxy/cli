@@ -977,7 +977,7 @@ impl Core {
             return;
         };
         self.check_end();
-        self.give(keys);
+        self.give(&keys);
     }
 
     fn input_failed(self: &Arc<Core>, error: &io::Error) {
@@ -987,12 +987,12 @@ impl Core {
         self.check_end();
     }
 
-    fn give(self: &Arc<Core>, keys: Vec<Key>) {
+    fn give(self: &Arc<Core>, keys: &[Key]) {
         for key in keys {
             if self.ui().is_none_or(|ui| ui.term.phase() != Phase::Full) {
                 return;
             }
-            self.on_key(key);
+            self.on_key(key.clone());
         }
     }
 
@@ -1021,7 +1021,7 @@ impl Core {
             return;
         };
         self.check_end();
-        self.give(keys);
+        self.give(&keys);
     }
 
     // How long until the next timer of the terminal.

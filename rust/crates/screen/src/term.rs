@@ -11,7 +11,7 @@ use ksp_secrets::terminal::{Console, Keys};
 use ksp_start::io::Stream;
 use ksp_start::signals::Signal;
 
-use crate::keys::{self, ESC_WAIT_MS, Hidden, Key, flush_keys, read_keys};
+use crate::keys::{self, ESC_WAIT_MS, Hidden, Pressed, flush_keys, read_keys};
 use crate::places::sign_places;
 use crate::view::Size;
 
@@ -309,13 +309,13 @@ impl Term {
     }
 
     /// The keys of one piece of the input; an empty piece is its end.
-    pub fn input(&mut self, bytes: &[u8], now: Duration) -> Vec<Key> {
+    pub fn input(&mut self, bytes: &[u8], now: Duration) -> Pressed {
         if self.phase != Phase::Full {
-            return Vec::new();
+            return Pressed::default();
         }
         if bytes.is_empty() {
             self.finish(End::InputEnded);
-            return Vec::new();
+            return Pressed::default();
         }
         let (keys, state) = read_keys(&decode(&mut self.held, bytes), &self.keys);
         self.keys = state;
@@ -373,13 +373,13 @@ impl Term {
     }
 
     /// Runs what is due; the keys that a wait for a next sign gives.
-    pub fn timers(&mut self, now: Duration) -> Vec<Key> {
+    pub fn timers(&mut self, now: Duration) -> Pressed {
         if self.draw_due.is_some_and(|due| due <= now) {
             self.draw_due = None;
             self.paint(now);
         }
         if self.esc_due.is_none_or(|due| due > now) {
-            return Vec::new();
+            return Pressed::default();
         }
         self.esc_due = None;
         let (keys, state) = flush_keys(&self.keys);
