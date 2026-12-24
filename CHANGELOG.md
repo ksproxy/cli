@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A key written twice is refused:** the inventory refuses a key that is written twice in any object of the file, with the text `"allow" is written twice, again at line L, column C: keep one`. The top level, `targets`, `portforwards` and `kinds` keep their text, which ends in `: put both into one`.
+
 ### Added
 
 - **Kinds of your own:** `"kinds": { "shop": { "program": ... } }` in the inventory gives your program its own targets under `targets.shop` and its own tool `shop_exec`. See [Kinds of your own](docs/kinds/own.md).
