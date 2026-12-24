@@ -165,7 +165,7 @@ test('the opening line, the DOWN and UP texts and the session fields are today\'
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'auth'), 'token rejected by the cluster');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'fail'), 'cluster did not answer, see kube-lab.log');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'down'), 'proxy is not answering');
-  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again']);
+  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again']);
 
   const common = { name: 'n', description: 'd', allow: ['x'] };
   const sshTarget = { ...common, host: 'h', jumps: ['ssh j'] };
