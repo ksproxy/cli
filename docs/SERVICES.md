@@ -134,7 +134,7 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 - **A short secret.** A secret shorter than 8 characters is hidden like any other. Hiding so short a value also hides ordinary text that matches it, which can give it away.
 - **A cut output.** A line right after the first one says so, before the output: `[stdout cut at 256 KiB: the rest was left out]`. The reply shows the first 256 KiB once secrets are hidden, and nothing of its end.
 - **A call that did not end on its own** loses the end of each stream, so a short output of a call that timed out is not shown at all. Make such a call end on its own, with a limit on what it reads or a shorter wait of its own.
-- **A hint of the kind** follows, such as `narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first` for `postgres` and `mysql`. It only suggests: the rules still decide.
+- **A hint of the kind** follows, such as `narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first` for the SQL kinds. It only suggests: the rules still decide.
 
 <details>
 <summary>The cuts, word for word</summary>
@@ -242,9 +242,9 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 </details>
 
 <details>
-<summary>`postgres` and `mysql` with the extra CAs, and what the bundle holds</summary>
+<summary>`postgres`, `mysql` and `mssql` with the extra CAs, and what the bundle holds</summary>
 
-**`postgres` and `mysql`.** The clients are separate programs, so they get a CA file. Only a target with `"tls": "verify"` and no `caFile` changes, and only when at least one extra CA file is set.
+**`postgres`, `mysql` and, on Linux, `mssql`.** The clients are separate programs, so they get a CA file. Only a target with `"tls": "verify"` and no `caFile` changes, and only when at least one extra CA file is set.
 
 - **`mssql`** on Linux gets the bundle as `SSL_CERT_FILE` for `verify` without `caFile`. On macOS `sqlcmd` trusts the CAs of the keychain only, so the extra CAs do not reach it ([mssql](kinds/mssql.md)).
 - **The bundle.** `start` writes it into its private session folder, mode 0600, and removes it when it stops. `doctor` writes it into its temporary folder and removes it at the end.

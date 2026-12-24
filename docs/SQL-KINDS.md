@@ -320,7 +320,7 @@ The same in `mysql`: `select sleep(*)` allows `select sleep(3600)`, and `select 
 
 ## A connection string and a user name from variables
 
-For `postgres` and `mysql`. `oracle`, `cassandra` and `mssql` take no connection string, and `sqlite` has no login. The user name, the password or the whole connection string can come from a source, even from a command of your password manager: [SECRETS.md](SECRETS.md#a-secret-from-a-command). The URL forms and the options of each kind are on its page.
+For `postgres` and `mysql`. `oracle`, `cassandra` and `mssql` take no connection string, but their `user` and `password` can come from a source too, and `sqlite` has no login. The user name, the password or the whole connection string can come from a source, even from a command of your password manager: [SECRETS.md](SECRETS.md#a-secret-from-a-command). The URL forms and the options of each kind are on its page.
 
 **The three ways to write it** (`postgres`; the keys are the same in `mysql`):
 
