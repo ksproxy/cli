@@ -17,6 +17,7 @@ use ksp_base::traits::{
 };
 use ksp_base::{Env, Object, js, paths, shared, spans};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -472,6 +473,15 @@ impl SqlKind for Server {
 
     fn writing(&self, words: &[String]) -> Option<String> {
         mssql_writing(words)
+    }
+
+    fn error_text<'a>(&self, result: &'a Output) -> Cow<'a, str> {
+        sqlcmd_error_text(result).into()
+    }
+
+    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<String>> {
+        let line = failure_line(result, check.secrets);
+        Box::pin(async move { line })
     }
 
     fn open_failure(&self, result: &Output, target: &Object) -> Option<Failure> {
