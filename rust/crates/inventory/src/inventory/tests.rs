@@ -146,9 +146,11 @@ fn a_cluster_of_the_port_forwards_may_be_a_target() {
 fn a_file_of_the_home_folder_written_both_ways_is_one_file() {
     let home = std::env::var("HOME").expect("a home");
     let raw = serde_json::json!({"extraCaFiles": ["/certs/b.pem", "~/certs/a.pem", format!("{home}/certs/a.pem")]});
-    let said = validate_inventory(&raw, &kinds()).err().expect("refused").0;
+    let Err(said) = validate_inventory(&raw, &kinds()) else {
+        panic!("taken");
+    };
     assert_eq!(
         said,
-        "inventory: extraCaFiles[2]: names the same file as extraCaFiles[1]"
+        InventoryError("inventory: extraCaFiles[2]: names the same file as extraCaFiles[1]".into())
     );
 }

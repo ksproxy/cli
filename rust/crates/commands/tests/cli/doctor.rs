@@ -1625,7 +1625,7 @@ async fn doctor_says_what_it_ended_of_an_earlier_run_and_warns_of_a_helper() {
         program(pid, ksp_base::session::process_start_time(pid), "sleep"),
         program(leader.id().cast_signed(), Some(0), "sh"),
     ]});
-    w.put("st/started/1073741824-0a1b2c3d.json", &js::stringify(&list));
+    w.put("st/started/1073741824-0a1b2c3d.json", js::stringify(&list));
     let r = w.doctor(&[]).await;
     ksp_base::session::signal_group(leader.id().cast_signed(), libc::SIGKILL).ok();
     stays.kill().ok();
