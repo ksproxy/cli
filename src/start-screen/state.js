@@ -45,7 +45,7 @@ export function makeState({ label, color = false }) {
     fresh: 0,
     hideTable: false,
     search: { text: '', editing: false },
-    // The one thing that takes the keys: null, or { type: 'search' | 'id' | 'confirm' | 'box' | 'prompt', ... }.
+    // The one thing that takes the keys: null, or { type: 'search' | 'confirm' | 'box' | 'prompt', ... }.
     mode: null,
     // A line for the bottom bar, until the next key.
     note: '',

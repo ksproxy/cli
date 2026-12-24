@@ -30,6 +30,8 @@ const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const QUIT = 'stop ksproxy and close every target? y/n';
 const MAX_SEARCH = 200;
+// What the empty line of / says: what can be typed there.
+const SEARCH_HINT = 'text to search, or #id to go to a call';
 const PAGE = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers have
 // left. An up that comes this long after the one before it, or later, is a new move.
@@ -400,20 +402,35 @@ export function makeScreen({
     else if (key === '/') {
       s.mode = {
         type: 'search',
-        paste(text) { s.search.text = `${s.search.text}${text}`.slice(0, MAX_SEARCH); },
-        refresh() { this.bottom = ` / ${s.search.text}▌`; },
+        // The characters of an id typed after a # that came first, else null: the line is a text search.
+        id: null,
+        // A paste works like typing: after a #, or with a # first into the empty line, it is an id.
+        paste(text) {
+          if (this.id === null && !(s.search.text === '' && text.startsWith('#'))) {
+            s.search.text = `${s.search.text}${text}`.slice(0, MAX_SEARCH);
+            return;
+          }
+          this.id ??= '';
+          for (const sign of text) typeId(this, sign);
+        },
+        refresh() {
+          this.bottom = this.id === null ? ` / ${s.search.text}▌` : ` /# ${this.id}▌`;
+          this.hint = this.id === null && s.search.text === '' ? SEARCH_HINT : undefined;
+        },
       };
       s.search.editing = true;
-    } else if (key === 'g') {
-      s.mode = {
-        type: 'id', text: '', refresh() { this.bottom = ` id: ${this.text}▌`; },
-      };
     } else if (key === 'esc' && s.search.text !== '') s.search.text = '';
   }
 
   function goToId(text) {
     if (text === '') return;
     if (!state.selectIdStart(text)) note(`no row with an id that starts with ${text}`);
+  }
+
+  // A key after the #: only 0-9 and a-f, up to the characters of an id; backspace over the # is a text search again.
+  function typeId(mode, key) {
+    if (key === 'backspace') mode.id = mode.id === '' ? null : mode.id.slice(0, -1);
+    else if (/^[0-9a-f]$/i.test(key) && mode.id.length < ID_WIDTH) mode.id += key.toLowerCase();
   }
 
   function inMode(mode, key) {
@@ -431,25 +448,19 @@ export function makeScreen({
       else scrollBox(mode, key);
       return;
     }
-    if (mode.type === 'search') {
-      if (key === 'enter') {
-        s.search.editing = false;
-        s.mode = null;
-      } else if (key === 'esc') {
-        s.search = { text: '', editing: false };
-        s.mode = null;
-      } else if (key === 'backspace') s.search.text = [...s.search.text].slice(0, -1).join('');
-      else if (key === 'space') s.search.text = `${s.search.text} `.slice(0, MAX_SEARCH);
-      else if ([...key].length === 1) s.search.text = `${s.search.text}${key}`.slice(0, MAX_SEARCH);
-      return;
-    }
-    // the id of a row to go to
+    // The line of /: a text to search, or the id of a row to go to.
     if (key === 'enter') {
+      s.search.editing = false;
       s.mode = null;
-      goToId(mode.text);
-    } else if (key === 'esc') s.mode = null;
-    else if (key === 'backspace') mode.text = mode.text.slice(0, -1);
-    else if (/^[0-9a-f]$/i.test(key) && mode.text.length < ID_WIDTH) mode.text += key.toLowerCase();
+      if (mode.id !== null) goToId(mode.id);
+    } else if (key === 'esc') {
+      s.search = { text: '', editing: false };
+      s.mode = null;
+    } else if (mode.id !== null) typeId(mode, key);
+    else if (key === '#' && s.search.text === '') mode.id = '';
+    else if (key === 'backspace') s.search.text = [...s.search.text].slice(0, -1).join('');
+    else if (key === 'space') s.search.text = `${s.search.text} `.slice(0, MAX_SEARCH);
+    else if ([...key].length === 1) s.search.text = `${s.search.text}${key}`.slice(0, MAX_SEARCH);
   }
 
   function onKey(key) {

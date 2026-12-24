@@ -9,7 +9,7 @@ import { summaryOf } from './state.js';
 const CSI = '\u001b[';
 export const REVERSE = `${CSI}7m`;
 export const RESET = `${CSI}0m`;
-// The screen behind a box, with colour.
+// The screen behind a box and the hint of an input, with colour.
 const DIM = `${CSI}2m`;
 // A key of the keys bar in bold cyan, the key that quits in bold red.
 const KEY_CODE = '1;36';
@@ -18,7 +18,7 @@ export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
 export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit';
 export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  a agent  tab switch  t hide table  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  f follow  a agent  tab switch  t hide table  q quit';
 export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
@@ -82,6 +82,13 @@ function keyBar(full, columns, color, keys = PART_KEYS) {
   const text = fit(bar, columns);
   if (!color) return text;
   return [...bar.matchAll(keys)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
+}
+
+// The bottom line of an input with its hint behind it, cut to the width, the hint dim with colour.
+function hinted(held, hint, columns, color) {
+  const line = fit(`${held}${GAP} ${hint}`, columns);
+  const from = held.length + GAP.length + 1;
+  return color && line.length > from ? `${line.slice(0, from)}${DIM}${line.slice(from)}${RESET}` : line;
 }
 
 // The text with every place of `needle` (any case) in reverse video.
@@ -162,7 +169,9 @@ export function screenLines(api, { columns, rows }) {
   if (boxed) bar = s.mode.keys ?? BAR_BOX;
   else if (s.focus === 'table') bar = api.canSecret?.() === true ? BAR_TABLE_SECRET : BAR_TABLE;
   const held = s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : undefined);
-  out.push(held === undefined ? keyBar(bar, columns, s.color, boxed ? BOX_KEYS : PART_KEYS) : fit(held, columns));
+  const hint = s.mode?.hint;
+  if (held === undefined) out.push(keyBar(bar, columns, s.color, boxed ? BOX_KEYS : PART_KEYS));
+  else out.push(hint === undefined ? fit(held, columns) : hinted(held, hint, columns, s.color));
   return out.slice(0, rows);
 }
 

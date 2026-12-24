@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The list of targets in `start --interactive` scrolls:** it shows at most 10 targets. A list that does not fit has a scroll bar and `3-12 of 23` under it, and `PgUp`, `PgDn`, `Home` and `End` move the selection. See [a long list](docs/START-INTERACTIVE.md#a-long-list).
 - **`c connect` is now `a agent` in `start --interactive`:** `a` opens a popup over the screen with the lines that the page of `c` had, and `a` or `Esc` closes it. `c` does nothing any more, and nothing is printed outside the screen. See [the box to connect](docs/START-INTERACTIVE.md#the-box-to-connect).
+- **`/#` goes to an id in `start --interactive`:** type `/`, then `#` and the first characters of the id. The key `g` is gone. The empty line of `/` says both ways. See [the keys in the log](docs/START-INTERACTIVE.md#keys-in-the-log).
 
 ## [0.29.0] - 2026-12-24
 

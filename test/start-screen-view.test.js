@@ -440,12 +440,12 @@ test('boxOver: wide signs keep the edges of the box in their places, in the text
 test('the keys bars: v view and a agent in all three, and the box has its own keys', () => {
   assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit');
   assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  a agent  tab switch  t hide table  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  f follow  a agent  tab switch  t hide table  q quit');
   assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
 test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
-  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  g id  f follow  a agent  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  f follow  a agent  tab switch  t table  q quit');
   assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
   assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit');
   assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
@@ -464,7 +464,7 @@ function barOf(columns, { color = true, focus = 'log', secret = false, mode = nu
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
@@ -492,12 +492,19 @@ test('screenLines: a cut bar is the cut plain text, and a key that the cut touch
   assert.ok(barOf(tab + 4).endsWith(`  ${cyan('tab')}…`));
 });
 
-test('screenLines: a question, a note, a search and an id input on the bottom line stay plain, also with a box open', () => {
+test('screenLines: a question, a note, and a search on the bottom line stay plain, also with a box open', () => {
   assert.equal(barOf(80, { mode: { type: 'prompt', bottom: ' q v esc: ' } }), ' q v esc: ');
   assert.equal(barOf(80, { note: 'v q' }), ' v q');
   assert.equal(barOf(80, { note: 'v q', mode: { type: 'box' } }), ' v q');
   assert.equal(barOf(80, { mode: { type: 'search', bottom: ' / q▌' } }), ' / q▌');
-  assert.equal(barOf(80, { mode: { type: 'id', bottom: ' id: f▌' } }), ' id: f▌');
+});
+
+test('screenLines: the hint of an input is dim with colour, plain without, and cut with the line', () => {
+  const mode = { type: 'search', bottom: ' / ▌', hint: 'text to search' };
+  assert.equal(barOf(80, { mode }), ' / ▌   \u001b[2mtext to search\u001b[0m');
+  assert.equal(barOf(80, { color: false, mode }), ' / ▌   text to search');
+  assert.equal(barOf(12, { mode }), ' / ▌   \u001b[2mtext…\u001b[0m');
+  assert.equal(barOf(4, { mode }), ' / …');
 });
 
 test('screenLines: the columns are as wide as the longest text of all targets, so they do not move while the list scrolls', () => {
