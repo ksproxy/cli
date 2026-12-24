@@ -9,7 +9,7 @@ import { CQL } from './fixtures/sql-cql.js';
 import { ORACLE } from './fixtures/sql-oracle.js';
 import { TSQL } from './fixtures/sql-tsql.js';
 
-// The dialects cql, tsql and oracle of the SQL reader, which no kind uses yet.
+// The dialects cql, tsql and oracle of the SQL reader, by the reader alone.
 
 const ID = '123e4567-e89b-12d3-a456-426655440000';
 const FIXTURES = { cql: CQL, tsql: TSQL, oracle: ORACLE };
