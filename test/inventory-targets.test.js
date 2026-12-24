@@ -525,8 +525,9 @@ test('the files and the ports of a project that misspells "targets" are kept all
     assert.equal((await cli(w, call)).code, 0, key);
     writeInventory(w, 'ops', { [key]: { ssh: [{ name: 'web1', host: 'web1.example.com', identityFile: file }] } });
     assert.deepEqual(await cli(w, call), { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' }, key);
-    // The project itself is refused, as before.
-    assert.equal((await cli(w, ['list', '--project', 'ops'])).err, `inventory: unknown key "${key}"\n`);
+    // The project itself is refused. "kinds" is a key of the file for the kinds of the owner, so it has a text of its own.
+    const refusal = key === 'kinds' ? 'kinds: "ssh" is a kind of ksproxy itself; choose another name' : `unknown key "${key}"`;
+    assert.equal((await cli(w, ['list', '--project', 'ops'])).err, `inventory: ${refusal}\n`);
   }
 });
 

@@ -7,6 +7,9 @@ import { credentialRefs, secretNameOf } from './credentials.js';
 import { isSecretRef } from './secret-file.js';
 import { jsonErrorPlace } from './json-place.js';
 import { KINDS } from './kinds/index.js';
+import {
+  baseOf, checkedKind, keepKinds, kindsOf,
+} from './kinds/own.js';
 import { checkTunnel } from './kinds/engines/tunnel.js';
 import { knownHostsFiles } from './kinds/ssh/master.js';
 import {
@@ -124,10 +127,11 @@ export function credentialVariables(inventory, connections = undefined) {
 // of the inventory are read, so that it throws for an inventory that validateInventory did not give, as tunnelRoute
 // does: a name that is missed quietly would leave its variable in the environment of kubectl proxy and of every other
 // program.
-function namedSecrets(inventory, connections) {
+// kinds are those of the inventory: validateInventory gives them, as it keeps them only once it is done.
+function namedSecrets(inventory, connections, kinds = kindsOf(inventory)) {
   const ways = connections ?? connectionsOf(inventory);
   const names = Object.values(inventory.reviewers).map((r) => r.keyEnv).filter((name) => name !== null);
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     if (kind.secrets === undefined) continue;
     for (const t of inventory[kind.key]) names.push(...kind.secrets(t).env);
   }
@@ -281,7 +285,7 @@ function frozenRoute(route, forward = null) {
 
 // The keys that hold a setting of the whole file. They stand at the top level in both forms, as the section of the port
 // forwards does.
-const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets'];
+const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', 'kinds'];
 
 // What is wrong with the kinds in left, at least one, which stand at the top level beside "targets": one text that names
 // them all. A kind that is in "targets" too is not to be moved, since two lists under one key would lose one of them.
@@ -302,11 +306,18 @@ function leftText(left, targets) {
   ].join('; ');
 }
 
+// The kinds that the file defines, the key kinds: none when left out. Each is checked, also one without a target.
+function checkKinds(raw) {
+  if (raw === undefined) return [];
+  if (!isObject(raw)) throw new InventoryError('inventory: kinds: must be an object');
+  return Object.entries(raw).map(([name, definition]) => checkedKind(name, definition));
+}
+
 // The object of a file that holds the list of each kind, with its keys and lists checked: the file itself (the older
 // form), or its "targets" (the form that ksproxy init writes). One file has one form: a kind at the top level beside
 // "targets", and a setting inside it, are refused with the place where the key belongs.
-function kindLists(raw) {
-  const kinds = KINDS.map((kind) => kind.key);
+function kindLists(raw, all) {
+  const kinds = all.map((kind) => kind.key);
   checkKeys(raw, ['targets', ...kinds, ...SETTINGS, SECTION_KEY], 'inventory');
   const { targets = raw } = raw;
   const where = targets === raw ? 'inventory' : 'inventory: targets';
@@ -331,7 +342,9 @@ function kindLists(raw) {
 
 export function validateInventory(raw) {
   if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
-  const lists = kindLists(raw);
+  const own = checkKinds(raw.kinds);
+  const kinds = [...KINDS, ...own];
+  const lists = kindLists(raw, kinds);
 
   const credentials = credentialRefs(isObject(raw.secrets) ? raw.secrets : {});
   const ctx = { reviewers: checkReviewers(raw.reviewers, credentials), seenPorts: new Set() };
@@ -346,7 +359,7 @@ export function validateInventory(raw) {
   // checked, as an entry may go through one of them. The route of each entry is kept as "portforward:NAME", for its key
   // files, the port of the owner and, through ssh, the same-server rule, which the routes of the entries meet first.
   const section = checkSection(raw[SECTION_KEY], {
-    seenNames, seenPorts: ctx.seenPorts, held: heldByTargets(lists, KINDS.map((kind) => kind.key)), credentials,
+    seenNames, seenPorts: ctx.seenPorts, held: heldByTargets(lists, kinds.map((kind) => kind.key)), credentials,
   });
   const forwards = section.entries;
   let settled = false;
@@ -356,7 +369,7 @@ export function validateInventory(raw) {
     for (const forward of forwards.values()) routes.set(`${FORWARD_KEY}:${forward.name}`, frozenRoute(forward.route, forward));
   };
   const uses = new Map();
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     if (!settled && !FORWARD_KINDS.includes(kind.key)) settle();
     validated[kind.key] = (lists[kind.key] ?? []).map((entry, i) => {
       const where = checkCommon(kind.key, entry, i, seenNames);
@@ -366,7 +379,7 @@ export function validateInventory(raw) {
       const limit = checkInteger(maxOutputKiB, undefined, DEFAULT_OUTPUT_KIB, MAX_OUTPUT_KIB, `${where}: maxOutputKiB`);
       const roots = checkFileRoots(fileRoots, where);
       // The object credentials, written into the fields of the kind; its references are put back after the check.
-      const taken = credentials.take(kind.key, rest, where, entry.name);
+      const taken = credentials.take(baseOf(kind), rest, where, entry.name);
       credentials.keep(`${kind.key}:${entry.name}`, taken.warnings);
       try {
         const { own: unforwarded, forward } = takeForward(kind, taken.entry, where, forwards);
@@ -394,12 +407,13 @@ export function validateInventory(raw) {
   }
   const connections = [...routes.values(), ...clusterWays([...section.clusters.values()])];
   // A command of secrets is for an old field, which names a variable: a source of credentials never runs one.
-  const used = namedSecrets({ ...validated, reviewers: ctx.reviewers }, connections).filter((name) => !name.includes(' '));
+  const used = namedSecrets({ ...validated, reviewers: ctx.reviewers }, connections, kinds).filter((name) => !name.includes(' '));
   const secrets = checkSecrets(raw.secrets, used);
   const inventory = { ...validated, reviewers: ctx.reviewers, extraCaFiles, secrets };
   ROUTES.set(inventory, routes);
   CREDENTIALS.set(inventory, { refs: credentials.refs, files: credentials.files, warnings: credentials.warnings });
   keepForwards(inventory, section, uses);
+  keepKinds(inventory, own);
   return inventory;
 }
 

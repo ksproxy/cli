@@ -1,5 +1,6 @@
-import { checkKeys, isObject } from '../checks.js';
-import { TOOL_TEXT, commandKind } from './command/index.js';
+import { InventoryError, checkKeys, isObject } from '../checks.js';
+import { clip } from '../text.js';
+import command, { TOOL_TEXT, commandKind } from './command/index.js';
 import { KINDS } from './index.js';
 
 // The kinds that the owner defines in the inventory. KINDS stays the list of the kinds of ksproxy: each reader takes its
@@ -7,13 +8,17 @@ import { KINDS } from './index.js';
 
 export const OWN_NAME = /^[a-z][a-z0-9]{1,15}$/;
 export const OWN_LABEL = /^[a-z][a-z0-9-]{0,3}$/;
-// The words that the file and the code use for something else, and the kind column of the ports of the owner.
+// The words that the file and the code use for something else.
 const RESERVED = ['secrets', 'reviewers', 'reviewer', 'portforward', 'portforwards', 'targets', 'kinds', 'constructor', 'fwd'];
+// The kind column of the ports of the owner (PORT_KIND of src/audit.js), which the log uses.
+const PORT_LABEL = 'fwd';
+const DEFINITION_KEYS = ['program', 'args', 'ping', 'pingEvery', 'label', 'description'];
 const TARGET_KEYS = ['name', 'args', 'env', 'description', 'allow', 'block', 'review'];
 
-const isOwnName = (name) => typeof name === 'string' && OWN_NAME.test(name) && !RESERVED.includes(name)
-  && !KINDS.some((kind) => [kind.key, kind.flag, kind.label].includes(name));
-const isOwnLabel = (label) => typeof label === 'string' && OWN_LABEL.test(label) && !KINDS.some((kind) => kind.label === label);
+const ofKsproxy = (name) => KINDS.some((kind) => [kind.key, kind.flag, kind.label].includes(name));
+const isKindLabel = (label) => label === PORT_LABEL || KINDS.some((kind) => kind.label === label);
+const isOwnName = (name) => typeof name === 'string' && OWN_NAME.test(name) && !RESERVED.includes(name) && !ofKsproxy(name);
+const isOwnLabel = (label) => typeof label === 'string' && OWN_LABEL.test(label) && !isKindLabel(label);
 const defaultLabel = (name) => name.slice(0, 4);
 
 // The kind object of a definition of "kinds", which it does not check: a command kind under the name of the owner,
@@ -49,6 +54,31 @@ export function ownKind({
       }, where, ctx);
     },
   };
+}
+
+// The kind of one entry of "kinds" of an inventory, checked: its name, its keys, its label, and its program, args and
+// ping as the command kind checks those of a target. Throws InventoryError.
+export function checkedKind(name, definition) {
+  const quoted = `inventory: kinds: ${JSON.stringify(clip(name, 64))}`;
+  if (RESERVED.includes(name)) throw new InventoryError(`${quoted} is a word that ksproxy uses itself; choose another name`);
+  if (ofKsproxy(name)) throw new InventoryError(`${quoted} is a kind of ksproxy itself; choose another name`);
+  if (!OWN_NAME.test(name)) throw new InventoryError(`${quoted}: name: must match ${OWN_NAME}`);
+  const where = `inventory: kinds: ${name}`;
+  if (!isObject(definition)) throw new InventoryError(`${where}: must be an object`);
+  checkKeys(definition, DEFINITION_KEYS, where);
+  const { label, description, program, args, ping, pingEvery } = definition;
+  if (label !== undefined && !(typeof label === 'string' && OWN_LABEL.test(label))) {
+    throw new InventoryError(`${quoted}: label: must match ${OWN_LABEL}`);
+  }
+  const shown = label ?? defaultLabel(name);
+  if (isKindLabel(shown)) {
+    throw new InventoryError(`${quoted}: label: "${shown}" is the label of a kind of ksproxy itself; write another "label"`);
+  }
+  if (description !== undefined && typeof description !== 'string') throw new InventoryError(`${where}: description: must be a string`);
+  command.validate({
+    name, program, args, ping, pingEvery, allow: [],
+  }, where, { reviewers: {} });
+  return ownKind({ ...definition, name });
 }
 
 // The own kinds of each inventory, outside the object, where its lists of targets are.

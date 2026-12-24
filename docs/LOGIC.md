@@ -4646,7 +4646,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes, in the form of `credentials` (`inNewForm`); a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets`, `portforwards` or `kinds`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). The key `kinds` holds the kinds of the owner: `checkKinds` checks each with `checkedKind` of `src/kinds/own.js`, the loop goes over them after those of ksproxy, and `keepKinds` keeps them beside the inventory, so that `kindsOf` gives them. `namedSecrets` gets the list from `validateInventory`, so that the variables of their targets count as credentials. `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles`, `secrets` and `kinds`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes, in the form of `credentials` (`inNewForm`); a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
 `validateInventory` also keeps, per inventory it gave, what `credentialRefs` of `src/credentials.js` found. `referencesOf` gives the references for `lookup`, `credentialFiles` the files of the `file` sources, `oldFieldWarnings` the warnings of one entry and `sharedOldFieldWarnings` those of the reviewers and port forwards, each with its name; `credentialsOf` throws for a copy. `namedSecrets` lists what holds a credential, names and references alike, and `credentialVariables` turns them into variable names with `secretNameOf`.
 
@@ -4694,7 +4694,9 @@ flowchart TD
     L6 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3["kindLists of the file, see the next diagram: the object that holds the list of each kind"]
+    V2 -->|"yes"| VK["checkKinds of the kinds key: none when left out, else one kind for each entry, each by checkedKind"]
+    VK -->|"refused"| E10["ERROR: inventory: kinds: must be an object, or the text of checkedKind"]
+    VK -->|"OK"| V3["kindLists of the file and the kinds, see the next diagram: the object that holds the list of each kind"]
     V3 -->|"refused"| E5["ERROR: the text of kindLists"]
     V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the port forwards and the targets,<br/>then checkSection of the portforwards section with heldByTargets of that object, see the src/portforward.js section"]
     V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below.<br/>Before the first kind that is not ssh or kubernetes: settleForwards, the routes of the port forwards,<br/>each kept as frozenRoute under portforward:NAME"]
@@ -4706,7 +4708,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen), the keys of SETTINGS and portforwards?"}
+    K1["kindLists of a file that is an object, and the kinds: those of ksproxy, then its own"] --> K2{"only targets, the key of each of these kinds, the keys of SETTINGS and portforwards?"}
     K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
     K2 -->|"yes"| K3{"targets given?"}
     K3 -->|"no: the older form"| K4["the lists are in the file itself"]
@@ -9705,7 +9707,7 @@ What is read of an inventory file before it is checked. `rawItems` is the one pl
 - `placesOfForms`, for the web page: the top level and `targets`, the places of the two forms. No port forward and no object of another meaning ever shows as a target.
 - `forwardPlaces`, through `forwardItems` of a file and the key of a kind: the lists of the port forwards alone, for what only they have, the `localPort` that `usedPorts` of `src/projects.js` reads.
 
-`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
+`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level, directly in `targets`, `portforwards` or `kinds`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
 
 ```mermaid
 flowchart TD
@@ -9718,9 +9720,9 @@ flowchart TD
     I1["itemsAt of a holder and a key"] --> I2{"the holder is an object, and its key holds a list?"}
     I2 -->|"yes"| I3["that list"]
     I2 -->|"no"| I4["an empty list"]
-    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, targets and portforwards, see src/json-place.js: null?"}
+    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, targets, portforwards and kinds, see src/json-place.js: null?"}
     K2 -->|"yes"| K3["OK: null"]
-    K2 -->|"no"| K4["KEY is written twice, in targets or in portforwards when it stands there, again at line N, column M: put both into one"]
+    K2 -->|"no"| K4["KEY is written twice, in targets, portforwards or kinds when it stands there, again at line N, column M: put both into one"]
 ```
 
 ## src/portforward-cli.js
@@ -15473,7 +15475,7 @@ flowchart TD
 
 ## src/kinds/own.js
 
-The kinds that the owner defines in the inventory. `KINDS` stays the list of the kinds of ksproxy and never changes: each reader takes its list from what it reads. An own kind is a `command` kind (`base`) under the name of the owner, with no flag, no sample and no `reapStale`, since it runs its programs in the folder of `command`. `OWN_NAME` and `OWN_LABEL` are the patterns of a name and a label. A name of a kind of ksproxy (a key, a flag or a label) and a word that the file or the code uses (`RESERVED`) is no own name; a label of a kind of ksproxy is no own label.
+The kinds that the owner defines in the inventory. `KINDS` stays the list of the kinds of ksproxy and never changes: each reader takes its list from what it reads. An own kind is a `command` kind (`base`) under the name of the owner, with no flag, no sample and no `reapStale`, since it runs its programs in the folder of `command`. `OWN_NAME` and `OWN_LABEL` are the patterns of a name and a label. A name of a kind of ksproxy (a key, a flag or a label: `ofKsproxy`) and a word that the file or the code uses (`RESERVED`) is no own name; a label of a kind of ksproxy, or `PORT_LABEL`, the kind column of the ports of the owner, is no own label (`isKindLabel`).
 
 ### ownKind
 
@@ -15491,6 +15493,24 @@ flowchart TD
     V3 -->|"no"| V5["the value as it is, so that it is refused"]
     V4 --> V6["validate of the command kind with program, those args, ping and pingEvery"]
     V5 --> V6
+```
+
+### checkedKind
+
+The kind of one entry of `kinds`, checked, also without any target. `DEFINITION_KEYS` are its keys. The name and label errors write the name in double quotes, the others do not. The program, the arguments and the ping are checked by `validate` of the `command` kind on an entry without rules.
+
+```mermaid
+flowchart TD
+    C1["checkedKind of a name and a definition"] --> C2{"name: a reserved word, or of a kind of ksproxy, or not OWN_NAME?"}
+    C2 -->|"yes"| E1["ERROR: is a word that ksproxy uses itself, is a kind of ksproxy itself, or must match the pattern"]
+    C2 -->|"no"| C3{"an object with only DEFINITION_KEYS?"}
+    C3 -->|"no"| E2["ERROR: must be an object, or unknown key"]
+    C3 -->|"yes"| C4{"label: OWN_LABEL when written, and neither it nor the default one that of ksproxy?"}
+    C4 -->|"no"| E3["ERROR: label: must match the pattern, or is the label of a kind of ksproxy itself"]
+    C4 -->|"yes"| C5{"description a text or absent?"}
+    C5 -->|"no"| E4["ERROR: description: must be a string"]
+    C5 -->|"yes"| C6["validate of command: program, args, ping and pingEvery, their errors at inventory: kinds: NAME"]
+    C6 --> C7["ownKind of the definition and the name"]
 ```
 
 ### keepKinds and kindsOf
