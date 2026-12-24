@@ -62,12 +62,14 @@ const READ_HEADS = ['select', 'with', 'values', 'table', '('];
 const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'call', 'show', 'kill', 'admin'];
 
 // What a kind may choose, each with the value that postgres and mysql take. versionQuery: the question at open.
+// doctorQuery: the statement of the doctor check.
 // serverIn(stdout): the server's name in its answer, or undefined; without it, spec.serverOf of the second line.
 // databaseKey: the field that holds the database, checked by checkDatabase(value, at). tls: the modes it takes, and
 // the mode of an entry that names none, byDefault, or withCaFile when it names a caFile. readOnlySetting: false for a
 // server that has no read-only setting at all.
 const CHOICES = {
   versionQuery: 'select version()',
+  doctorQuery: 'select 1',
   databaseKey: 'database',
   checkDatabase: (value, at) => checkDbName(value, at),
   tls: { modes: ['verify', 'require', 'prefer'], byDefault: 'prefer', withCaFile: 'verify' },
@@ -608,9 +610,9 @@ export function sqlServiceKind(given) {
         env, timeoutMs, maxBytes, signal,
       });
     },
-    // The doctor check: select 1 through the same client and invocation as a call, through the tunnel when the entry has
+    // The doctor check: spec.doctorQuery (select 1) through the same client and invocation as a call, through the tunnel when the entry has
     // one, and without the startup options when open learned that the pooler refuses them; when it did not and the
-    // pooler refuses them (startupRefused), select 1 runs once more without them, as at open. The program and the
+    // pooler refuses them (startupRefused), the query runs once more without them, as at open. The program and the
     // family come from open, or are found here for the entry of the trial, which has none.
     // A failure that open's TLS check would name, or a family that open would refuse, gives open's reason as detail
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
@@ -628,7 +630,7 @@ export function sqlServiceKind(given) {
       const target = { ...opened.target, ...client.learned };
       const caBundle = opened.caBundle ?? bundleOf(target, ctx.extraCaBundle);
       const check = (startupOptions) => {
-        const made = spec.invocation(target, 'select 1', {
+        const made = spec.invocation(target, spec.doctorQuery, {
           password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions,
         });
         return runMade(spec, made, client.program, {
@@ -641,7 +643,7 @@ export function sqlServiceKind(given) {
       const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward, databaseKey);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict(result, {
-        name: spec.word, describe: () => 'select 1 answered', hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,
+        name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,
       });
       const advised = spec.doctorAdvice !== undefined && !result.timedOut && !signal.aborted;
       const advice = advised ? await spec.doctorAdvice(target, client.program, result, ctx) : null;

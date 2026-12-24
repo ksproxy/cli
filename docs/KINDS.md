@@ -397,6 +397,7 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | In the spec of `sqlServiceKind` | For |
 |---|---|
 | `versionQuery`, `serverIn(stdout)` | Another question at open, and how to read the server's name in its whole answer. |
+| `doctorQuery` | Another statement for the doctor check than `select 1`. |
 | `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
 | `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
 | `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |

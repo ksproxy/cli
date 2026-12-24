@@ -187,6 +187,21 @@ test('the doctor check gets the same standard input and files as a call', async 
   assert.deepEqual(fs.readdirSync(workRoot(env)), []);
 });
 
+test('the doctor check asks the query of the kind, and select 1 without one', async () => {
+  const asked = [];
+  const invocation = (target, statement) => {
+    asked.push(statement);
+    return { fixedArgs: ['--host', target.host], words: [], input: statement };
+  };
+  const run = async (spec) => {
+    const kind = sqlServiceKind({ ...PLAIN, ...spec, invocation });
+    return kind.doctor({ target: check(kind, entry({ database: 'shop' })), program: fake }, ctxOf(world()));
+  };
+  assert.deepEqual(await run({}), { ok: true, detail: 'select 1 answered' });
+  assert.deepEqual(await run({ doctorQuery: 'select 1 from dual' }), { ok: true, detail: 'select 1 from dual answered' });
+  assert.deepEqual(asked, ['select 1', 'select 1 from dual']);
+});
+
 test('the password as the script and the files write it is among the hidden forms', () => {
   const target = chosenTarget();
   assert.deepEqual(chosen.hiddenForms(target, secrets), ['pa""ss word']);

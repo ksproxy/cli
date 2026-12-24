@@ -18095,6 +18095,7 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | Name | Value without it | What it is |
 | --- | --- | --- |
 | `versionQuery` | `select version()` | The question at open. |
+| `doctorQuery` | `select 1` | The statement of the doctor check, which answers `QUERY answered`. |
 | `serverIn(stdout)` | `serverOf` of the second line | The server's name in the whole answer, or undefined. |
 | `databaseKey` | `database` | The field of the entry and of the target that holds the database. |
 | `checkDatabase(value, at)` | `checkDbName` | The check of its value. |
@@ -18411,7 +18412,7 @@ flowchart TD
     D13 -->|"an error and a way out"| D10c["FAIL: the error of clientFamily as the detail, its way out as wayOut"]
     D13 -->|"a family"| D12
     D12 --> D0["the target of opened, with the family. caBundle: the caBundle of opened, which open kept,<br/>else bundleOf the target and ctx.extraCaBundle, for the entry of the trial, which open has not seen"]
-    D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, caBundle, and startupOptions false when opened has it"]
+    D0 --> D2["the invocation of the kind for doctorQuery, select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, caBundle, and startupOptions false when opened has it"]
     D2 --> D3["runMade with the program, 16 KiB at most and the signal"]
     D3 --> DB{"opened did not have startupOptions false, and startupRefused of the result, as in askServer?"}
     DB -->|"yes"| DB2["the invocation again with startupOptions false, and runClient once more: its result is the result"]
