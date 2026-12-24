@@ -594,3 +594,73 @@ fn the_doctor_line_hides_the_password_in_every_printed_form() {
         assert_eq!(line.as_deref(), Some("bad value [hidden] here"), "{form:?}");
     }
 }
+
+fn failed(stdout: &str, stderr: &str) -> ksp_base::command::Output {
+    ksp_base::command::Output {
+        exit_code: Some(1),
+        stdout: stdout.to_owned(),
+        stderr: stderr.to_owned(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_doctor_line_leaves_an_empty_secret_alone() {
+    let secrets = Env::from([("ORDERS_DB_PASSWORD".to_owned(), String::new())]);
+    let line = mssql::failure_line(&Object::new(), &failed("bad value\n", ""), &secrets);
+    assert_eq!(line.as_deref(), Some("bad value"));
+}
+
+#[test]
+fn only_the_number_of_a_refused_login_makes_it_one() {
+    for text in [
+        "Login failed for user 'agent_ro'.\n",
+        "Login failed for user 'agent_ro'.\n(18456)\n",
+    ] {
+        assert_eq!(mssql::sqlcmd_error_text(&failed(text, "")), text);
+    }
+}
+
+#[test]
+fn a_demand_of_encryption_is_read_on_the_standard_output_alone() {
+    let result = failed("", "TLS Handshake failed: cannot read handshake packet: EOF\n");
+    assert_eq!(mssql::sqlcmd_failure(&result, &one(json!({}))), None);
+}
+
+#[tokio::test]
+async fn a_version_with_another_exit_code_than_0_is_refused() {
+    let (mut client, secrets) = world();
+    client.env.insert("KSPROXY_SQLCMD".to_owned(), client.program.clone());
+    client.put("version", "Version: v1.11.0\n");
+    client.put("version-code", "1");
+    let failed = Mssql
+        .open(&one(json!({})), client.open_ctx(&secrets))
+        .await
+        .expect_err("refused");
+    assert_eq!(failed.error, WRONG);
+}
+
+/// The variable that makes a run of this program print a marker of its own and nothing else to check.
+const PRINT_A_MARKER: &str = "KSP_PRINT_A_MARKER";
+
+// The key is of the process: what one run of ksproxy printed, no other one takes for its marker.
+#[test]
+fn the_marker_of_another_run_is_none() {
+    if std::env::var_os(PRINT_A_MARKER).is_some() {
+        println!("{}", marker::new_marker());
+        return;
+    }
+    let mut env = Env::from_process();
+    env.insert(PRINT_A_MARKER.to_owned(), "1".to_owned());
+    let program = std::env::current_exe().expect("this program");
+    let ran = ksp_base::exec::command(program.to_str().expect("UTF-8"), &env)
+        .args(["--exact", "the_marker_of_another_run_is_none", "--nocapture"])
+        .output()
+        .expect("a run");
+    let out = String::from_utf8_lossy(&ran.stdout);
+    let other = out
+        .lines()
+        .find_map(|line| line.find("ksproxy-end-").and_then(|at| line.get(at..)))
+        .expect("a marker");
+    assert!(!marker::passed(0, &format!("{other}\n")), "{other}");
+}
