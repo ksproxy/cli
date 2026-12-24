@@ -376,6 +376,12 @@ test('a paste works like typing: an id after the #, or a pasted # and id into th
   assert.ok(world.text().includes('uptime'), 'the log is not filtered');
   world.key('enter');
   assert.match(selectedLine(world), /e21d0f4 .*ls/);
+  // A paste goes behind the characters of an id that are there, typed or pasted.
+  world.key('/', '#', '3', { paste: 'f9a' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a▌');
+  world.key({ paste: '1c' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a1c▌');
+  world.key('esc');
   // A # behind other text is text, pasted or typed.
   world.key('/', 'a', { paste: '#b' });
   assert.equal(world.lines().at(-1), ' / a#b▌');
