@@ -8,7 +8,7 @@ import { KINDS } from '../src/kinds/index.js';
 import { ownKind } from '../src/kinds/own.js';
 import { main } from '../src/cli.js';
 import {
-  cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith,
+  cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import { NO_LATE_OPENING } from './start-rows.js';
 
@@ -87,4 +87,31 @@ test('check of a target of an own kind says whether a command would be allowed',
   const refused = runMain(world, ['check', 'shop', 'shop-eu', 'orders', 'delete']);
   assert.equal(await refused.done, 1);
   assert.match(refused.proc.stdout.text, /^DENIED: not on the allowlist for this target/);
+});
+
+// A stand-in for targetState that keeps the kinds it is given for the target of the own kind.
+function stateStandIn() {
+  const given = [];
+  const stateOf = async (target, env, kinds) => {
+    if (target.name === 'shop-eu') given.push(kinds);
+    return 'up';
+  };
+  return { given, stateOf };
+}
+const keysOf = (kinds) => (Array.isArray(kinds) ? kinds.map((kind) => kind.key) : []);
+
+test('the health loop of start and ksproxy status give targetState the kinds that hold the own kind', async () => {
+  const world = await shopWorld();
+  world.env[SECRET_VAR] = 'a-value-long-enough';
+  const health = stateStandIn();
+  const run = runMain(world, ['start', '--all'], { limits: NO_LATE_OPENING, targetState: health.stateOf });
+  await ready(run);
+  await waitFor(() => health.given.length > 0, 10000, 'a health round');
+  assert.ok(keysOf(health.given[0]).includes('shop'));
+  const asked = stateStandIn();
+  const status = runMain(world, ['status'], { targetState: asked.stateOf });
+  assert.equal(await status.done, 0);
+  assert.match(status.proc.stdout.text, /up {4}sh {4}shop-eu\n/);
+  assert.ok(keysOf(asked.given[0]).includes('shop'));
+  assert.equal(await stopWith(run), 0);
 });

@@ -1066,6 +1066,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     ...request, input: proc.stdin, output: proc.stderr, signals: proc,
   }));
   const stateOf = host.targetState ?? targetState;
+  // The kinds of the inventory, those of ksproxy and its own, once it is loaded: the same objects for the whole run.
+  let kinds = KINDS;
   const follow = host.startFollower ?? startFollower;
   const limits = {
     healthWaitMs: 6000,
@@ -1569,7 +1571,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (tunnelChecked(item.tunnel, await item.tunnel.check())) return TUNNEL_GONE;
       }
       // A kind with probeEvery that gives no interval for this target has nothing to probe.
-      if (item.of.probe === undefined || (item.of.probeEvery !== undefined && item.every === null)) return stateOf(item.target, env);
+      if (item.of.probe === undefined || (item.of.probeEvery !== undefined && item.every === null)) return stateOf(item.target, env, kinds);
       const release = holdTunnel(item.opened);
       try {
         return await item.of.probe(item.target, {
@@ -1734,8 +1736,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       for (const line of named.refusal) say(line);
       return 1;
     }
-    // The kinds of this inventory, those of ksproxy and its own: the same objects for the whole run.
-    const kinds = kindsOf(inventory);
+    kinds = kindsOf(inventory);
     const logKind = (key) => kindByKey(key, kinds).label;
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
     const credentials = credentialVariables(inventory);

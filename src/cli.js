@@ -470,7 +470,7 @@ const stateCell = (state) => (state.length > 6 ? `${state} ` : state.padEnd(6));
 // The lines of one live session and whether each of its targets is up, or null when its file is malformed: a target
 // whose state cannot be found, or whose state is not a text. Such a session is left out, as one that is not live. A
 // selected target without a record is skipped: it has a line and does not change up.
-async function sessionLines({ project, session, env }) {
+async function sessionLines({ project, session, env }, stateOf) {
   const lines = [`${project === null ? '' : `project ${project}: `}session pid ${session.pid}, started ${session.startedAt}`];
   let up = true;
   try {
@@ -480,7 +480,7 @@ async function sessionLines({ project, session, env }) {
         lines.push(`  ${stateCell('skipped')}${kindByKey(skipped.kind, kinds).label.padEnd(6)}${skipped.name}`);
         continue;
       }
-      const state = await targetState(target, env);
+      const state = await stateOf(target, env, kinds);
       if (typeof state !== 'string') return null;
       if (state !== 'up') up = false;
       const label = kindByKey(target.kind, kinds)?.label ?? '--';
@@ -495,12 +495,12 @@ async function sessionLines({ project, session, env }) {
   return { lines, up };
 }
 
-async function status(env, { out }) {
+async function status(env, { out }, stateOf) {
   const project = projectOf(env);
   const shown = [];
   for (const live of liveSessions(env)) {
     if (project !== null && live.project !== project) continue;
-    const block = await sessionLines(live);
+    const block = await sessionLines(live, stateOf);
     if (block !== null) shown.push(block);
   }
   if (shown.length === 0) {
@@ -836,7 +836,7 @@ export async function main(argv, env = process.env, host = {}) {
       return portforwardCommand({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'status':
-      return status(projectEnv, ctx);
+      return status(projectEnv, ctx, host.targetState ?? targetState);
     case 'list':
       return list(taken, withProject(env, null), ctx);
     case 'reconnect':
