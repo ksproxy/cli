@@ -387,8 +387,23 @@ An engine knows how to talk to a service or how to read a call; a kind knows one
 | `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
 | `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
-| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. | `postgres`, `mysql` |
+| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql` |
 | `mcp-client.js` | Speaks MCP to one server, in both protocol eras: `connectStdio` runs a local server as a program, `connectHttp` reaches a remote one. | `mcp` |
+
+### What a kind on sql-service.js may choose
+
+Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](LOGIC.md#srckindsenginessql-servicejs).
+
+| In the spec of `sqlServiceKind` | For |
+|---|---|
+| `versionQuery`, `serverIn(stdout)` | Another question at open, and how to read the server's name in its whole answer. |
+| `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
+| `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
+| `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |
+| `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
+| `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
+
+The `invocation` of a kind may give `input`, the statement and more lines on the standard input of the client, and `files` (`{ name: text }`), private files of mode 0600 in the folder of the call, which the client reaches by their name and which are removed with the folder. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel.
 
 ## The http engine and the custom http kind
 
@@ -422,7 +437,7 @@ RabbitMQ's management API writes the default virtual host, named `/`, as the pat
 
 | Name | What it does |
 |---|---|
-| `runClient({ program, fixedArgs, words, input, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal })` | A promise of `{ exitCode, stdout, stderr, timedOut, truncated }`, the shape `perform` returns. `program` is an absolute path the kind has resolved. `input` is a text that is written whole to the standard input of the child, which is then closed; it is how a statement reaches a client without a place on a command line (the `sqlite` kind, and a run on a server). Without `input`, standard input is `/dev/null`. The child gets `[...fixedArgs, ...words]` as its argument array, with no shell. Each word is one argument, so a SQL statement passed as one word stays one argument. `env` is the environment of `start`; the child gets `minimalEnv(env, childEnv, { own: false })`, which is `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and the entries of `childEnv` (secrets and plain values alike), and nothing else. `folderPaths` maps more variable names to file names: each variable gets the path of that file inside the call's working folder, and the file is not created. With `homeInWorkFolder: true`, `HOME` of the child is the working folder itself. The working folder is a new empty folder `run/cmd-XXXXXX` under the state folder, with mode 0700. It is removed when the call ends, whatever the outcome. The child's process group is killed when a stream passes `maxBytes` (`truncated: true`; a huge result does not keep the service busy until the time limit), and when `signal` fires (`timedOut: true`; the signal fires at the call's time limit and when the session stops). A program that cannot be started gives `exitCode: null` and `could not start the program: ...` on stderr. If the working folder cannot be made, it throws, and `start` refuses the call. |
+| `runClient({ program, fixedArgs, words, input, files, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal })` | A promise of `{ exitCode, stdout, stderr, timedOut, truncated }`, the shape `perform` returns. `program` is an absolute path the kind has resolved. `input` is a text that is written whole to the standard input of the child, which is then closed; it is how a statement reaches a client without a place on a command line (the `sqlite` kind, and a run on a server). Without `input`, standard input is `/dev/null`. The child gets `[...fixedArgs, ...words]` as its argument array, with no shell. Each word is one argument, so a SQL statement passed as one word stays one argument. `env` is the environment of `start`; the child gets `minimalEnv(env, childEnv, { own: false })`, which is `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and the entries of `childEnv` (secrets and plain values alike), and nothing else. `folderPaths` maps more variable names to file names: each variable gets the path of that file inside the call's working folder, and the file is not created. With `homeInWorkFolder: true`, `HOME` of the child is the working folder itself. The working folder is a new empty folder `run/cmd-XXXXXX` under the state folder, with mode 0700. It is removed when the call ends, whatever the outcome. `files` (`{ name: text }`) are written into it with mode 0600 before the child starts, which reaches each by its name, and go with the folder. The child's process group is killed when a stream passes `maxBytes` (`truncated: true`; a huge result does not keep the service busy until the time limit), and when `signal` fires (`timedOut: true`; the signal fires at the call's time limit and when the session stops). A program that cannot be started gives `exitCode: null` and `could not start the program: ...` on stderr. If the working folder cannot be made, it throws, and `start` refuses the call. |
 | `workRoot(env)` | The folder `run` under the state folder, created with mode 0700. It throws when that path is a link or a file. |
 | `WORK_FOLDER` | `run`. The command kind's `reapStale` removes this folder when a session starts, so whatever a killed run left there is cleaned up. |
 

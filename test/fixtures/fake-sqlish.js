@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+
+// A stand-in for a SQL client that takes its statement on the standard input, for the choices of sqlServiceKind
+// (test/sql-service-choices.test.js). It answers with one JSON line: its arguments, environment, standard input and the
+// files of its working folder with their mode. The question for the banner is answered with a banner. A host that
+// starts with named fails with a text that names the service.
+const argv = process.argv.slice(2);
+const stdin = fs.readFileSync(0, 'utf8');
+const host = argv[argv.indexOf('--host') + 1] ?? '';
+const files = fs.readdirSync('.').sort().map((name) => ({
+  name, mode: fs.statSync(name).mode & 0o777, text: fs.readFileSync(name, 'utf8'),
+}));
+const failed = (text) => {
+  process.stderr.write(`${text}\n`);
+  process.exitCode = 1;
+};
+
+if (host.startsWith('named')) failed(`cannot open ${process.env.SQLISH_SERVICE}`);
+else if (stdin.includes('v$version')) process.stdout.write('BANNER\n------\nBanner of oracleish\n');
+else process.stdout.write(`${JSON.stringify({ argv, env: process.env, stdin, files, cwd: process.cwd() })}\n`);

@@ -239,26 +239,30 @@ function withNotes(opened, notes) {
 
 // The text of the address of a target whose string or user comes from a variable, which names the variable and no
 // part of the string; null for any other.
-export function namedAddress(target) {
+export function namedAddress(target, databaseKey = 'database') {
   if (target.uriEnv !== undefined) {
     return target.userEnv === undefined ? `connection string from ${target.uriEnv}` : `connection string from ${target.uriEnv}, user from ${target.userEnv}`;
   }
   if (target.userEnv === undefined) return null;
-  return `user from ${target.userEnv} at ${target.host}:${target.port}/${target.database}`;
+  return `user from ${target.userEnv} at ${target.host}:${target.port}/${target[databaseKey]}`;
 }
 
 // The kind with the parts from the secrets: validate takes uriEnv and userEnv, secrets names them (userEnv in users
 // too), shownSecrets gives userEnv, hiddenForms adds the hidden parts of the string, and tunnelTo, open, perform and
-// doctor get the filled target. spec is the spec of sqlServiceKind: its printedForms. Every other part of the kind is
-// the same.
+// doctor get the filled target. spec is the spec of sqlServiceKind: its key and printedForms. A kind that KIND_STRINGS
+// does not name reads no connection string: its entries keep uriEnv for the kind, which refuses it as an unknown key.
+// Every other part of the kind is the same.
 export function withConnection(kind, spec) {
+  const readsString = Object.hasOwn(KIND_STRINGS, spec.key);
   return {
     ...kind,
     validate(entry, where, ctx) {
       const named = checkUserEnv(entry, where);
-      const uri = checkUriEnv(entry, where);
+      const uri = readsString ? checkUriEnv(entry, where) : null;
       if (named === null && uri === null) return kind.validate(entry, where, ctx);
-      const { userEnv, uriEnv, ...rest } = entry;
+      const { userEnv, ...others } = entry;
+      const { uriEnv, ...stringless } = others;
+      const rest = readsString ? stringless : others;
       const standIn = uri === null ? { user: STAND_IN_USER } : {
         host: STAND_IN_HOST,
         user: rest.user ?? STAND_IN_USER,

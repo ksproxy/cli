@@ -19,6 +19,9 @@ const FIELD_KEYS = {
   kubernetes: { kubeconfig: 'kubeconfig' },
   postgres: { uri: 'uriEnv', user: 'userEnv', password: 'passwordEnv' },
   mysql: { uri: 'uriEnv', user: 'userEnv', password: 'passwordEnv' },
+  cassandra: { user: 'userEnv', password: 'passwordEnv' },
+  mssql: { user: 'userEnv', password: 'passwordEnv' },
+  oracle: { user: 'userEnv', password: 'passwordEnv' },
   redis: { uri: 'uriEnv', user: 'userEnv', password: 'passwordEnv' },
   mongodb: { uri: 'uriEnv' },
   elasticsearch: { user: 'userEnv', password: 'passwordEnv', apiKey: 'apiKeyEnv' },
@@ -48,7 +51,7 @@ const OLD_PARTS = {
   user: 'userEnv', password: 'passwordEnv', uri: 'uriEnv', token: 'tokenEnv',
 };
 // The kinds whose user field holds a plain user name.
-const PLAIN_USER_KINDS = ['postgres', 'mysql'];
+const PLAIN_USER_KINDS = ['postgres', 'mysql', 'cassandra', 'mssql', 'oracle'];
 // The names of a target and a route that hold the name of a variable, by the field of the entry that was written.
 const VALIDATED = {
   uriEnv: ['uriEnv'],

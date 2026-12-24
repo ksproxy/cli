@@ -9041,7 +9041,7 @@ flowchart TD
 
 ## src/paths.js
 
-Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `askSocketPath` (the socket `ASK_SOCKET_NAME`, `ask-sock`, of the ssh password helper, see `src/kinds/ssh/askpass.js`), `sshBin`, `kubectlBin`, `mongoshBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`, which drops a leading `DATA_VOLUME`. `MAC_STARTS` are the three starts that macOS takes off a path before it looks (`/.nofollow`, `/.resolve`, `/.vol`), for the checks of `src/secret-file.js` and of the manifests of kubernetes.
+Where ksproxy keeps things and how it writes them: `expandHome`, `configDir`, `projectsDir`, `inventoryPath`, `rootStateDir`, `listenDir`, `vaultDir`, `stateDir` (which `STATE_FOLDER` can move, see below), `sessionDir`, `logDir`, `auditLogPath`, `socketDir`, `socketPath`, `reviewSocketPath` (the socket `REVIEW_SOCKET_NAME` in the socket folder), `callSocketPath` (the socket `CALL_SOCKET_NAME`, `call-sock`, of the brokered kinds), `controlSocketPath` (the socket `CONTROL_SOCKET_NAME`, `ctl-sock`, the private socket of the owner's own commands), `askSocketPath` (the socket `ASK_SOCKET_NAME`, `ask-sock`, of the ssh password helper, see `src/kinds/ssh/askpass.js`), `sshBin`, `kubectlBin`, `mongoshBin`, `cqlshBin`, `sqlcmdBin`, `sqlplusBin`, `ensureDir` and `writeFileAtomic`, and two path helpers that `src/tools.js` uses for the output of every kind and the local mechanics use for their checks: `isCaseInsensitive` and `dropDataVolume`, which drops a leading `DATA_VOLUME`. `MAC_STARTS` are the three starts that macOS takes off a path before it looks (`/.nofollow`, `/.resolve`, `/.vol`), for the checks of `src/secret-file.js` and of the manifests of kubernetes.
 
 Projects: `PROJECT_KEY` is `KSPROXY_PROJECT`, the key of the `env` object that names the project of a command. `projectOf` reads it, `withProject` sets it, `PROJECT_RE` is the name rule and `PROJECT_RULE` the error text, `--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit`. `PROJECT_DEFAULT` is `default`, the name that means the default inventory wherever `--project` is taken: `takeProject` in `src/cli.js` turns it into no project, and so do `projectOf` and `withProject` here, so no path is ever built on `projects/default.json` or `p/default`. `otherInventories` in `src/projects.js` still reads `projects/default.json`, only for the secret files and the ports it names. `listenDir` is the folder of the network listener and of its token, `listen` in the root state folder: there is one token for every project. `initCommand`, `startCommand` and `checkCommand` are the commands a message tells the user to run. `stateDir` and `inventoryPath` follow the project, so every path built on `stateDir` (the session, log and socket folders, the sockets, the working folders of the command engine) follows it too. `rootStateDir` and `configDir` never do: the guards that keep ksproxy's own files out of reach use them, in `src/kinds/local/folder.js`, `src/kinds/command/index.js` and the scrub of `src/tools.js`, so that no project reaches the files of another one or of the default session.
 
@@ -9161,6 +9161,7 @@ flowchart TD
     B11["sqlite3Bin"] --> B12["KSPROXY_SQLITE3 when set and not empty, else sqlite3"]
     B13["securityBin"] --> B14["KSPROXY_SECURITY when set and not empty, else security"]
     B15["secretToolBin"] --> B16["KSPROXY_SECRET_TOOL when set and not empty, else secret-tool"]
+    B17["cqlshBin, sqlcmdBin, sqlplusBin"] --> B18["KSPROXY_CQLSH, KSPROXY_SQLCMD, KSPROXY_SQLPLUS when set and not empty, else cqlsh, sqlcmd, sqlplus"]
 ```
 
 The exact text of the error is `socket path too long (N bytes, limit 100): PATH; set KSPROXY_STATE_DIR to a shorter directory`; with a project, ` or use a shorter project name` follows it. The project name is part of every socket path, which is why it is short. `SSH_MASTERS` holds the three kinds of socket that ssh binds itself, `ssh` (an ssh target), `tun` (the tunnel of a kubernetes target) and `tnl` (a shared connection of the service tunnels, see `src/kinds/engines/tunnel.js`): OpenSSH first binds a master at the control path plus a dot and 16 random characters (`SSH_TEMPORARY_BYTES`, 17 bytes) and then renames it, so the path of such a socket is at most 83 bytes and its error reads `limit 83`. The review, call and control sockets are bound by Node at their own path, so they keep 100.
@@ -14757,7 +14758,7 @@ flowchart TD
     F4 -->|"no"| F11["place as a whole file: the field gets a path placeholder, /KSREF_N"]
     F4 -->|"yes"| F5["the field gets the path as written"]
     F3 -->|"no"| F6{"user with a plain text?"}
-    F6 -->|"yes, postgres or mysql"| F7["the field user gets it"]
+    F6 -->|"yes, postgres, mysql, cassandra, mssql or oracle"| F7["the field user gets it"]
     F6 -->|"yes, another kind"| F8["userName checks it: a source plain"]
     F6 -->|"no"| F9["sourceAt: checkSource, a plain text is refused without repeating it"]
     F8 --> F10["place: add makes the reference with refOf, the field gets the placeholder"]
@@ -15065,9 +15066,10 @@ A throw of `runClient` reaches `answerCall` of `src/tools.js`, which refuses the
 
 ```mermaid
 flowchart TD
-    R1["runClient of program, fixedArgs, words, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal, input"] --> R2["mkdtemp: a new folder cmd-XXXXXX in workRoot, a throw ends the call"]
+    R1["runClient of program, fixedArgs, words, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal, input, files"] --> R2["mkdtemp: a new folder cmd-XXXXXX in workRoot, a throw ends the call"]
     R2 --> R3["chmod 0700"]
-    R3 --> R3b["folderPaths: each NAME and FILE gives the entry NAME, the path of FILE inside the new folder, the file is not created"]
+    R3 --> R3a["files: each NAME and text is written as the file NAME inside the new folder, mode 0600, which the child reaches by its name"]
+    R3a --> R3b["folderPaths: each NAME and FILE gives the entry NAME, the path of FILE inside the new folder, the file is not created"]
     R3b --> R3c{"homeInWorkFolder?"}
     R3c -->|"yes"| R3d["the entry HOME is the new folder, over any other HOME"]
     R3c -->|"no"| R4
@@ -18086,15 +18088,38 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 
 `sqlServiceKind` returns the kind through `withConnection` of `src/kinds/engines/sql-connection.js`, with its spec, which fills the server, the database, the user and the password of a target from `uriEnv` and the user from `userEnv` before `tunnelTo`, `open`, `perform` and the doctor check; the diagrams of this section draw the kind inside it.
 
+### What a kind chooses
+
+`CHOICES` holds what a spec may leave out, each with the value that `postgres` and `mysql` take:
+
+| Name | Value without it | What it is |
+| --- | --- | --- |
+| `versionQuery` | `select version()` | The question at open. |
+| `serverIn(stdout)` | `serverOf` of the second line | The server's name in the whole answer, or undefined. |
+| `databaseKey` | `database` | The field of the entry and of the target that holds the database. |
+| `checkDatabase(value, at)` | `checkDbName` | The check of its value. |
+| `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
+| `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
+
+A spec may also give, with no value to take its place: `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
+
+```mermaid
+flowchart TD
+    R1["runMade of the spec, what the invocation gave, the program and the options"] --> R2{"the spec has programEnv?"}
+    R2 -->|"yes"| R3["its variables for folderOf the program: the folder of the file behind the links, of the path as it is when it cannot be found"]
+    R2 -->|"no"| R4
+    R3 --> R4["runClient with fixedArgs, words, childEnv over those variables, folderPaths, input and files of the invocation"]
+```
+
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, host, port, database, user, passwordEnv, readOnly, tls, caFile, description, allow, block, review and the extra keys"]
+    V1["validate of an entry"] --> V2["checkKeys: name, host, port, database, user, passwordEnv, readOnly, tls, caFile, description, allow, block, review and the extra keys, database under the name databaseKey"]
     V2 --> H1{"checkDbHost: a string of at most 253 characters, a letter or digit first, then letters, digits, dots and dashes?"}
     H1 -->|"no"| E1["ERROR: host: must be a host name or address of letters, digits, dot and dash, at most 253 characters, not starting with a dash"]
     H1 -->|"yes"| P1["checkInteger of port from 1 to 65535, the default port when absent: 5432 or 3306"]
-    P1 --> D1{"checkDbName of database, then of user: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
+    P1 --> D1{"checkDatabase of the value of databaseKey, then checkDbName of user: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
     D1 -->|"no"| E2["ERROR: FIELD: must be 1 to 63 letters, digits, underscore, dash and dot, not starting with a dash"]
     D1 -->|"yes"| S1["checkSecretVariable of passwordEnv, for the password"]
     S1 --> R1{"checkReadOnly: absent?"}
@@ -18133,10 +18158,10 @@ No value can become an option of the client: the host, the database and the user
 flowchart TD
     T1["checkTls of the entry and where"] --> T2{"tls absent?"}
     T2 -->|"yes"| T3{"the entry has a caFile?"}
-    T3 -->|"yes"| T5["verify, since only verify uses a caFile"]
-    T3 -->|"no"| T4["prefer: TLS when the server offers it, no check of the certificate. TLS is never required"]
-    T2 -->|"no"| T6{"verify, require or prefer?"}
-    T6 -->|"no"| E1["ERROR: tls: must be verify, require or prefer"]
+    T3 -->|"yes"| T5["tls.withCaFile: verify, since only verify uses a caFile"]
+    T3 -->|"no"| T4["tls.byDefault: prefer, TLS when the server offers it, no check of the certificate. TLS is never required"]
+    T2 -->|"no"| T6{"one of tls.modes: verify, require or prefer?"}
+    T6 -->|"no"| E1["ERROR: tls: must be, then the modes: verify, require or prefer"]
     T6 -->|"yes"| T7["as written"]
     C1["checkCaFile of the entry, tls and where"] --> C2{"caFile absent?"}
     C2 -->|"yes"| C3["null"]
@@ -18211,7 +18236,7 @@ None of these refusals has `unmatched`, so no reviewer gets past them. A rule pa
 ```mermaid
 flowchart TD
     S1["secrets of a target"] --> S2["env: passwordEnv, files: none"]
-    HF1["hiddenForms of the target and the secrets"] --> HF2["printedForms of the kind for the password: the forms a reply of the client can show it in, which the core hides with the password"]
+    HF1["hiddenForms of the target and the secrets"] --> HF2["printedForms of the kind for the password, then writtenForms when the kind has it: the forms a reply or a file of the client holds it in, which the core hides with the password"]
     F1["secretFiles of the targets, or of the raw entries of another inventory file"] --> F2["each caFile that is a text: no local target may reach it, so no agent can replace it"]
     W1["ruleWarnings of a target"] --> W2["sqlRuleWarnings of its allow list and the dialect, then statementFieldWarnings, then blockRuleWarnings, drawn below"]
     O1["openingMessage of the target and the context, none given counts as empty"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText of the target and bundleOf the target and ctx.extraCaBundle"]
@@ -18221,7 +18246,7 @@ flowchart TD
     T3 -->|"no"| T5["TLS and the mode, as before"]
     B1{"bundleOf of a target and a bundle: tls is verify, no caFile, and the bundle is a text?"} -->|"yes"| B2["the bundle, the path that start or doctor wrote"]
     B1 -->|"no"| B3["null: the target gets exactly what it got before"]
-    A1["address"] --> A2["namedAddress of the target when it takes its user from a variable, see src/kinds/engines/sql-connection.js,<br/>else USER at HOST colon PORT slash DATABASE"]
+    A1["address of the target and databaseKey"] --> A2["namedAddress of the target when it takes its user from a variable, see src/kinds/engines/sql-connection.js,<br/>else USER at HOST colon PORT slash the value of databaseKey"]
     R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
     L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them.<br/>startupOptions stays in the opened entry, never in the record"]
     M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
@@ -18274,8 +18299,8 @@ With a tunnel the context of `open` holds `tunnel`, and the question goes throug
 
 ```mermaid
 flowchart TD
-    C1["askServer of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for VERSION_QUERY, select version(), with probe true, the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
-    C2 --> C3["runClient with the program, at most 16 KiB and the signal of the context"]
+    C1["askServer of the spec, the target, the program, env, secrets, signal, tunnel and caBundle"] --> C2["the invocation of the kind for versionQuery, select version(), with probe true, the password from the secrets, TLS_CHECK_MS, 5 seconds, the tunnel when there is one, and caBundle"]
+    C2 --> C3["runMade with the program, at most 16 KiB and the signal of the context"]
     C3 -->|"it throws, the client cannot run at all"| N0["no failure and no server: the target opens"]
     C3 --> B1{"startupRefused: the kind has startupRefused, postgres only, the exit code is not 0, not the time limit or a stop,<br/>and the standard error says unsupported startup parameter?"}
     B1 -->|"yes, the first try only"| B2["learned: startupOptions false. The invocation again with startupOptions false, which leaves PGOPTIONS out;<br/>the settings inside the transaction stay. runClient once more, as above"]
@@ -18283,7 +18308,7 @@ flowchart TD
     B1 -->|"no"| C4{"the time limit or a stop?"}
     C4 -->|"yes"| N1["no failure and no server: the target opens, and the text of a client that was stopped is never read"]
     C4 -->|"no"| C5{"exit code 0?"}
-    C5 -->|"yes"| V1["no failure; the server is serverOf of the kind on the second line of the answer, the first being the name of the column"]
+    C5 -->|"yes"| V1["no failure; the server is serverIn: what serverIn of the kind reads in the answer, else serverOf of the second line, the first being the name of the column"]
     C5 -->|"no"| C6{"tls is prefer?"}
     C6 -->|"yes"| N1
     C6 -->|"no"| F0["the failure is tlsFailure of the standard error, the target and caBundle, drawn below"]
@@ -18295,7 +18320,7 @@ flowchart TD
     F2 -->|"yes"| R1["this psql cannot use the system's CAs, way out: that needs libpq 16 or later, name the CA in caFile"]
     F2 -->|"no"| F3{"does not support SSL, does not support it, or doesn't support it?"}
     F3 -->|"yes"| R2["the server does not offer TLS, way out: tls MODE needs TLS, set tls to prefer to connect without it"]
-    F3 -->|"no"| F3a["withoutNames: the text in lower case, with the host, the user and the database of the target taken out as plain text only when the name holds the word certificate, in any case, and is longer than the word, the longest first. Every other name stays, a name that is exactly the word too"]
+    F3 -->|"no"| F3a["withoutNames: the text in lower case, with the host, the user and the database (databaseKey) of the target taken out as plain text only when the name holds the word certificate, in any case, and is longer than the word, the longest first. Every other name stays, a name that is exactly the word too"]
     F3a --> F4{"tls is verify, and the word certificate, in any case, in that text?"}
     F4 -->|"no"| N2["null: not about TLS, the target opens and a call shows the failure. With require nothing checks a certificate"]
     F4 -->|"yes"| F5{"certificateWayOut: a caFile?"}
@@ -18330,14 +18355,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal, input and the opened entry"] --> P2["invocation of the kind with the target, the query as the agent sent it, the password from the secrets, timeoutMs,<br/>the tunnel and the caBundle of the opened entry, none and null when it has none, run of the decision, or nothing,<br/>and startupOptions false when the opened entry has it: then psql gets no PGOPTIONS. A call never runs twice"]
-    P2 --> P3["runClient with the recorded program, the fixed arguments, the statement as one argument, env, the child environment and the folderPaths of the invocation"]
+    P2 --> P3["runMade with the recorded program and env: the fixed arguments, the statement as one argument or on the standard input, the child environment, the folderPaths and the files of the invocation"]
     P3 --> P4["OK: its result. answerCall hides the password in it before the cut"]
     T1["tool: postgres_query or mysql_query, nameKey target, detailKey query, a string"] --> T2["toolBullet: the tool with target, query and timeout_seconds, run one allowlisted SQL statement on a TITLE target"]
     N1["agentSection"] --> N2["the heading: the title and the name, then a dash and the description only when there is one"]
     N2 --> N2b["the tool with the target name, the allowed statements, the line of blockedLine when there is one, one statement of plain SQL, how a rule is written: a star is one value, a number or one single-quoted string, never a name or a keyword, backslash star is the SQL star"]
     N2b --> N3{"readOnly is false?"}
     N3 -->|"yes"| N3a["the user allowed changes on this target"]
-    N3 -->|"no"| N3b["read-only: runs in a read-only transaction, a statement that changes data or the schema is refused"]
+    N3 -->|"no"| N3b["read-only: runs in a read-only transaction, unless readOnlySetting is false, and a statement that changes data or the schema is refused"]
     N3a --> N3c["the notes of the kind, the output limit and the rights of the database user"]
     N3b --> N3c
     N3c --> N4{"reviewed?"}
@@ -18387,7 +18412,7 @@ flowchart TD
     D13 -->|"a family"| D12
     D12 --> D0["the target of opened, with the family. caBundle: the caBundle of opened, which open kept,<br/>else bundleOf the target and ctx.extraCaBundle, for the entry of the trial, which open has not seen"]
     D0 --> D2["the invocation of the kind for the statement select 1, with the password from the secrets, the time limit,<br/>the tunnel of opened, none when it has none, caBundle, and startupOptions false when opened has it"]
-    D2 --> D3["runClient with the program, 16 KiB at most and the signal"]
+    D2 --> D3["runMade with the program, 16 KiB at most and the signal"]
     D3 --> DB{"opened did not have startupOptions false, and startupRefused of the result, as in askServer?"}
     DB -->|"yes"| DB2["the invocation again with startupOptions false, and runClient once more: its result is the result"]
     DB -->|"no"| D3a
@@ -18431,7 +18456,7 @@ flowchart TD
 
 ## src/kinds/engines/sql-connection.js
 
-The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms`. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. What `open` of the inner kind learns (`server`, `family`, `startupOptions` and `caBundle`) is in the extras of the opened entry, and `server` and `family` are in the recorded target too, as for a written target. `perform` and `doctor` get them from there, while the filled target is made new each time. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
+The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms` and `key`: a kind that `KIND_STRINGS` does not name reads no connection string, so its entries keep `uriEnv`, which it refuses as an unknown key. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. What `open` of the inner kind learns (`server`, `family`, `startupOptions` and `caBundle`) is in the extras of the opened entry, and `server` and `family` are in the recorded target too, as for a written target. `perform` and `doctor` get them from there, while the filled target is made new each time. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
 
 ### The entry: validate, checkUserEnv and checkUriEnv (string-target.js)
 
@@ -18551,7 +18576,7 @@ flowchart TD
     I7 --> I8{"stringUserForms: the entry names neither user nor userEnv?"}
     I8 -->|"yes"| I9["the user of the string and its printed forms are hidden entries too: doctor hides the user on the owner's screen,<br/>as it hides the value of userEnv; the output of a call shows it, by shownSecrets"]
     I8 -->|"no"| I10["no user: the string's own user does not connect, and a user of the entry is shown as before"]
-    N1{"namedAddress: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE, then user from VARIABLE when there is userEnv too"]
+    N1{"namedAddress of the target and databaseKey: uriEnv?"} -->|"yes"| N2["connection string from VARIABLE, then user from VARIABLE when there is userEnv too"]
     N1 -->|"no"| N3{"userEnv?"}
     N3 -->|"yes"| N4["user from VARIABLE at HOST colon PORT slash DATABASE"]
     N3 -->|"no"| N5["null: address writes USER at HOST as before"]
