@@ -1423,7 +1423,8 @@ mod passphrase {
             plain(),
             move |host: &mut Host, _| host.kinds = kinds,
         );
-        run.until("the question", |run| run.err.text().contains("(hidden")).await;
+        run.until("the question", |run| run.err.text().contains("(hidden"))
+            .await;
         run.types("\u{3}");
         let (_, err) = many_over(run, 0).await;
         assert_eq!(

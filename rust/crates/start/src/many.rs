@@ -906,13 +906,19 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         sessions.spawn(over);
         parts.push(project);
     }
-    // A signal reaches every session by itself; here a question that is open ends.
+    // A signal reaches every session by itself; here a question that is open ends. The open that this frees finds the
+    // stop of its session, as Node has fired the signals of every session before it stops the terminal.
     signals.spawn({
-        let terminal = terminal.clone();
+        let (terminal, run) = (terminal.clone(), Arc::downgrade(&run));
         async move {
             loop {
                 match asked.recv().await {
-                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => terminal.stop(),
+                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
+                        if let Some(run) = run.upgrade() {
+                            run.halt(None);
+                        }
+                        terminal.stop();
+                    }
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return,
                 }

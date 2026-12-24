@@ -1310,3 +1310,28 @@ fn a_stop_of_start_many_is_at_every_session_at_once() {
     assert!(*halts[0].borrow() && *halts[1].borrow());
     assert!(asked.iter().all(|one| one.borrow().as_deref() == Some(OUTPUT_CLOSED)));
 }
+
+// The question that the shared terminal ends at a signal frees an open: every session has its stop value by then, as
+// each session of Node has fired its signals before its terminal is stopped.
+#[tokio::test]
+async fn a_signal_is_at_every_session_before_the_shared_terminal_ends_its_question() {
+    let stand = Arc::new(Stand::default());
+    let halts: Arc<Mutex<Vec<watch::Receiver<bool>>>> = Arc::default();
+    let start: StartOne = {
+        let (halts, inner) = (halts.clone(), start_of(&stand));
+        Arc::new(move |options, env, host, given: Option<Session>| {
+            let halt = given.as_ref().map(|given| given.halt.subscribe());
+            halts.lock().unwrap().extend(halt);
+            inner(options, env, host, given)
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], stand, all(), Some(start));
+    got.says(&got.out, HINT).await;
+    let terminal = got.stand.given.lock().unwrap()[0].terminal.clone();
+    got.signals.send(Signal::Interrupt);
+    until(|| terminal.stopped()).await;
+    // The stand-in never sets it itself.
+    assert!(halts.lock().unwrap().iter().all(|halt| *halt.borrow()));
+    assert_eq!(got.ended().await.0, Ok(0));
+}

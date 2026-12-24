@@ -254,11 +254,13 @@ impl Run {
         let Some(mut told) = self.halted.clone() else {
             return;
         };
+        // A signal stops this run by itself, and its own stop is heard then: listened for before the look, so that one
+        // that completes meanwhile is not missed. A signal that has come is taken by the look itself.
+        let mut own = self.stopped();
+        self.is_stopping();
         if self.stopping.load(Ordering::SeqCst) || !*self.stop.borrow() {
             return;
         }
-        // A signal stops this run by itself: its own stop is heard then.
-        let mut own = self.stopped();
         tokio::select! {
             _ = told.changed() => {}
             _ = own.changed() => {}
