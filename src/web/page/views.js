@@ -198,7 +198,8 @@ const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${cli
 
 // The log table of a screen, one page of it, and the pages under it.
 function logPart(model, columns, view) {
-  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now), pager(model, view, olderOf(model) !== null)];
+  const like = (row) => likeOf(model.data, row.project, row.kind, row.target);
+  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now, like), pager(model, view, olderOf(model) !== null)];
 }
 
 // Projects (and port forwards and the listener) stand in the left column, the lanes and the log in the main area. On a

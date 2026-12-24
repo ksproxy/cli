@@ -8,7 +8,7 @@ import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { ownKind } from '../src/kinds/own.js';
 import { auditLogPath, inventoryPath, sessionDir, withProject } from '../src/paths.js';
 import { answerTest, readTestMessage } from '../src/rule-tester.js';
-import { readProjects, sessionTargets } from '../src/web/data.js';
+import { readProjects, sessionTargets, writtenOf } from '../src/web/data.js';
 import { fieldsOf, jsonOf, rulesOf } from '../src/web/fields.js';
 import { kindOf } from '../src/web/page/icons.js';
 import { testable } from '../src/web/page/test-parts.js';
@@ -17,7 +17,7 @@ import { makeState } from '../src/web/state.js';
 import { newTally } from '../src/web/tally.js';
 import { messageOf } from '../src/web/tester-route.js';
 import { draw, modelOf } from './page-model.js';
-import { oneProject } from './page-world.js';
+import { call, logOf, oneProject } from './page-world.js';
 import { nodesWhere } from './page-dom.js';
 import { targetLine, projectLine, projectsLine } from '../src/web/lines.js';
 import { waitFor } from './start-helpers.js';
@@ -64,8 +64,9 @@ test('the fields, the rules and the JSON of an own target are those of a command
   assert.equal(json.program, '[hidden]');
 });
 
-// A folder with an inventory of one project, a session that runs in this process and lines of the log.
-function world() {
+// A folder with an inventory of one project, a session that runs in this process and lines of the log. With broken, the
+// file is one that the page cannot validate.
+function world({ broken = false } = {}) {
   const root = fs.realpathSync(tempDir('ks-ow-'));
   const vars = { KSPROXY_CONFIG_DIR: path.join(root, 'config'), KSPROXY_STATE_DIR: path.join(root, 'state') };
   const own = withProject(vars, null);
@@ -73,7 +74,7 @@ function world() {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({
     kinds: { shop: { program: 'shopctl' } },
-    targets: { shop: [{ name: 'shop-eu', allow: ['orders list'], env: { T: { fromEnv: 'T_EU' } } }], ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] },
+    targets: { shop: [{ name: 'shop-eu', allow: ['orders list'], env: { T: { fromEnv: 'T_EU' } } }], ssh: [{ name: 'web1', allow: ['uptime'], ...(broken ? {} : { host: 'web1.example.com' }) }] },
   }));
   return { vars, own };
 }
@@ -88,12 +89,23 @@ function writeSessionFile(own, session) {
 }
 
 test('a file with own kinds that the page cannot validate still shows their targets, with label and base', () => {
-  const { vars } = world();
+  const { vars } = world({ broken: true });
   const [project] = readProjects(vars).projects;
+  assert.notEqual(project.error, null);
   const items = project.targets.map((t) => [t.kind, t.label, t.base, t.name]);
   assert.deepEqual(items, [['ssh', undefined, undefined, 'web1'], ['shop', 'shop', 'command', 'shop-eu']]);
   const [, own] = project.targets;
   assert.deepEqual(fieldsOf(own).map((row) => row.name), ['env']);
+});
+
+test('a valid file with own kinds shows their targets with label, base and fields', () => {
+  const { vars } = world();
+  const [project] = readProjects(vars).projects;
+  assert.equal(project.error, null);
+  const own = project.targets.find((t) => t.kind === 'shop');
+  assert.deepEqual([own.label, own.base, own.name, own.target.kind], ['shop', 'command', 'shop-eu', 'shop']);
+  assert.deepEqual(fieldsOf(own), [{ name: 'env.T', value: 'T_EU' }]);
+  assert.equal(jsonOf(own, writtenOf(own)).env.T.fromEnv, 'T_EU');
 });
 
 test('a session shows its own targets with the label of the session', () => {
@@ -161,6 +173,21 @@ test('a label that the page has no icon for takes the icon of the kind that it i
   assert.equal(kindOf('ssh', undefined).icon, 'k-ssh');
   assert.equal(testable('shop', 'cmd'), true);
   assert.equal(testable('shop'), false);
+});
+
+test('a row of the log of an own target has the icon of command, once its target line says what it is like', () => {
+  const icons = (like) => {
+    const lines = [
+      ...oneProject().filter((line) => line.t !== 'log'),
+      targetLine({
+        project: 'billing', kind: 'shop', ...(like === undefined ? {} : { like }), name: 'shop-eu', description: 'eu', state: 'up', since: null, fields: [], rules: null, json: null,
+      }),
+      logOf('billing', call({ tool: 'shop_exec', kind: 'shop', target: 'shop-eu', command: 'orders list' }), '1:9:100', 1000),
+    ];
+    const doc = draw(modelOf(lines, '#/logs'));
+    return nodesWhere(doc.body, (node) => (node.getAttribute('class') ?? '').split(' ').includes('i-k-cmd')).length;
+  };
+  assert.equal(icons('cmd'), icons(undefined) + 1);
 });
 
 test('the rules of an own target have a Test button only when the line says what it is like', () => {
