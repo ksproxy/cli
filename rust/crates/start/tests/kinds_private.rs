@@ -742,3 +742,51 @@ async fn a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told() {
     }
     stop(running).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes() {
+    use std::os::unix::process::CommandExt;
+
+    let world = World::new(&json!({}));
+    inventory(
+        &world,
+        &json!({ "targets": { "ssh": [
+            { "name": "web1", "host": "web1.example.com", "allow": ["uptime"] },
+        ] } }),
+    );
+    // A program that a list of processes shows as `kubectl proxy`, which waits.
+    let kubectl = world.folder.script("kubectl", "#!/bin/sh\nread line\n");
+    let mut command = ksp_base::exec::command(&kubectl, &world.env);
+    command
+        .args(["proxy", "--port=1"])
+        .process_group(0)
+        .stdin(std::process::Stdio::piped());
+    let mut left = ksp_base::started::spawn_alone(|| command.spawn()).expect("a program");
+    let pid = i32::try_from(left.id()).expect("a pid");
+    // The folder of a doctor that is gone, with the pid file of its proxy.
+    let folder = world.state("d-gone01");
+    std::fs::create_dir_all(format!("{folder}/s")).expect("made");
+    std::fs::write(
+        format!("{folder}/owner.json"),
+        r#"{"pid": 1073741824, "processStartedAt": null}"#,
+    )
+    .expect("written");
+    let record = json!({ "pid": pid, "startedAt": ksp_base::session::process_start_time(pid), "program": "kubectl" });
+    std::fs::write(format!("{folder}/s/kube-lab.pid"), record.to_string()).expect("written");
+
+    // The program is waited for while the start runs, so that the start sees it gone.
+    // Its input stays open here: a wait closes it, and the program would end by itself.
+    let input = left.stdin.take();
+    let waited = std::thread::spawn(move || left.wait().expect("it ends"));
+    let running = run(&world.env, all(), |_| {});
+    ready(&running).await;
+    let err = running.err.text();
+    assert!(
+        err.contains("closed 1 proxy process(es) left by an earlier run"),
+        "{err}"
+    );
+    assert!(!std::path::Path::new(&folder).exists());
+    assert!(!waited.join().expect("waited").success());
+    drop(input);
+    stop(running).await;
+}

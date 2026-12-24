@@ -238,3 +238,21 @@ async fn a_session_with_runs_targets_is_that_of_node() {
     };
     compare(&ours, &theirs, &script).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_with_no_folder_for_temporary_files_fails_without_a_path_and_the_next_one_runs() {
+    let (mut world, _server) = runs(&[a()], &[]);
+    let tmp = world.folder.at("tmp");
+    std::fs::create_dir(&tmp).expect("made");
+    world.env.insert("TMPDIR".into(), tmp.clone());
+    let running = run(&world.env, all(), |_| {});
+    ready(&running).await;
+    assert!(!ask(&world, "a", "select k1").await.0);
+    std::fs::remove_dir_all(&tmp).expect("removed");
+    let (is_error, failed) = ask(&world, "a", "select k2").await;
+    assert!(is_error, "{failed}");
+    assert!(!failed.contains(&tmp), "{failed}");
+    std::fs::create_dir(&tmp).expect("made");
+    assert!(!ask(&world, "a", "select k3").await.0);
+    stop(running).await;
+}

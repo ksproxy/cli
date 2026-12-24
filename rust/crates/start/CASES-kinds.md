@@ -197,20 +197,26 @@ reach 11 of them; each was seen to fail with its line changed. About 172 are lef
 | a program that a killed start left is ended, with its line | `tests/kinds_private.rs`, `a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told` |
 | the key from a variable of a cluster that is not picked, at a reconnect of its port | `tests/rows_forward_cluster.rs`, `the_key_from_a_variable_of_a_cluster_for_a_port_only_is_there_again_at_a_reconnect` |
 
+Added after that:
+
+| Case | Test |
+| --- | --- |
+| a proxy that a killed doctor left is closed, with a line, and its folder goes | `tests/kinds_private.rs`, `a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes` |
+| no folder for temporary files at a call of a runs target | `tests/kinds_tunnel_run.rs`, `a_call_with_no_folder_for_temporary_files_fails_without_a_path_and_the_next_one_runs` |
+
 A person could meet these, and they have no test yet:
 
 - `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
   page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
-- `start/opens.rs`: the line about a doctor folder that a killed run left.
 - `start/again.rs`: a line that the way through a jump host says during a reconnect.
-- `tunnel.rs`: no temporary folder for a run through a tunnel; no loopback port for a tunnel.
+- `tunnel.rs`: no loopback port for a tunnel.
 - `start/output.rs`: a terminal that closes while the row of a running call is open.
 - `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
   round.
 - `input.rs`: the reader of a terminal that cannot be opened again by its name.
 
-`open.rs`, `NoFiles`: only an open without private files uses it, and `start`, `doctor` and `portforward` all have
-them.
+Reached only by tests: `open.rs`, `NoFiles`, for an open without private files; `start`, `doctor` and `portforward`
+all have them.
 
 The other lines are branches for what does not happen: the run or a slot is gone while its own task runs, a value that
 is set once is not set or set twice, a signal channel that lags or closes, an error that the check of the inventory
