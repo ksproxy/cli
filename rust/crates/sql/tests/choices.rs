@@ -1044,3 +1044,47 @@ async fn what_a_kind_asks_at_open_cannot_run_and_nothing_is_asked_for_a_skipped_
         .expect_err("skipped");
     assert_eq!(read(&client, "asked"), "select version()\n");
 }
+
+#[tokio::test]
+async fn the_doctor_check_gets_what_open_kept_and_the_server() {
+    fn says(_: &Object, _: &str, _: &Run<'_>) -> Invocation {
+        Invocation::default()
+    }
+    fn of_target(target: &Object, _: &str, run: &Run<'_>) -> Invocation {
+        let mut made = says(target, "", run);
+        let of = |key: &str| target.get(key).cloned().unwrap_or(Value::Null);
+        made.input = Some(format!("{} {}", of("kept"), of("server")).into_bytes());
+        made
+    }
+    let (client, secrets) = setup();
+    let test = Test {
+        invocation: of_target,
+        ..PLAIN
+    };
+    let target = plain_target(test.clone(), json!({}));
+    let entry = opened(
+        &client,
+        &target,
+        json!({"program": client.program, "kept": {"said": 7}, "server": "a server"}),
+    );
+    kind(test).doctor(client.check_ctx(&secrets, &entry)).await;
+    assert_eq!(read(&client, "input"), "{\"said\":7} \"a server\"\n");
+}
+
+#[tokio::test]
+async fn a_variable_of_the_invocation_wins_over_the_one_of_the_program_folder() {
+    fn own(target: &Object, statement: &str, run: &Run<'_>) -> Invocation {
+        let mut made = plain(target, statement, run);
+        made.child_env = Env::from([("LD_LIBRARY_PATH".to_owned(), "/of/the/invocation".to_owned())]);
+        made
+    }
+    let (client, secrets) = setup();
+    let test = Test {
+        env_folder: true,
+        invocation: own,
+        ..PLAIN
+    };
+    let target = plain_target(test.clone(), json!({}));
+    call(&kind(test), &client, &target, &secrets, "select 1").await;
+    assert!(read(&client, "env").contains("LD_LIBRARY_PATH=/of/the/invocation\n"));
+}
