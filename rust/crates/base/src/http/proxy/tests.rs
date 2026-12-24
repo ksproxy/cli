@@ -193,3 +193,85 @@ fn a_host_that_node_26_keeps_from_the_proxy_does_not_go_to_it() {
         assert!(!fetch_goes_direct(entry, host, 80), "{entry:?} {host}");
     }
 }
+
+// What Node 24 says when it stops at its start, seen with `node bin/ksproxy.js --version`.
+#[test]
+fn a_proxy_address_that_stops_node_at_its_start_stops_here_with_its_words() {
+    const SCHEME: &str = "Invalid URL protocol: the URL must start with `http:` or `https:`.";
+    let said = |variables: &[(&str, &str)]| {
+        let mut env: crate::Env = variables
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        env.insert("NODE_USE_ENV_PROXY".into(), "1".into());
+        stops_at_start(&env)
+    };
+    for name in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"] {
+        assert_eq!(said(&[(name, "proxy:3128")]).as_deref(), Some(SCHEME), "{name}");
+        assert_eq!(said(&[(name, "")]), None, "{name}");
+    }
+    for (address, words) in [
+        ("localhost:3128", SCHEME),
+        ("ftp://proxy:3128", SCHEME),
+        ("u:pw@proxy", SCHEME),
+        ("proxy", "Invalid URL"),
+        ("127.0.0.1:3128", "Invalid URL"),
+        (":3128", "Invalid URL"),
+        ("3128", "Invalid URL"),
+        ("//proxy:3128", "Invalid URL"),
+        ("http://", "Invalid proxy URL: http://"),
+        ("http://:3128", "Invalid proxy URL: http://:3128"),
+        ("http://proxy:99999", "Invalid proxy URL: http://proxy:99999"),
+        ("proxy\n", "Invalid proxy URL: proxy\n"),
+        (
+            "http://u:secretpw@pro xy",
+            "Invalid proxy URL: http://[redacted]@pro xy",
+        ),
+        ("http://a@b:secret@pro xy/x@y", "Invalid proxy URL: http://[redacted]@y"),
+        ("http://u:secretpw@proxy\n", "Invalid proxy URL: http://proxy/"),
+        ("http://%zz@proxy", "URI malformed"),
+        ("HTTP://%zz:pw@proxy", "URI malformed"),
+        ("http://proxy/path", "invalid url"),
+        ("http://proxy?a", "invalid url"),
+        ("http://proxy#a", "invalid url"),
+    ] {
+        assert_eq!(said(&[("HTTP_PROXY", address)]).as_deref(), Some(words), "{address:?}");
+    }
+    for address in [
+        "http://proxy:3128",
+        "https://proxy",
+        "HTTP://proxy",
+        "http:proxy",
+        " http://proxy ",
+        "http://proxy/",
+        "http://proxy?",
+        "http://u@proxy",
+        "HTTP://%zz@proxy",
+        "socks5://proxy:1080",
+        "socks://proxy",
+    ] {
+        assert_eq!(said(&[("HTTP_PROXY", address)]), None, "{address:?}");
+        assert_eq!(said(&[("HTTPS_PROXY", address)]), None, "{address:?}");
+    }
+    // An empty lower-case name: `fetch` takes it as no proxy, the agents of http and https take the upper-case one.
+    assert_eq!(said(&[("http_proxy", ""), ("HTTP_PROXY", "proxy:3128")]), None);
+    assert_eq!(
+        said(&[("http_proxy", ""), ("HTTP_PROXY", "http://")]).as_deref(),
+        Some("Invalid proxy URL: http://")
+    );
+    assert_eq!(
+        said(&[("https_proxy", ""), ("HTTPS_PROXY", "http://")]).as_deref(),
+        Some("Invalid proxy URL: http://")
+    );
+    assert_eq!(said(&[("https_proxy", ""), ("HTTPS_PROXY", "proxy")]), None);
+    // A lower-case name that is set counts before a bad upper-case one.
+    assert_eq!(said(&[("http_proxy", "http://proxy"), ("HTTP_PROXY", "nope")]), None);
+    // The http proxy is read before the https proxy.
+    let both = [("HTTP_PROXY", "ftp://x"), ("HTTPS_PROXY", "nope")];
+    assert_eq!(said(&both).as_deref(), Some(SCHEME));
+    // Without the switch Node reads none of them.
+    let off: crate::Env = [("HTTP_PROXY".to_owned(), "proxy:3128".to_owned())]
+        .into_iter()
+        .collect();
+    assert_eq!(stops_at_start(&off), None);
+}
