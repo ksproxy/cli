@@ -433,6 +433,9 @@ const naming = (of) => ({
     name: 'crm-db', host: 'crm.example.com', database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', tls: 'verify', caFile: of('my-ca'),
   }],
   kafka: [{ name: 'events', bootstrap: 'kafka1.example.com:9093', clientConfig: of('client') }],
+  cassandra: [{
+    name: 'events-db', host: 'events.example.com', keyspace: 'events', user: 'agent_ro', passwordEnv: 'EVENTS_DB_PASSWORD', caFile: of('cass-ca'),
+  }],
   portforwards: {
     ssh: [{
       name: 'admin-ui', to: 'admin.example.com:8080', localPort: 18444, host: 'bastion3', identityFile: of('forward'), options: knownHosts(of('forward-hosts')),
@@ -446,7 +449,7 @@ const naming = (of) => ({
   extraCaFiles: [of('ca')],
 });
 const NAMED = [
-  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'client', 'forward', 'forward-hosts', 'forward-kube',
+  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'client', 'cass-ca', 'forward', 'forward-hosts', 'forward-kube',
   'forward-tunnel', 'ca',
 ];
 const inFolder = (folder) => naming((name) => `${folder}/${name}`);
@@ -575,7 +578,7 @@ test('another project whose file has a key twice: no cluster opens, its variable
   const ports = usedPorts(shop);
   assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: problem });
   assert.equal(portProblem(kube, { proxyPort: 18001 }, ports), `cannot read ${fileOf(w, 'ops')} to check its ports: ${problem}`);
-  const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD'];
+  const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'EVENTS_DB_PASSWORD'];
   for (const text of ['{"targets": {"kubernetes": [], "kubernetes": []}}', ...REPEATED.map(([odd]) => odd)]) {
     writeText(w, 'ops', text);
     assert.deepEqual(readableInventories(shop), [{ where: 'project web', raw: moved(inFolder('/k')) }], text.slice(0, 80));
@@ -646,7 +649,7 @@ test('the ports that another project names count as used in the new form and in 
 
 test('everyCredential names the variables of another project in both forms; a file that is not valid names none, as before', async () => {
   const w = await world();
-  const names = ['REVIEW_KEY', 'BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD'];
+  const names = ['REVIEW_KEY', 'BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'EVENTS_DB_PASSWORD'];
   const raw = { ...inFolder('/k'), reviewers: { r1: { baseUrl: 'https://review.example.com/v1', model: 'm', keyEnv: 'REVIEW_KEY' } } };
   writeInventory(w, 'shop', { targets: { mongodb: [{ name: 'orders', uriEnv: 'ORDERS_URI', database: 'shop' }] } });
   for (const one of [raw, moved(raw)]) {

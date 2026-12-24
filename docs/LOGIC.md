@@ -133,6 +133,7 @@ How to read the diagrams:
 - [src/kinds/mongodb/script.js](#srckindsmongodbscriptjs)
 - [src/kinds/mongodb/index.js](#srckindsmongodbindexjs)
 - [src/kinds/engines/connection-string.js](#srckindsenginesconnection-stringjs)
+- [src/kinds/cassandra/index.js](#srckindscassandraindexjs)
 - [src/kinds/engines/sql.js](#srckindsenginessqljs)
 - [src/kinds/engines/relay.js](#srckindsenginesrelayjs)
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
@@ -17562,6 +17563,60 @@ flowchart TD
     H8 --> H10["the sure values at any length, guesses and parts of 3 characters or more, the whole text, then printedForms of each, no empty text, each once"]
 ```
 
+## src/kinds/cassandra/index.js
+
+The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace`, `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide`.
+
+### cqlshInvocation and checkCqlsh
+
+```mermaid
+flowchart TD
+    I1["cqlshInvocation of target, statement, password, timeoutMs, tunnel and relay"] --> I2{"relay given?"}
+    I2 -->|"yes"| I3["to the relay"]
+    I2 -->|"no"| I4["to the tunnel, else the host and port of the target"]
+    I3 & I4 --> I5["cqlsh --cqlshrc cqlshrc --credentials credentials --no-color --disable-history<br/>--connect-timeout 5 --request-timeout SECONDS -k KEYSPACE HOST PORT"]
+    I5 --> I6["HOME is the folder of the call; files: an empty cqlshrc and credentials with user and password"]
+    I6 --> I7["standard input: the statement, a ; unless it ends with one, a line break"]
+    C1["checkCqlsh of target, program and ctx"] --> C2{"password holds CR or LF, or starts or ends with a space of Python?"}
+    C2 -->|"yes"| C3["error: the credentials file cannot hold it"]
+    C2 -->|"no"| C4["runClient program --help, HOME the folder of the run"]
+    C4 -->|"not 0"| C5["error: could not run PROGRAM --help"]
+    C4 -->|"no --disable-history"| C6["error: not the cqlsh of Apache Cassandra"]
+    C4 -->|"--disable-history"| C7["nothing"]
+```
+
+### cqlshForms
+
+`cqlshForms` gives the password as `cqlsh` prints it where that is not the password itself, of the password and of its `jsonForms`: a backslash doubled; with and without each `'` doubled, as inside a collection; each control character (`x00` to `x1f`, `x7f` to `xa0`) as `shown` writes it, `\t`, `\n`, `\r` or `\xNN`.
+
+### ownRefusal and decide
+
+```mermaid
+flowchart TD
+    D1["decide of target and input"] --> D2{"readStatement of the dialect cql takes it?"}
+    D2 -->|"no"| D3["decide of the SQL kinds: the refusal of the reader"]
+    D2 -->|"yes"| D4["ownRefusal of the words"]
+    D4 --> O1{"first word of CQLSH_COMMANDS?"}
+    O1 -->|"yes"| O2["a command of cqlsh, not CQL"]
+    O1 -->|"no"| O3{"first word only the letters a to z?"}
+    O3 -->|"no"| O4["a cql statement must start with a word of letters"]
+    O3 -->|"yes"| O5{"readOnly false, or select, list, describe or desc?"}
+    O5 -->|"no"| O6["can change data or the schema, needs readOnly false"]
+    O5 -->|"yes"| O7["none"]
+    O7 --> D3
+    O2 & O4 & O6 --> D5{"blockedStatement blocks it?"}
+    D5 -->|"yes"| D3
+    D5 -->|"no"| D6["decideNamed with a check that always gives the refusal, with argv: never reviewed"]
+```
+
+Short reasons in the log:
+
+| Short | When |
+|---|---|
+| `client command` | a first word of `CQLSH_COMMANDS` |
+| `invalid statement` | a first word that is not only letters |
+| `read-only target` | a read-only target and a first word other than `select`, `list`, `describe` and `desc` |
+
 ## src/kinds/engines/sql.js
 
 The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite`, `cql` (Cassandra, see [The dialect cql](#the-dialect-cql)), `tsql` (SQL Server, see [The dialect tsql](#the-dialect-tsql)) or `oracle` (see [The dialect oracle](#the-dialect-oracle)). No kind uses the last three yet. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
@@ -22188,7 +22243,7 @@ The page shows no connection. The fields that are shown are an allow-list: what 
 
 `namesTlsBesideString(name, target)` is true for the row `tls` of a target with `uriEnv` whose entry names `tls` (`tlsNamed`); `fieldsOf` then keeps the row also when it has its default.
 
-The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the page has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
+The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `cassandra` `readOnly` true, `tls` off, or verify with a `caFile` (`cassandraTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the page has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
 
 ### fieldsOf, formatsOf, isDefault and namesTlsBesideString
 

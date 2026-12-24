@@ -210,6 +210,7 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
 | `mongodb` | `uri` |
+| `cassandra` | `user`, `password` |
 | `elasticsearch` | `user`, `password`, `apiKey` |
 | `rabbitmq` | `user`, `password` |
 | `http` | `token` with optional `scheme` (`Bearer` when left out), or `user` with `password`; `headers` (a header name to a source) |

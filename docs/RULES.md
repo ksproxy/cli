@@ -105,7 +105,7 @@ Example: a target that may return up to 1 MiB of output per stream.
 ## The state folder and the programs ksproxy runs
 
 - **State folder.** `~/.ksproxy` (override: `KSPROXY_STATE_DIR`). Directories are created 0700 and files 0600. What is in it: [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
-- **Programs.** `ssh` and `kubectl` are found on `PATH`. `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `ksproxy start` uses these two to connect, and the agent's `ksproxy mcp` starts them for each call. So set them for both: in the shell of `start`, and in the `env` of the agent's MCP settings. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients. `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL` do it for the keychain programs of the store ([SECRETS.md](SECRETS.md#how-the-store-is-unlocked)).
+- **Programs.** `ssh` and `kubectl` are found on `PATH`. `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `ksproxy start` uses these two to connect, and the agent's `ksproxy mcp` starts them for each call. So set them for both: in the shell of `start`, and in the `env` of the agent's MCP settings. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_CQLSH`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients. `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL` do it for the keychain programs of the store ([SECRETS.md](SECRETS.md#how-the-store-is-unlocked)).
 
 > [!IMPORTANT]
 > **Keep the state path short.** Unix socket paths are limited in length. `start` fails with a clear message if one would exceed 100 bytes, or 83 bytes for the socket of an ssh connection or a cluster tunnel, because ssh first creates that socket under a name 17 bytes longer.

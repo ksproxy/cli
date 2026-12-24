@@ -36,6 +36,7 @@ const PAGES = {
   'docs/START-INTERACTIVE.md': 2,
   'docs/TUNNELS.md': 2,
   'docs/WEB-PAGE.md': 2,
+  'docs/kinds/cassandra.md': 2,
   'docs/kinds/command.md': 2,
   'docs/kinds/elasticsearch.md': 2,
   'docs/kinds/http.md': 2,

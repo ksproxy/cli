@@ -40,6 +40,8 @@ const FULL_ROWS = {
   'sqlite lite': ['readOnly=false', 'description=app db'],
   'mongodb mongo': ['uriEnv=MONGO_URI', 'writes=true', 'description=docs'],
   'kafka events': ['writes=true', 'description=events'],
+  'cassandra cass': ['passwordEnv=CASS_PASS', 'readOnly=false', 'tls=require', 'description=events db'],
+  'cassandra cass2': ['passwordEnv=CASS_PASS', 'userEnv=CASS_USER'],
   // A plain value of env is not shown, the variable of a fromEnv is.
   'mcp jira': ['description=tickets', 'timeoutSeconds=30', 'env.JIRA_URL=set', 'env.JIRA_TOKEN=JIRA_TOKEN'],
   'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER', 'pingTimeoutSeconds=25'],
@@ -70,6 +72,7 @@ test('the list of fields: the description, the names of the credential variables
     redis: ['tls', 'uriEnv', 'userEnv', 'passwordEnv'],
     postgres: sql,
     mysql: sql,
+    cassandra: ['userEnv', 'passwordEnv', 'readOnly', 'tls'],
     sqlite: ['readOnly'],
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
@@ -106,6 +109,7 @@ test('a target with only what it needs shows its needed fields: every default is
     sqlite: [[]],
     mongodb: [['uriEnv=MONGO_URI']],
     kafka: [[]],
+    cassandra: [['passwordEnv=CASS_PASS']],
     mcp: [[], ['tls=https']],
   };
   const given = {
@@ -119,6 +123,7 @@ test('a target with only what it needs shows its needed fields: every default is
       port: 3306, readOnly: true, tls: 'prefer', client: 'mysql',
     },
     sqlite: { readOnly: true },
+    cassandra: { port: 9042, readOnly: true },
     mongodb: { writes: false, joins: false },
     kafka: { writes: false },
     command: { args: [], env: {} },

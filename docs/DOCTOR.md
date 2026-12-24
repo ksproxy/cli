@@ -145,6 +145,7 @@ Targets are checked one after another. For each, doctor:
 | `postgres`, `mysql` | `select 1`. Opening already asked `select version()`, which with `tls` `verify` or `require` is the TLS check. A TLS failure is `FAIL` with its reason. |
 | `mongodb` | The `ping` command. |
 | `kafka` | List the topics. |
+| `cassandra` | `select release_version from system.local`, the question of opening. |
 | `mcp` | The server starts and its tools are listed. A local server is never called ([kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor)). |
 
 - **No check of its own:** `OK` once it has opened.

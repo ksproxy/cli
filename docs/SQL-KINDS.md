@@ -32,7 +32,7 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 > [!WARNING]
 > A rule opens what its words say, and no more. Give the database user only the rights the agent needs. A rule is the second guard, not the first.
 
-Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
+[cassandra](kinds/cassandra.md) shares the reader, the rules and the block rules, with the dialect of CQL; what differs, such as the read-only refusal and the one line, is on its page. Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
 
 ## How a statement becomes words
 

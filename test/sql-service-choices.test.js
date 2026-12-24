@@ -5,7 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InventoryError } from '../src/checks.js';
 import { credentialRefs } from '../src/credentials.js';
-import { validateInventory } from '../src/inventory.js';
 import { sqlServiceKind, tlsFailure } from '../src/kinds/engines/sql-service.js';
 import { workRoot } from '../src/kinds/engines/command.js';
 import { cqlshBin, sqlcmdBin, sqlplusBin } from '../src/paths.js';
@@ -340,8 +339,6 @@ test('cassandra, mssql and oracle take user and password in credentials, and no 
     assert.equal(typeof named.entry.userEnv, 'string', kind);
     assert.throws(() => take({ uri: { from: 'env', key: 'SHOP_DB_URI' } }), /credentials: the keys here are user, password/, kind);
   }
-  // The three are not kinds yet.
-  assert.throws(() => validateInventory({ cassandra: [] }), /unknown key "cassandra"/);
 });
 
 test('cqlshBin, sqlcmdBin and sqlplusBin: the override for tests, else the client name', () => {

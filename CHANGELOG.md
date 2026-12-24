@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The `cassandra` kind** (label `cass`, tool `cassandra_query`): one CQL statement at a time on Cassandra or ScyllaDB through Cassandra's `cqlsh` (`KSPROXY_CQLSH`), read-only by default. With `"tls": "require"` or `"verify"` ksproxy makes the TLS connection itself. See [docs/kinds/cassandra.md](docs/kinds/cassandra.md).
+
 ## [0.28.0] - 2026-12-23
 
 ### Changed

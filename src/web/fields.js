@@ -124,6 +124,9 @@ const KIND_FORMATS = {
   sqlite: { readOnly: asText },
   mongodb: { uriEnv: asText, writes: asText },
   kafka: { writes: asText },
+  cassandra: {
+    userEnv: asText, passwordEnv: asText, readOnly: asText, tls: asText,
+  },
   mcp: {
     url: asScheme, env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText, pingTimeoutSeconds: asText,
   },
@@ -135,11 +138,13 @@ export const SHOWN = Object.freeze(Object.fromEntries(Object.entries(KIND_FORMAT
 // The defaults that validate gives a field of the lists, beyond none, an empty text and an empty object;
 // a function gives the default of the target it is given.
 const sqlTls = (target) => (target.caFile === null ? 'prefer' : 'verify');
+const cassandraTls = (target) => (target.caFile === null ? 'off' : 'verify');
 const DEFAULTS = {
   every: { maxOutputKiB: DEFAULT_OUTPUT_KIB },
   redis: { tls: false },
   postgres: { readOnly: true, tls: sqlTls },
   mysql: { readOnly: true, tls: sqlTls },
+  cassandra: { readOnly: true, tls: cassandraTls },
   sqlite: { readOnly: true },
   mongodb: { writes: false },
   kafka: { writes: false },

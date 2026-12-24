@@ -64,7 +64,7 @@ test('allow "any" is preserved', () => {
 
 test('empty and ssh-only inventories', () => {
   assert.deepEqual(validateInventory({}), {
-    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], mcp: [], reviewers: {}, extraCaFiles: [], secrets: {},
+    ssh: [], kubernetes: [], local: [], http: [], command: [], elasticsearch: [], rabbitmq: [], redis: [], postgres: [], mysql: [], sqlite: [], mongodb: [], kafka: [], cassandra: [], mcp: [], reviewers: {}, extraCaFiles: [], secrets: {},
   });
   const inv = validateInventory({ ssh: [{ name: 'a', host: 'h' }] });
   assert.deepEqual(inv.kubernetes, []);
