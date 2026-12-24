@@ -1,6 +1,7 @@
 //! The run up to the wait for its stop: the checks before anything is touched, the choice, the opens, the reviews, the
 //! call service, the session files and what goes on while the session runs.
 
+use ksp_base::own::session_kinds;
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
@@ -378,8 +379,10 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
         Some(inventory) => inventory,
         None => return Ok(1),
     };
+    // The kinds of the inventory, those of ksproxy and its own, once it is loaded: the same objects for the whole run.
+    let all_kinds = Arc::new(inventory.kinds(&kinds));
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
-    let credentials = inventory.credential_variables(&kinds);
+    let credentials = inventory.credential_variables(&all_kinds);
     let mut held = Env::new();
     for name in &credentials {
         if let Some(value) = env.get(name) {
@@ -534,7 +537,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     if let Some(router) = tester.filter(|_| run.page.get().is_some()) {
         let registration = router.register(
             project.as_deref().unwrap_or(paths::PROJECT_DEFAULT),
-            kinds.clone(),
+            all_kinds.clone(),
             env.clone(),
             target_of(Arc::downgrade(run)),
         );
@@ -560,7 +563,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     // The bundle of the extra CAs for psql and mysql, written before any target opens.
     let extra_ca_bundle = write_bundle(&session_dir, trusted.as_deref())?;
 
-    let prepared: Prepared = match prepare_targets(&kinds, &selection, &env) {
+    let prepared: Prepared = match prepare_targets(&all_kinds, &selection, &env) {
         Ok(prepared) => prepared,
         Err(error) => {
             run.out.say(&error);
@@ -581,6 +584,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
         .collect();
     let facts = Facts {
         env: env.clone(),
+        kinds: all_kinds.clone(),
         inventory,
         selection: selection.clone(),
         project: project.clone(),
@@ -1146,7 +1150,7 @@ async fn reviews_and_session(
             (Some(error), _) => Err(error.clone()),
             (None, Err(error)) => Err(error),
             (None, Ok(socket)) => start_review_server(ReviewOptions {
-                kinds: &run.kinds,
+                kinds: &facts.kinds,
                 socket: &socket,
                 targets: run.review_targets.clone(),
                 client: begin
@@ -1225,6 +1229,8 @@ async fn session_part(
             .collect();
         (targets, selected)
     };
+    // The names, labels and texts of the own kinds of the selection, for the readers of the session file.
+    let own_kinds = session_kinds(&facts.kinds, &selected);
     session.insert("targets".into(), targets.into());
     session.insert("selected".into(), selected.into());
     if !facts.selection.ports.is_empty() {
@@ -1232,6 +1238,9 @@ async fn session_part(
     }
     if !forward_ports.is_empty() {
         session.insert("forwardPorts".into(), forward_ports.into());
+    }
+    if let Some(own_kinds) = own_kinds {
+        session.insert("kinds".into(), own_kinds);
     }
     if let Some(own) = i32::try_from(pid).ok().and_then(session::process_start_time) {
         session.insert("processStartedAt".into(), own.into());
@@ -1339,8 +1348,7 @@ async fn session_part(
         config.as_bytes(),
         || true,
     )?;
-    let all: Vec<Arc<dyn Kind>> = run.kinds.0.clone();
-    run.write_session_files(&all)?;
+    run.write_session_files(&facts.kinds.0)?;
     run.first_written.store(true, Ordering::SeqCst);
     run.out.done_with_table();
     // The summary of the table comes before the last lines. Only these lines wait: the session works meanwhile.
@@ -1503,7 +1511,7 @@ fn call_handle(run: Weak<Run>) -> broker::Handle {
             let out = run.out.clone();
             let stderr = move |text: &str| out.write(Which::Stderr, text, false);
             let context = BrokerContext {
-                kinds: &run.kinds,
+                kinds: &facts.kinds,
                 session: &session,
                 env: &facts.env,
                 signal,

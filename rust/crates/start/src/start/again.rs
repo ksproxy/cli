@@ -248,8 +248,11 @@ impl Run {
             }
             let held = slot.opened.is_some();
             slot.state = SlotState::Connecting;
-            // A health check of the old entry that is still running drops its result.
+            // A health check of the old entry that is still running drops its result, and its probe is ended.
             slot.generation += 1;
+            if let Some(item) = &slot.item {
+                item.cut.send_replace(true);
+            }
             // The refusal of the old entry is retired: a refusal of it that comes later does nothing.
             if held && let Some(refusal) = &slot.refusal {
                 refusal.retired.store(true, Ordering::SeqCst);
@@ -304,7 +307,7 @@ impl Run {
 
     // The new entry of the slot gets its review, its record and its health item before anything else is awaited, then
     // its calls entry, and the slot is open. Gives the result: the last WARN, else UP.
-    fn opened_again(&self, at: usize, warn: Option<String>, moved: Option<String>) -> String {
+    fn opened_again(self: &Arc<Self>, at: usize, warn: Option<String>, moved: Option<String>) -> String {
         let Some(facts) = self.facts.get() else {
             return "UP".to_owned();
         };
@@ -322,6 +325,7 @@ impl Run {
         };
         let label = kind.names().label;
         let brokered = kind.brokered();
+        let every = recorded.as_ref().map(|of| of.kind.probe_every(&of.opened));
         let review = self.review_again(&key, label, &target);
         let reviewed = lock(&self.review_targets).contains_key(&key);
         let record = recorded.map(|of| super::record_of(facts, &of, reviewed));
@@ -332,12 +336,15 @@ impl Run {
             if let (Some(record), Some(reason)) = (&mut slot.record, refused) {
                 super::state::mark_refused(record, &reason);
             }
-            Run::health_item(slot);
+            if let Some(every) = every {
+                Run::health_item(slot, every);
+            }
             if brokered && let Some(call) = Run::call_entry(slot) {
                 lock(&self.calls).insert(key.clone(), call);
             }
             slot.state = SlotState::Open;
         }
+        self.start_probe(at);
         // Each WARN text of the open, in the order written, and whether it can be the result.
         let mut written: Vec<(String, bool)> = Vec::new();
         written.extend(warn.map(|warn| (warn, true)));
