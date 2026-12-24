@@ -178,7 +178,7 @@ test('a ping whose program cannot start skips the target', async () => {
 
 test('a ping on the timer logs DOWN once, then UP once, with the secret hidden', async () => {
   const w = await world();
-  const run = launch(w, { command: ['shop'] }, FAST);
+  const run = launch(w, { command: ['shop'], verbose: true }, FAST);
   await ready(run);
   w.cli.mode({ code: 1, echo: true });
   await waitFor(() => /shop +DOWN +refused token \[hidden\] here/.test(run.proc.stderr.text), 10000, 'the DOWN line');
@@ -194,7 +194,7 @@ test('a ping on the timer logs DOWN once, then UP once, with the secret hidden',
 
 test('a ping that prints "up" and fails is still DOWN', async () => {
   const w = await world();
-  const run = launch(w, { command: ['shop'] }, FAST);
+  const run = launch(w, { command: ['shop'], verbose: true }, FAST);
   await ready(run);
   w.cli.mode({ code: 1, stdout: 'up\n' });
   await waitFor(() => /shop +DOWN +up/.test(run.proc.stderr.text), 10000, 'the DOWN line');
@@ -215,7 +215,7 @@ test('one ping of a target runs at a time, and a stop ends the ping that runs', 
 
 test('reconnect runs the ping again, and the timer goes on for the new entry', async () => {
   const w = await world();
-  const run = launch(w, { command: ['shop'] }, FAST);
+  const run = launch(w, { command: ['shop'], verbose: true }, FAST);
   await ready(run);
   w.cli.mode({ code: 1, stderr: 'gone\n' });
   const messages = [];
@@ -420,7 +420,7 @@ test('a ping that cannot run at all skips the target at open, and logs DOWN on t
   const opened = await commandKind.open({ ...one({ ping: 'status' }), program: cli.file }, { env, secrets: {}, signal: new AbortController().signal });
   assert.deepEqual(opened, { ok: false, error: 'the ping could not run' });
   const w = await world();
-  const run = launch(w, { command: ['shop'] }, FAST);
+  const run = launch(w, { command: ['shop'], verbose: true }, FAST);
   await ready(run);
   const folder = path.join(w.env.KSPROXY_STATE_DIR, 'run');
   // The folder can be made again by a ping between the two steps, so both are tried until the file stands.
@@ -439,7 +439,7 @@ test('a ping that cannot run at all skips the target at open, and logs DOWN on t
 
 test('the UP line after a failed ping says that the ping passed', async () => {
   const w = await world();
-  const run = launch(w, { command: ['shop'] }, FAST);
+  const run = launch(w, { command: ['shop'], verbose: true }, FAST);
   await ready(run);
   w.cli.mode({ code: 1, stderr: 'gone\n' });
   await waitFor(() => /shop +DOWN +gone/.test(run.proc.stderr.text), 10000, 'the DOWN line');

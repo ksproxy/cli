@@ -227,7 +227,7 @@ Add the `allow` rules of the calls the agent may make, as on any target.
 - **The words.** Write `ping` as the agent writes a command. It takes at most 4096 bytes, split on spaces and tabs, with no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
 - **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it.
 - **The reason** is the first line that the program printed on standard error, else on standard output. An empty line is passed over.
-- **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line. The next one that passes logs `UP` with `the ping passed`.
+- **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line. The next one that passes logs `UP` with `the ping passed`. `start` shows these two texts with `-v`; the log file has them without it.
 - **It is your command.** It is not matched against `allow` or `block`, and it is never reviewed. It is not a call in the audit log. Calls of the agent are decided as without `ping`, also while the target is `DOWN`.
 - **It runs as a call runs.** The fixed `args` come first. It has the private folder, the environment and the secrets of a call. It has the output limit and a time limit of 30 seconds. A ping that prints more than the output limit fails.
 - **One at a time.** One ping of a target runs at a time.

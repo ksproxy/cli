@@ -15,9 +15,9 @@ import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 
 const TS = '2026-11-21T02:05:07.000Z';
-const line = (more) => logLine({
+const line = (more, options = {}) => logLine({
   ts: TS, target: 't', decision: 'allowed', exitCode: 0, ...more,
-}, {}).slice(10);
+}, options).slice(10);
 const call = (more) => line({ event: 'call', command: 'orders list', ...more });
 
 test('a call of an own kind shows its label and its command', () => {
@@ -48,7 +48,8 @@ test('a line of an own call never shows a label of ksproxy: it shows the first s
 });
 
 test('a line with no tool shows its label when it has the shape of one, else --', () => {
-  const up = (kind) => line({ event: 'target_up', kind, message: 'm' });
+  // Without verbose the line of a target ends after UP.
+  const up = (kind) => line({ event: 'target_up', kind, message: 'm' }, { verbose: true });
   assert.equal(up('shop'), 'shop  t           UP                m');
   assert.equal(up('wh'), 'wh    t           UP                m');
   assert.equal(up('bogus'), '--    t           UP                m');
