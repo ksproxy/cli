@@ -47,6 +47,10 @@ The tests are in `tests/expose.rs`, with recorded answers (`the_recorded_answers
 | exposedOf with entries null, for --all-projects --all, gives everything | the same |
 | countText counts the exposed targets of an inventory and names them | the_exposed_targets_are_counted_and_named |
 
+## A kind of the owner against Node
+
+`own_recorded.rs` plays `own/cases.json.gz`, recorded by `node rust/crates/agent/tests/own/make.mjs`: `AGENT.md`, the tool lists, the calls of `ksproxy mcp`, of a caller of `ksproxy expose`, of `start` (with the reviewer) and of the server of every project, their log lines, and the list of `expose`. The texts that a kind gives are recorded with it.
+
 ## test/own-expose.test.js
 
 | Case | Covered by |
