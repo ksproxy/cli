@@ -2154,11 +2154,12 @@ async fn an_extra_ca_file_without_a_path_or_with_a_relative_one_is_a_usage_error
 #[tokio::test(flavor = "multi_thread")]
 async fn start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once() {
     const NAME: &str = "start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once";
-    let home = std::env::temp_dir().join(format!("ksp-flag-home-{}", std::process::id()));
-    std::fs::create_dir_all(home.join("certs")).unwrap();
-    let home = std::fs::canonicalize(home).unwrap();
-    let home = home.to_str().unwrap().to_owned();
-    if alone_with(NAME, &[("HOME", &home)]) {
+    // The home folder is made and removed by the first process; the one of the test has it in HOME.
+    if std::env::var("KSP_ALONE").map_or(true, |name| name != NAME) {
+        let home = std::env::temp_dir().join(format!("ksp-flag-home-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("certs")).unwrap();
+        let home = std::fs::canonicalize(home).unwrap();
+        assert!(alone_with(NAME, &[("HOME", home.to_str().unwrap())]));
         std::fs::remove_dir_all(&home).ok();
         return;
     }
