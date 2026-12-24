@@ -83,8 +83,12 @@ async fn mcp_speaks_on_standard_input_and_output_and_says_the_rest_on_standard_e
     let world = World::new("mcp", &inventory);
     let dir = ksp_base::paths::session_dir(&world.env).unwrap();
     ksp_base::paths::ensure_dir(&dir).unwrap();
+    // A folder that holds no program folder: those of the PATH that lie inside it are left out, and /usr holds
+    // /usr/bin, where a Mac has `true`.
+    let work = world.at("work");
+    std::fs::create_dir_all(&work).unwrap();
     let session = json!({"version": 1, "pid": std::process::id(), "startedAt": "2026-12-05T00:00:00.000Z",
-        "targets": [{"kind": "local", "name": "work", "description": "", "allow": ["true"], "cwd": "/usr",
+        "targets": [{"kind": "local", "name": "work", "description": "", "allow": ["true"], "cwd": work,
             "path": "/usr/bin:/bin", "protected": [], "state": "up"}]});
     ksp_base::session::write_session(&dir, &session).unwrap();
     // A folder where the log goes: each call says on standard error that it cannot write its line.
