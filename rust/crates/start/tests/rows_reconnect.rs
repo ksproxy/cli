@@ -1114,6 +1114,25 @@ async fn a_call_that_ends_within_the_wait_is_answered_and_another_target_is_call
     assert_eq!(run.stop().await.0, Ok(0));
 }
 
+// The stop waits for the health round that runs, and what that round finds meanwhile is not said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_probe_that_answers_down_after_the_stop_says_no_down_line() {
+    let run = ready(vec![target("a1")], &[]).await;
+    let control = run.control.clone();
+    let earlier = control.probes_of("a1", None);
+    control.hold_probes(true);
+    control.get().probe_down = true;
+    run.wait("a held probe", || control.probes_of("a1", None) > earlier)
+        .await;
+    run.term.signals.send(ksp_start::signals::Signal::Interrupt);
+    run.wait("the end of the screen", || run.term.err.text().contains("CLOSING"))
+        .await;
+    control.hold_probes(false);
+    let (code, out, err) = run.term.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    assert!(!err.contains("DOWN") && !out.contains("DOWN"), "{err}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_health_check_drops_the_result_of_a_probe_of_the_old_entry() {
     let run = ready(vec![target("a1"), target("a2")], &[]).await;
