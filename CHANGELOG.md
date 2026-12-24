@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking: a key written twice is refused:** the inventory refuses a key that is written twice in any object of the file, with the text `"allow" is written twice, again at line L, column C: keep one`. The top level, `targets`, `portforwards` and `kinds` keep their text, which ends in `: put both into one`.
+- **Breaking: a key written twice is refused:** the inventory refuses a key that is written twice in any object of the file, with the text `"allow" is written twice, again at line L, column C: keep one`. The top level, `targets` and `portforwards` keep their text, which ends in `: put both into one`; `kinds` has the same text.
 - **A `DOWN` or `UP` line of `start` ends after the word.** The reason, and any text behind `UP`, shows with `-v`. It stays in the log file, in `ksproxy log`, on the web page and in the box of the target of `start --interactive`. See [the log](docs/COMMANDS.md#the-log).
 - **The box of `v` in `start --interactive` is a popup:** rounded corners, the title on top, the keys below, the screen behind it dimmed. A text longer than the box has a scroll bar and `1-8 of 23`; `PgUp`, `PgDn`, `Home` and `End` move it too. The box of a `DOWN` or `UP` row shows `reason:`. See [the box](docs/START-INTERACTIVE.md#the-box).
 
@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Kinds of your own:** `"kinds": { "shop": { "program": ... } }` in the inventory gives your program its own targets under `targets.shop` and its own tool `shop_exec`. See [Kinds of your own](docs/kinds/own.md).
 - **A ping for a `command` target:** `ping` is one command of your own that runs when the target opens and then every `pingEvery` seconds. A ping that fails skips the target or logs `DOWN` with what the program printed. See [Ping](docs/kinds/command.md#ping).
 - **The `cassandra` kind** (label `cass`, tool `cassandra_query`): one CQL statement at a time on Cassandra or ScyllaDB through Cassandra's `cqlsh` (`KSPROXY_CQLSH`), read-only by default. With `"tls": "require"` or `"verify"` ksproxy makes the TLS connection itself. See [docs/kinds/cassandra.md](docs/kinds/cassandra.md).
-- **The `oracle` kind** (label `ora`, tool `oracle_query`): one SQL statement at a time on an Oracle database, through `sqlplus` of Oracle Instant Client (`KSPROXY_SQLPLUS`), read-only by default. With `tls` or `caFile`, ksproxy connects to a TCPS listener with TLS itself and checks the certificate. See [docs/kinds/oracle.md](docs/kinds/oracle.md).
+- **The `oracle` kind** (label `ora`, tool `oracle_query`): one SQL statement at a time on an Oracle database, through `sqlplus` of Oracle Instant Client (`KSPROXY_SQLPLUS`), read-only by default. With `"tls": "require"` or `"verify"`, or a `caFile`, ksproxy makes the TLS connection to a TCPS listener itself; `verify`, the default with a `caFile`, checks the certificate. See [docs/kinds/oracle.md](docs/kinds/oracle.md).
 - **The `mssql` kind** (label `ms`, tool `mssql_query`): one statement at a time on SQL Server or Azure SQL, through Microsoft's Go `sqlcmd` (`KSPROXY_SQLCMD`), read-only by default. See [docs/kinds/mssql.md](docs/kinds/mssql.md).
 
 ## [0.28.0] - 2026-12-23
