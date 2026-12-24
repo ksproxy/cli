@@ -310,12 +310,12 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | writeBundle writes the CAs of before, the system ones, then the extra ones, mode 0600; without a result nothing; removeBundle never throws | not this part: `src/trust.js` |
 | psqlInvocation and mysqlInvocation take the bundle only where no caFile is named; nothing else changes | `replay`, 15 |
 | the opening line and the way out of a certificate that did not verify name the extra CAs only for a target that uses them | `replay`, 29 |
-| open: only a verify target without a caFile checks TLS with the bundle and keeps it; the others are what they were | `replay`, 24 |
-| perform and doctor: the bundle that open kept, or for the trial before open the bundle of the context | `replay`, 14 |
-| start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops | `replay`, 129 |
-| a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs | `replay`, 17 |
-| start --all writes one bundle in the session folder of each project, and removes each when it stops | `replay`, 42 |
-| doctor writes the bundle in its temporary folder before the targets open, uses it as start does, and removes it at the end | `replay`, 73 |
+| open: only a verify target without a caFile checks TLS with the bundle and keeps it; the others are what they were | `replay`, 24; `calls_postgres::only_a_verify_target_without_a_ca_file_opens_with_the_bundle_and_keeps_it`, `calls_mysql::mysql_opens_a_verify_target_with_the_bundle_keeps_it_and_the_trial_takes_that_of_the_context` |
+| perform and doctor: the bundle that open kept, or for the trial before open the bundle of the context | `replay`, 14; `calls_postgres::a_call_and_the_check_use_the_bundle_that_open_kept_and_the_trial_that_of_the_context`, the mysql test above |
+| start writes the bundle before the targets open, mode 0600, uses it only for verify without a caFile, and removes it when it stops | part start: `start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_stops` (start/tests/kinds_sql_trust.rs) |
+| a start that ends before READY removes the bundle too; a certificate that does not verify says the way out with the extra CAs | part start: `a_start_that_ends_before_ready_removes_the_bundle_too` (start/tests/kinds_sql_trust.rs) |
+| start --all writes one bundle in the session folder of each project, and removes each when it stops | part start: `start_of_several_projects_writes_one_bundle_for_each_and_removes_each` (start/tests/kinds_sql_trust.rs) |
+| doctor writes the bundle in its temporary folder before the targets open, uses it as start does, and removes it at the end | part commands: `doctor_writes_the_bundle_in_its_own_folder_uses_it_as_start_does_and_removes_it` (commands/tests/cli/doctor.rs) |
 
 ## test/kinds-contract.test.js
 
