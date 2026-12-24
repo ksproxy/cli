@@ -135,6 +135,7 @@ impl Start {
             extra_ca_bundle: None,
             verbose: self.verbose,
             in_screen: false,
+            checking: false,
         };
         kind.open(target, ctx).await.map_err(|failed| failed.error)
     }

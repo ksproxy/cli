@@ -899,6 +899,7 @@ mod tests {
             extra_ca_bundle: None,
             verbose: false,
             in_screen: false,
+            checking: false,
         };
         let target = object(json!({"name": "say"}));
         assert_eq!(

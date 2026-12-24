@@ -280,6 +280,7 @@ async fn ask(ask: Ask<'_>) -> std::io::Result<Output> {
         max_bytes: ask.max_bytes,
         stop: Some(ask.stop),
         kill_at_limit: ask.kill_at_limit,
+        files: &[],
         input: None,
     })
     .await

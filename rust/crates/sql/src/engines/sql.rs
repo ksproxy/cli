@@ -70,6 +70,12 @@ pub enum Dialect {
     Postgres,
     Mysql,
     Sqlite,
+    /// Cassandra, through cqlsh. The reader of these three is that of leaf rust-029-sql-reader.
+    Cql,
+    /// SQL Server, through sqlcmd.
+    Tsql,
+    /// Oracle, through sqlplus.
+    Oracle,
 }
 
 impl Dialect {
@@ -78,6 +84,9 @@ impl Dialect {
             "postgres" => Some(Dialect::Postgres),
             "mysql" => Some(Dialect::Mysql),
             "sqlite" => Some(Dialect::Sqlite),
+            "cql" => Some(Dialect::Cql),
+            "tsql" => Some(Dialect::Tsql),
+            "oracle" => Some(Dialect::Oracle),
             _ => None,
         }
     }
@@ -87,6 +96,9 @@ impl Dialect {
             Dialect::Postgres => "postgres",
             Dialect::Mysql => "mysql",
             Dialect::Sqlite => "sqlite",
+            Dialect::Cql => "cql",
+            Dialect::Tsql => "tsql",
+            Dialect::Oracle => "oracle",
         }
     }
 }

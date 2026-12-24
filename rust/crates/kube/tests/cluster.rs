@@ -830,6 +830,7 @@ fn context<'a>(world: &'a World, secrets: &'a Env, ssh: Arc<dyn SshConnections>)
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     }
 }
 

@@ -259,6 +259,19 @@ pub fn psql_bin(env: &Env) -> String {
     program(env, "KSPROXY_PSQL", "psql")
 }
 
+/// The cqlsh of Apache Cassandra.
+pub fn cqlsh_bin(env: &Env) -> String {
+    program(env, "KSPROXY_CQLSH", "cqlsh")
+}
+
+pub fn sqlcmd_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SQLCMD", "sqlcmd")
+}
+
+pub fn sqlplus_bin(env: &Env) -> String {
+    program(env, "KSPROXY_SQLPLUS", "sqlplus")
+}
+
 /// `client` is the target's "client": mysql or mariadb.
 pub fn mysql_bin(env: &Env, client: &str) -> String {
     program(env, "KSPROXY_MYSQL", client)

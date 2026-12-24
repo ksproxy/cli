@@ -228,6 +228,8 @@ fn pattern_quotes(dialect: Dialect) -> &'static [(char, char)] {
         Dialect::Postgres => &[('\'', '\''), ('"', '"')],
         Dialect::Mysql => &[('\'', '\''), ('"', '"'), ('`', '`')],
         Dialect::Sqlite => &[('\'', '\''), ('"', '"'), ('`', '`'), ('[', ']')],
+        Dialect::Cql | Dialect::Oracle => &[('\'', '\''), ('"', '"')],
+        Dialect::Tsql => &[('\'', '\''), ('"', '"'), ('[', ']')],
     }
 }
 

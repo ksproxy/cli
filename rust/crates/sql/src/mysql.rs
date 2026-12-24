@@ -252,6 +252,7 @@ async fn client_family(check: ClientCheck<'_>) -> Result<Option<String>, Failure
         max_bytes: VERSION_MAX_BYTES,
         stop: Some(check.stop),
         kill_at_limit: false,
+        files: &[],
         input: None,
     })
     .await;

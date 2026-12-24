@@ -19,6 +19,7 @@ use ksp_base::trust::{MAX_FILE_BYTES, ReadError, read_limited_file};
 use ksp_base::{Object, js, refs};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 // The old fields of a sample that name a variable, by the key of credentials that replaces each.
 const SAMPLE_KEYS: [(&str, &str); 5] = [
@@ -46,6 +47,8 @@ pub struct Inventory {
     files: Vec<String>,
     warnings: Vec<(String, Vec<String>)>,
     forwards: Forwards,
+    // The kinds that the file defines (`keepKinds`).
+    own: Vec<Arc<dyn Kind>>,
 }
 
 // The routes of a command can hold the paths of keys.
@@ -66,6 +69,11 @@ fn route_files(route: &Object) -> impl Iterator<Item = String> {
 }
 
 impl Inventory {
+    /// `kindsOf`: the kinds of ksproxy, `kinds`, then those of this inventory.
+    pub fn kinds(&self, kinds: &Kinds) -> Kinds {
+        kinds.with_own(&self.own)
+    }
+
     /// The targets of each kind, then `reviewers`, `extraCaFiles` and `secrets`.
     pub fn targets(&self) -> &Object {
         &self.targets
@@ -638,6 +646,7 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
         files: checking.credentials.files,
         warnings: checking.credentials.warnings,
         forwards,
+        own: Vec::new(),
     })
 }
 

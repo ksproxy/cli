@@ -340,6 +340,8 @@ pub struct OpenCtx<'a> {
     pub verbose: bool,
     /// The full screen of `start` is shown (kubernetes).
     pub in_screen: bool,
+    /// `ksproxy doctor`: a kind may leave to its check what open would run, as the command kind its ping.
+    pub checking: bool,
 }
 
 impl fmt::Debug for OpenCtx<'_> {
@@ -467,6 +469,17 @@ pub enum TunnelWay {
     Runs,
 }
 
+/// How the health loop asks `probe` of a target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeEvery {
+    /// In the round of all targets: a kind without `probeEvery`.
+    Round,
+    /// Not at all: a kind with `probeEvery` that gives none for this target has nothing to probe.
+    Never,
+    /// On a timer of its own, every so many seconds.
+    Seconds(u64),
+}
+
 /// A kind of target: each field of docs/KINDS.md. A function with a body is optional there; the body does what the core
 /// does without it.
 pub trait Kind: Send + Sync {
@@ -475,6 +488,30 @@ pub trait Kind: Send + Sync {
     fn names(&self) -> &'static Names;
 
     fn tool(&self) -> &'static Tool;
+
+    /// `baseOf`: the key of the kind whose fields and formats this kind has; another than its own for a kind that the
+    /// owner defines in the inventory.
+    fn base_key(&self) -> &'static str {
+        self.names().key
+    }
+
+    /// `ownKind` of src/kinds/own.js, which the command kind alone gives: a kind of the owner under `name`, from a
+    /// definition of `kinds` that was checked, or an empty one (a session file holds no program).
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        let _ = (name, label, description, definition);
+        None
+    }
+
+    /// The description that the owner wrote for a kind of its own.
+    fn own_description(&self) -> Option<&str> {
+        None
+    }
 
     /// `tool.definition`: the entry of `tools/list`.
     fn definition(&self) -> Value;
@@ -590,6 +627,18 @@ pub trait Kind: Send + Sync {
     fn session_files(&self, opened: &[&Opened], env: &Env) -> Vec<SessionFile> {
         let _ = (opened, env);
         Vec::new()
+    }
+
+    /// The text of the UP line when the target is back, where it is not `back_message`.
+    fn up_message(&self, opened: &Opened) -> Option<String> {
+        let _ = opened;
+        None
+    }
+
+    /// `probeEvery`: how the health loop asks `probe` of an opened target.
+    fn probe_every(&self, opened: &Opened) -> ProbeEvery {
+        let _ = opened;
+        ProbeEvery::Round
     }
 
     /// "up" or any other word. Not asked of a brokered kind.
@@ -791,6 +840,7 @@ pub trait Kind: Send + Sync {
 }
 
 /// The list of kinds, in the order of src/kinds/index.js. Every function that reads `KINDS` there takes it; `ksp_kinds::all()` makes it.
+#[derive(Clone)]
 pub struct Kinds(pub Vec<Arc<dyn Kind>>);
 
 impl Kinds {
@@ -801,6 +851,11 @@ impl Kinds {
     /// The kind of a key, to take into a task that is spawned (`perform`, `close`).
     pub fn shared(&self, key: &str) -> Option<Arc<dyn Kind>> {
         self.0.iter().find(|kind| kind.names().key == key).cloned()
+    }
+
+    /// These kinds, then the own kinds of an inventory or a session.
+    pub fn with_own(&self, own: &[Arc<dyn Kind>]) -> Kinds {
+        Kinds(self.0.iter().chain(own).cloned().collect())
     }
 
     pub fn by_key(&self, key: &str) -> Option<&dyn Kind> {
@@ -1626,6 +1681,7 @@ mod tests {
             extra_ca_bundle: None,
             verbose: false,
             in_screen: false,
+            checking: false,
         };
         assert!(format!("{open:?}").contains("/run/x"));
         assert!(kind.open(&target, open).await.is_ok());

@@ -41,6 +41,7 @@ fn open(target: &Value, secrets: &Env) -> Value {
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     match now(RedisKind.open(&target, ctx)) {
         Ok(opened) if opened.notes.is_empty() => json!({ "ok": true, "extras": opened.extras }),

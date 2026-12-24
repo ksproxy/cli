@@ -266,6 +266,7 @@ impl World {
             extra_ca_bundle: None,
             verbose: self.verbose,
             in_screen: false,
+            checking: false,
         };
         kind.open(target, ctx).await.map_err(|failed| failed.error)
     }
@@ -465,6 +466,7 @@ async fn an_oauth_target_without_the_login_of_the_run_is_not_logged_in() {
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     let failed = kind.open(&target, ctx).await.map(|_| ()).expect_err("skipped");
     assert_eq!(failed.error, NOT_LOGGED_IN);

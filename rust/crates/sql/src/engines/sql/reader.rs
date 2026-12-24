@@ -33,6 +33,8 @@ fn quotes(dialect: Dialect) -> &'static str {
         Dialect::Postgres => "'\"",
         Dialect::Mysql => "'\"`",
         Dialect::Sqlite => "'\"`[",
+        Dialect::Cql | Dialect::Oracle => "'\"",
+        Dialect::Tsql => "'\"[",
     }
 }
 
@@ -59,6 +61,8 @@ fn backslash_why(dialect: Dialect) -> &'static str {
     match dialect {
         Dialect::Postgres => "postgres reads it as an escape when standard_conforming_strings is off",
         Dialect::Mysql => "mysql reads it as an escape",
+        // These read a backslash as a plain character, and the reader must too (rust-029-sql-reader).
+        Dialect::Cql | Dialect::Tsql | Dialect::Oracle => "not read yet",
         Dialect::Sqlite => {
             "sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant"
         }
@@ -260,6 +264,8 @@ fn quote_a_name(dialect: Dialect) -> &'static str {
         Dialect::Postgres => "\"...\"",
         Dialect::Mysql => "backticks",
         Dialect::Sqlite => "\"...\", backticks or [...]",
+        Dialect::Cql | Dialect::Oracle => "\"...\"",
+        Dialect::Tsql => "[...] or \"...\"",
     }
 }
 

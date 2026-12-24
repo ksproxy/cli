@@ -23,6 +23,9 @@ use ksp_base::{Env, Object, js, paths, shared};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
+
+mod own;
 
 const COMMAND_KEYS: [&str; 8] = [
     "name",
@@ -307,10 +310,10 @@ pub fn has_lookaround(source: &str) -> bool {
 }
 
 /// A flag written inside a lookaround would count as written by the pattern, so such a rule is refused here.
-fn check_command_allow(entry: &Object, place: &str) -> Checked<Vec<String>> {
+fn check_command_allow(entry: &Object, place: &str, key: &str) -> Checked<Vec<String>> {
     if entry.get("allow").and_then(Value::as_str) == Some("any") {
         return Err(InventoryError(format!(
-            "{place}: allow: \"any\" is not supported for command targets; list the commands"
+            "{place}: allow: \"any\" is not supported for {key} targets; list the commands"
         )));
     }
     let checked = checks::check_allow(entry, place, false, false)?;
@@ -323,7 +326,7 @@ fn check_command_allow(entry: &Object, place: &str) -> Checked<Vec<String>> {
     for (i, rule) in rules.iter().enumerate() {
         if is_regex_rule(rule) && has_lookaround(regex_source(rule)) {
             return Err(InventoryError(format!(
-                "{place}: allow[{i}]: a regex rule of a command target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows"
+                "{place}: allow[{i}]: a regex rule of a {key} target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows"
             )));
         }
     }
@@ -586,6 +589,7 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
         max_bytes: ctx.max_bytes,
         stop: Some(ctx.stop),
         kill_at_limit: true,
+        files: &[],
         input: None,
     })
     .await
@@ -604,6 +608,31 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
 
 fn program_of(target: &Object) -> &str {
     target.get("program").and_then(Value::as_str).unwrap_or_default()
+}
+
+/// `validate` of the command kind under the key `key`: that of command, or of a kind of the owner.
+fn validate_as(key: &str, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
+    checks::check_keys(entry, &COMMAND_KEYS, place)?;
+    let program = checks::check_program(entry.get("program").unwrap_or(&Value::Null), place)?;
+    let args = check_args(entry.get("args"), place)?;
+    let (env, plain) = check_env(entry.get("env"), place)?;
+    let allow = check_command_allow(entry, place, key)?;
+    let block = checks::check_block(entry, place)?;
+    let description = entry.get("description").filter(|d| !d.is_null()).cloned();
+    let mut target = Object::new();
+    let mut put = |key: &str, value: Value| target.insert(key.to_owned(), value);
+    put("kind", key.into());
+    put("name", entry.get("name").cloned().unwrap_or(Value::Null));
+    put("program", program.into());
+    put("args", args.into());
+    put("env", env.into());
+    put("plainEnv", plain.into());
+    put("description", description.unwrap_or_else(|| "".into()));
+    put("allow", allow.clone().into());
+    put("block", block.into());
+    let allow = Allow::Rules(allow);
+    target.extend(checks::check_review(entry, place, ctx.reviewers, &allow, false)?);
+    Ok(target)
 }
 
 /// The custom command kind.
@@ -653,27 +682,7 @@ impl Kind for CommandKind {
     }
 
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
-        checks::check_keys(entry, &COMMAND_KEYS, place)?;
-        let program = checks::check_program(entry.get("program").unwrap_or(&Value::Null), place)?;
-        let args = check_args(entry.get("args"), place)?;
-        let (env, plain) = check_env(entry.get("env"), place)?;
-        let allow = check_command_allow(entry, place)?;
-        let block = checks::check_block(entry, place)?;
-        let description = entry.get("description").filter(|d| !d.is_null()).cloned();
-        let mut target = Object::new();
-        let mut put = |key: &str, value: Value| target.insert(key.to_owned(), value);
-        put("kind", "command".into());
-        put("name", entry.get("name").cloned().unwrap_or(Value::Null));
-        put("program", program.into());
-        put("args", args.into());
-        put("env", env.into());
-        put("plainEnv", plain.into());
-        put("description", description.unwrap_or_else(|| "".into()));
-        put("allow", allow.clone().into());
-        put("block", block.into());
-        let allow = Allow::Rules(allow);
-        target.extend(checks::check_review(entry, place, ctx.reviewers, &allow, false)?);
-        Ok(target)
+        validate_as(NAMES.key, entry, place, ctx)
     }
 
     fn secrets(&self, target: &Object) -> Secrets {
@@ -882,6 +891,22 @@ impl Kind for CommandKind {
     }
 
     fn agent_section(&self, target: &Object) -> String {
+        section(target, "Command target", TOOL.name)
+    }
+
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        Some(Arc::new(own::OwnKind::new(name, label, description, definition)))
+    }
+}
+
+/// The section of `AGENT.md` of a target of the command kind, or of a kind of the owner.
+fn section(target: &Object, title: &str, tool: &str) -> String {
         let name = shown(target, "name");
         let description = if target.get("description").is_some_and(js::is_truthy) {
             format!(" - {}", shown(target, "description"))
@@ -890,10 +915,10 @@ impl Kind for CommandKind {
         };
         let allow = Allow::read(target.get("allow").unwrap_or(&Value::Null)).unwrap_or(Allow::Rules(Vec::new()));
         let mut lines = vec![
-            format!("### Command target `{name}`{description}"),
+            format!("### {title} `{name}`{description}"),
             String::new(),
             format!(
-                "- Tool: `command_exec` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
+                "- Tool: `{tool}` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
             ),
             format!("- Allowed commands: {}", describe_allow(&allow)),
         ];
@@ -912,5 +937,4 @@ impl Kind for CommandKind {
             lines.push(shared::REVIEWED.to_owned());
         }
         lines.join("\n")
-    }
 }

@@ -69,6 +69,7 @@ fn open(target: &Value, env: &Env) -> Value {
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     match now(CommandKind.open(&target, ctx)) {
         Ok(opened) => json!({ "ok": true, "extras": opened.extras }),
