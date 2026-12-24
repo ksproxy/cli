@@ -13,6 +13,7 @@ use ksp_start::targets::Picker;
 
 use crate::common::{Keep, World, host};
 use crate::doctor::until;
+use crate::ports::free_port;
 use crate::secrets::Fake;
 use crate::vault::lock;
 
@@ -205,14 +206,6 @@ fn served() -> World {
         "portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": free_port()}]},
     }));
     w
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 #[tokio::test(flavor = "multi_thread")]

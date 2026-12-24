@@ -13,6 +13,9 @@ mod golden;
 mod list;
 mod other;
 mod portforward;
+// The one way of all tests to a port: below the system's range, claimed across test programs.
+#[path = "../../../start/tests/support/ports.rs"]
+mod ports;
 mod project;
 mod random;
 mod review;

@@ -378,6 +378,17 @@ impl Stream for Terminal {
     }
 }
 
+// If the terminal gives its keys one by one, and Ctrl-C as a key.
+fn raw(terminal: &std::fs::File) -> bool {
+    // SAFETY: termios is a plain C struct that tcgetattr fills; all zeros is a value of it.
+    #[allow(unsafe_code)]
+    let mut set: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: the descriptor is open, and tcgetattr writes into the struct.
+    #[allow(unsafe_code)]
+    let got = unsafe { libc::tcgetattr(terminal.as_raw_fd(), &raw mut set) };
+    got == 0 && set.c_lflag & (libc::ICANON | libc::ISIG) == 0
+}
+
 // The two ends of a new terminal: what is written to the first is typed on the second.
 fn pty() -> (std::fs::File, std::fs::File) {
     let (mut master, mut slave) = (0, 0);
@@ -415,8 +426,11 @@ async fn interactive_opens_the_screen_and_gives_the_terminal_back() {
     let words = ["start", "--all", "-i"].map(str::to_owned).to_vec();
     let env = w.env.clone();
     let done = tokio::spawn(async move { run_with(words, env, made).await });
-    until("the full screen", || lock(&err.0).contains(FULL)).await;
-    // What the terminal writes back is read, so that nothing waits on a full terminal.
+    // The screen writes this before it sets raw mode: a Ctrl-C typed in between would be lost.
+    until("the full screen in raw mode", || {
+        lock(&err.0).contains(FULL) && raw(&slave)
+    })
+    .await;
     master.write_all(b"\x03").unwrap();
     until("the run to end", || done.is_finished()).await;
     assert_eq!(done.await.unwrap(), 0, "{}", lock(&err.0));
@@ -443,11 +457,7 @@ async fn expose_answers_for_what_it_serves_only() {
         {"name": "db1", "host": "db1.example.com", "allow": ["uptime"]},
     ]}));
     let session = Running::new(&w, &["start", "--all"]).await;
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = crate::ports::free_port();
     let out = Arc::new(Terminal::default());
     let signals = ProcessSignals::listen().unwrap();
     let mut made = host(Arc::default(), Arc::default());

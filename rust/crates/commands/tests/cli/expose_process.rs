@@ -9,7 +9,8 @@ use ksp_base::{Env, exec, js, started};
 use serde_json::json;
 
 use crate::common::{World, kinds};
-use crate::expose_more::{free_port, post, session, world};
+use crate::expose_more::{post, session, world};
+use crate::ports::free_port;
 
 // The words of the command line, one a line, when this process is the one that runs them.
 const WORDS: &str = "KSPROXY_TEST_EXPOSE_WORDS";
@@ -158,7 +159,9 @@ async fn a_pipe_that_is_closed_ends_it_with_1() {
     let world = world();
     let mut running = run(&world, "default/ssh");
     // The reader goes: the next line, that of the first message of an address, cannot be written.
-    running.out = None;
+    // Under the lock of every spawn: a child of another test that is forked and has not yet run its program holds a
+    // copy of the reading end, and a write would still succeed.
+    started::spawn_alone(|| running.out = None);
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
     post(running.port, "/mcp", &running.token, &message).await;
     assert_eq!(running.code().await, Some(1));

@@ -16,7 +16,8 @@ use serde_json::{Map, Value, json};
 use tokio::task::JoinSet;
 
 use crate::common::{World, host};
-use crate::expose_more::{Out, free_port, post, words};
+use crate::expose_more::{Out, post, words};
+use crate::ports::free_port;
 
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/expose-ssh.sh");
 

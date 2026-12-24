@@ -19,11 +19,8 @@ use serde_json::{Value, json};
 
 use crate::common::{Keep, Ran, World, host, is_root};
 use crate::doctor::until;
+use crate::ports::free_port;
 use crate::vault::lock;
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
 
 fn ssh_target(name: &str) -> Value {
     json!({"name": name, "host": format!("{name}.example.com"), "description": "a box", "allow": ["uptime", "slow", "cat *"]})
@@ -973,7 +970,7 @@ async fn projects_without_a_target_are_left_out_and_said_only_when_none_is_left(
     let w = Bench::new();
     w.project(
         "ports",
-        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "192.0.2.20:5432", "localPort": 15432}], "kubernetes": []}}),
+        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "192.0.2.20:5432", "localPort": free_port()}], "kubernetes": []}}),
     );
     w.project("empty", json!({}));
     assert_eq!(
