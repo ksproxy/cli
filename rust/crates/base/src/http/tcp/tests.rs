@@ -110,3 +110,13 @@ async fn a_failed_connection_has_the_code_that_node_gives_it() {
     let none = connect_resolved(async { Ok(Vec::new()) }).await.unwrap_err();
     assert_eq!(code_of(&none), Some("ENOTFOUND"));
 }
+
+// The words of a failed lookup are those of the C library: glibc and macOS say one thing, musl another.
+#[test]
+fn a_lookup_to_try_again_is_known_by_the_words_of_each_library() {
+    let code = |words: &str| lookup_code(&format!("failed to lookup address information: {words}"));
+    assert_eq!(code("Temporary failure in name resolution"), "EAI_AGAIN");
+    assert_eq!(code("Try again"), "EAI_AGAIN");
+    assert_eq!(code("Name or service not known"), "ENOTFOUND");
+    assert_eq!(code("Name does not resolve"), "ENOTFOUND");
+}

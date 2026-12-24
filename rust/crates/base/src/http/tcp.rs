@@ -87,16 +87,20 @@ async fn connect_resolved(resolve: impl Future<Output = io::Result<Vec<SocketAdd
     in_turn(in_order(resolve.await?), ATTEMPT, TcpStream::connect).await
 }
 
+/// The library gives no number for a failed lookup, only its words.
+fn lookup_code(words: &str) -> &'static str {
+    if words.contains("Temporary failure") || words.contains("Try again") {
+        "EAI_AGAIN"
+    } else {
+        "ENOTFOUND"
+    }
+}
+
 /// A connection to `host`, a name or an address, at `port`. The caller sets the limit of the whole.
 pub async fn connect_tcp(host: &str, port: u16) -> io::Result<TcpStream> {
     let resolve = async {
         let found = tokio::net::lookup_host((host, port)).await.map_err(|error| {
-            // The library gives no number for a failed lookup, only its words.
-            let code = if error.to_string().contains("Temporary failure") {
-                "EAI_AGAIN"
-            } else {
-                "ENOTFOUND"
-            };
+            let code = lookup_code(&error.to_string());
             coded(error.kind(), code, error.to_string())
         })?;
         Ok(found.collect())
