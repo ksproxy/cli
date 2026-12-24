@@ -350,8 +350,8 @@ async fn answer(kinds: &Arc<Kinds>, stderr: &Arc<dyn Stream>, end: &End, handed:
         only,
     } = handed;
     let loaded = kinds.clone();
-    let load = move |file: &str| -> Result<Object, InventoryError> {
-        load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
+    let load = move |file: &str| -> Result<(Kinds, Object), InventoryError> {
+        load_inventory(file, "ksproxy init", &loaded).map(|i| (i.kinds(&loaded), i.targets().clone()))
     };
     let load: &LoadInventory = &load;
     let say = |line: &str| {

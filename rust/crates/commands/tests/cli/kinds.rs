@@ -1401,8 +1401,9 @@ async fn the_list_of_tools_ends_with_that_of_echo() {
     let world = World::new();
     let kinds = with_echo();
     let loaded = kinds.clone();
-    let load =
-        move |file: &str| load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone());
+    let load = move |file: &str| {
+        load_inventory(file, "ksproxy init", &loaded).map(|i| (i.kinds(&loaded), i.targets().clone()))
+    };
     let project = OneProject {
         kinds: &kinds,
         link: &Link,
