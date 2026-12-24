@@ -194,7 +194,7 @@ fn a_host_that_node_26_keeps_from_the_proxy_does_not_go_to_it() {
     }
 }
 
-// What Node 24 says when it stops at its start, seen with `node bin/ksproxy.js --version`.
+// What Node 26.15.1, the Node of the released program, says when it stops at its start.
 #[test]
 fn a_proxy_address_that_stops_node_at_its_start_stops_here_with_its_words() {
     const SCHEME: &str = "Invalid URL protocol: the URL must start with `http:` or `https:`.";
@@ -231,6 +231,10 @@ fn a_proxy_address_that_stops_node_at_its_start_stops_here_with_its_words() {
         ("http://u:secretpw@proxy\n", "Invalid proxy URL: http://proxy/"),
         ("http://%zz@proxy", "URI malformed"),
         ("HTTP://%zz:pw@proxy", "URI malformed"),
+        ("HTTP://%zz@proxy", "URI malformed"),
+        ("HTTP://%zz@proxy/path", "URI malformed"),
+        ("socks://%zz@proxy", "URI malformed"),
+        ("ftp://%zz@proxy", "URI malformed"),
         ("http://proxy/path", "invalid url"),
         ("http://proxy?a", "invalid url"),
         ("http://proxy#a", "invalid url"),
@@ -246,7 +250,8 @@ fn a_proxy_address_that_stops_node_at_its_start_stops_here_with_its_words() {
         "http://proxy/",
         "http://proxy?",
         "http://u@proxy",
-        "HTTP://%zz@proxy",
+        "HTTP://:%zz@proxy",
+        "socks://:%zz@proxy",
         "socks5://proxy:1080",
         "socks://proxy",
     ] {

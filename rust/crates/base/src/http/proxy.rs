@@ -161,7 +161,8 @@ fn fetch_refuses(address: &str) -> Option<String> {
         return Some("Invalid URL".to_owned());
     };
     let (user, password) = (url.username(), url.password());
-    if !user.is_empty() && !password.is_empty() && !decodes(&user, &password) {
+    // Without a user name `fetch` makes no login, and decodes nothing.
+    if !user.is_empty() && !decodes(&user, &password) {
         return Some(URI_MALFORMED.to_owned());
     }
     match url.protocol().as_str() {
