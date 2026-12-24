@@ -521,6 +521,12 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | doctor never cuts a line to the terminal, and colours the status of every line with several projects, on a terminal | `no_line_is_cut_to_the_terminal_and_the_status_has_its_colour` |
 | the secrets of a project are hidden in each of its lines, with several projects too | `the_secrets_of_a_project_are_hidden_in_each_of_its_lines_with_several_projects` |
 
+## test/ssh-password-start.test.js, the helper of doctor
+
+| Case | Covered by |
+| --- | --- |
+| doctor: a helper that cannot start is a FAIL line of that project, not the end of the run | `a_helper_that_cannot_start_is_a_fail_line_of_its_project_and_the_next_is_checked` |
+
 ## test/trust-doctor.test.js
 
 | Case | Covered by |

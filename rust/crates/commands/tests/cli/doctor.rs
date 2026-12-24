@@ -357,6 +357,41 @@ async fn every_pre_check_of_start_fails_in_one_run_and_the_targets_it_can_reach_
     assert_eq!(w.doctor_folders(), Vec::<String>::new());
 }
 
+// test/ssh-password-start.test.js: doctor: a helper that cannot start is a FAIL line of that project, not the end of the
+// run
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_cannot_start_is_a_fail_line_of_its_project_and_the_next_is_checked() {
+    let mut w = Bench::with(&[]);
+    let ssh = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/ssh-no-ask.sh");
+    w.world.env.insert("KSPROXY_SSH".into(), ssh.into());
+    w.world.env.insert(VAULT_VAR.into(), VAULT_VALUE.into());
+    w.project(
+        "shop",
+        json!({"ssh": [{"name": "web1", "host": "web1.shop.example", "credentials": {"password": {"from": "secret", "key": VAULT_VAR}}, "allow": ["uptime"]}]}),
+    );
+    let r = w.doctor(&["--project", "shop,ops"]).await;
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    let lines = brief(&r.out);
+    assert_eq!(lines.len(), 8, "{}", r.out);
+    assert!(
+        lines[4].starts_with("-- shop sockets FAIL the ssh helper could not start: listen EADDRINUSE"),
+        "{}",
+        r.out
+    );
+    assert!(lines[4].ends_with("/s/ask-sock"), "{}", r.out);
+    assert_eq!(
+        lines[5..],
+        [
+            "ssh ops/web1 OK connected".to_owned(),
+            "loc ops/infra OK folder checks passed".to_owned(),
+            "2 of 3 targets OK".to_owned(),
+        ]
+    );
+    // Nothing of the project whose helper failed was opened.
+    assert_eq!(w.masters(), ["web1.ops.example"]);
+    assert_eq!(w.doctor_folders(), Vec::<String>::new());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn all_projects_checks_the_default_and_every_project_whatever_the_environment_names() {
     let mut w = Bench::new();
