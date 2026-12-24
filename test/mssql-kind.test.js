@@ -226,7 +226,15 @@ test('a read-only target takes texts that start with SELECT or WITH and hold no 
   assert.equal(reason('delete from dbo.t'), '"delete" can change data or the schema, and this target is read-only');
   assert.equal(reason('exec sp_who'), '"exec" can change data or the schema, and this target is read-only');
   assert.equal(reason('sp_who'), '"sp_who" can change data or the schema, and this target is read-only');
-  assert.equal(reason('(select 1)'), '"(" can change data or the schema, and this target is read-only');
+  for (const statement of ['(select 1)', '((select 1)) union (select 2)', '(with x as (select 1 as a) select a from x)']) {
+    assert.equal(allowed(statement, { allow: ['...'] }).allowed, true, statement);
+  }
+  assert.equal(reason('(select 1) drop table t'), '"drop" can change data or the schema, and this target is read-only');
+  assert.equal(reason('(delete from t)'), '"delete" can change data or the schema, and this target is read-only');
+  assert.equal(reason('( )'), '")" can change data or the schema, and this target is read-only');
+  assert.equal(allowed('select id from t order by id offset 10 rows fetch next 5 rows only').allowed, true);
+  assert.equal(reason('select next value for dbo.seq'), '"next" can change data or the schema, and this target is read-only');
+  assert.equal(allowed('select next value for dbo.seq', { readOnly: false }).allowed, true);
   for (const word of TSQL_STATEMENT_WORDS) {
     assert.equal(reason(`select 1 ${word} x`), `"${word}" can change data or the schema, and this target is read-only`);
     assert.equal(mssqlWriting(readStatement(`select 1 ${word} x`, 'tsql')), word);

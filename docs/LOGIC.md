@@ -19135,7 +19135,7 @@ flowchart TD
     D5 -->|"yes"| D6["blocked"]
     D5 -->|"no"| D7["decideStatement with NO_FINDINGS and mssqlWriting"]
     D7 --> D8{"mssqlWriting on a read-only target"}
-    D8 -->|"first word not select or with"| D9["that word can change data"]
+    D8 -->|"first word that is no bracket (firstInBrackets) not select or with"| D9["that word can change data"]
     D8 -->|"a word of TSQL_STATEMENT_WORDS"| D9
     D8 -->|"none"| D10["allowed by its rule"]
 ```

@@ -6,7 +6,7 @@ import {
   blockRuleWarnings, blockedStatement, decideStatement, sqlServiceKind, statementFieldWarnings,
 } from '../engines/sql-service.js';
 import {
-  SQLCMD_COMMANDS, readStatement, sqlRuleWarnings, tsqlStatementsAt,
+  SQLCMD_COMMANDS, firstInBrackets, readStatement, sqlRuleWarnings, tsqlStatementsAt,
 } from '../engines/sql.js';
 import { cleanStdout, newMarker, passed } from './marker.js';
 
@@ -88,10 +88,11 @@ function clientCommand(words) {
 }
 
 // SQL Server has no read-only setting, and T-SQL needs no ";" between two statements. So on a read-only target a text
-// starts with SELECT or WITH and holds, outside quotes, no word that can begin another statement. The word that the
-// refusal names, or undefined.
+// starts with SELECT or WITH, also in brackets, and holds, outside quotes, no word that can begin another statement.
+// The word that the refusal names, or undefined.
 export function mssqlWriting(words) {
-  if (!READ_STARTS.includes(words[0])) return words[0];
+  const first = firstInBrackets(words) ?? words[0];
+  if (!READ_STARTS.includes(first)) return first;
   const [at] = tsqlStatementsAt(words);
   return at === undefined ? undefined : words[at[0]];
 }

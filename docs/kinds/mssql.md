@@ -106,6 +106,7 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 - **No other value.** There is no `prefer`.
 - **Without TLS** the password and the rows are not encrypted on the way.
 - **`caFile`** names the CA, and makes `verify` the default. `sqlcmd` gets it as `SSL_CERT_FILE`, which it reads on Linux.
+- **On macOS** `sqlcmd` checks against the certificates of the system, so the CA must be in the keychain.
 - **`verify` without `caFile`** uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 - **Through a tunnel,** `verify` checks the name in `host`, not `127.0.0.1`.
 
@@ -133,7 +134,7 @@ On top of the [common refusals](../SQL-KINDS.md#how-a-statement-becomes-words), 
 
 ### What a read-only target refuses
 
-A text must start with `SELECT` or `WITH`. It may not hold, outside quotes, a word that can begin another statement, wherever it stands.
+A text must start with `SELECT` or `WITH`, also inside brackets. It may not hold, outside quotes, a word that can begin another statement, wherever it stands.
 
 ```text
 $ ksproxy check mssql crm-db "select * from dbo.customers where id = 7 delete from dbo.customers"
@@ -141,8 +142,8 @@ DENIED: "delete" can change data or the schema, and this target is read-only
 ```
 
 - **A column of such a name** is written `[open]`, `[set]`.
-- **Paging with `FETCH NEXT`** holds the word `fetch`, so it is refused.
-- **A read that starts with another word** is refused too, such as `(select 1) union (select 2)`.
+- **Paging passes:** `offset 10 rows fetch next 5 rows only`. Every other `FETCH` is refused.
+- **`NEXT VALUE FOR`** moves a sequence, so it is refused too.
 
 <details>
 <summary>The words</summary>
