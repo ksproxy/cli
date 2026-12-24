@@ -18235,7 +18235,7 @@ The local relay of one run, for a client that cannot check a certificate. `openR
 
 ```mermaid
 flowchart TD
-    O1["openRelay of address, name, checked, caFile, timeoutMs and signal"] --> C1["connector: the options of tls.connect; with checked, the CA and checkServerIdentity against name; the server name is name when it is no address"]
+    O1["openRelay of address, name, checked, caFile, secondHandshake, timeoutMs and signal"] --> C1["connector: the options of tls.connect; with checked, the CA and checkServerIdentity against name; the server name is name when it is no address"]
     C1 -->|"a caFile or the CAs cannot be read"| E1["error: the message, else the code"]
     C1 --> H1["handshake of one connection, which is then ended"]
     H1 -->|"it fails"| E1
@@ -18245,6 +18245,23 @@ flowchart TD
 ```
 
 Any process of this machine can connect to the port while the run goes on, as to the listener of a tunnel: it reaches the server over TLS and still needs a login there.
+
+### renegotiating
+
+With `secondHandshake`, a kind's choice, each connection of the client gets `renegotiating` in place of the plain TLS connection: a stream over one TCP connection that may hold two TLS sessions.
+
+```mermaid
+flowchart TD
+    R1["renegotiating of the options and choose: a TCP connection, a first TLS session on it"] --> R2["each first bytes of a session are held and given to choose"]
+    R2 -->|"wait"| R2
+    R2 -->|"pass"| R3["passed on; nothing later is looked at"]
+    R2 -->|"refuse"| R4["the connection ends"]
+    R2 -->|"again"| R5{"the first session, and the client wrote something?"}
+    R5 -->|"no"| R4
+    R5 -->|"yes"| R6["a new TLS session on the same TCP connection, with the same options and checks; the old one is destroyed"]
+    R6 -->|"its handshake passes"| R7["the held bytes go to the client, then the second session is judged as the first"]
+    R6 -->|"it fails"| R4
+```
 
 ## src/kinds/engines/sql-service.js
 
@@ -19321,15 +19338,12 @@ A file on a server has no program and no protected list in its record, only `onS
 
 ## src/kinds/oracle/index.js
 
-The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), no TLS, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its default export is that kind with its own `validate`, `decide` and `ruleWarnings`.
+The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its default export is that kind with its own `decide` and `ruleWarnings`.
 
-### validate, decide and ruleWarnings
+### decide and ruleWarnings
 
 ```mermaid
 flowchart TD
-    V1["validate of the entry"] --> V2{"tls or caFile written?"}
-    V2 -->|"yes"| E1["ERROR: oracle targets have no TLS in this version"]
-    V2 -->|"no"| V3["validate of sqlServiceKind: tls is off"]
     D1["decide of the statement"] --> D2{"readStatement reads it?"}
     D2 -->|"no"| D3["decide of sqlServiceKind: the refusal of the reader"]
     D2 -->|"yes"| D4{"blockedStatement?"}
@@ -19363,7 +19377,7 @@ flowchart TD
 flowchart TD
     I1["oracleInvocation"] --> I2["arguments -S -L -R 3 /nolog"]
     I2 --> I3["standard input: WHENEVER SQLERROR and OSERROR EXIT FAILURE ROLLBACK, the SET lines"]
-    I3 --> I4["CONNECT user/password of //HOST:PORT/SERVICE:dedicated, or of the tunnel, then the SET lines again"]
+    I3 --> I4["CONNECT user/password of //HOST:PORT/SERVICE:dedicated, or of the relay or the tunnel, then the SET lines again"]
     I4 --> I5{"read-only?"}
     I5 -->|"yes"| I6["SET TRANSACTION READ ONLY, without feedback"]
     I5 -->|"no"| I7
@@ -19389,6 +19403,21 @@ flowchart TD
 ```
 
 `oracleCleanStdout` takes the mark at the end and the empty lines at the start out of the output.
+
+### oracleSecondHandshake
+
+```mermaid
+flowchart TD
+    S1["oracleSecondHandshake of the first bytes"] --> S2{"8 or more?"}
+    S2 -->|"no"| S3["wait"]
+    S2 -->|"yes"| S4{"TNS type 5, REDIRECT?"}
+    S4 -->|"yes"| S5["refuse"]
+    S4 -->|"no"| S6{"type 11, RESEND, with flag 8?"}
+    S6 -->|"no"| S7["pass"]
+    S6 -->|"yes"| S8{"exactly 00 08 00 00 0b 08 00 00?"}
+    S8 -->|"yes"| S9["again"]
+    S8 -->|"no"| S5
+```
 
 ### passwordProblem and serverCode
 

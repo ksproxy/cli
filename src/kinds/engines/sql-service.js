@@ -218,6 +218,7 @@ async function runMade(spec, target, program, invoke, {
     name: target.host,
     checked: target.tls !== 'require',
     caFile: target.caFile,
+    secondHandshake: spec.secondHandshake,
     timeoutMs,
     signal,
   }) : null;
@@ -512,6 +513,7 @@ function address(target, databaseKey) {
 // the password is. passed({ exitCode, stdout, stderr }) says whether a finished run passed, and cleanStdout(stdout) gives
 // the output that is shown (asRead). relay(target) says that the client of this target cannot check a certificate: the
 // invocation then gets relay, the host and port of a relay of the run, where the client connects without TLS (runMade).
+// secondHandshake(bytes) is for a server that asks the relay for a second TLS handshake (openRelay).
 // programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
 // holds the other choices. A kind with no tunnelProblem takes verify through a tunnel. caBundle is the path of the
 // bundle of the extra CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which

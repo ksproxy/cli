@@ -11,14 +11,13 @@ import {
 } from '../engines/sql.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
-// nor the statement is on a command line. The connection is plain: the listener of a TCPS server asks for a second TLS
-// handshake on the same connection, which a relay that only passes bytes cannot make.
+// nor the statement is on a command line. sqlplus takes no CA file, only an Oracle wallet, so with tls ksproxy makes the
+// TLS connection itself and sqlplus speaks plain TCP to the relay of the run.
 
 const DIALECT = 'oracle';
 const SERVICE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const MAX_PASSWORD_BYTES = 1024;
 const BAD_PASSWORD = /["\r\n\0]/;
-const NO_TLS = 'oracle targets have no TLS in this version; leave out';
 // The settings of a call, sent before CONNECT and again after it: glogin.sql of the program's folder runs after each
 // CONNECT and can change any of them.
 const SETTINGS = [
@@ -69,13 +68,32 @@ export function oracleProgramEnv(folder, platform = process.platform) {
   return { [platform === 'darwin' ? 'DYLD_LIBRARY_PATH' : 'LD_LIBRARY_PATH']: folder };
 }
 
+// The RESEND packet by which the server process of a TCPS listener asks for a second TLS handshake on the same
+// connection: 8 bytes, type 11, with the flag 8 and everything else 0.
+const RESEND_TLS = Buffer.from('000800000b080000', 'hex');
+const TYPE_REDIRECT = 5;
+const TYPE_RESEND = 11;
+const TLS_AGAIN_FLAG = 8;
+
+// What the relay does with the first bytes of a TLS session of the server (openRelay): a second handshake only for that
+// exact packet. A RESEND with the flag in any other form ends the connection, and so does a REDIRECT, which would send
+// sqlplus to another address, around the relay and without TLS. Anything else is passed on.
+export function oracleSecondHandshake(bytes) {
+  if (bytes.length < RESEND_TLS.length) return 'wait';
+  const type = bytes[4];
+  if (type === TYPE_REDIRECT) return 'refuse';
+  if (type !== TYPE_RESEND || (bytes[5] & TLS_AGAIN_FLAG) === 0) return 'pass';
+  return bytes.equals(RESEND_TLS) ? 'again' : 'refuse';
+}
+
 // The whole run on the standard input. A failed statement or a failed CONNECT ends sqlplus at once, so that no later
 // line is read as something else (after an expired password it would read them as a new one). The mark, new for each
 // run, is printed only when sqlplus got as far as the statement (oraclePassed). HOME, TMPDIR and TNS_ADMIN are the
-// private folder of the call, which holds only sqlnet.ora. Through a tunnel sqlplus connects to its loopback address;
+// private folder of the call, which holds only sqlnet.ora. With tls sqlplus connects to the relay of the run, else
+// through a tunnel to its loopback address;
 // ":dedicated" keeps the server from sending the client to another address.
-export function oracleInvocation(target, statement, { password, tunnel }) {
-  const { host, port } = tunnel ?? target;
+export function oracleInvocation(target, statement, { password, tunnel, relay }) {
+  const { host, port } = relay ?? tunnel ?? target;
   const readOnly = target.readOnly !== false;
   const input = [
     'WHENEVER SQLERROR EXIT FAILURE ROLLBACK',
@@ -163,7 +181,10 @@ const base = sqlServiceKind({
   extra: () => ({}),
   databaseKey: 'service',
   checkDatabase: checkService,
-  tls: { modes: [], byDefault: 'off', withCaFile: 'off' },
+  // Left out is a plain connection, "off", which an entry cannot write.
+  tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
+  relay: (target) => target.tls !== 'off',
+  secondHandshake: oracleSecondHandshake,
   findings: rules.findings,
   program: (target, env) => sqlplusBin(env),
   programEnv: oracleProgramEnv,
@@ -186,15 +207,6 @@ const base = sqlServiceKind({
 
 export default {
   ...base,
-  // The connection is plain, so an entry that asks for TLS is refused rather than opened without it.
-  validate(entry, where, ctx) {
-    for (const key of ['tls', 'caFile']) {
-      if (entry[key] === undefined) continue;
-      const tunnel = key === 'tls' ? ' (a "tunnel" encrypts the way to the server)' : '';
-      throw new InventoryError(`${where}: ${key}: ${NO_TLS} "${key}"${tunnel}`);
-    }
-    return base.validate(entry, where, ctx);
-  },
   ruleWarnings(target) {
     return [...sqlRuleWarnings(target.allow, DIALECT), ...statementFieldWarnings(target, rules), ...blockRuleWarnings(target, DIALECT)];
   },

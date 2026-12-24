@@ -17,7 +17,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 logs="$root/e2e/logs"
-groups=(a b c)
+groups=(a b c d)
 compose=(docker compose --project-name ksproxy-e2e --file "$root/e2e/compose.yaml")
 # Every profile, so that a command sees the containers of every group.
 every=()

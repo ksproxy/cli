@@ -6,7 +6,7 @@
 # small Docker machine has: a (ssh, postgres, mysql, sqlite, redis, mongodb, rabbitmq, http, mcp, the network listener
 # and the service tunnels),
 # b (elasticsearch, kafka and command, and the elasticsearch target of the service tunnels, which needs web1 and app1
-# too) and c (kubernetes, with k3s). make-secrets and the runner have no profile and run in every group.
+# too), c (kubernetes, with k3s) and d (oracle alone). make-secrets and the runner have no profile and run in every group.
 #
 # No port is published to the host and both networks are internal, so nothing reaches the internet while the tests run;
 # downloads happen only when the images are built. Every key, password, certificate and token is made for each run by
@@ -375,6 +375,29 @@ services:
     mem_limit: 1g
 
   # The runner waits for the servers of the group that runs; required: false lets it start without the others.
+  # Oracle Database Free with the orders and tickets of the examples of docs/kinds/oracle.md, plain on 1521 and TLS on
+  # 2484 with the certificate of the run for the name oracle (see images/oracle/seed.sh). oracle-other is a second name
+  # for it that the certificate does not hold.
+  oracle:
+    profiles: [d]
+    build: images/oracle
+    image: ksproxy-e2e-oracle:local
+    environment:
+      ORACLE_RANDOM_PASSWORD: "yes"
+    networks:
+      front:
+        aliases: [oracle-other]
+    volumes:
+      - { <<: *secrets, volume: { subpath: oracle } }
+    depends_on:
+      make-secrets: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/e2e-ready && healthcheck.sh"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+    mem_limit: 2560m
+
   runner:
     image: ksproxy-e2e-runner:local
     init: true
@@ -413,6 +436,7 @@ services:
       es: { condition: service_healthy, required: false }
       kafka: { condition: service_healthy, required: false }
       k3s: { condition: service_healthy, required: false }
+      oracle: { condition: service_healthy, required: false }
     mem_limit: 768m
 
   peer:

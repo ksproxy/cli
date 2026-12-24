@@ -407,6 +407,7 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `passed({ exitCode, stdout, stderr })` | Whether a finished run passed, for a client whose exit code does not say it. A failed run that ended with 0 is shown with exit code 1. |
 | `cleanStdout(stdout)` | The output that is shown, such as without a fixed line of the client. |
 | `relay(target)` | True for a target whose client cannot check a certificate. ksproxy then connects with TLS itself, checks the certificate (`tls` `require`: no check), and the invocation gets `relay: { host, port }`, a loopback port that lives as long as the run, for a client without TLS. |
+| `secondHandshake(bytes)` | For a server that asks for a second TLS handshake on the same connection, through the relay. It judges the first bytes the server sends in a session: `'wait'`, `'pass'`, `'again'` or `'refuse'`. The relay makes a second handshake only on `'again'` for the first bytes of the first session, once, with the same check. |
 | `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
 | `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
 

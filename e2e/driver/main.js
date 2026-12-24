@@ -14,6 +14,7 @@ import { mcpHeadersScenario, mcpScenario } from './mcp.js';
 import { permissionsScenario } from './permissions.js';
 import { postgresScenario } from './postgres.js';
 import { mysqlScenario } from './mysql.js';
+import { oracleScenario } from './oracle.js';
 import { redisScenario } from './redis.js';
 import { mongodbScenario } from './mongodb.js';
 import { rabbitmqScenario } from './rabbitmq.js';
@@ -76,6 +77,15 @@ const GROUPS = {
     tunnelled: [],
     httpsTargets: [],
   },
+  // Oracle alone, for the memory it needs. The run of the "credentials" object has no project for it.
+  d: {
+    kinds: ['oracle'],
+    underTargets: true,
+    scenarios: [['oracle', oracleScenario]],
+    tunnelled: [],
+    httpsTargets: [],
+    credentials: false,
+  },
 };
 const group = GROUPS[process.argv[2]];
 if (group === undefined) {
@@ -103,7 +113,7 @@ if (group.kinds.includes('kubernetes')) Object.assign(secrets, installKubeconfig
 // The caFile of the postgres and mysql targets (group a only): the CA of the run, which signed the certificates of db and
 // crm-db, goes where the examples name it.
 const sqlTls = group.kinds.includes('postgres');
-if (sqlTls) installCaFile();
+if (sqlTls || group.kinds.includes('oracle')) installCaFile();
 // The service tunnels (groups a and b): their route, the jump and its key path, must reach no answer or file either.
 if (group.tunnelled.length > 0) Object.assign(secrets, ROUTE_VALUES);
 // The Host names of the keys limited on web1 (group a only), in the runner's ssh configuration.
@@ -130,6 +140,8 @@ const ownerEnv = {
   WEB1_PASSWORD: secretFile('web1_password'),
   APP1_PASSWORD: secretFile('app1_password'),
   EVERYTHING_TOKEN: secretFile('mcp_token'),
+  ERP_DB_PASSWORD: secretFile('erp_db_password'),
+  ERP_DB_RW_PASSWORD: secretFile('erp_db_rw_password'),
   CRM_DB_PASSWORD: secretFile('crm_db_password'),
   CRM_DB_RW_PASSWORD: secretFile('crm_db_rw_password'),
   CRM_DB_TUNNEL_PASSWORD: secretFile('crm_db_tunnel_password'),
@@ -189,7 +201,7 @@ const tools = group.kinds.includes('mcp') ? await waitFor(async () => {
 // "Which tools the agent sees" in docs/SERVICES.md: the tool of a service kind only when the inventory has one.
 const serviceTools = {
   http: 'http_request', command: 'command_exec', elasticsearch: 'elasticsearch_request', rabbitmq: 'rabbitmq_request',
-  redis: 'redis_command', postgres: 'postgres_query', mysql: 'mysql_query', sqlite: 'sqlite_query', mongodb: 'mongodb_command',
+  redis: 'redis_command', postgres: 'postgres_query', mysql: 'mysql_query', oracle: 'oracle_query', sqlite: 'sqlite_query', mongodb: 'mongodb_command',
   kafka: 'kafka_exec',
 };
 const toolNames = tools.map((tool) => tool.name);
@@ -221,7 +233,7 @@ const tail = session.output().split('\n').slice(-5).join('\n');
 checks.check('the terminal says the session closed', / session +CLOSED +\d+ calls: /.test(tail), tail);
 // Nothing that start ran is left: no ssh connection, MCP server, client program, kubectl proxy or start.
 const ofStart = () => processes().filter((cmd) => cmd.includes('ControlPath=') || cmd.includes('server-everything')
-  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
+  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlplus|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
   || /\bksproxy(\.js)? (start|expose|doctor)\b/.test(cmd));
 const leftOver = (what) => waitFor(() => (ofStart().length === 0 ? [] : null), { ms: 10000, what })
   .catch(() => ofStart());
@@ -288,9 +300,11 @@ const webText = group.web === undefined ? [] : await checks.step('web page: the 
 }));
 
 // The credentials object, in a project of its own: after every other run, as it makes the store.
-await checks.step('credentials: the scenario ran to its end', () => credentialsScenario({
-  checks, env: ownerEnv, group: process.argv[2], secrets,
-}));
+if (group.credentials !== false) {
+  await checks.step('credentials: the scenario ran to its end', () => credentialsScenario({
+    checks, env: ownerEnv, group: process.argv[2], secrets,
+  }));
+}
 
 const auditText = folderText(LOG_FOLDER);
 checks.begin('secrets');

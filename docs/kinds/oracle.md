@@ -20,7 +20,7 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 - **One statement per call.** `oracle_query { target, query, timeout_seconds? }`. ksproxy cuts it into words and matches them against `allow` ([how](../SQL-KINDS.md#how-a-statement-becomes-words)).
 - **Read-only by default.** Only `SELECT` and `WITH` run, inside `SET TRANSACTION READ ONLY`, unless you write `"readOnly": false`.
 - **Your client.** `sqlplus` runs here. The login and the statement go on its standard input, never on a command line.
-- **No TLS.** The connection is plain. Use a `tunnel` to encrypt the way to the server.
+- **TLS is optional.** `tls` or a `caFile` makes ksproxy connect with TLS itself, to a TCPS listener. Without them the connection is plain.
 - **No flag of its own.** `ksproxy start` asks which targets to open, or use `--all`. Label `ora`.
 
 > [!WARNING]
@@ -28,7 +28,7 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 
 ## Set it up
 
-1. Install Oracle Instant Client: the "Basic" or "Basic Light" package and the "SQL\*Plus" package, in one folder. On Linux it also needs the `libaio` library.
+1. Install Oracle Instant Client: the "Basic" or "Basic Light" package and the "SQL\*Plus" package, in one folder. On Linux `sqlplus` also needs the `libaio` library (`libaio1`; Ubuntu 24.04 has `libaio1t64`, which also needs a link named `libaio.so.1` beside `sqlplus`).
 2. Name the program when `sqlplus` is not on the `PATH`:
 
    ```sh
@@ -73,6 +73,7 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 | `service` | The service name of the database: 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit. Not a SID. |
 | `credentials` | The login: the keys below. |
 | `readOnly` | On unless you write `false`. |
+| `tls`, `caFile` | [TLS](#the-connection): `require` or `verify`, and the CA of a `verify`. |
 | `tunnel`, `portforward` | Below. |
 | `allow`, `block`, `review` | Rules that allow, [rules that refuse](#block-rules), and the reviewer for what no rule matches ([MODEL-REVIEW.md](../MODEL-REVIEW.md)). |
 | `description` | Optional text for the agent. |
@@ -84,7 +85,7 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 
 - **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
 - **Old fields.** `user`, `passwordEnv` and `userEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
-- **No `tls`, `caFile` or connection string.** `tls` and `caFile` are errors, and there is no `credentials.uri`.
+- **No connection string.** There is no `credentials.uri`.
 - **A common user** such as `C##AGENT` cannot be written: a user name holds no `#`. Use a local user of the pluggable database.
 - **Tunnel.** `sqlplus` connects to `127.0.0.1` and a loopback port of `start`. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
 - **Port forward.** `portforward` replaces `host`, `port` and `tunnel`: they come from its `to` ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
@@ -95,8 +96,6 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 <details>
 <summary>The refusal texts</summary>
 
-- **`tls`:** `oracle targets have no TLS in this version; leave out "tls" (a "tunnel" encrypts the way to the server)`, after `oracle "NAME": tls: `.
-- **`caFile`:** `oracle targets have no TLS in this version; leave out "caFile"`, after `oracle "NAME": caFile: `.
 - **A password `sqlplus` cannot take:** `SKIPPED` with `sqlplus cannot take this password`, and the way out `change the password of the user: sqlplus takes none with a double quote, a line end or a NUL, or over 1024 bytes`.
 
 </details>
@@ -105,24 +104,43 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 
 The connect text is `//HOST:PORT/SERVICE:dedicated`.
 
-> [!WARNING]
-> The connection is plain. The login is protected by Oracle's own login protocol, but the statements and the rows travel unencrypted. Put a `tunnel` in the entry when the way to the server is not your own network.
+| `tls` | The connection | The check of the certificate |
+|---|---|---|
+| left out | plain | none |
+| `require` | TLS, to the TCPS port of the listener | none |
+| `verify` | TLS, to the TCPS port of the listener | the CA and the host name; the default with a `caFile` |
 
-- **`:dedicated`** keeps a shared server from sending the client to another address, past a tunnel.
-- **Why there is no TLS.** A TCPS listener asks for a second TLS handshake on the same connection, which ksproxy does not make. `sqlplus` itself takes only an Oracle wallet, not a CA file.
-
-For example, through a server that reaches the database:
+ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a port of this machine that lives as long as the call. The server process of an Oracle listener asks for a second TLS handshake on the same connection, and ksproxy makes it with the same check as the first.
 
 ```json
 {
-  "name": "erp-via",
-  "host": "192.0.2.5",
+  "name": "erp-tls",
+  "host": "db1.example.com",
+  "port": 2484,
   "service": "ERPPDB1",
   "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "ERP_DB_PASSWORD" } },
-  "tunnel": { "host": "bastion1" },
+  "caFile": "~/certs/db-ca.pem",
   "allow": ["select \\* from orders where order_id = *"]
 }
 ```
+
+> [!WARNING]
+> Without `tls` the connection is plain. The login is protected by Oracle's own login protocol, but the statements and the rows travel unencrypted. Use `tls`, or a `tunnel`, when the way to the server is not your own network.
+
+- **`:dedicated`** keeps a shared server from sending the client to another address, past a tunnel.
+- **Never plain by accident.** With `tls`, a server that does not speak TLS, or does not finish the second handshake, fails the call.
+- **No wallet.** `sqlplus` takes only an Oracle wallet, not a CA file, so the client of ksproxy checks the certificate.
+- **A client certificate** is not supported: the listener must not ask for one.
+
+<details>
+<summary>When ksproxy makes the second handshake</summary>
+
+- **Only for one packet:** the 8 bytes `00 08 00 00 0b 08 00 00` (a TNS RESEND with the TLS flag).
+- **Only at one point:** as the first bytes the server sends on the connection, after the client sent something.
+- **Once.** A second such packet ends the connection, and so does that packet in another form, or a REDIRECT, which would lead `sqlplus` around ksproxy.
+- **Nothing that `sqlplus` or a statement sends can start it.** Later bytes are passed on unread.
+
+</details>
 
 ## The question when the target opens
 
@@ -196,6 +214,7 @@ ksproxy check oracle erp-db "select to_char(made, 'YYYY-MM-DD') from orders wher
 <summary>How a run is made</summary>
 
 - **The command** is `sqlplus -S -L -R 3 /nolog`. `-R 3` turns off the commands of `sqlplus` that reach this machine.
+- **TLS** is made by ksproxy, not by `sqlplus`.
 - **The folder.** `HOME`, `TMPDIR`, `TNS_ADMIN` and the working folder are one new private folder, removed after the call. It holds only a `sqlnet.ora` that ksproxy writes.
 - **The variables.** `LD_LIBRARY_PATH` (macOS: `DYLD_LIBRARY_PATH`) is the folder of the program, and `NLS_LANG` is `AMERICAN_AMERICA.AL32UTF8`.
 - **The settings** are sent before `CONNECT` and again after it, since `glogin.sql` of the program's folder runs after each `CONNECT`.

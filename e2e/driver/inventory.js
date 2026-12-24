@@ -1,5 +1,5 @@
 // The inventory of the e2e run: the read-only and the read-and-write entries of docs/kinds/KIND.md for every kind but
-// local (ssh, postgres, mysql, sqlite, redis, mongodb, rabbitmq, http, mcp, elasticsearch, kafka, command and
+// local (ssh, postgres, mysql, oracle, sqlite, redis, mongodb, rabbitmq, http, mcp, elasticsearch, kafka, command and
 // kubernetes), with the example hosts swapped for the container names, and a few entries that the docs describe
 // elsewhere (jumps from docs/JUMPS.md, a "select ..." rule from docs/kinds/postgres.md). The caFile of the postgres and mysql
 // examples is the CA of the run, which main.js copies there (see sql-tls.js). The rules of the examples are kept word
@@ -216,6 +216,62 @@ export const inventory = {
       secretHeaders: { 'X-Gateway-Key': 'MCP_GATEWAY_KEY' },
       headers: { 'X-Client-Name': 'e2e-gateway' },
       allow: ['echo', 'get-sum'],
+    },
+  ],
+  oracle: [
+    {
+      name: 'erp-db',
+      host: 'oracle',
+      service: 'FREEPDB1',
+      user: 'agent_ro',
+      passwordEnv: 'ERP_DB_PASSWORD',
+      description: 'erp database, read only',
+      allow: ['select \\* from orders where order_id = *', 'select count(\\*) from orders', "select sys_context('userenv', 'network_protocol') from dual"],
+    },
+    {
+      // "select ..." on a read-only target, for the refusals that no rule opens.
+      name: 'erp-wide',
+      host: 'oracle',
+      service: 'FREEPDB1',
+      user: 'agent_ro',
+      passwordEnv: 'ERP_DB_PASSWORD',
+      description: 'erp database, any select, read only',
+      allow: ['select ...'],
+    },
+    {
+      name: 'erp-rw',
+      host: 'oracle',
+      port: 2484,
+      service: 'FREEPDB1',
+      user: 'agent_rw',
+      passwordEnv: 'ERP_DB_RW_PASSWORD',
+      caFile: '~/certs/db-ca.pem',
+      readOnly: false,
+      description: 'erp database, may assign tickets',
+      allow: ['select \\* from tickets where id = *', 'update tickets set assignee = * where id = *'],
+    },
+    {
+      name: 'erp-tls',
+      host: 'oracle',
+      port: 2484,
+      service: 'FREEPDB1',
+      user: 'agent_ro',
+      passwordEnv: 'ERP_DB_PASSWORD',
+      tls: 'verify',
+      caFile: '~/certs/db-ca.pem',
+      description: 'erp database over TLS, checked certificate, read only',
+      allow: ["select sys_context('userenv', 'network_protocol') from dual"],
+    },
+    {
+      name: 'erp-require',
+      host: 'oracle',
+      port: 2484,
+      service: 'FREEPDB1',
+      user: 'agent_ro',
+      passwordEnv: 'ERP_DB_PASSWORD',
+      tls: 'require',
+      description: 'erp database over TLS without a check, read only',
+      allow: ["select sys_context('userenv', 'network_protocol') from dual"],
     },
   ],
   mysql: [

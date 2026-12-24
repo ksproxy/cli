@@ -72,7 +72,7 @@ test('the list of fields: the description, the names of the credential variables
     postgres: sql,
     mysql: sql,
     sqlite: ['readOnly'],
-    oracle: ['userEnv', 'passwordEnv', 'readOnly'],
+    oracle: ['userEnv', 'passwordEnv', 'readOnly', 'tls'],
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
     mcp: ['url', 'env', 'tokenEnv', 'userEnv', 'timeoutSeconds', 'pingTimeoutSeconds'],

@@ -1,8 +1,9 @@
 # The image of the runner, which runs ksproxy and the driver, and of the one-shot service make-secrets, the second
 # client (peer) and the remote MCP server. Built from the repository root (see compose.yaml). Downloads happen here, at
 # build: postgresql-client-17 from apt.postgresql.org, @modelcontextprotocol/server-everything with its dependencies,
-# and mariadb-client, openjdk-17-jre-headless and sqlite3 from Debian. mongosh is copied from the image mongo:7, the
-# Kafka command-line clients from the image apache/kafka, and kubectl from the image rancher/k3s.
+# mariadb-client, openjdk-17-jre-headless, sqlite3 and libaio1 from Debian, and Oracle Instant Client from Oracle.
+# mongosh is copied from the image mongo:7, the Kafka command-line clients from the image apache/kafka, and kubectl from
+# the image rancher/k3s.
 
 # The signing key of apt.postgresql.org, as the postgres image already holds it.
 FROM postgres:17-bookworm AS pgdg
@@ -54,6 +55,22 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends mariadb-client; \
     rm -rf /var/lib/apt/lists/*
 COPY --from=mongo:7 /usr/bin/mongosh /usr/local/bin/mongosh
+
+# The client of the oracle kind: sqlplus of Oracle Instant Client, its Basic Light and SQL*Plus packages from Oracle's
+# download site, and libaio1 of Debian, which it needs. The link on the PATH leads ksproxy to the folder of the program.
+ARG TARGETARCH
+RUN --mount=type=secret,id=build_ca set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends libaio1 unzip; \
+    rm -rf /var/lib/apt/lists/*; \
+    if [ -s /run/secrets/build_ca ]; then export CURL_CA_BUNDLE=/run/secrets/build_ca; fi; \
+    case "$TARGETARCH" in amd64) arch=x64 ;; *) arch="$TARGETARCH" ;; esac; \
+    for part in basiclite sqlplus; do \
+      curl -fsSL -o /tmp/ic.zip "https://download.oracle.com/otn_software/linux/instantclient/2326200/instantclient-$part-linux.$arch-23.26.2.0.0.zip"; \
+      unzip -q -o /tmp/ic.zip -d /opt/oracle; \
+    done; \
+    rm /tmp/ic.zip; \
+    ln -s /opt/oracle/instantclient_23_26/sqlplus /usr/local/bin/sqlplus
 
 # The clients of the kafka kind, in /opt/kafka/bin as in the examples, and the Java runtime of Debian that they run on.
 # ksproxy passes them no JAVA_HOME, so java must be on the PATH, as Debian puts it. ~/secrets is the folder of the

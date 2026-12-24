@@ -18,6 +18,7 @@ Tools and databases that ksproxy serves with the kinds it has, and the kind to u
 | pgvector | `postgres` | tried |
 | YugabyteDB | `postgres` | tried |
 | Pgpool-II | `postgres` | tried |
+| Oracle Database Free 23.26, with Instant Client 23.26 | `oracle` | tried |
 | MySQL 8.4 | `mysql` | tried |
 | MariaDB 11.4 | `mysql` | tried |
 | Percona Server 8.0 | `mysql` | tried |

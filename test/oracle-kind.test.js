@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import tls from 'node:tls';
 import { marked } from '../src/allowlist.js';
 import { validateInventory } from '../src/inventory.js';
 import { workRoot } from '../src/kinds/engines/command.js';
 import oracle, {
   oracleCleanStdout, oracleInvocation, oraclePassed, oracleProgramEnv,
 } from '../src/kinds/oracle/index.js';
+import { selfSigned } from './fixtures/self-signed.js';
 import { tempDir } from './temp.js';
 
 const PASSWORD = "Pa ss'w$rd";
@@ -89,11 +91,40 @@ test('an oracle entry has a service, port 1521 and the usual fields', () => {
   assert.throws(() => one({ walletFolder: '/w' }), /unknown key "walletFolder"/);
 });
 
-test('tls and caFile are not taken: the connection is plain', () => {
-  for (const tls of ['verify', 'require', 'prefer', 'off']) {
-    assert.throws(() => one({ tls }), { message: 'oracle "erp-db": tls: oracle targets have no TLS in this version; leave out "tls" (a "tunnel" encrypts the way to the server)' }, tls);
+test('tls: left out is plain, require is encrypted without a check, verify is checked and the default with a caFile', () => {
+  assert.equal(one().tls, 'off');
+  assert.equal(one({ tls: 'require' }).tls, 'require');
+  assert.equal(one({ tls: 'verify' }).tls, 'verify');
+  assert.deepEqual([one({ caFile: '/etc/ca.pem' }).tls, one({ caFile: '/etc/ca.pem' }).caFile], ['verify', '/etc/ca.pem']);
+  for (const tls of ['prefer', 'off', true]) {
+    assert.throws(() => one({ tls }), { message: 'oracle "erp-db": tls: must be "verify" or "require"' }, String(tls));
   }
-  assert.throws(() => one({ caFile: '/etc/ca.pem' }), { message: 'oracle "erp-db": caFile: oracle targets have no TLS in this version; leave out "caFile"' });
+  assert.throws(() => one({ tls: 'require', caFile: '/etc/ca.pem' }), /caFile: is used only with "tls": "verify"/);
+  assert.deepEqual(oracle.secretFiles([one({ caFile: '/etc/ca.pem' }), one()]), ['/etc/ca.pem']);
+  assert.equal(oracle.openingMessage(one({ caFile: '/etc/ca.pem' })), 'agent_ro@db1.example.com:1521/ERPPDB1, read-only, TLS verify with caFile');
+});
+
+test('with tls the client connects to the relay of the run, without TLS, also when a tunnel is there', () => {
+  const made = oracleInvocation(one({ tls: 'verify' }), 'select 1', { password: PASSWORD, tunnel: { host: '127.0.0.1', port: 1 }, relay: { host: '127.0.0.1', port: 5000 } });
+  assert.ok(made.input.includes('@//127.0.0.1:5000/ERPPDB1:dedicated\n'), made.input);
+});
+
+test('a target with tls makes the TLS connection itself: a server that does not verify stops it before sqlplus starts', async (t) => {
+  const { cert, key } = selfSigned('db1.example.com');
+  const server = tls.createServer({ cert, key }, (socket) => socket.on('error', () => {}));
+  server.on('tlsClientError', () => {});
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => server.close());
+  const { port } = server.address();
+  const env = world({ KSPROXY_SQLPLUS: standIn() });
+  const said = [];
+  const target = one({ host: '127.0.0.1', port, tls: 'verify' });
+  assert.deepEqual(await oracle.open(target, ctxOf(env, said)), { ok: false, error: 'the server\'s TLS certificate did not verify' });
+  assert.match(said[0], /set "tls" to "require" to skip the check/);
+  const result = await oracle.perform({ ...one({ host: '127.0.0.1', port, tls: 'require' }), program: env.KSPROXY_SQLPLUS }, {}, { ...ctxOf(env), input: 'select 1 from dual' });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(seenIn(result.stdout).input, /@\/\/127\.0\.0\.1:\d+\/ERPPDB1:dedicated/);
+  assert.ok(!seenIn(result.stdout).input.includes(`:${port}/`), 'not the port of the server');
 });
 
 test('credentials take a user and a password, and no connection string', () => {
