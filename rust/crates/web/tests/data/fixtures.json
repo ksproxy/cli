@@ -202,7 +202,9 @@
       "sure",
       "likely"
      ]
-    }
+    },
+    "ping": "status --quick",
+    "pingEvery": 60
    }
   ],
   "elasticsearch": [
@@ -412,6 +414,18 @@
     }
    }
   ],
+  "oracle": [
+   {
+    "name": "ora",
+    "host": "192.0.2.26",
+    "port": 1522,
+    "service": "ERPPDB1",
+    "userEnv": "ORA_USER",
+    "passwordEnv": "ORA_PASS",
+    "readOnly": false,
+    "description": "erp database"
+   }
+  ],
   "mongodb": [
    {
     "name": "mongo",
@@ -458,6 +472,43 @@
       "likely"
      ]
     }
+   }
+  ],
+  "cassandra": [
+   {
+    "name": "cass",
+    "host": "192.0.2.29",
+    "port": 9043,
+    "keyspace": "events",
+    "user": "reader",
+    "passwordEnv": "CASS_PASS",
+    "readOnly": false,
+    "tls": "require",
+    "description": "events db",
+    "allow": [
+     "select *"
+    ],
+    "block": [
+     "select * from secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-54",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "cass2",
+    "host": "192.0.2.30",
+    "keyspace": "events",
+    "userEnv": "CASS_USER",
+    "passwordEnv": "CASS_PASS",
+    "allow": [
+     "select *"
+    ]
    }
   ],
   "mcp": [
@@ -513,6 +564,43 @@
     "callbackPort": 40123,
     "allow": [
      "search"
+    ]
+   }
+  ],
+  "mssql": [
+   {
+    "name": "ms",
+    "host": "192.0.2.29",
+    "port": 14330,
+    "database": "orders",
+    "user": "reader",
+    "passwordEnv": "MS_PASS",
+    "readOnly": false,
+    "tls": "require",
+    "description": "order db",
+    "allow": [
+     "select *"
+    ],
+    "block": [
+     "select * from secrets"
+    ],
+    "review": {
+     "reviewer": "rev1",
+     "policy": "SECRET-MARK-54",
+     "accept": [
+      "sure",
+      "likely"
+     ]
+    }
+   },
+   {
+    "name": "ms2",
+    "host": "192.0.2.30",
+    "database": "orders",
+    "userEnv": "MS_USER",
+    "passwordEnv": "MS_PASS",
+    "allow": [
+     "select *"
     ]
    }
   ]
@@ -594,6 +682,24 @@
     "file": "/srv/data/app.db"
    }
   ],
+  "oracle": [
+   {
+    "name": "ora",
+    "host": "192.0.2.26",
+    "service": "ERPPDB1",
+    "user": "reader",
+    "passwordEnv": "ORA_PASS"
+   }
+  ],
+  "cassandra": [
+   {
+    "name": "cass",
+    "host": "192.0.2.29",
+    "keyspace": "events",
+    "user": "reader",
+    "passwordEnv": "CASS_PASS"
+   }
+  ],
   "mongodb": [
    {
     "name": "mongo",
@@ -617,6 +723,15 @@
    {
     "name": "remote",
     "url": "https://web1.example.com/mcp"
+   }
+  ],
+  "mssql": [
+   {
+    "name": "ms",
+    "host": "192.0.2.29",
+    "database": "orders",
+    "user": "reader",
+    "passwordEnv": "MS_PASS"
    }
   ]
  },

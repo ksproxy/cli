@@ -16,7 +16,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use ksp_base::http::send::Fetch;
-use ksp_base::traits::{Hook, Kinds, OwnerTerminal, RecordCtx};
+use ksp_base::traits::{Hook, Kind, Kinds, OwnerTerminal, RecordCtx};
 use ksp_base::trust::{CaFile, Trusted};
 use ksp_base::{Env, Object, audit, paths};
 use ksp_secrets::vault_access::VaultAccess;
@@ -272,13 +272,19 @@ fn item_of(run: Weak<Run>) -> crate::screen_host::ItemOf {
         let run = run.upgrade()?;
         let slots = lock(&run.slots);
         let slot = slots.iter().find(|slot| slot.name() == name)?;
-        Some(ksp_web::fields::Item {
-            kind: slot.kind.names().key.to_owned(),
-            target: Some(slot.target.clone()),
-            raw: Some(slot.target.clone()),
-            forward: None,
-        })
+        Some(item(&*slot.kind, &slot.target))
     })
+}
+
+// The item of the web page for a target of the table, for the box of `v`.
+fn item(kind: &dyn Kind, target: &Object) -> ksp_web::fields::Item {
+    ksp_web::fields::Item {
+        kind: kind.names().key.to_owned(),
+        base: (kind.base_key() != kind.names().key).then(|| kind.base_key().to_owned()),
+        target: Some(target.clone()),
+        raw: Some(target.clone()),
+        forward: None,
+    }
 }
 
 // Each reconnect runs as a task of its own and is counted while it runs, so that a stop waits for it.
@@ -494,4 +500,31 @@ pub(crate) async fn start_in(
         return Ok(1);
     }
     result
+}
+
+#[cfg(test)]
+mod item_tests {
+    use super::item;
+    use ksp_web::fields::fields_of;
+    use serde_json::json;
+
+    // The box of `v` of a target of an own kind shows the rows of a command target, its env rows among them.
+    #[test]
+    fn the_box_of_a_target_of_an_own_kind_has_the_rows_of_command() {
+        let kinds = ksp_kinds::all();
+        let own = ksp_base::own::checked_kind(&kinds, "shop", &json!({ "program": "/usr/bin/env" })).unwrap();
+        let target = json!({ "name": "shop-eu", "program": "/usr/bin/env", "args": ["--region", "eu"],
+            "env": { "SHOP_TOKEN": "env SHOP_TOKEN_EU" }, "plainEnv": ["SHOP_MODE"] });
+        let target = target.as_object().cloned().unwrap();
+        let rows = |of: &dyn ksp_base::traits::Kind| -> Vec<(String, String)> {
+            let rows = fields_of(&item(of, &target));
+            rows.into_iter().map(|row| (row.name, row.value)).collect()
+        };
+        let command = rows(kinds.by_key("command").unwrap());
+        assert!(
+            command.iter().any(|(_, value)| value.contains("SHOP_TOKEN")),
+            "{command:?}"
+        );
+        assert_eq!(rows(&*own), command);
+    }
 }
