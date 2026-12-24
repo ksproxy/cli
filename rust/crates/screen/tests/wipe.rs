@@ -37,6 +37,9 @@ const TAIL: usize = 24;
 const KEY: usize = 24;
 // The signs of a list of keys that are looked for: a freed one may keep a part.
 const FEW: usize = 8;
+// The copies of the check of the search, closer than two pieces overlap.
+const PLACES: usize = 512;
+const APART: usize = 256;
 
 fn masked(at: usize) -> u8 {
     // Letters, each in a place of its own.
@@ -89,6 +92,9 @@ fn spread(search: &mut Search) -> [usize; 3] {
             if memory.seek(SeekFrom::Start(at)).is_err() || memory.read_exact(piece).is_err() {
                 break;
             }
+            // What starts in the overlap is left to the next piece, which has the whole of it.
+            let last = at + (length as u64) >= to;
+            let here = if last { length } else { length - TAIL * KEY };
             for (step, found) in [1, 4, KEY].into_iter().zip(&mut found) {
                 // Each sign of the text takes `step` bytes, the first of them the sign itself. Past the four of a sign, a key
                 // has bytes of its own.
@@ -96,7 +102,7 @@ fn spread(search: &mut Search) -> [usize; 3] {
                 *found += piece
                     .windows((signs - 1) * step + 1)
                     .enumerate()
-                    .filter(|(from, _)| !own.contains(&(at + *from as u64)))
+                    .filter(|(from, _)| *from < here && !own.contains(&(at + *from as u64)))
                     .filter(|(_, window)| {
                         window
                             .iter()
@@ -110,10 +116,10 @@ fn spread(search: &mut Search) -> [usize; 3] {
                     })
                     .count();
             }
-            if at + (length as u64) >= to {
+            if last {
                 break;
             }
-            at += (length - TAIL * KEY) as u64;
+            at += here as u64;
         }
     }
     found
@@ -190,10 +196,25 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
         piece: vec![0; 1 << 16],
     };
 
+    // The search counts each place once, also where two pieces that it reads overlap: copies at many places, which lie
+    // across the whole of several pieces.
+    let mut many = vec![0_u8; PLACES * APART];
+    for place in many.chunks_mut(APART) {
+        for (at, byte) in place.iter_mut().take(LENGTH).enumerate() {
+            *byte = sign(at);
+        }
+    }
+    assert_eq!(spread(&mut search), [PLACES, 0, 0], "each place once");
+    many.fill(0);
+    black_box(&many);
+    drop(many);
+
     // The search finds it while it is held, in both forms.
     let held: String = (0..LENGTH).map(|at| char::from(sign(at))).collect();
     let wide: Vec<char> = held.chars().collect();
-    assert_eq!(copies(&mut search), 2, "the search itself");
+    // At least: the making of them may leave a part of one somewhere.
+    let [utf8, utf32, _] = spread(&mut search);
+    assert!(utf8 >= 1 && utf32 >= 1, "the search itself: {utf8} {utf32}");
     drop(Cleared::from(held));
     let mut wide = wide;
     wide.fill('\0');
