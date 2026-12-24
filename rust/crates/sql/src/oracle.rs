@@ -16,8 +16,9 @@ use ksp_base::traits::{
     Boxed, CallCtx, CheckCtx, Checkup, Decided, Detail, Kind, Names, OpenCtx, OpenFailed, Opened, Performed, RecordCtx,
     Secrets, Tool, TunnelWay, ValidateCtx,
 };
-use ksp_base::{Env, Object, js, own, paths, shared, spans};
+use ksp_base::{Env, Object, js, paths, shared, spans};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::time::Duration;
 
 static NAMES: Names = Names {
@@ -469,12 +470,13 @@ impl SqlKind for Client {
     }
 
     /// sqlplus prints its errors on standard output, the relay of ksproxy on standard error.
-    fn error_text<'a>(&self, result: &'a Output) -> &'a str {
-        if result.stderr.is_empty() {
+    fn error_text<'a>(&self, result: &'a Output) -> Cow<'a, str> {
+        let said = if result.stderr.is_empty() {
             &result.stdout
         } else {
             &result.stderr
-        }
+        };
+        Cow::Borrowed(said)
     }
 
     fn program_env(&self, folder: &str) -> Env {
@@ -515,10 +517,10 @@ impl SqlKind for Client {
     }
 
     /// The ORA- code of a failed check.
-    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<&'static str>> {
+    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<String>> {
         Box::pin(async move {
             let code = server_code(&result.stdout).filter(|_| result.exit_code != Some(0));
-            code.map(own::intern)
+            code.map(str::to_owned)
         })
     }
 
