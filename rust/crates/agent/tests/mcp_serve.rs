@@ -190,8 +190,7 @@ async fn an_error_while_a_message_is_handled_is_an_internal_error() {
         let error = json!({"code": -32603, "message": format!("Internal error: {problem}")});
         assert_eq!(got, json!({"jsonrpc": "2.0", "id": 5, "error": error}));
     }
-    let package: Value = ksp_base::js::parse(include_str!("../../../../package.json")).expect("package.json");
-    assert_eq!(Some(SERVER_VERSION), package["version"].as_str());
+    assert_eq!(SERVER_VERSION, env!("CARGO_PKG_VERSION"));
 }
 
 /// An output that fails.

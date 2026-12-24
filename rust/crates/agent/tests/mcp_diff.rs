@@ -2,7 +2,7 @@
 //! entry of the log. KSP_LINES names another file of streams, for a longer run.
 
 use ksp_agent::all_projects::AllProjects;
-use ksp_agent::mcp::{LIST_POLL, ListWatch, OneList, OneProject, SERVER_VERSION, serve};
+use ksp_agent::mcp::{LIST_POLL, ListWatch, OneList, OneProject, serve};
 use ksp_agent::mcp_all::serve_all;
 use ksp_agent::session_tools::SessionStamp;
 use ksp_base::broker::{CallAnswer, NotSent, call_refusal};
@@ -292,14 +292,13 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
     ((got.join("\n"), log), (want.join("\n"), expected_log))
 }
 
-// Node wrote its version into the answer of initialize; Rust writes that of the package.
+// The version of package.json when the streams were recorded: a new recording changes it.
+const RECORDED: &str = "0.29.0";
+
+// Node wrote it into the answer of initialize; Rust writes that of the package.
 fn of_this_version(line: &str) -> String {
-    const BEFORE: &str = r#""serverInfo":{"name":"ksproxy","version":""#;
-    let Some((start, rest)) = line.split_once(BEFORE) else {
-        return line.to_owned();
-    };
-    let end = rest.split_once('"').map_or("", |(_, end)| end);
-    format!("{start}{BEFORE}{SERVER_VERSION}\"{end}")
+    let version = |version: &str| format!("\"version\":\"{version}\"");
+    line.replace(&version(RECORDED), &version(env!("CARGO_PKG_VERSION")))
 }
 
 // The first place where the two differ.
