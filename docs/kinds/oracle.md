@@ -133,6 +133,7 @@ ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a por
 - **The wrong port.** A `tls` target on the plain port, such as 1521, opens, and each call fails with `Client network socket disconnected before secure TLS connection was established`: the listener only closes, which does not prove that it has no TLS.
 - **No wallet.** `sqlplus` takes only an Oracle wallet, not a CA file, so the client of ksproxy checks the certificate.
 - **A client certificate** is not supported: the listener must not ask for one.
+- **Some certificates and old servers are refused,** such as a host name only in the common name (CN): [the list](../SERVICES.md#trusting-a-proxys-ca).
 
 <details>
 <summary>When ksproxy makes the second handshake</summary>

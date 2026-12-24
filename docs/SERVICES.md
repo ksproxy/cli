@@ -227,7 +227,7 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 > **Only you can replace the file.** The extra CA files are kept from local targets, as a `caFile` is, so an agent cannot replace the proxy's CA with one of its own and read the traffic of every target. A file named with `--extra-ca-file` is kept only during the run that names it: another project's session, or a later run without the flag, does not keep it. For a setup that lasts, name the file in `extraCaFiles`: every session reads the inventory files of this machine and keeps those files too. The agent never sees the paths or the certificates. See [SECURITY.md](../SECURITY.md#what-the-broker-changes).
 
 > [!IMPORTANT]
-> **Some servers are refused whatever CA you name,** and no setting turns the check off (`NODE_TLS_REJECT_UNAUTHORIZED=0` does nothing). Fix the certificate or the server. The list is in the fold below.
+> **Some servers are refused whatever CA you name,** and no setting turns the check off (`NODE_TLS_REJECT_UNAUTHORIZED=0` and TLS options in `NODE_OPTIONS` do nothing). Fix the certificate or the server. The list is in the fold below.
 
 > [!WARNING]
 > `start` prints `, expired` after a certificate that has expired, and `, expires within 30 days` after one that ends soon. These lines do not stop `start`, but a server under an expired root is refused, so every target that checks its certificate through the proxy fails until you replace the file. `doctor` prints the same text on one line named `extra CAs`, which is `FAIL` when a certificate has expired ([DOCTOR.md](DOCTOR.md#output)).
@@ -241,6 +241,8 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 - **A CA certificate shown as the server's own,** under another CA.
 - **Only old ciphers or key exchanges:** TLS 1.2 with CBC ciphers only, RSA key exchange or DHE; only P-521, X448 or ffdhe; an RSA-PSS or Ed448 key; SHA-224. The handshake fails, with no code.
 - **Rare:** a critical `policyConstraints`, `inhibitAnyPolicy` or `nsCertType`; a middle certificate with a serial number over 20 bytes; a certificate that is no strict DER.
+- **`cassandra` and `oracle` with `tls`** follow the same list, as ksproxy makes their TLS connection. A `caFile` with `BEGIN TRUSTED CERTIFICATE` is refused too.
+- **`require` of those two** checks no certificate, but the handshake still fails for some keys: RSA under 2048 bits that signs with RSA-PSS (every TLS 1.3 server), RSA under 1024 or over 8192 bits, RSA-PSS, Ed448, secp256k1.
 
 </details>
 
