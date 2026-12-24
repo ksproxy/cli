@@ -8,6 +8,7 @@ use ksp_base::{Env, Object};
 use ksp_sql::engines::sql::{Dialect, Finding};
 use ksp_sql::engines::sql_service::{Ask, Failure, Invocation, NOT_HELD, Run, SqlKind, SqlService, Tls, tls_failure};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::time::Duration;
 
 #[path = "common/client.rs"]
@@ -117,6 +118,8 @@ struct Test {
     env_folder: bool,
     text_line: bool,
     relayed: bool,
+    both_streams: bool,
+    advice: bool,
 }
 
 const PLAIN: Test = Test {
@@ -134,6 +137,8 @@ const PLAIN: Test = Test {
     env_folder: false,
     text_line: false,
     relayed: false,
+    both_streams: false,
+    advice: false,
 };
 
 const CHOSEN: Test = Test {
@@ -254,12 +259,22 @@ impl SqlKind for Test {
             Env::new()
         }
     }
-    fn error_text<'a>(&self, result: &'a Output) -> &'a str {
-        if self.error_on_stdout {
-            &result.stdout
+    fn error_text<'a>(&self, result: &'a Output) -> Cow<'a, str> {
+        if self.both_streams {
+            format!("authentication failed\n{}{}", result.stderr, result.stdout).into()
+        } else if self.error_on_stdout {
+            result.stdout.as_str().into()
         } else {
-            &result.stderr
+            result.stderr.as_str().into()
         }
+    }
+    fn doctor_advice<'a>(
+        &'a self,
+        _: ksp_sql::engines::sql_service::ClientCheck<'a>,
+        result: &'a Output,
+    ) -> ksp_base::traits::Boxed<'a, Option<String>> {
+        let line = result.stdout.lines().next().filter(|_| self.advice).map(str::to_owned);
+        Box::pin(async move { line })
     }
     fn passed(&self, exit_code: i32, stdout: &str, stderr: &str) -> Option<bool> {
         self.passed.map(|passed| passed(exit_code, stdout, stderr))
@@ -811,6 +826,29 @@ async fn a_kind_says_which_text_of_a_failed_run_is_its_error() {
     assert_eq!(checked(on_stdout.clone()).await, (Err(bad.clone()), bad));
     client.put("out", "connection refused\n");
     assert_eq!(checked(on_stdout).await.1, "connection refused");
+}
+
+/// An error text and an advice that the kind makes itself, as those of mssql (`sqlcmdErrorText`, `failureLine`).
+#[tokio::test]
+async fn a_kind_may_make_the_error_text_and_the_advice_of_the_doctor_check_itself() {
+    let (client, secrets) = setup();
+    client.put("out", "Msg 18456, the certificate\n");
+    client.put("code", "1");
+    let test = Test {
+        both_streams: true,
+        advice: true,
+        ..PLAIN
+    };
+    let target = plain_target(test.clone(), json!({"tls": "verify"}));
+    let open = kind(test.clone()).open(&target, client.open_ctx(&secrets)).await;
+    assert_eq!(
+        open.expect_err("skipped").error,
+        "the server's TLS certificate did not verify"
+    );
+    let loose = plain_target(test.clone(), json!({}));
+    let entry = opened(&client, &loose, json!({"program": client.program}));
+    let check = kind(test).doctor(client.check_ctx(&secrets, &entry)).await;
+    assert_eq!(check.detail, "authentication failed; Msg 18456, the certificate");
 }
 
 #[tokio::test]
