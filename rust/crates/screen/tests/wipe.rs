@@ -8,7 +8,7 @@
 
 use std::fs::File;
 use std::hint::black_box;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,11 +25,13 @@ use ksp_start::signals::{ProcessSignals, Signal};
 use ksp_start::start::{Host, StartOptions, start};
 use serde_json::json;
 
+#[path = "../../secrets/tests/search/mod.rs"]
+mod search;
+use search::{MASK, Search};
+
 // Generous: only so that a fault fails the test instead of hanging it.
 const DEADLINE: Duration = Duration::from_secs(60);
 
-// The marker with each byte XOR MASK: the text itself stands nowhere in the program.
-const MASK: u8 = 0x5a;
 const LENGTH: usize = 48;
 // Enough of its end that no other text of the program has it, and past what the allocator overwrites.
 const TAIL: usize = 24;
@@ -50,45 +52,6 @@ fn sign(at: usize) -> u8 {
     black_box(masked(at)) ^ black_box(MASK)
 }
 
-// What a search reads into, made once before anything is searched for: a search that takes memory and gives it back
-// writes over the very blocks that were freed.
-struct Search {
-    maps: String,
-    piece: Vec<u8>,
-}
-
-// Where in the first `here` bytes of the piece the signs begin, each `step` bytes after the one before. Past the four of
-// a sign, a key has bytes of its own. The C library looks for the first sign: a debug build looks at each byte slowly.
-fn places<'a>(piece: &'a [u8], here: usize, step: usize, hidden: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
-    let length = (hidden.len() - 1) * step + 1;
-    let first = i32::from(hidden[0] ^ MASK);
-    let end = here.min((piece.len() + 1).saturating_sub(length));
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let rest = piece.get(from..end).filter(|rest| !rest.is_empty())?;
-        // SAFETY: memchr reads at most the bytes of the slice.
-        let found = unsafe { libc::memchr(rest.as_ptr().cast(), first, rest.len()) };
-        if found.is_null() {
-            return None;
-        }
-        let at = from + (found as usize - rest.as_ptr() as usize);
-        from = at + 1;
-        Some(at)
-    })
-    .filter(move |at| {
-        let window = &piece[*at..*at + length];
-        window
-            .iter()
-            .step_by(step)
-            .zip(hidden)
-            .all(|(byte, hidden)| byte ^ MASK == *hidden)
-            && window
-                .iter()
-                .enumerate()
-                .all(|(at, byte)| at % step == 0 || at % step >= 4 || *byte == 0)
-    })
-}
-
 // How often the end of the marker stands in the memory that this process can write. It builds no copy of it.
 fn copies(search: &mut Search) -> usize {
     spread(search).iter().sum()
@@ -96,50 +59,8 @@ fn copies(search: &mut Search) -> usize {
 
 // The same, apart: in UTF-8, in UTF-32 and in a list of keys.
 fn spread(search: &mut Search) -> [usize; 3] {
-    let Search { maps, piece } = search;
-    maps.clear();
-    File::open("/proc/self/maps")
-        .and_then(|mut file| file.read_to_string(maps))
-        .expect("the maps");
-    let mut memory = File::open("/proc/self/mem").expect("the memory");
-    // What the search itself read is no copy.
-    let own = piece.as_ptr() as u64..piece.as_ptr() as u64 + piece.len() as u64;
-    let mut found = [0; 3];
     let tail: [u8; TAIL] = std::array::from_fn(|at| masked(LENGTH - TAIL + at));
-    for line in maps.lines() {
-        let mut words = line.split(' ');
-        let (Some(range), Some(modes)) = (words.next(), words.next()) else {
-            continue;
-        };
-        if !modes.starts_with("rw") {
-            continue;
-        }
-        let (from, to) = range.split_once('-').expect("a range");
-        let mut at = u64::from_str_radix(from, 16).expect("a number");
-        let to = u64::from_str_radix(to, 16).expect("a number");
-        while at < to {
-            // Pieces overlap, so that a marker that lies across two is found, once.
-            let length = usize::try_from(to - at).unwrap_or(usize::MAX).min(piece.len());
-            let Some(piece) = piece.get_mut(..length) else { break };
-            if memory.seek(SeekFrom::Start(at)).is_err() || memory.read_exact(piece).is_err() {
-                break;
-            }
-            // What starts in the overlap is left to the next piece, which has the whole of it.
-            let last = at + (length as u64) >= to;
-            let here = if last { length } else { length - TAIL * KEY };
-            for (step, found) in [1, 4, KEY].into_iter().zip(&mut found) {
-                let signs = if step == KEY { FEW } else { TAIL };
-                *found += places(piece, here, step, &tail[TAIL - signs..])
-                    .filter(|from| !own.contains(&(at + *from as u64)))
-                    .count();
-            }
-            if last {
-                break;
-            }
-            at += here as u64;
-        }
-    }
-    found
+    search.count([(1, &tail[..]), (4, &tail[..]), (KEY, &tail[TAIL - FEW..])])
 }
 
 #[derive(Default)]
@@ -208,10 +129,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     // SAFETY: both are new descriptors that nothing else owns.
     let (mut typing, side) = unsafe { (File::from_raw_fd(own), OwnedFd::from_raw_fd(other)) };
 
-    let mut search = Search {
-        maps: String::with_capacity(1 << 20),
-        piece: vec![0; 1 << 16],
-    };
+    let mut search = Search::new();
 
     // The search counts each place once, also where two pieces that it reads overlap: copies at many places, which lie
     // across the whole of several pieces.
