@@ -19112,7 +19112,7 @@ flowchart TD
     I10 --> I5
     I11 --> I5
     I5 -->|"yes"| I6["--server-name, the real host"]
-    I5 -->|"no"| I7["-k 1, -s 0x1F, -y 0, -i query.sql"]
+    I5 -->|"no"| I7["-k 1, -s with the character U+001F, -y 0, -i query.sql"]
     I6 --> I7
     I7 --> I8["environment SQLCMDUSER, SQLCMDPASSWORD and, for verify with a caFile or a bundle, SSL_CERT_FILE; HOME the working folder"]
     I8 --> I9["private file query.sql: the statement, GO, print of a newMarker, GO"]

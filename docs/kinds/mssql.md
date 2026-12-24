@@ -164,6 +164,7 @@ DENIED: "delete" can change data or the schema, and this target is read-only
 
 - **Statement size.** At most 16384 bytes.
 - **Output.** Past the output limit (256 KiB by default) plus 32 KiB, the program is stopped.
+- **Values** come back whole. Binary prints as `0x...` and `NULL` as `NULL`. A tab, a line end or another control character in a value prints as a space.
 - **Time.** The time limit of the call ends `sqlcmd`. ksproxy sets no limit on the server.
 - **The run.** `sqlcmd` reads the statement from a private file of the call, never from its command line. Its `HOME` is the empty folder of the call, so no saved settings are read.
 

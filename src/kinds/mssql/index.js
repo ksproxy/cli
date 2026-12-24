@@ -15,6 +15,8 @@ const VERSION_MAX_BYTES = 4096;
 const WRONG_PROGRAM = 'this sqlcmd is not Microsoft\'s Go sqlcmd 1.10.0 or newer';
 const WRONG_PROGRAM_WAY = 'install Microsoft\'s sqlcmd (the Go version) 1.10.0 or newer, or name it in KSPROXY_SQLCMD';
 const FILE = 'query.sql';
+// The column separator, the character itself: sqlcmd takes the first character of what -s gets, so "0x1F" would be "0".
+const SEPARATOR = '\u001f';
 const READ_STARTS = ['select', 'with'];
 // The options of sqlcmd for each tls: -N true encrypts and checks the certificate unless -C is there.
 const TLS_ARGS = { off: ['-N', 'disable'], require: ['-N', 'true', '-C'], verify: ['-N', 'true'] };
@@ -55,7 +57,7 @@ export function sqlcmdInvocation(target, statement, { password, tunnel, caBundle
     fixedArgs: [
       '-S', `tcp:${host},${port}`, '-U', target.user, '-d', target.database, '-x', '-b', '-l', '5',
       ...TLS_ARGS[target.tls], ...(tunnel === undefined ? [] : ['--server-name', target.host]),
-      '-k', '1', '-s', '0x1F', '-y', '0', '-i', FILE,
+      '-k', '1', '-s', SEPARATOR, '-y', '0', '-i', FILE,
     ],
     words: [],
     childEnv: { SQLCMDUSER: target.user, SQLCMDPASSWORD: password, ...(ca === null ? {} : { SSL_CERT_FILE: ca }) },

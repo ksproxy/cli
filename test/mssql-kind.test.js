@@ -91,7 +91,7 @@ test('the run of a call: the arguments, the file and the environment', async () 
   const got = await seen(one({}), 'select name from dbo.t;', { env });
   assert.deepEqual(got.argv, [
     '-S', 'tcp:db1.example.com,1433', '-U', 'agent_ro', '-d', 'orders', '-x', '-b', '-l', '5', '-N', 'disable',
-    '-k', '1', '-s', '0x1F', '-y', '0', '-i', 'query.sql',
+    '-k', '1', '-s', '\u001f', '-y', '0', '-i', 'query.sql',
   ]);
   const lines = got.text.split('\n');
   assert.equal(lines.length, 5);

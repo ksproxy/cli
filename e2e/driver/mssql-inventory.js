@@ -17,7 +17,7 @@ export function mssqlInventory(env = {}) {
   };
   const forced = at(env.E2E_MSSQL_FORCED ?? 'mssql-forced');
   const target = (name, more) => ({
-    name, ...at(env.E2E_MSSQL ?? 'mssql'), database: 'shop', user: 'agent_ro', passwordEnv: 'MSSQL_RO_PASSWORD', allow: ['select ...', 'with ...', 'regex(\\( .*)'], ...more,
+    name, ...at(env.E2E_MSSQL ?? 'mssql'), database: 'shop', user: 'agent_ro', passwordEnv: 'MSSQL_RO_PASSWORD', allow: ['select ...', 'with ...', '( select 1 ) union ( select 2 )', '( ( select 1 ) )'], ...more,
   });
   return {
     mssql: [

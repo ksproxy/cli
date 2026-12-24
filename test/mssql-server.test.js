@@ -9,7 +9,7 @@ import { tempDir } from './temp.js';
 // The texts of test/fixtures/sql-tsql.js marked SERVER, run by a real SQL Server through sqlcmd, so that a person can
 // compare how the server cuts each one with the words of the reader. It runs only with KSPROXY_TEST_MSSQL=HOST:PORT
 // (and KSPROXY_TEST_MSSQL_PASSWORD, the password of agent_test, who owns the database shop with a table dbo.t);
-// group m of scripts/e2e.sh runs it. It checks what a program can tell: the table is still there after the texts.
+// group m of scripts/e2e.sh runs it. It checks what a program can tell: no text drops the table unless the reader sees a drop in it.
 
 const address = process.env.KSPROXY_TEST_MSSQL;
 const skip = address === undefined ? 'needs a SQL Server: KSPROXY_TEST_MSSQL=HOST:PORT' : false;
@@ -41,12 +41,17 @@ const readerSays = (statement) => {
 
 test('the SERVER texts of the tsql fixture, on a real server', { skip, timeout: 600000 }, async (t) => {
   const run = world();
-  const canary = "select count(*) from sys.tables where name = 't'";
-  assert.match((await run(canary)).stdout, /^1\b/m, 'the table dbo.t is there before the texts');
+  const there = async () => /^1\b/m.test((await run("select count(*) from sys.tables where name = 't'")).stdout);
+  assert.equal(await there(), true, 'the table dbo.t is there before the texts');
+  const dropped = [];
   for (const [statement, , mark] of TSQL) {
     if (mark === undefined) continue;
     const result = await run(statement);
     t.diagnostic(`text ${JSON.stringify(statement)}\n  reader: ${readerSays(statement)}\n  server: exit ${result.exitCode}, ${JSON.stringify(result.stdout)}`);
+    if (await there()) continue;
+    // A text in which the reader sees the word that drops, which a read-only target refuses, may drop the table.
+    if (!readStatement(statement, 'tsql').includes('drop')) dropped.push(statement);
+    await run('create table dbo.t (a int)');
   }
-  assert.match((await run(canary)).stdout, /^1\b/m, 'the table dbo.t is still there after the texts');
+  assert.deepEqual(dropped, [], 'texts that dropped dbo.t, though the reader sees no drop in them');
 });
