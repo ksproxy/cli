@@ -410,6 +410,9 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `relay(target)` | True for a target whose client cannot check a certificate. ksproxy then connects with TLS itself, checks the certificate (`tls` `require`: no check), and the invocation gets `relay: { host, port }`, a loopback port that lives as long as the run, for a client without TLS. |
 | `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
 | `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
+| `errorText({ exitCode, stdout, stderr })` | The text of a failed run that says why, for the TLS failures and the doctor check. Without it, the standard error. |
+| `writing(words, dialect)` | The word that writes, which a read-only target refuses, or nothing. |
+| `textLine(target)` | The line of the agent notes about the text of a statement. |
 
 The `invocation` of a kind may give `input`, the statement and more lines on the standard input of the client, and `files` (`{ name: text }`), private files of mode 0600 in the folder of the call, which the client reaches by their name and which are removed with the folder. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel.
 
