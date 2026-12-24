@@ -361,15 +361,23 @@ test('a # that is not first is text, also in a kept search opened again', () => 
   assert.equal(world.lines().at(-1), ' / a##▌');
 });
 
-test('an id takes no paste, and a paste that starts with # does not start a text search', () => {
+test('a paste works like typing: an id after the #, or a pasted # and id into the empty line', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
-  world.key('/', { paste: '#3f' });
-  assert.ok(world.lines().at(-1).startsWith(' / ▌'));
-  world.key('#', { paste: '3f' });
-  assert.equal(world.lines().at(-1), ' /# ▌');
+  world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(3, call({ callId: '8e21d0f400000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
+  // Only what typing would take is taken: 0-9 and a-f, up to 8 characters.
+  world.key('/', '#', { paste: ' 3F9a-1c0b77\n' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a1c0b▌');
+  world.key('enter');
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
+  world.key('/', { paste: '#8e21' });
+  assert.equal(world.lines().at(-1), ' /# 8e21▌');
+  assert.ok(world.text().includes('uptime'), 'the log is not filtered');
+  world.key('enter');
+  assert.match(selectedLine(world), /e21d0f4 .*ls/);
   // A # behind other text is text, pasted or typed.
-  world.key('esc', '/', 'a', { paste: '#b' });
+  world.key('/', 'a', { paste: '#b' });
   assert.equal(world.lines().at(-1), ' / a#b▌');
 });
 

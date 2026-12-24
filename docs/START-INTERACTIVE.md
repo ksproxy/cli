@@ -93,7 +93,7 @@ ksproxy start --all --interactive
 - **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
 - **Search.** `/ TEXT▌` shows on the bottom line. While it is empty it says `text to search, or #id to go to a call`. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. `backspace` over the `#` is a text search again. A text search cannot start with `#`.
+- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. You can paste an id, with or without its `#`. `backspace` over the `#` is a text search again. A text search cannot start with `#`.
 - **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.

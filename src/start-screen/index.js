@@ -405,9 +405,14 @@ export function makeScreen({
         type: 'search',
         // The characters of an id typed after a # that came first, else null: the line is a text search.
         id: null,
-        // An id takes no paste, and no paste starts a text search with #: that # is for an id.
+        // A paste works like typing: after a #, or with a # first into the empty line, it is an id.
         paste(text) {
-          if (this.id === null && !(s.search.text === '' && text.startsWith('#'))) s.search.text = `${s.search.text}${text}`.slice(0, MAX_SEARCH);
+          if (this.id === null && !(s.search.text === '' && text.startsWith('#'))) {
+            s.search.text = `${s.search.text}${text}`.slice(0, MAX_SEARCH);
+            return;
+          }
+          this.id ??= '';
+          for (const sign of text) typeId(this, sign);
         },
         refresh() {
           this.bottom = this.id === null ? ` / ${s.search.text}▌` : ` /# ${this.id}▌`;
