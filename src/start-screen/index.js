@@ -8,7 +8,7 @@ import { connectLines } from './connect.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
-  boxOver, KEY, RESET, screenLines, wrapText,
+  boxInner, boxKeys, boxOver, boxRoom, boxScroll, KEY, RESET, screenLines, wrapText,
 } from './view.js';
 
 // The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
@@ -29,7 +29,6 @@ function paintOf(line) {
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const QUIT = 'stop ksproxy and close every target? y/n';
-const BOX_WIDTH = 100;
 const MAX_SEARCH = 200;
 const PAGE = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers have
@@ -83,18 +82,33 @@ export function makeScreen({
   const registered = (target) => registry.get(JSON.stringify(target.project ?? null));
   state.canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
 
+  // The text of a box, cut to the width of a box of this screen.
+  function boxText(mode, size) {
+    const { title, lines } = mode.make();
+    return { title, lines: lines.flatMap((line) => wrapText(line, boxInner(size.columns))) };
+  }
+
+  // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end.
+  function scrollBox(mode, key) {
+    const size = term.size;
+    const page = boxRoom(size.rows);
+    const to = {
+      up: -1, down: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity,
+    };
+    if (!Object.hasOwn(to, key)) return;
+    mode.scroll = boxScroll(mode.scroll + to[key], boxText(mode, size).lines.length, size.rows);
+  }
+
   // The lines of the screen now, with the box or the question over them.
   function compose() {
     const size = term.size;
     s.mode?.refresh?.();
+    const box = s.mode?.type === 'box' ? boxText(s.mode, size) : null;
+    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size)}`;
     let lines = screenLines(state, size);
-    if (s.mode?.type === 'box') {
-      const inner = Math.min(size.columns, BOX_WIDTH) - 4;
-      const { title, lines: raw } = s.mode.make();
-      const wrapped = raw.flatMap((line) => wrapText(line, inner));
-      const room = Math.max(1, size.rows - 4);
-      s.mode.scroll = Math.max(0, Math.min(s.mode.scroll, wrapped.length - room));
-      lines = boxOver(lines, { title, lines: wrapped, scroll: s.mode.scroll }, size);
+    if (box !== null) {
+      s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows);
+      lines = boxOver(lines, { ...box, scroll: s.mode.scroll }, { ...size, color: s.color });
     }
     return lines;
   }
@@ -419,10 +433,7 @@ export function makeScreen({
     }
     if (mode.type === 'box') {
       if (key === 'esc' || key === 'v') s.mode = null;
-      else if (key === 'up') mode.scroll = Math.max(0, mode.scroll - 1);
-      else if (key === 'down') mode.scroll += 1;
-      else if (key === 'pageup') mode.scroll = Math.max(0, mode.scroll - PAGE);
-      else if (key === 'pagedown') mode.scroll += PAGE;
+      else scrollBox(mode, key);
       return;
     }
     if (mode.type === 'search') {

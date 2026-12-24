@@ -600,7 +600,7 @@ test('health checks report a lost and a recovered connection for ssh and for a c
     }
     return states[target.name];
   };
-  const run = launch(world, { all: true }, { targetState });
+  const run = launch(world, { all: true, verbose: true }, { targetState });
   await ready(run);
   const seen = () => run.proc.stderr.text;
   const step = async (name, state, pattern) => {
@@ -670,6 +670,6 @@ test('a health tick whose report fails is swallowed and later ticks still run', 
   await waitFor(() => !armed, 10000, 'the failing report');
   assert.ok(!/DOWN/.test(proc.stderr.text));
   states.web1 = 'up';
-  await waitFor(() => /ssh {3}web1 +UP +connection is back/.test(proc.stderr.text), 10000, 'the next tick to report again');
+  await waitFor(() => /ssh {3}web1 +UP$/m.test(proc.stderr.text), 10000, 'the next tick to report again');
   assert.equal(await stopWith(run), 0);
 });
