@@ -39,6 +39,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::cli::Host;
 use crate::doctor::commands_of;
+use crate::outer::{INTERRUPTED, caught, interrupted};
 
 pub const NEEDS_TERMINAL: &str = "ksproxy portforward needs a terminal: run it in one";
 pub const NAMES_OF_ONE: &str = "the names of port forwards belong to one project; use them with a single --project";
@@ -589,11 +590,18 @@ pub(crate) async fn portforward(
         Some(pick) => pick.clone(),
         None => picker(&Input::own(), &host.io, &signals),
     };
+    // Until the ports open, a SIGINT ends the command, as it ends Node, which has no handler for it yet.
+    let mut interrupted = interrupted(Some(&signals))?;
     // A project with no port to open: with --all-projects it is left out, else that ends the command.
     let mut chosen = Vec::new();
     for (project, inventory) in entries {
         let label = label(several, project.as_deref());
-        let got = match choose_ports(&host.kinds, &inventory, args, &*pick, &label).await {
+        let chosen_ports = tokio::select! {
+            biased;
+            got = choose_ports(&host.kinds, &inventory, args, &*pick, &label) => got,
+            () = &mut interrupted => return Ok(INTERRUPTED),
+        };
+        let got = match chosen_ports {
             Ok(got) => got,
             Err(error) => {
                 host.err(&error);
@@ -713,7 +721,17 @@ pub(crate) async fn portforward(
         several,
     };
     let mut runs = Vec::new();
-    let ended = run_all(&making, chosen, &mut runs, &table, &printer(None, false)).await;
+    let last = printer(None, false);
+    let ran = caught(run_all(&making, chosen, &mut runs, &table, &last)).await;
+    // After a panic the run ends as at a stop, with 1.
+    let ended = match ran {
+        Some(ended) => ended,
+        None => {
+            stopper.fire("error: internal error");
+            end_run(&making, &runs, &last).await;
+            Ok(1)
+        }
+    };
     table.close();
     for run in &runs {
         run.close().await;
@@ -814,6 +832,13 @@ async fn run_all(
             }
         }
     }
+    end_run(making, runs, last).await;
+    Ok(0)
+}
+
+// Says why the run ends, closes every port and says how many there were.
+async fn end_run(making: &Making<'_>, runs: &[ProjectRun], last: &LogPrinter) {
+    let (out, stopper) = (&making.out, &making.stopper);
     // The lines of the end belong to the whole run, not to one project.
     let end = |event: &str, message: String| {
         let mut entry = Object::new();
@@ -835,5 +860,4 @@ async fn run_all(
     }
     let ports = if count == 1 { "port" } else { "ports" };
     end("session_end", format!("{count} {ports} closed"));
-    Ok(0)
 }

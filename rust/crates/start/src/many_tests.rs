@@ -658,13 +658,6 @@ async fn a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_wi
     stand.set("ops", Does::Empty);
     let release = stand.hold("ops");
     let got = run(&w, &[Some("shop"), Some("ops")], stand, every());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     release.notify_one();
@@ -689,13 +682,6 @@ async fn nothing_opened_anywhere_is_1() {
 async fn one_project_has_no_prefix_and_no_hint_of_every_project() {
     let w = two();
     let got = run(&w, &[Some("shop")], Arc::default(), all());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -735,13 +721,6 @@ async fn the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_
         ..With::default()
     };
     let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -971,13 +950,6 @@ async fn the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_na
         })
     };
     let got = run_as(&w, &[Some("shop"), Some("ops")], stand, with, Some(start));
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     release.notify_one();
     got.says(&got.out, HINT).await;
@@ -1140,13 +1112,6 @@ async fn every_session_is_ready_only_once_the_last_one_is() {
     let release = stand.hold("ops");
     let w = two();
     let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     let ready = got.stand.given.lock().unwrap()[0].every_ready.clone();
     assert!(!*ready.borrow(), "not while ops is still opening");

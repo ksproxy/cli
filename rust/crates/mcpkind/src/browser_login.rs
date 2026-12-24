@@ -495,13 +495,15 @@ impl Listener {
             tokio::select! {
                 biased;
                 () = said_stop(with.stop.clone()) => break Err(STOPPED.to_owned()),
-                Some(answered) = self.answers.recv() => break answered,
+                // Before the answers, so that the prompt is written though one is there at the first look, as in Node,
+                // where the question is asked before any request is read.
                 pasted = &mut asking, if !asked => {
                     asked = true;
                     if let Some(answered) = pasted {
                         break answered;
                     }
                 }
+                Some(answered) = self.answers.recv() => break answered,
                 () = &mut limit => break Err(NO_ANSWER.to_owned()),
             }
         };

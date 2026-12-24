@@ -9,7 +9,7 @@ use web::{Start, World, get};
 #[ignore = "Root: needs all four parts of wave 2"]
 fn the_stream_of_a_start_holds_no_host_user_or_program_of_a_target() {
     let world = World::new(
-        r#"{"ssh":[{"name":"web1","host":"zzmarker.example.com","user":"zzmarkeruser","port":2222,"jumps":["ssh zzmarker@192.0.2.20"],"allow":["uptime"]}],
+        r#"{"ssh":[{"name":"web1","host":"zzmarker.example.com","options":["User=zzmarkeruser","Port=2222"],"jumps":["ssh zzmarker@192.0.2.20"],"allow":["uptime"]}],
             "command":[{"name":"tool","program":"/bin/echo","args":["zzmarker-arg"],"allow":["hello"]}]}"#,
     );
     let mut start = Start::new(&world, &["start", "--all", "--view"]);

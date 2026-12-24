@@ -30,6 +30,8 @@ struct FakeConsole {
     no_raw: bool,
     // Called once raw mode is off.
     given_back: Arc<Mutex<Option<Call>>>,
+    // Called when a question asks for the hang-up, which is just before its prompt.
+    before_prompt: Mutex<Option<Call>>,
 }
 
 struct RawOff(Events, Arc<Mutex<Option<Call>>>);
@@ -88,6 +90,10 @@ impl Console for FakeConsole {
         lock(&self.events).push("SIGINT".to_owned());
     }
     fn hung_up(&self) -> Boxed<'_, ()> {
+        let call = lock(&self.before_prompt).clone();
+        if let Some(call) = call {
+            call();
+        }
         Box::pin(self.hang_up.notified())
     }
 }
@@ -111,6 +117,7 @@ impl Fake {
             hang_up: Notify::new(),
             no_raw,
             given_back: Arc::default(),
+            before_prompt: Mutex::default(),
         });
         Fake {
             terminal: Arc::new(Terminal::with(console.clone())),
@@ -1445,4 +1452,78 @@ async fn stop_ends_the_line_of_an_open_question_itself() {
         fake.terminal.stop();
         assert_eq!(fake.count("new line"), 1, "hidden {hidden}");
     }
+}
+
+// A stop that comes after the question has looked at it and before the prompt is written: nothing is written behind what
+// the stop says, no prompt and no new line.
+#[tokio::test]
+async fn a_prompt_is_not_written_after_stop() {
+    for hidden in [false, true] {
+        let fake = Fake::new();
+        let terminal = fake.terminal.clone();
+        *lock(&fake.console.before_prompt) = Some(Arc::new(move || terminal.stop()));
+        let mut turn = fake.terminal.exclusive(hidden).await;
+        assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
+        drop(turn);
+        assert_eq!(
+            (fake.count(&prompt()), fake.count("new line")),
+            (0, 0),
+            "hidden {hidden}"
+        );
+    }
+}
+
+// The screen asks its questions itself: it reads the same scope as the terminal.
+#[tokio::test]
+async fn the_live_scope_gives_its_stop_and_tells_before_block_once() {
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = told.clone();
+    let before: Call = Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    let (send, stop) = watch::channel(false);
+    assert!(cancel_scope().is_none());
+    let (ask_later, asked) = tokio::sync::oneshot::channel::<()>();
+    let mut later = None;
+    let work = Box::pin(async {
+        let scope = cancel_scope().expect("a scope");
+        let own = scope.stop().expect("its stop");
+        send.send_replace(true);
+        assert!(*own.borrow());
+        scope.tell_before_block();
+        cancel_scope().expect("a scope").tell_before_block();
+        spawn_within(async { cancel_scope().expect("the same scope").tell_before_block() })
+            .await
+            .unwrap();
+        later = Some(spawn_within(async move {
+            asked.await.unwrap();
+            cancel_scope().is_none()
+        }));
+    });
+    within_cancel_scope(Some(stop), Some(before), work).await;
+    assert_eq!(told.load(Ordering::SeqCst), 1);
+    assert!(cancel_scope().is_none());
+    ask_later.send(()).unwrap();
+    assert!(later.expect("a task").await.unwrap(), "the work of the scope is over");
+}
+
+// One scope: that of `ctrl_c_cancels` is read by `cancel_scope`, and that of `within_cancel_scope` ends a question of
+// the terminal.
+#[tokio::test]
+async fn the_terminal_and_the_screen_share_one_scope() {
+    let fake = Fake::new();
+    let (_send, stop) = watch::channel(false);
+    let work = async move {
+        let scope = cancel_scope().expect("the scope of the terminal");
+        // Without a before_block there is nothing to tell.
+        scope.tell_before_block();
+        scope.stop().is_some()
+    };
+    assert!(in_scope(&fake.terminal, Some(stop), None, work).await);
+    fake.put("\u{3}");
+    let terminal = fake.terminal.clone();
+    let mut got = None;
+    let work = Box::pin(async { got = Some(ask(&terminal, None).await) });
+    within_cancel_scope(None, None, work).await;
+    assert_eq!((got, fake.count("SIGINT")), (Some(Typed::Cancelled), 0));
 }

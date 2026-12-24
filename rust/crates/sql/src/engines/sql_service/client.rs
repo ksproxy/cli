@@ -57,7 +57,7 @@ fn certificate_way_out(target: &Object, ca_bundle: Option<&str>, forward: Option
     }
     if ca_bundle.is_some() {
         return format!(
-            "the certificate was checked against the CAs that Node trusts, the extra CAs and {host}; check that \"extraCaFiles\" or --extra-ca-file names the CA that signed it, name it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check"
+            "the certificate was checked against the system's CAs, those of NODE_EXTRA_CA_CERTS, the extra CAs and {host}; check that \"extraCaFiles\" or --extra-ca-file names the CA that signed it, name it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check"
         );
     }
     format!(
