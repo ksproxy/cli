@@ -27,7 +27,7 @@ Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file s
 | `rust` | b3243b58 | Everything joined and reviewed. CI ran: Linux green, Mac one failure |
 | `rust-musl` | c00cfae3 | The program builds as a static program (76a1a2e5, reviewed by Opus: yes), the mend of the Mac fault (a11fb739) and one error text (c00cfae3), **both not reviewed yet**. **Not in `rust` yet** |
 | `rust-e2e` | ab904486 | `rust` plus `rust-musl` plus the input `rust` of `.github/workflows/e2e.yml`. **Not in `rust` yet** |
-| `rust-cases` | 001093f or newer | Tests that the comparison with the old suite found missing. **Not in `rust` yet** |
+| `rust-cases` | 43f662f | Tests that the comparison with the old suite found missing. **Not in `rust` yet** |
 
 Older trial branches are still there and can go when the owner agrees: `rust-app-trial`, `rust-app-join2`, `rust-mac-*`, `rust-lock`, `rust-output-probe`, `rust-npm`, `rust-start-rows`, `mac-check`.
 
@@ -99,3 +99,13 @@ It reviewed the commit eb7e5eaf of `rust-app-trial`, which is older than `rust`.
   1. The reviewed calls end to end: two at once, a late answer, an answer meant for another call, and a rule that is edited between the decision and the run. This is where a call could be decided under one set of rules and run under another.
   2. The rules version in the log against the rules that decided.
   3. The arguments and input that reach `psql`, `mysql`, `mongosh` and the Kafka programs through `start` and `mcp`. The decisions are covered; the bytes are not.
+
+### Comparison with the old tests (`rust-cases`), stopped, nothing unpushed
+
+- `rust-cases` 43f662f: 14 commits, tests and `CASES` files only. Not reviewed by Opus.
+- The four missing tests are written and pass.
+- Compared case by case: the private files, the vault, `allow`, `block`, trust, the ssh question helper. The file `guard` is left out.
+- **Not covered in Rust yet:** a CA that expires soon in `doctor` (no clock to set), three cases of started programs (they need a folder that cannot be written or a broken `ps`), and a few small texts of `doctor`.
+- One difference in a text only: when the ssh question helper breaks, both versions end the login, with other words.
+- Runs at 35ffff7: 4,203 pass as root; 4,202 pass and 1 known Linux-only failure in the Mac copy. After the last commit only two crates ran again.
+- **Next:** correct one line of `CASES-all.md` that says the ssh question helper has no file, join the branch into `rust`, and see `private_files_mac.rs` pass on a real Mac.
