@@ -147,13 +147,14 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 ### The log, health and tools
 
 - **The log.** The `kind` column of the log and of `ksproxy status` shows the label of the kind. The audit entry keeps the call as text. For `http`, `elasticsearch`, `rabbitmq` and `mongodb` it keeps the method, the path and the query (encoded, at most 1024 characters), or the command name and the collection.
-- **Health.** `ksproxy start` asks each target's call service every 30 seconds and logs `DOWN` and `UP`. A target that is `down` for `ksproxy mcp` means that the session did not answer. This does not test the service itself: a database, queue or API that cannot be reached is found only when a call fails.
+- **Health.** `ksproxy start` asks each target's call service every 30 seconds and logs `DOWN` and `UP`. A target that is `down` for `ksproxy mcp` means that the session did not answer. This does not test the service itself: a database, queue or API that cannot be reached is found only when a call fails. The kinds below ask more.
 - **Which tools the agent sees.** `tools/list` shows the tool of a service kind only when the inventory holds a target of that kind. A tool that is not listed still answers when called.
 
 <details>
 <summary>Health: the kinds that ask more</summary>
 
 - **`sqlite`:** its health check runs `select 1` with `sqlite3` every 30 seconds, on this machine, or with a `tunnel` on the last server, which is one ssh run every 30 seconds over the shared connection (with jumps, a login on every hop after the first server).
+- **`command` with a `ping`:** `start` runs your ping when the target opens and then every `pingEvery` seconds (default 30), and logs `DOWN` with the first line the program printed ([Ping](kinds/command.md#ping)).
 - **`postgres` and `mysql`:** the target connects once when it opens, to ask the server its version, which is the TLS check of `verify` and `require` too (see "The question when the target opens" under [postgres](kinds/postgres.md)).
 - **A target with a `tunnel`** also connects once when it opens, to try its route, and its health check asks its shared connection too ([TUNNELS.md](TUNNELS.md)).
 

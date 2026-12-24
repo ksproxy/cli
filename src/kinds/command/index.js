@@ -6,7 +6,8 @@ import {
 } from '../../allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject, secretStrength, sessionVariable,
+  InventoryError, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable, isObject, outputKiB, secretStrength,
+  sessionVariable,
 } from '../../checks.js';
 import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
 import { clip } from '../../text.js';
@@ -15,15 +16,21 @@ import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
 import { limitsChecker } from '../../secret-file.js';
-import { trimmedForms } from '../engines/http.js';
+import { hideSecrets, trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 
-const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'block', 'review'];
+const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'block', 'review', 'ping', 'pingEvery'];
 const PROGRAM_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$/;
 const MAX_PROGRAM_BYTES = 1024;
 const MAX_ARGS = 50;
 const MAX_ARG_BYTES = 1024;
 const MAX_ENV = 50;
+const MAX_PING_BYTES = 4096;
+const PING_EVERY = { fallback: 30, min: 5, max: 3600 };
+const PING_MS = 30000;
+// The room past the output limit that a call is read with before it is stopped.
+const PING_MARGIN = 32 * 1024;
+const MAX_PING_LINE = 300;
 const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
 export const LOADER_PREFIXES = ['LD_', 'DYLD_'];
 const HOME_PREFIX = '~/';
@@ -53,6 +60,20 @@ function checkArgs(value, where) {
     throw new InventoryError(`${where}: args: must be a list of at most ${MAX_ARGS} strings, each at most ${MAX_ARG_BYTES} bytes and without control characters`);
   }
   return value.map(withHome);
+}
+
+// The ping of a target, the words of one command: { ping, pingEvery }, or {} without ping.
+function checkPing(entry, where) {
+  if (entry.ping === undefined) {
+    if (entry.pingEvery !== undefined) throw new InventoryError(`${where}: pingEvery: needs "ping"`);
+    return {};
+  }
+  const { ping } = entry;
+  if (typeof ping !== 'string' || Buffer.byteLength(ping) > MAX_PING_BYTES || CONTROL_CHAR.test(ping.replaceAll('\t', ' ')) || ping.trim() === '') {
+    throw new InventoryError(`${where}: ping: must be the words of a command: a text of at most ${MAX_PING_BYTES} bytes, not empty, without control characters`);
+  }
+  const { fallback, min, max } = PING_EVERY;
+  return { ping, pingEvery: checkInteger(entry.pingEvery, fallback, min, max, `${where}: pingEvery`) };
 }
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -276,9 +297,54 @@ function envText(env) {
   return names.length === 0 ? 'no secrets' : `secrets ${names.join(', ')}`;
 }
 
+// The running ping of each target, by state folder and name: a ping waits for the one before it.
+const pings = new Map();
+
+async function oneAtATime(key, run) {
+  const mine = (pings.get(key) ?? Promise.resolve()).then(run, run);
+  pings.set(key, mine);
+  try {
+    return await mine;
+  } finally {
+    if (pings.get(key) === mine) pings.delete(key);
+  }
+}
+
+// The line of a ping that failed: the first of standard error, else of standard output, hidden as a whole stream first.
+function pingLine(result, hidden, ms) {
+  // A stream that did not end on its own can end in a part of a secret, which no hiding knows: its last line, when it
+  // has no line end, is left out.
+  const ended = !result.timedOut && !result.truncated && !result.cutOff;
+  const whole = (text) => (ended ? text : text.slice(0, text.lastIndexOf('\n') + 1));
+  const first = [result.stderr, result.stdout].map((text) => hideSecrets(whole(text), hidden).trim()).find((text) => text !== '') ?? '';
+  const line = clip(first.split('\n')[0].replace(/\p{Cc}+/gu, ' ').trim(), MAX_PING_LINE);
+  if (line !== '') return line;
+  if (result.truncated) return 'the ping printed more than the output limit';
+  if (result.timedOut) return `the ping did not finish within ${ms / 1000} seconds`;
+  return result.exitCode === null ? 'the ping ended without an exit code' : `the ping exited with code ${result.exitCode}`;
+}
+
+// The owner's ping, run as a call of the target runs, with no rule, review or audit entry: null when it exits with 0,
+// else the line that says why not.
+function runPing(opened, { env, secrets, timeoutMs = PING_MS, signal }) {
+  const { target, program } = opened;
+  const ms = Math.min(timeoutMs, PING_MS);
+  return oneAtATime(`${stateDir(env)}\0${target.name}`, async () => {
+    const result = await commandKind.perform({ ...target, program }, { argv: splitCommand(target.ping) }, {
+      env, secrets, timeoutMs: ms, maxBytes: outputKiB(target) * 1024 + PING_MARGIN, signal, opened,
+    });
+    if (result.exitCode === 0 && !result.timedOut) return null;
+    const values = Object.values(secrets);
+    return pingLine(result, [...values, ...commandKind.hiddenForms(target, secrets)], ms);
+  });
+}
+
+// What probe gives for a ping that failed, before its line; no other state starts so.
+const PING_FAILED = 'ping: ';
+
 // The custom command kind: one client program the user names, run by ksproxy start through the command engine
 // with the secrets of its env in the child's environment and the agent's words after the fixed arguments.
-export default {
+const commandKind = {
   key: 'command',
   flag: 'command',
   label: 'cmd',
@@ -311,6 +377,7 @@ export default {
       description: entry.description ?? '',
       allow,
       block,
+      ...checkPing(entry, where),
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
@@ -325,16 +392,42 @@ export default {
   openingMessage(target) {
     return `${target.program}, ${target.args.length} fixed arguments, ${envText(target.env)}`;
   },
-  open(target, { env }) {
+  // With ping, the program is found and the ping runs once; doctor (checking) leaves that run to its check.
+  open(target, { env, secrets, signal, checking }) {
     const resolved = resolveProgram(target.program, env);
-    return resolved.error === undefined ? { ok: true, extras: { program: resolved.program } } : { ok: false, error: resolved.error };
+    if (resolved.error !== undefined) return { ok: false, error: resolved.error };
+    const found = { ok: true, extras: { program: resolved.program } };
+    if (target.ping === undefined || checking === true) return found;
+    return runPing({ target, program: resolved.program }, { env, secrets, signal }).then((line) => {
+      if (line === null) return found;
+      return signal.aborted ? { ok: false, late: true } : { ok: false, error: line };
+    });
   },
-  // The check of ksproxy doctor: the program is found as open finds it. Nothing runs.
-  doctor(opened, { env }) {
+  // The check of ksproxy doctor: the program is found as open finds it. Without ping nothing runs; with it the ping
+  // runs once.
+  doctor(opened, {
+    env, secrets, timeoutMs, signal,
+  }) {
     const resolved = resolveProgram(opened.target.program, env);
-    return resolved.error === undefined
-      ? { ok: true, detail: 'program found' }
-      : { ok: false, detail: clip(resolved.error.replace(/[\u0000-\u001f\u007f]+/g, ' '), 300) };
+    if (resolved.error !== undefined) {
+      return { ok: false, detail: clip(resolved.error.replace(/[\u0000-\u001f\u007f]+/g, ' '), MAX_PING_LINE) };
+    }
+    if (opened.target.ping === undefined) return { ok: true, detail: 'program found' };
+    return runPing({ target: opened.target, program: resolved.program }, {
+      env, secrets, timeoutMs, signal,
+    }).then((line) => (line === null ? { ok: true, detail: 'ping passed' } : { ok: false, detail: line }));
+  },
+  // The seconds between two pings of an opened target, or null without ping: start then asks probe at that interval.
+  probeEvery(opened) {
+    return opened.target.pingEvery ?? null;
+  },
+  async probe(target, {
+    env, secrets, opened, signal,
+  }) {
+    const line = await runPing(opened, {
+      env, secrets, signal,
+    });
+    return line === null ? 'up' : `${PING_FAILED}${line}`;
   },
   record(opened, { reviewed }) {
     const { target } = opened;
@@ -352,8 +445,9 @@ export default {
       ...(reviewed ? { review: true } : {}),
     };
   },
-  downMessage() {
-    return 'the call service is not answering';
+  // The state of probe, or that of the call service for a target without ping.
+  downMessage(target, state) {
+    return state?.startsWith(PING_FAILED) ? state.slice(PING_FAILED.length) : 'the call service is not answering';
   },
   backMessage: 'the call service is back',
   decide: decideCommand,
@@ -428,3 +522,5 @@ export default {
     },
   },
 };
+
+export default commandKind;

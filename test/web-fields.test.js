@@ -22,7 +22,7 @@ const FULL_ROWS = {
   // Of auth, only the names of the variables: the name of the header is no credential variable. Of the URL, only its
   // scheme, as the TLS mode: never its host, port or path.
   'http api': ['tls=https', 'auth.headerEnv=API_KEY', 'description=status api'],
-  'command report': ['env.CHILD_TOKEN=REPORT_TOKEN', 'description=reports'],
+  'command report': ['env.CHILD_TOKEN=REPORT_TOKEN', 'description=reports', 'ping=status --quick', 'pingEvery=60'],
   'elasticsearch es1': ['tls=https', 'auth.apiKeyEnv=ES_KEY', 'description=search'],
   'elasticsearch es2': ['tls=https', 'auth.basicUserEnv=ES_USER', 'auth.basicPasswordEnv=ES_PASS'],
   'rabbitmq mq1': ['tls=http', 'auth.basicUserEnv=MQ_USER', 'auth.basicPasswordEnv=MQ_PASS', 'description=queues'],
@@ -64,7 +64,7 @@ test('the list of fields: the description, the names of the credential variables
     kubernetes: [],
     local: [],
     http: ['baseUrl', 'auth'],
-    command: ['env'],
+    command: ['env', 'ping', 'pingEvery'],
     elasticsearch: ['baseUrl', 'url', 'auth'],
     rabbitmq: ['baseUrl', 'url', 'auth'],
     redis: ['tls', 'uriEnv', 'userEnv', 'passwordEnv'],

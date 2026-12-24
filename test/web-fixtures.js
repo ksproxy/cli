@@ -87,6 +87,8 @@ export const FULL = {
     allow: ['usage *'],
     block: ['usage --all'],
     review: review(45),
+    ping: 'status --quick',
+    pingEvery: 60,
   }],
   elasticsearch: [{
     name: 'es1',

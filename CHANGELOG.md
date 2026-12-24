@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A ping for a `command` target:** `ping` is one command of your own that runs when the target opens and then every `pingEvery` seconds. A ping that fails skips the target or logs `DOWN` with what the program printed. See [Ping](docs/kinds/command.md#ping).
+
 ## [0.28.0] - 2026-12-23
 
 ### Changed

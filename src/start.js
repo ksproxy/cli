@@ -1074,6 +1074,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     openingMs: OPENING_MS,
     callWaitMs: CALL_WAIT_MS,
     reconnectStopMs: RECONNECT_STOP_MS,
+    pingSecondMs: 1000,
     ...host.limits,
   };
   const verbose = options?.verbose === true;
@@ -1232,6 +1233,9 @@ export async function start(options, startEnv = process.env, host = {}) {
   let auditFile = null;
   let healthTimer = null;
   let healthRun = null;
+  // Whether health runs, and the checks that run on a timer of their own (a kind with probeEvery).
+  let healthOn = false;
+  const ownRuns = new Set();
   let closingShown = false;
   let closedShown = false;
   // The session record once it is made, { dir, session }, written only by writeSessionFiles; and sessionLive, set once
@@ -1385,8 +1389,10 @@ export async function start(options, startEnv = process.env, host = {}) {
       if (controlStart) await bounded(controlStart.then((server) => server.close()), 2000);
       clearInterval(healthTimer);
       healthTimer = null;
+      for (const slot of slots) clearInterval(slot.timer);
       const running = healthRun;
       if (running) await bounded(running, limits.healthWaitMs);
+      await bounded(Promise.allSettled([...ownRuns]), limits.healthWaitMs);
       if (callStart) await bounded(callStart.then((server) => server.close()), 2000);
       await bounded(Promise.allSettled([...reconnects]), limits.reconnectStopMs);
       quiet = true;
@@ -1522,6 +1528,8 @@ export async function start(options, startEnv = process.env, host = {}) {
     writeSession(dir, session);
   };
 
+  // Starts the timer of a slot with an interval of its own; startHealth makes it.
+  let ownTimer;
   // The health item of an open slot, kept in the slot and in its refusal: up when its record is up, refused when its
   // refusal has a reason. startHealth makes one for each open slot, and a reconnect one for its new entry.
   const healthItem = (slot) => {
@@ -1535,8 +1543,12 @@ export async function start(options, startEnv = process.env, host = {}) {
       up: slot.record.state === 'up',
       refused: slot.refusal.reason !== null,
       tunnel: tunnelControl(slot.opened),
+      every: slot.kind.probeEvery?.(slot.opened) ?? null,
+      signal: slot.signal,
     };
     slot.refusal.item = slot.item;
+    clearInterval(slot.timer);
+    if (healthOn && !stopping && slot.item.every !== null) ownTimer(slot);
   };
 
   const startHealth = () => {
@@ -1554,10 +1566,13 @@ export async function start(options, startEnv = process.env, host = {}) {
       if (item.tunnel !== undefined) {
         if (tunnelChecked(item.tunnel, await item.tunnel.check())) return TUNNEL_GONE;
       }
-      if (item.of.probe === undefined) return stateOf(item.target, env);
+      // A kind with probeEvery that gives no interval for this target has nothing to probe.
+      if (item.of.probe === undefined || (item.of.probeEvery !== undefined && item.every === null)) return stateOf(item.target, env);
       const release = holdTunnel(item.opened);
       try {
-        return await item.of.probe(item.target, { env, secrets: item.secrets, opened: item.opened });
+        return await item.of.probe(item.target, {
+          env, secrets: item.secrets, opened: item.opened, signal: item.signal,
+        });
       } finally {
         release();
       }
@@ -1570,36 +1585,59 @@ export async function start(options, startEnv = process.env, host = {}) {
     // and no UP follows.
     // A reconnect that began while a slot was checked changed its generation: that result is of the old entry, and is
     // dropped, with no line and nothing set on the new item.
+    const checkSlot = async (slot) => {
+      if (slot.state !== 'open') return;
+      const { item, generation } = slot;
+      if (item.refused) return;
+      let state;
+      try {
+        state = await stateNow(item);
+      } catch {
+        return;
+      }
+      if (stopping) return;
+      if (slot.generation !== generation) return;
+      if (item.refused) return;
+      const up = state === 'up';
+      if (up === item.up) return;
+      item.up = up;
+      if (up) {
+        lifecycle({
+          event: 'target_recovered',
+          kind: item.kind,
+          target: item.name,
+          message: item.of.backMessage,
+        });
+      } else {
+        lifecycle({
+          event: 'target_down', kind: item.kind, target: item.name, message: downText(item, state),
+        });
+      }
+    };
+    // The timer of one slot, apart from the round, so that a check that takes long holds up no other target. It skips
+    // a turn while its check runs.
+    ownTimer = (slot) => {
+      let running = false;
+      slot.timer = setInterval(() => {
+        if (running || stopping) return;
+        running = true;
+        const current = checkSlot(slot).catch(() => {}).finally(() => {
+          running = false;
+          ownRuns.delete(current);
+        });
+        ownRuns.add(current);
+      }, slot.item.every * limits.pingSecondMs);
+      slot.timer.unref();
+    };
+    // From now on healthItem starts the timer itself, for the new entry of a reconnect.
+    healthOn = true;
+    for (const slot of slots) {
+      if (slot.state === 'open' && slot.item.every !== null) ownTimer(slot);
+    }
     const checkOnce = async () => {
       for (const slot of slots) {
         if (stopping) return;
-        if (slot.state !== 'open') continue;
-        const { item, generation } = slot;
-        if (item.refused) continue;
-        let state;
-        try {
-          state = await stateNow(item);
-        } catch {
-          continue;
-        }
-        if (stopping) return;
-        if (slot.generation !== generation) continue;
-        if (item.refused) continue;
-        const up = state === 'up';
-        if (up === item.up) continue;
-        item.up = up;
-        if (up) {
-          lifecycle({
-            event: 'target_recovered',
-            kind: item.kind,
-            target: item.name,
-            message: item.of.backMessage,
-          });
-        } else {
-          lifecycle({
-            event: 'target_down', kind: item.kind, target: item.name, message: downText(item, state),
-          });
-        }
+        if (slot.item?.every == null) await checkSlot(slot);
       }
       await owners.check();
     };

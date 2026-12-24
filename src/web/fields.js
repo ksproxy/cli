@@ -113,7 +113,7 @@ const KIND_FORMATS = {
   kubernetes: {},
   local: {},
   http: { baseUrl: asScheme, auth: asAuth },
-  command: { env: asCommandEnv },
+  command: { env: asCommandEnv, ping: asText, pingEvery: asText },
   elasticsearch: { baseUrl: asScheme, url: asScheme, auth: asAuth },
   rabbitmq: { baseUrl: asScheme, url: asScheme, auth: asAuth },
   redis: {
@@ -137,6 +137,7 @@ export const SHOWN = Object.freeze(Object.fromEntries(Object.entries(KIND_FORMAT
 const sqlTls = (target) => (target.caFile === null ? 'prefer' : 'verify');
 const DEFAULTS = {
   every: { maxOutputKiB: DEFAULT_OUTPUT_KIB },
+  command: { pingEvery: 30 },
   redis: { tls: false },
   postgres: { readOnly: true, tls: sqlTls },
   mysql: { readOnly: true, tls: sqlTls },

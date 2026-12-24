@@ -724,11 +724,11 @@ flowchart TD
     H5 --> H6["timer tick, the timer does not keep the process alive"]
     H6 --> H7{"previous check still running, or stopping?"}
     H7 -->|"yes"| H6
-    H7 -->|"no"| H8["checkOnce: the slots walked again on each round, in selection order, diagram 5a.1,<br/>then owners.check for the ports of the owner, see the src/owner-ports.js section"]
+    H7 -->|"no"| H8["checkOnce: the slots without a timer of their own, walked again on each round, diagram 5a.1,<br/>then owners.check for the ports of the owner, see the src/owner-ports.js section"]
     H8 --> H6
 ```
 
-### 5a.1 checkOnce
+### 5a.1 checkOnce and checkSlot
 
 Each round walks the slots, not a list made once, and reads the item of each slot at that moment: a target that a reconnect opened is checked from the next round on, with its new item. A slot that is not open, skipped or connecting, is passed over. The generation of the slot is read with its item: when a reconnect began while the check ran, the generation changed, and the result, which is about the old entry, is dropped: no line, and nothing is set on the new item. A refused item is passed over before its check and after it, as a refusal can come while it is checked: its one `DOWN` line is the one of the refusal, and no `UP` follows.
 
@@ -738,11 +738,11 @@ flowchart TD
     C2 -->|"yes"| C20["check ends"]
     C1 -->|"no more slots"| C21["owners.check: each open port of the owner asks its route, DOWN or UP when that changed"]
     C21 --> C20
-    C2 -->|"no"| CO{"the slot is open?"}
+    C2 -->|"no"| CO{"checkSlot, for a slot without its own interval: open?"}
     CO -->|"no"| C1
     CO -->|"yes"| C3{"its item is refused?"}
     C3 -->|"yes"| C1
-    C3 -->|"no"| H10["stateNow: for a target with a tunnel its shared connection first, then probe of the kind with the target's secrets and its opened entry<br/>when the kind has probe, else targetState, diagram 5b and closeTarget and the health of a tunnel in src/start.js"]
+    C3 -->|"no"| H10["stateNow: for a target with a tunnel its shared connection first, then probe of the kind with the target's secrets and its opened entry<br/>when the kind has probe and, with probeEvery, an interval, else targetState, diagram 5b and closeTarget and the health of a tunnel in src/start.js"]
     H10 --> H11{"threw?"}
     H11 -->|"yes"| C1
     H11 -->|"no"| H12{"stopping?"}
@@ -758,6 +758,17 @@ flowchart TD
     H14 -->|"no"| H16["DOWN with downMessage of the kind, given the opened entry too, diagram 5b, or goneTextOf of its route, see src/start.js, while the check of its route fails"]
     H15 --> C1
     H16 --> C1
+```
+
+### 5a.2 ownTimer
+
+A slot whose kind gives an interval in `probeEvery` (a `command` target with `ping`) has a timer of its own, apart from the round, so that a slow ping holds up no other target. `startHealth` starts it, and `healthItem` again for the new entry of a reconnect. A stop clears every timer and waits for the checks that run; their signal ends the program.
+
+```mermaid
+flowchart TD
+    T1["ownTimer of a slot: every pingEvery times pingSecondMs, 1000 ms"] --> T2{"its check still runs, or stopping?"}
+    T2 -->|"yes"| T3["nothing"]
+    T2 -->|"no"| T4["checkSlot, diagram 5a.1, kept in ownRuns while it runs"]
 ```
 
 ### 5b. Target state and the DOWN message
@@ -4171,7 +4182,7 @@ The lines are those of the kinds: today only the kubernetes kind gives one, `clo
 
 ## src/doctor.js
 
-Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed, never the first server itself: `its first server failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. After the targets of a project it tests each port forward with a new server or a new cluster (`newForwards`, see "Checking the port forwards" below): one that goes through a target is tested with that target. `doctor` opens nothing of a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It checks nothing of the network listener, which is `ksproxy expose`'s. It never runs the picker, and writes no session file, agent file, call socket or audit entry.
+Runs `ksproxy doctor`: `doctor` runs the pre-checks of `start` in `start`'s order and reports every one, then checks each target that `start` would open with the same arguments, one after another: it opens the target with the code of `start` (`openTarget` of `src/start.js`), runs the `doctor` hook of its kind when the kind has one (`runCheck`), and closes it again (`closeTarget`). A target with a route goes the same way as in `start`: the first servers of the project once, before its first target with a route, with shared connections that live for that project's run only, then per target the trial of the tunnel, the kind's `open` and the check; the FAIL text names the layer that failed, never the first server itself: `its first server failed: ssh exited with code N`, `the route failed: REASON`, or `the service did not answer through the tunnel: DETAIL`. After the targets of a project it tests each port forward with a new server or a new cluster (`newForwards`, see "Checking the port forwards" below): one that goes through a target is tested with that target. `doctor` opens nothing of a project whose session runs, so it never shares a connection with a session; two projects that name the same first server have their own sockets. The pre-checks are those of `src/start-many.js`, one function each (`loadProject`, `runningSession`), and the selection is that of `chooseTargets`, so `doctor` and `start` never disagree on a line of arguments. The extra CA files are trusted with `trustCas` of `src/start.js`, as `start` trusts them. It checks nothing of the network listener, which is `ksproxy expose`'s. It never runs the picker, and writes no session file, agent file, call socket or audit entry. The context of each open has `checking: true`: a `command` target with a `ping` leaves the ping to its `doctor` hook, so that it runs once.
 
 Once the inventories are loaded, `checkNamed` checks the files that they name: a refusal is one `FAIL` line of the check `inventory` and the exit code is 1, before any CA is trusted or target opened.
 
@@ -12379,8 +12390,9 @@ flowchart TD
     O5 --> O5c["countEntries of the new entry: the opened entries of the open slots of its kind in selection order, the new entry in the place of this slot.<br/>What the next write of the files of the kind holds, so at a reconnect the other open slots count"]
     O5c --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
     O6 --> O7["the open loop, when openTarget gave an entry: the slot becomes open. A reconnect makes it open itself, diagram 9.3"]
-    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry"]
+    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry,<br/>the interval of probeEvery or none, and the signal of the slot"]
     H2 --> H3["kept in the slot and in its refusal"]
+    H3 --> H4["its old timer cleared; once health runs, ownTimer for an interval, diagram 5a.2"]
 ```
 
 `writeSessionFiles({ kinds })` is the one function that writes the session record. The first write gives every kind of `KINDS` (diagram 2d.3); a refusal gives no kind, so that the files of the kinds are not written again (see "A refused credential" below); a reconnect gives no kind when its slot becomes connecting, then the kind of its target. `sessionFiles` of each kind gets `env` too. `kindFiles` keeps the names of the files each kind gave at its last write: a file that a kind no longer gives is removed, such as `mcp-tools.json` once no `mcp` target is open after a failed reconnect.
@@ -15166,7 +15178,7 @@ The custom `command` kind: one client program the user names in the inventory, w
 
 ```mermaid
 flowchart TD
-    V1["validate of an entry"] --> V2["checkKeys: name, program, args, env, description, allow, block, review"]
+    V1["validate of an entry"] --> V2["checkKeys: name, program, args, env, description, allow, block, review, ping, pingEvery"]
     V2 --> P1["checkProgram"]
     P1 --> P2{"a string of at most 1024 bytes without control characters?"}
     P2 -->|"no"| E1["ERROR: program: must be an absolute path, a path that starts with ~/,<br/>or a program name of letters, digits and _ . + - that is looked up on PATH"]
@@ -15213,8 +15225,20 @@ flowchart TD
     L2 -->|"no"| L3["checkAllow without any: absent is empty, rules are checked and regex rules compiled"]
     L3 --> LA["each regex rule: see checkCommandAllow, lookarounds"]
     LA --> LB["checkBlock of the entry: an empty list when block is absent, else each rule checked like an allow rule, a regex rule with a lookaround is fine"]
-    LB --> L4["checkReview without programs"]
-    L4 --> L5["OK: kind command, name, program, args, env as child to source names, plainEnv as name to text, description or empty, allow, block, review"]
+    LB --> L4["checkPing, then checkReview without programs"]
+    L4 --> L5["OK: kind command, name, program, args, env as child to source names, plainEnv as name to text, description or empty, allow, block, ping and pingEvery only with ping, review"]
+```
+
+### checkPing
+
+```mermaid
+flowchart TD
+    C1["checkPing of the entry"] --> C2{"ping absent?"}
+    C2 -->|"yes, with pingEvery"| E1["ERROR: pingEvery: needs ping"]
+    C2 -->|"yes"| C3["no field"]
+    C2 -->|"no"| C4{"a text of at most 4096 bytes, not empty, no control character but tabs?"}
+    C4 -->|"no"| E2["ERROR: ping: must be the words of a command"]
+    C4 -->|"yes"| C5["checkInteger of pingEvery, 5 to 3600, default 30"]
 ```
 
 ### Plain env values: refusedName and switchesOffPager
@@ -15333,12 +15357,14 @@ flowchart TD
     P1["open of the target with the env of start"] --> P2["resolveProgram"]
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL: the error, the target is skipped"]
-    P3 -->|"no"| P5["OK: the absolute program as an extra"]
+    P3 -->|"no"| P5{"a ping, and not checking?"}
+    P5 -->|"no"| P6["OK: the absolute program as an extra"]
+    P5 -->|"yes"| P7["runPing: null opens, a line skips the target, late when a stop was asked"]
     R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, the resolved program, args, env with names only, state up, review true when reviewed"]
     C1["forCheck"] --> C2{"resolveProgram gives an error?"}
     C2 -->|"yes"| C3["refusal: the error"]
     C2 -->|"no"| C4["the target with the resolved program"]
-    M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the line of a state of probe, else the call service is not answering, and the call service is back"]
 ```
 
 ### hiddenForms
@@ -15369,13 +15395,34 @@ The words of a command do not hold the program or its fixed arguments, so a rule
 
 ### doctor
 
-What `ksproxy doctor` asks of an opened command target, `{ kind, target, program }`. The program is looked up again as `open` does; nothing is run, and the environment secrets are not read.
+What `ksproxy doctor` asks of an opened command target, `{ kind, target, program }`. The program is looked up again as `open` does; without `ping` nothing is run, and the secrets are not read.
 
 ```mermaid
 flowchart TD
-    D1["doctor of the opened target and the context env"] --> D2{"resolveProgram of the program and env gives an error?"}
-    D2 -->|"no"| D3["OK: ok true, detail program found"]
+    D1["doctor of the opened target and the context"] --> D2{"resolveProgram of the program and env gives an error?"}
     D2 -->|"yes"| D4["ok false, detail that error,<br/>control characters made spaces, at most 300 characters"]
+    D2 -->|"no"| D3{"a ping?"}
+    D3 -->|"no"| D5["ok true, detail program found"]
+    D3 -->|"yes"| D6["runPing with the time limit and signal of the context"]
+    D6 --> D7["ok true, detail ping passed, or ok false with its line"]
+```
+
+### ping: probeEvery, probe, runPing, oneAtATime and pingLine
+
+The ping is the owner's own command: no rule, review or audit entry. It runs through `perform`, as a call does. `probeEvery` of an opened target is its `pingEvery`, or null without `ping`; `start` then asks `probe` on a timer of its own (diagram 5a.2).
+
+```mermaid
+flowchart TD
+    P0["probe of the recorded target: env, secrets, opened, signal"] --> R1["runPing of the opened entry: at most 30 seconds"]
+    R1 --> O1["oneAtATime by state folder and name: wait for the ping before"]
+    O1 --> R2["perform with the words of splitCommand, the output limit and 32 KiB"]
+    R2 --> R3{"exit code 0 and not timed out?"}
+    R3 -->|"yes"| R4["null: probe gives up"]
+    R3 -->|"no"| L1["pingLine: standard error, else standard output, secrets and forms hidden.<br/>A stream that did not end on its own loses a last line without a line end"]
+    L1 --> L2["first line, control characters made spaces, at most 300 characters"]
+    L2 --> L3{"empty?"}
+    L3 -->|"no"| L4["probe gives ping: and the line, which downMessage gives back"]
+    L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>ended without an exit code, or exited with code N"]
 ```
 
 ### perform, the tool and the notes
@@ -21971,7 +22018,7 @@ The page shows no connection. The fields that are shown are an allow-list: what 
 | every kind | `description`, `maxOutputKiB` (a limit), `portforward`: the name of the entry that the target uses, which the Target of `readProjects` has as `forward`, and nothing of where it leads |
 | `ssh`, `kubernetes`, `local` | nothing more |
 | `http`, `elasticsearch`, `rabbitmq` | `baseUrl` as the row `tls`, its scheme only, and `url` of `elasticsearch` and `rabbitmq`, which an entry of a file that is not valid has, as `tls` `set`; the names in `auth` that end in `Env`, as `auth.headerEnv`, `auth.apiKeyEnv`, `auth.basicUserEnv` and `auth.basicPasswordEnv`; the other keys of `auth`, such as the name of the header, are left out |
-| `command` | the names of the variables of start in `env`, as `env.NAME` |
+| `command` | the names of the variables of start in `env`, as `env.NAME`; `ping`; `pingEvery` |
 | `redis` | `tls`, `uriEnv`, `userEnv`, `passwordEnv` |
 | `postgres`, `mysql` | `uriEnv`, `userEnv`, `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
 | `sqlite` | `readOnly` |
@@ -21981,7 +22028,7 @@ The page shows no connection. The fields that are shown are an allow-list: what 
 
 `namesTlsBesideString(name, target)` is true for the row `tls` of a target with `uriEnv` whose entry names `tls` (`tlsNamed`); `fieldsOf` then keeps the row also when it has its default.
 
-The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the page has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
+The defaults that are left out, beyond none, an empty text and an empty object: `maxOutputKiB` 256 (`DEFAULT_OUTPUT_KIB`); `redis` `tls` false; `postgres` and `mysql` `readOnly` true, `tls` prefer, or verify with a `caFile` (`sqlTls`); `sqlite` `readOnly` true; `mongodb` and `kafka` `writes` false; `mcp` `timeoutSeconds` 60; `command` `pingEvery` 30. An entry with `uriEnv` has the same defaults; its host, port, user and database are null in the target until its string is read at the start, so the page has nothing of them. `tlsNamed` is no field of the list, but `fieldsOf` reads it: a `tls` of such an entry that the entry names shows also with its default value, since it asks for less than the string may ask for; an entry that does not name `tls` shows no row.
 
 ### fieldsOf, formatsOf, isDefault and namesTlsBesideString
 

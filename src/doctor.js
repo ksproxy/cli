@@ -411,6 +411,8 @@ export async function doctor(plan, env, host) {
           secretFiles: [...files, ...flagCas],
           secretFilesProblem,
           extraCaBundle,
+          // A kind may leave to its check what open would run, as the command kind its ping.
+          checking: true,
           prepared: prepared.get(kind.key).get(t.name),
           // ctx.login of a kind that logs in through the browser: the store and the terminal of the run, and no
           // browser: doctor uses a remembered login, renews it, and never makes a new one.
