@@ -465,7 +465,7 @@ fn with_shop(board: Arc<Board>) -> Kinds {
     let all = ksp_kinds::all();
     let shop = all.by_key("command").and_then(|command| {
         let mut definition = Object::new();
-        definition.insert("program".into(), "/bin/true".into());
+        definition.insert("program".into(), "/bin/sh".into());
         command.own_kind("shop", Some("sh"), Some("the shop"), &definition)
     });
     Kinds(vec![Arc::new(Pinger(board)), shop.expect("the command kind")])
