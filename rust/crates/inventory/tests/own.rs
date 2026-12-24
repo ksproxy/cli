@@ -3,7 +3,7 @@
 
 use ksp_base::checks::{Checked, InventoryError};
 use ksp_base::traits::{
-    Boxed, Decided, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, ValidateCtx,
+    Boxed, Decided, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, TunnelWay, ValidateCtx,
 };
 use ksp_base::{Env, Object, stand_ins};
 use ksp_inventory::inventory::{load_inventory, sample_inventory, validate_inventory};
@@ -24,7 +24,18 @@ impl Kind for Command {
         self.names
     }
     fn base_key(&self) -> &'static str {
-        "command"
+        if self.names.key == "command" || self.own {
+            "command"
+        } else {
+            self.names.key
+        }
+    }
+    fn tunnel_way(&self) -> TunnelWay {
+        if self.names.key == "command" || self.own {
+            TunnelWay::None
+        } else {
+            TunnelWay::Streams
+        }
     }
     fn tool(&self) -> &'static Tool {
         self.base.tool()
@@ -300,6 +311,38 @@ fn a_key_written_twice_in_any_object_is_refused() {
         ),
     ] {
         assert_eq!(repeated_key_problem(&text), Some(problem), "{text}");
+    }
+}
+
+// src/portforward.js: ADDRESS_KINDS. The three kinds of 0.29.0 take their host and port from "to".
+#[test]
+fn the_kinds_of_0_29_0_take_their_address_from_a_portforward() {
+    for key in ["oracle", "cassandra", "mssql"] {
+        let base: Arc<dyn Kind> = stand_ins::kinds().shared("postgres").unwrap();
+        let names = Box::leak(Box::new(Names { key, ..*base.names() }));
+        let mut all = kinds().0;
+        all.push(Arc::new(Command {
+            base,
+            names,
+            own: false,
+            definition: Object::new(),
+        }));
+        let all = Kinds(all);
+        let mut raw = json!({
+            "portforwards": {"ssh": [{"name": "p", "to": "db1.example.com:1521", "host": "bastion1"}]},
+            key: [{"name": "erp-db", "portforward": "p"}],
+        });
+        let inventory = validate_inventory(&raw, &all).unwrap();
+        let target = &inventory.targets()[key][0];
+        assert_eq!(
+            (&target["host"], &target["port"]),
+            (&json!("db1.example.com"), &json!(1521)),
+            "{key}"
+        );
+        raw[key][0]["host"] = "web1.example.com".into();
+        let refused = validate_inventory(&raw, &all).err().map(|e| e.0);
+        let text = format!("{key} \"erp-db\": host and port come from portforward p; leave them out");
+        assert_eq!(refused, Some(text), "{key}");
     }
 }
 
