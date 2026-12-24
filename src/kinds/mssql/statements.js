@@ -5,6 +5,8 @@ import { tsqlStatementsAt } from '../engines/sql.js';
 
 const MAIN_WRITES = ['insert', 'update', 'delete', 'merge'];
 const HINT_WORDS = ['hint', 'plan'];
+// The statement words that are also names of permissions of GRANT, REVOKE and DENY.
+const PERMISSIONS = ['insert', 'update', 'delete', 'exec', 'execute', 'alter', 'create', 'send', 'receive', 'backup', 'shutdown', 'kill', 'checkpoint'];
 
 // The index after the group in brackets that opens at i, or i when none opens there.
 function afterGroup(words, i) {
@@ -77,17 +79,15 @@ function selectBetween(words, from, to) {
   });
 }
 
-// Whether the EXEC at i runs a procedure by its name. With a bracket or a variable it runs a text as SQL, and so does
-// sp_executesql, so that one may hold any statement.
-function runsProcedure(words, i) {
-  let at = i + 1;
-  if (words[at] === '(' || words[at]?.startsWith('@')) return false;
-  const parts = [words[at]];
-  while (words[at + 1] === '.') {
-    at += 2;
-    parts.push(words[at]);
+// Whether the THEN at i is that of a WHEN clause of a merge: it stands in no CASE ... END.
+function whenThen(words, i) {
+  if (words[i] !== 'then') return false;
+  let cases = 0;
+  for (const word of words.slice(0, i)) {
+    if (word === 'case') cases += 1;
+    else if (word === 'end' && cases > 0) cases -= 1;
   }
-  return !parts.some((part) => part?.replace(/^[["]|[\]"]$/g, '').toLowerCase() === 'sp_executesql');
+  return cases === 0;
 }
 
 // The words of insert, update, delete and merge that belong to the statement.
@@ -100,14 +100,9 @@ function writeWords(words, head, after) {
   if (words[into] === 'into' && !selectBetween(words, output + 1, into)) own.push(into);
   if (verb === 'update') own.push(after.find((i) => words[i] === 'set'));
   if (verb === 'insert' || verb === 'merge') own.push(words[head + 1] === 'top' ? afterGroup(words, head + 2) : head + 1);
-  if (verb === 'insert') {
-    const run = after.find((i) => words[i] === 'exec' || words[i] === 'execute');
-    const sourced = words.slice(head + 1, run).some((word) => ['values', 'default', 'select'].includes(word));
-    if (!sourced && run !== undefined && runsProcedure(words, run)) own.push(run);
-  }
   if (verb === 'merge') {
-    own.push(...after.filter((i) => (words[i - 1] === 'then' && MAIN_WRITES.includes(words[i]))
-      || (words[i] === 'set' && words[i - 2] === 'then' && words[i - 1] === 'update')));
+    own.push(...after.filter((i) => (MAIN_WRITES.includes(words[i]) && whenThen(words, i - 1))
+      || (words[i] === 'set' && words[i - 1] === 'update' && whenThen(words, i - 2))));
   }
   return own;
 }
@@ -124,7 +119,9 @@ function ownWords(words, head, after) {
   if (verb === 'create' || verb === 'alter') return definitionWords(words, head, after);
   if (['grant', 'revoke', 'deny'].includes(verb)) {
     const to = words.findIndex((word, i) => i > head && ['on', 'to', 'from'].includes(word));
-    return after.filter((i) => i < to);
+    // REVOKE GRANT OPTION FOR starts with a GRANT of its own.
+    const option = verb === 'revoke' && words[head + 1] === 'grant' ? head + 1 : undefined;
+    return after.filter((i) => i === option || (i < to && PERMISSIONS.includes(words[i])));
   }
   return [];
 }

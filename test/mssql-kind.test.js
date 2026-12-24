@@ -378,7 +378,7 @@ test('a literal rule or a * value never holds a second statement', () => {
 
 test('the words that belong to the first statement pass under an open rule', () => {
   runs('update ...', 'update t set a = 1', 'update top (5) dbo.t set a = 1, b = 2 where c = 3', 'update t set a = 1 output inserted.a into @log where b = 2', 'update t with (rowlock) set a = 1');
-  runs('insert ...', 'insert into t values (1)', 'insert top (5) into t select * from u', 'insert into t (a) output inserted.a into @log values (1)', 'insert into t exec dbo.p 1', 'insert into t execute dbo.p', 'insert t values (1)', 'insert into t default values', 'insert into t select a from u');
+  runs('insert ...', 'insert into t values (1)', 'insert top (5) into t select * from u', 'insert into t (a) output inserted.a into @log values (1)', 'insert t values (1)', 'insert into t default values', 'insert into t select a from u');
   runs('delete ...', 'delete from t where a = 1', 'delete from t output deleted.a into @log where a = 1');
   runs('merge ...', 'merge into t using u on t.a = u.a when matched then update set t.b = u.b when not matched then insert (a) values (u.a) output inserted.a into @log', 'merge t using u on t.a = u.a when matched then delete');
   runs('select ...', 'select (select 1) into x', 'select * into dbo.copy from t', 'select a into #x from t order by a offset 1 rows fetch next 1 rows only', 'select case when a = 1 then 2 end from t');
@@ -394,10 +394,12 @@ test('only those places are exempt: the same word anywhere else is a second stat
   refusedFor('update ...', 'set', 'update t set a = 1 set nocount on');
   refusedFor('update ...', 'into', 'update t set a = 1 into x');
   refusedFor('update ...', 'delete', 'update t set a = 1 delete from t');
-  refusedFor('insert ...', 'exec', 'insert into t values (1) exec p', 'insert into t default values exec p', 'insert into t select 1 exec p', 'insert into t exec p exec q');
-  // EXEC of a text runs it as SQL, so only a procedure by its name belongs to the INSERT.
-  refusedFor('insert ...', 'exec', "insert into t exec ('drop table u')", "insert into t exec (@s)", 'insert into t exec @p', "insert into t exec sp_executesql n'drop table u'", "insert into t exec sys.[SP_ExecuteSQL] n'drop table u'");
-  runs('insert ...', 'insert into t exec');
+  refusedFor('insert ...', 'exec', 'insert into t default values exec p', 'insert into t select 1 exec p');
+  // EXEC runs any procedure and any text, so a rule writes it out, after INSERT too.
+  refusedFor('insert ...', 'exec', "insert into t exec ('drop table x')", 'insert into t exec dbo.p 1', 'insert into t values (1) exec p', 'insert into t exec p');
+  refusedFor('insert into dbo . t ...', 'exec', "insert into dbo.t exec('drop table x')");
+  refusedFor('insert ...', 'execute', 'insert into t execute dbo.p');
+  runs('insert into t exec dbo . p', 'insert into t exec dbo.p');
   refusedFor('insert ...', 'into', 'insert into t values (1) into u');
   refusedFor('delete ...', 'drop', 'delete from t drop table t');
   refusedFor('merge ...', 'delete', 'merge into t using u on t.a = u.a when matched then update set t.a = 1 delete from t');
@@ -428,4 +430,15 @@ test('the words of an option hint are no statement, on a read-only target too', 
 
 test('no rule gets a warning for the second statement', () => {
   assert.deepEqual(mssql.ruleWarnings(one({ allow: ['update t set a = *', 'select ...', 'insert into t exec p'], readOnly: false })), []);
+});
+
+test('each word of a first statement passes once and only at its place', () => {
+  refusedFor('update ...', 'set', 'update t set a = 1 set identity_insert t on');
+  refusedFor('merge ...', 'delete', 'merge into t using u on t.a = u.a when matched and case when t.b = 1 then delete end = 1 then update set t.b = 2;');
+  refusedFor('merge ...', 'update', 'merge into t using (select case when 1 = 1 then update end as a) as u on t.a = u.a when matched then delete;');
+  runs('merge ...', 'merge into t using u on t.a = u.a when matched and case when u.b = 1 then 2 else 3 end = 2 then delete;', 'merge into t using u on t.a = u.a when matched then update set t.b = case when u.b = 1 then 2 end;');
+  refusedFor('alter ...', 'drop', 'alter table t add c int drop table u');
+  runs('alter ...', 'alter table t drop column c');
+  refusedFor('grant ...', 'drop', 'grant select on t to u drop table x', 'grant select drop table x to u');
+  runs('grant ...', 'grant kill database connection to u', 'grant receive on q to u', 'grant backup database to u');
 });

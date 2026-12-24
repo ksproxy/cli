@@ -31,7 +31,7 @@ export function mssqlInventory(env = {}) {
       // The owner of the database, for what a second statement may and may not do under open rules.
       target('ms-owner', {
         user: 'agent_test', passwordEnv: 'MSSQL_TEST_PASSWORD', caFile: CA_FILE, readOnly: false,
-        allow: ['create ...', 'alter ...', 'drop table ...', 'drop procedure ...', 'insert ...', 'update ...', 'delete ...', 'merge ...', 'select ...', 'with ...', 'select 1 drop table dbo.copy'],
+        allow: ['create ...', 'alter ...', 'drop table ...', 'insert ...', 'update ...', 'delete ...', 'merge ...', 'select ...', 'with ...', 'select 1 drop table dbo.copy'],
       }),
       ...(env.E2E_NO_TUNNEL === undefined ? [target('ms-tunnel', { caFile: CA_FILE, tunnel: ROUTE })] : []),
       target('ms-wrong-login', { tls: 'require', passwordEnv: 'MSSQL_WRONG_PASSWORD' }),

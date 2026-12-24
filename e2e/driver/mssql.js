@@ -119,13 +119,12 @@ const count = async (name) => (await query('ms-owner', `select count(*) from sys
 await refused('ms-owner', 'select 1 drop table dbo.t', '"drop" can start a second statement, and no rule of this target names it');
 checks.check('dbo.t is still there', (await count('t')).includes('\n1\n'), await count('t'));
 await refused('ms-owner', "insert into dbo.orders exec ('drop table dbo.t')", '"exec" can start a second statement');
+await refused('ms-owner', 'insert into dbo.orders exec dbo.sp_two', '"exec" can start a second statement');
 for (const statement of [
   'create table dbo.w (a int, b int)',
   'create table dbo.log (a int)',
-  'create procedure dbo.two as select 2, 2',
   'insert into dbo.w values (1, 1)',
   'insert top (1) into dbo.w select a, b from dbo.w',
-  'insert into dbo.w exec dbo.two',
   'update dbo.w set b = 3 where a = 1',
   'update dbo.w set b = 3 output inserted.a into dbo.log where a = 1',
   'delete from dbo.w output deleted.a into dbo.log where a = 2',
@@ -139,7 +138,7 @@ for (const statement of [
   await ran('ms-owner', statement, () => true);
 }
 checks.check('the rule that names drop ran it: dbo.copy is gone', (await count('copy')).includes('\n0\n'), await count('copy'));
-for (const statement of ['drop table dbo.w', 'drop table dbo.log', 'drop procedure dbo.two']) await ran('ms-owner', statement, () => true);
+for (const statement of ['drop table dbo.w', 'drop table dbo.log']) await ran('ms-owner', statement, () => true);
 
 await agent.close();
 const how = await started.stop();

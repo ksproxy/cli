@@ -148,9 +148,9 @@ Here `crm-db-rw` allows `update ...`. Its `SET` belongs to the `UPDATE`, so the 
 | The statement | These words pass with it |
 |---|---|
 | `update` | the first `set`; the `into` of its `output` list |
-| `insert` | the first `into`; the `into` of its `output` list; `exec` before a procedure name, when no `values`, `default` or `select` came first |
+| `insert` | the first `into`; the `into` of its `output` list |
 | `delete` | the `into` of its `output` list |
-| `merge` | `into`; `update`, `insert` and `delete` right after `then`; `set` after `then update` |
+| `merge` | `into`; `update`, `insert` and `delete` right after the `then` of a `when` clause; the `set` of that `update` |
 | `select` | `into`, before any other `select` |
 | `with` | the `insert`, `update`, `delete` or `merge` after the list, and its words |
 | `create table`, `alter table` | `delete` and `update` after `on`, and the `set` after them |
@@ -158,7 +158,7 @@ Here `crm-db-rw` allows `update ...`. Its `SET` belongs to the `UPDATE`, so the 
 | `alter database` | the first `set` |
 | `grant`, `revoke`, `deny` | the permissions before `on`, `to` or `from` |
 
-`exec ('...')` and `sp_executesql` run a text as SQL, so they are no words of an `insert`.
+`exec` is a word of no statement: a rule writes it out, also after `insert into`. A rule that allows `exec` or `sp_executesql` with `...` lets the text inside run as SQL, whatever it holds.
 
 </details>
 

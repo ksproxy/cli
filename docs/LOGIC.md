@@ -19203,15 +19203,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     O1{"ownWords: the head?"} -->|"insert, update, delete, merge"| W1["writeWords: the INTO of the output list, unless selectBetween"]
-    W1 --> W2["update: the first set; insert and merge: the INTO after it, or after top; merge: the words after then"]
-    W2 --> W3["insert: exec, when no values, default or select came first and runsProcedure"]
+    W1 --> W2["update: the first set; insert and merge: the INTO after it, or after top; merge: the words after the THEN of a WHEN clause"]
     O1 -->|"select or bracket"| O2["the first INTO, unless selectBetween"]
     O1 -->|"create, alter"| D1["definitionWords: delete and update after on and their set; after alter table NAME the next action;<br/>the first set of alter database"]
-    O1 -->|"grant, revoke, deny"| O3["the words before on, to or from"]
+    O1 -->|"grant, revoke, deny"| O3["the names of PERMISSIONS before on, to or from"]
     O1 -->|"else"| O4["none"]
 ```
 
-`selectBetween` looks for a SELECT outside all brackets. `runsProcedure` is false for `exec` before a bracket or a variable, and for `sp_executesql`, which run a text as SQL.
+`selectBetween` looks for a SELECT outside all brackets. `whenThen` is true for a `then` that stands in no `case ... end`. `exec` belongs to no statement, so a rule writes it out.
 
 ## src/kinds/sqlite/index.js
 
