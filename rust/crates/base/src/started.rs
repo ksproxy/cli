@@ -1216,6 +1216,56 @@ mod tests {
         assert_eq!(look(&env, 2000).await.len(), 1);
     }
 
+    // test/started.test.js: the one that removes the old list has it
+    // A lease holds the clean-up at its open of the old list, which is removed meanwhile, as by another process that came
+    // first: the clean-up reads it all the same, and its own removal fails. Only Linux has leases.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_one_that_removes_the_old_list_has_it() {
+        use std::os::fd::AsRawFd;
+        let env = new_env("late");
+        let mut programs = Programs::default();
+        let pid = programs.sleeper(true, false, &[]);
+        let file = leftover(&env, &[entry(pid)]);
+        let held = std::fs::File::open(&file).unwrap();
+        let lease = |how: libc::c_int, to: libc::c_int| {
+            // SAFETY: fcntl with a number, on a descriptor that is open.
+            unsafe { libc::fcntl(held.as_raw_fd(), how, to) }
+        };
+        // The signal that tells of the open is one that does nothing by itself; SIGIO would end the tests.
+        // F_SETSIG, which the crate libc does not name; 10 on every Linux.
+        assert_eq!(lease(10, libc::SIGURG), 0);
+        assert_eq!(
+            lease(libc::F_SETLEASE, libc::F_WRLCK),
+            0,
+            "{}",
+            std::io::Error::last_os_error()
+        );
+        let other = std::thread::spawn({
+            let env = env.clone();
+            move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(look(&env, 2000))
+            }
+        });
+        let begun = Instant::now();
+        while lease(libc::F_GETLEASE, 0) == libc::F_WRLCK {
+            assert!(begun.elapsed() < Duration::from_secs(20), "the list is never opened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(lease(libc::F_SETLEASE, libc::F_UNLCK), 0);
+        assert!(
+            other.join().unwrap().is_empty(),
+            "the one that came too late takes nothing"
+        );
+        assert!(programs.runs(pid));
+        assert!(files(&env).is_empty(), "{:?}", files(&env));
+    }
+
     // test/started.test.js: taken over before the programs are ended; in two lists ended once; two calls at once
     #[tokio::test(flavor = "multi_thread")]
     async fn a_list_is_taken_over_and_a_program_ended_once() {
