@@ -111,6 +111,7 @@ fn cut_section(kinds: &Kinds, targets: &[&Object]) -> Vec<String> {
 
 /// The notes for a session. A target of no kind of the list, or one that is no object, has no section.
 pub fn agent_md_text(kinds: &Kinds, session: &Value) -> String {
+    let kinds = &crate::tools::kinds_of_session(kinds, session);
     let targets: Vec<&Object> = session
         .get("targets")
         .and_then(Value::as_array)
