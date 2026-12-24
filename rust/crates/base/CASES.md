@@ -37,7 +37,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/session.test.js | isLive; detects a reused pid; processStartTime | `session::a_session_lives_while_its_process_is_the_same` |
 | test/session-extra.test.js | JSON that is not an object | `session::a_session_is_written_and_read` |
 | test/session-extra.test.js | psEnv; parseLstart | `session::answers_as_node` |
-| test/session-extra.test.js | processStartTime is the same whatever TZ is | `ps_env` gives TZ and `parse_lstart` reads UTC without a time zone of the machine: nothing of the process's TZ is read |
+| test/session-extra.test.js | processStartTime is the same whatever TZ is | `session::a_start_time_is_the_same_whatever_the_time_zone_is` |
 | test/session-extra.test.js | EPERM; commandLine (two tests); pidGone | `session::a_session_lives_while_its_process_is_the_same`, `session::a_command_line_is_given_whole`, `session::a_pid_is_gone_only_when_no_process_has_it` |
 | test/started.test.js | without a list noted writes nothing; the list of this process | `started::the_list_is_written_only_while_a_program_is_in_it` |
 | test/started.test.js | a list that cannot be written | `started::a_list_that_cannot_be_written_breaks_nothing` |
@@ -55,10 +55,10 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/started.test.js | run of exec lists the group | `exec` tests |
 | test/started.test.js | tunnel, MCP server, ssh master, kubectl proxies, browser, local target, doctor, portforward, start | for the crates that start those programs |
 | test/exec.test.js | stdout, stderr and the exit code; maxBytes; arguments and no shell; spawn failure; onSpawn | `exec::output_and_the_exit_code_are_captured`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`, `exec::a_program_that_cannot_start_is_reported`, `exec::on_spawn_gets_the_pid_in_every_mode` |
-| test/exec.test.js | cutOff; times out; the grandchildren (three tests) | `exec::a_held_output_is_left_after_the_grace`, `exec::the_group_of_a_program_ends_with_it` |
-| test/exec-extra.test.js | a spawn that throws; inherit; SIGKILL after the timeout; the grace period | `exec::a_program_that_cannot_start_is_reported`, `exec::a_time_limit_ends_a_program_that_ignores_sigterm`, `exec::a_held_output_is_left_after_the_grace` |
-| test/exec-extra.test.js | a timeout that fires after the process group is gone | not written: needs a program that leaves its group; the loop has one path for it |
-| test/exec-input.test.js | all | `exec::input_is_written_whole_to_a_pipe`, `exec::a_program_that_cannot_start_is_reported` |
+| test/exec.test.js | cutOff; times out; the grandchildren (three tests) | `exec::a_held_output_is_left_after_the_grace`, `exec::the_group_of_a_program_ends_with_it`, `exec::a_time_limit_bounds_a_run_while_a_grandchild_holds_the_output` |
+| test/exec-extra.test.js | a spawn that throws; inherit; SIGKILL after the timeout; the grace period | `exec::a_program_that_cannot_start_is_reported`, `exec::a_time_limit_ends_a_program_with_inherited_streams`, `exec::a_time_limit_ends_a_program_that_ignores_sigterm`, `exec::a_held_output_is_left_after_the_grace` |
+| test/exec-extra.test.js | a timeout that fires after the process group is gone | `exec::a_time_limit_after_the_group_is_gone_still_ends_the_run` |
+| test/exec-input.test.js | all | `exec::input_is_written_whole_to_a_pipe`, `exec::a_program_with_input_that_cannot_start_is_reported` |
 | test/exec-terminal.test.js | all | `exec::with_terminal_the_program_shares_the_group_and_the_streams`, `exec::a_stop_kills_the_program_before_or_during_the_run`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`; keepStdout has no form: `stdout` is always the bytes |
 | (review) | a program that became another user refuses the signals: the run ends at once with `kill EPERM`, not when the program does | `exec::a_run_ends_when_its_program_refuses_the_signal` (the refusal is made in the test). The real case, by hand, as root: a small program that does `setresuid(0,0,0)` and sleeps 9 s, mode 4755; `exec::a_run_ends_at_its_time_limit_when_the_program_became_another_user` (`--ignored`) run as `nobody` with `KSP_TEST_OTHER_USER` set to it: `kill EPERM` after 1.0 s. With a program that becomes root and waits for a helper of the user `nobody`, ending 20 ms after it with code 5: that code, `timed_out`, after 1.0 s (`exec::a_program_that_refuses_the_signal_has_a_moment_to_end` makes it) |
 | test/rules-id.test.js | canonicalJson; ruleAtOf (two tests); ruleAtPlace | `rules_id::answers_as_node`, `rules_id::keys_are_sorted_as_javascript_sorts_them`, `rules_id::a_decision_names_its_rule`, `rules_id::a_rule_at_names_a_place` |
@@ -69,7 +69,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/secret-like.test.js | secretLike, secretStrength, targetWarnings, headerGroup; shownAddress, queryValues, addressHidden | `checks::secret_like::*`, `checks::headers::*`, `checks::address::a_piece_of_an_address_that_looks_like_a_secret_is_hidden` |
 | (inventory tests of allow, block, review, names, ssh options, jumps, tunnels, clusters) | the checks of rules and connections | `checks::inventory::*`, `jumps::*` |
 | test/audit.test.js | appendAudit writes one JSON line per call with ts, mode 0600; keeps a supplied ts; readAuditEntries skips lines that are not JSON objects | `audit::a_line_is_appended_with_its_time_and_read_back` |
-| test/audit.test.js | appendAudit caps short, message, description and the older caps | answers (`clipEntry`) |
+| test/audit.test.js | appendAudit caps short, message, description and the older caps | `audit::a_long_text_of_a_line_is_cut_at_the_limit_of_its_field`, answers (`clipEntry`) |
 | test/audit.test.js | the log line: rows, ERROR, (invalid), without event, web code, verbose, placeholder time, upText | answers (`logFields`), `audit::a_line_shows_status_and_command` |
 | test/audit.test.js | the log line: width, cuts, color of the printed line, the 10 wide target, escapes before cutting | of src/log-format.js, for the part that prints; `statusColor` and `logOptionsFor` are answers |
 | test/audit.test.js | formatDuration; logOptionsFor follows the stream and the environment | answers |
@@ -78,6 +78,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/audit-rotate.test.js | rotateAudit returns null when the file cannot be renamed | by the code (`.ok()?`); not tested, the tests may run as root |
 | test/audit-rotate.test.js | old files (six tests) | `audit::the_logs_of_an_earlier_version_are_adopted` |
 | test/audit-extra.test.js | long strings in args; refused with and without reason; (invalid); verbose brackets; no exit code or target; lifecycle placeholders | `audit::a_line_shows_status_and_command`, `audit::a_line_is_appended_with_its_time_and_read_back` |
+| test/audit-extra.test.js | the cut of a long argument | `audit::a_long_text_of_a_line_is_cut_at_the_limit_of_its_field` |
 | test/audit-extra.test.js | a width that is not a usable integer | the type: columns is a number or none; answers (`logOptionsFor`) |
 | test/kind-contract.js, test/kinds-echo.test.js | the names, the tool, the sample; the echo kind through validate, decide, command and record | `stand_ins::echo_keeps_the_contract`, `stand_ins::echo_validates_decides_and_runs`, `traits::a_kind_is_found_and_counted`; the way through the whole core is for the program crate |
 | test/command-kind.test.js | resolveProgram: an absolute path, a name on PATH, every refusal (the recorded answers hold folders of the recording and are not replayed) | `command::a_program_is_found_on_the_path_and_refused_for_every_reason` |
@@ -193,3 +194,10 @@ Measured with `-C instrument-coverage` over the tests of ksp-base, run as root a
 | the run on macOS | recorded /tmp folders under the real /tmp | `answers::a_recorded_tmp_is_replayed_in_the_real_one` |
 | the parts | lookedUpLogin: the memory, the value, the key alone, a stop | `password_login::a_login_is_looked_up_after_the_memory_and_before_a_stop` |
 | the parts | a folder without permissions in the working folder is removed, a link is not followed | `command::a_folder_that_cannot_be_read_is_removed_with_the_working_folder` (says most as an ordinary user) |
+
+## Cases added when no test held them
+
+- audit-rotate: a log that cannot be renamed, old logs of one second, the newest five after old logs are taken over (`audit.rs`).
+- file-roots: the name order, /proc through links, the walk as the kernel walks it, real parts first, long paths, 4,096 steps (`file_roots/tests.rs`).
+- trust: the read past the limit and the closed file, the waited pipe (`trust.rs`), the bundle with the lists of the system (`tests/trust_apply.rs`).
+- private-files-protect: the folders of the second path (`file_limits.rs`).

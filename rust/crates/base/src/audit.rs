@@ -838,6 +838,40 @@ mod tests {
     }
 
     // test/audit-rotate.test.js
+    // test/audit.test.js and test/audit-extra.test.js: what a line keeps of a long text, counted in UTF-16 units.
+    #[test]
+    fn a_long_text_of_a_line_is_cut_at_the_limit_of_its_field() {
+        let dir = folder("caps");
+        let file = format!("{dir}/audit.log");
+        let mut args = vec![json!(1), Value::Null, json!("x".repeat(600))];
+        args.extend((0..60).map(Value::from));
+        let fields = [
+            ("target", 64),
+            ("command", 2000),
+            ("reason", 500),
+            ("short", 120),
+            ("message", 2000),
+            ("description", 200),
+        ];
+        let mut entry = object(&json!({"event": "call", "count": "c".repeat(3000), "args": args}));
+        for (key, max) in fields {
+            entry.insert(key.to_owned(), "y".repeat(max + 500).into());
+        }
+        append_audit(&file, &entry).unwrap();
+        let read = read_audit_entries(&file).remove(0).0;
+        let units = |value: &Value| value.as_str().unwrap().encode_utf16().count();
+        for (key, max) in fields {
+            assert_eq!(units(&read[key]), max, "{key}");
+            assert!(read[key].as_str().unwrap().ends_with('…'), "{key}");
+        }
+        assert_eq!((&read["args"][0], &read["args"][1]), (&json!(1), &Value::Null));
+        assert_eq!(units(&read["args"][2]), 500);
+        assert!(read["args"][2].as_str().unwrap().ends_with('…'));
+        assert_eq!(read["args"].as_array().unwrap().len(), 50);
+        // A field without a limit is kept whole.
+        assert_eq!(units(&read["count"]), 3000);
+    }
+
     #[test]
     fn a_log_over_the_limit_is_renamed_and_five_are_kept() {
         assert_eq!((MAX_LOG_BYTES, ROTATED_KEEP), (5 * 1024 * 1024, 5));
@@ -949,6 +983,62 @@ mod tests {
             .unwrap()
             .set_modified(time)
             .unwrap();
+    }
+
+    // test/audit-rotate.test.js: a log that cannot be renamed stays where it is.
+    #[test]
+    fn a_log_that_cannot_be_renamed_is_left_and_nothing_is_told() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("kept");
+        let file = format!("{dir}/audit.log");
+        std::fs::write(&file, [b'a'; 2048]).unwrap();
+        // Root writes into a folder of mode 500 all the same.
+        // SAFETY: getuid takes nothing and cannot fail.
+        #[allow(unsafe_code)]
+        let root = unsafe { libc::getuid() } == 0;
+        if root {
+            return;
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let moved = rotate_audit(&file, 1024, at("2026-11-21T12:34:56Z"), |_| panic!("moved"));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(moved, None);
+        assert_eq!(names(&dir), ["audit.log"]);
+    }
+
+    // test/audit-rotate.test.js: old files modified in the same second keep their order, and after the old files are
+    // taken over the newest five are kept.
+    #[test]
+    fn old_logs_of_one_second_keep_their_order_and_only_the_newest_five_stay() {
+        let base = folder("adopt-order");
+        let (session, logs) = (format!("{base}/session"), format!("{base}/logs"));
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&logs).unwrap();
+        let file = format!("{logs}/audit.log");
+        put(&file, "new", "2026-11-20T10:00:00Z");
+        put(&format!("{session}/audit.log.1"), "first", "2026-11-01T10:00:00Z");
+        put(&format!("{session}/audit.log"), "second", "2026-11-01T10:00:00Z");
+        adopt_old_logs(&session, &file);
+        let rotated = rotated_logs(&logs);
+        let text = |name: &String| std::fs::read_to_string(format!("{logs}/{name}")).unwrap();
+        assert_eq!(rotated.iter().map(text).collect::<Vec<_>>(), ["second", "first"]);
+        // A session folder that is not there changes nothing.
+        adopt_old_logs(&format!("{base}/missing"), &file);
+        assert_eq!(rotated_logs(&logs), rotated);
+        for name in &rotated {
+            std::fs::remove_file(format!("{logs}/{name}")).unwrap();
+        }
+        for hour in 1..=5 {
+            put(
+                &format!("{logs}/audit-20261120-0{hour}0000.log"),
+                "x",
+                "2026-11-20T10:00:00Z",
+            );
+        }
+        put(&format!("{session}/audit.log.1"), "old-rotated", "2026-10-30T08:09:10Z");
+        adopt_old_logs(&session, &file);
+        assert_eq!(rotated_logs(&logs).len(), 5);
+        assert!(!std::path::Path::new(&format!("{logs}/audit-20261030-080910.log")).exists());
     }
 
     // test/audit-rotate.test.js: old files

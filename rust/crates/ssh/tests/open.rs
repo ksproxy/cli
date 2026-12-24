@@ -161,6 +161,20 @@ async fn a_target_opens_answers_and_closes_by_its_pid() {
     };
     assert_eq!(SshKind.state(&record, &fake.env).soon().await, "up");
     assert_eq!(checkup(copy(&opened)).soon().await, (true, "connected".into(), None));
+    // test/doctor-hooks-core.test.js: the ssh program is missing, though the connection is there.
+    let mut without = fake.env.clone();
+    without.insert("KSPROXY_SSH".to_owned(), format!("{}-is-not-there", fake.socket));
+    let at = copy(&opened);
+    let ctx = CheckCtx {
+        env: &without,
+        secrets: &Env::new(),
+        time_limit: Duration::from_secs(5),
+        stop: watch::channel(false).1,
+        opened: &at,
+        extra_ca_bundle: None,
+    };
+    let gone = SshKind.doctor(ctx).soon().await;
+    assert_eq!((gone.ok, gone.detail.as_str()), (false, "the connection is gone"));
     // A record without its host or its socket is not up, and nothing is asked.
     let count = fake.calls().len();
     assert_eq!(SshKind.state(&object(&target), &fake.env).soon().await, "down");

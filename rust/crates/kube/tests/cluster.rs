@@ -934,6 +934,48 @@ async fn the_check_says_each_kind_of_answer() {
     let _ = TcpStream::connect(("127.0.0.1", silent_port));
 }
 
+// test/doctor-hooks-core.test.js: what the check asks, the other status of a refused credential, and the cut of a version.
+#[tokio::test]
+async fn the_check_asks_only_for_the_version_and_cuts_what_it_is_told() {
+    let long = format!(r#"{{"major":"1","gitVersion":"v1\n\u001b[31m{}"}}"#, "x".repeat(200));
+    let rows = [
+        (
+            "200 OK",
+            long.as_str(),
+            (true, format!("server v1 [31m{}…", "x".repeat(64 - "v1 [31m".len() - 1))),
+        ),
+        (
+            "403 Forbidden",
+            "no",
+            (false, "the cluster rejected the credential (HTTP 403)".to_owned()),
+        ),
+    ];
+    for (status, body, want) in rows {
+        let stub = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+        let port = stub.local_addr().expect("an address").port();
+        let (status, body) = (status.to_owned(), body.to_owned());
+        let served = std::thread::spawn(move || {
+            let (mut met, _) = stub.accept().expect("a connection");
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && met.read(&mut byte).expect("read") == 1 {
+                head.push(byte[0]);
+            }
+            let length = body.len();
+            let answer = format!("HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}");
+            met.write_all(answer.as_bytes()).expect("written");
+            String::from_utf8_lossy(&head)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        });
+        let check = cluster::version_check(port, Duration::from_secs(20), None).await;
+        assert_eq!((check.ok, check.detail), want);
+        assert_eq!(served.join().expect("the stub"), "GET /version HTTP/1.1");
+    }
+}
+
 // --- the lock of the proxy, and the sources of its files and password ---
 
 #[tokio::test]

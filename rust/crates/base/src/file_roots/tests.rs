@@ -502,3 +502,178 @@ fn links_that_loop_and_a_name_under_a_file_are_not_found() {
         short("--from-file: /proc, /dev or /sys")
     );
 }
+
+const PSEUDO: &str = "--from-file: /proc, /dev or /sys";
+const NOT_FOUND: &str = "--from-file: not found";
+
+#[test]
+fn the_files_of_a_folder_are_tested_in_name_order_not_in_the_order_they_are_listed_in() {
+    let base = Base::new("order");
+    base.folder("many");
+    let names: Vec<String> = (0..30).map(|i| format!("k{i:02}.key")).collect();
+    // Made neither in name order nor in its reverse.
+    for i in (15..30).chain((0..15).rev()) {
+        base.file(&format!("many/{}", names[i]));
+    }
+    base.file("many/a.txt");
+    let dir = base.at("many");
+    assert_eq!(
+        base.check_with(&dir, std::slice::from_ref(&dir), Some(&[])),
+        secret("k00.key")
+    );
+}
+
+#[test]
+fn a_link_to_the_top_or_above_the_temporary_folder_cannot_lead_into_proc_dev_or_sys() {
+    let base = Base::new("pseudo");
+    base.folder("walk");
+    base.file("walk/f.txt");
+    base.folder("links");
+    let (root, links) = (base.at("walk"), base.at("links"));
+    let roots = std::slice::from_ref(&root);
+    base.link("/", "links/slash");
+    let slash = format!("{links}/slash");
+    for tail in [
+        "proc/self/status",
+        "proc",
+        "dev/null",
+        "dev",
+        "sys",
+        "sys/kernel",
+        "proc/no-such-file-ks",
+    ] {
+        assert_eq!(base.check(&format!("{slash}/{tail}"), roots), short(PSEUDO), "{tail}");
+    }
+    // A live process whose working folder is the root: kubectl would open a path of /proc that ends in the root. A Mac
+    // has no /proc, and there the path is refused by its names all the same.
+    let mut sleep = crate::exec::command("sleep", &Env::from([("PATH".into(), "/bin:/usr/bin".into())]));
+    sleep.arg("60").current_dir(&root);
+    let mut child = crate::started::spawn_alone(|| sleep.spawn()).expect("sleep");
+    let through = format!("{slash}/proc/{}/cwd/f.txt", child.id());
+    let got = base.check(&through, roots);
+    child.kill().ok();
+    child.wait().ok();
+    assert_eq!(got, short(PSEUDO));
+    // A link to a folder above the temporary folder, then names that come back down to a second link into /proc.
+    let above = std::path::Path::new(&base.0).parent().unwrap();
+    base.link(above.to_str().unwrap(), "links/up");
+    base.link("/proc/self", "links/self");
+    let own = std::path::Path::new(&base.0).file_name().unwrap().to_str().unwrap();
+    let back = format!("{links}/up/{own}/data/links/self/cwd/x");
+    assert_eq!(base.check(&back, roots), short(PSEUDO));
+    // A relative target that climbs into /proc, and a target text under /proc.
+    let depth = links.split('/').filter(|part| !part.is_empty()).count();
+    base.link(&format!("{}proc/self", "../".repeat(depth + 2)), "links/climb");
+    assert_eq!(base.check(&format!("{links}/climb/cwd/x"), roots), short(PSEUDO));
+    base.link("/proc/self/fd/0", "walk/fd0");
+    assert_eq!(base.check(&format!("{root}/fd0"), roots), short(PSEUDO));
+    // The target text alone counts, also where the walk would fail before it reached /proc.
+    base.link("/no-such-folder-ks/../proc/self", "walk/text");
+    assert_eq!(base.check(&format!("{root}/text"), roots), short(PSEUDO));
+    assert_eq!(
+        base.check(&format!("/proc/self/root{root}/f.txt"), roots),
+        short(PSEUDO)
+    );
+    // Names that only start like those folders are not under them.
+    for name in ["devices", "procfile-ks", "sysx"] {
+        for given in [format!("/{name}"), format!("{slash}/{name}")] {
+            assert_eq!(base.check(&given, roots), short(NOT_FOUND), "{given}");
+        }
+    }
+    assert_eq!(base.check(&format!("{root}/f.txt"), roots), None);
+}
+
+#[test]
+fn a_path_that_cannot_be_walked_does_not_exist_and_one_that_can_is_walked_as_the_kernel_walks_it() {
+    let base = Base::new("broken");
+    base.folder("broken");
+    base.link("lb", "broken/la");
+    base.link("la", "broken/lb");
+    base.link("self", "broken/self");
+    base.link("no-such-target", "broken/dangling");
+    base.file("broken/end.txt");
+    base.link("end.txt", "broken/h0");
+    for i in 1..=41 {
+        base.link(&format!("h{}", i - 1), &format!("broken/h{i}"));
+    }
+    // A name under a file cannot be walked, also where ".." would lead out of it again to a link to /.
+    base.link("/", "broken/slash");
+    base.link("end.txt/../slash/proc/self", "broken/under-file");
+    let dir = base.at("broken");
+    let roots = std::slice::from_ref(&dir);
+    for name in [
+        "la",
+        "la/x",
+        "self",
+        "dangling",
+        "dangling/x",
+        "h41",
+        "end.txt/x",
+        "under-file",
+    ] {
+        let given = format!("{dir}/{name}");
+        assert_eq!(base.check(&given, roots), short(NOT_FOUND), "{name}");
+    }
+    // A chain of 31 links, and a link whose target climbs out and back in.
+    assert_eq!(base.check(&format!("{dir}/h30"), roots), None);
+    base.link("../broken/end.txt", "broken/up-and-back");
+    assert_eq!(base.check(&format!("{dir}/up-and-back"), roots), None);
+}
+
+#[test]
+fn the_real_parts_are_tested_before_the_parts_as_given() {
+    let base = Base::new("both");
+    base.folder("root/real.env");
+    base.file("root/real.env/f.txt");
+    base.link(&base.at("root/real.env"), "root/.aws");
+    let root = base.at("root");
+    let got = base.check_with(&format!("{root}/.aws/f.txt"), std::slice::from_ref(&root), Some(&[]));
+    assert_eq!(got, secret("real.env"));
+}
+
+#[test]
+fn a_path_of_very_many_parts_is_checked_quickly_and_the_last_part_is_still_tested() {
+    // A Mac opens no path of more than 1,023 bytes, Linux of 4,095.
+    let long = if cfg!(target_os = "macos") { 450 } else { 1000 };
+    let base = Base::new("long");
+    let parts = |count: usize| vec!["a"; count].join("/");
+    let deep = format!("root/{}", parts(long));
+    base.folder(&deep);
+    base.file(&format!("{deep}/f.txt"));
+    base.file(&format!("{deep}/.env"));
+    // A link half way down, so that a link is also walked.
+    let half = format!("root/{}", parts(long / 2));
+    base.link(&base.at(&format!("{half}/a")), &format!("{half}/b"));
+    let via = base.at(&format!("{half}/b/{}/f.txt", parts(long / 2 - 1)));
+    let root = base.at("root");
+    let roots = std::slice::from_ref(&root);
+    let started = std::time::Instant::now();
+    assert_eq!(base.check(&base.at(&format!("{deep}/f.txt")), roots), None);
+    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    assert_eq!(base.check(&via, roots), None);
+    let got = base.check_with(&base.at(&format!("{deep}/.env")), roots, Some(&[]));
+    assert_eq!(got, secret(".env"));
+}
+
+#[test]
+fn a_walk_of_more_than_4096_steps_is_refused_as_a_path_that_does_not_exist() {
+    let base = Base::new("steps");
+    base.folder("steps");
+    let dir = base.at("steps");
+    // Each part that is stepped to is one step: each folder of `dir`, the link `s` and each "a" and ".." of its
+    // target, each "a" of the tail, and the file.
+    let (pairs, uses) = (100, 20);
+    let above = dir.split('/').filter(|part| !part.is_empty()).count();
+    let tail = 4096 - above - uses * (1 + 2 * pairs) - 1;
+    let parts = |count: usize| vec!["a"; count].join("/");
+    base.folder(&format!("steps/{}", parts(tail + 1)));
+    base.file(&format!("steps/{}/f.txt", parts(tail)));
+    base.file(&format!("steps/{}/f.txt", parts(tail + 1)));
+    base.file("steps/f.txt");
+    base.link(&vec!["a/.."; pairs].join("/"), "steps/s");
+    let via = |tail: usize| format!("{dir}/{}/{}/f.txt", vec!["s"; uses].join("/"), parts(tail));
+    let roots = std::slice::from_ref(&dir);
+    assert_eq!(base.check(&via(tail), roots), None);
+    assert!(fs::metadata(via(tail + 1)).unwrap().is_file());
+    assert_eq!(base.check(&via(tail + 1), roots), short(NOT_FOUND));
+}

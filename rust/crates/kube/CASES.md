@@ -337,3 +337,5 @@ The paths of `-f` as 0.28.0 takes them, with no case in the JavaScript: `cases::
 | Case | Covered by |
 | --- | --- |
 | the readers of kafka, mongodb, redis, kubernetes, http and the services on http: reader | `rules_at::a_line_is_read_by_the_reader_and_words_match_a_rule` |
+
+- private-files-protect: the private files of a session are refused in `--from-file` and `-f` whatever the roots: `the_private_files_of_a_session_are_refused_in_from_file_and_f_whatever_the_roots` (tests/cases.rs).

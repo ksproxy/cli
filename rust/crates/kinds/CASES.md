@@ -114,3 +114,7 @@ Read in the source, with no test here:
 The other tasks: by reading, nothing waits on them and nothing is left that another call needs.
 
 The random files of the crates of the kinds were made with 0.26.0, except those that a script or a CASES.md says were made anew. On 2026-12-23 fresh runs of 0.28.0 were compared too, with no difference: about 100,000 rows of each generator, and of those of ssh as many as their committed files hold.
+
+## test/spans-corpus.test.js
+
+The seven cases are the seven tests of `tests/spans_corpus.rs`, over the 14,502 calls of the corpus, which `tests/data/make-spans-corpus.mjs` writes. One call differs as DIFFERENCES.md says (a match may take 400 ms, in Node 100 ms) and is compared in the words of Node.
