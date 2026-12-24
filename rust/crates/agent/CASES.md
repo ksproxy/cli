@@ -283,15 +283,15 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | a session without a recorded PATH falls back to a fixed system PATH | the part local |
 | arguments reach the program byte for byte, with no shell in between | the part local |
 | shell syntax is refused before anything runs | the part local |
-| a refusal names the target, gives the long reason to the agent and is audited with kind loc | `tools_diff` |
+| a refusal names the target, gives the long reason to the agent and is audited with kind loc | random calls of `tools_diff`, the case is not named |
 | ksproxy files are refused with their own reason and never run | the part local |
-| an allowed call is audited with kind loc, the command and the run details | `tools_diff` |
-| a non-zero exit is an error result with stderr | `tools_diff` |
+| an allowed call is audited with kind loc, the command and the run details | random calls of `tools_diff`, the case is not named |
+| a non-zero exit is an error result with stderr | random calls of `tools_diff`, the case is not named |
 | a command that runs out of time is reported and stopped | `tools_calls`: a_program_that_runs_out_of_time |
-| a program that cannot start is reported and audited with the spawn error | `tools_diff` |
+| a program that cannot start is reported and audited with the spawn error | random calls of `tools_diff`, the case is not named |
 | a working folder that is gone makes the program fail to start, and the state says down | the part local |
-| unknown target, the name of another kind, and bad arguments | `tools_diff` |
-| a local call with no live session gets the usual answer | `tools_diff` |
+| unknown target, the name of another kind, and bad arguments | random calls of `tools_diff`, the case is not named |
+| a local call with no live session gets the usual answer | random calls of `tools_diff`, the case is not named |
 | the folder is hidden in output by its configured and real path, but a folder of / is left alone | `tools_answers`: the_scrub; `tools_diff` |
 | the state folder is still hidden in local output | `tools_answers`: the_scrub; `tools_diff` |
 | targetState: up for a folder, down for a missing folder and for a file | the part local |
@@ -317,37 +317,37 @@ The calls of the JavaScript tests of `tools.js` are not recorded and replayed: t
 | --- | --- |
 | sizeText gives bytes below 1 KiB, one decimal below 10 of a unit, and no decimal from 10 up | `ksp-base` (text, exec) |
 | run keeps the last tailBytes bytes of each stream, whatever maxBytes kept, and none without tailBytes | `ksp-base` (text, exec) |
-| ssh: a short answer is the same as before, byte for byte | `tools_diff` |
-| ssh: a cut stream says how much it shows of its total near the top, then shows its first part, a marker and its last lines | `tools_diff` |
-| ssh: two cut streams give two cut lines and one hint | `tools_diff` |
-| ssh: a stream between the visible and the read limit shows its end without repeating a line of its first part | `tools_diff` |
-| ssh: a program that timed out still says how much of its output it shows | `tools_diff` |
-| ssh: a path that the start of the kept end cuts is never shown in part, with lines after it | `tools_diff` |
-| ssh: without a newline, a path cut by the start of the kept end is dropped with the margin, and the rest is shown | `tools_diff` |
-| ssh: wherever a path lies in the kept end, the end part is the last 16 KiB of the scrubbed stream, with no piece of it | `tools_diff` |
-| ssh: when the scrub takes more than 4 KiB out of the kept bytes, there is no end part | `tools_diff` |
-| ssh: the end part is the last 16 KiB once scrubbed, so what it shows does not tell the length of a path | `tools_diff` |
-| ssh: without a newline, the end part starts at a whole character, wherever the cut falls in one of 2 bytes | `tools_diff` |
-| brokered: a stream stopped at the read limit says where, with the default words and no hint, and has no end part | `tools_diff` |
-| brokered: the kind gives its hint; the other stream of the stopped program loses its end too | `tools_diff` |
-| brokered: a reader that stopped before anything could be shown still gives the line for stdout | `tools_diff` |
+| ssh: a short answer is the same as before, byte for byte | random calls of `tools_diff`, the case is not named |
+| ssh: a cut stream says how much it shows of its total near the top, then shows its first part, a marker and its last lines | random calls of `tools_diff`, the case is not named |
+| ssh: two cut streams give two cut lines and one hint | random calls of `tools_diff`, the case is not named |
+| ssh: a stream between the visible and the read limit shows its end without repeating a line of its first part | random calls of `tools_diff`, the case is not named |
+| ssh: a program that timed out still says how much of its output it shows | random calls of `tools_diff`, the case is not named |
+| ssh: a path that the start of the kept end cuts is never shown in part, with lines after it | random calls of `tools_diff`, the case is not named |
+| ssh: without a newline, a path cut by the start of the kept end is dropped with the margin, and the rest is shown | random calls of `tools_diff`, the case is not named |
+| ssh: wherever a path lies in the kept end, the end part is the last 16 KiB of the scrubbed stream, with no piece of it | random calls of `tools_diff`, the case is not named |
+| ssh: when the scrub takes more than 4 KiB out of the kept bytes, there is no end part | random calls of `tools_diff`, the case is not named |
+| ssh: the end part is the last 16 KiB once scrubbed, so what it shows does not tell the length of a path | random calls of `tools_diff`, the case is not named |
+| ssh: without a newline, the end part starts at a whole character, wherever the cut falls in one of 2 bytes | random calls of `tools_diff`, the case is not named |
+| brokered: a stream stopped at the read limit says where, with the default words and no hint, and has no end part | random calls of `tools_diff`, the case is not named |
+| brokered: the kind gives its hint; the other stream of the stopped program loses its end too | random calls of `tools_diff`, the case is not named |
+| brokered: a reader that stopped before anything could be shown still gives the line for stdout | random calls of `tools_diff`, the case is not named |
 | brokered: a secret in a whole stream past the visible limit is hidden, and only the first 256 KiB are shown | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | brokered: where a secret lies past the visible limit does not change the answer, so calls cannot count its length | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | brokered: a stream past the visible limit gives the same answer whatever the length of a secret after it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
-| brokered: a stream stopped at the read limit shows the whole visible limit, whatever hiding took out of it | `tools_diff` |
-| brokered: a path that the read limit cut is dropped from a stopped stream, which needs no margin for it | `tools_diff` |
+| brokered: a stream stopped at the read limit shows the whole visible limit, whatever hiding took out of it | random calls of `tools_diff`, the case is not named |
+| brokered: a path that the read limit cut is dropped from a stopped stream, which needs no margin for it | random calls of `tools_diff`, the case is not named |
 | brokered: a stream that hiding makes longer than the visible limit shows its first 256 KiB once hidden | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | brokered: a private key that the end of the stream cut shows no line of it, after one long line | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | brokered: a long secret that the end of the stream cut shows no piece, and what is left out grows with it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
-| brokered: a stream past the visible limit that ends in white space shows its first 256 KiB, however much of it | `tools_diff` |
-| brokered: how much hiding and the scrub take out of a stream past the visible limit never changes its answer | `tools_diff` |
+| brokered: a stream past the visible limit that ends in white space shows its first 256 KiB, however much of it | random calls of `tools_diff`, the case is not named |
+| brokered: how much hiding and the scrub take out of a stream past the visible limit never changes its answer | random calls of `tools_diff`, the case is not named |
 | brokered: the answer of a cut stream is the same whatever the length of a secret in it | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
-| ssh: the sizes of a cut answer are rounded, so that one call does not tell the length of a path that was scrubbed | `tools_diff` |
+| ssh: the sizes of a cut answer are rounded, so that one call does not tell the length of a path that was scrubbed | random calls of `tools_diff`, the case is not named |
 | brokered: after halving, a stopped stream says how much it shows, and so does the stream beside it, which lost its end | `tools_broker`: an_answer_that_would_be_too_long |
 | brokered: a stream that hiding makes longer than the visible limit is cut once hidden | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
-| ssh: a path that a child of the program was writing when the grace period ended is never shown in part | `tools_diff` |
-| ssh: a path that the end of a timed-out call cut is never shown in part, in a long stream or a short one | `tools_diff` |
-| brokered: a path that the end of a broken or timed-out stream cut is never shown in part; a stream that ended keeps its end | `tools_diff` |
+| ssh: a path that a child of the program was writing when the grace period ended is never shown in part | random calls of `tools_diff`, the case is not named |
+| ssh: a path that the end of a timed-out call cut is never shown in part, in a long stream or a short one | random calls of `tools_diff`, the case is not named |
+| brokered: a path that the end of a broken or timed-out stream cut is never shown in part; a stream that ended keeps its end | random calls of `tools_diff`, the case is not named |
 | brokered: trailing spaces do not change the answer of a stream past the visible limit, so their count tells no length of a secret | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | brokered: a hidden text with a lone surrogate is hidden before the stream goes through UTF-8 | `tools_broker`: no_piece_of_a_secret; `tools_diff` |
 | dropCutFolder drops a last piece that starts a folder of the scrub, ignoring case where the scrub does | `tools_answers` |
