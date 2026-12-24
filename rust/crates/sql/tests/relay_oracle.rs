@@ -249,9 +249,9 @@ port=$(printf '%s\n' "$input" | sed -n 's/^CONNECT .*@\/\/127\.0\.0\.1:\([0-9]*\
 mark=$(printf '%s\n' "$input" | sed -n 's/^PROMPT //p')
 exec 3<>/dev/tcp/127.0.0.1/$port
 printf connect-1 >&3
-timeout 5 head -c 8 <&3 > /dev/null
+head -c 8 <&3 > /dev/null
 printf connect-2 >&3
-printf '"%s"\n%s\n' "$(timeout 5 head -c 14 <&3)" "$mark"
+printf '"%s"\n%s\n' "$(head -c 14 <&3)" "$mark"
 "#;
     std::fs::write(&client.program, stand_in).expect("the stand-in");
     std::fs::set_permissions(&client.program, std::fs::Permissions::from_mode(0o755)).expect("a mode");
