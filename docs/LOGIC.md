@@ -119,6 +119,7 @@ How to read the diagrams:
 - [src/kinds/engines/command.js](#srckindsenginescommandjs)
 - [src/kinds/command/block-words.js](#srckindscommandblock-wordsjs)
 - [src/kinds/command/index.js](#srckindscommandindexjs)
+- [src/kinds/own.js](#srckindsownjs)
 - [src/kinds/engines/doctor.js](#srckindsenginesdoctorjs)
 - [src/kinds/engines/http-service.js](#srckindsengineshttp-servicejs)
 - [src/kinds/engines/http-block.js](#srckindsengineshttp-blockjs)
@@ -5052,7 +5053,7 @@ flowchart TD
 
 ## src/kinds/index.js
 
-The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
+The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. `kindByKey`, `kindByTool` and `kindByCliName` take as a second argument the list to look in, `KINDS` when left out, so that a kind of the inventory or of the session (`src/kinds/own.js`) is found too. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
 
 ```mermaid
 flowchart TD
@@ -15172,7 +15173,19 @@ flowchart TD
 
 ## src/kinds/command/index.js
 
-The custom `command` kind: one client program the user names in the inventory, with fixed arguments, secrets in the child's environment and an allow list. It is brokered: `perform` runs the program through `runClient`. Its names are `command` for the key, the flag and the word, `cmd` for the label; its tool is `command_exec` with `command` as a string. The `mcp` kind checks and finds the program of a local MCP server the same way: it imports `checkProgram`, `resolveProgram` and `LOADER_PREFIXES` (`LD_` and `DYLD_`, the names of variables that change how programs are loaded, refused in `env`).
+The custom `command` kind: one client program the user names in the inventory, with fixed arguments, secrets in the child's environment and an allow list. It is brokered: `perform` runs the program through `runClient`. Its names are `command` for the key, the flag and the word, `cmd` for the label; its tool is `command_exec` with `command` as a string. The object comes from the factory `commandKind`, which takes the names, the tool and the texts that hold them: the default export is the `command` kind, and `src/kinds/own.js` makes each kind of the owner from it. `TOOL_TEXT` is the text of `command_exec`. The `perform` of the object is `performCommand` and its `hiddenForms` is `commandForms`, which the ping calls too. The `mcp` kind checks and finds the program of a local MCP server the same way: it imports `checkProgram`, `resolveProgram` and `LOADER_PREFIXES` (`LD_` and `DYLD_`, the names of variables that change how programs are loaded, refused in `env`).
+
+### commandKind
+
+```mermaid
+flowchart TD
+    F1["commandKind of key, flag, label, word, noun, countNoun, sample, tool, title, description and bullet"] --> F2["a kind object with these names, no flag property when flag is left out"]
+    F2 --> F3["tool and toolBullet: the name tool, the texts description and bullet"]
+    F2 --> F4["agentSection: title as the start of the heading, tool as the tool"]
+    F2 --> F5["validate and record put key in kind, two refusals of validate say KEY targets"]
+    F2 --> F6["every other hook is the same for every kind from the factory"]
+    D1["default export: commandKind with command, cmd, command_exec, Command target and TOOL_TEXT"] --> F1
+```
 
 ### command entries: validate, checkProgram and checkArgs
 
@@ -15369,7 +15382,7 @@ flowchart TD
 
 ### hiddenForms
 
-`hiddenForms` of a command target and its secrets gives the forms of a secret that a program may print, where they differ from the value: `trimmedForms` of each value (without the spaces, tabs and line ends at its ends), `jsonBodyForms` of the values and of those forms (each as JSON writes it inside a string), and `echoForms` of each value (the token after a scheme word, and the percent and form encodings). The core hides them with the values before the cut of an answer.
+`hiddenForms` (the function `commandForms`) of a command target and its secrets gives the forms of a secret that a program may print, where they differ from the value: `trimmedForms` of each value (without the spaces, tabs and line ends at its ends), `jsonBodyForms` of the values and of those forms (each as JSON writes it inside a string), and `echoForms` of each value (the token after a scheme word, and the percent and form encodings). The core hides them with the values before the cut of an answer.
 
 ### ruleWarnings, neverBlocks and blockIndex
 
@@ -15429,7 +15442,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    P1["perform of the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal"] --> P2["childEnv: each child name with the value of its source from the secrets"]
+    P1["performCommand, the perform of the kind: the recorded target, the decision, env, secrets, timeoutMs, maxBytes, signal"] --> P2["childEnv: each child name with the value of its source from the secrets"]
     P2 --> P3["runClient with the recorded program, the fixed args, the decision's words, env, childEnv, the limits and the signal"]
     P3 --> P4["OK: its result. answerCall hides every secret value in it before the cut"]
     T1["tool command_exec: nameKey target, detailKey command, a string"] --> T2["toolBullet: command_exec with target, command and timeout_seconds, run one allowlisted command of a command target"]
@@ -15448,6 +15461,69 @@ flowchart TD
 | `ksproxy files` | `stateRefusal`: a word that no rule writes is a path into the state folder of ksproxy, where the private files of keys and kubeconfigs stand |
 | `system path` | `stateRefusal`: a word that no rule writes has a part in `/proc`, `/dev/fd` or `/sys` |
 | `too many paths` | `stateRefusal`: more names than `limitsChecker` walks for one command |
+
+## src/kinds/own.js
+
+The kinds that the owner defines in the inventory. `KINDS` stays the list of the kinds of ksproxy and never changes: each reader takes its list from what it reads. An own kind is a `command` kind (`base`) under the name of the owner, with no flag, no sample and no `reapStale`, since it runs its programs in the folder of `command`. `OWN_NAME` and `OWN_LABEL` are the patterns of a name and a label. A name of a kind of ksproxy (a key, a flag or a label) and a word that the file or the code uses (`RESERVED`) is no own name; a label of a kind of ksproxy is no own label.
+
+### ownKind
+
+`ownKind` checks nothing of the definition it gets. `TARGET_KEYS` are the keys of a target of an own kind: `program`, `ping` and `pingEvery` belong to the kind.
+
+```mermaid
+flowchart TD
+    A1["ownKind of name, label, description, program, args, ping, pingEvery"] --> A2["label: as written, else defaultLabel: the first 4 characters of the name"]
+    A2 --> A3["commandKind with NAME as key and word, the tool NAME_exec,<br/>the text of the owner, else TOOL_TEXT, its line ends made spaces in the bullet"]
+    A3 --> A4["without reapStale, base command, description only when written"]
+    A4 --> V1["validate of a target"]
+    V1 --> V2["checkKeys: name, args, env, description, allow, block, review"]
+    V2 --> V3{"args of the target absent or a list?"}
+    V3 -->|"yes"| V4["args of the kind, then those of the target"]
+    V3 -->|"no"| V5["the value as it is, so that it is refused"]
+    V4 --> V6["validate of the command kind with program, those args, ping and pingEvery"]
+    V5 --> V6
+```
+
+### keepKinds and kindsOf
+
+The own kinds of an inventory are kept beside the object, not in it, where its lists of targets are.
+
+```mermaid
+flowchart TD
+    K1["keepKinds of inventory and own"] --> K2["kept in a WeakMap by the inventory object"]
+    K2 --> K3["kindsOf of inventory: a new list of KINDS, then the own kinds, the same objects at each call"]
+    K3 --> K4["any other value, a copy included: KINDS only"]
+```
+
+### kindsOfSession, rawKinds and withOwn
+
+`kindsOfSession` reads `kinds` of a session file and `rawKinds` reads `raw.kinds` of a file that is not valid, for the web page. Neither throws. Their objects hold no program.
+
+```mermaid
+flowchart TD
+    S1["kindsOfSession of session: the objects in session.kinds, when it is a list"] --> W1
+    R1["rawKinds of raw: each entry of raw.kinds, when it is an object"] --> W1
+    W1["withOwn of pairs of a name and what is written"] --> W2{"isOwnName, and the name not yet there?"}
+    W2 -->|"no"| W3["left out"]
+    W2 -->|"yes"| W4{"isOwnLabel of the label, and the description a text or absent?"}
+    W4 -->|"no"| W3
+    W4 -->|"yes"| W5["ownKind of name, label and description"]
+    W5 --> W6["KINDS, then these"]
+```
+
+### sessionKinds, ownNameOfTool and baseOf
+
+```mermaid
+flowchart TD
+    E1["sessionKinds of kinds and selected, a list of kind and name"] --> E2["name, label and description of each kind with a base that selected names"]
+    E2 --> E3{"none?"}
+    E3 -->|"yes"| E4["undefined"]
+    E3 -->|"no"| E5["that list, the value of session.kinds"]
+    N1["ownNameOfTool of a tool name"] --> N2{"a text that ends in _exec, and isOwnName of the rest?"}
+    N2 -->|"yes"| N3["the rest"]
+    N2 -->|"no"| N4["null"]
+    B1["baseOf of a kind"] --> B2["its base, else its key"]
+```
 
 ## src/kinds/engines/doctor.js
 

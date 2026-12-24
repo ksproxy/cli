@@ -17,10 +17,11 @@ import { countRules } from '../allowlist.js';
 // The order is the order of opening, of the session file, of the agent notes and of the tools.
 export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp];
 
-export const kindByKey = (key) => KINDS.find((kind) => kind.key === key);
+// kinds: the list to look in, for a file or a session with kinds of its own (kindsOf of src/kinds/own.js).
+export const kindByKey = (key, kinds = KINDS) => kinds.find((kind) => kind.key === key);
 // A kind without a flag is never found by its flag, not even by an undefined one.
 export const kindByFlag = (flag) => KINDS.find((kind) => kind.flag !== undefined && kind.flag === flag);
-export const kindByTool = (name) => KINDS.find((kind) => kind.tool.name === name);
+export const kindByTool = (name, kinds = KINDS) => kinds.find((kind) => kind.tool.name === name);
 
 // The kinds that have a flag for ksproxy start, in list order. A kind without a flag is chosen with the picker or
 // --all, and by a target name in ksproxy doctor.
@@ -28,7 +29,7 @@ export const flaggedKinds = () => KINDS.filter((kind) => kind.flag !== undefined
 
 // The name of a kind on the command line: its flag, or its key for a kind without a flag. ksproxy check takes it.
 export const cliName = (kind) => kind.flag ?? kind.key;
-export const kindByCliName = (name) => KINDS.find((kind) => cliName(kind) === name);
+export const kindByCliName = (name, kinds = KINDS) => kinds.find((kind) => cliName(kind) === name);
 
 // The files that hold credentials, over every kind and every inventory entry, in list order.
 export const secretFilesOf = (inventory) => KINDS.flatMap(
