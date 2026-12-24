@@ -306,3 +306,12 @@ test('the web page leaves out the tls that is the default of the entry', () => {
   assert.deepEqual(shown({ caFile: '/etc/ca.pem' }), ['passwordEnv']);
   assert.deepEqual(shown({ tls: 'verify' }), ['passwordEnv', 'tls']);
 });
+
+test('a certificate that does not verify, which sqlcmd says on its standard output, skips the target and fails the doctor check', async () => {
+  const target = one({ host: 'bad-cert.example.com', tls: 'verify' });
+  const said = [];
+  const way = 'the certificate was checked against the system\'s CAs and the "host" of this target; name the CA that signed it in "caFile", or set "tls" to "require" to skip the check';
+  assert.deepEqual(await mssql.open(target, ctxOf(world(), said)), { ok: false, error: 'the server\'s TLS certificate did not verify' });
+  assert.deepEqual(said, [way]);
+  assert.deepEqual(await mssql.doctor({ target }, ctxOf(world())), { ok: false, detail: 'the server\'s TLS certificate did not verify', wayOut: way });
+});

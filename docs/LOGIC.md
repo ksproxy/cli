@@ -19085,7 +19085,7 @@ flowchart TD
 
 ## src/kinds/mssql/index.js
 
-The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, and `mssqlPrintedForms`. Its fixed list is `NO_FINDINGS`, which finds nothing. Its own `decide`, `ruleWarnings` and `agentSection` replace those of the shared kind.
+The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, `mssqlPrintedForms`, the notes, `writing` (`mssqlWriting`), `errorText` (`sqlcmdErrorText`) and `textLine`. It has no fixed list. Its own `decide` stands before that of the shared kind.
 
 ### checkProgram and sqlcmdVersion
 
@@ -19133,29 +19133,23 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    D1["decide: readStatement, tsql"] -->|"throws"| D2["refused with the reader's text"]
-    D1 --> D3{"clientCommand: the words start with one of SQLCMD_COMMANDS?"}
+    D1["decide: readStatement, tsql"] --> D3{"clientCommand: the words start with one of SQLCMD_COMMANDS?"}
     D3 -->|"yes"| D4["refused, no rule opens it: the command is a command of sqlcmd, not SQL, short client command"]
-    D3 -->|"no"| D5{"blockedStatement?"}
-    D5 -->|"yes"| D6["blocked"]
-    D5 -->|"no"| D7["decideStatement with NO_FINDINGS and mssqlWriting"]
+    D3 -->|"no, or the reader throws"| D7["decide of the shared kind: reader, block list, rules, then mssqlWriting"]
     D7 --> D8{"mssqlWriting on a read-only target"}
     D8 -->|"first word that is no bracket (firstInBrackets) not select or with"| D9["that word can change data"]
     D8 -->|"a word of TSQL_STATEMENT_WORDS"| D9
     D8 -->|"none"| D10["allowed by its rule"]
 ```
 
-`ruleWarnings` is that of the shared kind, with `mssqlWriting` for what writes.
-
-### agentSection
+### textLine and sqlcmdErrorText
 
 ```mermaid
 flowchart TD
-    A1["agentSection: the lines of the shared kind"] --> A2["the line about plain SQL becomes the line about one line of T-SQL"]
+    A1["textLine of the target"] --> A2["the line about one line of T-SQL"]
     A2 --> A3{"read-only?"}
-    A3 -->|"yes"| A4["add the line about SELECT or WITH"]
-    A3 -->|"no"| A5["add the lines on the commands of sqlcmd and on the columns"]
-    A4 --> A5
+    A3 -->|"yes"| A4["and the line about SELECT or WITH"]
+    E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors"]
 ```
 
 ### Short reasons in the log

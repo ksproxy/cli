@@ -1,12 +1,9 @@
 import { sqlcmdBin } from '../../paths.js';
-import { markedWith, readerTrace } from '../../allowlist.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
+import { sqlServiceKind } from '../engines/sql-service.js';
 import {
-  blockRuleWarnings, blockedStatement, decideStatement, sqlServiceKind, statementFieldWarnings,
-} from '../engines/sql-service.js';
-import {
-  SQLCMD_COMMANDS, firstInBrackets, readStatement, sqlRuleWarnings, tsqlStatementsAt,
+  SQLCMD_COMMANDS, firstInBrackets, readStatement, tsqlStatementsAt,
 } from '../engines/sql.js';
 import { cleanStdout, newMarker, passed } from './marker.js';
 
@@ -97,7 +94,18 @@ export function mssqlWriting(words) {
   return at === undefined ? undefined : words[at[0]];
 }
 
-const NO_FINDINGS = () => [];
+const TEXT_LINE = '- One line of T-SQL: no comments, a `;` only at the very end. Quote a string with `\'...\'` or `N\'...\'` and double a quote inside it; quote a name with `[...]` or `"..."`.';
+const READ_ONLY_LINE = '- On this target a statement starts with SELECT or WITH and holds, outside quotes, no word that can begin a T-SQL statement, such as INSERT, EXEC, SET or FETCH; write a column of such a name as `[name]`.';
+const NOTES = [
+  '- A command of sqlcmd at the start of a statement (`:`, `!!`, GO, EXIT, QUIT, RESET, ED, ON ERROR) is refused.',
+  '- A result has no column names, and its columns are separated by the character U+001F.',
+];
+
+// The line of the agent notes about the text of a statement, and for a read-only target what it refuses.
+const textLine = (target) => (target.readOnly === false ? TEXT_LINE : `${TEXT_LINE}\n${READ_ONLY_LINE}`);
+
+// The errors of sqlcmd stand on its standard output, so the text of a failed run is both streams.
+export const sqlcmdErrorText = ({ stdout, stderr }) => `${stderr}${stdout}`;
 
 const kind = sqlServiceKind({
   key: 'mssql',
@@ -120,7 +128,7 @@ const kind = sqlServiceKind({
   }],
   extraKeys: [],
   extra: () => ({}),
-  findings: NO_FINDINGS,
+  findings: () => [],
   program: (target, env) => sqlcmdBin(env),
   clientFamily: checkProgram,
   invocation: sqlcmdInvocation,
@@ -133,52 +141,24 @@ const kind = sqlServiceKind({
   cleanStdout,
   notHolding: [],
   printedForms: mssqlPrintedForms,
-  notes: [],
+  notes: NOTES,
+  writing: mssqlWriting,
+  errorText: sqlcmdErrorText,
+  textLine,
   tool: { name: 'mssql_query' },
 });
 
-// The decision of the shared kind, with two differences: a command of sqlcmd is refused before any rule, and what
-// writes is mssqlWriting.
+// The decision of the shared kind, after one of its own: a command of sqlcmd is refused before any rule. A statement
+// that the reader refuses goes to the shared kind, which says why.
 function decide(target, input) {
-  let words;
+  let command;
   try {
-    words = readStatement(input, DIALECT);
-  } catch (err) {
-    return markedWith({ allowed: false, reason: err.message, short: err.short }, () => readerTrace(err));
+    command = clientCommand(readStatement(input, DIALECT));
+  } catch {
+    command = undefined;
   }
-  const command = clientCommand(words);
   if (command !== undefined) return { allowed: false, reason: `"${command}" is a command of sqlcmd, not SQL`, short: 'client command' };
-  const blocked = blockedStatement(words, target, DIALECT);
-  if (blocked !== null) return blocked;
-  const { decision } = decideStatement(words, target, { found: NO_FINDINGS(), writing: mssqlWriting, dialect: DIALECT });
-  return { ...decision, argv: words };
+  return kind.decide(target, input);
 }
 
-function ruleWarnings(target) {
-  return [
-    ...sqlRuleWarnings(target.allow, DIALECT),
-    ...statementFieldWarnings(target, { findings: NO_FINDINGS, writing: mssqlWriting, dialect: DIALECT }),
-    ...blockRuleWarnings(target, DIALECT),
-  ];
-}
-
-// The line of the shared kind about the text of a statement speaks of another SQL, so T-SQL has its own.
-const SHARED_TEXT_LINE = '- One statement of plain SQL:';
-const TEXT_LINE = '- One line of T-SQL: no comments, a `;` only at the very end. Quote a string with `\'...\'` or `N\'...\'` and double a quote inside it; quote a name with `[...]` or `"..."`.';
-const READ_ONLY_LINE = '- On this target a statement starts with SELECT or WITH and holds, outside quotes, no word that can begin a T-SQL statement, such as INSERT, EXEC, SET or FETCH; write a column of such a name as `[name]`.';
-const NOTES = [
-  '- A command of sqlcmd at the start of a statement (`:`, `!!`, GO, EXIT, QUIT, RESET, ED, ON ERROR) is refused.',
-  '- A result has no column names, and its columns are separated by the character U+001F.',
-];
-
-function agentSection(target) {
-  const own = [...(target.readOnly === false ? [] : [READ_ONLY_LINE]), ...NOTES];
-  return kind.agentSection(target).split('\n').flatMap((line) => {
-    if (line.startsWith(SHARED_TEXT_LINE)) return [TEXT_LINE];
-    return line.startsWith('- The output stops') ? [...own, line] : [line];
-  }).join('\n');
-}
-
-export default {
-  ...kind, decide, ruleWarnings, agentSection,
-};
+export default { ...kind, decide };
