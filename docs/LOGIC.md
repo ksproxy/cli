@@ -134,6 +134,7 @@ How to read the diagrams:
 - [src/kinds/mongodb/index.js](#srckindsmongodbindexjs)
 - [src/kinds/engines/connection-string.js](#srckindsenginesconnection-stringjs)
 - [src/kinds/engines/sql.js](#srckindsenginessqljs)
+- [src/kinds/engines/relay.js](#srckindsenginesrelayjs)
 - [src/kinds/engines/sql-service.js](#srckindsenginessql-servicejs)
 - [src/kinds/engines/string-target.js](#srckindsenginesstring-targetjs)
 - [src/kinds/engines/sql-connection.js](#srckindsenginessql-connectionjs)
@@ -18082,6 +18083,25 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `rest not last` | a rule with three dots that are not its last word |
 | `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |
 
+## src/kinds/engines/relay.js
+
+The local relay of one run, for a client that cannot check a certificate. `openRelay` makes it for `runMade` of `sql-service.js`. It listens with `openListener` of `tunnel.js`: on `127.0.0.1`, on a port the system chooses, held for the run, at most 16 connections, closed with every connection when the run ends. `connector` makes the TLS connections. With `checked`, the certificate must be signed by the CA of the `caFile`, else by a default CA of the process (the extra CAs among them) or one of the system, and must name the host of the target, also when the connection goes to a tunnel. `rejectUnauthorized` is always set by the kind's `tls`, never by the environment.
+
+### openRelay, connector and handshake
+
+```mermaid
+flowchart TD
+    O1["openRelay of address, name, checked, caFile, timeoutMs and signal"] --> C1["connector: the options of tls.connect; with checked, the CA and checkServerIdentity against name; the server name is name when it is no address"]
+    C1 -->|"a caFile or the CAs cannot be read"| E1["error: the message, else the code"]
+    C1 --> H1["handshake of one connection, which is then ended"]
+    H1 -->|"it fails"| E1
+    H1 -->|"the time limit or a stop"| E2["timedOut true"]
+    H1 -->|"it passes"| L1["openListener: each connection to it is joined to a new connection of connector, checked the same way; Node sends nothing of the client before the check passed"]
+    L1 --> L2["hold, then host, port and close, which releases the hold and closes the listener"]
+```
+
+Any process of this machine can connect to the port while the run goes on, as to the listener of a tunnel: it reaches the server over TLS and still needs a login there.
+
 ## src/kinds/engines/sql-service.js
 
 What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` builds the kind object from a spec: the names, the title, the dialect, the default port, the sample, the extra inventory keys and `extra` (the client for mysql), `findings` (the fixed list of the kind, see judgeFindings), `program`, `invocation`, the notes, the tool name, and for mysql `runOf` (what a call needs at its run) and `clientFamily`, which open calls for every `tls` mode, before the TLS check of `verify` and `require`, and `printedForms`, which every spec has. A spec may also give `tunnelProblem`. Every kind built from it can be tunnelled, with a loopback listener, because its client is a program. It runs the client through `runClient` of the command engine and finds it with `resolveProgram` of the command kind. `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` are exported for the `sqlite` kind, which is not built from a spec (it has no host, no password and no TLS) but reads `readOnly`, checks its rules and its block list, decides and refuses a write on a read-only target the same way.
@@ -18102,15 +18122,19 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
 
-A spec may also give, with no value to take its place: `passed({ exitCode, stdout, stderr })` and `cleanStdout(stdout)`, drawn below; `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
+A spec may also give, with no value to take its place: `passed({ exitCode, stdout, stderr })` and `cleanStdout(stdout)`, drawn below; `relay(target)`, true for a target whose client cannot check a certificate, which then gets `relay` (`{ host, port }`) in its invocation and connects there without TLS; `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
 
 ```mermaid
 flowchart TD
-    R1["runMade of the spec, what the invocation gave, the program and the options"] --> R2{"the spec has programEnv?"}
+    R0["runMade of the spec, the target, the program, invoke, the tunnel and the options"] --> Q1{"spec.relay says so for the target?"}
+    Q1 -->|"yes"| Q2["openRelay to the tunnel, else the host and port of the target; no check for tls require"]
+    Q2 -->|"it failed"| Q3["relayFailure: exit code 1 with the reason as stderr, or timed out; no client starts"]
+    Q2 -->|"open"| R1
+    Q1 -->|"no"| R1["invoke, given relay host and port when there is one"] --> R2{"the spec has programEnv?"}
     R2 -->|"yes"| R3["its variables for folderOf the program: the folder of the file behind the links, of the path as it is when it cannot be found"]
     R2 -->|"no"| R4
     R3 --> R4["runClient with fixedArgs, words, childEnv over those variables, folderPaths, input and files of the invocation"]
-    R4 --> R5["asRead of the spec and the result, drawn below"]
+    R4 --> R5["asRead of the spec and the result, drawn below; then the relay is closed, also when the run threw"]
 ```
 
 ```mermaid

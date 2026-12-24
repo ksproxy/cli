@@ -12,6 +12,7 @@ import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
+import { openRelay } from './relay.js';
 import { namedAddress, withConnection } from './sql-connection.js';
 import {
   calledFunction, heldStart, judgeFindings, matchStatementRule, namedStatementWords, plainName, readStatement, ruleStatement, splitRule,
@@ -202,17 +203,52 @@ export function tlsFailure(text, target, caBundle = null, forward = undefined, {
 const startupRefused = (spec, result) => spec.startupRefused !== undefined && result.exitCode !== 0 && !result.timedOut
   && spec.startupRefused(result.stderr);
 
-// One run of the client as the invocation of the kind made it (made: fixedArgs, words, childEnv, folderPaths, input and
-// files), with the variables of spec.programEnv(folder), folder being the one of the program behind its links; what the
-// invocation gives wins over them. The result is the one of runClient as the kind reads it (asRead).
-async function runMade(spec, made, program, options) {
-  const {
-    fixedArgs, words, childEnv, folderPaths, input, files,
-  } = made;
-  const result = await runClient({
-    program, fixedArgs, words, childEnv: { ...spec.programEnv?.(folderOf(program)), ...childEnv }, folderPaths, input, files, ...options,
-  });
-  return asRead(spec, result);
+// One run of the client as invoke, the invocation of the kind, makes it: fixedArgs, words, childEnv, folderPaths, input
+// and files, with the variables of spec.programEnv(folder), folder being the one of the program behind its links; what
+// the invocation gives wins over them. A target for which spec.relay says so gets a relay of the run (openRelay), whose
+// host and port invoke is given, and which is closed with the run; it connects to the tunnel when there is one, checks
+// no certificate for tls require, and counts in the time limit. A relay that fails gives the result of a client that
+// failed, and nothing starts. The result is the one of runClient as the kind reads it (asRead).
+async function runMade(spec, target, program, invoke, {
+  tunnel, timeoutMs, signal, ...options
+}) {
+  const started = Date.now();
+  const relay = spec.relay?.(target) === true ? await openRelay({
+    address: tunnel ?? { host: target.host, port: target.port },
+    name: target.host,
+    checked: target.tls !== 'require',
+    caFile: target.caFile,
+    timeoutMs,
+    signal,
+  }) : null;
+  if (relay !== null && relay.port === undefined) return relayFailure(relay);
+  try {
+    const {
+      fixedArgs, words, childEnv, folderPaths, input, files,
+    } = invoke(relay === null ? {} : { relay: { host: relay.host, port: relay.port } });
+    const result = await runClient({
+      program,
+      fixedArgs,
+      words,
+      childEnv: { ...spec.programEnv?.(folderOf(program)), ...childEnv },
+      folderPaths,
+      input,
+      files,
+      timeoutMs: relay === null ? timeoutMs : Math.max(1, timeoutMs - (Date.now() - started)),
+      signal,
+      ...options,
+    });
+    return asRead(spec, result);
+  } finally {
+    await relay?.close();
+  }
+}
+
+// The result of a run whose relay could not be opened: the reason as the error output, or the time limit.
+function relayFailure({ error = '' }) {
+  return {
+    exitCode: error === '' ? null : 1, stdout: '', stderr: error, timedOut: error === '', truncated: false,
+  };
 }
 
 // The result of a run as the kind reads it. A run that finished (the client ended on its own, not at the time limit, a
@@ -251,11 +287,11 @@ async function askServer(spec, target, program, {
   env, secrets, signal, tunnel, caBundle,
 }) {
   const ask = (startupOptions) => {
-    const made = spec.invocation(target, spec.versionQuery, {
-      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions,
+    const invoke = (relay) => spec.invocation(target, spec.versionQuery, {
+      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions, ...relay,
     });
-    return runMade(spec, made, program, {
-      env, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
+    return runMade(spec, target, program, invoke, {
+      env, tunnel, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
     });
   };
   let learned = {};
@@ -474,7 +510,9 @@ function address(target, databaseKey) {
 // input of the client, and files, private files of the folder of the call (runClient). A kind whose client gets the
 // password in such a text or file gives writtenForms(password), the password as it is written there, which is hidden as
 // the password is. passed({ exitCode, stdout, stderr }) says whether a finished run passed, and cleanStdout(stdout) gives
-// the output that is shown (asRead). programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
+// the output that is shown (asRead). relay(target) says that the client of this target cannot check a certificate: the
+// invocation then gets relay, the host and port of a relay of the run, where the client connects without TLS (runMade).
+// programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
 // holds the other choices. A kind with no tunnelProblem takes verify through a tunnel. caBundle is the path of the
 // bundle of the extra CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which
 // the client trusts when the target names no caFile, or null: then the invocation is what it was before.
@@ -623,16 +661,17 @@ export function sqlServiceKind(given) {
     perform(target, decision, {
       env, secrets, timeoutMs, maxBytes, signal, input, opened,
     }) {
-      const made = spec.invocation(target, input, {
+      const invoke = (relay) => spec.invocation(target, input, {
         password: secrets[target.passwordEnv],
         timeoutMs,
         tunnel: opened?.tunnel,
         caBundle: opened?.caBundle ?? null,
         run: decision.run ?? {},
         startupOptions: opened?.startupOptions !== false,
+        ...relay,
       });
-      return runMade(spec, made, target.program, {
-        env, timeoutMs, maxBytes, signal,
+      return runMade(spec, target, target.program, invoke, {
+        env, tunnel: opened?.tunnel, timeoutMs, maxBytes, signal,
       });
     },
     // The doctor check: spec.doctorQuery (select 1) through the same client and invocation as a call, through the tunnel when the entry has
@@ -655,11 +694,11 @@ export function sqlServiceKind(given) {
       const target = { ...opened.target, ...client.learned };
       const caBundle = opened.caBundle ?? bundleOf(target, ctx.extraCaBundle);
       const check = (startupOptions) => {
-        const made = spec.invocation(target, spec.doctorQuery, {
-          password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions,
+        const invoke = (relay) => spec.invocation(target, spec.doctorQuery, {
+          password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions, ...relay,
         });
-        return runMade(spec, made, client.program, {
-          env: ctx.env, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
+        return runMade(spec, target, client.program, invoke, {
+          env: ctx.env, tunnel: opened.tunnel, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
         });
       };
       const startupOptions = opened.startupOptions !== false;

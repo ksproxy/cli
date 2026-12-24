@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 
 // A stand-in for a SQL client that takes its statement on the standard input, for the choices of sqlServiceKind
 // (test/sql-service-choices.test.js). It answers with one JSON line: its arguments, environment, standard input and the
 // files of its working folder with their mode. The question for the banner is answered with a banner. A host that
 // starts with named fails with a text that names the service, and the input "no tls" says that
 // the server has no TLS.
+// The input "ping N" asks --host and --port N times, one connection after the other.
 // An input that is a JSON object says what to print and how to end: { out, err, code, waits }.
 const argv = process.argv.slice(2);
 const stdin = fs.readFileSync(0, 'utf8');
@@ -18,7 +21,22 @@ const failed = (text) => {
   process.exitCode = 1;
 };
 
-if (stdin.startsWith('{')) {
+// Sends one line on a connection to --host and --port and gives what comes back until the other end closes it.
+const ask = () => new Promise((resolve) => {
+  let answer = '';
+  const socket = net.connect(Number(argv[argv.indexOf('--port') + 1]), host, () => socket.write('ping'));
+  socket.on('data', (chunk) => { answer += chunk; });
+  socket.on('error', (err) => { answer += err.code; });
+  socket.on('close', () => resolve(answer));
+});
+
+if (process.env.HOME) fs.appendFileSync(path.join(process.env.HOME, 'sqlish-starts.log'), 'start\n');
+
+if (stdin.startsWith('ping ')) {
+  const answers = [];
+  for (let i = 0; i < Number(stdin.slice(5)); i += 1) answers.push(await ask());
+  process.stdout.write(`${JSON.stringify({ host, port: Number(argv[argv.indexOf('--port') + 1]), answers })}\n`);
+} else if (stdin.startsWith('{')) {
   const {
     out = '', err = '', code = 0, waits = false,
   } = JSON.parse(stdin);

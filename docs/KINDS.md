@@ -51,6 +51,7 @@ src/kinds/engines/http-service.js   what elasticsearch and rabbitmq share: url a
 src/kinds/engines/command.js        the command engine: running one client program without a shell
 src/kinds/engines/resp.js           the resp engine: the Redis protocol over TCP or TLS
 src/kinds/engines/sql.js            the SQL reader: one statement into words, the refusals of what it cannot judge
+src/kinds/engines/relay.js          the local relay of a run, for a client that cannot check a certificate
 src/kinds/engines/sql-service.js    what postgres and mysql share: the fields, the session, the decision, running the client
 src/kinds/engines/mcp-client.js     the MCP client: the protocol of both eras over a transport, and the stdio transport
 
@@ -378,7 +379,7 @@ The end of `## Adding a kind` applies too; in addition, a brokered kind that rea
 
 ## The engines and the service kinds
 
-An engine knows how to talk to a service or how to read a call; a kind knows one service: its inventory fields, its fixed refusals and its notes for the agent. A custom kind (`http`, `command`) is an engine used directly from the inventory. The seven engines are these:
+An engine knows how to talk to a service or how to read a call; a kind knows one service: its inventory fields, its fixed refusals and its notes for the agent. A custom kind (`http`, `command`) is an engine used directly from the inventory. The eight engines are these:
 
 | Engine | What it does | Used by |
 |---|---|---|
@@ -387,6 +388,7 @@ An engine knows how to talk to a service or how to read a call; a kind knows one
 | `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
 | `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
+| `relay.js` | Opens the TLS connections of one run itself and gives the client a loopback port. | a kind on `sql-service.js` |
 | `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql` |
 | `mcp-client.js` | Speaks MCP to one server, in both protocol eras: `connectStdio` runs a local server as a program, `connectHttp` reaches a remote one. | `mcp` |
 
@@ -403,6 +405,7 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |
 | `passed({ exitCode, stdout, stderr })` | Whether a finished run passed, for a client whose exit code does not say it. A failed run that ended with 0 is shown with exit code 1. |
 | `cleanStdout(stdout)` | The output that is shown, such as without a fixed line of the client. |
+| `relay(target)` | True for a target whose client cannot check a certificate. ksproxy then connects with TLS itself, checks the certificate (`tls` `require`: no check), and the invocation gets `relay: { host, port }`, a loopback port that lives as long as the run, for a client without TLS. |
 | `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
 | `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
 
