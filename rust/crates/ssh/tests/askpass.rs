@@ -1046,16 +1046,20 @@ fn the_texts_of_a_login_that_ends_are_those_of_node() {
 async fn a_value_that_cannot_be_written_to_the_helper_was_not_given() {
     use std::io::Write;
     let w = World::new();
-    let login = w.login(None);
-    login.started(10);
-    let mut client = std::os::unix::net::UnixStream::connect(socket(&*login)).expect("the socket");
-    client.shutdown(std::net::Shutdown::Read).expect("no more reading");
-    client
-        .write_all(format!("{}\n", asks(&*login, 10, Q_PASSWORD).trim_end_matches('\n')).as_bytes())
-        .expect("the line");
-    let stop = login.stop();
-    until("the end of the login", || is_aborted(&stop)).await;
-    assert_eq!(result(&*login), (true, false, why(HELPER_NO_ANSWER)));
+    for _ in 0..5 {
+        let login = w.login(None);
+        login.started(10);
+        // The question and at once the end of the client, before the server, on this thread too, reads the line: its
+        // write then finds no reader, on macOS as on Linux.
+        let mut client = std::os::unix::net::UnixStream::connect(socket(&*login)).expect("the socket");
+        client
+            .write_all(asks(&*login, 10, Q_PASSWORD).as_bytes())
+            .expect("the line");
+        drop(client);
+        let stop = login.stop();
+        until("the end of the login", || is_aborted(&stop)).await;
+        assert_eq!(result(&*login), (true, false, why(HELPER_NO_ANSWER)));
+    }
 }
 
 /// A terminal whose question waits until its stop fires, and then is cancelled.
