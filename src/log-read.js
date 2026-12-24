@@ -9,13 +9,26 @@ export function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
 }
 
-// An entry of the log as the web page shows it: an OPENING line without
-// its text, which says where the target leads, so that the page shows no connection, and a search does not find one.
-// Every other entry as it is. ksproxy log and the file keep the whole line.
+// Where a text of a log line names a server, and the text without the name. A line of the log file can name the first
+// server of a tunnel, the server that plain http goes to, or the host of a certificate.
+const UNNAMED = [
+  [/the shared connections to \S+ and \S+ would/g, 'the shared connections of two tunnels would'],
+  [/the shared connection to \S+ (?=does not answer|is gone)/g, 'the shared connection of its tunnel '],
+  [/the first server \S+ failed/g, 'its first server failed'],
+  [/anyone on the way to .+? can read them/g, 'anyone on the way to the server can read them'],
+  [/the host name \S+(?=; )/g, 'the host name of the server'],
+];
+
+// An entry of the log as a screen or the web page shows it: an OPENING line without its text, which says where the target
+// leads, so that neither shows a connection, and a search does not find one; and no server named in a message or in the
+// reason of a refusal. Everything else as it is. ksproxy log and the file keep the whole line.
 export function bare(entry) {
-  if (entry.event !== 'target_opening') return entry;
-  const { message, ...rest } = entry;
-  return rest;
+  const out = { ...entry };
+  for (const key of ['message', 'reason', 'short']) {
+    if (typeof out[key] === 'string') out[key] = UNNAMED.reduce((text, [named, unnamed]) => text.replace(named, unnamed), out[key]);
+  }
+  if (out.event === 'target_opening') delete out.message;
+  return out;
 }
 
 // The rows of one log file that log shows: those that pass --denied and --from, and without --json no call_start whose
@@ -38,6 +51,24 @@ export function logRows(file, options, printer, ended) {
       return false;
     }
   });
+}
+
+// The newest count entries of the log of env that shows() takes, oldest first: the current file, then older files while
+// there are not enough, each walked from its end. A call_start whose end was walked already is left out, as logRows does.
+export function lastRows(env, count, shows) {
+  const ended = new Set();
+  const found = [];
+  const files = [auditLogPath(env), ...rotatedLogs(logDir(env)).map((name) => path.join(logDir(env), name))];
+  for (const file of files) {
+    if (found.length === count) break;
+    const entries = readAuditEntries(file);
+    for (let i = entries.length - 1; i >= 0 && found.length < count; i -= 1) {
+      const { entry } = entries[i];
+      if (isCall(entry) && typeof entry.callId === 'string') ended.add(entry.callId);
+      if ((entry.event !== 'call_start' || !ended.has(entry.callId)) && shows(entry)) found.push(entry);
+    }
+  }
+  return found.reverse();
 }
 
 // The entries since the session started: the current file, and older files while none of them holds the start.

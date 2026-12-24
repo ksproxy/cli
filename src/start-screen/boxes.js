@@ -23,7 +23,9 @@ export function rowBox(row, { several = false, ruleText } = {}) {
   const fields = source === null ? null : logFields(source, {
     project: row.project, several, plain: true, said: row.entry === undefined, ruleText,
   });
-  const title = fields === null ? 'row' : `${idOf(row.entry)}  ${fields.time}  ${fields.kind}  ${fields.name}`.trim();
+  // An earlier row of the key h says its date, as its line does.
+  const when = row.earlier === true ? `${fields?.date} ${fields?.time}` : fields?.time;
+  const title = fields === null ? 'row' : `${idOf(row.entry)}  ${when}  ${fields.kind}  ${fields.name}`.trim();
   const entry = row.entry;
   const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
   if (!isCall) {

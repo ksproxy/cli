@@ -246,3 +246,23 @@ test('start -i of a list of projects and of the default: a shows the expose line
     }
   }
 });
+
+test('start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them', async () => {
+  const world = await makeWorld();
+  fs.mkdirSync(path.dirname(world.auditLog), { recursive: true });
+  appendAudit(world.auditLog, {
+    ts: '2026-01-02T03:04:05.000Z', kind: 'ssh', target: 'web1', decision: 'allowed', callId: 'abababababababab', command: 'earlier-call', event: 'call', exitCode: 0, rule: 'earlier-rule',
+  });
+  const proc = terminalProcess();
+  proc.stderr.columns = 140;
+  const done = main(['start', '--all', '--interactive', '-v'], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  try {
+    assert.ok(!proc.stderr.text.includes('earlier-call'));
+    proc.stdin.emit('data', Buffer.from('h'));
+    await waitFor(() => proc.stderr.text.includes('earlier-call  (rule: earlier-rule)'), 5000, 'the earlier row');
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+});

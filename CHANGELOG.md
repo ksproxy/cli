@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`c connect` is now `a agent` in `start --interactive`:** `a` opens a popup over the screen with the lines that the page of `c` had, and `a` or `Esc` closes it. `c` does nothing any more, and nothing is printed outside the screen. See [the box to connect](docs/START-INTERACTIVE.md#the-box-to-connect).
 - **`/#` goes to an id in `start --interactive`:** type `/`, then `#` and the first characters of the id. The key `g` is gone. The empty line of `/` says both ways. See [the keys in the log](docs/START-INTERACTIVE.md#keys-in-the-log).
 
+### Added
+
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, and no earlier row names the first server of a tunnel. See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed
