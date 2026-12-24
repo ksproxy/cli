@@ -196,3 +196,47 @@ Each session gets the commit rules of `HANDOFF-CLOUD.md` in its first message, a
 - `scripts/e2e.sh` passes once on the final commit.
 - Every **prove** line has its answer in the page of the kind or in a test.
 - The attack and the review leave no Critical or Important finding open.
+
+## What the trials of 2026-12-24 changed
+
+Measured in nested sessions against real servers in containers. Where this section and the text above differ, this section holds.
+
+### cassandra (Cassandra 5.0.9, ScyllaDB 2026.4; cqlsh 6.2.2, scylla-cqlsh 6.1.4)
+
+- **One program only: Cassandra's `cqlsh`,** also for ScyllaDB. `scylla-cqlsh` sends the login to a second port of the host (19042) that the entry does not name, and has no `--disable-history`. `--version` prints the same in both; `--help` tells them apart (`--disable-history`).
+- **TLS is done by ksproxy itself** (the owner: "ksproxy checks TLS"). `cqlsh` 6.2.2 does not check the server's certificate, whatever is set. ksproxy opens the TLS connection, checks CA and host name, and `cqlsh` talks plain to a local port of ksproxy for the length of the call.
+- **`tls` of a cassandra target** (the owner on 2026-12-24: "yes, build it like that"): left out is a plain connection; `"require"` is encrypted without a check of the certificate; `"verify"` checks CA and host name and is the default when `caFile` is set. ksproxy makes the connection in each TLS case.
+- **The statement goes on standard input,** not `-e`: one line, one `;` added, then the input is closed. Never a second line. With `-e` an unclosed quote runs nothing and exits 0.
+- **Refused by the reader:** any `;` outside quotes (a command of `cqlsh` after a `;` runs), comments, an unclosed quote or `$$`, NUL, a first word that is not ASCII letters.
+- `HOME` is the private folder of the call: `cqlsh` moves the history file of the real home.
+- A password with a line end or with a space at either end, and a user name with `%`, are refused when the target opens.
+- Exit codes: 0 fine; 1 connection, login, keyspace; 2 statement. The line `WARNING: cqlsh was built against` is dropped from the output.
+- The question at open: `select release_version from system.local`. ScyllaDB is known by the column `supported_features` of `system.local`.
+- For the document: a role with only SELECT can still change its own password; `DESCRIBE` shows the schema to every login.
+
+### mssql (SQL Server 2022; go-sqlcmd 1.11.0)
+
+- **No `-X1` and no `-t`.** `-X1` makes `sqlcmd` ignore the password variable; `-t` ends with exit code 0.
+- **The run:** `sqlcmd -S tcp:HOST,PORT -U USER -d DB -x -b -l 5 -N true [-C] [--server-name HOST] -k 1 -s 0x1F -i FILE`. The file is private and holds the statement, `GO`, a `print` of a random marker, `GO`. A call passed when the exit code is 0 and the last line is the marker. ksproxy keeps its own time limit and ends the program.
+- **Environment:** `HOME` is an empty private folder (a `sqlconfig` file of the real home would replace the password), the user and password variables, `SSL_CERT_FILE` for `caFile`. No other variable of `sqlcmd`.
+- **`tls`:** `verify` is `-N true`; `require` is `-N true -C`. Nothing weaker: without `-N` the rows travel unencrypted and a server without TLS gets the password.
+- `-x` is needed: without it `$(NAME)` reads the environment of the program.
+- **Refused by the reader:** a line end of any kind, a byte order mark, non-ASCII outside quotes, and at the start `:`, `!!`, `EXIT`, `QUIT`, `GO`, `RESET`, `ED`, `ON ERROR`.
+- **To decide when the kind is built:** the width option. `-y 0` gives whole values and right binary but no column names; `-y 8000 -W` gives names, cuts at 8000 and prints binary wrongly.
+- The program is known by `Version: v1.11.0` in `--version`; at least 1.10.0.
+- For the document: two statements run with or without `;`; a server that sends the client to another address is followed; a login with read rights can lock tables, make temporary tables and change its own password.
+
+### oracle (Oracle Free 23.26.4; sqlplus of Instant Client 23.26.2)
+
+- **A statement line is at most 4000 bytes, with its terminator.** sqlplus drops a line of 4999 bytes with exit code 0, and cuts a line over 14999 bytes and reads the rest as a new line of its own, also inside a quoted value. The kind refuses the longer text before the run.
+- **The fixed `SET` lines are sent again after `CONNECT`,** with `SET CMDSEP OFF`, `DEFINE OFF`, `SQLTERMINATOR ";"`: the file `glogin.sql` of the program folder runs after each `CONNECT`, also with `-R 3`, and can undo them.
+- **`WHENEVER SQLERROR EXIT FAILURE ROLLBACK` and the same for `OSERROR`, before `CONNECT`.** Without it an expired password makes sqlplus read the next input lines as a new password. `EXIT` and the end of input commit.
+- **Exit code 0 is no proof.** Errors of sqlplus itself (`SP2-`) end with 0. After the statement comes `PROMPT` with a random mark; a call passed when the mark is there and no line outside a quoted value starts with `SP2-`.
+- **First words:** only those that sqlplus sends to the server (select, with, insert, update, delete, merge, create, alter, drop, truncate, grant, revoke, commit, rollback, savepoint, set transaction, set role, set constraint, explain, lock, comment, analyze, rename, audit, noaudit, associate, disassociate, flashback, purge, call, validate). A PL/SQL block cannot run on one line.
+- **The connect text is `//HOST:PORT/SERVICE:dedicated`.** Without `:dedicated` a shared server sent the client to another address, past a tunnel. A password with `"`, a line end, NUL or over 1024 bytes is refused when the target opens; it goes in double quotes.
+- **Folders and files:** `HOME`, `TMPDIR` and the working folder are private and empty; `TNS_ADMIN` holds a `sqlnet.ora` that ksproxy writes (sqlplus also reads `.sqlnet.ora` and `.tnsnames.ora` of the home). `NLS_LANG=AMERICAN_AMERICA.AL32UTF8`, `LD_LIBRARY_PATH` to the program folder.
+- **Output:** `SET MARKUP CSV ON QUOTE ON`, `NUMWIDTH 50`, `NUMFORMAT TM9`, `LONG 32000`, `LONGCHUNKSIZE 32000`, `TAB OFF`, `PAGESIZE 0`, `TRIMOUT ON`. A CLOB is cut at 32000 characters.
+- **TLS:** sqlplus takes no PEM file of a CA, only a wallet. So `tls` is done by ksproxy itself, as for `cassandra`: to prove in the build that the listener answers a client that speaks through ksproxy's TLS connection. If it does not, `tls` waits and the owner is told.
+- **For the document:** `SET TRANSACTION READ ONLY` does not stop a function with its own transaction, a scheduler job, or DDL; the rights of the login are the limit. There is no time limit on the server; a call that waits can go on after the program is ended. A login with read rights can lock a table and change its own password.
+- No fixed list of refused packages or words (`dbms_`, `utl_`): the owner did not ask for one.
+- The program needs `libaio` on the machine; it is known by `Release 23.26.2.0.0` in `sqlplus -V`.
