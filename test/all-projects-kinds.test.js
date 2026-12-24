@@ -148,6 +148,13 @@ const SETUP = {
       assert.deepEqual([argv.at(-1), stdin], [w.databases[who], `select id from ${who}_orders`]);
     },
   },
+  oracle: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, service: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).input.includes(`@//${markOf(who)}.example:1521/${markOf(who)}:dedicated`), answer.text),
+  },
   mongodb: {
     entry: (who) => ({ uriEnv: `ALL_TEST_URI_${who.toUpperCase()}`, database: markOf(who), allow: [`find ${who}_orders`] }),
     call: (who) => ({ command: { find: `${who}_orders` } }),
@@ -222,6 +229,7 @@ async function startEveryProject() {
   }
   w.env[key('PSQL')] = fixture('fake-psql.js');
   w.env[key('MYSQL')] = fixture('fake-mysql.js');
+  w.env[key('SQLPLUS')] = fixture('fake-sqlplus.js');
   w.env[key('CQLSH')] = fixture('fake-cqlsh.js');
   w.databases = each((who) => write(under('data', `${who}.db`), 'made-up database bytes\n'));
   w.sqlite = steering(under('sqlite-ctl'));

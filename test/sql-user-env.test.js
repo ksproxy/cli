@@ -106,8 +106,8 @@ test('the kinds still meet the contract with a userEnv entry; secrets, users and
   const today = onePg({ userEnv: undefined, user: 'agent_ro' });
   assert.deepEqual(postgres.secrets(today), { env: ['SHOP_DB_PASSWORD'], files: [] });
   assert.deepEqual(postgres.shownSecrets(today), []);
-  // Only the SQL service kinds have shownSecrets.
-  assert.deepEqual(KINDS.filter((kind) => kind.shownSecrets !== undefined).map((kind) => kind.key), ['postgres', 'mysql', 'cassandra']);
+  // Only the SQL kinds with a login have shownSecrets.
+  assert.deepEqual(KINDS.filter((kind) => kind.shownSecrets !== undefined).map((kind) => kind.key), ['postgres', 'mysql', 'oracle', 'cassandra']);
 });
 
 test('a short user name from a variable is read as a secret like any other', async () => {

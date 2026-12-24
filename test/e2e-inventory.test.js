@@ -79,6 +79,7 @@ const GROUPS = {
   a: { kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp', 'cassandra'], underTargets: false },
   b: { kinds: ['elasticsearch', 'kafka', 'command'], underTargets: true },
   c: { kinds: ['kubernetes'], underTargets: false },
+  d: { kinds: ['oracle'], underTargets: true },
 };
 
 for (const [name, group] of Object.entries(GROUPS)) {

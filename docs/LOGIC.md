@@ -143,6 +143,7 @@ How to read the diagrams:
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
+- [src/kinds/oracle/index.js](#srckindsoracleindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
 - [src/kinds/mcp/activity.js](#srckindsmcpactivityjs)
@@ -2267,7 +2268,7 @@ The first refusal kept is the one of way 0 of the first rule that matches. When 
 
 ### marked: the trace of a decision
 
-`marked(work)` runs `work`, a function that decides, with marking on, and gives back what it gives; the flag is set for that synchronous call alone and given back after, also when `work` throws, so a marked call inside another keeps the outer one on. While marking is on, each decision of `decide`, `decideNamed`, `blockRefusal` and the decides of the kinds that mark (ssh, local, command, kubernetes, http, postgres, mysql, sqlite) gets one more field, `trace: { by, at, marks }`, through `markedWith(decision, traceOf)`, which calls `traceOf` only then and else gives the decision itself. With marking off nothing is added and nothing is worked out: `test/spans-corpus.test.js` proves, on more than 11,000 calls of the eight kinds, that a marked decision without `trace` is the unmarked decision as JSON, and that the unmarked decisions are those of the code of 0.19.1 (`test/fixtures/spans-corpus-decisions.json`, one hash per kind, list and target).
+`marked(work)` runs `work`, a function that decides, with marking on, and gives back what it gives; the flag is set for that synchronous call alone and given back after, also when `work` throws, so a marked call inside another keeps the outer one on. While marking is on, each decision of `decide`, `decideNamed`, `blockRefusal` and the decides of the kinds that mark (ssh, local, command, kubernetes, http, postgres, mysql, sqlite, oracle) gets one more field, `trace: { by, at, marks }`, through `markedWith(decision, traceOf)`, which calls `traceOf` only then and else gives the decision itself. With marking off nothing is added and nothing is worked out: `test/spans-corpus.test.js` proves, on more than 11,000 calls of the eight kinds, that a marked decision without `trace` is the unmarked decision as JSON, and that the unmarked decisions are those of the code of 0.19.1 (`test/fixtures/spans-corpus-decisions.json`, one hash per kind, list and target).
 
 `by` is what decided: `allow` (the rule at index `at` of `allow`), `any`, `programs` (local), `block` (the rule at index `at` of `block`), `check` (a check of the kind refused under the rule at `at`, or `at` null when no rule matched or the refusal came from another form of the call), `none` (no rule, `unmatchedRefusal`) or `reader` (the reader refused the call before any rule). `marks`, at most 64, are places `{ from, to, role, g? }` in the words of the decision joined by single spaces (`joinedStarts`), or `{ c, role }`, a place in the text that the reader read. Roles: `match` (a word the rule names), `wild` (a word a wildcard took), `group` (a group of a regex rule, `g` its number), `block` and `refuse`.
 
@@ -2479,7 +2480,7 @@ The rule test of the page of `ksproxy start --view`, on the side of `start` (the
 
 **A line** (`lineAnswer`): the verdict and `ruleAt` are the line's. No `rulesVersion` of the form of an id: why `old`, and nothing is decided. Else the rule text and `ts` come from the history by that version (none when it has no such version, or cannot be read). Then in this order: a kind without `wordPlaces` is `kind`; a target that `targetOf` does not give open is `closed`; `exactInput` gives the input as the call had it, or null for `clipped` (a command of 2000 characters that ends in "…", 50 arguments or one of 500 that ends in "…", an http request with a query or a body, or a method or path at its clip; a SQL query is logged whole); the target's rules id (`targetRulesId`) must be the line's, then it is decided again, and `agrees` compares: the same `ruleAt` and the same outcome, and a line that the reviewer approved (`review`) agrees with a refusal that goes to the reviewer. Not so, or a decide that throws: `differs`. Only then the marks and the text.
 
-**Examples** (`examplesAnswer`): only for the kinds whose `baseOf` is in `SAMPLERS` and that have `wordPlaces` (ssh, local, command, kubernetes, http, postgres, mysql, sqlite), else `unsupported`. Each sampler (`commandSamples` for ssh, local and command, `sqlSamples` of a dialect for SQL) has `sample(rule)` (ssh, local and command: `wordsOf`, `ruleSample` of `src/allowlist.js` joined by spaces; kubernetes the words; http `requestSample`: `METHOD /path`, a `*` method as GET, a `*` segment as `x`, `\*` as `*`, `...` left out, `+body` as `{}`; SQL `statementSample`, `ruleStatement` of `splitRule` of `src/kinds/engines/sql.js`; null for a regex rule), `base` (an input when no allow rule gives a sample), `hostile` (forms a target should refuse: a shell tail `; id` and `| sh`, kubernetes `delete` and `exec`, http `DELETE` and a `/..` path, SQL `drop table x` and a `; delete from x` tail) and `none` (an input of no rule). Allowed: the samples of the allow rules, kept when an allow rule allows them. Refused: the samples of the block rules, the hostile forms of the first sample, and none, kept when refused (not when they go to the reviewer). Each is decided by `decideNow`; at most `MAX_EXAMPLES` (3) of each, at most 12 decisions for each list and none that starts after `EXAMPLES_BUDGET_MS` (1000 ms: a decision holds start's loop, a slow regex rule up to its own time limit), an input over `MAX_INPUT` passed over, the same input once. `answerTest` takes `now` for that, and `kindOf` for a test.
+**Examples** (`examplesAnswer`): only for the kinds whose `baseOf` is in `SAMPLERS` and that have `wordPlaces` (ssh, local, command, kubernetes, http, postgres, mysql, sqlite, oracle), else `unsupported`. Each sampler (`commandSamples` for ssh, local and command, `sqlSamples` of a dialect for SQL) has `sample(rule)` (ssh, local and command: `wordsOf`, `ruleSample` of `src/allowlist.js` joined by spaces; kubernetes the words; http `requestSample`: `METHOD /path`, a `*` method as GET, a `*` segment as `x`, `\*` as `*`, `...` left out, `+body` as `{}`; SQL `statementSample`, `ruleStatement` of `splitRule` of `src/kinds/engines/sql.js`; null for a regex rule), `base` (an input when no allow rule gives a sample), `hostile` (forms a target should refuse: a shell tail `; id` and `| sh`, kubernetes `delete` and `exec`, http `DELETE` and a `/..` path, SQL `drop table x` and a `; delete from x` tail) and `none` (an input of no rule). Allowed: the samples of the allow rules, kept when an allow rule allows them. Refused: the samples of the block rules, the hostile forms of the first sample, and none, kept when refused (not when they go to the reviewer). Each is decided by `decideNow`; at most `MAX_EXAMPLES` (3) of each, at most 12 decisions for each list and none that starts after `EXAMPLES_BUDGET_MS` (1000 ms: a decision holds start's loop, a slow regex rule up to its own time limit), an input over `MAX_INPUT` passed over, the same input once. `answerTest` takes `now` for that, and `kindOf` for a test.
 
 ```mermaid
 flowchart TD
@@ -5074,7 +5075,7 @@ The ordered list of kinds and the lookups the core uses. The order is `ssh`, `ku
 
 ```mermaid
 flowchart TD
-    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, cassandra, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
+    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb, kafka, cassandra, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
     K1 --> K3["kindByFlag of flag: the first kind that has a flag and whose flag it is, else undefined: a kind without a flag is never found, not even for undefined"]
     K1 --> K7["flaggedKinds: the kinds that have a flag, in list order, a new array at each call"]
     K1 --> K8["cliName of a kind: its flag, or its key for a kind without a flag"]
@@ -9383,7 +9384,7 @@ flowchart TD
     T4 -->|"no: sqlite, kafka, command, mcp, ssh, local, kubernetes"| E1["ERROR: KIND NAME: this kind cannot use a portforward"]
     T4 -->|"yes"| T5{"no tunnel beside it, a text, and the name of an entry of the section?"}
     T5 -->|"no"| E2["ERROR: portforward and tunnel cannot be used together, or portforward: must be the name of an entry of the portforwards section,<br/>or portforward: there is no entry NAME in the portforwards section of this file"]
-    T5 -->|"yes"| T7{"postgres, mysql or redis, ADDRESS_KINDS, without uriEnv?"}
+    T5 -->|"yes"| T7{"postgres, mysql, redis or oracle, ADDRESS_KINDS, without uriEnv?"}
     T7 -->|"yes"| T8{"host and port left out?"}
     T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
     T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
@@ -18475,7 +18476,7 @@ The local relay of one run, for a client that cannot check a certificate. `openR
 
 ```mermaid
 flowchart TD
-    O1["openRelay of address, name, checked, caFile, timeoutMs and signal"] --> C1["connector: the options of tls.connect; with checked, the CA and checkServerIdentity against name; the server name is name when it is no address"]
+    O1["openRelay of address, name, checked, caFile, secondHandshake, timeoutMs and signal"] --> C1["connector: the options of tls.connect; with checked, the CA and checkServerIdentity against name; the server name is name when it is no address"]
     C1 -->|"a caFile or the CAs cannot be read"| E1["error: the message, else the code"]
     C1 --> H1["handshake of one connection, which is then ended"]
     H1 -->|"it fails"| E1
@@ -18486,6 +18487,23 @@ flowchart TD
 ```
 
 Any process of this machine can connect to the port while the run goes on, as to the listener of a tunnel: it reaches the server over TLS and still needs a login there.
+
+### renegotiating
+
+With `secondHandshake`, a kind's choice, each connection of the client gets `renegotiating` in place of the plain TLS connection: a stream over one TCP connection that may hold two TLS sessions.
+
+```mermaid
+flowchart TD
+    R1["renegotiating of the options and choose: a TCP connection, a first TLS session on it"] --> R2["each first bytes of a session are held and given to choose"]
+    R2 -->|"wait"| R2
+    R2 -->|"pass"| R3["passed on; nothing later is looked at"]
+    R2 -->|"refuse"| R4["the connection ends"]
+    R2 -->|"again"| R5{"the first session, and the client wrote something?"}
+    R5 -->|"no"| R4
+    R5 -->|"yes"| R6["a new TLS session on the same TCP connection, with the same options and checks; the old one is destroyed"]
+    R6 -->|"its handshake passes"| R7["the held bytes go to the client, then the second session is judged as the first"]
+    R6 -->|"it fails"| R4
+```
 
 ## src/kinds/engines/sql-service.js
 
@@ -18504,11 +18522,14 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `serverIn(stdout)` | `serverOf` of the second line | The server's name in the whole answer, or undefined. |
 | `databaseKey` | `database` | The field of the entry and of the target that holds the database. |
 | `checkDatabase(value, at)` | `checkDbName` | The check of its value. |
+| `atOpen(ask, target)` | none | What the kind asks when a target opens, through `keptAtOpen` and `runQuestion`; kept as `kept` on the entry and its record. |
+| `checkUser(value, at)` | `checkDbName` | The check of the user name of the entry, and of the value of `userEnv`. |
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
 | `errorText({ exitCode, stdout, stderr })` | the standard error | The text of a failed run that says why, which `tlsFailure` reads at open and in the doctor check, and which `clientVerdict` reads for the reason. |
 | `writing(words, dialect)` | `firstWriting` | The word that writes, which a read-only target refuses, or undefined. |
 | `textLine(target)` | the line about plain SQL | The line of the agent notes about the text of a statement. |
+| `openFailure(result, target)` | null | `{ error, wayOut }` of a failed run that the kind knows; `failureOf` asks it first, at open and in the doctor check, and only then `tlsFailure`. |
 
 No TLS failure is looked for with `tls` `prefer`, which checks nothing, or `off` (`UNCHECKED_TLS`), which a kind may give an entry that names no `tls`.
 
@@ -18547,7 +18568,7 @@ flowchart TD
     V2 --> H1{"checkDbHost: a string of at most 253 characters, a letter or digit first, then letters, digits, dots and dashes?"}
     H1 -->|"no"| E1["ERROR: host: must be a host name or address of letters, digits, dot and dash, at most 253 characters, not starting with a dash"]
     H1 -->|"yes"| P1["checkInteger of port from 1 to 65535, the default port when absent: 5432 or 3306"]
-    P1 --> D1{"checkDatabase of the value of databaseKey, then checkDbName of user: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
+    P1 --> D1{"checkDatabase of the value of databaseKey, then checkUser of user, which without a choice of the kind is checkDbName: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
     D1 -->|"no"| E2["ERROR: FIELD: must be 1 to 63 letters, digits, underscore, dash and dot, not starting with a dash"]
     D1 -->|"yes"| S1["checkSecretVariable of passwordEnv, for the password"]
     S1 --> R1{"checkReadOnly: absent?"}
@@ -19566,6 +19587,116 @@ flowchart TD
 A file on a server has no program and no protected list in its record, only `onServer: true`, and nothing of its route: the core keeps the route outside the target. The protected list of a file of this machine is written to `session.json` with the record, as the local kind writes its own.
 
 `ksproxy check` has no session, so `forCheck` makes the target that `decide` would see in one: a file on a server is marked `onServer`, and its path, which names a file of the server, is never looked at on this machine; a file here gets the list of `record`, so `check` refuses what `start` refuses. `check` has no `--extra-ca-file`, so its list leaves out the files of `--extra-ca-file`, which `start` adds, and the TLS key of a running `ksproxy expose`.
+
+## src/kinds/oracle/index.js
+
+The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its choices `writing` (`oracleWriting`), `errorText` (standard error, else standard output, where `sqlplus` prints) and `textLine` replace those of `sql-service.js`, and `atOpen` is `quoteCharacters`. Its default export is that kind with its own `decide` and `checkExtra`.
+
+### decide
+
+```mermaid
+flowchart TD
+    D1["decide of sqlServiceKind: the reader, the block list, the rules and read-only with oracleWriting"] --> D2{"it gave the words: the reader and the block list passed?"}
+    D2 -->|"no"| D3["its decision"]
+    D2 -->|"yes"| D4{"characterRefusal, else sqlplusRefusal: a first word of sqlplus, or a long line?"}
+    D4 -->|"yes"| D5["refused, whatever the rules say"]
+    D4 -->|"no"| D3
+```
+
+`startsOnServer` says whether the words start with one of `ORACLE_SERVER_STARTS`. `checkUser` takes the names of Oracle, unquoted or in double quotes. `statementLine` is the statement trimmed, without its last `;`, then one `;`: the line that `sqlplus` gets and whose bytes `sqlplusRefusal` counts against `ORACLE_LINE_BYTES`.
+
+### quoteCharacters, characterRefusal and checkExtra
+
+```mermaid
+flowchart TD
+    Q1["quoteCharacters at open: the question for the character set and each code point from 128 that the database turns into a quote"] --> Q2{"it ran, and named the set?"}
+    Q2 -->|"no"| Q3["kept: unknown"]
+    Q2 -->|"yes"| Q4["kept: the set and the code points, none for AL32UTF8 and UTF8"]
+    C1["characterRefusal of the target and the statement"] --> C2{"an opened target: kept or state?"}
+    C2 -->|"no"| C3["null: ksproxy check"]
+    C2 -->|"yes"| C4{"the code points are known?"}
+    C4 -->|"no"| C5["refuse the first character outside ASCII"]
+    C4 -->|"yes"| C6["refuse the first character that is one of them"]
+```
+
+`checkExtra` gives `ksproxy check` a `note:` line for a statement with a character outside ASCII, since it does not connect.
+
+### oracleWriting
+
+```mermaid
+flowchart TD
+    R1["oracleWriting of the words"] --> R0{"startsOnServer?"}
+    R0 -->|"no"| R9["undefined: refused before, so no warning"]
+    R0 -->|"yes"| R2{"first word SELECT or WITH?"}
+    R2 -->|"no"| R3["the first word"]
+    R2 -->|"yes"| R4{"forUpdateAt?"}
+    R4 -->|"yes"| R5["for update"]
+    R4 -->|"no"| R6{"inlineRoutineAt?"}
+    R6 -->|"yes"| R7["with function or with procedure"]
+    R6 -->|"no"| RN{"sequenceNextAt?"}
+    RN -->|"yes"| RV["nextval"]
+    RN -->|"no"| R8["writesData: the first word, else undefined"]
+```
+
+### oracleInvocation and oracleProgramEnv
+
+```mermaid
+flowchart TD
+    I1["oracleInvocation"] --> I2["arguments -S -L -R 3 /nolog"]
+    I2 --> I3["standard input: WHENEVER SQLERROR and OSERROR EXIT FAILURE ROLLBACK, the SET lines"]
+    I3 --> I4["CONNECT user/password of //HOST:PORT/SERVICE:dedicated, or of the relay or the tunnel, then the SET lines again"]
+    I4 --> I5{"read-only?"}
+    I5 -->|"yes"| I6["SET TRANSACTION READ ONLY, without feedback"]
+    I5 -->|"no"| I7
+    I6 --> I7["statementLine, PROMPT of a new random mark"]
+    I7 --> I8["EXIT ROLLBACK on a read-only target, else EXIT COMMIT"]
+    I8 --> I9["NLS_LANG, HOME, TMPDIR and TNS_ADMIN the folder of the call, which holds sqlnet.ora"]
+```
+
+`oracleProgramEnv(folder, platform)` gives `LD_LIBRARY_PATH`, on macOS `DYLD_LIBRARY_PATH`, as the folder of the program, for the libraries of the Instant Client. `glogin.sql` of that folder runs after each `CONNECT`, so the `SET` lines are sent again after it.
+
+### oraclePassed and oracleCleanStdout
+
+```mermaid
+flowchart TD
+    P1["oraclePassed"] --> P2{"exit code 0?"}
+    P2 -->|"no"| F["failed"]
+    P2 -->|"yes"| P3["read the lines, following the double quotes of the CSV"]
+    P3 --> P4{"a line outside quotes starts with SP2-?"}
+    P4 -->|"yes"| F
+    P4 -->|"no"| P5{"the last line with text is the mark, outside quotes?"}
+    P5 -->|"yes"| OK["passed"]
+    P5 -->|"no"| F
+```
+
+`oracleCleanStdout` takes the mark at the end and the empty lines at the start out of the output.
+
+### oracleSecondHandshake
+
+```mermaid
+flowchart TD
+    S1["oracleSecondHandshake of the first bytes"] --> S2{"8 or more?"}
+    S2 -->|"no"| S3["wait"]
+    S2 -->|"yes"| S4{"TNS type 5, REDIRECT?"}
+    S4 -->|"yes"| S5["refuse"]
+    S4 -->|"no"| S6{"type 11, RESEND, with flag 8?"}
+    S6 -->|"no"| S7["pass"]
+    S6 -->|"yes"| S8{"exactly 00 08 00 00 0b 08 00 00?"}
+    S8 -->|"yes"| S9["again"]
+    S8 -->|"no"| S5
+```
+
+### passwordProblem and serverCode
+
+`passwordProblem` is the `clientFamily` of the kind: it runs when the target opens and for the doctor check. A password with `"`, CR, LF or NUL, or over 1024 bytes, gives the error `sqlplus cannot take this password` with its way out, and nothing runs. `serverCode` is the `doctorAdvice`: the first `ORA-` code of a failed check, since `sqlplus` prints its errors on standard output.
+
+### Short reasons in the log
+
+| Short reason | When it is given |
+| --- | --- |
+| `character not allowed` | a character that the database reads as a quote, or one outside ASCII when the database could not be asked |
+| `client command` | a first word that `sqlplus` keeps for itself |
+| `statement too long` | a statement over 4000 bytes with its `;` |
 
 ## src/kinds/engines/mcp-client.js
 

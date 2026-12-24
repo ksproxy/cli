@@ -61,7 +61,7 @@ names a secret, under "credentials".
 When I ask for access to something:
 1. Propose ONE inventory entry as a JSON code block. Say which list of
    the inventory it goes in: ssh, kubernetes, local, http, command,
-   elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb,
+   elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb,
    kafka, cassandra or mcp. Propose only what I asked for. Offer anything more
    separately, and say what it adds. If a part of the entry can reach
    more than I asked (a search that takes any query, a tool whose
@@ -91,7 +91,7 @@ When I ask for access to something:
 4. Give me `ksproxy check KIND NAME CALL` lines for two calls that
    must be allowed and two that must be refused, so that I can test
    the rules. KIND is one of: ssh, kube, local, http, command, es, mq,
-   redis, pg, mysql, sqlite, mongo, kafka, cassandra, mcp. Quote for my shell a SQL
+   redis, pg, mysql, sqlite, oracle, mongo, kafka, cassandra, mcp. Quote for my shell a SQL
    statement, the JSON of an mcp call, and any word with one of
    * ? ( ) [ ] { } $ ; | & < > ` \ ~ ! #. Use single quotes. You may
    use double quotes around a statement that holds single quotes only
@@ -104,8 +104,8 @@ When I ask for access to something:
    target names as plain words. Use the flag of the kind and the target
    name. The flag of a kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
-   postgres; mcp has none, sqlite has none and cassandra has none. For an `mcp`, `cassandra` or
-   `sqlite` target: `ksproxy doctor NAME`,
+   postgres; mcp has none, sqlite has none, oracle has none and cassandra has
+   none. For an `mcp`, `sqlite`, `oracle` or `cassandra` target: `ksproxy doctor NAME`,
    then `ksproxy start` with no flag, which asks me which targets to
    open, or `ksproxy start --all` (which opens every target of the
    inventory). If a session already runs, tell me to stop it with
@@ -249,6 +249,7 @@ The prompt works for every kind. Each row of the table gives the list, the flag 
 | `postgres` | `"postgres"` | `--pg` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes | "Let me read the orders table." | [postgres](kinds/postgres.md#examples) |
 | `mysql` | `"mysql"` | `--mysql` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](kinds/mysql.md#examples) |
 | `sqlite` | `"sqlite"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | none | yes, read-only: `sqlite3` runs on the last server of the route | "Let me read the orders in the shop database file." | [sqlite](kinds/sqlite.md#examples) |
+| `oracle` | `"oracle"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the orders in the erp database." | [oracle](kinds/oracle.md#examples) |
 | `mongodb` | `"mongodb"` | `--mongo` | `credentials.uri` (the whole connection string); old: `uriEnv` | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](kinds/mongodb.md#examples) |
 | `kafka` | `"kafka"` | `--kafka` | none in the entry: `credentials.clientConfig`, a whole file ([Files as secrets](SECRETS.md#files-as-secrets)); old: `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
 | `cassandra` | `"cassandra"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the clicks of a day." | [cassandra](kinds/cassandra.md#examples) |
@@ -276,7 +277,7 @@ Look for these before you copy an entry into your inventory:
 - **A `.` in a `regex(`.** The pattern must match the whole call, its words joined by single spaces. A `.` matches any character, a space too, so write `\\.` in the file for a dot. A class such as `[a-z0-9./-]+` also matches a flag, and `a/../../etc/shadow`. For a name that changes, use `[a-z0-9][a-z0-9_-]*`: it starts with a letter or digit and holds no `.` or `/`. Write any fixed part after it, as in `[a-z0-9][a-z0-9_-]*\\.log`, and write a dot inside a name as a fixed `\\.` between two such classes.
 - **`review` on the target.** A call that no rule allows can be sent to a model, which may allow it (see [MODEL-REVIEW.md](MODEL-REVIEW.md)).
 - **More than you asked for.** A proposal for "the keys of a cache" that also allows `GET *` lets the agent read every value. Ask for less.
-- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
+- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite, oracle), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
 - **A connection string or a user name.** A proposal may name `credentials.uri` or `user` for a `postgres`, `mysql` or `redis` target. A source names where a value is, never the value. Only `user` may be a plain name. Look that no source stands in two keys, and that `user` and `password` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
 - **A password for an ssh server.** A proposal may name `credentials.password` for an `ssh` target, the `tunnel.credentials.password` of a service or `kubernetes` target, or an entry under `portforwards`. It names a source, never a value, and a key is the better way: ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with a password), and that no `jumps` entry holds a password: a jump has no field for one.

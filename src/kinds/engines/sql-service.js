@@ -65,20 +65,29 @@ const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'ca
 // What a kind may choose, each with the value that postgres and mysql take. versionQuery: the question at open.
 // doctorQuery: the statement of the doctor check.
 // serverIn(stdout): the server's name in its answer, or undefined; without it, spec.serverOf of the second line.
-// databaseKey: the field that holds the database, checked by checkDatabase(value, at). tls: the modes it takes, and
+// databaseKey: the field that holds the database, checked by checkDatabase(value, at). checkUser(value, at): the check
+// of the user name, of the entry and of userEnv. tls: the modes it takes, and
 // the mode of an entry that names none, byDefault, or withCaFile when it names a caFile. readOnlySetting: false for a
 // server that has no read-only setting at all. errorText({ exitCode, stdout, stderr }): the text of a failed run that
 // says why, for the TLS failures and the doctor check. writing(words, dialect): the word that writes, which a read-only
 // target refuses, or undefined. textLine(target): the line of the agent notes about the text of a statement.
+// openFailure(result, target): { error, wayOut } for a failed run whose reason the kind knows, or null; it goes before
+// the TLS failures, also for a tls with which none of those is looked for. atOpen(ask, target): what the kind asks the
+// database, after the question at open, of a target that opens; ask(statement, timeoutMs) runs one statement as that
+// question does and gives the result of the run, of a run that could not be made too (exitCode null). What atOpen gives
+// is kept on the opened entry and on its record as kept, where decide finds it in target.kept. A reconnect asks again.
 const CHOICES = {
   versionQuery: 'select version()',
   doctorQuery: 'select 1',
   databaseKey: 'database',
   checkDatabase: (value, at) => checkDbName(value, at),
+  checkUser: (value, at) => checkDbName(value, at),
   tls: { modes: ['verify', 'require', 'prefer'], byDefault: 'prefer', withCaFile: 'verify' },
   readOnlySetting: true,
   errorText: (result) => result.stderr,
   writing: (words, dialect) => firstWriting(words, dialect),
+  openFailure: () => null,
+  atOpen: undefined,
   textLine: () => '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
 };
 // The values of tls with which no TLS failure is looked for: prefer checks nothing, and off, which a kind may give an
@@ -229,6 +238,7 @@ async function runMade(spec, target, program, invoke, {
     name: target.host,
     checked: target.tls !== 'require',
     caFile: target.caFile,
+    secondHandshake: spec.secondHandshake,
     timeoutMs,
     signal,
   }) : null;
@@ -294,6 +304,34 @@ function folderOf(program) {
   }
 }
 
+// One statement run through the client and the settings of a call, as the questions at open are (probe: true).
+function runQuestion(spec, target, program, statement, {
+  env, secrets, signal, tunnel, caBundle, timeoutMs, startupOptions,
+}) {
+  const invoke = (relay) => spec.invocation(target, statement, {
+    password: secrets[target.passwordEnv], timeoutMs, tunnel, caBundle, probe: true, startupOptions, ...relay,
+  });
+  return runMade(spec, target, program, invoke, {
+    env, tunnel, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
+  });
+}
+
+// What the kind asks at open (atOpen), or undefined for a kind without it. A run that cannot be made gives the result of
+// a client that did not run.
+async function keptAtOpen(spec, target, program, ctx) {
+  if (spec.atOpen === undefined) return undefined;
+  const ask = async (statement, timeoutMs) => {
+    try {
+      return await runQuestion(spec, target, program, statement, { ...ctx, timeoutMs });
+    } catch {
+      return {
+        exitCode: null, stdout: '', stderr: '', timedOut: false, truncated: false,
+      };
+    }
+  };
+  return spec.atOpen(ask, target);
+}
+
 // The question at open, asked once for every tls mode: spec.versionQuery through the client and the settings of a
 // call (probe: true, so that psql reads the answer without a cursor), with the bundle caBundle or null. It is the TLS
 // check of verify and require too. When a pooler refuses the startup options (startupRefused), it is asked once more
@@ -306,14 +344,9 @@ function folderOf(program) {
 async function askServer(spec, target, program, {
   env, secrets, signal, tunnel, caBundle,
 }) {
-  const ask = (startupOptions) => {
-    const invoke = (relay) => spec.invocation(target, spec.versionQuery, {
-      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions, ...relay,
-    });
-    return runMade(spec, target, program, invoke, {
-      env, tunnel, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
-    });
-  };
+  const ask = (startupOptions) => runQuestion(spec, target, program, spec.versionQuery, {
+    env, secrets, signal, tunnel, caBundle, timeoutMs: TLS_CHECK_MS, startupOptions,
+  });
   let learned = {};
   let result;
   try {
@@ -327,7 +360,12 @@ async function askServer(spec, target, program, {
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
   if (result.exitCode === 0) return { failure: null, server: serverIn(spec, result.stdout), learned };
-  return { failure: failedTls(spec, result, target, caBundle, tunnel?.forward), server: undefined, learned };
+  return { failure: failureOf(spec, result, target, caBundle, tunnel), server: undefined, learned };
+}
+
+// Why a failed run skips the target: the failure that the kind names (openFailure), else that of TLS, or null.
+function failureOf(spec, result, target, caBundle, tunnel) {
+  return spec.openFailure(result, target) ?? failedTls(spec, result, target, caBundle, tunnel?.forward);
 }
 
 // What tlsFailure takes of the kind.
@@ -342,6 +380,7 @@ function serverIn(spec, stdout) {
 // What open learned about the client and the server and every call needs: the mysql family and the server, when known.
 const learnedOf = (opened) => ({
   ...(opened.family === undefined ? {} : { family: opened.family }), ...(opened.server === undefined ? {} : { server: opened.server }),
+  ...(opened.kept === undefined ? {} : { kept: opened.kept }),
 });
 
 // What the doctor check needs and the opened entry may lack: the trial of a tunnelled target runs before open, so the
@@ -532,6 +571,7 @@ function address(target, databaseKey) {
 // the password is. passed({ exitCode, stdout, stderr }) says whether a finished run passed, and cleanStdout(stdout) gives
 // the output that is shown (asRead). relay(target) says that the client of this target cannot check a certificate: the
 // invocation then gets relay, the host and port of a relay of the run, where the client connects without TLS (runMade).
+// secondHandshake(bytes) is for a server that asks the relay for a second TLS handshake (openRelay).
 // programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
 // holds the other choices. A kind with no tunnelProblem takes verify through a tunnel. caBundle is the path of the
 // bundle of the extra CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which
@@ -566,7 +606,7 @@ export function sqlServiceKind(given) {
       const host = checkDbHost(entry.host, where);
       const port = checkInteger(entry.port, spec.defaultPort, 1, 65535, `${where}: port`);
       const database = spec.checkDatabase(entry[databaseKey], `${where}: ${databaseKey}`);
-      const user = checkDbName(entry.user, `${where}: user`);
+      const user = spec.checkUser(entry.user, `${where}: user`);
       const passwordEnv = checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
       const readOnly = checkReadOnly(entry.readOnly, where);
       const tls = checkTls(entry, where, spec.tls);
@@ -638,11 +678,14 @@ export function sqlServiceKind(given) {
         ctx.say(asked.failure.wayOut);
         return { ok: false, error: asked.failure.error };
       }
+      const kept = await keptAtOpen(spec, { ...target, ...learned }, program, { ...ctx, caBundle, startupOptions: asked.learned.startupOptions !== false });
       const server = asked.server === undefined ? {} : { server: asked.server };
       const warned = target.readOnly !== false && spec.notHolding.includes(asked.server);
       return {
         ok: true,
-        extras: { program, ...(caBundle === null ? {} : { caBundle }), ...learned, ...server, ...asked.learned },
+        extras: {
+          program, ...(caBundle === null ? {} : { caBundle }), ...learned, ...server, ...asked.learned, ...(kept === undefined ? {} : { kept }),
+        },
         ...(warned ? { notes: [NOT_HELD] } : {}),
       };
     },
@@ -725,7 +768,7 @@ export function sqlServiceKind(given) {
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut ? null : failedTls(spec, result, target, caBundle, opened.tunnel?.forward);
+      const failure = result.exitCode === 0 || result.timedOut ? null : failureOf(spec, result, target, caBundle, opened.tunnel);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict({ ...result, stderr: spec.errorText(result) }, {
         name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,

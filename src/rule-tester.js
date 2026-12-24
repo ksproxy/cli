@@ -420,6 +420,7 @@ export const SAMPLERS = Object.freeze({
   },
   postgres: sqlSamples('postgres'),
   mysql: sqlSamples('mysql'),
+  oracle: sqlSamples('oracle'),
   sqlite: sqlSamples('sqlite'),
   cassandra: sqlSamples('cql'),
 });

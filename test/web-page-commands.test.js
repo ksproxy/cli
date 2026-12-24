@@ -57,7 +57,7 @@ test('the help of the golden file is read in whole: its entries, with a descript
   assert.equal(entries.length, 26);
   assert.ok(entries.every((e) => e.description !== ''), JSON.stringify(entries.find((e) => e.description === '')));
   assert.equal(entries.filter((e) => e.section === 'Options').length, 3);
-  assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|cassandra|mcp> <name> <command...>');
+  assert.equal(entries.find((e) => e.syntax.startsWith('check ')).syntax, 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp> <name> <command...>');
   assert.equal(entries.find((e) => e.syntax.startsWith('log [')).syntax, 'log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]');
 });
 

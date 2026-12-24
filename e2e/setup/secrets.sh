@@ -9,7 +9,7 @@ umask 077
 
 out=/secrets
 work=$(mktemp -d)
-for dir in runner web1 app1 db inner-db mcp-remote crm-db cassandra cache mongo inner-mongo mq grafana es kafka; do
+for dir in runner web1 app1 db inner-db mcp-remote crm-db cassandra cache mongo inner-mongo mq grafana es kafka oracle; do
   mkdir -p "$out/$dir"
 done
 
@@ -186,6 +186,13 @@ client_file kafka-ops.properties e2e-kafka-ops "$kafka_ops"
 put "$(secret)" runner/gh_read_token
 put "$(secret)" runner/gh_triage_token
 
+# Oracle: the two logins of the oracle examples, and the password of its wallet file.
+put "$(secret)" oracle/agent_ro_password
+cp "$out/oracle/agent_ro_password" "$out/runner/erp_db_password"
+put "$(secret)" oracle/agent_rw_password
+cp "$out/oracle/agent_rw_password" "$out/runner/erp_db_rw_password"
+put "$(secret)" oracle/wallet_password
+
 # A CA of this run, which only the runner and the servers that check it trust, and a certificate for each server name
 # that is reached over https or TLS: also PostgreSQL (db and inner-db) and MariaDB (crm-db), whose targets check it
 # with caFile.
@@ -206,6 +213,17 @@ for name in mcp-remote cache mq grafana es kafka db inner-db crm-db cassandra; d
   cert "$name"
 done
 cp "$work/ca.crt" "$out/runner/ca.crt"
+# The certificate of the Oracle listener, with an RSA key, in the PKCS#12 file that the database makes its wallet of; and
+# a CA that signed none of the certificates, which must not verify it.
+openssl req -newkey rsa:2048 -nodes -subj '/CN=oracle' -keyout "$work/oracle.key" -out "$work/oracle.csr" 2>/dev/null
+printf '%s\n' 'subjectAltName=DNS:oracle' 'basicConstraints=critical,CA:FALSE' \
+  'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' > "$work/oracle.ext"
+openssl x509 -req -in "$work/oracle.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
+  -extfile "$work/oracle.ext" -out "$work/oracle.crt" 2>/dev/null
+openssl pkcs12 -export -inkey "$work/oracle.key" -in "$work/oracle.crt" -certfile "$work/ca.crt" \
+  -passout "file:$out/oracle/wallet_password" -out "$out/oracle/ewallet.p12"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=another CA' \
+  -addext basicConstraints=critical,CA:TRUE -keyout "$work/other-ca.key" -out "$out/runner/other-ca.crt" 2>/dev/null
 cp "$work/ca.crt" "$out/cache/ca.crt"
 cp "$work/ca.crt" "$out/mq/ca.crt"
 cp "$work/ca.crt" "$out/es/ca.crt"
@@ -244,14 +262,17 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "runner key=$work/runner_key" "app key=$work/app_key" "fwd key=$work/fwd_key" "jmp key=$work/jmp_key" "web1 host key=$work/web1_host" \
   "app1 host key=$work/app1_host" "CA key=$work/ca.key" "mcp-remote key=$work/mcp-remote.key" \
   "cache key=$work/cache.key" "mq key=$work/mq.key" "grafana key=$work/grafana.key" "es key=$work/es.key" \
-  "kafka key=$work/kafka.key" "db key=$work/db.key" "crm-db key=$work/crm-db.key"
+  "kafka key=$work/kafka.key" "db key=$work/db.key" "crm-db key=$work/crm-db.key" \
+  "oracle agent_ro password=$out/oracle/agent_ro_password" "oracle agent_rw password=$out/oracle/agent_rw_password" \
+  "oracle wallet password=$out/oracle/wallet_password" "oracle key=$work/oracle.key"
 
 # Each folder belongs to the user that reads it: node (1000) in the runner, mcp-remote and grafana, elasticsearch (1000)
 # in es, and appuser (1000) in kafka; postgres, mysql, cassandra, mongodb and rabbitmq (999) in db, inner-db, crm-db, mongo,
 # inner-mongo and mq; redis
-# (999, group 1000) in cache; root on the ssh servers, which copy their files into place.
+# (999, group 1000) in cache; oracle (54321) in oracle; root on the ssh servers, which copy their files into place.
 chown -R 1000:1000 "$out/runner" "$out/mcp-remote" "$out/grafana" "$out/es" "$out/kafka"
 chown -R 999:999 "$out/db" "$out/inner-db" "$out/crm-db" "$out/cassandra" "$out/mongo" "$out/inner-mongo" "$out/mq"
 chown -R 999:1000 "$out/cache"
+chown -R 54321:54321 "$out/oracle"
 chmod 0700 "$out"/*
 echo "secrets made"

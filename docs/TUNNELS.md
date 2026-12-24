@@ -64,7 +64,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
 
 | Field | Detail |
 |---|---|
-| `tunnel` | Optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq`, `cassandra` or `sqlite` target. Unknown keys are an error. |
+| `tunnel` | Optional object on a `postgres`, `mysql`, `oracle`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq`, `cassandra` or `sqlite` target. Unknown keys are an error. |
 | `host` | Required. The first server, as the `host` of an ssh target: a name from your ssh configuration, or a login and an address such as `deploy@192.0.2.10`. |
 | `jumps` | Optional. 0 to 5 ssh commands, in order ([JUMPS.md](JUMPS.md#how-a-jump-must-be-written)). A `~` is refused: a path without a leading `/` starts in the home folder of that login on the server before the jump. |
 | `options` | Optional. 1 to 16 settings `Key=Value` for `host` ([ssh](kinds/ssh.md#the-fields)), such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. |
@@ -114,7 +114,7 @@ Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a war
 <details>
 <summary>The service address, other rules, and exact texts of the refusals</summary>
 
-- **The service address** is the `host` and `port` of a postgres, mysql, redis or cassandra target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
+- **The service address** is the `host` and `port` of a postgres, mysql, oracle, redis or cassandra target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
 - **Other rules do not change.** `allow`, `block` and the rest work as without a tunnel.
 - **IPv6.** An IPv6 service address is allowed only without `jumps`: in a nested command its brackets would be shell characters.
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
@@ -166,7 +166,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 1. **The inventory is read.** The route is checked: the grammar of `host` and `jumps`, and what the kind refuses without a secret (a mysql target with `"tls": "verify"`). A broken route is an inventory error.
 2. **The first servers open, one at a time,** before the first target that has a route. Each different `host` is opened once, and every target that names it shares that connection. A password is asked once per server.
-3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
+3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql, oracle and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
 4. **A target that fails is `SKIPPED`** (`FAIL` in `doctor`) with a reason: ssh's failure, the route, the service, or the refusal of the kind, such as the ones under [What each kind does](#what-each-kind-does). When a first server cannot be opened, every target behind it is `SKIPPED` with ssh's failure, usually `ssh exited with code N`.
 5. **While running,** the health check asks the shared connection first ([When the shared connection drops](#when-the-shared-connection-drops)).
 6. **At Ctrl-C,** each target's kind is closed, then its loopback port and its ssh children, then every shared connection. `ksproxy doctor` closes the same things before it removes its temporary folder.
@@ -205,7 +205,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 ## Ports
 
-- **No port is written.** For postgres, mysql and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
+- **No port is written.** For postgres, mysql, oracle and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
 - **No port at all** for `redis`, `http`, `elasticsearch` and `rabbitmq`: ksproxy's own code uses the ssh stream as its socket.
 - **Open only while needed.** The port accepts a connection only while an open, a check or a call of that target is running, and is closed after those calls have ended.
 - **The agent decides how long.** One call can run up to 600 seconds (and a second more before it is given up), and calls can overlap.
@@ -231,6 +231,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 |---|---|
 | `postgres` | `psql` gets `PGHOSTADDR=127.0.0.1` and the loopback port. `--host` stays the real name, so `"tls": "verify"` still checks the certificate against it. |
 | `mysql` | The client gets `--host=127.0.0.1 --port=PORT --protocol=TCP`. Both clients check the certificate's name against that address, so `"tls": "verify"` is refused in the inventory, and so is a `caFile`, which only `verify` uses. Leave `tls` out (`prefer`) or write `"tls": "require"` where your client supports it. |
+| `oracle` | `sqlplus` gets `127.0.0.1` and the loopback port in its connect text, on standard input. With `tls`, ksproxy connects to that port and checks the real name, so `verify` works. |
 | `redis` | The ssh stream is the socket. With `tls`, the handshake runs over that stream and the certificate is still checked against the real host. |
 | `mongodb` | The host of the connection string is replaced as text by `127.0.0.1:PORT`, and `directConnection=true` is set. `serverSelectionTimeoutMS=30000` is added unless you write one: otherwise `mongosh` would wait only 2 seconds for an address on this machine. |
 | `http`, `elasticsearch`, `rabbitmq` | The ssh stream is the socket of each request. No port is opened. The `Host` header is the real host of the URL. With `https`, the TLS handshake runs over the stream and the certificate is checked against the real host. Plain `http` is allowed, and then [the servers on the route can read the traffic](#who-can-read-the-traffic). A proxy of the environment (`NODE_USE_ENV_PROXY`) is never used for a tunnelled request. |

@@ -2,7 +2,7 @@
 // only outside strings, quoted names and comments. Anything it cannot read safely comes back as it was run.
 
 const MAX_CHARS = 200000;
-const SQL_KINDS = new Set(['pg', 'my', 'sqlt', 'cass']);
+const SQL_KINDS = new Set(['pg', 'my', 'sqlt', 'ora', 'cass']);
 const JSON_KINDS = new Set(['http', 'es', 'mgo']);
 const INDENT = '  ';
 const LIST_CHARS = 60;

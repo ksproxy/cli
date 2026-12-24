@@ -349,6 +349,23 @@ test('cqlshBin, sqlcmdBin and sqlplusBin: the override for tests, else the clien
   }
 });
 
+test('a kind may check the user name its own way, in the entry and in a variable; without the choice the check of today holds', async () => {
+  const checkUser = (value, at) => {
+    if (typeof value !== 'string' || !/^[A-Za-z"#]+$/.test(value)) throw new InventoryError(`${at}: must be letters, "#" and quotes`);
+    return value;
+  };
+  const own = sqlServiceKind({ ...PLAIN, checkUser });
+  assert.equal(check(own, entry({ database: 'shop', user: 'C##x' })).user, 'C##x');
+  assert.throws(() => check(own, entry({ database: 'shop', user: 'agent_ro' })), { message: 'entry "shop": user: must be letters, "#" and quotes' });
+  assert.throws(() => plainTarget({ user: 'C##x' }), /user: must be 1 to 63 letters/);
+  // The user name of a variable is checked by the same choice, when the target is used.
+  const fromVariable = check(own, entry({ database: 'shop', user: undefined, userEnv: 'SHOP_DB_USER' }));
+  const env = world();
+  const run = (value) => own.open(fromVariable, { ...ctxOf(env), secrets: { ...secrets, SHOP_DB_USER: value } });
+  assert.equal((await run('C##x')).ok, true);
+  assert.deepEqual(await run('a_b'), { ok: false, error: 'SHOP_DB_USER: user: must be letters, "#" and quotes' });
+});
+
 const scriptedRun = (run) => () => ({ fixedArgs: ['--host', 'x'], words: [], input: JSON.stringify(run) });
 
 test('a kind says which text of a failed run is its error, at open and in the doctor check', async () => {
@@ -398,4 +415,77 @@ test('a kind gives the line of the agent notes about the text of a statement', (
   assert.ok(lines.includes('- Text of shop.'));
   assert.equal(lines.filter((line) => line.startsWith('- One statement of plain SQL')).length, 0);
   assert.ok(plain.agentSection(plainTarget()).includes('\n- One statement of plain SQL: a `;` only at the very end,'));
+});
+
+test('a kind names a failure of its own, at open and in the doctor check, also with no TLS', async () => {
+  const own = { error: 'the server wants more', wayOut: 'give it more' };
+  const seen = [];
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
+    invocation: scriptedRun({ out: 'certificate wants more\n', code: 1 }),
+    errorText: (result) => result.stdout,
+    openFailure: (result, target) => {
+      seen.push([result.exitCode, target.tls]);
+      return result.stdout.includes('wants more') ? own : null;
+    },
+  });
+  for (const tls of [undefined, 'verify']) {
+    const target = check(kind, entry({ database: 'shop', tls }));
+    const said = [];
+    assert.deepEqual(await kind.open(target, ctxOf(world(), said)), { ok: false, error: own.error });
+    assert.deepEqual(said, [own.wayOut]);
+    assert.deepEqual(await kind.doctor({ target, program: fake }, ctxOf(world())), { ok: false, detail: own.error, wayOut: own.wayOut });
+  }
+  assert.deepEqual(seen.slice(0, 2), [[1, 'off'], [1, 'off']]);
+  // A run that passed is no failure.
+  const passing = sqlServiceKind({ ...PLAIN, openFailure: () => own });
+  assert.equal((await passing.open(check(passing, entry({ database: 'shop' })), ctxOf(world()))).ok, true);
+  assert.equal((await passing.doctor({ target: check(passing, entry({ database: 'shop' })), program: fake }, ctxOf(world()))).ok, true);
+});
+
+test('a kind asks more at open and keeps the answer on the entry and its record, where decide finds it; a reconnect asks again', async () => {
+  const asked = [];
+  let answer = 'first';
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    invocation: (target, statement) => ({ fixedArgs: ['--host', target.host], words: [], input: statement }),
+    atOpen: async (ask, target) => {
+      const result = await ask('select more', 10000);
+      asked.push([result.exitCode, JSON.parse(result.stdout).stdin, target.name]);
+      return { said: answer };
+    },
+  });
+  const target = check(kind, entry({ database: 'shop' }));
+  const opened = await kind.open(target, ctxOf(world()));
+  assert.deepEqual(asked, [[0, 'select more', 'shop']]);
+  assert.deepEqual(opened.extras.kept, { said: 'first' });
+  assert.deepEqual(kind.record({ target, ...opened.extras }, { reviewed: false }).kept, { said: 'first' });
+  answer = 'second';
+  assert.deepEqual((await kind.open(target, ctxOf(world()))).extras.kept, { said: 'second' });
+});
+
+test('what a kind asks at open gives a failed result when it cannot run, and nothing is asked for a skipped target', async () => {
+  const seen = [];
+  const spec = {
+    ...PLAIN,
+    atOpen: async (ask) => {
+      seen.push(await ask('select more', 10000));
+      return 'unknown';
+    },
+  };
+  const env = world();
+  const failing = sqlServiceKind({ ...spec, invocation: (target, statement) => { if (statement === 'select more') throw new Error('no'); return PLAIN.invocation(target, statement); } });
+  const target = check(failing, entry({ database: 'shop' }));
+  assert.equal((await failing.open(target, ctxOf(env))).extras.kept, 'unknown');
+  assert.equal(seen[0].exitCode, null);
+  const skipped = sqlServiceKind({ ...spec, openFailure: () => ({ error: 'no', wayOut: 'none' }), invocation: scriptedRun({ out: '', code: 1 }) });
+  assert.equal((await skipped.open(check(skipped, entry({ database: 'shop' })), ctxOf(env))).ok, false);
+  assert.equal(seen.length, 1);
+});
+
+test('without the choice nothing is asked or kept', async () => {
+  const opened = await plain.open(plainTarget(), ctxOf(world()));
+  assert.equal('kept' in opened.extras, false);
+  assert.equal('kept' in plain.record({ target: plainTarget(), ...opened.extras }, { reviewed: false }), false);
 });

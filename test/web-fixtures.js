@@ -173,6 +173,9 @@ export const FULL = {
     block: ['select * from secrets'],
     review: review(51),
   }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', port: 1522, service: 'ERPPDB1', userEnv: 'ORA_USER', passwordEnv: 'ORA_PASS', readOnly: false, description: 'erp database',
+  }],
   mongodb: [{
     name: 'mongo',
     uriEnv: 'MONGO_URI',
@@ -254,6 +257,9 @@ export const MINIMAL = {
     name: 'my', host: '192.0.2.24', database: 'billing', user: 'reader', passwordEnv: 'MY_PASS',
   }],
   sqlite: [{ name: 'lite', file: '/srv/data/app.db' }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', service: 'ERPPDB1', user: 'reader', passwordEnv: 'ORA_PASS',
+  }],
   cassandra: [{
     name: 'cass', host: '192.0.2.29', keyspace: 'events', user: 'reader', passwordEnv: 'CASS_PASS',
   }],

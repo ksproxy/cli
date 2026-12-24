@@ -1,6 +1,6 @@
 # Kinds of target
 
-A kind of target is one folder under `src/kinds/`. ksproxy has fifteen: `ssh`, `kubernetes` and `local`, and twelve brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `cassandra`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
+A kind of target is one folder under `src/kinds/`. ksproxy has sixteen: `ssh`, `kubernetes` and `local`, and thirteen brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka` and `cassandra`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
 Kinds are files in this repository, but for the kinds of the owner, which the inventory defines ([Kinds of the owner](#kinds-of-the-owner)). Nothing loads code for a kind from the inventory, from an environment variable or from another package. To add a kind of ksproxy you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
 
@@ -54,7 +54,7 @@ src/kinds/engines/command.js        the command engine: running one client progr
 src/kinds/engines/resp.js           the resp engine: the Redis protocol over TCP or TLS
 src/kinds/engines/sql.js            the SQL reader: one statement into words, the refusals of what it cannot judge
 src/kinds/engines/relay.js          the local relay of a run, for a client that cannot check a certificate
-src/kinds/engines/sql-service.js    what postgres and mysql share: the fields, the session, the decision, running the client
+src/kinds/engines/sql-service.js    what postgres, mysql and oracle share: the fields, the session, the decision, running the client
 src/kinds/engines/mcp-client.js     the MCP client: the protocol of both eras over a transport, and the stdio transport
 
 src/kinds/http/index.js             the custom http kind (brokered, on the http engine)
@@ -67,6 +67,7 @@ src/kinds/postgres/index.js         the postgres kind (brokered, on the SQL engi
 src/kinds/mysql/index.js            the mysql kind (brokered, on the SQL engine, also MariaDB)
 src/kinds/cassandra/index.js        the cassandra kind (brokered, on the SQL engine, no flag)
 src/kinds/sqlite/index.js           the sqlite kind (brokered, on the SQL reader and the command engine, no flag)
+src/kinds/oracle/index.js           the oracle kind (brokered, on the SQL engine, no flag)
 src/kinds/mongodb/index.js          the mongodb kind (brokered, on the command engine)
 src/kinds/mongodb/document.js       the mongodb command document: the reader, the words and the fixed refusals
 src/kinds/mongodb/script.js         the one fixed script that mongosh runs
@@ -86,7 +87,7 @@ A kind is a plain object, the default export of `src/kinds/<name>/index.js`. The
 
 ## The list and the order
 
-`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
+`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
 
 - targets are opened in list order, and the session file, `AGENT.md`, `tools/list` and the menu follow it;
 - the clean-up after a killed run goes in reverse list order, so the cluster proxies are stopped before the sockets are closed.
@@ -367,7 +368,7 @@ A run that ended with code 255, or that the time limit or the signal stopped, ha
 
 ### A target that uses a portforward
 
-A target of a kind may name an entry of the section `portforwards`, at the top level in both forms of a file, with `"portforward": "NAME"`, in place of `host`, `port` and `tunnel` (see [The portforwards section](PORTFORWARDS.md#in-short)). The kinds that may are `postgres`, `mysql` and `redis`, which take their host and port from the `to` of the entry, and `http`, `elasticsearch`, `rabbitmq` and `mongodb`, which keep their own address. That address must equal `to` in any letter case, or the inventory says `its address is not the one of portforward NAME`; for an address in a secret (`mongodb`, and `postgres`, `mysql` or `redis` with `uriEnv`, which then take nothing from `to`) this is checked when the connection is made. Any other kind is refused with `this kind cannot use a portforward`. `portforward` and `tunnel` on one target are refused together.
+A target of a kind may name an entry of the section `portforwards`, at the top level in both forms of a file, with `"portforward": "NAME"`, in place of `host`, `port` and `tunnel` (see [The portforwards section](PORTFORWARDS.md#in-short)). The kinds that may are `postgres`, `mysql`, `oracle` and `redis`, which take their host and port from the `to` of the entry, and `http`, `elasticsearch`, `rabbitmq` and `mongodb`, which keep their own address. That address must equal `to` in any letter case, or the inventory says `its address is not the one of portforward NAME`; for an address in a secret (`mongodb`, and `postgres`, `mysql` or `redis` with `uriEnv`, which then take nothing from `to`) this is checked when the connection is made. Any other kind is refused with `this kind cannot use a portforward`. `portforward` and `tunnel` on one target are refused together.
 
 ### What the core does for a brokered kind
 
@@ -409,11 +410,11 @@ An engine knows how to talk to a service or how to read a call; a kind knows one
 |---|---|---|
 | `http.js` | The strict reader of a request, its words for the rules, and sending one request. | `http`, and through `http-service.js` `elasticsearch` and `rabbitmq` |
 | `http-service.js` | Builds a whole kind on `http.js` from names, a sample, notes and `fixedRefusal(request)`. | `elasticsearch`, `rabbitmq` |
-| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` |
+| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `oracle`, `sqlite`, `mongodb`, `kafka`, `cassandra` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
-| `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
+| `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `oracle`, `sqlite` |
 | `relay.js` | Opens the TLS connections of one run itself and gives the client a loopback port. | a kind on `sql-service.js` |
-| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql` |
+| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql`, `oracle` |
 | `mcp-client.js` | Speaks MCP to one server, in both protocol eras: `connectStdio` runs a local server as a program, `connectHttp` reaches a remote one. | `mcp` |
 
 ### What a kind on sql-service.js may choose
@@ -425,16 +426,20 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `versionQuery`, `serverIn(stdout)` | Another question at open, and how to read the server's name in its whole answer. |
 | `doctorQuery` | Another statement for the doctor check than `select 1`. |
 | `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
+| `atOpen(ask, target)` | What the kind asks the database when a target opens. `ask(statement, timeoutMs)` runs one statement. The answer is kept on the opened target, and `decide` finds it in `target.kept`. A reconnect asks again. |
+| `checkUser(value, at)` | Its own check of the user name, of the entry and of `userEnv`. |
 | `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
 | `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |
 | `passed({ exitCode, stdout, stderr })` | Whether a finished run passed, for a client whose exit code does not say it. A failed run that ended with 0 is shown with exit code 1. |
 | `cleanStdout(stdout)` | The output that is shown, such as without a fixed line of the client. |
 | `relay(target)` | True for a target whose client cannot check a certificate. ksproxy then connects with TLS itself, checks the certificate (`tls` `require`: no check), and the invocation gets `relay: { host, port }`, a loopback port that lives as long as the run, for a client without TLS. |
+| `secondHandshake(bytes)` | For a server that asks for a second TLS handshake on the same connection, through the relay. It judges the first bytes the server sends in a session: `'wait'`, `'pass'`, `'again'` or `'refuse'`. The relay makes a second handshake only on `'again'` for the first bytes of the first session, once, with the same check. |
 | `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
 | `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
 | `errorText({ exitCode, stdout, stderr })` | The text of a failed run that says why, for the TLS failures and the doctor check. Without it, the standard error. |
 | `writing(words, dialect)` | The word that writes, which a read-only target refuses, or nothing. |
 | `textLine(target)` | The line of the agent notes about the text of a statement. |
+| `openFailure(result, target)` | `{ error, wayOut }` for a failed run whose reason the kind knows, or null. It goes before the TLS failures. |
 
 The `invocation` of a kind may give `input`, the statement and more lines on the standard input of the client, and `files` (`{ name: text }`), private files of mode 0600 in the folder of the call, which the client reaches by their name and which are removed with the folder. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel.
 
@@ -466,7 +471,7 @@ RabbitMQ's management API writes the default virtual host, named `/`, as the pat
 
 ## The command engine and the custom command kind
 
-`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `cassandra`. It exports:
+`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `oracle`, `sqlite`, `mongodb`, `kafka` and `cassandra`. It exports:
 
 | Name | What it does |
 |---|---|
@@ -480,6 +485,7 @@ How the other kinds call it:
 
 - **postgres**: `runClient({ program: <psql>, fixedArgs: ['--no-psqlrc', '--quiet', '--no-align', '--set', 'ON_ERROR_STOP=1', '--set', 'FETCH_COUNT=1000', '--pset', 'footer=off', '--single-transaction', '--host', host, '--port', String(port), '--dbname', database, '--username', user, '--no-password', '--command', 'SET TRANSACTION READ ONLY', '--command', 'SET LOCAL statement_timeout = <ms>', '--command', 'SET LOCAL standard_conforming_strings = on', '--command'], words: [statement], childEnv: { PGPASSWORD: password, PGCONNECT_TIMEOUT: '10', PGAPPNAME: 'ksproxy', PGOPTIONS: <the options>, PGSSLMODE: <verify-full, require or prefer>, PGSSLROOTCERT: <caFile or system, for verify only>, PGCHANNELBINDING: 'require', PGREQUIREAUTH: <methods> }, ... })`. The last two are there only when the string of a `uriEnv` asks for them, then on every run of `psql`: the question at open, its second try, each call and the doctor check. `PGOPTIONS` holds `-c default_transaction_read_only=on` (left out when the target has `readOnly: false`), and `-c standard_conforming_strings=on`, and `-c statement_timeout=<ms>` only when open found QuestDB, which takes the time limit only that way; never on another server, since PgBouncer refuses it. When the question at open got PgBouncer's `unsupported startup parameter` without it, the calls of the open target have no `PGOPTIONS` at all. The same settings, and the time limit with `SET LOCAL statement_timeout`, are set inside the one transaction that `--single-transaction` wraps around every `--command` (the read-only one left out when the target has `readOnly: false`). `<ms>` is the call's time limit less 1 second, or half of it when that is more, and at least 1, since 0 means no limit. The statement is the one word after the last `--command`, and the password is only in the child's environment.
 - **mysql**: `runClient({ program: <mysql or mariadb>, fixedArgs: ['--no-defaults', '--batch', '--quick', '--default-character-set=utf8mb4', '--local-infile=0', '--connect-timeout=10', '--host=H', '--port=P', '--database=D', '--user=U', ...<the TLS options>, '--init-command=<SQL>'], words: ['--execute=' + statement], childEnv: { MYSQL_PWD: password }, folderPaths: { MYSQL_TEST_LOGIN_FILE: 'no-login-file.cnf' }, ... })`. The TLS options depend on `tls` and on the client the version names: `--ssl-mode=VERIFY_IDENTITY` or `--ssl-mode=REQUIRED` for the MySQL client, `--ssl --ssl-verify-server-cert` for the MariaDB client, then `--ssl-ca=FILE` for `caFile`; for `prefer` none for the MySQL client and `--ssl --skip-ssl-verify-server-cert` for the MariaDB client. The statement is glued to `--execute=` and stays one argument. The init command sets `sql_select_limit` to 1000, the time limit of the call when the question at open named the server (`max_statement_time` on MariaDB, `max_execution_time` on MySQL and TiDB; a smaller limit that is set there stays) and, unless the target has `readOnly: false`, `SET SESSION TRANSACTION READ ONLY`.
+- **oracle**: `runClient({ program: <sqlplus>, fixedArgs: ['-S', '-L', '-R', '3', '/nolog'], childEnv: { NLS_LANG, LD_LIBRARY_PATH }, folderPaths: { HOME: '.', TMPDIR: '.', TNS_ADMIN: '.' }, input: <the settings, CONNECT, the statement, PROMPT of a mark, EXIT>, files: { 'sqlnet.ora': <text> } })`. The login and the statement stand only in `input`.
 - **sqlite**: on this machine, `runClient({ program: <sqlite3>, fixedArgs: ['-init', '/dev/null', '-safe', '-bail', '-batch', '-readonly', FILE], input: <the statement as written>, homeInWorkFolder: true, ... })`, with no `-readonly` for a target with `readOnly: false`. There is no `childEnv`: the kind has no secret. On a server the same words, led by `sqlite3`, go to `tunnel.run`.
 - **mongodb**: `runClient({ program: <mongosh>, fixedArgs: ['--nodb', '--quiet', '--norc', '--eval', FIXED_SCRIPT], words: [], childEnv: { MGO_URI: secrets[uriEnv], MGO_DOC: JSON.stringify(document), MGO_DB: database }, homeInWorkFolder: true, ... })`. The document travels as data in the environment, and the fixed script is the only code. The log and settings `mongosh` keeps under its home folder go into the working folder and are removed with it.
 - **kafka**: `runClient({ program: <the client script the first word picks>, fixedArgs: ['--bootstrap-server', server, '--command-config', configFile], words: rest, ... })`. Before it calls the engine, the kind refuses `--bootstrap-server` and `--command-config` in every form, and the other options that would change the server or the client configuration unless the rule names the option together with its value.

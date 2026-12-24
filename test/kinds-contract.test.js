@@ -228,18 +228,19 @@ test('secretFilesOf collects the credential files of every kind that names them,
     local: [{ name: 'infra' }],
     postgres: [{ name: 'shop', caFile: '/k/db-ca.pem' }, { name: 'local-db', caFile: null }],
     mysql: [],
+    oracle: [],
     kafka: [{ name: 'k', clientConfig: null }],
     cassandra: [],
   };
   assert.deepEqual(secretFilesOf(inventory), ['/k/lab.yaml', '/k/prod.yaml', '/k/db-ca.pem']);
   assert.deepEqual(secretFilesOf({
-    ssh: [], kubernetes: [], local: [], postgres: [], mysql: [], kafka: [], cassandra: [],
+    ssh: [], kubernetes: [], local: [], postgres: [], mysql: [], oracle: [], kafka: [], cassandra: [],
   }), []);
 });
 
 test('the list holds the kinds in their fixed order', () => {
   assert.ok(Array.isArray(KINDS));
-  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'mongodb', 'kafka', 'cassandra', 'mcp']);
+  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'oracle', 'mongodb', 'kafka', 'cassandra', 'mcp']);
 });
 
 test('the sample inventory holds the sample of every kind that has one, in list order', () => {
@@ -289,6 +290,7 @@ const CALLS = {
   postgres: 'delete from orders',
   mysql: 'delete from orders',
   sqlite: 'delete from orders',
+  oracle: 'delete from orders',
   mongodb: { command: { delete: 'orders', deletes: [{ q: {}, limit: 0 }] } },
   kafka: 'topics --delete --topic logs-old',
   cassandra: 'delete from orders where id = 1',

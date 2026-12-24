@@ -43,7 +43,7 @@ npm install -g @ksproxy/cli
 <details>
 <summary>More requirements and install from a checkout</summary>
 
-- **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlite3` 3.37 or later, `cqlsh` of Apache Cassandra, `mongosh`, the Kafka clients.
+- **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlplus`, `sqlite3` 3.37 or later, `cqlsh` of Apache Cassandra, `mongosh`, the Kafka clients.
 - **With npm, `env -S` is needed** (macOS, or GNU coreutils 8.30 or later): `ksproxy` starts Node through it with `--disable-sigusr1`.
 - **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
 
@@ -125,7 +125,7 @@ The inventory lists your targets by kind, under `targets`:
 <details>
 <summary>The fifteen kinds and their flags</summary>
 
-Fifteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `cassandra` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis`, `mongodb` or `cassandra` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
+Sixteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `oracle`, `cassandra` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `oracle`, `redis`, `mongodb` or `cassandra` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
 
 </details>
 
