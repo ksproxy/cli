@@ -64,9 +64,10 @@ const NAMES = ['web1', 'lab', 'a', 'Web1', '', 'x'.repeat(31), 'x'.repeat(32)];
 const ODD = () => one([null, 7, true, 'x', [], ['ssh'], {}, { toString: 1 }, [{ toString: null }], { valueOf: 1 }, [null], ['web1']]);
 for (let n = 0; n < 3000; n += 1) {
   const good = below(3) > 0;
+  const own = chance(0.5);
   const item = () => {
     if (!good && chance(0.1)) return ODD();
-    const out = { kind: one(['ssh', 'local', 'mcp']), name: one(good ? ['web1', 'lab', 'a'] : NAMES) };
+    const out = { kind: one(['ssh', 'local', 'mcp', 'mssql', ...(own ? ['shop', 'shop', 'wares'] : [])]), name: one(good ? ['web1', 'lab', 'a'] : NAMES) };
     if (!good && chance(0.12)) out[one(['kind', 'name'])] = one([ODD(), one(KINDS).label, 'constructor']);
     if (!good && chance(0.05)) delete out[one(['kind', 'name'])];
     if (chance(0.3)) out.n = below(9);
@@ -76,6 +77,14 @@ for (let n = 0; n < 3000; n += 1) {
   const session = {};
   if (chance(0.95)) session.targets = list();
   if (chance(0.85)) session.selected = list();
+  if (own && chance(0.9)) {
+    const kind = () => (chance(0.1) ? ODD() : {
+      name: one(['shop', 'shop', 'wares', 'wares', 'ssh', 'Shop', 'kinds', ODD()]),
+      ...(chance(0.6) ? { label: one(['shop', 'wh', 'ssh', 'fwd', 'shops', 'a-1', ODD()]) } : {}),
+      ...(chance(0.3) ? { description: one(['The shop', '', ODD()]) } : {}),
+    });
+    session.kinds = chance(0.05) ? ODD() : Array.from({ length: 1 + below(4) }, kind);
+  }
   let subjects = null;
   try {
     subjects = lineSubjects(session).map((s) => (s.skipped === undefined ? { target: s.target } : { skipped: { kind: s.skipped.kind, name: s.skipped.name } }));

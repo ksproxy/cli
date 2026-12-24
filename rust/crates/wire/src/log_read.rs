@@ -3,9 +3,10 @@
 
 use crate::log_format::{LineOptions, LogPrinter};
 use ksp_base::audit::{clock, read_audit_entries, rotated_logs};
+use ksp_base::own::kinds_of_session;
 use ksp_base::traits::Kinds;
 use ksp_base::{Env, Object, checks, js, paths};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
@@ -118,9 +119,14 @@ pub struct Selected<'a> {
 }
 
 /// The whole selection of start in its order, when `selected` of the session is a list of { kind, name } with a known
-/// kind and a name that passes the rule for target names; else None. A value of the file is never trusted. A kind and
+/// kind, one of ksproxy or of `kinds` of the session, and a name that passes the rule for target names; else None. A value of the file is never trusted. A kind and
 /// name that the list holds twice keep their first place.
 pub fn selection_of<'a>(kinds: &Kinds, session: &'a Object) -> Option<Vec<Selected<'a>>> {
+    // Which own kinds there are says the session alone, whatever list the caller has.
+    let mut kinds = Kinds(kinds.0.clone());
+    kinds.0.retain(|kind| kind.base_key() == kind.names().key);
+    let written = session.get("kinds").cloned().unwrap_or_default();
+    let kinds = kinds_of_session(&kinds, &json!({ "kinds": written }));
     let mut selection = Vec::new();
     let mut seen = HashSet::new();
     for entry in session.get("selected")?.as_array()? {

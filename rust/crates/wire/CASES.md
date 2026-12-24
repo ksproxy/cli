@@ -49,7 +49,7 @@ Recorded answers (`the_recorded_answers`): `expiryWarning`, `sameDigest`, `token
 
 ## test/log-format.test.js
 
-Recorded answers (`the_recorded_answers`): `idOf`, `parseLogFormat`, `placesOf`. `replay` is `what_the_javascript_tests_asked` in `tests/log_format.rs`: 702 printers of log-format, log-format-cli, golden, audit, audit-extra, log-kind, call-start, review-audit, start-ids, local-audit, web-page-commands, doctor, start-many and listen-origin, line by line; the lines of two kinds that only a test adds are passed over. Random: `random_printers` (4,000 patterns, 3,000 names, 1,900 printers with entries of broken and wrong types), `the_places_of_every_sign` (all of Unicode). Lines without a test: none.
+Recorded answers (`the_recorded_answers`): `idOf`, `parseLogFormat`. `replay` is `what_the_javascript_tests_asked` in `tests/log_format.rs`: 728 printers of log-format, log-format-cli, golden, audit, audit-extra, log-kind, call-start, review-audit, start-ids, local-audit, web-page-commands, doctor, start-many, listen-origin and own-log, line by line; the lines of two kinds that only a test adds are passed over. Random: `random_printers` (4,000 patterns, 3,000 names, 1,900 printers with entries of broken and wrong types, with calls and labels of own kinds), `the_places_of_every_sign` (all of Unicode). Lines without a test: none.
 
 | Case | Covered by |
 | --- | --- |
@@ -98,6 +98,9 @@ Recorded answers (`the_recorded_answers`): `idOf`, `parseLogFormat`, `placesOf`.
 | json lines have no "id": the callId of the entry stays whole, also for a line that a target says | `replay` |
 | logFields: the id is the first field, as text, only when it is given | `ksp-base`, `audit` |
 | FIELDS: id first, then the others, and each is a field of a pattern | `the_fields_in_their_order`, `the_recorded_answers` |
+| the default line ends after DOWN or UP without -v, whatever the kind, and keeps the text with -v | `the_default_line_ends_after_down_or_up_without_verbose`, `replay` |
+| without -v every other state line keeps its text | `every_other_state_line_keeps_its_text`, `replay` |
+| --log-format and --json give the text of a DOWN and UP line as before, with and without -v | `a_pattern_and_json_give_the_text_of_a_down_and_up_line`, `replay` |
 
 ## test/log-format-cli.test.js
 
@@ -137,6 +140,25 @@ The tests of src/log-read.js. Recorded answers (`the_recorded_answers`): `bare`.
 | --- | --- |
 | a log line gets the kind the release gave it, whichever of tool and kind disagree | `replay`; the columns: `ksp-base`, `audit` |
 | a target_up line shows the description and the count, the count alone, or the message of an old entry | `replay`; the columns: `ksp-base`, `audit` |
+
+## test/own-log.test.js
+
+`replay` is that of log-format. "`audit`" is `ksp-base`, `audit::tests`. Random: `random_printers`, and `random_log_read` (1,325 sessions with `kinds`, whole and broken).
+
+| Case | Covered by |
+| --- | --- |
+| a call of an own kind shows its label and its command | `replay`; `audit`: `a_call_of_an_own_kind_shows_its_label_and_its_command` |
+| the tool of an own kind decides before the label: such a line is not read as a call of another kind | `replay`; `audit`: the same |
+| a label of an own call that has not the shape of a label shows as -- | `replay`; `audit`: `a_label_of_an_own_call_without_the_shape_of_a_label_is_two_dashes` |
+| a line of an own call never shows a label of ksproxy: it shows the first signs of its own name | `replay`; `audit`: `a_call_of_an_own_kind_shows_its_label_and_its_command` |
+| a line with no tool shows its label when it has the shape of one, else -- | `replay`; `audit`: `a_line_without_a_tool_shows_a_label_that_has_the_shape_of_one` |
+| the text of the rule of an own call is asked for under the name of its kind | `audit`: `the_rule_of_an_own_call_is_asked_for_under_the_name_of_its_kind` |
+| the selection of a session knows the own kinds that the session names | `log_read`: `the_recorded_answers`, `the_selection_knows_the_own_kinds_that_the_session_names` |
+| the history records the rules of the own targets of an inventory, and a reader finds their text | part web (`rules-history.js`) |
+| a compaction keeps the records of an own kind, with no inventory to say that it is one | part web (`rules-history.js`) |
+| the review server takes a target of an own kind when it gets the list that holds it | `a_target_of_an_own_kind_is_reviewed_with_the_list_that_holds_it` |
+
+own-kinds-review tests the same server in a real start and in `check`: parts start and commands.
 
 ## test/reconnect-agent.test.js
 
