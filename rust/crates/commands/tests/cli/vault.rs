@@ -32,6 +32,8 @@ pub struct Drill {
     pub gate: Mutex<Option<(String, watch::Receiver<bool>)>>,
     pub waiting: Mutex<Vec<String>>,
     pub opened: Mutex<Vec<String>>,
+    /// What each open got as `checking`.
+    pub checking: Mutex<Vec<bool>>,
     pub closed: Mutex<Vec<String>>,
     pub checked: Mutex<Vec<String>>,
     pub seen: Mutex<Vec<Seen>>,
@@ -122,6 +124,7 @@ impl Kind for Vault {
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         Box::pin(async move {
             let name = text(target, "name");
+            lock(&self.0.checking).push(ctx.checking);
             let gate = lock(&self.0.gate).clone();
             if let Some((held, mut open)) = gate
                 && held == name

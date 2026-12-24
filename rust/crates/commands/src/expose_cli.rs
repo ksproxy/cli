@@ -124,7 +124,7 @@ struct Chosen {
 }
 
 fn has_targets(kinds: &Kinds, inventory: &Inventory) -> bool {
-    kinds.iter().any(|kind| {
+    inventory.kinds(kinds).iter().any(|kind| {
         let list = inventory.targets().get(kind.names().key).and_then(Value::as_array);
         list.is_some_and(|list| !list.is_empty())
     })
@@ -156,7 +156,7 @@ async fn flag_entries(
             Ok(picked) => picked,
             Err(error) => return Ok(Err(text::sanitize_for_terminal(&error))),
         };
-        for kind in kinds.iter() {
+        for kind in inventory.kinds(kinds).iter() {
             let key = kind.names().key;
             let own = picked.targets.iter().filter(|(one, _)| one.names().key == key);
             words.extend(own.map(|(_, target)| {
@@ -413,7 +413,10 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
     for (project, inventory) in &chosen.projects {
         let only = exposed_of(chosen.entries.as_deref(), project.as_deref())
             .unwrap_or_else(|| Arc::new(|_: &str, _: &str| false));
-        counted.push((project.clone(), count_text(kinds, &only, inventory.targets())));
+        counted.push((
+            project.clone(),
+            count_text(&inventory.kinds(kinds), &only, inventory.targets()),
+        ));
         // With --all-projects --all the listener gets no `only` at all: its list of tools is then that of ksproxy mcp,
         // whatever the inventory file says by now, and a call reaches whatever the session holds.
         // Without an env of its own a project is not served: never with the env as it is.

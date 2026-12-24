@@ -668,7 +668,8 @@ pub(crate) async fn portforward(
                 format: Format::Default,
                 project,
                 several,
-                verbose: false,
+                // portforward has no -v: its DOWN and UP lines keep their text, which is the only place that says why.
+                verbose: true,
                 max_name: usize::MAX,
                 rule_text: None,
             },

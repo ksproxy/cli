@@ -22,6 +22,7 @@ mod live_kind;
 #[path = "../../../mcpkind/tests/common/mcp.rs"]
 mod mcp_http;
 mod other;
+mod own;
 #[path = "../../../mcpkind/tests/common/owner.rs"]
 #[allow(dead_code)]
 mod owner;
