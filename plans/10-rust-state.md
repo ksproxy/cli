@@ -18,6 +18,14 @@ Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file s
 - Measured, Linux x64, against Node 26.15.1: `--version` 2.4 ms (128 ms), idle `start` 17 MB (90 MB), program 35 MB, 12 MB as .tar.gz (156 and 49 MB); musl 34 MB and 12.4 MB.
 - For the owner before step 5: `rust/DIFFERENCES.md` (corrected today), first of all the block rule with 1,100 optional groups, which Node stops by its time limit and Rust runs; and the musl points (four POSIX TZ names an hour ahead in winter, two name servers that disagree, 48 of 60 addresses, a directory-service user without HOME).
 
+**The owner, 2026-12-24 about 15:30 UTC: "I will test later once, let complete all the items of the plan".** So his Mac try and the Mac run come once, at the end. In work since then, all on branches whose names start with `rust`, nothing published:
+
+- Node 0.29.0 is on `main` (the ping, kinds of the user's own, cassandra, oracle, mssql, screen changes). Rust gets it: the trunk session merges `main` into `rust-trunk-029`, records the answers anew, writes `rust/PORT-029.md` with the split into leaves (`rust-029-NAME`); then leaf sessions at once, Opus reviews, the join.
+- `rust-release`: the launcher, the four platform packages, the build script and the release workflow of section 8. Prepared only.
+- `rust-docs`: the documents and `docs/LOGIC.md` for the Rust program, and `site/preview-rust.html` for the owner.
+- `rust-tests-certain`: the tests that can fail by chance, and the two cases without a test.
+- Each part of step 5 itself (a publish, a tag, `rust` into `main`) still needs his own yes.
+
 ## In one look (state at the pause, older)
 
 | Step of plan 10 | State |
