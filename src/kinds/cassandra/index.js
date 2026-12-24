@@ -146,10 +146,9 @@ function decide(target, input) {
   return { ...decideNamed(words, target.allow, () => withAt(refusal, [0])), argv: words };
 }
 
-// The opening line of the SQL kinds, without a keyspace that the entry does not name, and without "TLS off": a plain
-// connection names no TLS.
+// The opening line of the SQL kinds, without a keyspace that the entry does not name.
 function openingMessage(target, ctx) {
-  const line = kind.openingMessage(target, ctx).replace(/, TLS off$/, '');
+  const line = kind.openingMessage(target, ctx);
   return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
 }
 
