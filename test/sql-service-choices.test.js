@@ -351,3 +351,52 @@ test('cqlshBin, sqlcmdBin and sqlplusBin: the override for tests, else the clien
     assert.equal(typeof bin(), 'string');
   }
 });
+
+const scriptedRun = (run) => () => ({ fixedArgs: ['--host', 'x'], words: [], input: JSON.stringify(run) });
+
+test('a kind says which text of a failed run is its error, at open and in the doctor check', async () => {
+  const invocation = scriptedRun({ out: 'certificate verify failed\n', code: 1 });
+  const verified = { ...PLAIN, invocation };
+  const checked = async (spec) => {
+    const kind = sqlServiceKind(spec);
+    const target = check(kind, entry({ database: 'shop', tls: 'verify' }));
+    const opened = await kind.open(target, ctxOf(world()));
+    return [opened, await kind.doctor({ target, program: fake }, ctxOf(world()))];
+  };
+  const [opened, doctor] = await checked(verified);
+  assert.equal(opened.ok, true);
+  assert.equal(doctor.detail, 'plainsql exited with code 1');
+  const [failed, told] = await checked({ ...verified, errorText: (result) => result.stdout });
+  assert.deepEqual(failed, { ok: false, error: 'the server\'s TLS certificate did not verify' });
+  assert.equal(told.detail, 'the server\'s TLS certificate did not verify');
+  const refused = { ...PLAIN, invocation: scriptedRun({ out: 'connection refused\n', code: 1 }), errorText: (result) => result.stdout };
+  assert.equal((await checked(refused))[1].detail, 'connection refused');
+});
+
+test('a tls that an entry cannot write, off, names no TLS failure', async () => {
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
+    invocation: () => ({ fixedArgs: ['--host', 'x'], words: [], input: 'no tls' }),
+  });
+  const target = check(kind, entry({ database: 'shop' }));
+  assert.equal((await kind.open(target, ctxOf(world()))).ok, true);
+  assert.equal((await kind.doctor({ target, program: fake }, ctxOf(world()))).detail, 'plainsql exited with code 1');
+});
+
+test('a kind says what writes on a read-only target, in the decision and in the warnings of its rules', () => {
+  const kind = sqlServiceKind({ ...PLAIN, writing: (words) => (words[0] === 'select' ? 'select' : undefined) });
+  const target = check(kind, entry({ database: 'shop', allow: ['select 1', 'delete from t'] }));
+  assert.equal(kind.decide(target, 'select 1').reason, '"select" can change data or the schema, and this target is read-only');
+  assert.equal(kind.decide(target, 'delete from t').allowed, true);
+  assert.match(kind.ruleWarnings(target)[0], /^allow\[0\]: /);
+  assert.equal(kind.ruleWarnings(target).length, 1);
+});
+
+test('a kind gives the line of the agent notes about the text of a statement', () => {
+  const kind = sqlServiceKind({ ...PLAIN, textLine: (target) => `- Text of ${target.name}.` });
+  const lines = kind.agentSection(check(kind, entry({ database: 'shop' }))).split('\n');
+  assert.ok(lines.includes('- Text of shop.'));
+  assert.equal(lines.filter((line) => line.startsWith('- One statement of plain SQL')).length, 0);
+  assert.ok(plain.agentSection(plainTarget()).includes('\n- One statement of plain SQL: a `;` only at the very end,'));
+});
