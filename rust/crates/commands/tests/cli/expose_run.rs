@@ -53,11 +53,7 @@ impl Served {
     // `ksproxy expose LIST`, with a token that is there before.
     async fn new(w: &World, list: &str, env: Env) -> Served {
         let token = ksp_wire::token::new_token(&w.env, ksp_base::time::now_ms()).unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = crate::ports::free_port();
         let out = Arc::new(Keep::default());
         let err = Arc::new(Keep::default());
         let signals = ProcessSignals::listen().unwrap();

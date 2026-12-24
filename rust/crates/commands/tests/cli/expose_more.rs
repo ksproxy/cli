@@ -15,6 +15,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 
 use crate::common::{World, host};
+use crate::doctor::until;
+use crate::ports::free_port;
 
 const EXPOSE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/expose-ssh.sh");
 const TLS_CRT: &str = include_str!("expose-tls.crt");
@@ -50,11 +52,6 @@ pub(crate) fn session(world: &World) {
         "cwd": world.at("proj"), "path": "/usr/bin:/bin", "protected": [], "state": "up"});
     let targets = json!([ssh("web1"), ssh("db1"), local]);
     world.session("st/session", targets);
-}
-
-pub(crate) fn free_port() -> u16 {
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    taken.local_addr().unwrap().port()
 }
 
 /// A stream that keeps what is written, and that can be closed.
@@ -331,6 +328,11 @@ async fn a_list_the_lines_the_log_rows_the_calls_and_ctrl_c() {
         ])
     );
     let exposed_row = |count: &str| row("session_exposed", format!("{count} on 127.0.0.1:{port}"));
+    // The rows come after the token lines.
+    until("the rows", || {
+        world.exists(STAGING_LOG) && !rows(&world, STAGING_LOG).is_empty()
+    })
+    .await;
     assert_eq!(rows(&world, LOG), [exposed_row("2 of 3 targets")]);
     assert_eq!(rows(&world, STAGING_LOG), [exposed_row("all 1 target")]);
 

@@ -79,12 +79,13 @@ impl World {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_speaks_on_standard_input_and_output_and_says_the_rest_on_standard_error() {
-    let inventory = json!({"local": [{"name": "work", "cwd": "/usr", "allow": ["true"]}]});
+    // Not "/usr": PATH entries in a local folder are left out, and a Mac has true in /usr/bin only.
+    let inventory = json!({"local": [{"name": "work", "cwd": "/usr/share", "allow": ["true"]}]});
     let world = World::new("mcp", &inventory);
     let dir = ksp_base::paths::session_dir(&world.env).unwrap();
     ksp_base::paths::ensure_dir(&dir).unwrap();
     let session = json!({"version": 1, "pid": std::process::id(), "startedAt": "2026-12-05T00:00:00.000Z",
-        "targets": [{"kind": "local", "name": "work", "description": "", "allow": ["true"], "cwd": "/usr",
+        "targets": [{"kind": "local", "name": "work", "description": "", "allow": ["true"], "cwd": "/usr/share",
             "path": "/usr/bin:/bin", "protected": [], "state": "up"}]});
     ksp_base::session::write_session(&dir, &session).unwrap();
     // A folder where the log goes: each call says on standard error that it cannot write its line.

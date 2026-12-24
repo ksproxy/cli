@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::common::{Keep, Ran, World, host};
+use crate::ports::free_port;
 use crate::vault::{Drill, Vault, lock};
 
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/ssh-master.sh");
@@ -1204,11 +1205,11 @@ async fn a_port_forward_with_a_new_server_is_tried_and_with_names_it_is_not() {
             "targets": {"ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}]},
             "portforwards": {
                 "ssh": [
-                    {"name": "db", "host": "bastion1", "to": "db1.example.com:5432", "localPort": 15432},
-                    {"name": "far", "host": "bastion2.example.com", "to": "db1.example.com:5432", "localPort": 15433},
-                    {"name": "through", "target": "web1", "to": "db1.example.com:5432", "localPort": 15434},
+                    {"name": "db", "host": "bastion1", "to": "db1.example.com:5432", "localPort": free_port()},
+                    {"name": "far", "host": "bastion2.example.com", "to": "db1.example.com:5432", "localPort": free_port()},
+                    {"name": "through", "target": "web1", "to": "db1.example.com:5432", "localPort": free_port()},
                 ],
-                "kubernetes": [{"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": 15435}],
+                "kubernetes": [{"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": free_port()}],
             },
         }),
     );
@@ -1289,10 +1290,14 @@ fn alone(name: &str) -> bool {
     let mut env = Env::from_process();
     env.insert(MARK.into(), name.into());
     let program = std::env::current_exe().unwrap();
-    let ran = ksp_base::exec::command(program.to_str().unwrap(), &env)
+    let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+    command
         .args(["--exact", &format!("doctor::{name}"), "--nocapture"])
-        .output()
-        .unwrap();
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    // Under the lock of every spawn: forked beside one, it would hold its pipes until it runs.
+    let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+    let ran = child.wait_with_output().unwrap();
     let out = String::from_utf8_lossy(&ran.stdout);
     assert!(
         ran.status.success() && out.contains("1 passed"),
@@ -1671,7 +1676,7 @@ async fn doctor_ends_only_once_the_connection_of_a_first_server_is_closed() {
     // A port forward through a new server: no target holds its connection.
     w.project(
         "shop",
-        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": 15432}]}}),
+        json!({"portforwards": {"ssh": [{"name": "db", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": free_port()}]}}),
     );
     // Every close from the OK line of the port forward on waits.
     let out = Arc::new(Closing::default());
@@ -1784,7 +1789,7 @@ async fn doctor_warns_once_for_each_old_field_those_of_a_reviewer_and_of_a_port_
         "targets": {"command": [{"name": "report", "program": "true", "allow": ["x"], "env": {"A": {"fromEnv": "OLD_A"}},
             "review": {"reviewer": "r1", "policy": "reads only"}}]},
         "reviewers": {"r1": {"baseUrl": "https://web1.example.com", "model": "m", "keyEnv": "OLD_KEY"}},
-        "portforwards": {"ssh": [{"name": "pf1", "to": "127.0.0.1:5432", "localPort": 18977, "host": "web1.example.com",
+        "portforwards": {"ssh": [{"name": "pf1", "to": "127.0.0.1:5432", "localPort": free_port(), "host": "web1.example.com",
             "identityFile": "/keys/none"}]},
     }));
     let r = w.doctor(&["--all"]).await;

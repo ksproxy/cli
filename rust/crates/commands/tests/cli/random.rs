@@ -79,7 +79,10 @@ fn build(files: &[Value], world: &World) {
             .replace("@BASE@", &world.base)
             .replace("@PID@", &std::process::id().to_string());
         world.put(at, text);
-        world.chmod(at, u32::try_from(one["mode"].as_u64().unwrap_or(0o644)).unwrap());
+        // A file that all may write is made writable by others only: the group of a Mac user has members, so Node
+        // there would name the group too, and the answers were recorded on Linux.
+        let mode = u32::try_from(one["mode"].as_u64().unwrap_or(0o644)).unwrap();
+        world.chmod(at, if mode & 0o002 != 0 { mode & !0o020 } else { mode });
         for folder in Path::new(at)
             .ancestors()
             .skip(1)

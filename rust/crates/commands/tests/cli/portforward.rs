@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::common::{Keep, World, host, kinds};
 use crate::doctor::until;
+use crate::ports::ports;
 use crate::vault::lock;
 
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/ssh-master.sh");
@@ -55,17 +56,9 @@ fn the_recorded_answers_of_the_arguments() {
     assert!(count >= 1, "{count}");
 }
 
-// Ports of this machine that nothing holds now, each another one.
-fn free_ports(count: usize) -> Vec<u16> {
-    let held: Vec<TcpListener> = (0..count).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
-    held.iter().map(|one| one.local_addr().unwrap().port()).collect()
-}
-
 struct Bench {
     world: World,
     ports: Vec<u16>,
-    // The ports are held until a run takes over, so that no other test of the machine gets them meanwhile.
-    held: Mutex<Vec<Option<TcpListener>>>,
 }
 
 impl std::ops::Deref for Bench {
@@ -84,10 +77,7 @@ impl Bench {
         env.insert("KSPROXY_SSH".into(), SSH.into());
         env.insert("KSPROXY_FAKE_LOG".into(), format!("{}/ssh.log", world.base));
         env.insert("NO_COLOR".into(), "1".into());
-        let held: Vec<TcpListener> = (0..3).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
-        let ports = held.iter().map(|one| one.local_addr().unwrap().port()).collect();
-        let held = Mutex::new(held.into_iter().map(Some).collect());
-        let bench = Bench { world, ports, held };
+        let bench = Bench { world, ports: ports(3) };
         bench.inventory(bench.forwards());
         bench
     }
@@ -140,11 +130,10 @@ impl Bench {
 
     // The listener of a port of `ports`, for a test that keeps the port busy.
     fn hold(&self, at: usize) -> TcpListener {
-        lock(&self.held)[at].take().expect("the port is still held")
+        TcpListener::bind(("127.0.0.1", self.ports[at])).expect("the port is free")
     }
 
     fn start_with(&self, args: &[&str], set: Set) -> Run {
-        lock(&self.held).clear();
         let out = Arc::new(Keep::default());
         let err = Arc::new(Keep::default());
         let signals = ProcessSignals::listen().unwrap();
@@ -523,7 +512,7 @@ async fn ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_proje
     w.world.env.insert("KSPROXY_FAKE_MASTERWAIT".into(), wait.clone());
     let pids = w.at("pids");
     w.world.env.insert("KSPROXY_FAKE_PIDLOG".into(), pids);
-    let ports = free_ports(1);
+    let ports = ports(1);
     w.project(
         "ops",
         json!({"portforwards": {"ssh": [{"name": "ops-db", "host": "bastion3.example.com", "to": "192.0.2.50:5432", "localPort": ports[0]}]}}),
@@ -547,7 +536,6 @@ async fn ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_proje
 #[tokio::test(flavor = "multi_thread")]
 async fn an_output_that_is_closed_stops_the_run_with_0() {
     let w = Bench::new();
-    lock(&w.held).clear();
     let out = Arc::new(Closed);
     let mut made = host(Arc::default(), Arc::default());
     made.io.stdout = out;
@@ -635,7 +623,7 @@ async fn a_new_cluster_of_the_port_forwards_is_tried_and_skipped_when_its_proxy_
         .env
         .insert("KSPROXY_KUBECTL".into(), "/nonexistent/kubectl".into());
     w.put("kube.yaml", "apiVersion: v1\n");
-    let ports = free_ports(2);
+    let ports = ports(2);
     w.inventory(json!({"portforwards": {
         "ssh": [{"name": "orders", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": ports[0]}],
         "kubernetes": [{"name": "svc", "kubeconfig": w.at("kube.yaml"), "to": "db.shop.svc:5432", "localPort": ports[1]}],
@@ -687,7 +675,6 @@ async fn at_the_end_each_shared_connection_is_closed_and_no_program_gets_a_crede
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_a_question_of_the_terminal_too() {
     let w = Bench::new();
-    lock(&w.held).clear();
     let terminal = crate::common::no_terminal();
     let signals = ProcessSignals::listen().unwrap();
     let out = Arc::new(Keep::default());
@@ -763,7 +750,7 @@ async fn ctrl_c_ends_a_cluster_that_does_not_start() {
     let mut w = Bench::new();
     let started = w.at("started");
     w.put("kube.yaml", "apiVersion: v1\n");
-    let ports = free_ports(1);
+    let ports = ports(1);
     let kubectl = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/slow-kubectl.sh");
     w.world.env.insert("KSPROXY_KUBECTL".into(), kubectl.into());
     w.world.env.insert("KSPROXY_FAKE_STARTED".into(), started.clone());
