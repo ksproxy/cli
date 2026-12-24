@@ -3,6 +3,7 @@
 //!
 //! ```bash
 //! node random/reader.mjs seed-1 100000 > /tmp/random/1.jsonl
+//! node random/reader.mjs seed-1 100000 cql,tsql,oracle > /tmp/random/2.jsonl
 //! KSPROXY_RANDOM_SQL=/tmp/random cargo test --release -p ksp-sql --test random_reader -- --nocapture
 //! ```
 
@@ -16,7 +17,7 @@ fn files() -> Vec<PathBuf> {
             .expect("the folder")
             .map(|entry| entry.expect("a file").path())
             .collect(),
-        None => ["reader", "connection"]
+        None => ["reader", "dialects", "connection"]
             .iter()
             .map(|name| PathBuf::from(format!("{}/tests/random/{name}.jsonl.gz", env!("CARGO_MANIFEST_DIR"))))
             .collect(),
