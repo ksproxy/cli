@@ -734,3 +734,24 @@ The cases through `start` are the part start.
 | --- | --- |
 | start and doctor warn for the old fields, those of a reviewer and of a port forward too | `doctor_warns_once_for_each_old_field_those_of_a_reviewer_and_of_a_port_forward_too` |
 | doctor reads a source of credentials | `doctor_reads_a_source_of_credentials` |
+
+## 0.29.0: the kinds of the owner (the cases of the commands)
+
+| Case | Covered by |
+| --- | --- |
+| own-kinds-inventory: check, list, validate and doctor work with the own kind of the inventory | `check_list_and_validate_work_with_the_own_kind_of_the_inventory`, `doctor_opens_and_checks_a_target_of_an_own_kind` |
+| own-kinds-inventory: list of an own kind leaves out a project without it, and says when a project has none of its targets | `list_of_an_own_kind_leaves_out_a_project_without_it` |
+| own-kinds-inventory: check with no inventory file, or one that does not load, keeps to the usage or says why | `check_with_no_inventory_file_or_one_that_does_not_load` |
+| own-kinds-inventory: start of another target runs in a project with own kinds, and portforward opens its ports there | parts start and inventory |
+| own-kinds-inventory: the picker shows a group for an own kind, --all takes it, and there is no flag for it | part start |
+| own-kinds-start: validate says that a missing secret of a target of an own kind is missing | `check_list_and_validate_work_with_the_own_kind_of_the_inventory` |
+| own-kinds-start: check of a target of an own kind says whether a command would be allowed | `check_list_and_validate_work_with_the_own_kind_of_the_inventory` |
+| own-kinds-start: the health loop of start and ksproxy status give targetState the kinds that hold the own kind | `status_shows_the_label_of_an_own_kind_that_the_session_names`; the health loop: part start |
+| own-kinds-start: session.json names the own kinds; a session without one has no kinds field | part start |
+| own-kinds-review: check of a target of an own kind with a review says that a running session asks the reviewer | `check_of_a_reviewed_target_of_an_own_kind_says_that_a_session_asks_the_reviewer` |
+| own-kinds-review: in a started session the reviewer of a target of an own kind decides | parts start and wire |
+| own-expose: expose gives such a word to the usage | `expose_shows_the_usage_for_a_word_that_is_no_kind_of_the_project` |
+| own-doc: every sample call of the page is decided as the page says | `every_sample_call_of_the_page_of_own_kinds_is_decided_as_the_page_says` |
+| own-doc: every inventory passes the validation; each refusal text is what the code says | parts inventory and base |
+| doctor.js: `checking: true` | `every_open_of_doctor_is_told_that_it_is_checking` |
+| portforward-cli.js: the printers are verbose | `portforward.rs`, the cases with a DOWN line (they tell the difference once part log is merged) |

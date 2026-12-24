@@ -1,0 +1,261 @@
+name: release-rust
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Check the tag against package.json and Cargo.toml
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e '
+          import fs from "node:fs";
+          import { checkedVersion } from "./scripts/build-rust.mjs";
+          const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          checkedVersion(version, fs.readFileSync("rust/Cargo.toml", "utf8"));
+          if (process.env.TAG !== `v${version}`) throw new Error(`tag ${process.env.TAG} does not match version ${version}`);
+          '
+      - name: Install the toolchain of rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install
+      - name: Test
+        working-directory: rust
+        run: cargo test --workspace --locked --no-fail-fast
+
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            triple: aarch64-apple-darwin
+            runner: macos-15
+          - target: darwin-x64
+            triple: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: linux-x64
+            triple: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            triple: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Install the musl compiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - name: Install the toolchain and the target
+        working-directory: rust
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TRIPLE"
+      - name: Build the program file
+        run: node scripts/build-rust.mjs
+      - name: Try the file as packed
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir unpacked
+          tar -xzf "dist/ksproxy-$TARGET.tar.gz" -C unpacked
+          test -f unpacked/LICENSE
+          test -f unpacked/LICENSE-third-party
+          node scripts/test-binary.mjs unpacked/ksproxy
+          node scripts/test-install.mjs dist
+      - name: Say which macOS the file is for
+        if: runner.os == 'macOS'
+        run: vtool -show-build unpacked/ksproxy
+      - name: Try install.sh against a made-up release
+        run: node --import ./test/guard.js --test test/install-script.test.js
+      - name: Keep the packed file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ksproxy-${{ matrix.target }}
+          path: dist/ksproxy-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  pack:
+    name: pack
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Fetch the program files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ksproxy-*
+          path: dist
+          merge-multiple: true
+      - name: Pack the five npm packages
+        run: node scripts/pack-npm.mjs dist packed
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-packages
+          path: packed
+          if-no-files-found: error
+
+  try:
+    name: try npm on ${{ matrix.runner }}
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Fetch the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-packages
+          path: packed
+      - name: Install them in every way and run them
+        run: node scripts/test-npm.mjs packed
+      - name: Set up the oldest Node.js of the launcher
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.14.0
+      - name: Install them again and run them
+        run: node scripts/test-npm.mjs packed
+
+  publish:
+    name: publish
+    needs: [check, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Use a recent npm
+        run: npm install -g npm@latest
+      - name: Read the version and the npm tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          word="${version#*-}"
+          word="${word%%.*}"
+          if [ "$word" != alpha ] && [ "$word" != beta ]; then
+            echo "version $version is neither an alpha nor a beta" >&2
+            exit 1
+          fi
+          printf 'VERSION=%s\nDIST_TAG=%s\n' "$version" "$word" >> "$GITHUB_ENV"
+      - name: Fetch the program files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ksproxy-*
+          path: dist
+          merge-multiple: true
+      - name: Fetch the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: npm-packages
+          path: packed
+      - name: Sum the program files
+        run: |
+          cd dist
+          sha256sum ksproxy-darwin-arm64.tar.gz ksproxy-darwin-x64.tar.gz ksproxy-linux-x64.tar.gz ksproxy-linux-arm64.tar.gz > SHA256SUMS
+      - name: Publish the platform packages
+        run: |
+          for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            name="@ksproxy/cli-$platform"
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+              echo "$name@$VERSION is on npm already"
+            else
+              npm publish "./packed/ksproxy-cli-$platform-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
+            fi
+          done
+      - name: Wait until all four can be downloaded
+        run: |
+          got="$(mktemp -d)"
+          for platform in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            name="@ksproxy/cli-$platform@$VERSION"
+            tries=0
+            until npm pack "$name" --prefer-online --pack-destination "$got" >/dev/null 2>&1; do
+              tries=$((tries + 1))
+              if [ "$tries" -ge 60 ]; then
+                echo "$name cannot be downloaded" >&2
+                exit 1
+              fi
+              sleep 20
+            done
+          done
+      - name: Publish @ksproxy/cli
+        run: |
+          if npm view "@ksproxy/cli@$VERSION" version >/dev/null 2>&1; then
+            echo "@ksproxy/cli@$VERSION is on npm already"
+          else
+            npm publish "./packed/ksproxy-cli-$VERSION.tgz" --provenance --access public --tag "$DIST_TAG"
+          fi
+      - name: Create GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          files="dist/ksproxy-darwin-arm64.tar.gz dist/ksproxy-darwin-x64.tar.gz dist/ksproxy-linux-x64.tar.gz dist/ksproxy-linux-arm64.tar.gz dist/SHA256SUMS"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
+          else
+            gh release create "$TAG" $files --repo "$REPO" --verify-tag --title "$TAG" --generate-notes --prerelease
+          fi

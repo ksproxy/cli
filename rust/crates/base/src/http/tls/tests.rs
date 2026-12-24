@@ -6,7 +6,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use serde_json::Value;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
@@ -233,4 +233,179 @@ fn the_connections_take_of_node_extra_ca_certs_what_node_takes() {
     }
     std::fs::remove_file(file).unwrap();
     assert!(different.is_empty(), "{different:#?}");
+}
+
+// The connections of the relay of src/kinds/engines/relay.js (`connector`).
+
+fn pem(all: &Value, name: &str) -> String {
+    all["certificates"][name]["pem"].as_str().unwrap().to_owned()
+}
+
+/// `verdict` through `connect_relay`.
+async fn relayed(all: &Value, shown: &[&str], host: &str, roots: RelayRoots<'_>) -> String {
+    let Some((port, task)) = server(all, shown).await else {
+        return "no server".into();
+    };
+    let socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let said = match connect_relay(Box::new(socket), host, roots).await {
+        Ok(mut stream) => {
+            let mut text = String::new();
+            stream.read_to_string(&mut text).await.unwrap();
+            assert_eq!(text, "hi");
+            "ok".to_owned()
+        }
+        Err(error) => tcp::code_of(&error).map_or_else(|| error.to_string(), str::to_owned),
+    };
+    task.abort();
+    said
+}
+
+// The roots of `Only` are all there is, so each recorded case gets with it what Node says with the CAs of the case: no
+// chain of the cases ends at a built-in root.
+#[tokio::test]
+async fn with_the_cas_of_a_file_each_certificate_is_judged_as_node_judges_it_or_more_strictly() {
+    let all = recorded();
+    // The test root as an extra CA of the process: the CAs of a file alone do not take it.
+    trust_the_test_root();
+    let mut odd = Vec::new();
+    for case in all["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let node = case["node"].as_str().unwrap();
+        let want = STRICTER
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map_or(node, |(_, code)| code);
+        let file: String = names(&case["extra"]).iter().map(|one| pem(&all, one)).collect();
+        let host = case["host"].as_str().unwrap();
+        let got = relayed(&all, &names(&case["shown"]), host, RelayRoots::Only(&file)).await;
+        if got != want {
+            odd.push(format!("{name}: {got}, not {want}"));
+        }
+    }
+    assert!(odd.is_empty(), "{odd:#?}");
+}
+
+#[tokio::test]
+async fn without_a_file_the_relay_takes_the_extra_cas_of_the_process() {
+    let all = recorded();
+    trust_the_test_root();
+    let host = "web1.example.com";
+    let got = relayed(&all, &["direct"], host, RelayRoots::DefaultAndSystem).await;
+    assert_eq!(got, "ok");
+    let other = relayed(&all, &["direct"], "web2.example.com", RelayRoots::DefaultAndSystem).await;
+    assert_eq!(other, "ERR_TLS_CERT_ALTNAME_INVALID");
+    let own = relayed(&all, &["own-leaf"], host, RelayRoots::DefaultAndSystem).await;
+    assert_eq!(own, "DEPTH_ZERO_SELF_SIGNED_CERT");
+}
+
+#[tokio::test]
+async fn an_unchecked_relay_takes_any_chain_and_name() {
+    let all = recorded();
+    for (shown, host) in [
+        ("own-leaf", "web1.example.com"),
+        ("past", "web1.example.com"),
+        ("direct", "web2.example.com"),
+        ("direct", "192.0.2.7"),
+        ("direct", "no name"),
+    ] {
+        let got = relayed(&all, &[shown], host, RelayRoots::Unchecked).await;
+        assert_eq!(got, "ok", "{shown} for {host}");
+    }
+}
+
+// The signatures of the handshake are still checked: a server without the key of its certificate is refused.
+#[tokio::test]
+async fn an_unchecked_relay_refuses_a_server_without_the_key_of_its_certificate() {
+    let mut all = recorded();
+    all["certificates"]["direct"]["key"] = all["certificates"]["own-leaf"]["key"].clone();
+    let got = relayed(&all, &["direct"], "web1.example.com", RelayRoots::Unchecked).await;
+    assert_ne!(got, "ok");
+}
+
+#[tokio::test]
+async fn a_relay_names_a_server_that_answers_no_tls() {
+    for answer in [&b"HTTP/1.1 400 Bad Request\r\n\r\n"[..], b"J\0\0\0\x0a8.0.0\0"] {
+        for roots in [RelayRoots::Unchecked, RelayRoots::DefaultAndSystem] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+            let serve = async {
+                let (mut server, _) = listener.accept().await.unwrap();
+                server.write_all(answer).await.unwrap();
+                let mut got = Vec::new();
+                let _ = server.read_to_end(&mut got).await;
+            };
+            let (connected, ()) = tokio::join!(connect_relay(Box::new(socket), "web1.example.com", roots), serve);
+            let code = tcp::code_of(&connected.err().unwrap());
+            assert_eq!(code, Some("ERR_SSL_WRONG_VERSION_NUMBER"));
+        }
+    }
+    // One that only closes is not one of those.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let serve = async { drop(listener.accept().await.unwrap()) };
+    let (connected, ()) = tokio::join!(
+        connect_relay(Box::new(socket), "web1.example.com", RelayRoots::Unchecked),
+        serve
+    );
+    assert_ne!(
+        tcp::code_of(&connected.err().unwrap()),
+        Some("ERR_SSL_WRONG_VERSION_NUMBER")
+    );
+}
+
+/// A server of Node with the certificate and key of `unchecked/NAME.pem`, of the one TLS version `version`: the odd ones
+/// cannot be served by the library here. Its port; it ends when the returned process is dropped.
+async fn node_server(name: &str, version: &str, sigalgs: &str) -> (u16, tokio::process::Child) {
+    let script = "const fs=require('fs');const all=fs.readFileSync(process.argv[1]);\
+        const s=require('tls').createServer({cert:all,key:all,minVersion:process.argv[2],maxVersion:process.argv[2],\
+        ciphers:'DEFAULT@SECLEVEL=0',...(process.argv[3]?{sigalgs:process.argv[3]}:{})},c=>{c.on('error',()=>{});c.end('hi')});\
+        s.listen(0,'127.0.0.1',()=>console.log(s.address().port));";
+    let file = format!("{}/src/http/tls/unchecked/{name}.pem", env!("CARGO_MANIFEST_DIR"));
+    #[allow(clippy::disallowed_methods)] // a stand-in of the test, with the environment of the test
+    let mut child = tokio::process::Command::new("node")
+        .args(["-e", script, &file, version, sigalgs])
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("node");
+    let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let port = lines.next_line().await.unwrap().expect("the port");
+    (port.parse().unwrap(), child)
+}
+
+/// "ok", or why the unchecked relay does not connect.
+async fn unchecked(name: &str, version: &str, sigalgs: &str) -> String {
+    let (port, _server) = node_server(name, version, sigalgs).await;
+    let socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    match connect_relay(Box::new(socket), "db1.example.com", RelayRoots::Unchecked).await {
+        Ok(mut stream) => {
+            let mut said = Vec::new();
+            stream.read_to_end(&mut said).await.unwrap();
+            assert_eq!(said, b"hi");
+            "ok".into()
+        }
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Node (`rejectUnauthorized: false`, 22 and 24) connects in each of these.
+#[tokio::test]
+async fn an_unchecked_relay_takes_a_certificate_that_the_library_cannot_read() {
+    for name in ["v1", "odd"] {
+        for version in ["TLSv1.2", "TLSv1.3"] {
+            assert_eq!(unchecked(name, version, "").await, "ok", "{name} {version}");
+        }
+    }
+}
+
+/// An RSA key of 1024 bits: the library has no check of its RSA-PSS signature (rust/DIFFERENCES.md). A server of TLS 1.2
+/// that signs with PKCS#1 v1.5, as one that knows no PSS does, connects.
+#[tokio::test]
+async fn an_unchecked_relay_takes_a_short_rsa_key_that_signs_without_pss() {
+    for sigalgs in ["RSA+SHA256", "RSA+SHA512"] {
+        assert_eq!(unchecked("small", "TLSv1.2", sigalgs).await, "ok", "{sigalgs}");
+    }
+    for version in ["TLSv1.2", "TLSv1.3"] {
+        assert_ne!(unchecked("small", version, "").await, "ok", "{version}");
+    }
 }

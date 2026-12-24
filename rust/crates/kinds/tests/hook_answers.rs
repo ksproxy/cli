@@ -116,6 +116,7 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
         "checkExtra" => {
             let rule = second["rule"].as_str()?.to_owned();
             let mut decided: Decided = allowlist::Decision::Allowed { rule, trace: None }.into();
+            decided.argv = words(&second["argv"]);
             decided.command = second["command"].as_str().map(str::to_owned);
             decided.prefix = second["prefix"].as_str().map(str::to_owned);
             kind.check_extra(&target()?, &decided).into()
@@ -205,7 +206,14 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
             Ok(address) => address.into(),
             Err(error) => json!({ "error": error }),
         },
-        "valueProblem" => json!(kind.value_problem(&target()?, &env(second)?, a.get(2) == Some(&json!(true)))),
+        // mssql records the system that it decides for.
+        "valueProblem" => match a.get(3).and_then(Value::as_str) {
+            Some(platform) if kind.names().key == "mssql" => {
+                let tunnelled = a.get(2).and_then(|options| options.get("tunnel")) == Some(&json!(true));
+                json!(ksp_sql::mssql::Mssql.value_problem_on(&target()?, &env(second)?, tunnelled, platform))
+            }
+            _ => json!(kind.value_problem(&target()?, &env(second)?, a.get(2) == Some(&json!(true)))),
+        },
         _ => return None,
     })
 }

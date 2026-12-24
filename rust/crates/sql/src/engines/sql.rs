@@ -1,5 +1,5 @@
 //! src/kinds/engines/sql.js, the SQL reader: one statement of plain SQL turned into words, or a refusal for what it
-//! cannot judge. The dialect decides the quotes, the comments and the client words.
+//! cannot judge. The dialect decides the quotes, the comments, the signs of a name and the client words.
 
 mod patterns;
 mod reader;
@@ -15,7 +15,10 @@ pub use rules::{
     value_length,
 };
 pub use sqlite_names::sqlite_name_at;
-pub use words::{Held, called_function, called_functions, head_words, held_start, pairs_at, plain_name, with_first};
+pub use words::{
+    Held, called_function, called_functions, first_in_brackets, for_update_at, head_words, held_start,
+    inline_routine_at, pairs_at, plain_name, sequence_next_at, tsql_statements_at, with_first,
+};
 
 /// The most UTF-8 bytes of a statement or a rule.
 pub const MAX_STATEMENT_BYTES: usize = 16384;
@@ -65,11 +68,161 @@ pub const MYSQL_CLIENT_WORDS: [&str; 29] = [
     "?",
 ];
 
+/// The words that cqlsh takes as its own command at the start of a statement, and ends at a line break. For the kind.
+pub const CQLSH_LINE_WORDS: [&str; 19] = [
+    "help",
+    "?",
+    "consistency",
+    "serial",
+    "describe",
+    "desc",
+    "show",
+    "source",
+    "capture",
+    "login",
+    "debug",
+    "tracing",
+    "expand",
+    "paging",
+    "exit",
+    "quit",
+    "clear",
+    "cls",
+    "history",
+];
+/// The words that each command of sqlcmd starts with, at the start of a line, blanks before them or not: the first words
+/// of the reader. Later on the line they are SQL. The list is for the kind; the reader refuses none of them.
+pub const SQLCMD_COMMANDS: [&[&str]; 8] = [
+    &[":"],
+    &["!", "!"],
+    &["exit"],
+    &["quit"],
+    &["go"],
+    &["reset"],
+    &["ed"],
+    &["on", "error"],
+];
+/// The words that a statement starts with which sqlplus sends to the server, as the reader gives them; sqlplus takes many
+/// other first words as its own commands. For the kind.
+pub const ORACLE_SERVER_STARTS: [&[&str]; 33] = [
+    &["select"],
+    &["with"],
+    &["insert"],
+    &["update"],
+    &["delete"],
+    &["merge"],
+    &["create"],
+    &["alter"],
+    &["drop"],
+    &["truncate"],
+    &["grant"],
+    &["revoke"],
+    &["commit"],
+    &["rollback"],
+    &["savepoint"],
+    &["set", "transaction"],
+    &["set", "role"],
+    &["set", "constraint"],
+    &["set", "constraints"],
+    &["explain"],
+    &["lock"],
+    &["comment"],
+    &["analyze"],
+    &["rename"],
+    &["audit"],
+    &["noaudit"],
+    &["associate"],
+    &["disassociate"],
+    &["flashback"],
+    &["purge"],
+    &["call"],
+    &["validate"],
+    &["("],
+];
+/// The most bytes of the line that sqlplus gets, the statement with its ";": it drops a line of 4999 bytes or more with
+/// exit code 0, and cuts one over 14999 bytes and reads the rest as a new line. For the kind, which checks it.
+pub const ORACLE_LINE_BYTES: usize = 4000;
+/// The words that begin a statement of T-SQL which is not a plain read, or that run or open something inside one.
+pub const TSQL_STATEMENT_WORDS: [&str; 56] = [
+    "insert",
+    "update",
+    "delete",
+    "merge",
+    "into",
+    "exec",
+    "execute",
+    "drop",
+    "create",
+    "alter",
+    "truncate",
+    "use",
+    "set",
+    "declare",
+    "begin",
+    "commit",
+    "rollback",
+    "save",
+    "shutdown",
+    "kill",
+    "dbcc",
+    "backup",
+    "restore",
+    "deny",
+    "grant",
+    "revoke",
+    "waitfor",
+    "enable",
+    "disable",
+    "throw",
+    "raiserror",
+    "print",
+    "if",
+    "while",
+    "goto",
+    "return",
+    "open",
+    "close",
+    "fetch",
+    "bulk",
+    "reconfigure",
+    "checkpoint",
+    "openrowset",
+    "openquery",
+    "opendatasource",
+    "writetext",
+    "updatetext",
+    "send",
+    "receive",
+    "setuser",
+    "dump",
+    "load",
+    "add",
+    "revert",
+    "deallocate",
+    "disk",
+];
+/// The statements of T-SQL that only their first two words show: END also closes a CASE, and GET, MOVE and RENAME are
+/// plain names. {call p} is the call of a procedure as ODBC writes it, beside the {fn ...} of an expression.
+pub const TSQL_STATEMENT_PAIRS: [[&str; 2]; 6] = [
+    ["end", "conversation"],
+    ["get", "conversation"],
+    ["move", "conversation"],
+    ["rename", "object"],
+    ["rename", "database"],
+    ["{", "call"],
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Postgres,
     Mysql,
     Sqlite,
+    /// Cassandra, through cqlsh.
+    Cql,
+    /// SQL Server, through sqlcmd.
+    Tsql,
+    /// Oracle, through sqlplus.
+    Oracle,
 }
 
 impl Dialect {
@@ -78,6 +231,9 @@ impl Dialect {
             "postgres" => Some(Dialect::Postgres),
             "mysql" => Some(Dialect::Mysql),
             "sqlite" => Some(Dialect::Sqlite),
+            "cql" => Some(Dialect::Cql),
+            "tsql" => Some(Dialect::Tsql),
+            "oracle" => Some(Dialect::Oracle),
             _ => None,
         }
     }
@@ -87,6 +243,9 @@ impl Dialect {
             Dialect::Postgres => "postgres",
             Dialect::Mysql => "mysql",
             Dialect::Sqlite => "sqlite",
+            Dialect::Cql => "cql",
+            Dialect::Tsql => "tsql",
+            Dialect::Oracle => "oracle",
         }
     }
 }

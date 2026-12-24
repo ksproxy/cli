@@ -94,7 +94,7 @@ async function openWith(target, { env, secrets = {}, signal = new AbortControlle
 
 test('the kind meets the contract: no flag, the word mcp, and a tool that is never listed but answers', async () => {
   assert.equal(kindByKey('mcp'), mcp);
-  assert.equal(KINDS.at(-1), mcp);
+  assert.equal(KINDS.at(-2), mcp);
   assert.equal(mcp.flag, undefined);
   assert.deepEqual([mcp.key, mcp.label, mcp.word, mcp.noun, mcp.countNoun], ['mcp', 'mcp', 'mcp', 'MCP server', 'MCP server(s)']);
   assert.doesNotThrow(() => checkKind(mcp, KINDS));

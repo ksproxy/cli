@@ -286,7 +286,7 @@ A service target, or a port for yourself, can reach a service inside this cluste
 
 **A moved service.** The traffic of a target goes to the pod that the service names, so an agent that may change the service can point it at a pod of its own. There are two ways out: check the certificate of the service (`"tls": "verify"` for postgres, an `https` URL, and so on), or give the cluster only read rules. Read rules help only while the agent has no shell: an agent with a shell can send any call, a change of the service too, through the kubectl proxy of the cluster target, so then only the certificate check protects the password.
 
-**Health.** Every health round asks the second proxy of a cluster with one GET, of the first route through that cluster, not one for each entry. When it is gone, or the login has ended, the targets through it are `DOWN` with `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev`. Through a cluster that is open for the port forwards only, they are `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line.
+**Health.** Every health round asks the second proxy of a cluster with one GET, of the first route through that cluster, not one for each entry. When it is gone, or the login has ended, the targets through it are `DOWN` with `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev`. Through a cluster that is open for the port forwards only, they are `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](../COMMANDS.md#the-log)).
 
 </details>
 

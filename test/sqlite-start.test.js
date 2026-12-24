@@ -195,7 +195,7 @@ test('start: the health check says why the guard refuses a file here in the DOWN
   fs.mkdirSync(w.env[STATE_KEY], { recursive: true });
   const inState = path.join(w.env[STATE_KEY], 'audit.db');
   fs.writeFileSync(inState, 'x');
-  const run = launch(w, { all: true });
+  const run = launch(w, { all: true, verbose: true });
   await ready(run);
   try {
     fs.renameSync(w.file, `${w.file}.kept`);

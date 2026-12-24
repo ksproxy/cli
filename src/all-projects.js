@@ -2,11 +2,13 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { NAME_RE } from './checks.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
+import { kindsOf, kindsOfSession, ownNameOfTool } from './kinds/own.js';
 import { MAX_NAME } from './kinds/mcp/export.js';
 import { inventoryForTools, mayHaveMcp } from './mcp.js';
 import {
   PROJECT_DEFAULT, PROJECT_RE, inventoryPath, projectsDir, sessionDir, startCommand, withProject,
 } from './paths.js';
+import { liveSession } from './session.js';
 import {
   isProjectFolder, liveSessions, projectFileNames, projectFolders, projectNames,
 } from './projects.js';
@@ -81,23 +83,50 @@ function everyInventory(root) {
   return { projects, problem };
 }
 
+// The kinds of every project in one: those of ksproxy, then one for each name of an own kind, of each project's
+// inventory, or of its session when the inventory cannot be read. There is one tool for a name: its text is the one of
+// the projects when all are equal, else "PROJECT: text" for each.
+function unionKinds({ projects }) {
+  const found = new Map();
+  for (const { project, env, inventory } of projects) {
+    const kinds = inventory === null ? kindsOfSession(liveSession(sessionDir(env))) : kindsOf(inventory);
+    for (const kind of kinds.filter((one) => one.base !== undefined)) {
+      const same = found.get(kind.key) ?? [];
+      found.set(kind.key, [...same, { project: project ?? PROJECT_DEFAULT, kind }]);
+    }
+  }
+  const own = [...found.values()].map((all) => {
+    const [{ kind }] = all;
+    const texts = all.map((one) => one.kind.tool.definition.description);
+    const description = new Set(texts).size === 1 ? texts[0] : all.map((one, i) => `${one.project}: ${texts[i]}`).join(' ');
+    return { ...kind, tool: { ...kind.tool, definition: { ...kind.tool.definition, description } } };
+  });
+  return [...KINDS, ...own];
+}
+
 // The targets of every inventory in one, for toolDefinitions. null, which lists the tool of every kind, when one of them
 // or the projects folder cannot be read.
-function unionOf({ projects, problem }) {
+function unionOf({ projects, problem }, kinds) {
   const inventories = projects.map(({ inventory }) => inventory);
   if (problem !== null || inventories.includes(null)) return null;
-  return Object.fromEntries(KINDS.map(({ key }) => [key, inventories.flatMap((inventory) => inventory[key] ?? [])]));
+  return Object.fromEntries(kinds.map(({ key }) => [key, inventories.flatMap((inventory) => inventory[key] ?? [])]));
 }
 
 // The definition of a fixed tool as this server lists it: the target argument says PROJECT/TARGET, and list_targets takes
 // a project. It is a copy, as the definitions are shared with the servers of one project in the same process.
-function fixedDefinition(definition) {
+function fixedDefinition(definition, kinds) {
   const copy = structuredClone(definition);
   const { properties } = copy.inputSchema;
-  const kind = kindByTool(definition.name);
+  const kind = kindByTool(definition.name, kinds);
   if (kind === undefined) properties.project = { type: 'string', description: PROJECT_ARGUMENT };
   else properties[kind.tool.nameKey].description = TARGET_ARGUMENT;
   return copy;
+}
+
+// The fixed tools for what everyInventory gives, as this server lists them.
+export function fixedTools(known) {
+  const kinds = unionKinds(known);
+  return toolDefinitions(unionOf(known, kinds), [], undefined, kinds).map((definition) => fixedDefinition(definition, kinds));
 }
 
 // The tools that the MCP servers of the running projects give the agent, the default project first, then by project name:
@@ -251,8 +280,10 @@ export function allProjects(env) {
   const projectOfCall = (name, args = {}) => {
     if (name === 'list_targets') return listCall(args);
     const kind = kindByTool(name);
-    if (kind === undefined) return directCall(name, args);
-    const { nameKey } = kind.tool;
+    // The tool of an own kind, NAME_exec, needs no list: the session of the project of the target decides.
+    const own = kind === undefined ? ownNameOfTool(name) : null;
+    if (kind === undefined && own === null) return directCall(name, args);
+    const nameKey = kind?.tool.nameKey ?? 'target';
     if (typeof args[nameKey] !== 'string') return { answer: failed(`invalid arguments: ${nameKey} must be a string`) };
     const parsed = parseName(args[nameKey]);
     if (parsed === null) return { answer: failed(INVALID_TARGET) };
@@ -260,7 +291,7 @@ export function allProjects(env) {
     return {
       project,
       run: runOf({
-        project, target, word: kind.word, gone: notRunningText(root, project),
+        project, target, word: kind?.word ?? own, gone: notRunningText(root, project),
       }, name, { ...args, [nameKey]: target }),
     };
   };
@@ -270,7 +301,7 @@ export function allProjects(env) {
     tools() {
       const known = everyInventory(root);
       return [
-        ...toolDefinitions(unionOf(known)).map(fixedDefinition),
+        ...fixedTools(known),
         ...[...directByName(root, known)].map(([name, item]) => directDefinition(name, item)),
       ];
     },

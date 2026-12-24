@@ -340,7 +340,7 @@ mcp   UP       cloudflare  1 of 12 tools
 
 - **Remembered.** Once `UP`, the login is kept in the store ([Logins](../SECRETS.md#logins)). The address holds no token and is never written to the audit log.
 - **Later starts** use the remembered login with no browser. The short token (access token) is renewed with the long one (refresh token) when it is about to end, also while `start` runs, and once more after a `401`, with the request sent again once.
-- **When a login ends** ksproxy renews nothing more and sends nothing to that server for the target; the `start` terminal and the audit log get one `DOWN` line at once: `the login ended: log in again`. By itself, ksproxy opens no browser and asks nothing while `start` runs. To log in again: `ksproxy reconnect TARGET` ([After a reconnect](#after-a-reconnect)).
+- **When a login ends** ksproxy renews nothing more and sends nothing to that server for the target; the `start` terminal and the audit log get one `DOWN` line at once: `the login ended: log in again`. The terminal shows that reason with `-v` ([the log](../COMMANDS.md#the-log)). By itself, ksproxy opens no browser and asks nothing while `start` runs. To log in again: `ksproxy reconnect TARGET` ([After a reconnect](#after-a-reconnect)).
 - **Dynamic registration only.** A server that offers none gives `the authorization server offers no registration`; a server that needs a client secret refuses the registration or the code. For such a server keep `"login": "token"` with a token you make yourself.
 
 > [!NOTE]

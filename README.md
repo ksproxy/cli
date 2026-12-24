@@ -43,7 +43,8 @@ npm install -g @ksproxy/cli
 <details>
 <summary>More requirements and install from a checkout</summary>
 
-- **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlite3` 3.37 or later, `mongosh`, the Kafka clients.
+- **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlplus`, `sqlite3` 3.37 or later, `cqlsh` of Apache Cassandra, `mongosh`, the Kafka clients, Microsoft's Go `sqlcmd` 1.10.0 or later.
+- **With npm:** Node.js 22.14 or later (on Node.js 23: 23.7 or later) starts the program, and `env -S` is needed (macOS, or GNU coreutils 8.30 or later).
 - **The web page on Linux** (`start --view`) needs kernel 5.13 or later with Landlock. Everything else works without it.
 - **From a checkout:** [docs/INSTALL.md](docs/INSTALL.md#from-a-checkout).
 
@@ -117,14 +118,15 @@ The inventory lists your targets by kind, under `targets`:
 }
 ```
 
-- **Settings of the whole file** stand beside `targets`, not in it: `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Settings of the whole file** stand beside `targets`, not in it: `kinds`, `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Kinds of your own:** `kinds` gives one of your programs its own name, group and tool, such as `shop_exec` ([docs/kinds/own.md](docs/kinds/own.md)).
 - **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the keys to move.
-- **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **Strict inventory:** an unknown key is an error, and so is a key written twice in any object of the file, so a typo never drops a restriction. A missing `allow` refuses everything.
 
 <details>
-<summary>The fourteen kinds and their flags</summary>
+<summary>The seventeen kinds and their flags</summary>
 
-Fourteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
+Seventeen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp` and `mssql`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `oracle`, `cassandra`, `mcp` and `mssql` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `oracle`, `redis`, `mongodb`, `cassandra` or `mssql` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
 
 </details>
 

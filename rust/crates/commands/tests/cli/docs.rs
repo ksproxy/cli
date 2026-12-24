@@ -77,6 +77,8 @@ fn every_kind_has_its_page_and_no_page_names_a_kind_that_does_not_exist() {
                 .strip_suffix(".md")
                 .map(str::to_owned)
         })
+        // The page of the kinds of the owner, which are no kinds of ksproxy (tests/cli/own.rs checks it).
+        .filter(|name| name != "own")
         .collect();
     pages.sort();
     let mut keys: Vec<String> = all().iter().map(|kind| kind.names().key.to_owned()).collect();

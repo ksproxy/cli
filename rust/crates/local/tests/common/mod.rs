@@ -101,6 +101,7 @@ fn open(target: &Value, ctx: &Value) -> Value {
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     match now(LocalKind.open(&target, ctx)) {
         Ok(opened) if opened.notes.is_empty() => json!({ "ok": true, "extras": opened.extras }),

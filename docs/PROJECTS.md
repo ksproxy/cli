@@ -159,7 +159,7 @@ The projects are `default`, when `inventory.json` exists, and each file in `proj
 - **`ksproxy doctor --all-projects`** checks every project that does not run. A running project has the line `SKIPPED already running (pid N)`, not a failure. See [DOCTOR.md](DOCTOR.md#a-project-with-a-running-session).
 
 > [!WARNING]
-> **A broken inventory of a running project** (cannot be read, is not JSON, or has a list or setting twice) hides which files and ports it uses. To be safe, `start` then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
+> **A broken inventory of a running project** (cannot be read, is not JSON, or has a key written twice) hides which files and ports it uses. To be safe, `start` then opens no `local` target, no Kubernetes cluster and no `sqlite` target with a file on this machine in the other projects. A project that has only such targets is left out.
 
 <details>
 <summary>Extra CA files, the picker, kind flags, doctor, the name `default`, and what "nothing to open" means</summary>
@@ -207,7 +207,7 @@ project shop
 - **Order.** The default inventory comes first, then each project by name. A default inventory that does not exist is left out. Targets keep the order of the inventory.
 - **No inventory file at all:** `no inventory — run: ksproxy init`, exit 1.
 - **Usage errors (exit 2):** a word that is not a kind, a second word, an unknown option, or a list of projects such as `--project a,b` (`a list of projects works only with start`; as for every command but `start`, `doctor`, `portforward` and `expose`).
-- **The kinds,** in this order, by the key of the kind: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`. A project without any target shows `(no targets)`.
+- **The kinds,** in this order, by the key of the kind: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp`, `mssql`. A project without any target shows `(no targets)`.
 - **The short words** that `ksproxy check` takes also work: `kube`, `es`, `mq`, `pg`, `mongo`.
 - **Errors in the files** give exit code 1 in each case:
   - Without `--project`, a file that cannot be read or is not valid gives one line, `project NAME: ` and the reason. The other projects are still listed.
@@ -301,7 +301,7 @@ Nothing is shared between two project files, with the exceptions below. A target
 <summary>More on CA files, ports and unreadable files</summary>
 
 - **CA files, by command:** `ksproxy doctor` trusts the files of every inventory it loaded, once. A run of one project trusts that project's `extraCaFiles` and the files of the flag. With `--all-projects`, a project that is skipped adds none, and a project that has targets adds its files also when none of its targets opened.
-- **When another inventory file cannot be read or is not valid JSON,** `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice at the top level or in `targets`, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`.
+- **When another inventory file cannot be read or is not valid JSON,** `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice in any object of the file, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`, or `: "allow" is written twice, again at line 12, column 7: keep one`.
 - **Port forwards:** the `localPort` of a port forward, and the `tunnel.localPort` of a new cluster of the section `portforwards`, are compared with the other inventory files and with the live sessions of the other projects (see [TUNNELS.md](PORTFORWARDS.md#in-short)).
 - **Kept from local targets:** the kubeconfig of a new cluster, and the `identityFile` and the known hosts files of a new server or of the `tunnel` of a new cluster, in another inventory file are kept from local targets, as those of a target are, also when that file is not valid.
 

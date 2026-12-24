@@ -369,7 +369,7 @@ fn count(text: &str, check: impl Fn(&str) -> bool) -> usize {
 }
 
 fn refused_row(row: &str) -> bool {
-    row == format!("mcp cloudflare DOWN {TOKEN_REFUSED}")
+    row == "mcp cloudflare DOWN"
 }
 
 fn pings(served: &Served) -> usize {
@@ -548,7 +548,8 @@ async fn a_ping_that_meets_the_refusal_gives_one_down_line_also_after_another_re
     assert_eq!(cloudflare.server.requests().len(), sent, "no ping after the refusal");
     assert_eq!(downs(&world.env, "cloudflare").len(), 2);
     assert_eq!(backs(&world.env, "cloudflare"), 0);
-    assert_eq!(count(&run.err.text(), refused_row), 1);
+    // The failed ping, then the refusal.
+    assert_eq!(count(&run.err.text(), refused_row), 2);
     assert_eq!(
         mcp_call(&world, &kinds, "cloudflare", json!({})).await,
         refused_at_once("cloudflare", "mcp")
@@ -839,7 +840,7 @@ async fn a_refusal_while_the_session_is_written_makes_record_file_and_one_down_l
     );
     assert_eq!(downs(&world.env, "atfiles"), [TOKEN_REFUSED]);
     assert!(position(&world, "target_down", Some("atfiles")) > position(&world, "session_start", None));
-    let row = format!("rfs atfiles DOWN {TOKEN_REFUSED}");
+    let row = "rfs atfiles DOWN";
     // The row comes by the follower of the log, a moment after the start is ready.
     until("the DOWN row", || count(&run.err.text(), |line| line == row) > 0).await;
     assert_eq!(count(&run.err.text(), |line| line == row), 1, "{}", run.err.text());

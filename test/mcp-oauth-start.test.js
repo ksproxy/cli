@@ -464,7 +464,7 @@ test('while open: a call renews first when the short token is due, a 401 renews 
   const refused = await call(w);
   assert.equal(refused.isError, true);
   assert.deepEqual(refused, { text: `exit code: 1\n--- stderr ---\n${REFUSED}`, isError: true });
-  assert.equal(lines(run.proc.stderr.text).filter((line) => new RegExp(`mcp +cloudflare +DOWN +${ENDED}$`).test(line)).length, 1);
+  assert.equal(lines(run.proc.stderr.text).filter((line) => /mcp +cloudflare +DOWN$/.test(line)).length, 1);
   assert.deepEqual(opener.opened, []);
   assert.ok(!run.proc.stderr.text.includes(PASTE));
   assert.equal(await stop(run), 0);
@@ -1240,7 +1240,7 @@ test('start: a browser login refused while open gives one DOWN line with the end
   const {
     w, run, session, cloudflare,
   } = await refusedWhileOpen();
-  const downLine = new RegExp(`mcp +cloudflare +DOWN +${ENDED}$`);
+  const downLine = /mcp +cloudflare +DOWN$/;
   assert.equal(lines(run.proc.stderr.text).filter((line) => downLine.test(line)).length, 1);
   const now = JSON.parse(fs.readFileSync(path.join(w.stateDir, 'session', 'session.json'), 'utf8'));
   const expected = structuredClone(session);
@@ -1281,7 +1281,7 @@ test('start: after a browser login is refused nothing is renewed, asked, opened 
   assert.ok(!run.proc.stderr.text.includes(PASTE));
   // Its UP row of the table, then its one DOWN log line.
   assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
-  assert.equal(lines(run.proc.stderr.text).filter((line) => / DOWN /.test(line) && line.includes('cloudflare')).length, 1, 'its one DOWN');
+  assert.equal(lines(run.proc.stderr.text).filter((line) => / DOWN$/.test(line) && line.includes('cloudflare')).length, 1, 'its one DOWN');
   assert.equal(await stop(run), 0);
   assert.deepEqual(w.tokens().slice(tokens), []);
 });

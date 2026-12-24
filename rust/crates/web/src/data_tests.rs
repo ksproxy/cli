@@ -249,6 +249,7 @@ fn target_view(name: &str, state: &'static str, other_rules: bool) -> TargetView
         name: name.into(),
         state,
         other_rules,
+        own: None,
     }
 }
 
@@ -1821,4 +1822,108 @@ fn a_broken_inventory_shows_at_most_max_targets_of_all_its_kinds() {
     let project = w.project("shop");
     assert!(project.error.is_some());
     assert_eq!(project.targets.len(), MAX_TARGETS);
+}
+
+fn own_of(label: &str) -> Option<Own> {
+    Some(Own {
+        label: label.into(),
+        base: "command".into(),
+    })
+}
+
+// An inventory with a target of an own kind. With `broken`, a file that is not valid: web1 has no host.
+fn own_world(broken: bool) -> World {
+    let mut web = json!({"name": "web1", "allow": ["uptime"]});
+    if !broken {
+        web["host"] = "web1.example.com".into();
+    }
+    let shop = json!({"name": "shop-eu", "allow": ["orders list"], "env": {"T": {"fromEnv": "T_EU"}}});
+    world_in(
+        &[(
+            "default",
+            json!({"kinds": {"shop": {"program": "shopctl"}}, "targets": {"shop": [shop], "ssh": [web]}}),
+        )],
+        "state",
+    )
+}
+
+#[test]
+fn a_file_with_own_kinds_that_the_page_cannot_validate_still_shows_their_targets() {
+    let w = own_world(true);
+    let found = read_projects(&kinds(), &w.env, None);
+    let project = &found.projects[0];
+    assert!(project.error.is_some());
+    let items: Vec<_> = project
+        .targets
+        .iter()
+        .map(|t| (t.item.kind.as_str(), t.own.clone(), t.name.as_deref()))
+        .collect();
+    assert_eq!(
+        items,
+        [("ssh", None, Some("web1")), ("shop", own_of("shop"), Some("shop-eu"))]
+    );
+    // The fields are those of command.
+    assert_eq!(project.targets[1].item.base.as_deref(), Some("command"));
+}
+
+#[test]
+fn a_valid_file_with_own_kinds_shows_their_targets_with_label_base_and_fields() {
+    let w = own_world(false);
+    let found = read_projects(&kinds(), &w.env, None);
+    let project = &found.projects[0];
+    assert_eq!(project.error, None);
+    let own = project.targets.iter().find(|t| t.item.kind == "shop").unwrap();
+    assert_eq!(
+        (own.own.clone(), own.name.as_deref()),
+        (own_of("shop"), Some("shop-eu"))
+    );
+    let fields: Vec<_> = crate::fields::fields_of(&own.item)
+        .into_iter()
+        .map(|row| (row.name, row.value))
+        .collect();
+    assert_eq!(fields, [("env.T".to_string(), "T_EU".to_string())]);
+    let written = own.written().map(|written| Value::Object(written.clone()));
+    let tree = crate::fields::json_of(&own.item, written.as_ref());
+    assert_eq!(tree["env"]["T"]["fromEnv"], "T_EU");
+}
+
+#[test]
+fn a_session_shows_its_own_targets_with_the_label_of_the_session() {
+    let w = own_world(false);
+    let record = |kind: &str, name: &str| json!({"kind": kind, "name": name, "description": "", "allow": ["orders list"], "state": "up"});
+    let dir = paths::session_dir(&w.own(None)).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = json!({
+        "pid": me(), "startedAt": "now", "kinds": [{"name": "shop", "label": "sh"}],
+        "selected": [{"kind": "shop", "name": "shop-eu"}, {"kind": "shop", "name": "shop-us"}],
+        "targets": [record("shop", "shop-eu"), record("nope", "x")],
+    });
+    std::fs::write(js::path::join(&[&dir, SESSION_FILE]), js::stringify(&session)).unwrap();
+    let found = read_projects(&kinds(), &w.env, None);
+    let views = session_targets(&kinds(), &w.env, &found.projects[0]);
+    let shown: Vec<_> = views
+        .iter()
+        .map(|t| (t.kind.as_str(), t.own.clone(), t.name.as_str(), t.state))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("shop", own_of("sh"), "shop-eu", "up"),
+            ("shop", own_of("sh"), "shop-us", "skipped")
+        ]
+    );
+}
+
+// The log reads the own kinds from the object it is given, as lineSubjects of Node does: without them the selection of a
+// session that names an own target is thrown away.
+#[test]
+fn the_object_that_line_subjects_is_given_holds_the_kinds_of_the_session() {
+    let own = json!([{"name": "shop", "label": "sh"}]);
+    let selected = json!([{"kind": "shop", "name": "shop-eu"}]);
+    let session = json!({"kinds": own, "selected": selected, "targets": [], "pid": 1});
+    assert_eq!(
+        Value::Object(listed(&session, Vec::new())),
+        json!({"selected": selected, "kinds": own, "targets": []})
+    );
+    assert_eq!(Value::Object(listed(&json!({}), Vec::new())), json!({"targets": []}));
 }

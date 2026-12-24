@@ -85,6 +85,8 @@ pub struct TargetContext {
     pub reconnect: bool,
     pub verbose: bool,
     pub in_screen: bool,
+    /// As in `OpenCtx`: `ksproxy doctor`.
+    pub checking: bool,
     /// `host.limits` of a test: the close limit of each kind by its name, and `tunnelCloseMs`.
     pub close_limits: BTreeMap<String, Duration>,
     pub tunnel_close: Option<Duration>,
@@ -109,6 +111,7 @@ impl TargetContext {
             reconnect: false,
             verbose: false,
             in_screen: false,
+            checking: false,
             close_limits: BTreeMap::new(),
             tunnel_close: None,
         }
@@ -536,6 +539,7 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
             extra_ca_bundle: context.extra_ca_bundle.as_deref(),
             verbose: context.verbose,
             in_screen: context.in_screen,
+            checking: context.checking,
         };
         kind.open(target, ctx).await
     };
@@ -552,8 +556,8 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
         }
         Err(failed) => {
             shut(made_tunnel).await;
-            // At a reconnect, an open that failed once the stop fired ended at the stop.
-            if reconnect && *context.stop.borrow() {
+            // An open that says that a stop ended it, and at a reconnect any open that failed once the stop fired.
+            if failed.late || (reconnect && *context.stop.borrow()) {
                 return OpenResult::Late;
             }
             // A secret that the open gave to the server: the way out to replace it, said as one line of its own.

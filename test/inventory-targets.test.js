@@ -313,16 +313,16 @@ const REPEATED = [
   ...KINDS.map(({ key }) => [`{"targets": {\n"${key}": ${JSON.stringify(MINIMAL[key])},\n"${key}": []}}`, AGAIN(key, IN, 3, 1)]),
   ...SETTINGS.flatMap((key) => ['', '"ssh": [],', '"targets": {},'].map((rest) => [`{${rest}"${key}": 1,\n"${key}": {}}`, AGAIN(key, '', 2, 1)])),
 ];
-// Files with a key that stands twice deeper in the file: they are read as before, and the last one counts.
+// Files with a key that stands twice deeper in the file, then the key and its column.
 const REPEATED_DEEPER = [
-  '{"targets": {"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}}',
-  '{"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}',
-  '{"ssh": [], "reviewers": {"r1": {}, "r1": {"baseUrl": "https://review.example.com/v1", "model": "m", "keyEnv": "REVIEW_KEY"}}}',
+  ['{"targets": {"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}}', 'name', 39],
+  ['{"ssh": [{"name": "web1", "name": "web2", "host": "web.example.com"}], "redis": []}', 'name', 27],
+  ['{"ssh": [], "reviewers": {"r1": {}, "r1": {"baseUrl": "https://review.example.com/v1", "model": "m", "keyEnv": "REVIEW_KEY"}}}', 'r1', 37],
 ];
 // The same key in two objects is no key written twice.
 const NOT_REPEATED = ['{"targets": {"ssh": []}, "secrets": {}, "reviewers": {}}', '{"ssh": [], "targets": {"ssh": []}}', '{"targets": {"targets": {"targets": 1}}}'];
 
-test('a file with a key twice at the top level or in "targets" is refused with the key and its place, in both forms', async () => {
+test('a file with a key written twice is refused with the key and its place, in both forms', async () => {
   const w = await world();
   const load = (text) => {
     writeText(w, null, text);
@@ -333,9 +333,12 @@ test('a file with a key twice at the top level or in "targets" is refused with t
     assert.equal(repeatedKeyProblem(text), problem);
     assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`, text.slice(0, 80));
   }
-  for (const text of [...REPEATED_DEEPER, ...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
-  assert.deepEqual(REPEATED_DEEPER.slice(0, 2).map((text) => load(text).ssh[0].name), ['web2', 'web2']);
-  assert.equal(load(REPEATED_DEEPER[2]).reviewers.r1.model, 'm');
+  for (const text of [...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
+  for (const [text, key, column] of REPEATED_DEEPER) {
+    const problem = `"${key}" is written twice, again at line 1, column ${column}: keep one`;
+    assert.equal(repeatedKeyProblem(text), problem);
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`);
+  }
   // No value of the file is in the text.
   const value = 'made-up-value';
   for (const text of [`{"ssh": ["${value}"], "ssh": "${value}", "${value}": 1}`, `{"targets": {"ssh": ["${value}"], "ssh": "${value}"}, "${value}": 1}`]) {
@@ -432,7 +435,16 @@ const naming = (of) => ({
   mysql: [{
     name: 'crm-db', host: 'crm.example.com', database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', tls: 'verify', caFile: of('my-ca'),
   }],
+  oracle: [{
+    name: 'erp-db', host: 'db.example.com', service: 'ERPPDB1', user: 'agent_ro', passwordEnv: 'ERP_DB_PASSWORD', tls: 'verify', caFile: of('ora-ca'),
+  }],
+  mssql: [{
+    name: 'sales-db', host: 'sales.example.com', database: 'sales', user: 'agent_ro', passwordEnv: 'SALES_DB_PASSWORD', caFile: of('ms-ca'),
+  }],
   kafka: [{ name: 'events', bootstrap: 'kafka1.example.com:9093', clientConfig: of('client') }],
+  cassandra: [{
+    name: 'events-db', host: 'events.example.com', keyspace: 'events', user: 'agent_ro', passwordEnv: 'EVENTS_DB_PASSWORD', caFile: of('cass-ca'),
+  }],
   portforwards: {
     ssh: [{
       name: 'admin-ui', to: 'admin.example.com:8080', localPort: 18444, host: 'bastion3', identityFile: of('forward'), options: knownHosts(of('forward-hosts')),
@@ -446,7 +458,7 @@ const naming = (of) => ({
   extraCaFiles: [of('ca')],
 });
 const NAMED = [
-  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'client', 'forward', 'forward-hosts', 'forward-kube',
+  'ssh', 'ssh-hosts', 'kube-config', 'kube', 'kube-hosts', 'redis', 'redis-hosts', 'pg-ca', 'my-ca', 'ora-ca', 'client', 'cass-ca', 'ms-ca', 'forward', 'forward-hosts', 'forward-kube',
   'forward-tunnel', 'ca',
 ];
 const inFolder = (folder) => naming((name) => `${folder}/${name}`);
@@ -525,8 +537,9 @@ test('the files and the ports of a project that misspells "targets" are kept all
     assert.equal((await cli(w, call)).code, 0, key);
     writeInventory(w, 'ops', { [key]: { ssh: [{ name: 'web1', host: 'web1.example.com', identityFile: file }] } });
     assert.deepEqual(await cli(w, call), { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' }, key);
-    // The project itself is refused, as before.
-    assert.equal((await cli(w, ['list', '--project', 'ops'])).err, `inventory: unknown key "${key}"\n`);
+    // The project itself is refused. "kinds" is a key of the file for the kinds of the owner, so it has a text of its own.
+    const refusal = key === 'kinds' ? 'kinds: "ssh" is a kind of ksproxy itself; choose another name' : `unknown key "${key}"`;
+    assert.equal((await cli(w, ['list', '--project', 'ops'])).err, `inventory: ${refusal}\n`);
   }
 });
 
@@ -575,7 +588,7 @@ test('another project whose file has a key twice: no cluster opens, its variable
   const ports = usedPorts(shop);
   assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: problem });
   assert.equal(portProblem(kube, { proxyPort: 18001 }, ports), `cannot read ${fileOf(w, 'ops')} to check its ports: ${problem}`);
-  const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD'];
+  const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'ERP_DB_PASSWORD', 'EVENTS_DB_PASSWORD', 'SALES_DB_PASSWORD'];
   for (const text of ['{"targets": {"kubernetes": [], "kubernetes": []}}', ...REPEATED.map(([odd]) => odd)]) {
     writeText(w, 'ops', text);
     assert.deepEqual(readableInventories(shop), [{ where: 'project web', raw: moved(inFolder('/k')) }], text.slice(0, 80));
@@ -646,7 +659,7 @@ test('the ports that another project names count as used in the new form and in 
 
 test('everyCredential names the variables of another project in both forms; a file that is not valid names none, as before', async () => {
   const w = await world();
-  const names = ['REVIEW_KEY', 'BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD'];
+  const names = ['REVIEW_KEY', 'BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'ERP_DB_PASSWORD', 'EVENTS_DB_PASSWORD', 'SALES_DB_PASSWORD'];
   const raw = { ...inFolder('/k'), reviewers: { r1: { baseUrl: 'https://review.example.com/v1', model: 'm', keyEnv: 'REVIEW_KEY' } } };
   writeInventory(w, 'shop', { targets: { mongodb: [{ name: 'orders', uriEnv: 'ORDERS_URI', database: 'shop' }] } });
   for (const one of [raw, moved(raw)]) {
@@ -675,7 +688,7 @@ test('everyCredential names the variables of a project whose rule has a group wi
 
 test('a command of "secrets" gets no credential variable of another project whose file has the new form', async () => {
   const fakeSecretCmd = fileURLToPath(new URL('./fixtures/fake-secret-cmd.js', import.meta.url));
-  const others = { REVIEW_KEY: 'made-up-review', BILLING_DB_PASSWORD: 'made-up-billing', CRM_DB_PASSWORD: 'made-up-crm' };
+  const others = { REVIEW_KEY: 'made-up-review', BILLING_DB_PASSWORD: 'made-up-billing', CRM_DB_PASSWORD: 'made-up-crm', ERP_DB_PASSWORD: 'made-up-erp' };
   const w = await world({ ...others, OWN_TOKEN: 'made-up-own', FAKE_SECRET_OUT: Buffer.from('made-up-shop-token').toString('base64') });
   w.env.FAKE_SECRET_ENV_FILE = path.join(w.base, 'command-env.json');
   const api = (name, bearerEnv) => ({

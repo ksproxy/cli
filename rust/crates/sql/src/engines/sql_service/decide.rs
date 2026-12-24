@@ -253,7 +253,7 @@ fn sequence_word(words: &[String], dialect: Dialect) -> Option<String> {
 /// The word of a statement that writes, for a read-only target of postgres or mysql, or None. SET STATEMENT ... FOR
 /// writes when the settings before FOR take a value of a sequence, or the statement after FOR writes. One whose FOR
 /// cannot be found for certain gives set when a word follows a FOR.
-pub(super) fn first_writing(words: &[String], dialect: Dialect) -> Option<String> {
+pub fn first_writing(words: &[String], dialect: Dialect) -> Option<String> {
     match held_start(words) {
         Held::Not if writes_data(words) => words.first().cloned(),
         Held::Not => sequence_word(words, dialect),

@@ -24,7 +24,7 @@ use common::{Late, Link, World, diff_kinds};
 
 const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
-fn load(_file: &str) -> Result<Object, InventoryError> {
+fn load(_file: &str) -> Result<(Kinds, Object), InventoryError> {
     Err(InventoryError("not read".to_owned()))
 }
 
@@ -190,7 +190,7 @@ async fn an_error_while_a_message_is_handled_is_an_internal_error() {
         let error = json!({"code": -32603, "message": format!("Internal error: {problem}")});
         assert_eq!(got, json!({"jsonrpc": "2.0", "id": 5, "error": error}));
     }
-    assert_eq!(SERVER_VERSION, "0.28.0");
+    assert_eq!(SERVER_VERSION, env!("CARGO_PKG_VERSION"));
 }
 
 /// An output that fails.
@@ -542,8 +542,9 @@ fn the_list_of_one_project_is_watched_through_its_session() {
     let world = World::new("watch-project");
     let kinds = diff_kinds();
     world.dir.write("cfg/inventory.json", "{}");
-    let load = |_: &str| -> Result<Object, InventoryError> {
-        Ok(js::parse(r#"{"mcp":[{}]}"#).unwrap().as_object().cloned().unwrap())
+    let load = |_: &str| -> Result<(Kinds, Object), InventoryError> {
+        let inventory = js::parse(r#"{"mcp":[{}]}"#).unwrap();
+        Ok((diff_kinds(), inventory.as_object().cloned().unwrap()))
     };
     let mut watch = ListWatch::new(OneList {
         kinds: &kinds,

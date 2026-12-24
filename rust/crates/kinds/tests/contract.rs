@@ -224,6 +224,8 @@ fn every_kind_writes_the_hooks_that_the_kind_of_node_has() {
         differences,
         [
             "kubernetes: Rust only: checkInput",
+            // `ownKind` of Node is in kinds/own.js; here the command kind makes it.
+            "command: Rust only: ownKind",
             "postgres: Rust only: tunnelProblem",
         ]
     );

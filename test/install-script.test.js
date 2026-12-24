@@ -101,18 +101,20 @@ function ksproxy(version) {
 }
 
 // Makes one release in the local folder: the archives, and SHA256SUMS over them.
-function release(m, { version = '0.25.0', names = NAMES, body = ksproxy(version), latest = true, sums } = {}) {
+// A release of Node holds LICENSE-node, one of the Rust version LICENSE-third-party: the script tells them apart by it.
+function release(m, { version = '0.25.0', names = NAMES, body = ksproxy(version), latest = true, sums, rust = false } = {}) {
+  const notices = rust ? 'LICENSE-third-party' : 'LICENSE-node';
   const src = fs.mkdtempSync(path.join(m.root, 'pack-'));
   fs.writeFileSync(path.join(src, 'ksproxy'), body, { mode: 0o755 });
   fs.writeFileSync(path.join(src, 'LICENSE'), 'made up\n');
-  fs.writeFileSync(path.join(src, 'LICENSE-node'), 'made up\n');
+  fs.writeFileSync(path.join(src, notices), 'made up\n');
   const dirs = [path.join(m.releases, 'download', `v${version}`)];
   if (latest) dirs.push(path.join(m.releases, 'latest', 'download'));
   for (const dir of dirs) {
     fs.mkdirSync(dir, { recursive: true });
     const lines = names.map((name) => {
       const file = path.join(dir, name);
-      execFileSync('tar', ['-czf', file, '-C', src, 'ksproxy', 'LICENSE', 'LICENSE-node']);
+      execFileSync('tar', ['-czf', file, '-C', src, 'ksproxy', 'LICENSE', notices]);
       return `${crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}  ${name}`;
     });
     fs.writeFileSync(path.join(dir, 'SHA256SUMS'), sums === undefined ? `${lines.join('\n')}\n` : sums);
@@ -370,15 +372,42 @@ for (const shell of SHELLS) {
     ['Windows', { os: 'MINGW64_NT-10.0-22631' }, /Windows/],
     ['another system', { os: 'FreeBSD' }, /FreeBSD/],
     ['another processor', { arch: 'armv7l' }, /armv7l/],
-    ['Linux with musl', { libc: 'musl libc (x86_64)' }, /musl.*Alpine/],
-    ['macOS 13.4', { os: 'Darwin', arch: 'arm64', macos: '13.4.1' }, /13\.5/],
-    ['macOS 12', { os: 'Darwin', arch: 'arm64', macos: '12.7' }, /13\.5/],
+    ['macOS 10.11 on Intel', { os: 'Darwin', arch: 'x86_64', macos: '10.11.6' }, /10\.12/],
+    ['macOS 10.15 on Apple silicon', { os: 'Darwin', arch: 'arm64', macos: '10.15' }, /11\.0/],
   ]) {
     it(`refuses ${title} with a plain message and downloads nothing`, () => {
       const m = machine(options);
       release(m);
       assertFailed(m, run(m, shell), pattern);
       assert.deepEqual(calls(m), []);
+    });
+  }
+
+  for (const [title, options, pattern] of [
+    ['Linux with musl', { libc: 'musl libc (x86_64)' }, /musl, such as Alpine[\s\S]*npm install -g/],
+    ['macOS 13.4', { os: 'Darwin', arch: 'arm64', macos: '13.4.1' }, /13\.5 or later, and this is macOS 13\.4\.1/],
+    ['macOS 12', { os: 'Darwin', arch: 'x86_64', macos: '12.7' }, /13\.5 or later/],
+  ]) {
+    it(`refuses the Node program file on ${title} and changes nothing`, () => {
+      const m = machine(options);
+      release(m);
+      assertFailed(m, run(m, shell), pattern);
+      assert.ok(!fs.existsSync(path.join(m.home, '.local')));
+    });
+  }
+
+  for (const [title, options] of [
+    ['Linux with musl', { libc: 'musl libc (x86_64)' }],
+    ['macOS 11.0 on Apple silicon', { os: 'Darwin', arch: 'arm64', macos: '11.0' }],
+    ['macOS 10.12 on Intel', { os: 'Darwin', arch: 'x86_64', macos: '10.12' }],
+    ['macOS 12.7 on Intel', { os: 'Darwin', arch: 'x86_64', macos: '12.7' }],
+  ]) {
+    it(`installs the program file of the Rust version on ${title}`, () => {
+      const m = machine(options);
+      release(m, { version: '0.29.0-alpha.1', rust: true });
+      const result = run(m, shell, { KSPROXY_VERSION: '0.29.0-alpha.1' });
+      assert.equal(result.status, 0, result.all);
+      assert.equal(execFileSync(target(m), { encoding: 'utf8' }), '0.29.0-alpha.1\n');
     });
   }
 

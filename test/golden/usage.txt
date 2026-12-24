@@ -29,7 +29,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -81,7 +81,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -132,7 +132,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -183,7 +183,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -234,7 +234,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -285,7 +285,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -336,7 +336,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -387,7 +387,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -438,7 +438,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -647,7 +647,7 @@ unknown local target "nope"; known: infra, bad, broad, plainl
 code: 2
 --- stdout
 --- stderr
-usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>
+usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>
 Usage: ksproxy <command>
 
 Commands:
@@ -676,7 +676,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -698,7 +698,7 @@ Options:
 code: 2
 --- stdout
 --- stderr
-usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>
+usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>
 Usage: ksproxy <command>
 
 Commands:
@@ -727,7 +727,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -749,7 +749,7 @@ Options:
 code: 2
 --- stdout
 --- stderr
-usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>
+usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>
 Usage: ksproxy <command>
 
 Commands:
@@ -778,7 +778,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -927,7 +927,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -978,7 +978,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)
@@ -1029,7 +1029,7 @@ Commands:
                                             show the last N log entries (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
-        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp>
+        <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
         <name> <command...>
                                             say whether a command would be allowed
   mcp [--project NAME | --all-projects]     run the MCP server on stdio (started by the agent)

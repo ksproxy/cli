@@ -19,9 +19,12 @@ pub fn all() -> Kinds {
         Arc::new(ksp_sql::postgres::kind()),
         Arc::new(ksp_sql::mysql::kind()),
         Arc::new(ksp_sql::sqlite::Sqlite),
+        Arc::new(ksp_sql::oracle::Oracle),
         Arc::new(ksp_data::mongodb::MongodbKind),
         Arc::new(ksp_data::kafka::KafkaKind::default()),
+        Arc::new(ksp_sql::cassandra::Cassandra),
         Arc::new(ksp_mcpkind::kind::McpKind::default()),
+        Arc::new(ksp_sql::mssql::Mssql),
     ];
     Kinds(list)
 }

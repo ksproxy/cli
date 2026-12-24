@@ -221,6 +221,28 @@ test('targetBox: a text with escape codes never shows raw: name, kind, status, r
   assert.doesNotMatch([kept.title, ...kept.lines].join('\n'), /[\u001b\u0007\r]/);
 });
 
+test('rowBox: the row of a DOWN or UP line has the reason, the text that -v would print, also without it', () => {
+  // The row as start writes it without -v: it ends after the word.
+  const box = (entry, word) => rowBox(rowOf(2, { ts: TS, kind: 'mcp', target: 'docs', ...entry }, { text: `   ${TIME}  mcp   docs        ${word}` })).lines;
+  assert.deepEqual(box({ event: 'target_down', message: 'the MCP server did not answer server/discover' }, 'DOWN'), [
+    `${TIME}  mcp   docs        DOWN`, 'reason: the MCP server did not answer server/discover',
+  ]);
+  assert.deepEqual(box({ event: 'target_recovered', message: 'the MCP server answers again' }, 'UP'), [
+    `${TIME}  mcp   docs        UP`, 'reason: the MCP server answers again',
+  ]);
+  assert.deepEqual(box({ event: 'target_up', description: 'The docs server', count: '2 of 3 tools' }, 'UP'), [
+    `${TIME}  mcp   docs        UP`, 'reason: The docs server, 2 of 3 tools',
+  ]);
+  // A row that holds the reason, as start -v writes it, does not say it twice; a row that was cut in it does.
+  const down = { ts: TS, event: 'target_down', kind: 'mcp', target: 'docs', message: 'no answer from the server' };
+  assert.deepEqual(box(down, 'DOWN              no answer from the server'), [`${TIME}  mcp   docs        DOWN              no answer from the server`]);
+  assert.deepEqual(box(down, 'DOWN              no answer fr…'), [`${TIME}  mcp   docs        DOWN              no answer fr…`, 'reason: no answer from the server']);
+  // Nothing behind the word, no line; a raw code never shows; any other state line has no such line.
+  assert.deepEqual(box({ event: 'target_up' }, 'UP'), [`${TIME}  mcp   docs        UP`]);
+  assert.deepEqual(box({ event: 'target_down', message: EVIL }, 'DOWN')[1], `reason: ${EVIL_OUT}`);
+  assert.equal(box({ event: 'target_warn', message: 'slow' }, 'WARN  slow').length, 1);
+});
+
 test('the boxes on the screen: wrapped, drawn over the screen, no raw code in any line', async () => {
   const { boxOver } = await import('../src/start-screen/view.js');
   const api = makeState({ label: 'default' });

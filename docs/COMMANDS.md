@@ -19,7 +19,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy expose (--all \| --ssh a,b ... \| ENTRY[,ENTRY...]) --listen HOST:PORT` | Serve only what you name of the running `start` over HTTP on your local network, from a second terminal: with `--all`, `--project`, `--all-projects` and the kind flags of `start`, or with a list of projects, kinds or targets. Also `--new-token`, `--tls-cert`, `--tls-key` ([NETWORK-ACCESS.md](NETWORK-ACCESS.md)). |
 | `ksproxy doctor` | Check every target with the arguments of `start` (but not `--log-format` or `--portforward`), without opening a session. |
 | `ksproxy validate [--project NAME \| --all-projects]` | Check that the inventory is well formed and every `secret` and `env` value is provided, without contacting a target ([ksproxy validate](#ksproxy-validate)). |
-| `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...) or `mcp`. |
+| `ksproxy check WORD NAME CALL...` | Say whether a call would be allowed. `WORD` is the kind's flag without `--` (`ssh`, `kube`, `pg`, ...). For a kind without a flag it is the name: `sqlite`, `oracle`, `cassandra`, `mcp`, `mssql` or a kind of your own. |
 | `ksproxy status` | Live sessions and the state of each target. |
 | `ksproxy list [KIND]` | Every target the inventory files define, by project and kind. It needs no running `start`. |
 | `ksproxy portforward [--all \| NAME...]` | Open only your [ports for yourself](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start), without `start`, without targets and without anything for an agent. It stays in the foreground until Ctrl-C. |
@@ -99,7 +99,24 @@ pg    shop-db     OK        user: plain; password: bash, not run (start and doct
 
 On a terminal, `start` and `ksproxy log` put the id of the call before each row, and `start` shows a call at once ([ids and STARTED rows](#ids-and-started-rows)). The lines above are what a pipe or a file gets.
 
-`start -v` adds to those lines:
+**`DOWN` and `UP` lines.** Without `-v`, `start` ends such a line after the word:
+
+```text
+14:02:10  mcp   docs     DOWN
+```
+
+With `start -v` the line has the reason behind it:
+
+```text
+14:02:10  mcp   docs     DOWN              the MCP server did not answer server/discover
+```
+
+- **Every kind.** That holds for every target and every port for yourself of `start`, and for the text behind `UP` too: the description and the count, or what came back.
+- **Other lines keep their text** without `-v`: `SKIPPED`, `WARN`, `REVIEW`, `REOPEN` and the rest. The table of `start` is as it is.
+- **Where the reason stays without `-v`.** The log file, `ksproxy log`, the [web page](WEB-PAGE.md) and, on the [screen](START-INTERACTIVE.md), the box of the target or of the row (`v`).
+- **Not changed:** `ksproxy log`, which always shows the text, a `--log-format` pattern, `json` and `ksproxy portforward`.
+
+`start -v` also adds:
 
 - **A call line** ends with the rule that allowed it and the bytes of its output.
 - **A line for each request to an MCP server** of an open `mcp` target: the step, the HTTP status, the milliseconds and the outcome. It shows in the `start` terminal only. See [the requests of an `mcp` target](kinds/mcp.md#see-the-requests--v).
@@ -119,7 +136,7 @@ On a terminal, `start` and `ksproxy log` show the id of each call in the first c
 3f9a1c0b  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
 9d04e7a2  14:20:09  ssh   web1    STARTED           tail -n 200 /var/log/nginx/error.log
 c51b8f3e  14:20:11  ssh   web1    DENIED            reboot  [not on allowlist]
-          14:20:30  mcp   github  DOWN              the MCP server did not answer server/discover
+          14:20:30  mcp   github  DOWN
 ```
 
 The `STARTED` row of `9d04e7a2` then becomes, in place:

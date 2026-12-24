@@ -119,7 +119,7 @@ test('a system store that cannot be read is the FAIL line of the extra CAs, and 
   assert.deepEqual(brief(r.out), [
     `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
     '-- session OK no session is running',
-    "-- extra CAs FAIL the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened",
+    "-- extra CAs FAIL the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: the trust store could not be opened",
     '0 of 0 targets OK',
   ]);
   assert.deepEqual(doctorFolders(w), []);

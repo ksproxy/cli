@@ -273,6 +273,7 @@ async fn open_stopped(
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     kind.open(target, ctx).await
 }

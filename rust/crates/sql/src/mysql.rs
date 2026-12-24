@@ -252,6 +252,7 @@ async fn client_family(check: ClientCheck<'_>) -> Result<Option<String>, Failure
         max_bytes: VERSION_MAX_BYTES,
         stop: Some(check.stop),
         kill_at_limit: false,
+        files: &[],
         input: None,
     })
     .await;
@@ -435,6 +436,7 @@ pub fn mysql_invocation(target: &Object, statement: &str, run: &Run<'_>) -> Invo
         words: vec![format!("--execute={statement}")],
         child_env: env,
         folder_paths: &[("MYSQL_TEST_LOGIN_FILE", "no-login-file.cnf")],
+        ..Invocation::default()
     }
 }
 
@@ -577,11 +579,11 @@ impl SqlKind for Mysql {
     }
 
     /// The advice of the doctor check when TiDB refused SET SESSION TRANSACTION READ ONLY.
-    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<&'static str>> {
+    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<String>> {
         let refused = read_only(check.target)
             && result.exit_code != Some(0)
             && result.stderr.to_ascii_lowercase().contains("noop implementation");
-        Box::pin(async move { refused.then_some(NOOP) })
+        Box::pin(async move { refused.then(|| NOOP.to_owned()) })
     }
 
     fn printed_forms(&self, password: &str) -> Vec<String> {

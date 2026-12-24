@@ -9,7 +9,25 @@ const lax = ['StrictHostKeyChecking=no'];
 const bash = (line) => ({ from: 'bash', args: line });
 const behind = (name, extra) => ({ name, database: 'd', user: 'u', passwordEnv: 'PG_PASSWORD', allow: ['select 1'], host: 'db2.example.com', tunnel: { host: 'bastion1', ...extra } });
 
+const own = (kinds, targets = {}) => ({ kinds, ...targets });
+const shop = { shop: { program: 'shopctl' } };
+
 export const TARGETED = [
+  // The kinds of the owner: both forms, their variables, what they refuse.
+  own({ shop: { program: 'shopctl', label: 'sh', description: 'the shop', args: ['--region', 'eu'], ping: 'status', pingEvery: 60 } }, { targets: { ssh: [], shop: [{ name: 'shop-eu', args: ['--json'], allow: ['orders list'], env: { A: { from: 'secret', key: 'SHOP_A' }, B: { fromEnv: 'SHOP_B' } } }] } }),
+  own({ shop: { program: 'shopctl' }, dns: { program: 'dig' } }),
+  own(shop, { shop: [{ name: 'shop-eu', credentials: { token: secret('T') } }] }),
+  own(shop, { shop: [{ name: 'shop-eu', tunnel: { host: 'web1' } }] }),
+  own(shop, { portforwards: { ssh: [server('f', {})] }, shop: [{ name: 'shop-eu', portforward: 'f' }] }),
+  own(shop, { ssh: [{ name: 'shop-eu', host: 'web1.example.com' }], shop: [{ name: 'shop-eu' }] }),
+  own(shop, { targets: {}, shop: [] }),
+  own(shop, { targets: { shop: 'x' } }),
+  own(shop, { secrets: { SHOP_B: { command: ['true'] } }, shop: [{ name: 'shop-eu', env: { B: { fromEnv: 'SHOP_B' } } }] }),
+  own({ ssh: { program: 'x' } }),
+  own({ Shop: { program: 'x' }, 1: { program: 'x' } }),
+  own({ shop: { program: 'x', env: {} } }),
+  own({ shop: {} }),
+  { kinds: 'x' },
   // A refusal of a new cluster or server names the key of credentials that filled the field.
   forwards({ kubernetes: [cluster('r', { kubeconfig: '/k', tunnel: tunnel({ options: lax, credentials: { password: secret('P') } }) })] }),
   forwards({ ssh: [server('f', { options: lax, credentials: { password: secret('P') } })] }),

@@ -49,6 +49,7 @@ async fn open(kind: &dyn Kind, target: &str, secrets: Env) -> Result<String, Str
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     match kind.open(&target, ctx).await {
         Ok(opened) => Ok(js::stringify(&opened.target.into())),

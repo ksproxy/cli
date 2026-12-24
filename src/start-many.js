@@ -3,7 +3,7 @@ import { connectCommand, connectHint } from './agent-md.js';
 import { sanitizeForTerminal } from './audit.js';
 import { checkAccess, checkNamed } from './inventory-access.js';
 import { InventoryError, credentialVariables, loadInventory } from './inventory.js';
-import { KINDS } from './kinds/index.js';
+import { kindsOf } from './kinds/own.js';
 import { ownerForwards } from './owner-ports.js';
 import {
   PROJECT_DEFAULT, initCommand, inventoryPath, sessionDir, withProject,
@@ -175,7 +175,7 @@ function checkEveryProject(projects, env, { label, skip, leaveOut }) {
   const { entries: loaded, error } = loadProjects(idle, env, label);
   if (error !== undefined) return { error };
   const entries = loaded.filter(({ project, inventory }) => {
-    const some = KINDS.some((kind) => inventory[kind.key].length > 0) || ownerForwards(inventory).length > 0;
+    const some = kindsOf(inventory).some((kind) => inventory[kind.key].length > 0) || ownerForwards(inventory).length > 0;
     if (!some) leaveOut(project);
     return some;
   });
@@ -192,11 +192,12 @@ function checkEveryProject(projects, env, { label, skip, leaveOut }) {
 // A picker that was cancelled (q, Ctrl-C, a signal, the end of the input) is an error of both: the owner stops the start.
 async function chooseAll(entries, options, proc, pick, label, leaveOut) {
   const given = namesByKind(options);
-  if (options.all || KINDS.some((kind) => given[kind.key]) || Array.isArray(options[FORWARD_KEY])) {
+  // A flag names a kind of ksproxy only: a kind of an inventory has none.
+  if (options.all || Object.values(given).some(Boolean) || Array.isArray(options[FORWARD_KEY])) {
     const chosen = [];
     for (const entry of entries) {
       const picked = await chooseTargets(entry.inventory, options, proc, pick);
-      chosen.push({ ...entry, options, names: picked.error === undefined ? chosenNames(entry.project, picked.selection) : [] });
+      chosen.push({ ...entry, options, names: picked.error === undefined ? chosenNames(entry.project, picked.selection, kindsOf(entry.inventory)) : [] });
     }
     return { chosen };
   }
@@ -213,9 +214,10 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     };
     const picked = await chooseTargets(inventory, options, proc, ask);
     if (picked.error !== undefined) return { error: picked.error };
-    const named = Object.fromEntries([...KINDS.map((kind) => kind.key), FORWARD_KEY].map((key) => [key, picked.selection[key].map((t) => t.name)]));
+    const kinds = kindsOf(inventory);
+    const named = Object.fromEntries([...kinds.map((kind) => kind.key), FORWARD_KEY].map((key) => [key, picked.selection[key].map((t) => t.name)]));
     if (Object.values(named).some((list) => list.length > 0)) {
-      chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection) });
+      chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection, kinds) });
     } else if (leaveOut === null || cancelled) {
       return { error: `${label(project)}nothing selected` };
     } else {

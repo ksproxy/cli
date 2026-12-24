@@ -366,6 +366,7 @@ pub fn psql_invocation(target: &Object, statement: &str, run: &Run<'_>) -> Invoc
         words: vec![statement.to_owned()],
         child_env: env,
         folder_paths: &[],
+        ..Invocation::default()
     }
 }
 
@@ -394,6 +395,7 @@ async fn psql_advice(check: ClientCheck<'_>) -> Option<&'static str> {
         max_bytes: VERSION_MAX_BYTES,
         stop: Some(check.stop),
         kill_at_limit: false,
+        files: &[],
         input: None,
     })
     .await
@@ -493,8 +495,8 @@ impl SqlKind for Postgres {
         &["cratedb", "questdb"]
     }
 
-    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<&'static str>> {
-        Box::pin(psql_advice(check))
+    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<String>> {
+        Box::pin(async move { psql_advice(check).await.map(str::to_owned) })
     }
 
     /// psql prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a

@@ -17,14 +17,18 @@ use ksp_base::spans::{Places, command_places};
 use ksp_base::text::clip;
 use ksp_base::traits::{
     Boxed, CallCtx, CheckCtx, Checkup, Decided, Detail, ForCheckCtx, Kind, Names, OpenCtx, OpenFailed, Opened,
-    Performed, RecordCtx, Secrets, Tool, ValidateCtx,
+    Performed, ProbeEvery, RecordCtx, Secrets, Tool, ValidateCtx,
 };
 use ksp_base::{Env, Object, js, paths, shared};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 
-const COMMAND_KEYS: [&str; 8] = [
+mod own;
+mod ping;
+
+const COMMAND_KEYS: [&str; 10] = [
     "name",
     "program",
     "args",
@@ -33,6 +37,8 @@ const COMMAND_KEYS: [&str; 8] = [
     "allow",
     "block",
     "review",
+    "ping",
+    "pingEvery",
 ];
 const MAX_ARGS: usize = 50;
 const MAX_ARG_BYTES: usize = 1024;
@@ -307,10 +313,10 @@ pub fn has_lookaround(source: &str) -> bool {
 }
 
 /// A flag written inside a lookaround would count as written by the pattern, so such a rule is refused here.
-fn check_command_allow(entry: &Object, place: &str) -> Checked<Vec<String>> {
+fn check_command_allow(entry: &Object, place: &str, key: &str) -> Checked<Vec<String>> {
     if entry.get("allow").and_then(Value::as_str) == Some("any") {
         return Err(InventoryError(format!(
-            "{place}: allow: \"any\" is not supported for command targets; list the commands"
+            "{place}: allow: \"any\" is not supported for {key} targets; list the commands"
         )));
     }
     let checked = checks::check_allow(entry, place, false, false)?;
@@ -323,7 +329,7 @@ fn check_command_allow(entry: &Object, place: &str) -> Checked<Vec<String>> {
     for (i, rule) in rules.iter().enumerate() {
         if is_regex_rule(rule) && has_lookaround(regex_source(rule)) {
             return Err(InventoryError(format!(
-                "{place}: allow[{i}]: a regex rule of a command target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows"
+                "{place}: allow[{i}]: a regex rule of a {key} target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows"
             )));
         }
     }
@@ -554,7 +560,7 @@ fn child_env(target: &Object, opened: &Opened, secrets: &Env) -> Env {
     child
 }
 
-async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Performed, String> {
+async fn run(target: &Object, words: &[String], ctx: CallCtx<'_>) -> Result<Performed, String> {
     let program = target
         .get("program")
         .and_then(Value::as_str)
@@ -573,11 +579,10 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
             ..Performed::default()
         });
     }
-    let words = decided.argv.clone().unwrap_or_default();
     let output = run_client(Client {
         program,
         fixed_args: &args,
-        words: &words,
+        words,
         env: ctx.env,
         child_env: &child,
         folder_paths: &[],
@@ -586,6 +591,7 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
         max_bytes: ctx.max_bytes,
         stop: Some(ctx.stop),
         kill_at_limit: true,
+        files: &[],
         input: None,
     })
     .await
@@ -604,6 +610,32 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
 
 fn program_of(target: &Object) -> &str {
     target.get("program").and_then(Value::as_str).unwrap_or_default()
+}
+
+/// `validate` of the command kind under the key `key`: that of command, or of a kind of the owner.
+fn validate_as(key: &str, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
+    checks::check_keys(entry, &COMMAND_KEYS, place)?;
+    let program = checks::check_program(entry.get("program").unwrap_or(&Value::Null), place)?;
+    let args = check_args(entry.get("args"), place)?;
+    let (env, plain) = check_env(entry.get("env"), place)?;
+    let allow = check_command_allow(entry, place, key)?;
+    let block = checks::check_block(entry, place)?;
+    let description = entry.get("description").filter(|d| !d.is_null()).cloned();
+    let mut target = Object::new();
+    let mut put = |key: &str, value: Value| target.insert(key.to_owned(), value);
+    put("kind", key.into());
+    put("name", entry.get("name").cloned().unwrap_or(Value::Null));
+    put("program", program.into());
+    put("args", args.into());
+    put("env", env.into());
+    put("plainEnv", plain.into());
+    put("description", description.unwrap_or_else(|| "".into()));
+    put("allow", allow.clone().into());
+    put("block", block.into());
+    target.extend(ping::check(entry, place)?);
+    let allow = Allow::Rules(allow);
+    target.extend(checks::check_review(entry, place, ctx.reviewers, &allow, false)?);
+    Ok(target)
 }
 
 /// The custom command kind.
@@ -653,27 +685,7 @@ impl Kind for CommandKind {
     }
 
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
-        checks::check_keys(entry, &COMMAND_KEYS, place)?;
-        let program = checks::check_program(entry.get("program").unwrap_or(&Value::Null), place)?;
-        let args = check_args(entry.get("args"), place)?;
-        let (env, plain) = check_env(entry.get("env"), place)?;
-        let allow = check_command_allow(entry, place)?;
-        let block = checks::check_block(entry, place)?;
-        let description = entry.get("description").filter(|d| !d.is_null()).cloned();
-        let mut target = Object::new();
-        let mut put = |key: &str, value: Value| target.insert(key.to_owned(), value);
-        put("kind", "command".into());
-        put("name", entry.get("name").cloned().unwrap_or(Value::Null));
-        put("program", program.into());
-        put("args", args.into());
-        put("env", env.into());
-        put("plainEnv", plain.into());
-        put("description", description.unwrap_or_else(|| "".into()));
-        put("allow", allow.clone().into());
-        put("block", block.into());
-        let allow = Allow::Rules(allow);
-        target.extend(checks::check_review(entry, place, ctx.reviewers, &allow, false)?);
-        Ok(target)
+        validate_as(NAMES.key, entry, place, ctx)
     }
 
     fn secrets(&self, target: &Object) -> Secrets {
@@ -718,26 +730,59 @@ impl Kind for CommandKind {
         )
     }
 
+    /// With ping, the program is found and the ping runs once; doctor (`checking`) leaves that run to its check.
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         let resolved = resolve_program(program_of(target), ctx.env);
         Box::pin(async move {
             let program = resolved.map_err(OpenFailed::from)?;
             let mut extras = Object::new();
-            extras.insert("program".into(), program.into());
-            Ok(Opened {
+            extras.insert("program".into(), program.clone().into());
+            let opened = Opened {
                 target: target.clone(),
                 extras,
                 ..Opened::default()
-            })
+            };
+            if target.contains_key("ping") && !ctx.checking {
+                let ping = ping::Ping {
+                    program: &program,
+                    opened: &opened,
+                    env: ctx.env,
+                    secrets: ctx.secrets,
+                    time_limit: ping::TIME_LIMIT,
+                    stop: ctx.stop.clone(),
+                };
+                if let Some(line) = ping.run().await {
+                    // A ping that a stop ended says nothing of the target.
+                    let mut failed = OpenFailed::from(line);
+                    failed.late = *ctx.stop.borrow();
+                    return Err(failed);
+                }
+            }
+            Ok(opened)
         })
     }
 
-    /// The check of ksproxy doctor: the program is found as open finds it. Nothing runs.
+    /// The check of ksproxy doctor: the program is found as open finds it. Without ping nothing runs; with it the ping
+    /// runs once.
     fn doctor<'a>(&'a self, ctx: CheckCtx<'a>) -> Boxed<'a, Checkup> {
         let resolved = resolve_program(program_of(&ctx.opened.target), ctx.env);
         Box::pin(async move {
             let (ok, detail) = match resolved {
-                Ok(_) => (true, "program found".to_owned()),
+                Ok(_) if !ctx.opened.target.contains_key("ping") => (true, "program found".to_owned()),
+                Ok(program) => {
+                    let ping = ping::Ping {
+                        program: &program,
+                        opened: ctx.opened,
+                        env: ctx.env,
+                        secrets: ctx.secrets,
+                        time_limit: ping::doctor_limit(ctx.time_limit),
+                        stop: ctx.stop,
+                    };
+                    match ping.run().await {
+                        None => (true, "ping passed".to_owned()),
+                        Some(line) => (false, line),
+                    }
+                }
                 Err(error) => {
                     // Each run of control characters is one space.
                     let control = |c: char| matches!(c, '\0'..='\u{1f}' | '\u{7f}');
@@ -751,7 +796,7 @@ impl Kind for CommandKind {
                         }
                         in_run = control(c);
                     }
-                    (false, clip(&text, 300))
+                    (false, clip(&text, ping::MAX_LINE))
                 }
             };
             Checkup {
@@ -759,6 +804,32 @@ impl Kind for CommandKind {
                 detail,
                 way_out: None,
             }
+        })
+    }
+
+    /// The seconds between two pings of an opened target; without ping there is nothing to probe.
+    fn probe_every(&self, opened: &Opened) -> ProbeEvery {
+        let every = opened.target.get("pingEvery").and_then(Value::as_u64);
+        every.map_or(ProbeEvery::Never, ProbeEvery::Seconds)
+    }
+
+    /// The owner's ping of the health check; None without one, so that the call service is asked.
+    fn probe<'a>(&'a self, _: &'a Object, ctx: CheckCtx<'a>) -> Boxed<'a, Option<String>> {
+        Box::pin(async move {
+            if !ctx.opened.target.contains_key("ping") {
+                return None;
+            }
+            let program = ctx.opened.extras.get("program").and_then(Value::as_str);
+            let ping = ping::Ping {
+                program: program.unwrap_or_default(),
+                opened: ctx.opened,
+                env: ctx.env,
+                secrets: ctx.secrets,
+                time_limit: ping::TIME_LIMIT,
+                stop: ctx.stop,
+            };
+            let line = ping.run().await;
+            Some(line.map_or_else(|| "up".to_owned(), |line| format!("{}{line}", ping::FAILED)))
         })
     }
 
@@ -801,8 +872,16 @@ impl Kind for CommandKind {
         record
     }
 
-    fn down_message(&self, _: &Object, _: &str, _: &Opened) -> String {
-        "the call service is not answering".to_owned()
+    /// The state of probe, or that of the call service for a target without ping.
+    fn down_message(&self, _: &Object, state: &str, _: &Opened) -> String {
+        let line = state.strip_prefix(ping::FAILED);
+        line.unwrap_or("the call service is not answering").to_owned()
+    }
+
+    /// The UP line of a target with a ping; None leaves `back_message`.
+    fn up_message(&self, opened: &Opened) -> Option<String> {
+        let ping = opened.target.contains_key("ping");
+        ping.then(|| "the ping passed".to_owned())
     }
 
     fn back_message(&self) -> &'static str {
@@ -831,7 +910,7 @@ impl Kind for CommandKind {
         decided: &'a Decided,
         ctx: CallCtx<'a>,
     ) -> Boxed<'a, Result<Performed, String>> {
-        Box::pin(run(target, decided, ctx))
+        Box::pin(async move { run(target, decided.argv.as_deref().unwrap_or_default(), ctx).await })
     }
 
     /// The warnings of the block list, then those of allow.
@@ -882,35 +961,50 @@ impl Kind for CommandKind {
     }
 
     fn agent_section(&self, target: &Object) -> String {
-        let name = shown(target, "name");
-        let description = if target.get("description").is_some_and(js::is_truthy) {
-            format!(" - {}", shown(target, "description"))
-        } else {
-            String::new()
-        };
-        let allow = Allow::read(target.get("allow").unwrap_or(&Value::Null)).unwrap_or(Allow::Rules(Vec::new()));
-        let mut lines = vec![
-            format!("### Command target `{name}`{description}"),
-            String::new(),
-            format!(
-                "- Tool: `command_exec` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
-            ),
-            format!("- Allowed commands: {}", describe_allow(&allow)),
-        ];
-        let block = rules_of(target, "block");
-        if !block.is_empty() {
-            let blocked = describe_block(&block);
-            lines.push(format!(
-                "- Blocked commands: {blocked} (refused whatever is allowed, and never sent to a reviewer)"
-            ));
-        }
-        lines.push(format!("- {PLAIN_WORDS}"));
-        lines.push("- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.".to_owned());
-        lines.push("- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.".to_owned());
-        lines.push("- ksproxy does not know what this program does: the rules only say which words may be passed. Do not look for words that make it read files or start other programs.".to_owned());
-        if target.get("review") == Some(&Value::Bool(true)) {
-            lines.push(shared::REVIEWED.to_owned());
-        }
-        lines.join("\n")
+        section(target, "Command target", TOOL.name)
     }
+
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        Some(Arc::new(own::OwnKind::new(name, label, description, definition)))
+    }
+}
+
+/// The section of `AGENT.md` of a target of the command kind, or of a kind of the owner.
+fn section(target: &Object, title: &str, tool: &str) -> String {
+    let name = shown(target, "name");
+    let description = if target.get("description").is_some_and(js::is_truthy) {
+        format!(" - {}", shown(target, "description"))
+    } else {
+        String::new()
+    };
+    let allow = Allow::read(target.get("allow").unwrap_or(&Value::Null)).unwrap_or(Allow::Rules(Vec::new()));
+    let mut lines = vec![
+        format!("### {title} `{name}`{description}"),
+        String::new(),
+        format!(
+            "- Tool: `{tool}` with `target: \"{name}\"`. The user fixed the program and its first arguments; give only the words that follow them."
+        ),
+        format!("- Allowed commands: {}", describe_allow(&allow)),
+    ];
+    let block = rules_of(target, "block");
+    if !block.is_empty() {
+        let blocked = describe_block(&block);
+        lines.push(format!(
+            "- Blocked commands: {blocked} (refused whatever is allowed, and never sent to a reviewer)"
+        ));
+    }
+    lines.push(format!("- {PLAIN_WORDS}"));
+    lines.push("- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.".to_owned());
+    lines.push("- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.".to_owned());
+    lines.push("- ksproxy does not know what this program does: the rules only say which words may be passed. Do not look for words that make it read files or start other programs.".to_owned());
+    if target.get("review") == Some(&Value::Bool(true)) {
+        lines.push(shared::REVIEWED.to_owned());
+    }
+    lines.join("\n")
 }

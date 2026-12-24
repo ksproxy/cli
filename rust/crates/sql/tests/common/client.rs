@@ -140,6 +140,7 @@ exit "$(cat "$d/code" 2>/dev/null || echo 0)"
             extra_ca_bundle: None,
             verbose: false,
             in_screen: false,
+            checking: false,
         }
     }
 

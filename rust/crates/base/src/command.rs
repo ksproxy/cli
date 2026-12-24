@@ -7,7 +7,9 @@ use crate::{exec, local_folder, paths};
 use std::ffi::CString;
 use std::fmt;
 use std::io;
+use std::io::Write;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -128,6 +130,8 @@ pub struct Client<'a> {
     pub stop: Option<watch::Receiver<bool>>,
     /// The program is killed at the time limit, as `exec::Options::kill_at_limit` says: a call and a doctor check.
     pub kill_at_limit: bool,
+    /// Private files of mode 0600, `(name, text)`, written into the working folder before the program starts.
+    pub files: &'a [(&'a str, &'a str)],
     /// Text the child reads on its standard input (a statement that must not reach a command line); without it standard
     /// input is /dev/null.
     pub input: Option<Vec<u8>>,
@@ -144,10 +148,24 @@ pub struct Output {
     pub cut_off: bool,
 }
 
+// A new file that only the owner can read and write, whatever the umask.
+fn write_private(file: &str, text: &str) -> io::Result<()> {
+    let mut made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(file)?;
+    made.write_all(text.as_bytes())?;
+    made.set_permissions(std::fs::Permissions::from_mode(0o600))
+}
+
 /// Runs the program. The working folder is removed in every case; a failure to create it is an error.
 pub async fn run_client(client: Client<'_>) -> io::Result<Output> {
     let folder = WorkFolder::new(&work_root(client.env)?)?;
     let cwd = folder.0.as_str();
+    for (name, text) in client.files {
+        write_private(&path::join(&[cwd, name]), text)?;
+    }
     let mut extra = client.child_env.clone();
     for (key, name) in client.folder_paths {
         extra.insert((*key).to_owned(), path::join(&[cwd, name]));

@@ -5,13 +5,14 @@
 - [One-time setup](#one-time-setup)
 - [First release (by hand)](#first-release-by-hand)
 - [Later releases](#later-releases)
-- [Release of the Rust program](#release-of-the-rust-program)
+- [An alpha or beta of the Rust version](#an-alpha-or-beta-of-the-rust-version)
 - [Pinned actions](#pinned-actions)
 - [Why the workflows look the way they do](#why-the-workflows-look-the-way-they-do)
   - [All workflows](#all-workflows)
   - [ci.yml](#ciyml)
   - [binaries.yml](#binariesyml)
   - [release.yml](#releaseyml)
+  - [release-rust.yml](#release-rustyml)
   - [pages.yml](#pagesyml)
   - [e2e.yml](#e2eyml)
   - [rust.yml](#rustyml)
@@ -60,7 +61,24 @@ The tag is pushed together with `main`, so the `release` workflow also starts fo
 
 The `release` workflow first builds and tries the program files of the four platforms. It then runs the tests, checks that the tag equals `v` plus the version in `package.json`, publishes to npm with provenance through Trusted Publishing (no token is stored in the repository), and creates the GitHub release with generated notes, the four `ksproxy-PLATFORM.tar.gz` and `SHA256SUMS`. `site/install.sh` downloads from there.
 
-## Release of the Rust program
+## An alpha or beta of the Rust version
+
+A version with `-`, such as `0.30.0-alpha.1`, releases the program of `rust/`. npm's `latest` and `install.sh` stay the Node version. Take a version above the one that is `latest`: `0.29.0-alpha.1` is lower than `0.29.0`.
+
+**Once, before the first one** (the owner):
+
+1. Publish a first version of each new name by hand, so that the name exists: `@ksproxy/cli-darwin-arm64`, `@ksproxy/cli-darwin-x64`, `@ksproxy/cli-linux-arm64`, `@ksproxy/cli-linux-x64`.
+2. On npm, give each of the four a **Trusted Publisher**: GitHub Actions, owner `ksproxy`, repository `cli`, workflow file `release.yml`, no environment. That is the file that the tag starts, not `release-rust.yml`.
+
+**Each time:**
+
+1. Before the tag, all of this must be true, or the job `check` stops the release after the tag:
+   - `package.json`, `rust/Cargo.toml` (`[workspace.package]`) and `rust/Cargo.lock` have the same version (`cargo update --workspace` in `rust/` writes the last).
+   - `cargo test --workspace --locked` passes in `rust/` **with that version set**. Setting it is not enough: a test passes only if it writes no version out, and if a comparison with recorded answers of Node takes the version of the package in place of the recorded one.
+2. Commit on the branch, tag that commit `vX.Y.Z-alpha.N` and push the tag. The tag stays on the branch; `main` does not move.
+3. Check `npm view @ksproxy/cli dist-tags`, then install it: `npm install -g @ksproxy/cli@alpha`.
+
+The packages are built from `npm/`: the launcher and the `package.json` of each. `bin/`, `src/` and the root `package.json` are still the Node version.
 
 ## Pinned actions
 
@@ -117,6 +135,7 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 ### release.yml
 
 - Triggers only on tags matching `v*`.
+- A tag without `-` takes the jobs `binaries` and `publish`, the Node release. A tag with `-` takes the job `rust` alone, which calls `release-rust.yml`; `publish` is then skipped with `binaries`.
 - The job holds `contents: write` (to create the GitHub release) and `id-token: write` (so npm can exchange the workflow's OIDC identity for a short-lived publish credential; this is what Trusted Publishing and provenance need).
 - Trusted Publishing needs a recent npm, so the job installs `npm@latest` before publishing.
 - The tag must equal `v` plus the `package.json` version, so a mistyped tag cannot publish the wrong version.
@@ -125,6 +144,25 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 - The files and `SHA256SUMS` go up with the GitHub release. When the release exists already, as after a run that stopped half way, `gh release upload --clobber` puts them there again; a new build does not give the same bytes, so all five are replaced together. `gh release create` with files makes a draft, uploads, then publishes: `gh release edit --draft=false` publishes a draft that a run left behind (a cancelled job or a lost runner). Do not use "Re-run all jobs" on a release that is complete: it builds other bytes and replaces public files one by one. "Re-run failed jobs" keeps the files of the first build.
 - Tests run before publishing. `npm publish --provenance --access public` attaches a provenance statement linking the package to this workflow run.
 - `gh release create` uses `GH_TOKEN` from `github.token`, with `--verify-tag` and generated notes.
+
+### release-rust.yml
+
+The release of the Rust version, called by `release.yml`. It is a file of its own so that the Node release stays as it was, and it starts in no other way (`workflow_call`), so no push of a branch runs it. It is not a second trigger: npm's Trusted Publisher names one workflow file, and for a called workflow that is the caller's, `release.yml`.
+
+- `check`: the tag is `v` plus the version of `package.json`, which is that of `rust/Cargo.toml`; then `cargo test --workspace`. The tag can stand on a commit that `rust.yml` never ran.
+- `build`: one runner for each platform, as in `binaries.yml`. Linux is built as a static musl program, so it needs `musl-tools`, from Ubuntu, for the C code of AWS-LC. `scripts/build-rust.mjs` does the rest:
+  - `AWS_LC_SYS_USE_SYSTEM=0`: the source of AWS-LC in the crate, never a library of the runner.
+  - A panic unwinds, never aborts: the rule check catches it and refuses the call.
+  - On Linux the file must name no loader; on macOS it is signed ad hoc.
+  - `LICENSE-third-party` holds the licence texts of the crates that the program is built from (found with `cargo metadata`, read from the folder of each), of the standard library of Rust and of musl. A crate with no licence file takes that of a crate of its own repository; with none, the build stops. `cargo deny check` in `rust.yml` says which licences are allowed; it does not collect texts.
+- On macOS the build names the oldest system it is for (`MACOSX_DEPLOYMENT_TARGET`: 11.0 for Apple silicon, 10.12 for Intel, the lowest of Rust), and the job prints what the file says (`vtool`). Without it, the C code of AWS-LC could ask for the system of the runner.
+- The file is tried as in `binaries.yml`: `test-binary.mjs`, `test-install.mjs` and the test of `install.sh`. `install.sh` serves both kinds of release: it refuses musl and macOS before 13.5 only for an archive with `LICENSE-node`, after the download and before it changes anything.
+- `pack`: `scripts/pack-npm.mjs` makes the five packages once, from the files that were tried. These `.tgz` are what is tried next and what is published.
+- `try`: on all four systems, `scripts/test-npm.mjs` installs the packages from a registry of its own on `127.0.0.1` with `npm install -g` and `npx`, also with an empty cache and `--ignore-scripts`. It does so with Node 24 and again with 22.14.0, the oldest that `engines` of the package names: the launcher needs the flag `--disable-sigusr1`, which Node has from 22.14.0 and 23.7.0. `process.execve` came later, with 22.15.0 and 23.11.0, so that second run tries the other way of the launcher: the program as its child. Nothing is published before all four passed.
+- `publish`: the four platform packages first, then it waits until all four can be downloaded (at most 20 minutes each), then `@ksproxy/cli`. npm may take minutes to give out a new version, and `npm install` leaves out an optional package that it cannot find without a word; with `npx` that install then stays broken in the cache.
+- The npm tag is the word after `-` (`alpha` or `beta`), also on the platform packages, so that no `latest` moves. The GitHub release is a prerelease, so `releases/latest`, which `install.sh` reads, stays the Node version.
+- The job takes `npm@latest`, with no major pinned, as the job `publish` of `release.yml` does: Trusted Publishing needs a recent npm.
+- A package that is on npm already is not published again, so "Re-run failed jobs" goes on where a run stopped. Do not use "Re-run all jobs" after a publish: the new build gives other bytes than the packages on npm.
 
 ### pages.yml
 

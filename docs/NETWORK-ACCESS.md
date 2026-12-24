@@ -91,7 +91,7 @@ Every entry starts with a project. `default` is the default project.
 | `default/ssh/dev` | one target |
 
 - **Kind:** its name in the inventory (`postgres`, `kubernetes`) or its flag of `start` (`pg`, `kube`).
-- **One `sqlite` or `mcp` target:** `start` has no flag for these kinds, so name it in a list (`default/sqlite/app`).
+- **One target of a kind without a flag** (`sqlite`, `oracle`, `cassandra`, `mcp`, `mssql` or a kind of your own): `start` has no flag for it, so name it in a list (`default/sqlite/app`).
 - **Several entries:** separate them with commas or spaces. An entry given twice counts once.
 - **A star:** `'staging/*'` is `staging`, and `'default/local/*'` is `default/local`. A `*` stands only alone and last.
 - **An MCP server target** is served as a whole, with all its allowed tools.

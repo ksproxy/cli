@@ -1,9 +1,10 @@
 //! What the kinds read from the words of a statement.
 
+use super::{TSQL_STATEMENT_PAIRS, TSQL_STATEMENT_WORDS};
 use ksp_base::js;
 
-/// The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A sqlite name
-/// in square brackets has no escape; a lone "[" is the postgres mark, not a name.
+/// The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A tsql name
+/// in square brackets has "]]" for "]"; a sqlite one has no escape and never holds it. A lone "[" is a mark, not a name.
 pub fn plain_name(word: &str) -> String {
     let inner = |mark: char| {
         let rest = word.strip_prefix(mark).unwrap_or(word);
@@ -13,7 +14,7 @@ pub fn plain_name(word: &str) -> String {
         chars.as_str()
     };
     match word.chars().next() {
-        Some('[') if word.len() > 1 => js::lower(inner('[')),
+        Some('[') if word.len() > 1 => js::lower(&inner('[').replace("]]", "]")),
         Some(quote @ ('"' | '`')) => {
             let doubled = [quote, quote].iter().collect::<String>();
             js::lower(&inner(quote).replace(&doubled, &quote.to_string()))
@@ -94,6 +95,91 @@ pub fn pairs_at(words: &[String], firsts: &[&str], seconds: &[&str]) -> Vec<[usi
         _ => false,
     });
     pairs.map(|(i, _)| [i, i + 1]).collect()
+}
+
+/// The index of the ")" that closes each "(", by the index of the "(": none for a bracket that is not closed. Found once,
+/// so that a statement of many brackets is read in one pass.
+pub(super) fn closes_of(words: &[String]) -> Vec<Option<usize>> {
+    let mut closes = vec![None; words.len()];
+    let mut open = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        if word == "(" {
+            open.push(i);
+        } else if word == ")"
+            && let Some(at) = open.pop()
+            && let Some(close) = closes.get_mut(at)
+        {
+            *close = Some(i);
+        }
+    }
+    closes
+}
+
+fn is_row(word: Option<&str>) -> bool {
+    matches!(word, Some("row" | "rows"))
+}
+
+/// Whether the FETCH at `i` is that of a page, OFFSET n ROWS FETCH NEXT m ROWS ONLY, and no statement: it stands right
+/// after ROW or ROWS, NEXT or FIRST and one word or one pair of brackets follow, and then ROW or ROWS and ONLY. The FETCH
+/// of a cursor has no ONLY at that place.
+fn page_fetch(words: &[String], i: usize, closes: &[Option<usize>]) -> bool {
+    if !is_row(before(words, i, 1)) || !matches!(get(words, i + 1), Some("next" | "first")) {
+        return false;
+    }
+    let count = if get(words, i + 2) == Some("(") {
+        closes.get(i + 2).copied().flatten()
+    } else {
+        Some(i + 2)
+    };
+    count.is_some_and(|end| is_row(get(words, end + 1)) && get(words, end + 2) == Some("only"))
+}
+
+/// The indexes of the words of a tsql statement that may begin a statement, a list [i] for each, at any place outside
+/// quotes, as T-SQL needs no ";" between two statements; [i, i + 1] for each of `TSQL_STATEMENT_PAIRS`; and
+/// [i, i + 1, i + 2] for each NEXT VALUE FOR, which moves a sequence inside a SELECT. A word that is only a part of its
+/// statement (the SET of UPDATE) or a column counts too, also after a ".": in "select 1. kill 5" the "." belongs to the
+/// number. Only the FETCH of a page (`page_fetch`) does not.
+pub fn tsql_statements_at(words: &[String]) -> Vec<Vec<usize>> {
+    let closes = closes_of(words);
+    let found = words.iter().enumerate().filter_map(|(i, word)| {
+        let next = get(words, i + 1);
+        if word == "next" && next == Some("value") && get(words, i + 2) == Some("for") {
+            return Some(vec![i, i + 1, i + 2]);
+        }
+        let pair = |[first, second]: &[&str; 2]| word == first && next == Some(second);
+        if TSQL_STATEMENT_PAIRS.iter().any(pair) {
+            return Some(vec![i, i + 1]);
+        }
+        let begins = TSQL_STATEMENT_WORDS.contains(&word.as_str());
+        (begins && !(word == "fetch" && page_fetch(words, i, &closes))).then(|| vec![i])
+    });
+    found.collect()
+}
+
+/// The first word of a statement that is no "(", or None: the SELECT of (select 1) union (select 2).
+pub fn first_in_brackets(words: &[String]) -> Option<&str> {
+    words.iter().map(String::as_str).find(|word| *word != "(")
+}
+
+/// The indexes [i, i + 1] of each FOR UPDATE of an oracle statement, which locks the rows that it reads.
+pub fn for_update_at(words: &[String]) -> Vec<[usize; 2]> {
+    pairs_at(words, &["for"], &["update"])
+}
+
+/// The index [i] of each NEXTVAL of an oracle statement, which moves a sequence inside a SELECT: right after a ".", also
+/// in double quotes. CURRVAL only reads.
+pub fn sequence_next_at(words: &[String]) -> Vec<[usize; 1]> {
+    let found = words
+        .iter()
+        .enumerate()
+        .filter(|(i, word)| before(words, *i, 1) == Some(".") && plain_name(word) == "nextval");
+    found.map(|(i, _)| [i]).collect()
+}
+
+/// The indexes [i, i + 1] of each WITH FUNCTION or WITH PROCEDURE of an oracle statement, PL/SQL code that the statement
+/// brings with it. At its start the reader refuses it; this finds it anywhere, as in a query in brackets.
+pub fn inline_routine_at(words: &[String]) -> Vec<[usize; 2]> {
+    pairs_at(words, &["with"], &["function", "procedure"])
 }
 
 /// Each function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of

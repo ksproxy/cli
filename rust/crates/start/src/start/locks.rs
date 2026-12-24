@@ -531,14 +531,14 @@ async fn no_call_leaves_start_under_a_lock_of_its_state() {
     tunnel(Some(TunnelState::through(&host, &masters)));
     until("the DOWN of the route", || said(&err, "DOWN")).await;
     tunnel(None);
-    until("the UP of the route", || said(&err, " UP ")).await;
+    until("the UP of the route", || said(&err, " UP\n")).await;
     lock(&err.text).clear();
 
     // One that finds the target down, and up again.
     kind.down.store(true, Ordering::SeqCst);
     until("DOWN", || said(&err, "DOWN")).await;
     kind.down.store(false, Ordering::SeqCst);
-    until("UP", || said(&err, " UP ")).await;
+    until("UP", || said(&err, " UP\n")).await;
 
     // A reconnect from the screen, of a target with a warning, a review and calls that are off.
     let reconnect = session.reconnect();

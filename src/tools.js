@@ -9,6 +9,7 @@ import { readSessionTools } from './session-tools.js';
 import { readListener } from './listen-status.js';
 import { FOLDER_HOLDS_PROTECTED, localFolderProblem } from './kinds/local/folder.js';
 import { KINDS, kindByKey, kindByTool } from './kinds/index.js';
+import { kindsOf, kindsOfSession, ownNameOfTool } from './kinds/own.js';
 import { refusedText } from './kinds/mcp/index.js';
 import { hideSecrets } from './kinds/engines/http.js';
 import { askReview } from './review.js';
@@ -92,15 +93,16 @@ const exposes = (only, kind, name) => only === undefined || only(kind, name);
 // kind when the inventory holds a target of that kind, and every one when the inventory is null (it could not be read).
 // With only, the tool of a kind, brokered or not, is listed when only gives a target of that kind in the inventory, and
 // none when the inventory is null. A tool with listed false (mcp_call) is never listed, though it answers when called.
-// direct: the tools of the live session from directTools, listed after those in their own order; none by default.
-export function toolDefinitions(inventory = {}, direct = [], only = undefined) {
+// direct: the tools of the live session from directTools, listed after those in their own order; none by default. kinds:
+// those of the inventory, with its own ones; a caller whose inventory is null gives the own kinds that it knows.
+export function toolDefinitions(inventory = {}, direct = [], only = undefined, kinds = kindsOf(inventory)) {
   const listed = (kind) => {
     if (kind.tool.listed === false) return false;
     const targets = inventory?.[kind.key] ?? [];
     if (only !== undefined) return targets.some(({ name }) => only(kind.key, name));
     return kind.brokered !== true || inventory === null || targets.length > 0;
   };
-  return [LIST_TARGETS, ...KINDS.filter(listed).map((kind) => kind.tool.definition), ...direct.map((item) => item.definition)];
+  return [LIST_TARGETS, ...kinds.filter(listed).map((kind) => kind.tool.definition), ...direct.map((item) => item.definition)];
 }
 
 // The fixed tool that a tool of the session is routed to: the unlisted tool of the mcp kind.
@@ -147,9 +149,10 @@ async function brokeredState(target, env) {
   return target.state;
 }
 
-export async function targetState(target, env = process.env) {
+// kinds: those of the session or of the start, with its own ones.
+export async function targetState(target, env = process.env, kinds = KINDS) {
   if (target.state === 'connecting') return 'connecting';
-  const kind = kindByKey(target.kind);
+  const kind = kindByKey(target.kind, kinds);
   if (kind === undefined) return 'error';
   if (kind.brokered === true) return brokeredState(target, env);
   return kind.state(target, env);
@@ -163,17 +166,20 @@ function realOrNull(file) {
   }
 }
 
+const kindObjectOf = (kind) => (typeof kind === 'string' ? kindByKey(kind) : kind);
+
 const MAX_REVIEW_WORDS = 64;
 const MAX_REVIEW_WORD = 200;
 const LOOSE_CHAR = /[\s"\u0000-\u001f\u007f-\u009f]/;
 
 // null when the words may be shown to the reviewer as they are, else why not.
-// The checks for every kind come first, then the kind's own wordsNotForReview when it has one.
+// The checks for every kind come first, then the kind's own wordsNotForReview when it has one. kind: a kind, or the key
+// of a kind of ksproxy.
 export function reviewWordsProblem(kind, argv) {
   if (argv.length > MAX_REVIEW_WORDS) return `the command has more than ${MAX_REVIEW_WORDS} words`;
   if (argv.some((w) => w.length > MAX_REVIEW_WORD)) return `a word is longer than ${MAX_REVIEW_WORD} characters`;
   if (argv.some((w) => LOOSE_CHAR.test(w))) return 'a word contains a space, a control character or a double quote';
-  const { wordsNotForReview } = kindByKey(kind);
+  const { wordsNotForReview } = kindObjectOf(kind);
   return wordsNotForReview === undefined ? null : wordsNotForReview(argv);
 }
 
@@ -186,7 +192,7 @@ export function reviewRoute(kind, decision, reviewOn) {
   if (!Array.isArray(decision.argv)) return null;
   const words = reviewWordsProblem(kind, decision.argv);
   if (words !== null) return note(words);
-  const { notForReview } = kindByKey(kind);
+  const { notForReview } = kindObjectOf(kind);
   const why = notForReview === undefined ? null : notForReview(decision.argv);
   if (why !== null) return note(why);
   return { argv: [...decision.argv] };
@@ -595,8 +601,8 @@ function listOpen(session, kind, view, only) {
 }
 
 // The fields that the kind of a target adds to it in list_targets, from its listFields: none for a kind without it.
-function listFieldsOf(target) {
-  const listFields = kindByKey(target.kind)?.listFields;
+function listFieldsOf(target, kinds) {
+  const listFields = kindByKey(target.kind, kinds)?.listFields;
   return listFields === undefined ? {} : listFields(target);
 }
 
@@ -605,16 +611,17 @@ function listFieldsOf(target) {
 export async function listedTargets(session, env, { stderr = process.stderr, origin, only } = {}) {
   audit(env, { event: 'list', ...originFields(origin) }, stderr);
   const targets = session.targets.filter((t) => exposes(only, t.kind, t.name));
+  const kinds = kindsOfSession(session);
   return Promise.all(targets.map(async (t) => ({
     kind: t.kind,
     name: t.name,
     description: t.description,
-    state: await targetState(t, env),
+    state: await targetState(t, env, kinds),
     allow: t.allow,
     ...(Array.isArray(t.block) && t.block.length > 0 ? { block: t.block } : {}),
     ...(t.review === true ? { review: true } : {}),
     ...(outputKiB(t) === DEFAULT_OUTPUT_KIB ? {} : { outputLimit: `${outputKiB(t)} KiB per stream` }),
-    ...listFieldsOf(t),
+    ...listFieldsOf(t, kinds),
   })));
 }
 
@@ -630,7 +637,7 @@ async function reviewStep(kindObject, name, first, reviewOn, ask) {
   const { key: kind, word } = kindObject;
   let decision = first;
   let reviewed = null;
-  const route = reviewRoute(kind, decision, reviewOn);
+  const route = reviewRoute(kindObject, decision, reviewOn);
   if (route?.argv) {
     const { argv } = route;
     try {
@@ -742,7 +749,7 @@ const holdsListenerKey = (kind, guarded, target, env) => kind === 'local' && gua
 async function execTool(tool, args, session, dir, env, {
   stderr, review, origin, signal, leave, view, watchSession, only,
 }) {
-  const kindObject = kindByTool(tool);
+  const kindObject = kindByTool(tool, kindsOfSession(session));
   const {
     key: kind, word, label: logKind, noun: label,
   } = kindObject;
@@ -964,9 +971,10 @@ const RECONNECTED = 'the target was connected again during the call';
 // The entry of an open target in calls may hold running, the Set of its calls in flight, and cut, an AbortController that
 // a reconnect of the target aborts: a call it ends while it runs is a failed call with the reason RECONNECTED.
 export async function answerCall(request, {
-  calls, session, env, signal, review, stderr,
+  calls, session, env, signal, review, stderr, kinds = KINDS,
 }) {
-  const kindObject = kindByKey(request.kind);
+  // The kinds that start holds in memory, its own ones included, never those of a session file.
+  const kindObject = kindByKey(request.kind, kinds);
   if (kindObject?.brokered !== true) return callRefusal(CALL_FAILED.notOpen);
   const { word, label: logKind, tool } = kindObject;
   const { name, input } = request;
@@ -1115,6 +1123,22 @@ async function callDirect(name, args, env, options) {
   return execTool(ROUTED_TOOL, routed, session, dir, env, options);
 }
 
+// A call of the tool of an own kind, NAME_exec: the session that runs says whether it has the kind. A caller of expose
+// that may see no target of it gets an unknown tool, as for a tool of an mcp target, so that the answer does not tell
+// it that the kind exists; execTool writes the refusal in the log.
+async function callOwn(name, args, session, dir, env, options) {
+  const unknown = { text: `unknown tool: ${name}`, isError: true };
+  const kind = kindByTool(name, kindsOfSession(session));
+  if (kind === undefined) return unknown;
+  const objected = isPlainObject(args);
+  if (options.only !== undefined && !session.targets.some((t) => t.kind === kind.key && options.only(t.kind, t.name))) {
+    await execTool(name, objected ? args : {}, session, dir, env, options);
+    return unknown;
+  }
+  if (!objected) return { text: 'invalid arguments: expected an object', isError: true };
+  return execTool(name, args, session, dir, env, options);
+}
+
 // view: { target, noSession }, how two answers are shown to the agent. target(short) gives the name to show for a
 // target, in the answer for an unknown target only; noSession() gives the answer while the session is not live. A view
 // changes no decision and nothing in the log.
@@ -1132,7 +1156,8 @@ export async function callTool(name, args, env = process.env, {
     stderr, review, origin, signal, leave, view, watchSession, only,
   };
   try {
-    if (name !== LIST_TARGETS.name && kindByTool(name) === undefined) {
+    const own = kindByTool(name) === undefined && ownNameOfTool(name) !== null;
+    if (name !== LIST_TARGETS.name && kindByTool(name) === undefined && !own) {
       return await callDirect(name, args, env, options);
     }
     const dir = sessionDirOf(env);
@@ -1141,6 +1166,7 @@ export async function callTool(name, args, env = process.env, {
       return { text: view.noSession(), isError: name !== 'list_targets' };
     }
     if (name === 'list_targets') return await listTargets(session, env, stderr, origin, only);
+    if (own) return await callOwn(name, args, session, dir, env, options);
     if (!isPlainObject(args)) return { text: 'invalid arguments: expected an object', isError: true };
     return await execTool(name, args, session, dir, env, options);
   } catch (err) {

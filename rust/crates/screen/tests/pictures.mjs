@@ -4,7 +4,9 @@ import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { sanitizeForTerminal } from '../../../../src/audit.js';
 import { makeState } from '../../../../src/start-screen/state.js';
-import { boxOver, screenLines, wrapText } from '../../../../src/start-screen/view.js';
+import {
+  boxInner, boxOver, boxScroll, screenLines, wrapText,
+} from '../../../../src/start-screen/view.js';
 import { fitRow } from '../../../../src/start-screen/term.js';
 
 let seed = 20261;
@@ -61,7 +63,7 @@ for (let one = 0; one < 1500; one += 1) {
     focus: pick(['log', 'table']),
     search: chance(70) ? '' : pick(['a', 'UP', 'web', 'σ', 'ας', 'i̇', '中', ' ', 'é', 'x1']),
     note: chance(80) ? '' : text(40),
-    mode: chance(70) ? null : pick([{ type: 'box' }, { type: 'search', bottom: ` / ${text(30)}▌` }, { type: 'confirm', bottom: ' stop ksproxy and close every target? y/n' }]),
+    mode: chance(70) ? null : pick([{ type: 'box' }, { type: 'box', keys: ' v or Esc close' }, { type: 'box', keys: ' ↑↓ scroll · v or Esc close' }, { type: 'search', bottom: ` / ${text(30)}▌` }, { type: 'confirm', bottom: ' stop ksproxy and close every target? y/n' }]),
     hideTable: chance(15),
   };
   const half = random(rows.length + 1);
@@ -93,14 +95,13 @@ for (let one = 0; one < 1500; one += 1) {
   // As compose draws a box over the screen: from two columns on.
   if (size.columns >= 2 && chance(40)) {
     const box = { title: text(30), raw: many(chance(20) ? 40 : 6, () => text(80)), scroll: pick([0, 0, 1, 5, 100]) };
-    const inner = Math.min(size.columns, 100) - 4;
-    const wrapped = box.raw.flatMap((line) => wrapText(line, inner));
-    const scroll = Math.max(0, Math.min(box.scroll, wrapped.length - Math.max(1, size.rows - 4)));
+    const wrapped = box.raw.flatMap((line) => wrapText(line, boxInner(size.columns)));
+    const scroll = boxScroll(box.scroll, wrapped.length, size.rows);
     made.box = box;
-    made.over = boxOver(lines, { title: box.title, lines: wrapped, scroll }, size);
+    made.over = boxOver(lines, { title: box.title, lines: wrapped, scroll }, { ...size, color });
   }
   // As term writes each row, and rows that no one cleaned.
-  const dirty = many(4, () => many(20, () => pick([...PIECES, '\u001b[7m', '\u001b[1;36m', '\u001b[1;3', '\u001b', '[', 'm', '\u001b[2J', '\u001b[ !m', '\u001b[32m'])).join(''));
+  const dirty = many(4, () => many(20, () => pick([...PIECES, '\u001b[7m', '\u001b[1;36m', '\u001b[1;3', '\u001b', '[', 'm', '\u001b[2J', '\u001b[ !m', '\u001b[32m', '\u001b[2m'])).join(''));
   made.dirty = dirty.map((line) => { const other = pick([1, 2, 7, 1000]); return [line, fitRow(line, size.columns), other, fitRow(line, other)]; });
   made.written = lines.map((line) => fitRow(line, size.columns));
   cases.push(made);

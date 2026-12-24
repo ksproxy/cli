@@ -11,6 +11,14 @@ permissions:
 jobs:
   binaries:
     uses: ./.github/workflows/binaries.yml
+    if: ${{ !contains(github.ref_name, '-') }}
+
+  rust:
+    if: ${{ contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/release-rust.yml
+    permissions:
+      contents: write
+      id-token: write
 
   publish:
     needs: binaries

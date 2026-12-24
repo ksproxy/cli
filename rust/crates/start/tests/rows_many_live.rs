@@ -73,6 +73,7 @@ fn run(made: &Made, env: &Env, names: &[Option<&str>], every: bool, shape: Shape
     let kinds = made.kinds.clone();
     let all = StartOptions {
         all: true,
+        verbose: true,
         ..StartOptions::default()
     };
     launch_many(env, names, every, all, shape, move |host: &mut Host, _| {

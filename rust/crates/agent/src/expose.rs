@@ -4,7 +4,7 @@
 //! a caller of the listener can see.
 
 use ksp_base::traits::Kinds;
-use ksp_base::{Object, checks, js, paths};
+use ksp_base::{Object, checks, js, own, paths};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,6 +33,23 @@ impl Entry {
     }
 }
 
+fn no_kind(text: &str, word: &str) -> String {
+    format!("{text}: {word} is no kind of target")
+}
+
+// The key of the kind that a word names, by its key or its flag; a word that could be the name of an own kind is kept
+// as it is, since no file is read yet (`unknown_kind` asks the project).
+fn key_of_word(kinds: &Kinds, word: &str) -> Option<String> {
+    let found = kinds.iter().find(|kind| {
+        let names = kind.names();
+        names.key == word || names.flag == Some(word)
+    });
+    match found {
+        Some(kind) => Some(kind.names().key.to_owned()),
+        None => own::own_name_of_tool(kinds, &format!("{word}_exec")).map(str::to_owned),
+    }
+}
+
 fn parse_entry(kinds: &Kinds, text: &str) -> Result<Entry, String> {
     let shown = if text.is_empty() { "\"\"" } else { text };
     let malformed = || format!("{shown}: {FORM}");
@@ -52,14 +69,7 @@ fn parse_entry(kinds: &Kinds, text: &str) -> Result<Entry, String> {
     }
     let kind = match word {
         None => None,
-        Some(word) => {
-            let found = kinds.iter().find(|kind| {
-                let names = kind.names();
-                names.key == word || names.flag == Some(word)
-            });
-            let found = found.ok_or_else(|| format!("{text}: {word} is no kind of target"))?;
-            Some(found.names().key.to_owned())
-        }
+        Some(word) => Some(key_of_word(kinds, word).ok_or_else(|| no_kind(text, word))?),
     };
     Ok(Entry {
         text: text.to_owned(),
@@ -87,6 +97,48 @@ pub fn parse_expose<S: AsRef<str>>(kinds: &Kinds, words: &[S]) -> Result<Vec<Ent
     Ok(entries)
 }
 
+/// A loaded inventory as the list needs it: its targets, and its kinds, `ksproxy` being those of ksproxy. The targets
+/// alone have no own kind; an inventory with own kinds is given with them, as `(Inventory::kinds, targets)`.
+pub trait Loaded {
+    fn targets(&self) -> &Object;
+    fn kinds(&self, ksproxy: &Kinds) -> Kinds;
+}
+
+impl Loaded for Object {
+    fn targets(&self) -> &Object {
+        self
+    }
+    fn kinds(&self, ksproxy: &Kinds) -> Kinds {
+        ksproxy.clone()
+    }
+}
+
+impl Loaded for (Kinds, Object) {
+    fn targets(&self) -> &Object {
+        &self.1
+    }
+    fn kinds(&self, _ksproxy: &Kinds) -> Kinds {
+        self.0.clone()
+    }
+}
+
+// Whether the project of an entry has no kind of the word that the entry names; a project that is not there says nothing.
+fn lacks_kind<L: Loaded>(kinds: &Kinds, entry: &Entry, inventories: &HashMap<Option<String>, L>) -> Option<String> {
+    let word = entry.kind.as_deref()?;
+    let inventory = inventories.get(&entry.project)?;
+    let lacks = inventory.kinds(kinds).by_key(word).is_none();
+    lacks.then(|| no_kind(&entry.text, word))
+}
+
+/// The text for the first entry whose word is no kind of target of its project, else None.
+pub fn unknown_kind<L: Loaded>(
+    kinds: &Kinds,
+    entries: &[Entry],
+    inventories: &HashMap<Option<String>, L>,
+) -> Option<String> {
+    entries.iter().find_map(|entry| lacks_kind(kinds, entry, inventories))
+}
+
 // The targets of a loaded inventory, as the key of the kind and the name.
 fn targets_of<'a>(kinds: &Kinds, inventory: &'a Object) -> Vec<(&'static str, &'a str)> {
     let mut targets = Vec::new();
@@ -100,10 +152,10 @@ fn targets_of<'a>(kinds: &Kinds, inventory: &'a Object) -> Vec<(&'static str, &'
 
 /// The text for the first entry that matches no target, else None. `inventories` holds the loaded inventory of each
 /// project, None for the default: a project that is not in it does not exist.
-pub fn expose_problem(
+pub fn expose_problem<L: Loaded>(
     kinds: &Kinds,
     entries: &[Entry],
-    inventories: &HashMap<Option<String>, Object>,
+    inventories: &HashMap<Option<String>, L>,
 ) -> Option<String> {
     for entry in entries {
         let Entry {
@@ -116,7 +168,10 @@ pub fn expose_problem(
         let Some(inventory) = inventories.get(project) else {
             return Some(format!("{text}: there is no project {shown}"));
         };
-        if targets_of(kinds, inventory)
+        if let Some(problem) = lacks_kind(kinds, entry, inventories) {
+            return Some(problem);
+        }
+        if targets_of(&inventory.kinds(kinds), inventory.targets())
             .iter()
             .any(|(kind, name)| entry.names(kind, name))
         {

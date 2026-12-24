@@ -65,6 +65,19 @@ fn the_recorded_answers() {
     answers::check("log-read", "bare", |a| {
         Ok(bare(a[0].as_object().ok_or("no entry")?).into())
     });
+    let shown = |one: &Selected| json!({"kind": one.kind, "name": one.name});
+    answers::check("log-read", "selectionOf", |a| {
+        let selection = selection_of(&stand_ins::kinds(), a[0].as_object().ok_or("no session")?);
+        Ok(selection.map_or(Value::Null, |list| list.iter().map(shown).collect()))
+    });
+    answers::check("log-read", "lineSubjects", |a| {
+        let subjects = line_subjects(&stand_ins::kinds(), a[0].as_object().ok_or("no session")?).ok_or("threw")?;
+        let one = |subject: &Subject| match subject {
+            Subject::Target(target) => json!({"target": target}),
+            Subject::Skipped(entry) => json!({"skipped": shown(entry)}),
+        };
+        Ok(subjects.iter().map(one).collect())
+    });
 }
 
 #[test]
@@ -260,4 +273,30 @@ fn a_session_that_node_cannot_read_has_no_lines() {
     // A list with one text is that text in JavaScript.
     let odd = subjects(json!({"targets": [{"kind": ["ssh"], "name": "web1"}, 7], "selected": selected}));
     assert_eq!(odd.unwrap(), [r#"{"kind":["ssh"],"name":"web1"}"#, "7"]);
+}
+
+// test/own-log.test.js, and entries of `kinds` that a changed file can hold.
+#[test]
+fn the_selection_knows_the_own_kinds_that_the_session_names() {
+    let selected = json!([{"kind": "ssh", "name": "web1"}, {"kind": "shop", "name": "shop-eu"}]);
+    let known = |kinds: Value| {
+        let session = object(json!({"selected": selected, "targets": [], "kinds": kinds}));
+        selection_of(&stand_ins::kinds(), &session).map(|list| list.len())
+    };
+    assert_eq!(known(json!([{"name": "shop", "label": "shop"}])), Some(2));
+    assert_eq!(known(json!([null, 7, {"name": 7}, {"name": "shop"}])), Some(2));
+    for kinds in [
+        json!("shop"),
+        json!({"shop": {}}),
+        json!([]),
+        json!([{"name": "store"}]),
+        json!([{"name": "shop", "label": "ssh"}]),
+        json!([{"name": "shop", "description": 1}]),
+    ] {
+        assert_eq!(known(kinds.clone()), None, "{kinds}");
+    }
+    // The file says which own kinds there are, not the caller.
+    let given = ksp_base::own::kinds_of_session(&stand_ins::kinds(), &json!({"kinds": [{"name": "shop"}]}));
+    let session = object(json!({"selected": selected, "targets": []}));
+    assert_eq!(selection_of(&given, &session), None);
 }

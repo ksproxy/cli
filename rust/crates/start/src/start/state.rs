@@ -8,7 +8,7 @@ use std::task::Poll;
 use ksp_agent::agent_md::agent_md_text;
 use ksp_agent::tools::{OpenState, OpenTarget, Running};
 use ksp_base::refs::is_secret_ref;
-use ksp_base::traits::{Hook, Kind, Kinds, Opened, OwnerTerminal};
+use ksp_base::traits::{Hook, Kind, Kinds, Opened, OwnerTerminal, ProbeEvery};
 use ksp_base::{Env, Object, js, paths, session};
 use ksp_inventory::inventory::Inventory;
 use ksp_inventory::projects::UsedPorts;
@@ -52,6 +52,8 @@ pub(super) fn reason_of(signal: Signal) -> Option<&'static str> {
 #[derive(Clone)]
 pub struct Limits {
     pub health_wait: std::time::Duration,
+    /// What one second of `probeEvery` lasts.
+    pub ping_second: std::time::Duration,
     pub log_bytes: u64,
     pub follow: std::time::Duration,
     pub opening_ms: u64,
@@ -95,6 +97,10 @@ pub(super) struct Health {
     pub up: bool,
     pub refused: bool,
     pub tunnel: Option<Arc<TunnelState>>,
+    /// `probeEvery` of the kind for this entry.
+    pub every: ProbeEvery,
+    /// True ends the probe of this entry that runs, and its timer: at a reconnect and at a stop.
+    pub cut: Arc<watch::Sender<bool>>,
 }
 
 /// One selected target, in the order `start` opens them.
@@ -146,6 +152,8 @@ pub(super) enum Calls {
 /// What the run made and found before its first open, which the reconnects use too.
 pub(super) struct Facts {
     pub env: Env,
+    /// The kinds of the inventory, those of ksproxy and its own: the same objects for the whole run.
+    pub kinds: Arc<Kinds>,
     pub inventory: Inventory,
     pub selection: Selection,
     pub project: Option<String>,
@@ -202,6 +210,10 @@ pub(super) struct Run {
     pub control: Mutex<Option<ControlServer>>,
     pub follower: Mutex<Option<Arc<Follower>>>,
     pub health: Mutex<Option<HealthTask>>,
+    /// The environment of the health checks, once health runs: from then on a new item gets its timer.
+    pub probing: OnceLock<Env>,
+    /// The tasks of the timers, also those that are ending.
+    pub probes: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     pub reconnects: watch::Sender<usize>,
     /// The stop no longer waits for the reconnects: they write no line and no entry.
     pub quiet: AtomicBool,
@@ -291,6 +303,8 @@ impl Run {
             control: Mutex::default(),
             follower: Mutex::default(),
             health: Mutex::default(),
+            probing: OnceLock::new(),
+            probes: Mutex::default(),
             reconnects: watch::Sender::new(0),
             quiet: AtomicBool::new(false),
             record: Mutex::default(),
@@ -335,6 +349,13 @@ impl Run {
         }
         // Also when `start_many` stopped this session and its task has not heard of it yet.
         self.stopping.load(Ordering::SeqCst) || *self.stop.borrow()
+    }
+
+    /// The kinds of the inventory once it is loaded, else those of ksproxy.
+    pub fn all_kinds(&self) -> Arc<Kinds> {
+        self.facts
+            .get()
+            .map_or_else(|| self.kinds.clone(), |facts| facts.kinds.clone())
     }
 
     pub fn stopped(&self) -> watch::Receiver<bool> {
@@ -542,11 +563,16 @@ impl Run {
     }
 
     /// The health item of an open slot, from its record and its refusal.
-    pub fn health_item(slot: &mut Slot) {
+    pub fn health_item(slot: &mut Slot, every: ProbeEvery) {
         let (Some(record), Some((opened, secrets))) = (&slot.record, &slot.entry) else {
             return;
         };
+        if let Some(old) = &slot.item {
+            old.cut.send_replace(true);
+        }
         slot.item = Some(Health {
+            every,
+            cut: Arc::new(watch::Sender::new(false)),
             record: record.clone(),
             opened: opened.clone(),
             secrets: secrets.clone(),

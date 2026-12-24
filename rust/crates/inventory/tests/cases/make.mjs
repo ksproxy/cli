@@ -10,15 +10,27 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import readline from 'node:readline';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const HOME = '/home/ksp-record';
 process.env.HOME = HOME;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '../../../../../src');
+// The kinds of the owner are made inside the check of an inventory: each is wrapped as it is made.
+registerHooks({
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (!url.endsWith('/src/kinds/own.js')) return loaded;
+    const source = `${String(loaded.source).replace('export function ownKind(', 'function madeKind(')}
+export function ownKind(definition) { return globalThis.kspOwnKind(madeKind(definition)); }\n`;
+    return { ...loaded, source };
+  },
+});
 const inventory = await import(path.join(src, 'inventory.js'));
 const forwards = await import(path.join(src, 'portforward.js'));
 const { KINDS } = await import(path.join(src, 'kinds/index.js'));
+const { kindsOf } = await import(path.join(src, 'kinds/own.js'));
 
 // --- what the kinds answer ---
 let calls = [];
@@ -54,9 +66,9 @@ for (const kind of KINDS) {
     secretFiles: typeof kind.secretFiles === 'function',
     tunnelProblem: typeof kind.tunnelProblem === 'function',
   };
-  wrap(kind, 'validate', (entry, where, ctx) => [entry, where, ctx.reviewers, [...ctx.seenPorts].sort((a, b) => a - b)], {
+  wrap(kind, 'validate', (entry, where, ctx) => [entry, where, ctx.reviewers, [...(ctx.seenPorts ?? [])].sort((a, b) => a - b)], {
     before: (entry, where, ctx) => new Set(ctx.seenPorts),
-    added: (before, entry, where, ctx) => [...ctx.seenPorts].filter((port) => !before.has(port)),
+    added: (before, entry, where, ctx) => [...(ctx.seenPorts ?? [])].filter((port) => !before.has(port)),
   });
   wrap(kind, 'freeSample', (taken) => [[...taken].sort((a, b) => a - b)]);
   wrap(kind, 'secrets', (target) => [target]);
@@ -66,12 +78,21 @@ for (const kind of KINDS) {
   wrap(kind, 'tunnelProblem', (target) => [target]);
 }
 
+globalThis.kspOwnKind = (kind) => {
+  wrap(kind, 'validate', (entry, where, ctx) => [entry, where, ctx.reviewers, [...(ctx.seenPorts ?? [])].sort((a, b) => a - b)], {
+    before: (entry, where, ctx) => new Set(ctx.seenPorts),
+    added: (before, entry, where, ctx) => [...(ctx.seenPorts ?? [])].filter((port) => !before.has(port)),
+  });
+  wrap(kind, 'secrets', (target) => [target]);
+  return kind;
+};
+
 // --- what the inventory answers ---
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ksp-inv-'));
 const file = path.join(work, 'inventory.json');
 
 function outcomeOf(inv) {
-  const targets = KINDS.flatMap((kind) => inv[kind.key].map((t) => [kind.key, t]));
+  const targets = kindsOf(inv).flatMap((kind) => inv[kind.key].map((t) => [kind.key, t]));
   const list = forwards.forwardsOf(inv);
   const ids = [...targets.map(([kind, t]) => [kind, t.name]), ...list.map((f) => ['portforward', f.name])];
   const old = [...ids, ...Object.keys(inv.reviewers).map((name) => ['reviewer', name])]

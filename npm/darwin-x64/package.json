@@ -1,0 +1,8 @@
+{
+  "name": "@ksproxy/cli-darwin-x64",
+  "description": "The program file of ksproxy for darwin x64. Install @ksproxy/cli, not this package.",
+  "os": ["darwin"],
+  "cpu": ["x64"],
+  "files": ["bin/ksproxy", "LICENSE", "LICENSE-third-party"],
+  "preferUnplugged": true
+}

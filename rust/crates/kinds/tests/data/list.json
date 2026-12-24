@@ -557,10 +557,13 @@
    "open",
    "openingMessage",
    "perform",
+   "probe",
+   "probeEvery",
    "reapStale",
    "record",
    "ruleWarnings",
    "secrets",
+   "upMessage",
    "validate",
    "wordPlaces"
   ],
@@ -1165,6 +1168,96 @@
  },
  {
   "names": {
+   "key": "oracle",
+   "label": "ora",
+   "word": "oracle",
+   "noun": "oracle target",
+   "countNoun": "oracle target(s)"
+  },
+  "cliName": "oracle",
+  "texts": {
+   "toolBullet": "- `oracle_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a Oracle target.",
+   "backMessage": "the call service is back",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "oracle_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "oracle_query",
+    "description": "Run one SQL statement on a Oracle target the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "checkExtra",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "shownSecrets",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "erp-db",
+    "host": "erp-db.internal",
+    "port": 1521,
+    "service": "ERPPDB1",
+    "user": "agent_ro",
+    "passwordEnv": "ERP_DB_PASSWORD",
+    "description": "erp database, read-only",
+    "allow": [
+     "select \\* from orders where order_id = *",
+     "select status from orders where order_id = *"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
    "key": "mongodb",
    "flag": "mongo",
    "label": "mgo",
@@ -1346,6 +1439,95 @@
  },
  {
   "names": {
+   "key": "cassandra",
+   "label": "cass",
+   "word": "cassandra",
+   "noun": "cassandra target",
+   "countNoun": "cassandra target(s)"
+  },
+  "cliName": "cassandra",
+  "texts": {
+   "toolBullet": "- `cassandra_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a Cassandra target.",
+   "backMessage": "the call service is back",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "cassandra_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "cassandra_query",
+    "description": "Run one SQL statement on a Cassandra target the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "shownSecrets",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "events-db",
+    "host": "db.internal",
+    "port": 9042,
+    "keyspace": "events",
+    "user": "agent_ro",
+    "passwordEnv": "EVENTS_DB_PASSWORD",
+    "description": "events keyspace, read-only",
+    "allow": [
+     "select \\* from clicks where day = *",
+     "describe tables"
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
    "key": "mcp",
    "label": "mcp",
    "word": "mcp",
@@ -1452,6 +1634,96 @@
        "issue_key": "regex(SHOP-[0-9]+)"
       }
      }
+    ]
+   }
+  ],
+  "freeSample": null,
+  "ports": null,
+  "secretFiles": []
+ },
+ {
+  "names": {
+   "key": "mssql",
+   "label": "ms",
+   "word": "mssql",
+   "noun": "mssql target",
+   "countNoun": "mssql target(s)"
+  },
+  "cliName": "mssql",
+  "texts": {
+   "toolBullet": "- `mssql_query { target, query, timeout_seconds? }` - run one allowlisted SQL statement on a SQL Server target.",
+   "backMessage": "the call service is back",
+   "cutHint": "fewer columns, a WHERE and a LIMIT, or count(*) first",
+   "brokered": true,
+   "tunnelListener": true
+  },
+  "tool": {
+   "name": "mssql_query",
+   "nameKey": "target",
+   "detailKey": "query",
+   "detailIsArray": false,
+   "definition": {
+    "name": "mssql_query",
+    "description": "Run one SQL statement on a SQL Server target the user opened. The statement is checked against the target's allowlist and logged; one statement only, without comments.",
+    "inputSchema": {
+     "type": "object",
+     "required": [
+      "target",
+      "query"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "target": {
+       "type": "string",
+       "description": "Target name from list_targets"
+      },
+      "query": {
+       "type": "string",
+       "description": "One SQL statement"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 600,
+       "default": 60
+      }
+     }
+    }
+   }
+  },
+  "toolHooks": [],
+  "hooks": [
+   "agentSection",
+   "decide",
+   "doctor",
+   "downMessage",
+   "forCheck",
+   "hiddenForms",
+   "open",
+   "openingMessage",
+   "perform",
+   "record",
+   "ruleWarnings",
+   "secretFiles",
+   "secrets",
+   "shownSecrets",
+   "tunnelTo",
+   "validate",
+   "valueProblem",
+   "wordPlaces"
+  ],
+  "sample": [
+   {
+    "name": "invoices-db",
+    "host": "sql.internal",
+    "port": 1433,
+    "database": "invoices",
+    "user": "agent_ro",
+    "passwordEnv": "INVOICES_DB_PASSWORD",
+    "description": "invoices database, read-only",
+    "allow": [
+     "select \\* from dbo.invoices where id = *",
+     "select count(\\*) from dbo.invoices"
     ]
    }
   ],

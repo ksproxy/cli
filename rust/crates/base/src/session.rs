@@ -288,6 +288,11 @@ mod tests {
             Ok(live_session(a[0].as_str().ok_or("no folder")?, is_live).unwrap_or(Value::Null))
         });
         answers::check("session", "isLive", |a| Ok(is_live(&dead(&a[0])).into()));
+        // Both recorded pids are above every limit of Linux.
+        answers::check("session", "bornOf", |a| {
+            let pid = a[0].as_i64().and_then(|pid| i32::try_from(pid).ok()).ok_or("no pid")?;
+            Ok(born_of(pid).map_or(Value::Null, Into::into))
+        });
         answers::check("session", "pidAlive", |_| Ok(pid_alive(DEAD).into()));
         answers::check("session", "processStartTime", |_| {
             Ok(process_start_time(DEAD).map_or(Value::Null, Into::into))

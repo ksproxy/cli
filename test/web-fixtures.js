@@ -87,6 +87,8 @@ export const FULL = {
     allow: ['usage *'],
     block: ['usage --all'],
     review: review(45),
+    ping: 'status --quick',
+    pingEvery: 60,
   }],
   elasticsearch: [{
     name: 'es1',
@@ -171,6 +173,9 @@ export const FULL = {
     block: ['select * from secrets'],
     review: review(51),
   }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', port: 1522, service: 'ERPPDB1', userEnv: 'ORA_USER', passwordEnv: 'ORA_PASS', readOnly: false, description: 'erp database',
+  }],
   mongodb: [{
     name: 'mongo',
     uriEnv: 'MONGO_URI',
@@ -193,6 +198,22 @@ export const FULL = {
     block: ['topics --describe'],
     review: review(53),
   }],
+  cassandra: [{
+    name: 'cass',
+    host: '192.0.2.29',
+    port: 9043,
+    keyspace: 'events',
+    user: 'reader',
+    passwordEnv: 'CASS_PASS',
+    readOnly: false,
+    tls: 'require',
+    description: 'events db',
+    allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(54),
+  }, {
+    name: 'cass2', host: '192.0.2.30', keyspace: 'events', userEnv: 'CASS_USER', passwordEnv: 'CASS_PASS', allow: ['select *'],
+  }],
   mcp: [
     {
       name: 'jira',
@@ -211,6 +232,22 @@ export const FULL = {
       name: 'oauth1', url: 'http://192.0.2.26/mcp', login: 'oauth', scopes: [M(24)], callbackPort: 40123, allow: ['search'],
     },
   ],
+  mssql: [{
+    name: 'ms',
+    host: '192.0.2.29',
+    port: 14330,
+    database: 'orders',
+    user: 'reader',
+    passwordEnv: 'MS_PASS',
+    readOnly: false,
+    tls: 'require',
+    description: 'order db',
+    allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(54),
+  }, {
+    name: 'ms2', host: '192.0.2.30', database: 'orders', userEnv: 'MS_USER', passwordEnv: 'MS_PASS', allow: ['select *'],
+  }],
 };
 
 // Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. The page shows none.
@@ -236,9 +273,18 @@ export const MINIMAL = {
     name: 'my', host: '192.0.2.24', database: 'billing', user: 'reader', passwordEnv: 'MY_PASS',
   }],
   sqlite: [{ name: 'lite', file: '/srv/data/app.db' }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', service: 'ERPPDB1', user: 'reader', passwordEnv: 'ORA_PASS',
+  }],
+  cassandra: [{
+    name: 'cass', host: '192.0.2.29', keyspace: 'events', user: 'reader', passwordEnv: 'CASS_PASS',
+  }],
   mongodb: [{ name: 'mongo', uriEnv: 'MONGO_URI', database: 'shop' }],
   kafka: [{ name: 'events', bootstrap: '192.0.2.25:9092' }],
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
+  mssql: [{
+    name: 'ms', host: '192.0.2.29', database: 'orders', user: 'reader', passwordEnv: 'MS_PASS',
+  }],
 };
 
 // The Targets of a valid inventory as readProjects of src/web/data.js gives them: tunnel says whether it has

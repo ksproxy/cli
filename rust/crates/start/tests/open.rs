@@ -533,6 +533,20 @@ async fn a_failed_open_a_late_open_and_a_dropped_target_close_everything() {
     assert_eq!(lock(&run.said).len(), 1);
     assert!(lock(&run.said)[0].contains("TOKEN"));
 
+    // An open that says a stop ended it (the ping of a command target) is late, not only at a reconnect: nothing is
+    // said of it, and its tunnel is closed.
+    *lock(&steer.open_fails) = Some(("the ping was stopped".to_owned(), Some("TOKEN".to_owned())));
+    *lock(&steer.open_late) = true;
+    let run = Run::new();
+    assert!(matches!(
+        run.open(&world, &kind, &target(), Some(direct())).await,
+        OpenResult::Late
+    ));
+    assert!(lock(&run.said).is_empty());
+    assert!(!run.lines().iter().any(|line| line.starts_with("target_skipped")));
+    assert!(lock(&steer.tunnels).pop().expect("the tunnel").hold().is_none());
+    *lock(&steer.open_late) = false;
+
     // A target that opens after a stop was asked is closed again.
     *lock(&steer.open_fails) = None;
     let run = Run::new();
