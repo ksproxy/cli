@@ -2014,7 +2014,9 @@ async fn a_store_of_the_system_that_cannot_be_read_fails_the_line_of_the_extra_c
         ]
     );
     assert!(
-        lines[2].starts_with("-- extra CAs FAIL the system's CAs could not be read for the bundle of psql and mysql: "),
+        lines[2].starts_with(
+            "-- extra CAs FAIL the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: "
+        ),
         "{}",
         r.out
     );
