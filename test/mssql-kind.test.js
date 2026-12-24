@@ -315,9 +315,9 @@ test('a certificate that does not verify, which sqlcmd says on its standard outp
   const target = one({ host: 'bad-cert.example.com', tls: 'verify' });
   const said = [];
   const way = 'the certificate was checked against the system\'s CAs and the "host" of this target; name the CA that signed it in "caFile", or set "tls" to "require" to skip the check';
-  assert.deepEqual(await mssql.open(target, ctxOf(world(), said)), { ok: false, error: 'the server\'s TLS certificate did not verify' });
+  assert.deepEqual(await mssql.open(target, ctxOf(world(), said), 'linux'), { ok: false, error: 'the server\'s TLS certificate did not verify' });
   assert.deepEqual(said, [way]);
-  assert.deepEqual(await mssql.doctor({ target }, ctxOf(world())), { ok: false, detail: 'the server\'s TLS certificate did not verify', wayOut: way });
+  assert.deepEqual(await mssql.doctor({ target }, ctxOf(world()), 'linux'), { ok: false, detail: 'the server\'s TLS certificate did not verify', wayOut: way });
 });
 
 test('the doctor check shows the first line that a failed sqlcmd printed, without the password or a user from a variable', async () => {
@@ -332,9 +332,9 @@ test('a server that demands encryption skips a target without TLS and says which
   const target = one({ host: 'forced.example.com' });
   const way = 'set "tls" to "require", or to "verify" with "caFile"';
   const said = [];
-  assert.deepEqual(await mssql.open(target, ctxOf(world(), said)), { ok: false, error: 'the server demands encryption' });
+  assert.deepEqual(await mssql.open(target, ctxOf(world(), said), 'linux'), { ok: false, error: 'the server demands encryption' });
   assert.deepEqual(said, [way]);
-  assert.deepEqual(await mssql.doctor({ target }, ctxOf(world())), { ok: false, detail: 'the server demands encryption', wayOut: way });
+  assert.deepEqual(await mssql.doctor({ target }, ctxOf(world()), 'linux'), { ok: false, detail: 'the server demands encryption', wayOut: way });
   assert.equal((await mssql.open(one({ host: 'forced.example.com', tls: 'require' }), ctxOf(world()))).ok, true);
 });
 
@@ -623,4 +623,17 @@ test('on macOS the bundle of the extra CAs is left out: of the opening line, of 
   assert.doesNotMatch((await mssql.doctor(opened, ctx(), 'darwin')).wayOut, /extra CAs/);
   assert.match((await mssql.doctor(opened, ctx(), 'linux')).wayOut, /extra CAs/);
   assert.equal(mssql.openingMessage(target, ctx()).endsWith('with the extra CAs'), process.platform !== 'darwin');
+});
+
+test('on macOS a way out names the keychain or "verify" alone, never caFile', async () => {
+  const cases = [
+    [one({ tls: 'verify', host: 'bad-cert' }), 'the server\'s TLS certificate did not verify', 'the certificate was checked against the system\'s CAs and the "host" of this target; add the CA that signed it to the keychain, or set "tls" to "require" to skip the check'],
+    [one({ host: 'forced.example.com' }), 'the server demands encryption', 'set "tls" to "require", or to "verify"'],
+  ];
+  for (const [target, error, wayOut] of cases) {
+    const said = [];
+    assert.deepEqual(await mssql.open(target, ctxOf(world(), said), 'darwin'), { ok: false, error });
+    assert.deepEqual(said, [wayOut]);
+    assert.deepEqual(await mssql.doctor({ target }, ctxOf(world()), 'darwin'), { ok: false, detail: error, wayOut });
+  }
 });
