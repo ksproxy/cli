@@ -89,7 +89,7 @@ export function liveSessions(env) {
 // projects/default.json is one of them: no command uses it as a project, since the name default means inventory.json,
 // but the secret files and the ports it names are still kept from every command. Each file is read by readLimitedFile
 // without pipes, so any pipe or a device is refused at once and a file is read up to 4 MiB. unreadable is the first
-// file, or the projects folder, that exists but cannot be read, is not JSON or has a key twice, so that a part of it is
+// file, or the projects folder, that exists but cannot be read, is not JSON or has a key written twice, so that a part of it is
 // lost (repeatedKeyProblem); the files after it are not read. reason is what readLimitedFile says of that file, is not a
 // regular file or is larger than 4 MiB, or what repeatedKeyProblem says of it, else null.
 export function otherInventories(env) {

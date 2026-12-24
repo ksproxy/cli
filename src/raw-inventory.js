@@ -39,13 +39,13 @@ export function rawItems(raw, key, placesOf = everyPlace) {
 // forwardPlaces): only the entries of the port forwards, for what only they have, such as localPort.
 export const forwardItems = (raw, key) => rawItems(raw, key, forwardPlaces);
 
-// What is wrong with the text of an inventory file, valid JSON, in which a key stands twice at the top level or directly in
-// "targets", "portforwards" or "kinds", or null. JSON.parse keeps the last of two equal keys and says nothing, so the targets,
-// port forwards, settings and protected files of the first would be gone without a message. The text names the key and
-// the place of the second, and no value.
+// What is wrong with the text of an inventory file, valid JSON, in which a key is written twice in one object, at any
+// depth, or null. The text names the key and the place of the second, and no value. At the top level and directly in
+// "targets", "portforwards" or "kinds" it asks to put both into one, anywhere else to keep one.
 export function repeatedKeyProblem(text) {
   const found = repeatedKey(text, ['targets', 'portforwards', 'kinds']);
   if (found === null) return null;
-  const where = found.parent === null ? '' : ` in "${found.parent}"`;
-  return `"${clip(found.key, MAX_KEY)}" is written twice${where}, again at line ${found.line}, column ${found.column}: put both into one`;
+  const where = found.deep === true || found.parent === null ? '' : ` in "${found.parent}"`;
+  const action = found.deep === true ? 'keep one' : 'put both into one';
+  return `"${clip(found.key, MAX_KEY)}" is written twice${where}, again at line ${found.line}, column ${found.column}: ${action}`;
 }
