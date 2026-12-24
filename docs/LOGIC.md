@@ -1488,10 +1488,10 @@ This diagram shows the section When output is cut, which every AGENT.md has.
 
 ```mermaid
 flowchart TD
-    K1["cutSection of the session"] --> K2["fixed lines: each stream is cut at DEFAULT_OUTPUT_KIB, 256 KiB, or the limit its target names,<br/>and the answer says so right after the exit code. On ssh, kubernetes and local the line says how much it shows,<br/>and the answer also shows the last END_PART_KIB, 16 KiB, the sizes are close"]
+    K1["cutSection of the session and its kinds, kindsOfSession"] --> K2["fixed lines: each stream is cut at DEFAULT_OUTPUT_KIB, 256 KiB, or the limit its target names,<br/>and the answer says so right after the exit code. On ssh, kubernetes and local the line says how much it shows,<br/>and the answer also shows the last END_PART_KIB, 16 KiB, the sizes are close"]
     K2 --> K7["on every other target: the start of the stream up to the limit, no end part, the line cut at 256 KiB: the rest was left out,<br/>and a call that did not end on its own loses its last 1 KiB at least, back to the end of a line, the line says its end was left out,<br/>so make such a call end on its own"]
     K7 --> K8["narrow the call, the hints only suggest and the rules decide"]
-    K8 --> K3{"for each kind in list order: it has a cutHint and the session has a target of it?"}
+    K8 --> K3{"for each kind of the session in list order: it has a cutHint and the session has a target of it?"}
     K3 -->|"no"| K4["nothing for that kind"]
     K3 -->|"yes"| K5["its tool name is added under its hint text, so kinds with the same hint share one line"]
     K4 --> K6["one line under the fixed ones for each hint text, in the order the texts first came: the tool names, then the hint"]
@@ -1545,7 +1545,9 @@ flowchart TD
     A1["projectOfCall of a name and arguments, an empty object by default"] --> A2{"list_targets?"}
     A2 -->|"yes"| A3["listCall, below: list, its run, or an answer"]
     A2 -->|"no"| A4{"kindByTool finds the kind of a fixed tool, mcp_call too?"}
-    A4 -->|"no"| A5["directCall, below"]
+    A4 -->|"no"| A4b{"ownNameOfTool gives a name, NAME for NAME_exec?"}
+    A4b -->|"no"| A5["directCall, below"]
+    A4b -->|"yes, nameKey target and word NAME"| A6
     A4 -->|"yes"| A6{"the argument nameKey, server, cluster or target, is a text?"}
     A6 -->|"no"| A7["answer: invalid arguments: NAMEKEY must be a string, isError"]
     A6 -->|"yes"| A8{"parseName reads it?"}
@@ -1597,17 +1599,18 @@ flowchart TD
     D6 -->|"no"| D8["the answer of runOf: a call of mcp_call, so the word of a refusal is mcp"]
 ```
 
-### The tool list: unionOf, fixedDefinition and directDefinition
+### The tool list: fixedTools, unionKinds, unionOf, fixedDefinition and directDefinition
 
 This diagram shows what `tools` gives. The fixed tools come from the inventories, so a tool is listed before its project starts. The definitions of the kinds are shared, and never changed.
 
 ```mermaid
 flowchart TD
     L1["tools"] --> L2["everyInventory: projectNames, the default first when inventory.json exists, then the project files, each with its environment and inventoryForTools of it,<br/>and the problem of a projects folder that cannot be read"]
-    L2 --> L3{"unionOf: a problem, or an inventory that is null?"}
+    L2 --> L2b["fixedTools: unionKinds gives the kinds of ksproxy and one for each name of an own kind, of the inventory of each project,<br/>or of its session when the inventory cannot be read. Its text is that of the projects when all are equal, else PROJECT: text for each"]
+    L2b --> L3{"unionOf: a problem, or an inventory that is null?"}
     L3 -->|"yes"| L4["null: the tool of every kind"]
     L3 -->|"no"| L5["one inventory with the targets of all of them, kind by kind"]
-    L4 --> L6["toolDefinitions of it, in the src/tools.js section"]
+    L4 --> L6["toolDefinitions of it with those kinds, in the src/tools.js section"]
     L5 --> L6
     L6 --> L7["fixedDefinition of each: a deep copy"]
     L7 --> L8{"the tool of a kind?"}
@@ -8746,7 +8749,7 @@ flowchart TD
 
 ## src/mcp.js
 
-The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together (with `only`, the list and the calls keep to the targets that it gives, see `exposes` in the `src/tools.js` section), and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
+The stdio MCP server: `serve` reads JSON-RPC lines and writes answers, `handleMessage` answers one message, `inventoryForTools` reads the inventory for the tool listing, `listedTools` gives the list of `tools/list` (the fixed tools, then the tools of the live session when `mayHaveMcp` says the inventory may have them: it holds an `mcp` target or cannot be read; the own kinds are those of the inventory, or, when it cannot be read, those of the session that runs, `kindsOfSession` of `liveSession`), `instructionsFor` gives the instructions of `initialize`, `oneProject` is the backend of one project, which puts these and `callTool` together (with `only`, the list and the calls keep to the targets that it gives, see `exposes` in the `src/tools.js` section), and `SERVER_INFO` gives the name ksproxy and the package version. On stdio only, `serve` declares `tools.listChanged` when `watchesTools` says so and keeps a `listWatch`, which checks every `LIST_POLL_MS` (2000 ms) whether the tool list changed and then writes `notifications/tools/list_changed` (diagram 6.4); `answerOnStdio` connects the two. `listWatch` asks about the list through a source, `oneList` for the project of the env. `handleMessage` takes an origin, `{ from, client }`, and a signal, the AbortSignal of the listener, for a message that came through the network listener of `src/listen.js`, and passes both on to `callTool`: the origin goes into the audit entries of the call, and an abort of the signal, at the close of the listener, kills the program the call runs. `serve`, and `serveAll` of `src/mcp-all.js`, the loop of `ksproxy mcp --all-projects`, give a signal too, and no origin: that of `stopSwitch`, which holds what stops both before their input ends, a signal or a client that is gone. `stdioCall` gives the options of a call of both, and `loopPass` says when a failed write is known. The env of `ksproxy mcp --project NAME` carries the project, so `inventoryForTools`, `instructionsFor` and `callTool` all use that project's files and texts.
 
 ### serve
 
@@ -13504,7 +13507,7 @@ The real warning has a semicolon after the day: `the token expires on DAY; type 
 
 ## src/tools.js
 
-The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs), `newCallId` (a new `callId`, also for a refusal) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
+The MCP tools: `toolDefinitions` (`list_targets` first, then the tool of each kind in list order that is listed, built when called, then the tools of the live session that `directTools` gives), `callTool` and its exec path, `callDirect` (a tool of the session routed to `mcp_call`, `ROUTED_TOOL`) with `sessionTools`, `listedTargets` (the targets of one session as `list_targets` shows them, and the log entry of that call), `listFieldsOf` (what the kind of a target adds there), `callOwn` (a call of the tool of an own kind), `kindObjectOf` (a kind, or the kind of a key, for the review checks), `detailOf` (the call among the arguments), `reviewRoute` and `reviewWordsProblem` for what may go to the reviewer, `targetState`, `scrubOutput` with `scrubFolders` and `dropCutFolder`, and `noSessionText`, the answer while no session is live. `callTool` takes a `view`, `{ target, noSession }`, which says how the agent is shown the name of a target in the answer for an unknown target, and the answer while no session is live; `plainView` is the view when none is given. The exec path shares five helpers with `answerCall`, the handler of a brokered call inside `ksproxy start`: `detailProblem` (the type of the call), `auditedDetailOf` (the call as the audit entry records it), `reviewStep` (the review route, the reviewer and the refusal texts), `auditStart` (the `call_start` entry and the `callId` of an allowed call, just before it runs), `newCallId` (a new `callId`, also for a refusal) and `allowedFields` (the fields of an allowed call in its `call_start` and its end entry). `answerCall` uses `performWithin` and `validResult` for the run; both paths shape each stream with the visible limit of the target from `visibleLimit` and the read limit from `readLimit` (the visible limit, the fixed `OUTPUT_MARGIN`, and more for a long hidden text), and write the answer with `streamsText`: `fitOf` gives the fit of a call (with `dropCutFolder`, which uses `dropCutStart`, for a stream of ssh, kubernetes or local that did not end on its own), `fitStreams` finds a stdout that its reader stopped, `fittedStream` fits a stream of ssh, kubernetes or local with `fitCounted` (with `dropLast` and `capBytes`) and one of a brokered call with `fitBrokered` (with `hideSecrets`, `cutRoom`, `firstBytes` and `capBytes`), `fitEnd` and `lastLines` make the end part of ssh, kubernetes and local from the last `END_RING` bytes that `run` keeps, `shownStream`, `showingOf` and `sizeOf` write each stream and its cut line, and `formatResult` puts the first line, the cut lines, the hint of the kind and the streams together (`outputFailed` when the hiding or the scrub throws); `CONNECTING_WHY` is the fixed reason, `this target is being connected again by the owner; try again in a moment`, of the refusal of a call to a target whose record says `connecting` (`execTool` and `answerCall`); `answerLimit` gives the longest answer line of a brokered call; `callSocketOrNull` and `brokeredState` serve the mcp side of a brokered kind.
 
 A caller of `ksproxy expose` gives `only`, a function of `exposedOf` in `src/expose.js`, and `exposes` asks it about one target. A target that `only` does not give does not exist for that caller. It is in no tool list and not in `list_targets`, and a call to it gets the answer of an unknown name. The log says `refused`, short `not exposed`, with the target and `from`. `only` is asked in four places: `sessionTools`, `listedTargets`, `listOpen` and the lookup of `execTool`. The session is never copied with fewer targets, because `scrubOutput` hides the local folders and cluster proxy addresses of all of them, and a local target takes the folders of all local targets out of `PATH`. The rules and the review are the same with and without `only`.
 
@@ -13520,7 +13523,7 @@ While a listener with TLS runs, its key file is kept from every target that has 
 
 ```mermaid
 flowchart TD
-    D1["toolDefinitions of an inventory, an empty one by default, direct, none by default, and only"] --> D2["list_targets first"]
+    D1["toolDefinitions of an inventory, an empty one by default, direct, none by default, only, and kinds, kindsOf of the inventory by default"] --> D2["list_targets first"]
     D2 --> D0{"for each kind in list order: its tool has listed false?"}
     D0 -->|"yes"| D7b["never listed, today mcp_call, whatever the inventory"]
     D0 -->|"no"| E1{"only given?"}
@@ -13541,7 +13544,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, or kindByTool finds the kind of that tool?"}
+    C1["callTool of name, args, env, origin: undefined, or from and client of a network client,<br/>signal: undefined, or the AbortSignal of the network listener or of ksproxy mcp, watchSession: true for ksproxy mcp, leave: undefined, or the AbortSignal<br/>that ends the waits for start, view: plainView of env unless one is given, and only: see exposes"] --> C2{"name is list_targets, kindByTool finds the kind of that tool, or ownNameOfTool gives a name?"}
     C2 -->|"no"| C3["callDirect with the view, below: a tool of the live session, else unknown tool: NAME, isError"]
     C2 -->|"yes"| C4["liveSession of the session folder"]
     C4 --> C5{"none, or targets not a list?"}
@@ -13551,9 +13554,11 @@ flowchart TD
     C8 --> C9["OK: JSON with startedAt and, for each target that exposes gives, its kind, name, description, state from targetState, allow, block when<br/>it is a list that is not empty, review true for a reviewed target, outputLimit N KiB per stream when outputKiB of the target is not 256,<br/>and listFieldsOf: what listFields of its kind adds, when the kind has it, today tools of an mcp target. isError false"]
     C7 -->|"no"| C10{"isPlainObject: args an object, not null and not an array?"}
     C10 -->|"no"| C11["invalid arguments: expected an object, isError"]
-    C10 -->|"yes"| C12["execTool with the origin, the signal, leave, watchSession, the view and only, next diagrams"]
+    C10 -->|"yes"| C12["a tool of an own kind goes through callOwn, below; else execTool with the origin, the signal, leave, watchSession, the view and only, next diagrams"]
     C1 -->|"anything throws"| C13["internal error: MESSAGE, isError"]
 ```
+
+`callOwn` takes a call of `NAME_exec`, the tool of an own kind, once a session is live. The kinds of the session (`kindsOfSession`) say whether it has `NAME`: without it the answer is `unknown tool: NAME_exec`. With `only`, a caller that sees no target of that kind gets the same answer, and `execTool` writes the refusal in the log, as for a tool of an mcp target. `execTool` finds the kind in the kinds of the session too, and `listedTargets` asks `targetState` and `listFields` with them. `answerCall` finds it in `kinds`, those that start holds in memory, never in a session file.
 
 The session folder, the sockets and the log of a call all come from the env, so the MCP server of a project reads and reaches the session of that project only, and never another project's or the default's. `listTargets` puts `startedAt` before what `listedTargets` gives. The server for every project, `src/all-projects.js`, calls `listedTargets` for each running project, with the env of that project.
 
@@ -13635,7 +13640,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    RR1["reviewRoute of kind, decision, reviewOn"] --> RR2{"review is off, or the decision is allowed, or it is not marked as no rule matched?"}
+    RR1["reviewRoute of kind, a kind or the key of a kind of ksproxy (kindObjectOf), decision, reviewOn"] --> RR2{"review is off, or the decision is allowed, or it is not marked as no rule matched?"}
     RR2 -->|"yes"| RR3["OK: null, review does not apply"]
     RR2 -->|"no"| RR4{"the decision has a notReviewed text, from reviewProblem?"}
     RR4 -->|"yes"| RR5["OK: the note It was not sent to the reviewer: that text."]
