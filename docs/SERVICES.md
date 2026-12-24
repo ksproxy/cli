@@ -14,6 +14,7 @@ What the ten kinds that talk to a service share. Each has its own page with its 
 | SQLite | [sqlite](kinds/sqlite.md) | `sqlite` |
 | MongoDB | [mongodb](kinds/mongodb.md) | `mongo` |
 | Kafka | [kafka](kinds/kafka.md) | `kafka` |
+| Cassandra and ScyllaDB | [cassandra](kinds/cassandra.md) | `cassandra` |
 
 The README has the short version.
 

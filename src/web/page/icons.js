@@ -48,6 +48,7 @@ const SHAPES = Object.freeze({
   'k-my': [...DATABASE, ['path', { ...THIN, d: 'M9.5 18V11l2.5 3.5 2.5-3.5v7' }]],
   'k-sqlt': [...DATABASE, ['path', { ...THIN, d: 'M14 11.5h-3a1.5 1.5 0 000 3h2a1.5 1.5 0 010 3h-3' }]],
   'k-mgo': [...DATABASE, ['path', { ...THIN, d: 'M15 12.2a3 3 0 100 4.6V14.8h-2' }]],
+  'k-cass': [...DATABASE, ['path', { ...THIN, d: 'M14.5 12a3 3 0 100 5' }]],
   'k-kfk': [['circle', { cx: 5.5, cy: 12, r: 2.5 }], ['circle', { cx: 18.5, cy: 5.5, r: 2.5 }], ['circle', { cx: 18.5, cy: 18.5, r: 2.5 }], ['path', { d: 'M8 11l8.5-4.2M8 13l8.5 4.2' }]],
   'k-mcp': [['path', { d: 'M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0zM12 17v5' }]],
   'k-fwd': [['path', { d: 'M3 9v6M7 12h12M15 8l4 4-4 4' }]],
@@ -58,7 +59,7 @@ const SHAPES = Object.freeze({
 // port forward). A label that is not here gets the icon k-other, or that of the label like, and is its own name.
 export const KIND_NAMES = Object.freeze({
   ssh: 'ssh', kube: 'kubernetes', loc: 'local', http: 'http', cmd: 'command', es: 'elasticsearch', mq: 'rabbitmq', rds: 'redis',
-  pg: 'postgres', my: 'mysql', sqlt: 'sqlite', mgo: 'mongodb', kfk: 'kafka', mcp: 'mcp', fwd: 'port forward',
+  pg: 'postgres', my: 'mysql', sqlt: 'sqlite', mgo: 'mongodb', kfk: 'kafka', cass: 'cassandra', mcp: 'mcp', fwd: 'port forward',
 });
 
 // The icon and the full name of a kind label.

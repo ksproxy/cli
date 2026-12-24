@@ -3,7 +3,7 @@
 # containers, networks and volumes again. Each has a memory limit.
 #
 # The groups are compose profiles, run one after the other, because all the servers at once need more memory than a
-# small Docker machine has: a (ssh, postgres, mysql, sqlite, redis, mongodb, rabbitmq, http, mcp, the network listener
+# small Docker machine has: a (ssh, postgres, mysql, cassandra, sqlite, redis, mongodb, rabbitmq, http, mcp, the network listener
 # and the service tunnels),
 # b (elasticsearch, kafka and command, and the elasticsearch target of the service tunnels, which needs web1 and app1
 # too) and c (kubernetes, with k3s). make-secrets and the runner have no profile and run in every group.
@@ -192,6 +192,32 @@ services:
       timeout: 5s
       retries: 90
     mem_limit: 384m
+
+  # Cassandra with the keyspace events, plain and TLS on port 9042, with the certificate of the run for the name
+  # cassandra only; it has one more name, cassandra-alias, which the certificate does not hold. Also on the network
+  # back, so that app1 reaches it for the tunnelled target events-tunnel.
+  cassandra:
+    profiles: [a]
+    build: images/cassandra
+    image: ksproxy-e2e-cassandra:local
+    hostname: cassandra
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 100M
+    networks:
+      front:
+        aliases: [cassandra-alias]
+      back: {}
+    volumes:
+      - { <<: *secrets, volume: { subpath: cassandra } }
+    depends_on:
+      make-secrets: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/seeded"]
+      interval: 2s
+      timeout: 2s
+      retries: 150
+    mem_limit: 1280m
 
   # Redis over TLS with the ACL users of the run. Also on the network back, for the tunnelled target rds-tunnel, which
   # checks the certificate against the name cache through the tunnel.
@@ -405,6 +431,7 @@ services:
       inner-db: { condition: service_healthy, required: false }
       mcp-remote: { condition: service_healthy, required: false }
       crm-db: { condition: service_healthy, required: false }
+      cassandra: { condition: service_healthy, required: false }
       cache: { condition: service_healthy, required: false }
       mongo: { condition: service_healthy, required: false }
       inner-mongo: { condition: service_healthy, required: false }

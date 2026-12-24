@@ -89,7 +89,7 @@ test('pager: previous, the dropdown with its pill, next, and the range; next is 
 
 test('kinds: every label of src/kinds and the port forward has an icon and a full name; any other label has the generic icon and is its own name', () => {
   const labels = [...KINDS.map((kind) => kind.label), PORT_KIND];
-  assert.equal(new Set(labels).size, 15);
+  assert.equal(new Set(labels).size, 16);
   assert.deepEqual(Object.keys(KIND_NAMES).sort(), [...labels].sort());
   for (const label of labels) {
     const { icon: name, name: full } = kindOf(label);

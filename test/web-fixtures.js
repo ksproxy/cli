@@ -195,6 +195,22 @@ export const FULL = {
     block: ['topics --describe'],
     review: review(53),
   }],
+  cassandra: [{
+    name: 'cass',
+    host: '192.0.2.29',
+    port: 9043,
+    keyspace: 'events',
+    user: 'reader',
+    passwordEnv: 'CASS_PASS',
+    readOnly: false,
+    tls: 'require',
+    description: 'events db',
+    allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(54),
+  }, {
+    name: 'cass2', host: '192.0.2.30', keyspace: 'events', userEnv: 'CASS_USER', passwordEnv: 'CASS_PASS', allow: ['select *'],
+  }],
   mcp: [
     {
       name: 'jira',
@@ -238,6 +254,9 @@ export const MINIMAL = {
     name: 'my', host: '192.0.2.24', database: 'billing', user: 'reader', passwordEnv: 'MY_PASS',
   }],
   sqlite: [{ name: 'lite', file: '/srv/data/app.db' }],
+  cassandra: [{
+    name: 'cass', host: '192.0.2.29', keyspace: 'events', user: 'reader', passwordEnv: 'CASS_PASS',
+  }],
   mongodb: [{ name: 'mongo', uriEnv: 'MONGO_URI', database: 'shop' }],
   kafka: [{ name: 'events', bootstrap: '192.0.2.25:9092' }],
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],

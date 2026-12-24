@@ -40,6 +40,8 @@ const FULL_ROWS = {
   'sqlite lite': ['readOnly=false', 'description=app db'],
   'mongodb mongo': ['uriEnv=MONGO_URI', 'writes=true', 'description=docs'],
   'kafka events': ['writes=true', 'description=events'],
+  'cassandra cass': ['passwordEnv=CASS_PASS', 'readOnly=false', 'tls=require', 'description=events db'],
+  'cassandra cass2': ['passwordEnv=CASS_PASS', 'userEnv=CASS_USER'],
   // A plain value of env is not shown, the variable of a fromEnv is.
   'mcp jira': ['description=tickets', 'timeoutSeconds=30', 'env.JIRA_URL=set', 'env.JIRA_TOKEN=JIRA_TOKEN'],
   'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER', 'pingTimeoutSeconds=25'],
@@ -70,6 +72,7 @@ test('the list of fields: the description, the names of the credential variables
     redis: ['tls', 'uriEnv', 'userEnv', 'passwordEnv'],
     postgres: sql,
     mysql: sql,
+    cassandra: ['userEnv', 'passwordEnv', 'readOnly', 'tls'],
     sqlite: ['readOnly'],
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
@@ -106,6 +109,7 @@ test('a target with only what it needs shows its needed fields: every default is
     sqlite: [[]],
     mongodb: [['uriEnv=MONGO_URI']],
     kafka: [[]],
+    cassandra: [['passwordEnv=CASS_PASS']],
     mcp: [[], ['tls=https']],
   };
   const given = {
@@ -119,6 +123,7 @@ test('a target with only what it needs shows its needed fields: every default is
       port: 3306, readOnly: true, tls: 'prefer', client: 'mysql',
     },
     sqlite: { readOnly: true },
+    cassandra: { port: 9042, readOnly: true },
     mongodb: { writes: false, joins: false },
     kafka: { writes: false },
     command: { args: [], env: {} },
@@ -154,6 +159,11 @@ test('a target with only what it needs shows its needed fields: every default is
   }
   const named = targetsOf({ redis: [{ name: 'one', uriEnv: 'SHOP_URI', tls: true }], postgres: [{ name: 'two', uriEnv: 'SHOP_URI', tls: 'verify' }] });
   assert.deepEqual(named.map(rows), [['tls=true', 'uriEnv=SHOP_URI'], ['tls=verify', 'uriEnv=SHOP_URI']]);
+  // cassandra: a plain connection, or verify with a caFile, is the default.
+  const cass = targetsOf({ cassandra: [{ ...MINIMAL.cassandra[0], caFile: '/etc/ssl/events-ca.pem' }] });
+  assert.deepEqual(rows(cass[0]), ['passwordEnv=CASS_PASS']);
+  const unchecked = targetsOf({ cassandra: [{ ...MINIMAL.cassandra[0], tls: 'require' }] });
+  assert.deepEqual(rows(unchecked[0]), ['passwordEnv=CASS_PASS', 'tls=require']);
   // A tls of verify is the default only with a caFile.
   const verify = targetsOf({ postgres: [{ ...MINIMAL.postgres[0], tls: 'verify' }] });
   assert.deepEqual(rows(verify[0]).slice(-1), ['tls=verify']);

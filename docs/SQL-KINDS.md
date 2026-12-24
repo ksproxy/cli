@@ -6,7 +6,7 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 
 - [In short](#in-short)
 - [How a statement becomes words](#how-a-statement-becomes-words)
-- [Dialects that no kind uses yet](#dialects-that-no-kind-uses-yet)
+- [The other dialects](#the-other-dialects)
 - [What a value is](#what-a-value-is)
 - [Regex rules](#regex-rules)
 - [Fixed refusals](#fixed-refusals)
@@ -32,7 +32,7 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 > [!WARNING]
 > A rule opens what its words say, and no more. Give the database user only the rights the agent needs. A rule is the second guard, not the first.
 
-Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
+[cassandra](kinds/cassandra.md) shares the reader, the rules and the block rules, with the dialect of CQL; what differs, such as the read-only refusal and the one line, is on its page. Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
 
 ## How a statement becomes words
 
@@ -98,9 +98,9 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 </details>
 
-## Dialects that no kind uses yet
+## The other dialects
 
-The reader also knows the dialects below. No target can use them yet.
+The reader also knows the dialects below. `cql` is that of the [cassandra kind](kinds/cassandra.md). No target can use `tsql` or `oracle` yet.
 
 | | `cql` | `tsql` | `oracle` |
 |---|---|---|---|

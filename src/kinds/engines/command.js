@@ -24,14 +24,21 @@ export function workRoot(env) {
 // the given file name inside the working folder; the file is not created. homeInWorkFolder: HOME of the child is the
 // working folder, so what a client keeps in its home folder (a log, its settings) goes away with it. input: text the
 // child reads on its standard input (a statement that must not reach a command line), passed on to run; without it
-// standard input is /dev/null. The working folder is removed in every case; a failure to create it throws.
+// standard input is /dev/null. files: { name: text }, private files of mode 0600 written into the working folder before
+// the child starts, which reaches each by its name, as that folder is its current one. The working folder is removed
+// in every case; a failure to create it throws.
 export async function runClient({
   program, fixedArgs = [], words = [], env, childEnv = {}, folderPaths = {}, homeInWorkFolder = false, timeoutMs, maxBytes, signal,
-  input,
+  input, files = {},
 }) {
   const cwd = fs.mkdtempSync(path.join(workRoot(env), WORK_PREFIX));
   try {
     fs.chmodSync(cwd, 0o700);
+    for (const [name, text] of Object.entries(files)) {
+      const file = path.join(cwd, name);
+      fs.writeFileSync(file, text, { flag: 'wx', mode: 0o600 });
+      fs.chmodSync(file, 0o600);
+    }
     const inFolder = Object.fromEntries(Object.entries(folderPaths).map(([key, name]) => [key, path.join(cwd, name)]));
     const home = homeInWorkFolder ? { HOME: cwd } : {};
     const result = await run(program, [...fixedArgs, ...words], {

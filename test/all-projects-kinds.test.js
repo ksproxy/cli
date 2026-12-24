@@ -162,6 +162,13 @@ const SETUP = {
     call: (who) => ({ command: `topics --describe --topic ${who}` }),
     reached: (who, answer) => assert.deepEqual(report(answer).argv.slice(0, 2), ['--bootstrap-server', `${markOf(who)}.example:9092`]),
   },
+  cassandra: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, keyspace: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).argv.includes(`${markOf(who)}.example`), answer.text),
+  },
   mcp: {
     entry: (who) => ({ command: [process.execPath, fixture('mcp-server.js'), `@${w.mcpOptions[who]}`], allow: [`get_${who}`] }),
     call: (who) => ({ tool: `get_${who}`, arguments: { id: who } }),
@@ -215,6 +222,7 @@ async function startEveryProject() {
   }
   w.env[key('PSQL')] = fixture('fake-psql.js');
   w.env[key('MYSQL')] = fixture('fake-mysql.js');
+  w.env[key('CQLSH')] = fixture('fake-cqlsh.js');
   w.databases = each((who) => write(under('data', `${who}.db`), 'made-up database bytes\n'));
   w.sqlite = steering(under('sqlite-ctl'));
   w.env[key('SQLITE3')] = writeWrapper(under('bin', 'sqlite3'), w.sqlite.ctl);

@@ -11,11 +11,12 @@ import mysql from './mysql/index.js';
 import sqlite from './sqlite/index.js';
 import mongodb from './mongodb/index.js';
 import kafka from './kafka/index.js';
+import cassandra from './cassandra/index.js';
 import mcp from './mcp/index.js';
 import { countRules } from '../allowlist.js';
 
 // The order is the order of opening, of the session file, of the agent notes and of the tools.
-export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp];
+export const KINDS = [ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, cassandra, mcp];
 
 // kinds: the list to look in, for a file or a session with kinds of its own (kindsOf of src/kinds/own.js).
 export const kindByKey = (key, kinds = KINDS) => kinds.find((kind) => kind.key === key);

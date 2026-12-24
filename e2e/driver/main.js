@@ -14,6 +14,7 @@ import { mcpHeadersScenario, mcpScenario } from './mcp.js';
 import { permissionsScenario } from './permissions.js';
 import { postgresScenario } from './postgres.js';
 import { mysqlScenario } from './mysql.js';
+import { cassandraProjectScenario, cassandraScenario } from './cassandra.js';
 import { redisScenario } from './redis.js';
 import { mongodbScenario } from './mongodb.js';
 import { rabbitmqScenario } from './rabbitmq.js';
@@ -46,12 +47,12 @@ import {
 // that of any other group has them at the top level, the older form, so that the run uses both.
 const GROUPS = {
   a: {
-    kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'],
+    kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp', 'cassandra'],
     scenarios: [
       ['ssh', sshScenario], ['postgres', postgresScenario], ['mysql', mysqlScenario], ['sqlite', sqliteScenario],
       ['redis', redisScenario], ['mongodb', mongodbScenario], ['rabbitmq', rabbitmqScenario], ['http', httpScenario],
       ['mcp', mcpScenario], ['mcp headers', mcpHeadersScenario], ['tunnels', tunnelScenario], ['keys limited', limitedKeysScenario],
-      ['network access', listenScenario],
+      ['network access', listenScenario], ['cassandra', cassandraScenario],
     ],
     tunnels: true,
     tunnelled: [...TUNNELLED_TARGETS, ...SQLITE_TUNNELLED],
@@ -100,9 +101,10 @@ if (esApiKey !== undefined) {
 // The kubeconfigs of the kubernetes targets, which the cluster made for this run (group c only), go to ~/.kube as the
 // examples name them; their tokens are secrets of the run too.
 if (group.kinds.includes('kubernetes')) Object.assign(secrets, installKubeconfigs());
-// The caFile of the postgres and mysql targets (group a only): the CA of the run, which signed the certificates of db and
+// The caFile of the postgres, mysql and cassandra targets (group a only): the CA of the run, which signed the certificates of db and
 // crm-db, goes where the examples name it.
 const sqlTls = group.kinds.includes('postgres');
+// The cassandra targets of group a name the same CA in the same file.
 if (sqlTls) installCaFile();
 // The service tunnels (groups a and b): their route, the jump and its key path, must reach no answer or file either.
 if (group.tunnelled.length > 0) Object.assign(secrets, ROUTE_VALUES);
@@ -131,6 +133,8 @@ const ownerEnv = {
   APP1_PASSWORD: secretFile('app1_password'),
   EVERYTHING_TOKEN: secretFile('mcp_token'),
   CRM_DB_PASSWORD: secretFile('crm_db_password'),
+  EVENTS_DB_PASSWORD: secretFile('events_db_password'),
+  EVENTS_DB_RW_PASSWORD: secretFile('events_db_rw_password'),
   CRM_DB_RW_PASSWORD: secretFile('crm_db_rw_password'),
   CRM_DB_TUNNEL_PASSWORD: secretFile('crm_db_tunnel_password'),
   CRM_DB_URI: secretFile('crm_db_uri'),
@@ -190,7 +194,7 @@ const tools = group.kinds.includes('mcp') ? await waitFor(async () => {
 const serviceTools = {
   http: 'http_request', command: 'command_exec', elasticsearch: 'elasticsearch_request', rabbitmq: 'rabbitmq_request',
   redis: 'redis_command', postgres: 'postgres_query', mysql: 'mysql_query', sqlite: 'sqlite_query', mongodb: 'mongodb_command',
-  kafka: 'kafka_exec',
+  kafka: 'kafka_exec', cassandra: 'cassandra_query',
 };
 const toolNames = tools.map((tool) => tool.name);
 const wrongTools = Object.entries(serviceTools).filter(([kind, name]) => toolNames.includes(name) !== group.kinds.includes(kind));
@@ -221,7 +225,7 @@ const tail = session.output().split('\n').slice(-5).join('\n');
 checks.check('the terminal says the session closed', / session +CLOSED +\d+ calls: /.test(tail), tail);
 // Nothing that start ran is left: no ssh connection, MCP server, client program, kubectl proxy or start.
 const ofStart = () => processes().filter((cmd) => cmd.includes('ControlPath=') || cmd.includes('server-everything')
-  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/usr/local/bin/gh')
+  || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/bin/cqlsh') || cmd.includes('/usr/local/bin/gh')
   || /\bksproxy(\.js)? (start|expose|doctor)\b/.test(cmd));
 const leftOver = (what) => waitFor(() => (ofStart().length === 0 ? [] : null), { ms: 10000, what })
   .catch(() => ofStart());
@@ -252,6 +256,8 @@ const tunnelText = group.tunnels ? await checks.step('tunnels, project: the scen
 const passwordText = group.tunnels ? await checks.step('ssh passwords, project: the scenario ran to its end', () => sshPasswordProjectScenario({
   checks, env: { ...ownerEnv, WEB1_WRONG_PASSWORD: secretFile('web1_wrong_password') },
 })) : '';
+// The cassandra project (group a only): a wrong CA, a wrong host name and a tunnel, through doctor and start.
+const cassandraText = group.kinds.includes('cassandra') ? await checks.step('cassandra, project: the scenario ran to its end', () => cassandraProjectScenario({ checks, env: ownerEnv })) : [];
 const leftByDoctor = await leftOver('the processes of doctor to end');
 checks.check('doctor leaves no ssh connection, MCP server, client program or kubectl proxy', leftByDoctor.length === 0, leftByDoctor.join('\n'));
 
@@ -308,6 +314,7 @@ leakChecks(checks, {
   'the output of the refused runs and of doctor for the inventory permissions': (permissionsText ?? []).join('\n'),
   ...(group.web === undefined ? {} : { 'the terminal output and the data of the page of start --view': (webText ?? []).join('\n') }),
   'the output of doctor and start for the targets without caFile': (tlsText ?? []).join('\n'),
+  'the output of doctor, start and the calls of the cassandra project': (cassandraText ?? []).join('\n'),
   ...(group.tunnels ? { 'the output of start for the project tunnels': tunnelText ?? '' } : {}),
   ...(group.tunnels ? { 'the output of start for the wrong ssh password': passwordText ?? '' } : {}),
   ...(group.kinds.includes('kubernetes') ? { 'the audit log of the API server': fs.readFileSync(KUBE_AUDIT_LOG, 'utf8') } : {}),

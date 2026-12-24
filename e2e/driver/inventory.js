@@ -540,6 +540,46 @@ export const inventory = {
       allow: ['GET /_cluster/health'],
     },
   ],
+  cassandra: [
+    {
+      name: 'events-db',
+      host: 'cassandra',
+      keyspace: 'events',
+      user: 'agent_ro',
+      passwordEnv: 'EVENTS_DB_PASSWORD',
+      caFile: '~/certs/db-ca.pem',
+      description: 'events keyspace, read only',
+      allow: ['describe tables', 'select \\* from clicks where day = *'],
+    },
+    {
+      name: 'events-plain', host: 'cassandra', user: 'agent_ro', passwordEnv: 'EVENTS_DB_PASSWORD', description: 'events, plain', allow: ['select \\* from events.clicks where day = *'],
+    },
+    {
+      name: 'events-require', host: 'cassandra', keyspace: 'events', user: 'agent_ro', passwordEnv: 'EVENTS_DB_PASSWORD', tls: 'require', description: 'events, TLS', allow: ['select \\* from clicks where day = *'],
+    },
+    {
+      name: 'events-rw',
+      host: 'cassandra',
+      keyspace: 'events',
+      user: 'agent_rw',
+      passwordEnv: 'EVENTS_DB_RW_PASSWORD',
+      readOnly: false,
+      caFile: '~/certs/db-ca.pem',
+      description: 'events, may mark a click seen',
+      allow: ['select \\* from clicks where day = *', 'update clicks set seen = true where day = * and n = *'],
+    },
+    {
+      name: 'events-denied',
+      host: 'cassandra',
+      keyspace: 'events',
+      user: 'agent_ro',
+      passwordEnv: 'EVENTS_DB_PASSWORD',
+      readOnly: false,
+      caFile: '~/certs/db-ca.pem',
+      description: 'events, a rule that the login may not use',
+      allow: ['update clicks set seen = true where day = * and n = *'],
+    },
+  ],
   kafka: [
     {
       name: 'kafka-prod',
@@ -627,5 +667,18 @@ export const inventory = {
         'regex(issue edit [0-9]+ (--add-label|--remove-label) (bug|needs-info) -R example/shop)',
       ],
     },
+  ],
+};
+
+// The project cass of e2e/driver/cassandra.js: the certificate of the server holds the name cassandra only, and the
+// tunnelled target is checked against it through the tunnel.
+const cassandraTarget = (name, extra) => ({
+  name, host: 'cassandra', keyspace: 'events', user: 'agent_ro', passwordEnv: 'EVENTS_DB_PASSWORD', allow: ['select \\* from clicks where day = *'], ...extra,
+});
+export const CASSANDRA_PROJECT = {
+  cassandra: [
+    cassandraTarget('events-wrong-ca', { caFile: '~/certs/other-ca.pem' }),
+    cassandraTarget('events-wrong-name', { host: 'cassandra-alias', caFile: '~/certs/db-ca.pem' }),
+    cassandraTarget('events-tunnel', { caFile: '~/certs/db-ca.pem', tunnel: ROUTE }),
   ],
 };

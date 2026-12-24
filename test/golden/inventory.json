@@ -13,6 +13,7 @@
     "sqlite": [],
     "mongodb": [],
     "kafka": [],
+    "cassandra": [],
     "mcp": [],
     "reviewers": {},
     "extraCaFiles": [],
@@ -150,6 +151,7 @@
     "sqlite": [],
     "mongodb": [],
     "kafka": [],
+    "cassandra": [],
     "mcp": [],
     "reviewers": {
       "fast": {

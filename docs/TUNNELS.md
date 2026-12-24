@@ -64,7 +64,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
 
 | Field | Detail |
 |---|---|
-| `tunnel` | Optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq` or `sqlite` target. Unknown keys are an error. |
+| `tunnel` | Optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq`, `cassandra` or `sqlite` target. Unknown keys are an error. |
 | `host` | Required. The first server, as the `host` of an ssh target: a name from your ssh configuration, or a login and an address such as `deploy@192.0.2.10`. |
 | `jumps` | Optional. 0 to 5 ssh commands, in order ([JUMPS.md](JUMPS.md#how-a-jump-must-be-written)). A `~` is refused: a path without a leading `/` starts in the home folder of that login on the server before the jump. |
 | `options` | Optional. 1 to 16 settings `Key=Value` for `host` ([ssh](kinds/ssh.md#the-fields)), such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. |
@@ -114,7 +114,7 @@ Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a war
 <details>
 <summary>The service address, other rules, and exact texts of the refusals</summary>
 
-- **The service address** is the `host` and `port` of a postgres, mysql or redis target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
+- **The service address** is the `host` and `port` of a postgres, mysql, redis or cassandra target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
 - **Other rules do not change.** `allow`, `block` and the rest work as without a tunnel.
 - **IPv6.** An IPv6 service address is allowed only without `jumps`: in a nested command its brackets would be shell characters.
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
@@ -235,6 +235,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 | `mongodb` | The host of the connection string is replaced as text by `127.0.0.1:PORT`, and `directConnection=true` is set. `serverSelectionTimeoutMS=30000` is added unless you write one: otherwise `mongosh` would wait only 2 seconds for an address on this machine. |
 | `http`, `elasticsearch`, `rabbitmq` | The ssh stream is the socket of each request. No port is opened. The `Host` header is the real host of the URL. With `https`, the TLS handshake runs over the stream and the certificate is checked against the real host. Plain `http` is allowed, and then [the servers on the route can read the traffic](#who-can-read-the-traffic). A proxy of the environment (`NODE_USE_ENV_PROXY`) is never used for a tunnelled request. |
 | `sqlite` | No service is reached: `sqlite3` runs on the last server. Read-only only. See [A client on a server](#a-client-on-a-server). |
+| `cassandra` | `cqlsh` connects to the loopback port. With `tls`, ksproxy connects through the tunnel and `verify` checks the certificate against `host`. |
 | `kafka`, `command`, `mcp` | Not supported. Kafka brokers tell clients their own addresses. |
 
 ```json

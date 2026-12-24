@@ -210,6 +210,7 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
 | `mongodb` | `uri` |
+| `cassandra` | `user`, `password` |
 | `elasticsearch` | `user`, `password`, `apiKey` |
 | `rabbitmq` | `user`, `password` |
 | `http` | `token` with optional `scheme` (`Bearer` when left out), or `user` with `password`; `headers` (a header name to a source) |
@@ -379,7 +380,7 @@ A reviewer's key is asked with its name: `GROQ_API_KEY for the reviewer groq (hi
 A typed value is tried before it is remembered in the three cases below only. There a refused value skips the target. It is not remembered, and it is asked again at the next `start`, unless another target that uses the same name opened with it in the same `start`.
 
 - a remote `mcp` target (one with a `url`): it logs in to its server when it opens;
-- a target with a `tunnel` or a `portforward` (see [TUNNELS.md](PORTFORWARDS.md#in-short)) of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` and `rabbitmq`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
+- a target with a `tunnel` or a `portforward` (see [TUNNELS.md](PORTFORWARDS.md#in-short)) of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch`, `rabbitmq` and `cassandra`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
 - a local `mcp` server that gets the value when it starts and does not list its tools: it ends, answers with an error or a wrong answer, or does not answer in time.
 
 What this does not catch: in every other case a wrong value is remembered at the first `start`, and it shows only when a call is refused. That is: every `http` target, also with a `tunnel` or a `portforward` (its check sends no credential); every `command` target; a local `mcp` server that lists its tools with the value; and a `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` or `rabbitmq` target without a `tunnel` or a `portforward`. Some of them only look at the form: `http`, `elasticsearch` and `rabbitmq` refuse a value with a character that a header cannot hold, and `mongodb` one that is not a connection string. `postgres` and `mysql` with `tls` set to `verify` or `require` send the password when they open, but only a TLS failure stops the open, so a refused password is still remembered. A reviewer's key is not checked at start either, and a token can be replaced on the server later. To replace a remembered value, run `ksproxy secrets set NAME`.

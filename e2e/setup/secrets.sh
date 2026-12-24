@@ -9,7 +9,7 @@ umask 077
 
 out=/secrets
 work=$(mktemp -d)
-for dir in runner web1 app1 db inner-db mcp-remote crm-db cache mongo inner-mongo mq grafana es kafka; do
+for dir in runner web1 app1 db inner-db mcp-remote crm-db cassandra cache mongo inner-mongo mq grafana es kafka; do
   mkdir -p "$out/$dir"
 done
 
@@ -102,6 +102,12 @@ put "$(secret)" crm-db/tunnel_ro_password
 cp "$out/crm-db/tunnel_ro_password" "$out/runner/crm_db_tunnel_password"
 put "mysql://agent_ro:$(cat "$out/crm-db/agent_ro_password")@crm-db:3306/crm" runner/crm_db_uri
 put agent_ro runner/crm_db_user
+
+# Cassandra: the two roles of the e2e tests (e2e/images/cassandra/start.sh).
+put "$(secret)" cassandra/agent_ro_password
+cp "$out/cassandra/agent_ro_password" "$out/runner/events_db_password"
+put "$(secret)" cassandra/agent_rw_password
+cp "$out/cassandra/agent_rw_password" "$out/runner/events_db_rw_password"
 
 # MongoDB: root for the image's setup, and the two users of the mongodb examples, given to the runner as
 # connection strings.
@@ -196,13 +202,16 @@ cert() {
   cp "$work/$1.crt" "$out/$1/server.crt"
   cp "$work/$1.key" "$out/$1/server.key"
 }
-for name in mcp-remote cache mq grafana es kafka db inner-db crm-db; do
+for name in mcp-remote cache mq grafana es kafka db inner-db crm-db cassandra; do
   cert "$name"
 done
 cp "$work/ca.crt" "$out/runner/ca.crt"
 cp "$work/ca.crt" "$out/cache/ca.crt"
 cp "$work/ca.crt" "$out/mq/ca.crt"
 cp "$work/ca.crt" "$out/es/ca.crt"
+# A CA of no server, for the check that a wrong caFile is refused.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=ksproxy e2e other CA' \
+  -addext basicConstraints=critical,CA:TRUE -keyout "$work/other-ca.key" -out "$out/runner/other-ca.crt" 2>/dev/null
 put "$(secret)" mcp-remote/token
 cp "$out/mcp-remote/token" "$out/runner/mcp_token"
 # The key that the target gateway-mcp sends in the header X-Gateway-Key in place of the bearer token.
@@ -227,6 +236,8 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "mcp gateway key=$out/mcp-remote/gateway_key" "elastic password=$out/es/elastic_password" \
   "es search password=$out/es/search_password" "kafka admin password=$out/kafka/admin_password" \
   "kafka reader password=$out/kafka/reader_password" "kafka ops password=$out/kafka/ops_password" \
+  "cassandra agent_ro password=$out/runner/events_db_password" "cassandra agent_rw password=$out/runner/events_db_rw_password" \
+  "cassandra key=$work/cassandra.key" \
   "gh read token=$out/runner/gh_read_token" "gh triage token=$out/runner/gh_triage_token" \
   "web1 login password=$out/runner/web1_password" "app1 login password=$out/runner/app1_password" \
   "wrong login password=$out/runner/web1_wrong_password" \
@@ -236,11 +247,11 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "kafka key=$work/kafka.key" "db key=$work/db.key" "crm-db key=$work/crm-db.key"
 
 # Each folder belongs to the user that reads it: node (1000) in the runner, mcp-remote and grafana, elasticsearch (1000)
-# in es, and appuser (1000) in kafka; postgres, mysql, mongodb and rabbitmq (999) in db, inner-db, crm-db, mongo,
+# in es, and appuser (1000) in kafka; postgres, mysql, cassandra, mongodb and rabbitmq (999) in db, inner-db, crm-db, mongo,
 # inner-mongo and mq; redis
 # (999, group 1000) in cache; root on the ssh servers, which copy their files into place.
 chown -R 1000:1000 "$out/runner" "$out/mcp-remote" "$out/grafana" "$out/es" "$out/kafka"
-chown -R 999:999 "$out/db" "$out/inner-db" "$out/crm-db" "$out/mongo" "$out/inner-mongo" "$out/mq"
+chown -R 999:999 "$out/db" "$out/inner-db" "$out/crm-db" "$out/cassandra" "$out/mongo" "$out/inner-mongo" "$out/mq"
 chown -R 999:1000 "$out/cache"
 chmod 0700 "$out"/*
 echo "secrets made"

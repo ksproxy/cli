@@ -190,6 +190,18 @@ export function psqlBin(env = process.env) {
   return env.KSPROXY_PSQL || 'psql';
 }
 
+export function cqlshBin(env = process.env) {
+  return env.KSPROXY_CQLSH || 'cqlsh';
+}
+
+export function sqlcmdBin(env = process.env) {
+  return env.KSPROXY_SQLCMD || 'sqlcmd';
+}
+
+export function sqlplusBin(env = process.env) {
+  return env.KSPROXY_SQLPLUS || 'sqlplus';
+}
+
 // client is the target's "client": mysql or mariadb.
 export function mysqlBin(env = process.env, client = 'mysql') {
   return env.KSPROXY_MYSQL || client;

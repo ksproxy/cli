@@ -453,6 +453,16 @@ const CASES = [
     opening: ['mys', 'myu'],
   },
   {
+    kind: 'cassandra',
+    env: { NC_PASSWORD: SECRET, [key('CQLSH')]: fixture('fake-cqlsh.js') },
+    targets: () => [{
+      name: 'cass', host: HOST, port: PORT, keyspace: DB, user: USER, passwordEnv: 'NC_PASSWORD', allow: ['select ...'], tunnel: route(),
+    }, {
+      name: 'cassw', host: HOST, port: PORT, keyspace: DB, user: USER, passwordEnv: 'NC_PASSWORD', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['cass', 'cassw'],
+  },
+  {
     kind: 'redis',
     env: { NC_URI: `redis://${USER}:${SECRET}@${HOST}:${PORT}/3?connect_timeout=5` },
     port: () => stand.redis.port,

@@ -1,6 +1,6 @@
 # Kinds of target
 
-A kind of target is one folder under `src/kinds/`. ksproxy has fourteen: `ssh`, `kubernetes` and `local`, and eleven brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
+A kind of target is one folder under `src/kinds/`. ksproxy has fifteen: `ssh`, `kubernetes` and `local`, and twelve brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `cassandra`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
 Kinds are files in this repository, but for the kinds of the owner, which the inventory defines ([Kinds of the owner](#kinds-of-the-owner)). Nothing loads code for a kind from the inventory, from an environment variable or from another package. To add a kind of ksproxy you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
 
@@ -20,6 +20,7 @@ This page describes the interface as the code implements it. `test/kind-contract
 - [The resp engine and the redis kind](#the-resp-engine-and-the-redis-kind)
 - [The SQL reader](#the-sql-reader)
 - [The postgres and mysql kinds](#the-postgres-and-mysql-kinds)
+- [The cassandra kind](#the-cassandra-kind)
 - [The sqlite kind](#the-sqlite-kind)
 - [The mongodb kind](#the-mongodb-kind)
 - [The kafka kind](#the-kafka-kind)
@@ -52,6 +53,7 @@ src/kinds/engines/http-service.js   what elasticsearch and rabbitmq share: url a
 src/kinds/engines/command.js        the command engine: running one client program without a shell
 src/kinds/engines/resp.js           the resp engine: the Redis protocol over TCP or TLS
 src/kinds/engines/sql.js            the SQL reader: one statement into words, the refusals of what it cannot judge
+src/kinds/engines/relay.js          the local relay of a run, for a client that cannot check a certificate
 src/kinds/engines/sql-service.js    what postgres and mysql share: the fields, the session, the decision, running the client
 src/kinds/engines/mcp-client.js     the MCP client: the protocol of both eras over a transport, and the stdio transport
 
@@ -63,6 +65,7 @@ src/kinds/redis/index.js            the redis kind (brokered, on the resp engine
 src/kinds/redis/words.js            the redis words: the reader and the fixed refusals
 src/kinds/postgres/index.js         the postgres kind (brokered, on the SQL engine)
 src/kinds/mysql/index.js            the mysql kind (brokered, on the SQL engine, also MariaDB)
+src/kinds/cassandra/index.js        the cassandra kind (brokered, on the SQL engine, no flag)
 src/kinds/sqlite/index.js           the sqlite kind (brokered, on the SQL reader and the command engine, no flag)
 src/kinds/mongodb/index.js          the mongodb kind (brokered, on the command engine)
 src/kinds/mongodb/document.js       the mongodb command document: the reader, the words and the fixed refusals
@@ -83,7 +86,7 @@ A kind is a plain object, the default export of `src/kinds/<name>/index.js`. The
 
 ## The list and the order
 
-`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
+`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
 
 - targets are opened in list order, and the session file, `AGENT.md`, `tools/list` and the menu follow it;
 - the clean-up after a killed run goes in reverse list order, so the cluster proxies are stopped before the sockets are closed.
@@ -400,17 +403,40 @@ The end of `## Adding a kind` applies too; in addition, a brokered kind that rea
 
 ## The engines and the service kinds
 
-An engine knows how to talk to a service or how to read a call; a kind knows one service: its inventory fields, its fixed refusals and its notes for the agent. A custom kind (`http`, `command`) is an engine used directly from the inventory. The seven engines are these:
+An engine knows how to talk to a service or how to read a call; a kind knows one service: its inventory fields, its fixed refusals and its notes for the agent. A custom kind (`http`, `command`) is an engine used directly from the inventory. The eight engines are these:
 
 | Engine | What it does | Used by |
 |---|---|---|
 | `http.js` | The strict reader of a request, its words for the rules, and sending one request. | `http`, and through `http-service.js` `elasticsearch` and `rabbitmq` |
 | `http-service.js` | Builds a whole kind on `http.js` from names, a sample, notes and `fixedRefusal(request)`. | `elasticsearch`, `rabbitmq` |
-| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` |
+| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
 | `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
-| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. | `postgres`, `mysql` |
+| `relay.js` | Opens the TLS connections of one run itself and gives the client a loopback port. | a kind on `sql-service.js` |
+| `sql-service.js` | Builds a whole kind on `sql.js` and `command.js` from names, a dialect, fixed refusals and the way the client is called. A kind may choose [more](#what-a-kind-on-sql-servicejs-may-choose). | `postgres`, `mysql` |
 | `mcp-client.js` | Speaks MCP to one server, in both protocol eras: `connectStdio` runs a local server as a program, `connectHttp` reaches a remote one. | `mcp` |
+
+### What a kind on sql-service.js may choose
+
+Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](LOGIC.md#srckindsenginessql-servicejs).
+
+| In the spec of `sqlServiceKind` | For |
+|---|---|
+| `versionQuery`, `serverIn(stdout)` | Another question at open, and how to read the server's name in its whole answer. |
+| `doctorQuery` | Another statement for the doctor check than `select 1`. |
+| `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
+| `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
+| `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |
+| `passed({ exitCode, stdout, stderr })` | Whether a finished run passed, for a client whose exit code does not say it. A failed run that ended with 0 is shown with exit code 1. |
+| `cleanStdout(stdout)` | The output that is shown, such as without a fixed line of the client. |
+| `relay(target)` | True for a target whose client cannot check a certificate. ksproxy then connects with TLS itself, checks the certificate (`tls` `require`: no check), and the invocation gets `relay: { host, port }`, a loopback port that lives as long as the run, for a client without TLS. |
+| `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
+| `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
+| `errorText({ exitCode, stdout, stderr })` | The text of a failed run that says why, for the TLS failures and the doctor check. Without it, the standard error. |
+| `writing(words, dialect)` | The word that writes, which a read-only target refuses, or nothing. |
+| `textLine(target)` | The line of the agent notes about the text of a statement. |
+
+The `invocation` of a kind may give `input`, the statement and more lines on the standard input of the client, and `files` (`{ name: text }`), private files of mode 0600 in the folder of the call, which the client reaches by their name and which are removed with the folder. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel.
 
 ## The http engine and the custom http kind
 
@@ -440,11 +466,11 @@ RabbitMQ's management API writes the default virtual host, named `/`, as the pat
 
 ## The command engine and the custom command kind
 
-`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`. It exports:
+`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `cassandra`. It exports:
 
 | Name | What it does |
 |---|---|
-| `runClient({ program, fixedArgs, words, input, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal })` | A promise of `{ exitCode, stdout, stderr, timedOut, truncated }`, the shape `perform` returns. `program` is an absolute path the kind has resolved. `input` is a text that is written whole to the standard input of the child, which is then closed; it is how a statement reaches a client without a place on a command line (the `sqlite` kind, and a run on a server). Without `input`, standard input is `/dev/null`. The child gets `[...fixedArgs, ...words]` as its argument array, with no shell. Each word is one argument, so a SQL statement passed as one word stays one argument. `env` is the environment of `start`; the child gets `minimalEnv(env, childEnv, { own: false })`, which is `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and the entries of `childEnv` (secrets and plain values alike), and nothing else. `folderPaths` maps more variable names to file names: each variable gets the path of that file inside the call's working folder, and the file is not created. With `homeInWorkFolder: true`, `HOME` of the child is the working folder itself. The working folder is a new empty folder `run/cmd-XXXXXX` under the state folder, with mode 0700. It is removed when the call ends, whatever the outcome. The child's process group is killed when a stream passes `maxBytes` (`truncated: true`; a huge result does not keep the service busy until the time limit), and when `signal` fires (`timedOut: true`; the signal fires at the call's time limit and when the session stops). A program that cannot be started gives `exitCode: null` and `could not start the program: ...` on stderr. If the working folder cannot be made, it throws, and `start` refuses the call. |
+| `runClient({ program, fixedArgs, words, input, files, env, childEnv, folderPaths, homeInWorkFolder, timeoutMs, maxBytes, signal })` | A promise of `{ exitCode, stdout, stderr, timedOut, truncated }`, the shape `perform` returns. `program` is an absolute path the kind has resolved. `input` is a text that is written whole to the standard input of the child, which is then closed; it is how a statement reaches a client without a place on a command line (the `sqlite` kind, and a run on a server). Without `input`, standard input is `/dev/null`. The child gets `[...fixedArgs, ...words]` as its argument array, with no shell. Each word is one argument, so a SQL statement passed as one word stays one argument. `env` is the environment of `start`; the child gets `minimalEnv(env, childEnv, { own: false })`, which is `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and the entries of `childEnv` (secrets and plain values alike), and nothing else. `folderPaths` maps more variable names to file names: each variable gets the path of that file inside the call's working folder, and the file is not created. With `homeInWorkFolder: true`, `HOME` of the child is the working folder itself. The working folder is a new empty folder `run/cmd-XXXXXX` under the state folder, with mode 0700. It is removed when the call ends, whatever the outcome. `files` (`{ name: text }`) are written into it with mode 0600 before the child starts, which reaches each by its name, and go with the folder. The child's process group is killed when a stream passes `maxBytes` (`truncated: true`; a huge result does not keep the service busy until the time limit), and when `signal` fires (`timedOut: true`; the signal fires at the call's time limit and when the session stops). A program that cannot be started gives `exitCode: null` and `could not start the program: ...` on stderr. If the working folder cannot be made, it throws, and `start` refuses the call. |
 | `workRoot(env)` | The folder `run` under the state folder, created with mode 0700. It throws when that path is a link or a file. |
 | `WORK_FOLDER` | `run`. The command kind's `reapStale` removes this folder when a session starts, so whatever a killed run left there is cleaned up. |
 
@@ -488,7 +514,7 @@ The kind `redis` (`src/kinds/redis/index.js`, label `rds`, flag `redis`) takes `
 
 `src/kinds/engines/sql.js` turns one SQL statement into words and refuses what it cannot judge, before any rule. `readStatement(text, dialect)` (`dialect` is `postgres`, `mysql` or `sqlite`) gives the words: unquoted words lower-cased, a quoted string (`'...'`, and `"..."` for mysql) or a quoted name (`"..."` for postgres, `` `...` `` for mysql; for sqlite `"..."`, `` `...` `` and `[...]`, and a blob literal `X'..'` as one word) as one word kept as written, with a doubled quote as the only escape, and each punctuation mark as its own word; one trailing `;` is dropped. It throws `AllowError` for a second statement, a comment, a backslash anywhere, inside a quoted text too, `$`, an escape or prefixed string, a number that touches a word (`1union`, `1.5into`), an unterminated quote, a control character, a statement over 16 KiB, an empty statement, any other character outside a quote, for mysql a `[` outside a quote and a first word that the mysql client takes as its own command, and for sqlite a parameter mark (`@`, `:` or `#` outside a quote), a line of only `go` or `/`, and a `]]` inside a name in square brackets. `splitRule(rule, dialect)` splits a word rule the same way, where `*` is one value, `\*` the SQL star and `...` the rest, only as the last word; matching is `matchSqlWords` on these words, where a `*` takes one value (`valueLength`: a number with an optional sign, digits and an optional fraction, the longest that fits, or one single-quoted string; never a name), and a `regex(...)` rule is tried on the words joined by single spaces. Every other kind keeps `matchWords` of `src/allowlist.js`, where `*` is one word. `starWarning` and `sqlRuleWarnings` give the warning `allow[N]: "*" matches one value here (a number or a quoted string); write \* for the SQL star` for a bare `*` right after `select` or `(`, and `nameHole` the warning that a `*` right after `from`, `join`, `into`, `update`, `table` or `describe` can never match. The SQL kinds give `starWarning` to `start` and `check` through the optional `ruleWarnings(target)` (see "A call").
 
-The reader has dialects that no kind uses yet:
+The reader has three more dialects; the `cassandra` kind uses `cql`, and no kind uses the other two yet:
 
 - **`cql`** (Cassandra, through `cqlsh`): texts in `'...'` and `$$...$$`, names in `"..."`, and the comments `--`, `//` and `/* */`, which are refused. A uuid and a blob (`0x00ff`) are one word each, and a `*` takes them. `CQLSH_LINE_WORDS` holds the words of the commands of `cqlsh`.
 - **`tsql`** (SQL Server, through `sqlcmd`): texts in `'...'` and `N'...'`, names in `[...]` (with `]]` for `]`) and `"..."`, and `@`, `#` and `$` as signs of a name. `tsqlStatementsAt(words)` gives the index of each word that may begin a statement, `[[i], ...]`, both of each pair such as `end conversation`, and the three of each `next value for`, for a finding of the kind. `firstInBrackets(words)` gives the first word after any `(`, and `SQLCMD_COMMANDS` the first words of the commands of `sqlcmd`.
@@ -501,6 +527,10 @@ A new kind gives its dialect to `readStatement`, `splitRule` and `sqlRuleWarning
 ## The postgres and mysql kinds
 
 `postgres` (flag `pg`, label `pg`, tool `postgres_query { target, query, timeout_seconds? }`) and `mysql` (flag `mysql`, label `my`, tool `mysql_query`, which covers MariaDB through `"client": "mariadb"`) are brokered kinds built by `sqlServiceKind` in `src/kinds/engines/sql-service.js`. A target has `host` and `port` (default 5432 or 3306), or `credentials.uri` in their place (a source of the whole connection string: `readConnectionString` of `src/kinds/engines/connection-string.js` reads it, `connectionOf` fills the host, port, database, user and password from it, and the string's TLS options are compared with `tls` by `tlsAsked`; a string that asks for more than the entry gives, without `tls` named, skips the target), `database` (optional with `credentials.uri`), `credentials.user` (plain text, or a source of the user name, never a `secret` or `env` name has `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as a part between `_`; `src/kinds/engines/sql-connection.js` fills it in before `open`, `perform` and the doctor check, and the session record keeps only the name), `credentials.password` (the old fields are `user`, `userEnv`, `passwordEnv` and `uriEnv`), `readOnly` (on unless `false`), `tls` (`verify`, `require` or `prefer`; left out, `prefer`, or `verify` when a `caFile` is named), `caFile` (a CA file for `verify`, kept out of reach of local targets through `secretFiles`), `description`, `allow` (a list; `"any"` is refused) and `review`, and for mysql `client`. `clientFamily` of the mysql kind reads the client's version when the target opens, for every `tls` mode, and the doctor check of a tunnelled target does the same. `open` then asks the server `select version()` once through the client, for every `tls` mode. For `verify` and `require` this is the TLS check too, and a TLS failure skips the target. The answer names the server, which sets how it gets the time limit of a call, and a read-only target on a server that does not hold read-only gets a warning. When a pooler refuses the startup options of `psql`, the question is asked once more without them, and every call and the doctor check of the open target go without them. All of this is the same for a target filled from `uriEnv` or `userEnv`. `decide` runs the reader, then, for each rule that matches, the kind's fixed refusals (`postgresRefusal`, `mysqlRefusal`: files and programs on the server, server objects, roles and the read-only setting, transaction control, listed functions), each passed by a rule that writes out every word it tests, then on a read-only target the refusal of a statement that writes, which no rule opens; none of these refusals is reviewed. For a call whose rule passed `LOAD DATA` with `local`, and only then, the mysql client runs with `--local-infile=1`. `perform` runs `psql` (`psqlBin`) or the client (`mysqlBin`) through `runClient` with fixed options, the statement as one argument and the password only in the child's environment (`PGPASSWORD`, `MYSQL_PWD`); postgres gets `PGOPTIONS` with the read-only option and `standard_conforming_strings=on` (unless the pooler refused them; QuestDB gets the time limit there too), and these settings and the time limit again inside the transaction of the call, mysql gets `sql_select_limit=1000`, the time limit when the server is known and, when read-only, `SET SESSION TRANSACTION READ ONLY` through `--init-command`. A spec has `printedForms(password)`, the forms in which a reply of the client can show the password when that is not the password itself; the kind always has `hiddenForms` (those forms), and the doctor check hides them too. `mysql` gives `batchForms` (the password, and the password inside a JSON text, as batch mode prints them: a backslash, a tab, a newline and a NUL as a backslash and a letter); `postgres` gives `jsonForms` of the password, because `psql` prints a text value as it is but the server writes a json, jsonb or array value with a quote and a backslash escaped. The database user's rights are the real boundary; the lists are in `docs/LOGIC.md`.
+
+## The cassandra kind
+
+`cassandra` (`src/kinds/cassandra/index.js`, no flag, label `cass`, tool `cassandra_query { target, query, timeout_seconds? }`) is built by `sqlServiceKind` with the dialect `cql` and the port 9042, for Cassandra and ScyllaDB. A target has `host`, `port`, `keyspace` (optional: `cqlsh` then gets no `-k`), `credentials.user` and `credentials.password`, `readOnly`, `tls`, `caFile`, `description`, `allow`, `block` and `review`; it reads no connection string. `tls` left out is `off`, a plain connection, which the opening line does not name; `require` and `verify` make ksproxy open the TLS connection itself (`relay` of the spec, `src/kinds/engines/relay.js`), and `verify` is the default with a `caFile`. `clientFamily` of the spec refuses a password that the credentials file of `cqlsh` cannot hold, and a program whose `--help` has no `--disable-history`, which is not Cassandra's `cqlsh`. The question at open and of the doctor check is `select release_version from system.local`. `cqlsh` gets the statement as one line of standard input, the login in a private file of the folder of the call and that folder as `HOME`. `decide` of the kind wraps the one of the SQL kinds: after the reader and the block list, it refuses a first word that is a command of `cqlsh` or not a word of letters, on every target. CQL has no read-only setting, so `writing` of the spec names every first word other than `select`, `list`, `describe` and `desc`, and `textLine` gives the line of the agent notes about CQL.
 
 ## The sqlite kind
 

@@ -12,6 +12,7 @@ import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf } from './doctor.js';
+import { openRelay } from './relay.js';
 import { namedAddress, withConnection } from './sql-connection.js';
 import {
   calledFunction, heldStart, judgeFindings, matchStatementRule, namedStatementWords, plainName, readStatement, ruleStatement, splitRule,
@@ -19,17 +20,15 @@ import {
 } from './sql.js';
 
 // What postgres and mysql share: the inventory fields, the session, the decision and running the client. A kind
-// gives its names, its dialect, its fixed refusals, how its client is called and its notes.
+// gives its names, its dialect, its fixed refusals, how its client is called and its notes, and may choose what CHOICES
+// holds.
 
 const BASE_KEYS = ['name', 'host', 'port', 'database', 'user', 'passwordEnv', 'readOnly', 'tls', 'caFile', 'description', 'allow', 'block', 'review'];
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
 const MAX_HOST = 253;
 const DB_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,62}$/;
-const TLS_MODES = ['verify', 'require', 'prefer'];
 // The time limit of the question at open (the version, and the TLS check); one that ends at it opens the target.
 const TLS_CHECK_MS = 5000;
-// The question at open: every server here answers it, with its name in the text.
-const VERSION_QUERY = 'select version()';
 // The warning for a read-only target on a server that takes the read-only setting and writes all the same.
 export const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
 // What the clients print when TLS fails: libpq older than 16 reads PGSSLROOTCERT=system as a file name; psql, the
@@ -63,6 +62,35 @@ const READ_HEADS = ['select', 'with', 'values', 'table', '('];
 // The words that start a statement, read or not, after the options of a runner.
 const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'call', 'show', 'kill', 'admin'];
 
+// What a kind may choose, each with the value that postgres and mysql take. versionQuery: the question at open.
+// doctorQuery: the statement of the doctor check.
+// serverIn(stdout): the server's name in its answer, or undefined; without it, spec.serverOf of the second line.
+// databaseKey: the field that holds the database, checked by checkDatabase(value, at). tls: the modes it takes, and
+// the mode of an entry that names none, byDefault, or withCaFile when it names a caFile. readOnlySetting: false for a
+// server that has no read-only setting at all. errorText({ exitCode, stdout, stderr }): the text of a failed run that
+// says why, for the TLS failures and the doctor check. writing(words, dialect): the word that writes, which a read-only
+// target refuses, or undefined. textLine(target): the line of the agent notes about the text of a statement.
+const CHOICES = {
+  versionQuery: 'select version()',
+  doctorQuery: 'select 1',
+  databaseKey: 'database',
+  checkDatabase: (value, at) => checkDbName(value, at),
+  tls: { modes: ['verify', 'require', 'prefer'], byDefault: 'prefer', withCaFile: 'verify' },
+  readOnlySetting: true,
+  errorText: (result) => result.stderr,
+  writing: (words, dialect) => firstWriting(words, dialect),
+  textLine: () => '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
+};
+// The values of tls with which no TLS failure is looked for: prefer checks nothing, and off, which a kind may give an
+// entry that names none, uses no TLS.
+const UNCHECKED_TLS = ['prefer', 'off'];
+
+// '"a"', '"a" or "b"', '"a", "b" or "c"'.
+const oneOf = (words) => {
+  const quoted = words.map((word) => `"${word}"`);
+  return quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`;
+};
+
 export function checkDbHost(value, where) {
   if (typeof value !== 'string' || value.length > MAX_HOST || !HOST.test(value)) {
     throw new InventoryError(`${where}: host: must be a host name or address of letters, digits, "." and "-", at most ${MAX_HOST} characters, not starting with "-"`);
@@ -84,11 +112,12 @@ export function checkReadOnly(value, where) {
   return value;
 }
 
-// TLS is the owner's choice, never required: left out, it is prefer (TLS when the server offers it, no check), and
-// verify when the entry names a caFile, which only verify uses.
-function checkTls(entry, where) {
-  if (entry.tls === undefined) return entry.caFile === undefined ? 'prefer' : 'verify';
-  if (!TLS_MODES.includes(entry.tls)) throw new InventoryError(`${where}: tls: must be "verify", "require" or "prefer"`);
+// TLS is the owner's choice, never required: left out, it is the default of the kind (for postgres and mysql prefer,
+// TLS when the server offers it, no check), and another default when the entry names a caFile (verify, which alone
+// uses it).
+function checkTls(entry, where, tls) {
+  if (entry.tls === undefined) return entry.caFile === undefined ? tls.byDefault : tls.withCaFile;
+  if (!tls.modes.includes(entry.tls)) throw new InventoryError(`${where}: tls: must be ${oneOf(tls.modes)}`);
   return entry.tls;
 }
 
@@ -116,8 +145,8 @@ function isReadableFile(file) {
 // longer than it, taken out as plain text, the longest first: a host such as certificate-db.internal must not look like
 // a word of the client. Every other name stays, so that a short name such as a or cert, or a name that is exactly the
 // word, cannot break a real failure.
-function withoutNames(text, target) {
-  const names = [target.host, target.user, target.database]
+function withoutNames(text, target, databaseKey) {
+  const names = [target.host, target.user, target[databaseKey]]
     .filter((name) => typeof name === 'string' && BAD_CERT.test(name) && name.length > 'certificate'.length);
   return names.sort((a, b) => b.length - a.length)
     .reduce((rest, name) => rest.split(name.toLowerCase()).join(''), text.toLowerCase());
@@ -139,16 +168,25 @@ function checkedHost(target, forward) {
 }
 
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
-// the extra CAs, or the system's CAs.
-function certificateWayOut(target, caBundle, forward) {
+// the extra CAs, or the system's CAs. It names a way to skip the check only with the modes, of those of the kind, that
+// check no certificate.
+function certificateWayOut(target, caBundle, forward, modes) {
   const host = checkedHost(target, forward);
+  const skipping = ['require', 'prefer'].filter((mode) => modes.includes(mode));
+  const skip = skipping.length === 0 ? null : `set "tls" to ${oneOf(skipping)} to skip the check`;
   if (target.caFile !== null) {
     return `the certificate was checked against the CA in "caFile" and ${host}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
   }
   if (caBundle !== null) {
-    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, ${skip === null ? 'or name it in "caFile"' : `name it in "caFile", or ${skip}`}`;
   }
-  return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+  return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile"${skip === null ? '' : `, or ${skip}`}`;
+}
+
+// The failure of a server that offers no TLS, in the form of tlsFailure.
+function noTlsFailure(target, modes) {
+  const without = modes.includes('prefer') ? '; set "tls" to "prefer" to connect without it' : '';
+  return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS${without}` };
 }
 
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
@@ -157,16 +195,17 @@ function certificateWayOut(target, caBundle, forward) {
 // which the tunnel carries, or not given. A text that names a certificate counts only for verify: with require nothing
 // checks one, so such a text (a client certificate the server asks for, for example) is not a TLS failure. The word is
 // looked for only after the names of the target that hold the word and are longer than it (host, user, database) were
-// taken out of the text, so that a host such as certificate-db.internal is not one.
-export function tlsFailure(text, target, caBundle = null, forward = undefined) {
+// taken out of the text, so that a host such as certificate-db.internal is not one. databaseKey: the field of the
+// database; modes: the values of tls of the kind, which alone a way out names.
+export function tlsFailure(text, target, caBundle = null, forward = undefined, {
+  databaseKey = CHOICES.databaseKey, modes = CHOICES.tls.modes,
+} = {}) {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };
   }
-  if (NO_TLS.test(text)) {
-    return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS; set "tls" to "prefer" to connect without it` };
-  }
-  if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target))) return null;
-  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward) };
+  if (NO_TLS.test(text)) return noTlsFailure(target, modes);
+  if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target, databaseKey))) return null;
+  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward, modes) };
 }
 
 // Whether a run of the client failed because a connection pooler refused the startup options (PGOPTIONS):
@@ -175,7 +214,87 @@ export function tlsFailure(text, target, caBundle = null, forward = undefined) {
 const startupRefused = (spec, result) => spec.startupRefused !== undefined && result.exitCode !== 0 && !result.timedOut
   && spec.startupRefused(result.stderr);
 
-// The question at open, asked once for every tls mode: select version() through the client and the settings of a
+// One run of the client as invoke, the invocation of the kind, makes it: fixedArgs, words, childEnv, folderPaths, input
+// and files, with the variables of spec.programEnv(folder), folder being the one of the program behind its links; what
+// the invocation gives wins over them. A target for which spec.relay says so gets a relay of the run (openRelay), whose
+// host and port invoke is given, and which is closed with the run; it connects to the tunnel when there is one, checks
+// no certificate for tls require, and counts in the time limit. A relay that fails gives the result of a client that
+// failed, and nothing starts. The result is the one of runClient as the kind reads it (asRead).
+async function runMade(spec, target, program, invoke, {
+  tunnel, timeoutMs, signal, ...options
+}) {
+  const started = Date.now();
+  const relay = spec.relay?.(target) === true ? await openRelay({
+    address: tunnel ?? { host: target.host, port: target.port },
+    name: target.host,
+    checked: target.tls !== 'require',
+    caFile: target.caFile,
+    timeoutMs,
+    signal,
+  }) : null;
+  if (relay !== null && relay.port === undefined) return relayFailure(relay, target, spec.tls.modes);
+  try {
+    const {
+      fixedArgs, words, childEnv, folderPaths, input, files,
+    } = invoke(relay === null ? {} : { relay: { host: relay.host, port: relay.port } });
+    const result = await runClient({
+      program,
+      fixedArgs,
+      words,
+      childEnv: { ...spec.programEnv?.(folderOf(program)), ...childEnv },
+      folderPaths,
+      input,
+      files,
+      timeoutMs: relay === null ? timeoutMs : Math.max(1, timeoutMs - (Date.now() - started)),
+      signal,
+      ...options,
+    });
+    return asRead(spec, result);
+  } finally {
+    await relay?.close();
+  }
+}
+
+// The result of a run whose relay could not be opened: the reason as the error output, or the time limit. For a server
+// that offers no TLS (noTls of the relay) the reason is that of noTlsFailure with its way out, and noTls says so.
+function relayFailure({ error = '', noTls = false }, target, modes) {
+  const failure = noTls ? noTlsFailure(target, modes) : null;
+  return {
+    exitCode: error === '' ? null : 1, stdout: '', stderr: failure === null ? error : `${failure.error}; ${failure.wayOut}`, timedOut: error === '', truncated: false, noTls,
+  };
+}
+
+// Why a failed run of the question at open or of the doctor check is a failure of TLS, or null: a relay that found no
+// TLS says so itself; else tlsFailure reads the error text of the kind, for a target whose TLS is checked.
+function failedTls(spec, result, target, caBundle, forward) {
+  if (result.noTls === true) return noTlsFailure(target, spec.tls.modes);
+  return UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, forward, namedBy(spec));
+}
+
+// The result of a run as the kind reads it. A run that finished (the client ended on its own, not at the time limit, a
+// stop or the output limit) gets the verdict of spec.passed on its exit code and both streams, as the client printed
+// them: the exit code is then 0 for a run that passed, and else the client's own, or 1 where that was 0. Then
+// spec.cleanStdout gives the output that is shown, of every run.
+function asRead(spec, result) {
+  const {
+    exitCode, stdout, stderr, timedOut, truncated,
+  } = result;
+  const finished = exitCode !== null && !timedOut && !truncated;
+  let code = exitCode;
+  if (spec.passed !== undefined && finished) code = spec.passed({ exitCode, stdout, stderr }) ? 0 : exitCode || 1;
+  return { ...result, exitCode: code, stdout: spec.cleanStdout === undefined ? stdout : spec.cleanStdout(stdout) };
+}
+
+// The folder of a program, behind its links; of its path as it is when it cannot be found.
+function folderOf(program) {
+  try {
+    return path.dirname(fs.realpathSync(program));
+  } catch {
+    return path.dirname(program);
+  }
+}
+
+// The question at open, asked once for every tls mode: spec.versionQuery through the client and the settings of a
 // call (probe: true, so that psql reads the answer without a cursor), with the bundle caBundle or null. It is the TLS
 // check of verify and require too. When a pooler refuses the startup options (startupRefused), it is asked once more
 // without them, and learned says so: { startupOptions: false }, which every later call of the open target keeps; the
@@ -188,13 +307,11 @@ async function askServer(spec, target, program, {
   env, secrets, signal, tunnel, caBundle,
 }) {
   const ask = (startupOptions) => {
-    const {
-      fixedArgs, words, childEnv, folderPaths,
-    } = spec.invocation(target, VERSION_QUERY, {
-      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions,
+    const invoke = (relay) => spec.invocation(target, spec.versionQuery, {
+      password: secrets[target.passwordEnv], timeoutMs: TLS_CHECK_MS, tunnel, caBundle, probe: true, startupOptions, ...relay,
     });
-    return runClient({
-      program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
+    return runMade(spec, target, program, invoke, {
+      env, tunnel, timeoutMs: TLS_CHECK_MS, maxBytes: DOCTOR_MAX_BYTES, signal,
     });
   };
   let learned = {};
@@ -209,8 +326,17 @@ async function askServer(spec, target, program, {
     return { failure: null, server: undefined, learned };
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
-  if (result.exitCode === 0) return { failure: null, server: spec.serverOf((result.stdout.split('\n')[1] ?? '').trim()), learned };
-  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, tunnel?.forward), server: undefined, learned };
+  if (result.exitCode === 0) return { failure: null, server: serverIn(spec, result.stdout), learned };
+  return { failure: failedTls(spec, result, target, caBundle, tunnel?.forward), server: undefined, learned };
+}
+
+// What tlsFailure takes of the kind.
+const namedBy = (spec) => ({ databaseKey: spec.databaseKey, modes: spec.tls.modes });
+
+// The server's name in the answer to the question at open: what the kind reads in the whole answer, else what
+// spec.serverOf reads in its second line, which follows the name of the column.
+function serverIn(spec, stdout) {
+  return spec.serverIn === undefined ? spec.serverOf((stdout.split('\n')[1] ?? '').trim()) : spec.serverIn(stdout);
 }
 
 // What open learned about the client and the server and every call needs: the mysql family and the server, when known.
@@ -383,10 +509,10 @@ function firstWriting(words, dialect) {
   return words.some((word, i) => word === 'for' && i < words.length - 1) ? words[0] : undefined;
 }
 
-function address(target) {
-  const named = namedAddress(target);
+function address(target, databaseKey) {
+  const named = namedAddress(target, databaseKey);
   if (named !== null) return named;
-  return `${target.user}@${target.host}:${target.port}/${target.database}`;
+  return `${target.user}@${target.host}:${target.port}/${target[databaseKey]}`;
 }
 
 // spec: key, flag, label, word, noun, countNoun, title, dialect, defaultPort, sample, extraKeys, extra(entry, where),
@@ -400,13 +526,24 @@ function address(target) {
 // options, clientFamily(target, program, ctx), which gives { family } or { error, wayOut } before the
 // TLS check, doctorAdvice(target, program, result, ctx), a fixed text that the doctor check adds for the owner, or null
 // and tunnelProblem(target). The invocation puts the loopback address and port of the tunnel (when it is given)
-// where the client connects, and without one it is what it was before. caBundle is the path of the bundle of the extra
-// CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which the client trusts
-// when the target names no caFile, or null: then the invocation is what it was before.
-export function sqlServiceKind(spec) {
-  const { key, dialect } = spec;
+// where the client connects, and without one it is what it was before; it may give input, the text of the standard
+// input of the client, and files, private files of the folder of the call (runClient). A kind whose client gets the
+// password in such a text or file gives writtenForms(password), the password as it is written there, which is hidden as
+// the password is. passed({ exitCode, stdout, stderr }) says whether a finished run passed, and cleanStdout(stdout) gives
+// the output that is shown (asRead). relay(target) says that the client of this target cannot check a certificate: the
+// invocation then gets relay, the host and port of a relay of the run, where the client connects without TLS (runMade).
+// programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
+// holds the other choices. A kind with no tunnelProblem takes verify through a tunnel. caBundle is the path of the
+// bundle of the extra CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which
+// the client trusts when the target names no caFile, or null: then the invocation is what it was before.
+export function sqlServiceKind(given) {
+  const spec = { ...CHOICES, ...given };
+  const { key, dialect, databaseKey } = spec;
+  const baseKeys = BASE_KEYS.map((name) => (name === 'database' ? databaseKey : name));
+  // The password as a reply can show it, and as the script or a file of the client holds it.
+  const forms = (password) => [...spec.printedForms(password), ...(spec.writtenForms?.(password) ?? [])];
   const findings = (words) => spec.findings(words);
-  const writing = (words) => firstWriting(words, dialect);
+  const writing = (words) => spec.writing(words, dialect);
   const runOf = spec.runOf ?? (() => ({}));
   return withConnection({
     key,
@@ -425,14 +562,14 @@ export function sqlServiceKind(spec) {
     ...(spec.tunnelProblem === undefined ? {} : { tunnelProblem: spec.tunnelProblem }),
     sample: spec.sample,
     validate(entry, where, { reviewers }) {
-      checkKeys(entry, [...BASE_KEYS, ...spec.extraKeys], where);
+      checkKeys(entry, [...baseKeys, ...spec.extraKeys], where);
       const host = checkDbHost(entry.host, where);
       const port = checkInteger(entry.port, spec.defaultPort, 1, 65535, `${where}: port`);
-      const database = checkDbName(entry.database, `${where}: database`);
+      const database = spec.checkDatabase(entry[databaseKey], `${where}: ${databaseKey}`);
       const user = checkDbName(entry.user, `${where}: user`);
       const passwordEnv = checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
       const readOnly = checkReadOnly(entry.readOnly, where);
-      const tls = checkTls(entry, where);
+      const tls = checkTls(entry, where, spec.tls);
       const caFile = checkCaFile(entry, tls, where);
       const allow = checkSqlAllow(entry, where, spec.noun, dialect);
       const block = checkSqlBlock(entry, where, dialect);
@@ -441,7 +578,7 @@ export function sqlServiceKind(spec) {
         name: entry.name,
         host,
         port,
-        database,
+        [databaseKey]: database,
         user,
         passwordEnv,
         readOnly,
@@ -458,9 +595,9 @@ export function sqlServiceKind(spec) {
       return { env: [target.passwordEnv], files: [] };
     },
     // The password as a reply of this client can show it when that is not the password as it is, from the kind's
-    // printedForms; the core hides these forms with the password.
+    // printedForms, and as its script or files write it (writtenForms); the core hides these forms with the password.
     hiddenForms(target, secrets) {
-      return spec.printedForms(secrets[target.passwordEnv]);
+      return forms(secrets[target.passwordEnv]);
     },
     // The CA files, which no local target may reach, so that no agent can replace one. The entries of another
     // inventory file come here as they are written; otherSecretFiles keeps the texts that are paths.
@@ -475,8 +612,9 @@ export function sqlServiceKind(spec) {
     },
     // ctx is the context of open, with extraCaBundle when start or doctor wrote the bundle of the extra CAs.
     openingMessage(target, ctx = {}) {
-      const tls = tlsText(target, bundleOf(target, ctx.extraCaBundle));
-      return `${address(target)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tls}`;
+      // Nothing of TLS for a target that uses none.
+      const tls = target.tls === 'off' ? '' : `, ${tlsText(target, bundleOf(target, ctx.extraCaBundle))}`;
+      return `${address(target, databaseKey)}, ${target.readOnly === false ? 'read-write' : 'read-only'}${tls}`;
     },
     // The program and what the kind learns about its client, for every mode, then the question at open (askServer)
     // once: the server, and for verify and require the TLS check, with the bundle of the extra CAs for a target that
@@ -544,23 +682,22 @@ export function sqlServiceKind(spec) {
     perform(target, decision, {
       env, secrets, timeoutMs, maxBytes, signal, input, opened,
     }) {
-      const {
-        fixedArgs, words, childEnv, folderPaths,
-      } = spec.invocation(target, input, {
+      const invoke = (relay) => spec.invocation(target, input, {
         password: secrets[target.passwordEnv],
         timeoutMs,
         tunnel: opened?.tunnel,
         caBundle: opened?.caBundle ?? null,
         run: decision.run ?? {},
         startupOptions: opened?.startupOptions !== false,
+        ...relay,
       });
-      return runClient({
-        program: target.program, fixedArgs, words, env, childEnv, folderPaths, timeoutMs, maxBytes, signal,
+      return runMade(spec, target, target.program, invoke, {
+        env, tunnel: opened?.tunnel, timeoutMs, maxBytes, signal,
       });
     },
-    // The doctor check: select 1 through the same client and invocation as a call, through the tunnel when the entry has
+    // The doctor check: spec.doctorQuery (select 1) through the same client and invocation as a call, through the tunnel when the entry has
     // one, and without the startup options when open learned that the pooler refuses them; when it did not and the
-    // pooler refuses them (startupRefused), select 1 runs once more without them, as at open. The program and the
+    // pooler refuses them (startupRefused), the query runs once more without them, as at open. The program and the
     // family come from open, or are found here for the entry of the trial, which has none.
     // A failure that open's TLS check would name, or a family that open would refuse, gives open's reason as detail
     // and its way out as wayOut, so that the trial of a tunnelled target says what an untunnelled one says. A client
@@ -578,22 +715,20 @@ export function sqlServiceKind(spec) {
       const target = { ...opened.target, ...client.learned };
       const caBundle = opened.caBundle ?? bundleOf(target, ctx.extraCaBundle);
       const check = (startupOptions) => {
-        const {
-          fixedArgs, words, childEnv, folderPaths,
-        } = spec.invocation(target, 'select 1', {
-          password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions,
+        const invoke = (relay) => spec.invocation(target, spec.doctorQuery, {
+          password: secrets[target.passwordEnv], timeoutMs, tunnel: opened.tunnel, caBundle, startupOptions, ...relay,
         });
-        return runClient({
-          program: client.program, fixedArgs, words, env: ctx.env, childEnv, folderPaths, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
+        return runMade(spec, target, client.program, invoke, {
+          env: ctx.env, tunnel: opened.tunnel, timeoutMs, maxBytes: DOCTOR_MAX_BYTES, signal,
         });
       };
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward);
+      const failure = result.exitCode === 0 || result.timedOut ? null : failedTls(spec, result, target, caBundle, opened.tunnel?.forward);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
-      const verdict = clientVerdict(result, {
-        name: spec.word, describe: () => 'select 1 answered', hidden: hiddenOf(secrets, spec.printedForms(secrets[target.passwordEnv])), signal,
+      const verdict = clientVerdict({ ...result, stderr: spec.errorText(result) }, {
+        name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,
       });
       const advised = spec.doctorAdvice !== undefined && !result.timedOut && !signal.aborted;
       const advice = advised ? await spec.doctorAdvice(target, client.program, result, ctx) : null;
@@ -608,11 +743,11 @@ export function sqlServiceKind(spec) {
         `- Tool: \`${spec.tool.name}\` with \`target: "${target.name}"\` and one SQL statement in \`query\`.`,
         `- Allowed statements: ${describeAllow(target.allow)}`,
         ...blockedLine(target),
-        '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
+        spec.textLine(target),
         '- In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name, a keyword such as `null`, or anything in brackets. `\\*` is the SQL star and `...` is the rest. Keywords and names are compared in lower case; a quoted string or name must match as written.',
         target.readOnly === false
           ? '- The user allowed changes on this target.'
-          : '- Read-only: the statement runs in a read-only transaction, and a statement that changes data or the schema is refused.',
+          : `- Read-only: ${spec.readOnlySetting ? 'the statement runs in a read-only transaction, and ' : ''}a statement that changes data or the schema is refused.`,
         ...spec.notes,
         '- The output stops at the output limit. The rights of the database user are the real limit of what a statement can do.',
       ];

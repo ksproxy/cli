@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateInventory } from '../src/inventory.js';
-import { inventory } from '../e2e/driver/inventory.js';
+import { CASSANDRA_PROJECT, inventory } from '../e2e/driver/inventory.js';
 import { PROJECT_INVENTORY as TUNNEL_PROJECT } from '../e2e/driver/tunnels.js';
 import { PROJECT_INVENTORY as PASSWORD_PROJECT } from '../e2e/driver/ssh-password.js';
 
@@ -24,6 +24,7 @@ test('the e2e inventory loads, at the top level and under "targets"', () => {
 
 test('the projects of the e2e driver load', () => {
   validateInventory(structuredClone(TUNNEL_PROJECT));
+  validateInventory(structuredClone(CASSANDRA_PROJECT));
   const checked = validateInventory(structuredClone(PASSWORD_PROJECT));
   assert.deepEqual(checked.ssh.map((t) => t.name), ['web1-pw-bad', 'web1-pw-good', 'web1-key-nopw']);
   assert.deepEqual(checked.ssh.map((t) => t.passwordEnv), ['WEB1_WRONG_PASSWORD', 'WEB1_PASSWORD', 'WEB1_UNSET_PASSWORD']);
@@ -75,7 +76,7 @@ const wholeInventory = inventory;
 // The groups of e2e/driver/main.js: the kinds of each, and whether they stand under "targets". The check runs without
 // Docker: it loads each group's inventory with ksproxy's own loader, so a target under the wrong kind fails here.
 const GROUPS = {
-  a: { kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp'], underTargets: false },
+  a: { kinds: ['ssh', 'postgres', 'mysql', 'sqlite', 'redis', 'mongodb', 'rabbitmq', 'http', 'mcp', 'cassandra'], underTargets: false },
   b: { kinds: ['elasticsearch', 'kafka', 'command'], underTargets: true },
   c: { kinds: ['kubernetes'], underTargets: false },
 };
