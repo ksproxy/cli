@@ -7,6 +7,8 @@
 mod fake;
 #[path = "support/kubectl_rows.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -18,11 +20,6 @@ use ksp_start::start::StartOptions;
 use serde_json::json;
 
 use said_support::*;
-
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_runs_create_configmap_with_a_file_and_a_folder_inside_file_roots_and_refuses_one_outside() {
@@ -41,7 +38,7 @@ async fn a_session_runs_create_configmap_with_a_file_and_a_folder_inside_file_ro
     let kubeconfig = format!("{base}/kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
     let cluster = |name: &str| {
-        json!({"name": name, "kubeconfig": kubeconfig, "proxyPort": free_port(), "description": "lab cluster",
+        json!({"name": name, "kubeconfig": kubeconfig, "proxyPort": pick::free_port(), "description": "lab cluster",
             "allow": ["get ...", "create configmap ..."]})
     };
     let mut lab = cluster("lab");

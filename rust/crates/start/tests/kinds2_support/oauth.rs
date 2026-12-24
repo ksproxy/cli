@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashSet;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -47,6 +47,8 @@ pub fn tools() -> Value {
 pub struct Rigged {
     pub inner: Loopback,
     pub out_of_reach: Mutex<Option<String>>,
+    /// While set, no request goes out until it is true.
+    pub held: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Fetch for Rigged {
@@ -54,7 +56,13 @@ impl Fetch for Rigged {
         if lock(&self.out_of_reach).as_deref() == Some(request.url) {
             return Box::pin(async { Err(FetchError::default()) });
         }
-        self.inner.fetch(request)
+        let held = lock(&self.held).clone();
+        Box::pin(async move {
+            while held.as_ref().is_some_and(|go| !go.load(Ordering::SeqCst)) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            self.inner.fetch(request).await
+        })
     }
 }
 

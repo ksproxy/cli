@@ -119,7 +119,15 @@ fn state_files(oauth: &Oauth) -> Vec<(String, String)> {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_start_logs_in_through_the_browser_and_a_second_one_only_uses_the_login() {
     let oauth = oauth(&["cloudflare"]).await;
+    // The login begins only once the OPENING row is there: it takes the terminal, and the row would wait behind it.
+    let go = Arc::new(AtomicBool::new(false));
+    *lock(&oauth.fetch.held) = Some(go.clone());
     let first = oauth.start_with(How::default(), |host| host.limits.opening_ms = 0);
+    until("the OPENING row", || {
+        has_row(&first.err.text(), "mcp OPENING cloudflare")
+    })
+    .await;
+    go.store(true, Ordering::SeqCst);
     first.ready().await;
     let err = lines(&first.err.text());
     let at = |test: &dyn Fn(&str) -> bool| err.iter().position(|line| test(line));
