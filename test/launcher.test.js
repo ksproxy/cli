@@ -114,6 +114,19 @@ test('without the platform package, or without its file: one line and exit code 
   }
 });
 
+// A file without the run bit, as on a disk that is mounted noexec: execve would end node with its own stack trace.
+test('a program file that cannot be run: one line and exit code 1, with and without process.execve', () => {
+  const main = install();
+  const file = fs.realpathSync(path.join(path.dirname(main), '..', '..', `cli-${PLATFORM}`, 'bin', 'ksproxy'));
+  fs.chmodSync(file, 0o644);
+  for (const more of [{}, { NODE_OPTIONS: NO_EXECVE }]) {
+    const got = run(main, ['--version'], more);
+    assert.equal(got.status, 1, got.stderr);
+    assert.equal(got.stdout, '');
+    assert.equal(got.stderr, `ksproxy: cannot start ${file}: it cannot be run (EACCES)\n`);
+  }
+});
+
 test('another system gets the same line, with its name', () => {
   const other = "Object.defineProperty(process,'arch',{value:'riscv64'})";
   const got = run(install(), ['--version'], { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(other)}` });

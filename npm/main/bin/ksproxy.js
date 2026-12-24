@@ -26,6 +26,16 @@ function programFile(platform) {
   }
 }
 
+// Asked before execve, which would end node with a stack trace where the file cannot be run.
+function refusal(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return undefined;
+  } catch (error) {
+    return error.code;
+  }
+}
+
 function asChild(file, args) {
   const child = spawn(file, args, { stdio: 'inherit' });
   const pass = PASSED.map((signal) => [signal, () => child.kill(signal)]);
@@ -45,8 +55,11 @@ function asChild(file, args) {
 
 const platform = `${process.platform}-${process.arch}`;
 const file = programFile(platform);
+const refused = file === undefined ? undefined : refusal(file);
 if (file === undefined) {
   fail(`the program file for ${platform} is missing: run npm install -g @ksproxy/cli without --omit=optional, or use install.sh`);
+} else if (refused !== undefined) {
+  fail(`cannot start ${file}: it cannot be run (${refused})`);
 } else if (typeof process.execve === 'function') {
   process.execve(file, [file, ...process.argv.slice(2)], process.env);
 } else {
