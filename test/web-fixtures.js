@@ -232,6 +232,22 @@ export const FULL = {
       name: 'oauth1', url: 'http://192.0.2.26/mcp', login: 'oauth', scopes: [M(24)], callbackPort: 40123, allow: ['search'],
     },
   ],
+  mssql: [{
+    name: 'ms',
+    host: '192.0.2.29',
+    port: 14330,
+    database: 'orders',
+    user: 'reader',
+    passwordEnv: 'MS_PASS',
+    readOnly: false,
+    tls: 'require',
+    description: 'order db',
+    allow: ['select *'],
+    block: ['select * from secrets'],
+    review: review(54),
+  }, {
+    name: 'ms2', host: '192.0.2.30', database: 'orders', userEnv: 'MS_USER', passwordEnv: 'MS_PASS', allow: ['select *'],
+  }],
 };
 
 // Pieces of the connections of FULL: its hosts, ports, user, folders, files and programs. The page shows none.
@@ -266,6 +282,9 @@ export const MINIMAL = {
   mongodb: [{ name: 'mongo', uriEnv: 'MONGO_URI', database: 'shop' }],
   kafka: [{ name: 'events', bootstrap: '192.0.2.25:9092' }],
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
+  mssql: [{
+    name: 'ms', host: '192.0.2.29', database: 'orders', user: 'reader', passwordEnv: 'MS_PASS',
+  }],
 };
 
 // The Targets of a valid inventory as readProjects of src/web/data.js gives them: tunnel says whether it has

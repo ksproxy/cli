@@ -6,7 +6,8 @@
 # small Docker machine has: a (ssh, postgres, mysql, cassandra, sqlite, redis, mongodb, rabbitmq, http, mcp, the network listener
 # and the service tunnels),
 # b (elasticsearch, kafka and command, and the elasticsearch target of the service tunnels, which needs web1 and app1
-# too), c (kubernetes, with k3s) and d (oracle alone). make-secrets and the runner have no profile and run in every group.
+# too), c (kubernetes, with k3s), d (oracle alone) and m (mssql, two SQL Servers, with web1 and app1 for its tunnelled
+# target). make-secrets and the runner have no profile and run in every group.
 #
 # No port is published to the host and both networks are internal, so nothing reaches the internet while the tests run;
 # downloads happen only when the images are built. Every key, password, certificate and token is made for each run by
@@ -41,7 +42,7 @@ services:
   # Also in group b, for the tunnelled elasticsearch target es-tunnel. E2E_FORWARD_USER adds the login fwd, the only one
   # that may forward TCP on web1, with the key limited as docs/TUNNELS.md says (see e2e/images/server/start.sh).
   web1:
-    profiles: [a, b]
+    profiles: [a, b, m]
     build: images/server
     image: ksproxy-e2e-server:local
     hostname: web1
@@ -67,7 +68,7 @@ services:
   # tunnel of the run. web1 keeps "AllowTcpForwarding no", so a tunnel without jumps through web1 is refused.
   # E2E_SQLITE_FILE is the file that start.sh makes for the sqlite target sq-tunnel, whose sqlite3 runs here.
   app1:
-    profiles: [a, b]
+    profiles: [a, b, m]
     image: ksproxy-e2e-server:local
     hostname: app1
     command: ["opsuser"]
@@ -352,6 +353,42 @@ services:
       retries: 180
     mem_limit: 1280m
 
+  # SQL Server 2022 (group m), with TLS by the certificate of the run for the name mssql, and no demand of it. Also on
+  # the network back, so that app1 reaches it for the tunnelled target ms-tunnel.
+  mssql:
+    profiles: [m]
+    build: images/mssql
+    image: ksproxy-e2e-mssql:local
+    environment: &mssql-environment
+      ACCEPT_EULA: "Y"
+      MSSQL_MEMORY_LIMIT_MB: "1536"
+    networks: [front, back]
+    volumes:
+      - { <<: *secrets, volume: { subpath: mssql } }
+    depends_on:
+      make-secrets: { condition: service_completed_successfully }
+    healthcheck: &mssql-health
+      test: ["CMD", "test", "-f", "/tmp/seeded"]
+      interval: 2s
+      timeout: 2s
+      retries: 150
+    mem_limit: 2g
+
+  # The same server, which demands encryption.
+  mssql-forced:
+    profiles: [m]
+    image: ksproxy-e2e-mssql:local
+    environment:
+      <<: *mssql-environment
+      E2E_FORCE_ENCRYPTION: "1"
+    networks: [front]
+    volumes:
+      - { <<: *secrets, volume: { subpath: mssql-forced } }
+    depends_on:
+      make-secrets: { condition: service_completed_successfully }
+    healthcheck: *mssql-health
+    mem_limit: 2g
+
   # Kafka in KRaft mode, one node, with SASL PLAIN over TLS on port 9093 and ACLs; every decision of the authorizer is
   # logged to the volume kafkalog.
   kafka:
@@ -464,6 +501,8 @@ services:
       kafka: { condition: service_healthy, required: false }
       k3s: { condition: service_healthy, required: false }
       oracle: { condition: service_healthy, required: false }
+      mssql: { condition: service_healthy, required: false }
+      mssql-forced: { condition: service_healthy, required: false }
     mem_limit: 768m
 
   peer:

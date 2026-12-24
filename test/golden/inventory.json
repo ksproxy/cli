@@ -16,6 +16,7 @@
     "kafka": [],
     "cassandra": [],
     "mcp": [],
+    "mssql": [],
     "reviewers": {},
     "extraCaFiles": [],
     "secrets": {}
@@ -155,6 +156,49 @@
     "kafka": [],
     "cassandra": [],
     "mcp": [],
+    "mssql": [
+      {
+        "kind": "mssql",
+        "name": "orders",
+        "host": "db1.example.com",
+        "port": 14330,
+        "database": "orders",
+        "user": "agent_ro",
+        "passwordEnv": "ORDERS_DB_PASSWORD",
+        "readOnly": false,
+        "tls": "verify",
+        "caFile": "/srv/certs/ca.pem",
+        "description": "orders database",
+        "allow": [
+          "select ..."
+        ],
+        "block": [
+          "select * from secrets"
+        ],
+        "review": {
+          "reviewer": "fast",
+          "policy": "read only",
+          "accept": [
+            "sure"
+          ]
+        }
+      },
+      {
+        "kind": "mssql",
+        "name": "bare-ms",
+        "host": "db2.example.com",
+        "port": 1433,
+        "database": "orders",
+        "user": "agent_ro",
+        "passwordEnv": "ORDERS_DB_PASSWORD",
+        "readOnly": true,
+        "tls": "require",
+        "caFile": null,
+        "description": "",
+        "allow": [],
+        "block": []
+      }
+    ],
     "reviewers": {
       "fast": {
         "name": "fast",

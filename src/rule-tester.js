@@ -423,6 +423,7 @@ export const SAMPLERS = Object.freeze({
   oracle: sqlSamples('oracle'),
   sqlite: sqlSamples('sqlite'),
   cassandra: sqlSamples('cql'),
+  mssql: sqlSamples('tsql'),
 });
 
 // The examples of a target: { allowed, refused }, each at most MAX_EXAMPLES of { input, ruleAt, rule }, each decided by

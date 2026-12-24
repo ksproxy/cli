@@ -106,6 +106,22 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     install -d -o node -g node -m 0755 /srv/shop /srv/notes
 
+# The client of the mssql kind: Microsoft's Go sqlcmd, one program from its release on GitHub. The release has no
+# checksum file; the sums are the sha256 digests that GitHub shows beside each file of the release v1.11.0. The build
+# secret build_ca is used as for npx above.
+RUN --mount=type=secret,id=build_ca \
+    set -eux; \
+    if [ -s /run/secrets/build_ca ]; then export CURL_CA_BUNDLE=/run/secrets/build_ca; fi; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=amd64 sum=2e41111d2e00782d50b9f8887bf603890af1e85e308708703e4ce27dc3c410e7 ;; \
+      arm64) arch=arm64 sum=9e8540e7d8e6d9941a73846b7cf9bbbe20d20b2abb9b0f0fa43fdc35ea9f157f ;; \
+      *) exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/sqlcmd.tar.bz2 "https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-$arch.tar.bz2"; \
+    echo "$sum  /tmp/sqlcmd.tar.bz2" | sha256sum -c -; \
+    tar -xjf /tmp/sqlcmd.tar.bz2 -C /usr/local/bin sqlcmd; \
+    rm /tmp/sqlcmd.tar.bz2
+
 # A stand-in for the GitHub CLI, for the command examples (see the file).
 COPY --chmod=0755 e2e/images/runner/gh /usr/local/bin/gh
 
@@ -116,6 +132,9 @@ COPY bin /opt/ksproxy/bin
 COPY src /opt/ksproxy/src
 COPY e2e/setup /opt/ksproxy/e2e/setup
 COPY e2e/driver /opt/ksproxy/e2e/driver
+# The test of group m that runs against SQL Server, and what it imports.
+COPY test/mssql-server.test.js test/temp.js test/guard.js /opt/ksproxy/test/
+COPY test/fixtures/sql-tsql.js /opt/ksproxy/test/fixtures/sql-tsql.js
 RUN chmod 0644 /home/node/.ssh/config && ln -s /opt/ksproxy/bin/ksproxy.js /usr/local/bin/ksproxy \
     && install -d -o node -g node -m 0755 /httplog
 # The build context program: with a program file in it (E2E_PROGRAM of scripts/e2e.sh), that is ksproxy.

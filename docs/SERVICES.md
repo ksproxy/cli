@@ -107,8 +107,8 @@ Then the call runs, with the limits below, and one entry is written to the audit
 
 ### Allow rules
 
-- **Tokens.** `*` is one word (for `postgres`, `mysql`, `oracle`, `cassandra` and `sqlite`, one value), `...` the rest and only last, `regex(...)` a pattern on the words joined by single spaces. A rule is words or one `regex(...)`, never both. A `*` never matches a word that starts with `-`. A regex rule is not tried on a command longer than 1000 characters. `\*` is a literal star, written `\\*` in the inventory file. The full table: [RULES.md](RULES.md#rule-tokens).
-- **`"allow": "any"`** is an error for `command`, `postgres`, `mysql`, `oracle`, `cassandra`, `sqlite`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps` or `init`). It is accepted for `http`, `elasticsearch`, `rabbitmq` and `redis`: every call that passes the strict reader and the fixed refusals is then allowed. Use a list.
+- **Tokens.** `*` is one word (for `postgres`, `mysql`, `oracle`, `cassandra`, `sqlite` and `mssql`, one value), `...` the rest and only last, `regex(...)` a pattern on the words joined by single spaces. A rule is words or one `regex(...)`, never both. A `*` never matches a word that starts with `-`. A regex rule is not tried on a command longer than 1000 characters. `\*` is a literal star, written `\\*` in the inventory file. The full table: [RULES.md](RULES.md#rule-tokens).
+- **`"allow": "any"`** is an error for `command`, `postgres`, `mysql`, `oracle`, `cassandra`, `sqlite`, `mongodb`, `kafka`, `mcp` and `mssql` targets (and ssh targets with `jumps` or `init`). It is accepted for `http`, `elasticsearch`, `rabbitmq` and `redis`: every call that passes the strict reader and the fixed refusals is then allowed. Use a list.
 
 ### Limits
 
@@ -164,7 +164,7 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 
 ### Behind a server
 
-A `postgres`, `mysql`, `oracle`, `cassandra`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq` target may have a `tunnel`. `ksproxy start` then reaches the service through that server, and through the `jumps` after it. Write the target as if this machine could reach the service.
+A `postgres`, `mysql`, `oracle`, `cassandra`, `mssql`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq` target may have a `tunnel`. `ksproxy start` then reaches the service through that server, and through the `jumps` after it. Write the target as if this machine could reach the service.
 
 ```json
 {
@@ -181,14 +181,14 @@ A `postgres`, `mysql`, `oracle`, `cassandra`, `redis`, `mongodb`, `http`, `elast
 - **ksproxy never opens that connection again by itself.** After a real drop run [`ksproxy reconnect`](RECONNECT.md) for one target behind that server, or run `ksproxy start` again.
 - **Kinds that cannot.** `command`, `kafka` and `mcp`: `this kind cannot use a tunnel`. A `sqlite` target may have a tunnel, but it is then read-only only. Details, limits and the exact commands: [TUNNELS.md](TUNNELS.md).
 
-**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql`, `oracle`, `cassandra` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](PORTFORWARDS.md#in-short)
+**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql`, `oracle`, `cassandra`, `mssql` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](PORTFORWARDS.md#in-short)
 
 <details>
 <summary>The tunnel limit, `sqlite` and the portforward in full</summary>
 
 - **Limit.** One target may hold at most 6 of the 8 connections with jumps over one shared connection.
 - **`sqlite`.** A `sqlite` target may have a `tunnel` too, but `sqlite3` then runs on the last server, and the target is read-only only ([sqlite](kinds/sqlite.md)).
-A `postgres`, `mysql`, `oracle`, `cassandra` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`credentials.uri`).
+A `postgres`, `mysql`, `oracle`, `cassandra`, `mssql` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`credentials.uri`).
 
 - **The entry** is in the top-level section `portforwards`. It reaches the service through ssh, as a `tunnel` does, or through a Kubernetes cluster: through a target of the file, or through a new server or cluster. Several targets may use one entry.
 - **Kinds that cannot.** `ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka` and `mcp`: `this kind cannot use a portforward`. See [The portforwards section](PORTFORWARDS.md#in-short).

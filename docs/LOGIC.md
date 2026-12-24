@@ -142,6 +142,9 @@ How to read the diagrams:
 - [src/kinds/engines/sql-connection.js](#srckindsenginessql-connectionjs)
 - [src/kinds/postgres/index.js](#srckindspostgresindexjs)
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
+- [src/kinds/mssql/index.js](#srckindsmssqlindexjs)
+- [src/kinds/mssql/marker.js](#srckindsmssqlmarkerjs)
+- [src/kinds/mssql/statements.js](#srckindsmssqlstatementsjs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/oracle/index.js](#srckindsoracleindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
@@ -2480,7 +2483,7 @@ The rule test of the page of `ksproxy start --view`, on the side of `start` (the
 
 **A line** (`lineAnswer`): the verdict and `ruleAt` are the line's. No `rulesVersion` of the form of an id: why `old`, and nothing is decided. Else the rule text and `ts` come from the history by that version (none when it has no such version, or cannot be read). Then in this order: a kind without `wordPlaces` is `kind`; a target that `targetOf` does not give open is `closed`; `exactInput` gives the input as the call had it, or null for `clipped` (a command of 2000 characters that ends in "…", 50 arguments or one of 500 that ends in "…", an http request with a query or a body, or a method or path at its clip; a SQL query is logged whole); the target's rules id (`targetRulesId`) must be the line's, then it is decided again, and `agrees` compares: the same `ruleAt` and the same outcome, and a line that the reviewer approved (`review`) agrees with a refusal that goes to the reviewer. Not so, or a decide that throws: `differs`. Only then the marks and the text.
 
-**Examples** (`examplesAnswer`): only for the kinds whose `baseOf` is in `SAMPLERS` and that have `wordPlaces` (ssh, local, command, kubernetes, http, postgres, mysql, sqlite, oracle, cassandra), else `unsupported`. Each sampler (`commandSamples` for ssh, local and command, `sqlSamples` of a dialect for SQL) has `sample(rule)` (ssh, local and command: `wordsOf`, `ruleSample` of `src/allowlist.js` joined by spaces; kubernetes the words; http `requestSample`: `METHOD /path`, a `*` method as GET, a `*` segment as `x`, `\*` as `*`, `...` left out, `+body` as `{}`; SQL `statementSample`, `ruleStatement` of `splitRule` of `src/kinds/engines/sql.js`; null for a regex rule), `base` (an input when no allow rule gives a sample), `hostile` (forms a target should refuse: a shell tail `; id` and `| sh`, kubernetes `delete` and `exec`, http `DELETE` and a `/..` path, SQL `drop table x` and a `; delete from x` tail) and `none` (an input of no rule). Allowed: the samples of the allow rules, kept when an allow rule allows them. Refused: the samples of the block rules, the hostile forms of the first sample, and none, kept when refused (not when they go to the reviewer). Each is decided by `decideNow`; at most `MAX_EXAMPLES` (3) of each, at most 12 decisions for each list and none that starts after `EXAMPLES_BUDGET_MS` (1000 ms: a decision holds start's loop, a slow regex rule up to its own time limit), an input over `MAX_INPUT` passed over, the same input once. `answerTest` takes `now` for that, and `kindOf` for a test.
+**Examples** (`examplesAnswer`): only for the kinds whose `baseOf` is in `SAMPLERS` and that have `wordPlaces` (ssh, local, command, kubernetes, http, postgres, mysql, sqlite, oracle, cassandra, mssql), else `unsupported`. Each sampler (`commandSamples` for ssh, local and command, `sqlSamples` of a dialect for SQL) has `sample(rule)` (ssh, local and command: `wordsOf`, `ruleSample` of `src/allowlist.js` joined by spaces; kubernetes the words; http `requestSample`: `METHOD /path`, a `*` method as GET, a `*` segment as `x`, `\*` as `*`, `...` left out, `+body` as `{}`; SQL `statementSample`, `ruleStatement` of `splitRule` of `src/kinds/engines/sql.js`; null for a regex rule), `base` (an input when no allow rule gives a sample), `hostile` (forms a target should refuse: a shell tail `; id` and `| sh`, kubernetes `delete` and `exec`, http `DELETE` and a `/..` path, SQL `drop table x` and a `; delete from x` tail) and `none` (an input of no rule). Allowed: the samples of the allow rules, kept when an allow rule allows them. Refused: the samples of the block rules, the hostile forms of the first sample, and none, kept when refused (not when they go to the reviewer). Each is decided by `decideNow`; at most `MAX_EXAMPLES` (3) of each, at most 12 decisions for each list and none that starts after `EXAMPLES_BUDGET_MS` (1000 ms: a decision holds start's loop, a slow regex rule up to its own time limit), an input over `MAX_INPUT` passed over, the same input once. `answerTest` takes `now` for that, and `kindOf` for a test.
 
 ```mermaid
 flowchart TD
@@ -5071,11 +5074,11 @@ flowchart TD
 
 ## src/kinds/index.js
 
-The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. `kindByKey`, `kindByTool` and `kindByCliName` take as a second argument the list to look in, `KINDS` when left out, so that a kind of the inventory or of the session (`src/kinds/own.js`) is found too. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
+The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp`, `mssql`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. `kindByKey`, `kindByTool` and `kindByCliName` take as a second argument the list to look in, `KINDS` when left out, so that a kind of the inventory or of the session (`src/kinds/own.js`) is found too. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
 
 ```mermaid
 flowchart TD
-    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb, kafka, cassandra, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
+    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb, kafka, cassandra, mcp, mssql, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
     K1 --> K3["kindByFlag of flag: the first kind that has a flag and whose flag it is, else undefined: a kind without a flag is never found, not even for undefined"]
     K1 --> K7["flaggedKinds: the kinds that have a flag, in list order, a new array at each call"]
     K1 --> K8["cliName of a kind: its flag, or its key for a kind without a flag"]
@@ -9384,7 +9387,7 @@ flowchart TD
     T4 -->|"no: sqlite, kafka, command, mcp, ssh, local, kubernetes"| E1["ERROR: KIND NAME: this kind cannot use a portforward"]
     T4 -->|"yes"| T5{"no tunnel beside it, a text, and the name of an entry of the section?"}
     T5 -->|"no"| E2["ERROR: portforward and tunnel cannot be used together, or portforward: must be the name of an entry of the portforwards section,<br/>or portforward: there is no entry NAME in the portforwards section of this file"]
-    T5 -->|"yes"| T7{"postgres, mysql, redis or oracle, ADDRESS_KINDS, without uriEnv?"}
+    T5 -->|"yes"| T7{"postgres, mysql, redis, oracle, cassandra or mssql, ADDRESS_KINDS, without uriEnv?"}
     T7 -->|"yes"| T8{"host and port left out?"}
     T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
     T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
@@ -19339,6 +19342,138 @@ flowchart TD
 | `server function` | a call of `load_file`, `sys_exec`, `sys_eval`, `sys_get` or `sys_set` |
 | `waiting function` | a call of one of `WAIT_FUNCTIONS` |
 
+## src/kinds/mssql/index.js
+
+The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, `mssqlPrintedForms`, the notes, `writing` (`mssqlWriting`), `errorText` (`sqlcmdErrorText`) and `textLine`. Its fixed list is `mssqlFindings`: one finding for each of `secondStatements`, with the text that the word can start a second statement. Its own `decide` stands before that of the shared kind.
+
+### checkProgram and sqlcmdVersion
+
+```mermaid
+flowchart TD
+    V1["checkProgram at open and before the doctor check"] --> V2["sqlcmd --version, HOME the working folder"]
+    V2 --> V3{"exit code 0 and sqlcmdVersion?"}
+    V3 -->|"yes"| V4["nothing learned"]
+    V3 -->|"no"| V5["error: this sqlcmd is not Microsoft's Go sqlcmd 1.10.0 or newer,<br/>way out: install it, or name it in KSPROXY_SQLCMD"]
+```
+
+`sqlcmdVersion` reads a line `Version: vX.Y.Z` and compares it with 1.10.0, the first with `--server-name`. The ODBC `sqlcmd` has no `--version`.
+
+### sqlcmdInvocation
+
+```mermaid
+flowchart TD
+    I1["sqlcmdInvocation of the target and the statement"] --> I2["-S tcp of the host and port, or of the tunnel; -U, -d, -x, -b, -l 5"]
+    I2 --> I3{"TLS_ARGS of tls"}
+    I3 -->|"off"| I4["-N disable: no TLS"]
+    I3 -->|"require"| I10["-N true -C: no check of the certificate"]
+    I3 -->|"verify"| I11["-N true"]
+    I4 --> I5{"tunnel?"}
+    I10 --> I5
+    I11 --> I5
+    I5 -->|"yes"| I6["--server-name, the real host"]
+    I5 -->|"no"| I7["-k 1, -s with the character U+001F, -y 0, -i query.sql"]
+    I6 --> I7
+    I7 --> I8["environment SQLCMDUSER, SQLCMDPASSWORD and, for verify with a caFile or a bundle, SSL_CERT_FILE; with a caFile SSL_CERT_DIR names nothing; HOME the working folder"]
+    I8 --> I9["private file query.sql: the statement, GO, print of a newMarker, GO"]
+```
+
+### mssqlServer and mssqlPrintedForms
+
+```mermaid
+flowchart TD
+    S1["mssqlServer of the answer to select @@version"] --> S2{"starts with?"}
+    S2 -->|"Microsoft SQL Azure"| S3["azure"]
+    S2 -->|"Microsoft SQL Server"| S4["sqlserver"]
+    S2 -->|"else"| S5["none"]
+    P1["mssqlPrintedForms of the password"] --> P2["control characters as spaces (-k 1), as JSON writes it, also with a slash escaped (FOR JSON), with XML entities (FOR XML); those that differ"]
+```
+
+### decide, clientCommand and mssqlWriting
+
+```mermaid
+flowchart TD
+    D1["decide: readStatement, tsql"] --> D3{"clientCommand: the words start with one of SQLCMD_COMMANDS?"}
+    D3 -->|"yes"| D4["refused, no rule opens it: the command is a command of sqlcmd, not SQL, short client command"]
+    D3 -->|"no, or the reader throws"| D7["decide of the shared kind: reader, block list, rules, then mssqlWriting"]
+    D7 --> D8{"mssqlWriting on a read-only target"}
+    D8 -->|"first word that is no bracket (firstInBrackets) not select or with"| D9["that word can change data"]
+    D8 -->|"a word of TSQL_STATEMENT_WORDS"| D9
+    D8 -->|"none"| D10["allowed by its rule"]
+```
+
+### macCaFileProblem, open, doctor, valueProblem and forCheck
+
+```mermaid
+flowchart TD
+    A1["open, doctor, valueProblem and forCheck, each with the platform, process.platform without one"] --> A2{"macCaFileProblem: darwin and a caFile?"}
+    A2 -->|"yes"| A3["the text that caFile does not work on macOS: open skips the target, doctor fails, validate fails, check denies"]
+    A2 -->|"no"| A4["the hook of the shared kind; forCheck gives the target"]
+```
+
+### textLine, sqlcmdErrorText, sqlcmdFailure and failureLine
+
+```mermaid
+flowchart TD
+    A1["textLine of the target"] --> A2["the line about one line of T-SQL"]
+    A2 --> A3{"read-only?"}
+    A3 -->|"yes"| A4["and the line about SELECT or WITH"]
+    E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors;<br/>authentication failed before them for Login failed (18456)"]
+    G1["sqlcmdFailure, the openFailure: tls off?"] -->|"yes, a handshake failed"| G2["the server demands encryption, with its way out"]
+    G1 -->|"no, the server does not support encryption"| G3["the server does not offer TLS"]
+    F1["failureLine, the doctorAdvice: a failed check?"] -->|"yes"| F2["the first line of sqlcmdErrorText with every secret hidden, no control characters, at most DETAIL_CHARS"]
+```
+
+### Short reasons in the log
+
+| Short | When |
+|---|---|
+| `client command` | a command of `sqlcmd` at the start |
+| `second statement` | `mssqlFindings`: a word that can start a second statement, which no rule names |
+
+## src/kinds/mssql/marker.js
+
+The line that the file of a call prints after the statement, so that a run that ended with 0 before the end of its file does not pass.
+
+```mermaid
+flowchart TD
+    M1["newMarker: ksproxy-end, 16 random hex digits, sign of them"] --> M2["sign: HMAC with a key of this process"]
+    M3["passed: exit code 0, and lastLine of the output isMarker"] --> M4["isMarker: the form, and the signature matches"]
+    M5["cleanStdout"] --> M6{"lastLine isMarker?"}
+    M6 -->|"yes"| M7["the output without it"]
+    M6 -->|"no"| M8["the output as it is"]
+```
+
+`lastLine` leaves out the empty lines at the end of the output.
+
+## src/kinds/mssql/statements.js
+
+T-SQL needs no `;` between two statements, so a word that can begin one, found after the first word, passes only when a rule writes it out, unless it belongs to the first statement. `statementsAt` is `tsqlStatementsAt` without the words of a hint: USE HINT and USE PLAN (`hintUse`), and MERGE right before JOIN.
+
+### secondStatements and headOf
+
+```mermaid
+flowchart TD
+    S1["secondStatements of the words"] --> S2["statementsAt, without the first word that is no bracket, and without NEXT VALUE FOR"]
+    S2 --> S3["headOf: the first word that is no bracket; after a WITH the word after its list, passed with afterGroup"]
+    S3 --> S4["without the head after a WITH, when it is insert, update, delete or merge"]
+    S4 --> S5["without ownWords of the head"]
+```
+
+### ownWords, writeWords, definitionWords, databaseWords, roleWords, alterTableWords and dropWords
+
+```mermaid
+flowchart TD
+    O1{"ownWords: the head?"} -->|"insert, update, delete, merge"| W1["writeWords: the INTO of the output list, unless selectBetween"]
+    W1 --> W2["update: the first set, none of update statistics; insert and merge: an INTO after it or after top; merge: the words after the THEN of a WHEN clause"]
+    O1 -->|"select or bracket"| O2["the first INTO, unless selectBetween"]
+    O1 -->|"create, alter"| D1["definitionWords: the alter of create or alter; databaseWords; roleWords;<br/>for a table delete and update after on and their set, and alterTableWords"]
+    O1 -->|"drop"| P1["dropWords: the if of if exists after the kind of object"]
+    O1 -->|"grant, revoke, deny"| O3["the names of PERMISSIONS before on, to or from"]
+    O1 -->|"else"| O4["none"]
+```
+
+`selectBetween` looks for a SELECT outside all brackets. `whenThen` is true for a `then` that stands in no `case ... end`. `exec` belongs to no statement, so a rule writes it out.
+
 ## src/kinds/sqlite/index.js
 
 The `sqlite` kind: key `sqlite`, no flag (its targets are chosen with the picker or `--all`, and `ksproxy check sqlite NAME ...` names it by its key), label `sqlt`, word `sqlite`, tool `sqlite_query { target, query, timeout_seconds? }`. It is brokered and has `tunnelRuns`: a file is on this machine, or on the last server of a `tunnel` route, where `sqlite3` runs through `tunnel.run` of the core (see `src/kinds/engines/tunnel.js`). There is no credential, so it has no `secrets`, no `hiddenForms` and no `secretFiles`, and its `sample` is empty: `ksproxy init` writes no sqlite target (`sampleInventory` leaves it out). It is not built by `sqlServiceKind`, which is for a host, a password and TLS, but it uses the SQL reader with the `sqlite` dialect and `checkReadOnly`, `checkSqlAllow`, `checkSqlBlock`, `writesData`, `blockedStatement`, `decideStatement`, `statementFieldWarnings`, `blockRuleWarnings` and `blockedLine` of `src/kinds/engines/sql-service.js`.
@@ -23131,7 +23266,7 @@ flowchart TD
 
 ## src/web/page/test-parts.js
 
-The parts of the rule test that need no node. The numbers are `MAX_INPUT` (1,000 characters), `DEBOUNCE_MS` (80) and `TEST_RETRY_MS` (1,000); `textOrNull` keeps a field of an answer only when it is a text. `TESTABLE_KINDS` is the list of the kind labels that can be tested (ssh, kube, loc, http, cmd, rds, pg, my, sqlt, ora, kfk, cass: those whose tool takes no object, and http; a test holds it equal to what `src/kinds` says) and `testable` asks it; the page shows a rule as a button, and a line with the flask, only for these. `fieldOf` is the label of the field of a kind (`Query` for pg, my and sqlt, `Request` for http, `Command` otherwise); `inputOf(kind, text)` is what the route takes for the text of the field: the words split on spaces for kube, `{ method, path }` for http (`METHOD /path`, a `?query` after the path going to `query` as an object, and `body: {}` when `+body` follows), the text for the others; `textOfInput` is the inverse for the inputs of the examples. `bodyOf(mode, ...)` makes the body of a request with exactly the fields of its mode (try: mode, project, kind, name, input; examples: without input; line: mode, project, at). `answerOf` reads an answer of try or line field by field, each only with its type, marks `[]` or not a list as null, and gives null for anything that is no answer (`ok` not true, or a verdict that is not allowed, refused or reviewer); `examplesOf` gives `{ allowed, refused }` as texts of the field, or null. `tagOf` is the tag of a place that decided: `none` is `no rule`, `check` and `check allow[N]` are `ksproxy check`, `review` is `reviewer`, any other as it is, null for null. `whyText(why, name)` is the short reason of the info icon: `Kind has no marks` for kind, `Not highlighted: ` and the reason for differs and clipped, and with the name of the target for closed; null for anything else (old, null).
+The parts of the rule test that need no node. The numbers are `MAX_INPUT` (1,000 characters), `DEBOUNCE_MS` (80) and `TEST_RETRY_MS` (1,000); `textOrNull` keeps a field of an answer only when it is a text. `TESTABLE_KINDS` is the list of the kind labels that can be tested (ssh, kube, loc, http, cmd, rds, pg, my, sqlt, ora, kfk, cass, ms: those whose tool takes no object, and http; a test holds it equal to what `src/kinds` says) and `testable` asks it; the page shows a rule as a button, and a line with the flask, only for these. `fieldOf` is the label of the field of a kind (`Query` for pg, my, sqlt, ora, cass and ms, `Request` for http, `Command` otherwise); `inputOf(kind, text)` is what the route takes for the text of the field: the words split on spaces for kube, `{ method, path }` for http (`METHOD /path`, a `?query` after the path going to `query` as an object, and `body: {}` when `+body` follows), the text for the others; `textOfInput` is the inverse for the inputs of the examples. `bodyOf(mode, ...)` makes the body of a request with exactly the fields of its mode (try: mode, project, kind, name, input; examples: without input; line: mode, project, at). `answerOf` reads an answer of try or line field by field, each only with its type, marks `[]` or not a list as null, and gives null for anything that is no answer (`ok` not true, or a verdict that is not allowed, refused or reviewer); `examplesOf` gives `{ allowed, refused }` as texts of the field, or null. `tagOf` is the tag of a place that decided: `none` is `no rule`, `check` and `check allow[N]` are `ksproxy check`, `review` is `reviewer`, any other as it is, null for null. `whyText(why, name)` is the short reason of the info icon: `Kind has no marks` for kind, `Not highlighted: ` and the reason for differs and clipped, and with the name of the target for closed; null for anything else (old, null).
 
 ```mermaid
 flowchart TD
@@ -23223,7 +23358,7 @@ JSON: `endOf` finds the bracket that closes a bracket, `jsonOf` takes the first 
 ```mermaid
 flowchart TD
     P1["prettyOf text and kind"] --> P2{"kind"}
-    P2 -->|"pg, my, sqlt, ora, cass"| P3["sqlOf: layoutSql of the tokens of tokenize"]
+    P2 -->|"pg, my, sqlt, ora, cass, ms"| P3["sqlOf: layoutSql of the tokens of tokenize"]
     P2 -->|"http, es, mgo"| P4["jsonOf: endOf, JSON.parse, printJson"]
     P2 -->|"any other kind"| P5["the text as run"]
     P3 --> P6{"readable?"}

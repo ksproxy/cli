@@ -210,6 +210,7 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
 | `oracle` | `user`, `password` |
+| `mssql` | `user`, `password` |
 | `mongodb` | `uri` |
 | `cassandra` | `user`, `password` |
 | `elasticsearch` | `user`, `password`, `apiKey` |

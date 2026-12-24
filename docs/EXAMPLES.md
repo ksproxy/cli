@@ -32,6 +32,7 @@ How to read the examples:
 | [kafka](kinds/kafka.md#examples) | describe topics and groups | also create one topic and reset one group |
 | [cassandra](kinds/cassandra.md#examples) | read the clicks of a day; mark one seen |
 | [mcp](kinds/mcp.md#examples) | read Jira issues | also comment on issues of one project |
+| [mssql](kinds/mssql.md#examples) | read customers | also assign tickets |
 
 ## A service behind a server and a service in a cluster
 

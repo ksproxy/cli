@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A ping for a `command` target:** `ping` is one command of your own that runs when the target opens and then every `pingEvery` seconds. A ping that fails skips the target or logs `DOWN` with what the program printed. See [Ping](docs/kinds/command.md#ping).
 - **The `cassandra` kind** (label `cass`, tool `cassandra_query`): one CQL statement at a time on Cassandra or ScyllaDB through Cassandra's `cqlsh` (`KSPROXY_CQLSH`), read-only by default. With `"tls": "require"` or `"verify"` ksproxy makes the TLS connection itself. See [docs/kinds/cassandra.md](docs/kinds/cassandra.md).
 - **A new kind `oracle`:** one SQL statement at a time on an Oracle database, through `sqlplus` of Oracle Instant Client (`KSPROXY_SQLPLUS`). Read-only by default. With `tls` or `caFile`, ksproxy connects to a TCPS listener with TLS itself and checks the certificate. See [docs/kinds/oracle.md](docs/kinds/oracle.md).
+- **The `mssql` kind:** one statement at a time on SQL Server or Azure SQL, through Microsoft's Go `sqlcmd`. See [docs/kinds/mssql.md](docs/kinds/mssql.md).
 
 ## [0.28.0] - 2026-12-23
 

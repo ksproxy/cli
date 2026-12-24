@@ -131,6 +131,9 @@ const KIND_FORMATS = {
   mcp: {
     url: asScheme, env: asServerEnv, tokenEnv: asText, userEnv: asText, timeoutSeconds: asText, pingTimeoutSeconds: asText,
   },
+  mssql: {
+    userEnv: asText, passwordEnv: asText, readOnly: asText, tls: asText,
+  },
 };
 
 export const EVERY_KIND = Object.freeze(Object.keys(EVERY));
@@ -149,6 +152,7 @@ const DEFAULTS = {
   oracle: { readOnly: true, tls: (target) => (target.caFile === null ? 'off' : 'verify') },
   cassandra: { readOnly: true, tls: cassandraTls },
   sqlite: { readOnly: true },
+  mssql: { readOnly: true, tls: (target) => (target.caFile === null ? 'off' : 'verify') },
   mongodb: { writes: false },
   kafka: { writes: false },
   mcp: { timeoutSeconds: 60 },

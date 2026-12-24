@@ -36,6 +36,7 @@ Every kind page has the same sections in the same order: In short, Set it up, Th
 | [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [sqlite](kinds/sqlite.md) | one SQL statement |
 | [oracle](kinds/oracle.md) | one SQL statement, through `sqlplus` |
 | [cassandra](kinds/cassandra.md) | one CQL statement |
+| [mssql](kinds/mssql.md) | one SQL statement, through `sqlcmd` |
 | [redis](kinds/redis.md), [mongodb](kinds/mongodb.md), [kafka](kinds/kafka.md) | client commands |
 | [command](kinds/command.md) | one program of yours, with fixed arguments |
 | [mcp](kinds/mcp.md) | the tools of an MCP server |

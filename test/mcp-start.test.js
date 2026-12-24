@@ -542,7 +542,7 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
   assert.equal((await check(['mcp', 'nope', 'get_issue'])).err, 'unknown mcp target "nope"; known: jira\n');
   const usage = await check(['mcp', 'jira']);
   assert.equal(usage.code, 2);
-  assert.ok(usage.err.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp> <name> <command...>\n'));
+  assert.ok(usage.err.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>\n'));
   assert.equal(fs.existsSync(server.record), false, 'check starts no server');
 });
 

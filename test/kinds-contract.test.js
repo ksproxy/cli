@@ -165,7 +165,7 @@ test('the opening line, the DOWN and UP texts and the session fields are today\'
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'auth'), 'token rejected by the cluster');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'fail'), 'cluster did not answer, see kube-lab.log');
   assert.equal(kubernetes.downMessage({ name: 'lab' }, 'down'), 'proxy is not answering');
-  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again']);
+  assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again', 'the call service is back']);
 
   const common = { name: 'n', description: 'd', allow: ['x'] };
   const sshTarget = { ...common, host: 'h', jumps: ['ssh j'] };
@@ -229,18 +229,19 @@ test('secretFilesOf collects the credential files of every kind that names them,
     postgres: [{ name: 'shop', caFile: '/k/db-ca.pem' }, { name: 'local-db', caFile: null }],
     mysql: [],
     oracle: [],
+    mssql: [],
     kafka: [{ name: 'k', clientConfig: null }],
     cassandra: [],
   };
   assert.deepEqual(secretFilesOf(inventory), ['/k/lab.yaml', '/k/prod.yaml', '/k/db-ca.pem']);
   assert.deepEqual(secretFilesOf({
-    ssh: [], kubernetes: [], local: [], postgres: [], mysql: [], oracle: [], kafka: [], cassandra: [],
+    ssh: [], kubernetes: [], local: [], postgres: [], mysql: [], oracle: [], mssql: [], kafka: [], cassandra: [],
   }), []);
 });
 
 test('the list holds the kinds in their fixed order', () => {
   assert.ok(Array.isArray(KINDS));
-  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'oracle', 'mongodb', 'kafka', 'cassandra', 'mcp']);
+  assert.deepEqual(KINDS.map((kind) => kind.key), ['ssh', 'kubernetes', 'local', 'http', 'command', 'elasticsearch', 'rabbitmq', 'redis', 'postgres', 'mysql', 'sqlite', 'oracle', 'mongodb', 'kafka', 'cassandra', 'mcp', 'mssql']);
 });
 
 test('the sample inventory holds the sample of every kind that has one, in list order', () => {
@@ -295,6 +296,7 @@ const CALLS = {
   kafka: 'topics --delete --topic logs-old',
   cassandra: 'delete from orders where id = 1',
   mcp: { tool: 'delete_issue', arguments: {} },
+  mssql: 'delete from orders',
 };
 
 test('every kind takes block, refuses "any" there, and refuses a blocked call with blocked and no unmatched', () => {

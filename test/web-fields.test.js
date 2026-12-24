@@ -47,6 +47,8 @@ const FULL_ROWS = {
   'mcp jira': ['description=tickets', 'timeoutSeconds=30', 'env.JIRA_URL=set', 'env.JIRA_TOKEN=JIRA_TOKEN'],
   'mcp remote': ['tls=https', 'tokenEnv=MCP_TOKEN', 'userEnv=MCP_USER', 'pingTimeoutSeconds=25'],
   'mcp oauth1': ['tls=http'],
+  'mssql ms': ['passwordEnv=MS_PASS', 'readOnly=false', 'tls=require', 'description=order db'],
+  'mssql ms2': ['passwordEnv=MS_PASS', 'userEnv=MS_USER'],
 };
 
 test('the fields of a target of each kind: only those of the list, never a marked value, never a connection', () => {
@@ -79,6 +81,7 @@ test('the list of fields: the description, the names of the credential variables
     mongodb: ['uriEnv', 'writes'],
     kafka: ['writes'],
     mcp: ['url', 'env', 'tokenEnv', 'userEnv', 'timeoutSeconds', 'pingTimeoutSeconds'],
+    mssql: ['userEnv', 'passwordEnv', 'readOnly', 'tls'],
   });
 });
 
@@ -114,6 +117,7 @@ test('a target with only what it needs shows its needed fields: every default is
     kafka: [[]],
     cassandra: [['passwordEnv=CASS_PASS']],
     mcp: [[], ['tls=https']],
+    mssql: [['passwordEnv=MS_PASS']],
   };
   const given = {
     description: '', maxOutputKiB: 256, fileRoots: [], block: [],
@@ -128,6 +132,7 @@ test('a target with only what it needs shows its needed fields: every default is
     sqlite: { readOnly: true },
     oracle: { port: 1521, readOnly: true },
     cassandra: { port: 9042, readOnly: true },
+    mssql: { port: 1433, readOnly: true },
     mongodb: { writes: false, joins: false },
     kafka: { writes: false },
     command: { args: [], env: {} },

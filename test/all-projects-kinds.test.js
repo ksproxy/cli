@@ -181,6 +181,13 @@ const SETUP = {
     call: (who) => ({ tool: `get_${who}`, arguments: { id: who } }),
     reached: (who, answer) => assert.equal(answer.text, `exit code: 0\n--- stdout ---\n${markOf(who)}`),
   },
+  mssql: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, database: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).argv.includes(`tcp:${markOf(who)}.example,1433`), answer.text),
+  },
 };
 
 // What the stand-ins that keep records were asked so far, over every project: a refused call adds nothing.
@@ -231,6 +238,7 @@ async function startEveryProject() {
   w.env[key('MYSQL')] = fixture('fake-mysql.js');
   w.env[key('SQLPLUS')] = fixture('fake-sqlplus.js');
   w.env[key('CQLSH')] = fixture('fake-cqlsh.js');
+  w.env[key('SQLCMD')] = fixture('fake-sqlcmd.js');
   w.databases = each((who) => write(under('data', `${who}.db`), 'made-up database bytes\n'));
   w.sqlite = steering(under('sqlite-ctl'));
   w.env[key('SQLITE3')] = writeWrapper(under('bin', 'sqlite3'), w.sqlite.ctl);

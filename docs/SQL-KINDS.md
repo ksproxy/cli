@@ -1,6 +1,6 @@
 # The SQL kinds
 
-What `postgres`, `mysql`, `oracle` and `sqlite` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
+What `postgres`, `mysql`, `oracle`, `sqlite` and `mssql` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md), [mssql](kinds/mssql.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
 
 **Contents**
 
@@ -100,7 +100,7 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 ## The other dialects
 
-The reader also knows the dialects below. `cql` is that of the [cassandra kind](kinds/cassandra.md) and `oracle` that of the [oracle kind](kinds/oracle.md). No target can use `tsql` yet.
+The reader also knows the dialects below. `cql` is that of the [cassandra kind](kinds/cassandra.md), `oracle` that of the [oracle kind](kinds/oracle.md) and `tsql` that of the [mssql kind](kinds/mssql.md).
 
 | | `cql` | `tsql` | `oracle` |
 |---|---|---|---|

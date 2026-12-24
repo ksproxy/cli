@@ -26,7 +26,7 @@ const START_KINDS = Object.freeze({
 });
 const CHECK_KINDS = Object.freeze({
   head: 'name',
-  rows: Object.freeze([...KIND_ROWS, ['sqlite', 'sqlt', 'a SQLite file'], ['oracle', 'ora', 'Oracle'], ...KIND_ROWS_AFTER, ['cassandra', 'cass', 'Cassandra'], ['mcp', 'mcp', 'an MCP server']].map(([name, label, what]) => kind(name, label, what))),
+  rows: Object.freeze([...KIND_ROWS, ['sqlite', 'sqlt', 'a SQLite file'], ['oracle', 'ora', 'Oracle'], ...KIND_ROWS_AFTER, ['cassandra', 'cass', 'Cassandra'], ['mcp', 'mcp', 'an MCP server'], ['mssql', 'ms', 'SQL Server']].map(([name, label, what]) => kind(name, label, what))),
 });
 
 // The fields of a log format (the same as the fields of src/log-format.js) and the word json.
@@ -113,7 +113,7 @@ export const COMMANDS = Object.freeze([
     options: [PROJECT_OPTION],
     examples: ['ksproxy reconnect db1', 'ksproxy reconnect --project billing db1'],
   }),
-  command('check', 'Run', 'check', 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp> <name> <command...>',
+  command('check', 'Run', 'check', 'check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>',
     'Says whether a command would be allowed. It runs nothing.', {
       options: [PROJECT_OPTION],
       kinds: CHECK_KINDS,

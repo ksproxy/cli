@@ -62,7 +62,7 @@ When I ask for access to something:
 1. Propose ONE inventory entry as a JSON code block. Say which list of
    the inventory it goes in: ssh, kubernetes, local, http, command,
    elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb,
-   kafka, cassandra or mcp. Propose only what I asked for. Offer anything more
+   kafka, cassandra, mcp or mssql. Propose only what I asked for. Offer anything more
    separately, and say what it adds. If a part of the entry can reach
    more than I asked (a search that takes any query, a tool whose
    other arguments are free), leave it out of the entry and offer it
@@ -91,7 +91,7 @@ When I ask for access to something:
 4. Give me `ksproxy check KIND NAME CALL` lines for two calls that
    must be allowed and two that must be refused, so that I can test
    the rules. KIND is one of: ssh, kube, local, http, command, es, mq,
-   redis, pg, mysql, sqlite, oracle, mongo, kafka, cassandra, mcp. Quote for my shell a SQL
+   redis, pg, mysql, sqlite, oracle, mongo, kafka, cassandra, mcp, mssql. Quote for my shell a SQL
    statement, the JSON of an mcp call, and any word with one of
    * ? ( ) [ ] { } $ ; | & < > ` \ ~ ! #. Use single quotes. You may
    use double quotes around a statement that holds single quotes only
@@ -104,8 +104,8 @@ When I ask for access to something:
    target names as plain words. Use the flag of the kind and the target
    name. The flag of a kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
-   postgres; mcp has none, sqlite has none, oracle has none and cassandra has
-   none. For an `mcp`, `sqlite`, `oracle` or `cassandra` target: `ksproxy doctor NAME`,
+   postgres; mcp has none, sqlite has none, oracle has none, cassandra has none and
+   mssql has none. For an `mcp`, `sqlite`, `oracle`, `cassandra` or `mssql` target: `ksproxy doctor NAME`,
    then `ksproxy start` with no flag, which asks me which targets to
    open, or `ksproxy start --all` (which opens every target of the
    inventory). If a session already runs, tell me to stop it with
@@ -254,11 +254,12 @@ The prompt works for every kind. Each row of the table gives the list, the flag 
 | `kafka` | `"kafka"` | `--kafka` | none in the entry: `credentials.clientConfig`, a whole file ([Files as secrets](SECRETS.md#files-as-secrets)); old: `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
 | `cassandra` | `"cassandra"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the clicks of a day." | [cassandra](kinds/cassandra.md#examples) |
 | `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | a source object for each secret value in `env` for a local server (old: `fromEnv`); `credentials.token` (and `user`) with `login` for a remote one (old: `tokenEnv`, `userEnv`); or none with `"login": "oauth"`: a login in your browser, kept in the store | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
+| `mssql` | `"mssql"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the customers in SQL Server." | [mssql](kinds/mssql.md#examples) |
 
 </details>
 
-- **A route written once.** A `postgres`, `mysql`, `oracle`, `cassandra` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
-- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp`, `sqlite` or `cassandra`.
+- **A route written once.** A `postgres`, `mysql`, `oracle`, `cassandra`, `mssql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
+- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp`, `sqlite`, `oracle`, `cassandra` or `mssql`.
 - **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry, never written in it: as `{ "from": "secret", "key": NAME }` after your `ksproxy secrets set NAME --from-file PATH`, or as `{ "from": "file", "key": PATH }` for a file that you name ([Files as secrets](SECRETS.md#files-as-secrets)). Do not let the agent read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.
 

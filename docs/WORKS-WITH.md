@@ -25,6 +25,7 @@ Tools and databases that ksproxy serves with the kinds it has, and the kind to u
 | Percona Server 8.0 | `mysql` | tried |
 | Cassandra 5.0 | `cassandra` | tried |
 | ScyllaDB 2026.4 | `cassandra` | tried |
+| SQL Server 2022 | `mssql` | tried |
 | Redis 7 | `redis` | tried |
 | Valkey | `redis` | tried |
 | KeyDB | `redis` | tried |

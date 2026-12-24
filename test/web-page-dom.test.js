@@ -148,7 +148,7 @@ test('the seven SVG names are made in the SVG space with attributes only; every 
 
 test('icons: a name gives a tree of SVG shapes that follows the colour of the text, hidden from a screen reader', () => {
   assert.deepEqual(ICON_NAMES, ['search', 'filter', 'chevron', 'pause', 'play', 'copy', 'check', 'cross', 'key', 'left', 'right', 'lines', 'sun', 'moon', 'monitor', 'terminal', 'flask', 'info', 'braces',
-    ...['ssh', 'kube', 'loc', 'web', 'cmd', 'es', 'mq', 'rds', 'pg', 'my', 'ora', 'sqlt', 'mgo', 'cass', 'kfk', 'mcp', 'fwd', 'other'].map((name) => `k-${name}`)]);
+    ...['ssh', 'kube', 'loc', 'web', 'cmd', 'es', 'mq', 'rds', 'pg', 'my', 'ora', 'sqlt', 'mgo', 'cass', 'kfk', 'mcp', 'ms', 'fwd', 'other'].map((name) => `k-${name}`)]);
   const doc = new FakeDocument();
   for (const name of ICON_NAMES) {
     const tree = icon(name);
