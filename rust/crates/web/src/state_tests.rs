@@ -2154,3 +2154,44 @@ async fn an_on_change_that_panics_on_a_followed_line_leaves_the_following_alive(
     w.say(&[call(json!({"command": "after-it"}))]);
     wait_for("the next line", || has("after-it")).await;
 }
+
+#[tokio::test]
+async fn the_page_of_start_reads_own_targets_from_the_file_and_the_log_and_finds_their_kind_for_a_rule_test() {
+    let shop = json!({"name": "shop-eu", "allow": ["orders list"], "env": {"T": {"fromEnv": "T_EU"}}});
+    let w = world_of(&[(
+        "default",
+        json!({"kinds": {"shop": {"program": "shopctl"}}, "targets": {"shop": [shop]}}),
+    )]);
+    let own =
+        |name: &str| json!({"kind": "shop", "name": name, "description": "", "allow": ["orders list"], "state": "up"});
+    let session = |targets: Value| {
+        json!({"version": 1, "pid": std::process::id(), "startedAt": ago(60000),
+            "kinds": [{"name": "shop", "label": "shop"}], "targets": targets})
+    };
+    w.session("default", &session(json!([own("shop-eu")])));
+    w.append(
+        &w.log_of("default"),
+        &[
+            json!({"ts": ago(50), "event": "call", "tool": "shop_exec", "kind": "shop", "target": "shop-eu",
+            "command": "orders list", "decision": "allowed"}),
+        ],
+    );
+    let s = opened(&w);
+    let line = s.latest("target", |line| line["kind"] == "shop");
+    assert_eq!((&line["name"], &line["like"]), (&json!("shop-eu"), &json!("cmd")));
+    let at = s.picture("log")[0]["at"].as_str().unwrap().to_owned();
+    assert_eq!(
+        s.state.test_line("default", &at),
+        Some(json!({"kind": "shop", "name": "shop-eu", "input": "orders list",
+            "logged": {"decision": "allowed", "ruleAt": null, "rulesVersion": null}}))
+    );
+    let of = |name: &str| s.state.kind_of_label("default", "shop", name);
+    assert_eq!(of("shop-eu").as_deref(), Some("shop"));
+    // A target that only the session has is found too.
+    w.session("default", &session(json!([own("shop-eu"), own("shop-us")])));
+    wait_for("the target of the session", || of("shop-us").is_some()).await;
+    assert_eq!(of("x"), None);
+    assert_eq!(s.state.kind_of_label("shop", "shop", "shop-eu"), None);
+    s.state.close();
+    assert_eq!(of("shop-eu"), None);
+}

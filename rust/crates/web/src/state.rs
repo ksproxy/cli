@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ksp_base::audit::{FieldOptions, log_fields, rule_shown};
 use ksp_base::js::{self, path};
+use ksp_base::own::own_name_of_tool;
 use ksp_base::paths::PROJECT_DEFAULT;
 use ksp_base::rules_id::target_rules_id;
 use ksp_base::session::{SESSION_FILE, pid_alive, pid_of};
@@ -159,7 +160,7 @@ struct Sent {
 struct Entry {
     watched: Watched,
     // The targets of its view, by KIND LABEL:NAME: whether each runs other rules.
-    live: HashMap<String, bool>,
+    live: HashMap<String, LiveTarget>,
     log_tally: LogTally,
     counts: Vec<(String, Counts)>,
     follower: Option<Follower>,
@@ -392,6 +393,20 @@ impl State {
         names
     }
 
+    /// The kind key of the target `name` with that label of a project that is watched. A target name is used once in an
+    /// inventory file, so the label and the name give the kind.
+    pub(crate) fn kind_of_label(&self, project: &str, label: &str, name: &str) -> Option<String> {
+        let inner = self.shared.lock();
+        let wanted = Some(project).filter(|project| *project != PROJECT_DEFAULT);
+        let w = inner.run.as_ref()?.watched.iter().find(|w| w.name() == wanted)?;
+        let key = format!("{label}:{name}");
+        let of_file = w.watched.items.iter().find(|item| item.key == key);
+        match of_file.and_then(|item| w.watched.project.targets.get(item.at)) {
+            Some(target) => Some(target.kind.clone()),
+            None => w.live.get(&key).map(|live| live.kind.clone()),
+        }
+    }
+
     // The log file of a project of `projects()`.
     fn file_of(&self, project: &str) -> Option<String> {
         let own = paths::with_project(&self.shared.env, Some(project));
@@ -442,16 +457,24 @@ impl State {
         if !(is_call(&entry) || text_of(&entry, "event") == Some("call_start")) {
             return None;
         }
-        let label = text_of(&entry, "kind")?;
-        let kind = self.shared.kinds.iter().find(|kind| kind.names().label == label)?;
-        let input = entry.get(kind.tool().detail_key)?;
+        // The line of an own kind says by its tool that it is one, whatever its label.
+        let tool = text_of(&entry, "tool").unwrap_or_default();
+        let (key, detail_key) = match own_name_of_tool(&self.shared.kinds, tool) {
+            Some(own) => (own, "command"),
+            None => {
+                let label = text_of(&entry, "kind")?;
+                let kind = self.shared.kinds.iter().find(|kind| kind.names().label == label)?;
+                (kind.names().key, kind.tool().detail_key)
+            }
+        };
+        let input = entry.get(detail_key)?;
         let decision = if text_of(&entry, "decision") == Some("allowed") {
             "allowed"
         } else {
             "refused"
         };
         Some(json!({
-            "kind": kind.names().key,
+            "kind": key,
             "name": text_of(&entry, "target")?,
             "input": input,
             "logged": {"decision": decision, "ruleAt": text_of(&entry, "ruleAt"), "rulesVersion": text_of(&entry, "rulesVersion")},
@@ -546,12 +569,21 @@ fn forwards_of(project: &Project) -> Vec<PortOf> {
     ported.collect()
 }
 
+// A target of the session, as the running start has it.
+struct LiveTarget {
+    kind: String,
+    other_rules: bool,
+}
+
 // The targets of a view or of `session_targets`, by key.
-fn live_of(kinds: &Kinds, targets: &[TargetView]) -> HashMap<String, bool> {
+fn live_of(kinds: &Kinds, targets: &[TargetView]) -> HashMap<String, LiveTarget> {
     let live = targets.iter().map(|view| {
         (
             format!("{}:{}", labelled(kinds, &view.kind, view.own.as_ref()), view.name),
-            view.other_rules,
+            LiveTarget {
+                kind: view.kind.clone(),
+                other_rules: view.other_rules,
+            },
         )
     });
     live.collect()
@@ -580,7 +612,7 @@ fn count(shared: &Shared, sent: &mut Sent, w: &mut Entry, entry: &Object, cells:
         let find = rule_lookup(Arc::clone(&shared.kinds), &own);
         find(kind, part("target"), part("rulesVersion"), text_of(one, "ruleAt")?)
     };
-    let other = w.live.get(&key).copied().unwrap_or(false);
+    let other = w.live.get(&key).is_some_and(|live| live.other_rules);
     let rule = rule_of(entry, rules, other, version.as_deref(), text_at);
     let at = w.counts.iter().position(|(known, _)| *known == key).unwrap_or_else(|| {
         w.counts.push((key.clone(), Counts::default()));
