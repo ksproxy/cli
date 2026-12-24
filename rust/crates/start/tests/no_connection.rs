@@ -452,6 +452,7 @@ fn every_kind_has_a_case() {
         "oracle",
         "mongodb",
         "kafka",
+        "cassandra",
         "mcp",
     ];
     assert_eq!(kinds, cases);
@@ -749,6 +750,26 @@ async fn postgres() {
         ..Expect::default()
     };
     check("postgres", case, expect).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cassandra() {
+    let mut case = Case::new();
+    case.set("NC_PASSWORD", SECRET);
+    case.set("KSPROXY_CQLSH", format!("{FIXTURES}/fake-cqlsh.js"));
+    let route = case.route();
+    let base = |name: &str| json!({ "name": name, "host": HOST, "port": PORT, "keyspace": DB, "user": USER, "passwordEnv": "NC_PASSWORD", "allow": ["select ..."] });
+    let mut reads = base("cass");
+    reads["tunnel"] = route;
+    let mut writes = base("cassw");
+    writes["readOnly"] = json!(false);
+    writes["allow"] = json!(["select ...", "delete from x"]);
+    case.put("cassandra", json!([reads, writes]));
+    let expect = Expect {
+        opening: vec!["cass", "cassw"],
+        ..Expect::default()
+    };
+    check("cassandra", case, expect).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
