@@ -321,3 +321,126 @@ async fn a_server_that_answers_no_tls_is_said_to_offer_none() {
         assert!(no_tls);
     }
 }
+
+/// Both ways are read and written at once: a server that answers sixteen times what it is sent, while the client still
+/// sends, stands still otherwise.
+#[tokio::test]
+async fn a_relay_that_may_renegotiate_passes_much_both_ways_at_once() {
+    const SENT: usize = 30 << 20;
+    let port = server(|mut socket: TcpStream| async move {
+        socket.write_all(b"P").await.ok();
+        let mut chunk = vec![0; 64 * 1024];
+        while let Ok(n @ 1..) = socket.read(&mut chunk).await {
+            for _ in 0..16 {
+                if socket.write_all(&chunk[..n]).await.is_err() {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    let mut to = to(port, never());
+    to.second_handshake = Some(choose);
+    let relay = open_with(to, hello(Arc::default(), 9)).await.expect("open");
+    let client = TcpStream::connect((HOST, relay.port())).await.unwrap();
+    let (mut from, mut into) = client.into_split();
+    let send = async move {
+        let chunk = vec![b'x'; 64 * 1024];
+        for _ in 0..SENT / chunk.len() {
+            into.write_all(&chunk).await.unwrap();
+        }
+        into.shutdown().await.unwrap();
+    };
+    let receive = async move {
+        let mut got = 0;
+        let mut chunk = vec![0; 64 * 1024];
+        while let Ok(n @ 1..) = from.read(&mut chunk).await {
+            got += n;
+        }
+        got
+    };
+    let (got, ()) = tokio::time::timeout(Duration::from_secs(60), async { tokio::join!(receive, send) })
+        .await
+        .expect("it stands still");
+    assert_eq!(got, 1 + 16 * SENT);
+}
+
+/// The client ends what it sends before the first bytes of the server: the whole answer still reaches it.
+#[tokio::test]
+async fn a_client_that_ended_before_the_first_bytes_passed_gets_the_whole_answer() {
+    let port = server(|mut socket: TcpStream| async move {
+        let mut all = Vec::new();
+        socket.read_to_end(&mut all).await.ok();
+        socket.write_all(b"P").await.ok();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        socket.write_all(&all).await.ok();
+    })
+    .await;
+    let mut to = to(port, never());
+    to.second_handshake = Some(choose);
+    let relay = open_with(to, hello(Arc::default(), 9)).await.expect("open");
+    assert_eq!(ping(relay.port()).await, b"Pping");
+}
+
+/// A server that takes the first bytes of the client and ends: with `reset`, by a reset of the connection.
+async fn ending(reset: bool) -> u16 {
+    let listener = TcpListener::bind((HOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            if reset {
+                // What is not read when the socket closes makes the system reset the connection.
+                socket.read_exact(&mut [0; 1]).await.ok();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            } else {
+                assert!(socket.read(&mut [0; 16 * 1024]).await.is_ok_and(|read| read > 0));
+                socket.shutdown().await.ok();
+                socket.read_to_end(&mut Vec::new()).await.ok();
+            }
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_connection_that_is_cut_in_the_handshake_is_said_in_the_words_of_node() {
+    for (reset, said) in [
+        (
+            false,
+            "Client network socket disconnected before secure TLS connection was established",
+        ),
+        (true, "read ECONNRESET"),
+    ] {
+        let failed = open(to(ending(reset).await, never())).await.map(drop);
+        assert_eq!(
+            failed,
+            Err(Failed::Refused {
+                error: said.to_owned(),
+                no_tls: false
+            })
+        );
+    }
+}
+
+#[test]
+fn a_server_that_is_not_reached_is_named_by_its_address_as_node_names_it() {
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let said = |code, addresses: &[IpAddr]| not_reached(code, "db1.example.com", addresses, 9042);
+    let one = [ip("192.0.2.1")];
+    assert_eq!(
+        said(Some("ECONNREFUSED"), &one).as_deref(),
+        Some("connect ECONNREFUSED 192.0.2.1:9042")
+    );
+    assert_eq!(
+        said(Some("ETIMEDOUT"), &[one[0], one[0]]).as_deref(),
+        Some("connect ETIMEDOUT 192.0.2.1:9042")
+    );
+    let two = [ip("192.0.2.1"), ip("192.0.2.2")];
+    assert_eq!(said(Some("ECONNREFUSED"), &two).as_deref(), Some("ECONNREFUSED"));
+    assert_eq!(
+        said(Some("ENOTFOUND"), &[]).as_deref(),
+        Some("getaddrinfo ENOTFOUND db1.example.com")
+    );
+    assert_eq!(said(None, &one), None);
+}
