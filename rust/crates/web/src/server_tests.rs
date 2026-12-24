@@ -89,7 +89,7 @@ impl Fake {
         let Some(mut on_change) = taken else {
             return;
         };
-        on_change(value);
+        on_change(&js::stringify(value).into());
         self.on_change.lock().unwrap().get_or_insert(on_change);
     }
 }
@@ -114,14 +114,19 @@ impl PageState for Fake {
         self.fail("close");
     }
 
-    fn picture(&self) -> Vec<Value> {
+    fn picture(&self) -> Vec<Arc<str>> {
         self.fail("picture");
         if *self.inside.lock().unwrap() == Inside::PictureChangesBig {
             self.in_call.store(true, Ordering::SeqCst);
             self.change(&json!({"pad": "z".repeat(9 << 20)}));
             self.in_call.store(false, Ordering::SeqCst);
         }
-        self.picture.lock().unwrap().clone()
+        self.picture
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|line| js::stringify(line).into())
+            .collect()
     }
 
     fn projects(&self) -> Vec<String> {
@@ -1019,6 +1024,22 @@ async fn the_versions_and_the_connection_of_an_answer_are_those_of_node() {
         got.ends_with("\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
         "{got}"
     );
+    // After HEAD the chunks have no end, as of every answer to it.
+    let (got, _) = raw(&server, "HEAD / HTTP/1.1\r\n\r\n").await;
+    assert!(
+        got.starts_with("HTTP/1.1 400 ") && got.ends_with("\r\nTransfer-Encoding: chunked\r\n\r\n"),
+        "{got}"
+    );
+    // Date comes before Connection, also where the answer closes of itself.
+    let (got, _) = raw(
+        &server,
+        &format!("GET / HTTP/1.1\r\n{host}Expect: 100-continue\r\n\r\n"),
+    )
+    .await;
+    assert!(
+        got.contains("\r\nContent-Length: 25\r\nDate: ") && got.contains(" GMT\r\nConnection: close\r\n\r\n"),
+        "{got}"
+    );
     // HTTP/1.0 without one gets as far as the check of the Host.
     let (got, _) = raw(&server, "GET / HTTP/1.0\r\n\r\n").await;
     assert!(got.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{got}");
@@ -1169,6 +1190,11 @@ async fn the_test_route_has_its_checks_and_limits_each_with_a_fixed_answer_then_
     );
     assert_eq!(big.header("connection"), Some("close"));
     big.safe();
+    // One byte past the limit is too much.
+    let over = post(&server, &format!("\"{}\"", "x".repeat(MAX_TEST_BODY - 1)))
+        .ask(&server)
+        .await;
+    assert_eq!(over.status, 413);
     let whole = post(&server, &format!("\"{}\"", "x".repeat(MAX_TEST_BODY - 2)))
         .ask(&server)
         .await;

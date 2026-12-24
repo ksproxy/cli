@@ -176,7 +176,7 @@ pub fn recorded(module: &str, function: &str) -> Vec<Value> {
     let file = std::fs::File::open(path).expect("the answers");
     let lines = BufReader::new(flate2::read::MultiGzDecoder::new(file)).lines();
     lines
-        .map(|line| js::parse(&line.expect("a line")).expect("JSON"))
+        .map(|line| js::parse(&ksp_base::answers::reworded(&line.expect("a line"))).expect("JSON"))
         .filter(|pair| pair["f"] == function)
         .collect()
 }

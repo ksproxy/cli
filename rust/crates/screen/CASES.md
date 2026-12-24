@@ -238,6 +238,34 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | `s`: the secret and the passphrase of a new store are asked over the screen, saved, the target opens; `q` and `y` | s_saves_a_missing_secret_with_the_questions_over_the_screen |
 | the end while a box is open | the_end_while_a_box_is_open_gives_the_terminal_back |
 | `Screen::new`, open, drop | the_screen_closes_and_drops_without_a_start |
+| a browser login of a reconnect makes the store (a spawned task asks): Esc ends the question alone, UP, not remembered (test/reconnect-login.test.js, the same at Ctrl-C without a screen) | login::esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question |
+| the same question, Ctrl-C: start stops, and nothing of the target is said, before CLOSING either | login::ctrl_c_at_the_passphrase_of_a_store_that_a_reconnect_makes_stops_start |
+| the screen ends by its own fault (hang-up, a write that fails, a panic in a write) while that question is open: start ends | login::a_screen_that_ends_by_its_own_fault_at_that_question_ends_start |
+
+## Beside Node 0.28.0 (`tests/beside_node.rs`)
+
+Each version on a real terminal of its own, with the same keys; the screens are compared cell by cell with their colours, and at the end the normal screen, the modes and settings of the terminal and the exit code. Times and process ids are masked. Nothing is compared without Node 24 or without `src/`.
+
+| What | Rust test |
+| --- | --- |
+| reconnect with `r` | a_reconnect_with_r |
+| a secret and a new passphrase asked over the screen, `q` `y` | a_password_question_over_the_screen |
+| the end with a box open | a_box_open_at_the_end |
+| a stop (Ctrl-C, SIGINT, SIGHUP) at the log, table, search, id, row box, question, page of `c`, hidden table | a_stop_at_each_view |
+| resizes, down to 20 by 8, while calls run | a_resize_while_calls_run |
+| two projects (the order of the starts is not compared) | two_projects |
+| the page of `c` | the_page_of_c |
+| the box of a call with the text of its rule | the_box_of_a_call_with_its_rule |
+| a terminal that is closed: exit code and log | a_terminal_that_is_closed |
+
+The page of `c` with `--view` waits for `ksp_web::page`: the Root tests have it.
+
+## What Node does with an error that nothing caught
+
+| What | Rust test |
+| --- | --- |
+| a panic while it draws, or of the task of `r` or `s`: the terminal is back, the line `ksproxy: internal error` is written, `start` is told and ends | tests::a_panic_while_it_draws_gives_the_terminal_back_and_tells_start, tests::a_panic_of_a_task_of_r_tells_start, tests::a_screen_that_ends_well_has_not_failed |
+| a terminal that nobody reads: `leave` has a limit, a stop ends start | tests::a_terminal_that_nobody_reads_holds_no_stop, tests::a_slow_terminal_loses_no_row, through_start: a_stop_ends_start_when_nobody_reads_the_terminal |
 
 ## Lines that no test runs
 

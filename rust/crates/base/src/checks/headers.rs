@@ -67,7 +67,7 @@ pub fn header_name_refusal(name: &str, mcp: bool, plain: bool) -> Option<&'stati
         return None;
     }
     Some(match group {
-        "connection" => "is set by ksproxy or by Node for the connection, so it is refused",
+        "connection" => "is set by ksproxy for the connection, so it is refused",
         "body" => "is set by ksproxy for the body and the answer, so it is refused",
         "login" => "is a login: give it through \"auth\", not as a header",
         "route" => {

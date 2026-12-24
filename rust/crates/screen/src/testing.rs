@@ -3,7 +3,7 @@
 
 use std::any::Any;
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use ksp_base::traits::Boxed;
 use ksp_secrets::cleared::Cleared;
@@ -210,11 +210,18 @@ impl Model {
 
 /// The output. A clone is the same terminal.
 #[derive(Clone)]
-pub struct Grid(Arc<Mutex<Model>>);
+pub struct Grid(Arc<Mutex<Model>>, Arc<Stall>);
+
+// While set, a write waits, as to a terminal that nobody reads.
+#[derive(Default)]
+struct Stall {
+    set: Mutex<bool>,
+    ended: Condvar,
+}
 
 impl Grid {
     pub fn new(columns: usize, rows: usize) -> Grid {
-        Grid(Arc::new(Mutex::new(Model {
+        let model = Model {
             columns,
             rows,
             cursor_shown: true,
@@ -222,7 +229,13 @@ impl Grid {
             normal: blank(columns, rows),
             full: blank(columns, rows),
             ..Model::default()
-        })))
+        };
+        Grid(Arc::new(Mutex::new(model)), Arc::default())
+    }
+
+    pub fn stall(&self, on: bool) {
+        *lock(&self.1.set) = on;
+        self.1.ended.notify_all();
     }
 
     pub fn model(&self) -> MutexGuard<'_, Model> {
@@ -271,6 +284,11 @@ impl Grid {
 
 impl Stream for Grid {
     fn write(&self, text: &str) -> io::Result<()> {
+        let mut stalled = lock(&self.1.set);
+        while *stalled {
+            stalled = self.1.ended.wait(stalled).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(stalled);
         let mut model = self.model();
         if model.failures > 0 {
             model.failures -= 1;

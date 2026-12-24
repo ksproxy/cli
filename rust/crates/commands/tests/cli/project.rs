@@ -559,3 +559,26 @@ async fn secrets_and_reconnect_refuse_an_inventory_that_others_can_write() {
     }
     assert!(!world.exists("st"));
 }
+
+// The TLS key file of a listener that runs is kept from the local targets that mcp runs, too.
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_keeps_the_key_file_of_a_listener_from_local_targets() {
+    let world = World::new();
+    world.dir("st/logs");
+    world.put("work/listener-tls.txt", "a made-up key\n");
+    world.session(
+        "st/session",
+        json!([{"kind": "local", "name": "infra", "cwd": world.at("work"), "allow": ["cat *"], "protected": [], "state": "up"}]),
+    );
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "local_exec", "arguments": {"target": "infra", "command": "cat listener-tls.txt"}}});
+    let (_, before) = mcp(&[], &world.env, std::slice::from_ref(&call)).await;
+    assert!(js::stringify(&before[0]).contains("a made-up key"), "{before:?}");
+    let record = json!({"version": 1, "pid": std::process::id(), "addresses": ["127.0.0.1:1"], "tls": true, "keyFile": world.at("work/listener-tls.txt"), "clients": []});
+    world.put("st/listen/listen.json", js::stringify(&record));
+    let (_, during) = mcp(&[], &world.env, &[call]).await;
+    let answer = js::stringify(&during[0]);
+    assert!(
+        !answer.contains("a made-up key") && answer.contains("REFUSED (local infra)"),
+        "{answer}"
+    );
+}

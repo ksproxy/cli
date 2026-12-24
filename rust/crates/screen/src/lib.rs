@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 use ksp_base::opening_line::Exclusive;
@@ -17,7 +18,7 @@ use ksp_base::refs::not_set_name;
 use ksp_base::text::sanitize_for_terminal;
 use ksp_base::traits::{Boxed, Kinds, OwnerTerminal, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, Object, js};
-use ksp_secrets::terminal::{Console, Keys};
+use ksp_secrets::terminal::{Console, Keys, cancel_scope, within_cancel_scope};
 use ksp_start::input::Input;
 use ksp_start::io::{Io, Stream};
 use ksp_start::live::{Observe, RowInfo, Rows, Sink, Slot, Started, Which};
@@ -28,7 +29,8 @@ use ksp_web::fields::Item;
 use ksp_wire::control::Message;
 use ksp_wire::log_format::{ID_WIDTH, RuleFinder};
 use serde_json::Value;
-use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot};
+use tokio::runtime::RuntimeFlavor;
+use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 
 use crate::boxes::{Content, row_box, target_box};
 use crate::connect::connect_lines;
@@ -59,6 +61,8 @@ const PAGE: i64 = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers
 // have left. An up that comes this long after the one before it, or later, is a new move.
 const SCROLL_REST: Duration = Duration::from_millis(300);
+// How long the way out waits for a drawing that a terminal does not take.
+const LEAVE_LIMIT: Duration = Duration::from_secs(2);
 
 pub struct ScreenOptions {
     pub io: Io,
@@ -133,6 +137,9 @@ struct Prompt {
     answer: oneshot::Sender<Typed>,
     // The mode that comes back after it.
     previous: Option<Mode>,
+    // Asked in a scope of `ctrl_c_cancels` that has a stop: the end of the screen leaves it to that stop. In Node the
+    // code that asked goes on only after the whole of the stop of start, which fires it.
+    stopped_by_scope: bool,
 }
 
 struct Ui {
@@ -160,6 +167,10 @@ struct Ui {
 
 struct Core {
     ui: Mutex<Ui>,
+    // The terminal takes no drawing and a stop came.
+    stuck: AtomicBool,
+    // A task of the screen ended by a panic.
+    broke: watch::Sender<bool>,
     rows: Box<dyn RowsSide>,
     send: Box<dyn Fn(Signal) + Send + Sync>,
     listen: Box<dyn Fn() -> broadcast::Receiver<Signal> + Send + Sync>,
@@ -170,10 +181,6 @@ struct Core {
     wake: Arc<Notify>,
     // One block of questions at a time, as the real terminal holds it.
     turn: Arc<tokio::sync::Mutex<()>>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 // The line without its colour codes, ESC [ digits and semicolons m.
@@ -218,14 +225,25 @@ fn secret_var_of(target: &Target) -> Option<String> {
     if target.status != Some("SKIPPED") {
         return None;
     }
+    // `not_set_name` takes a plain name only, a letter or _ first, which is the check of the name of Node.
     let found = not_set_name(&target.reason).filter(|found| !found.env && !found.file)?;
-    let word = |sign: char| sign.is_ascii_alphanumeric() || sign == '_';
-    let plain = !found.name.starts_with(|sign: char| sign.is_ascii_digit()) && found.name.chars().all(word);
-    (plain && !found.name.is_empty()).then_some(found.name)
+    Some(found.name)
 }
 
 fn offers_secret(state: &State) -> bool {
     state.focus == Focus::Table && state.selected_target().and_then(secret_var_of).is_some()
+}
+
+// Work that can block on the terminal: the other tasks of the runtime, those that hear the signals among them, go on on
+// other threads meanwhile. A test with a runtime of one thread has no writer that blocks.
+fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    let many = tokio::runtime::Handle::try_current()
+        .is_ok_and(|runtime| runtime.runtime_flavor() == RuntimeFlavor::MultiThread);
+    if many {
+        tokio::task::block_in_place(work)
+    } else {
+        work()
+    }
 }
 
 // What a key asks for that runs outside the lock.
@@ -258,11 +276,17 @@ impl Ui {
     }
 
     fn cancel_prompts(&mut self) {
-        while let Some(prompt) = self.prompts.pop() {
-            self.state.mode = prompt.previous;
+        let mut left = Vec::new();
+        while let Some(mut prompt) = self.prompts.pop() {
+            self.state.mode = prompt.previous.take();
+            if prompt.stopped_by_scope {
+                left.push(prompt);
+                continue;
+            }
             // A question that was dropped hears nothing.
             prompt.answer.send(Typed::Cancelled).ok();
         }
+        self.prompts = left;
     }
 }
 
@@ -271,8 +295,34 @@ impl Core {
         (self.clock)()
     }
 
+    // The lock of the screen. A drawing holds it while it writes, so whoever comes meanwhile waits for it, as with Node,
+    // where the write stops everything. None once a stop found that the terminal takes no drawing: then nothing waits.
+    fn ui(&self) -> Option<MutexGuard<'_, Ui>> {
+        if self.stuck.load(Ordering::SeqCst) {
+            return None;
+        }
+        let taken = || match self.ui.try_lock() {
+            Ok(ui) => Some(ui),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        };
+        taken().or_else(|| {
+            blocking(|| {
+                loop {
+                    std::thread::sleep(Duration::from_millis(1));
+                    if self.stuck.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    if let Some(ui) = taken() {
+                        return Some(ui);
+                    }
+                }
+            })
+        })
+    }
+
     fn showing(&self) -> bool {
-        lock(&self.ui).showing()
+        self.ui().is_some_and(|ui| ui.showing())
     }
 
     // A drawing is asked for: many rows in a row make one.
@@ -284,7 +334,7 @@ impl Core {
     }
 
     fn note(&self, text: &str) {
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return };
         ui.state.note = sanitize_for_terminal(text);
         self.redraw(&mut ui);
     }
@@ -293,7 +343,7 @@ impl Core {
     fn compose(&self) -> Vec<String> {
         // The box is made outside the lock: the rule text and the item are read from the state of start.
         let boxed = {
-            let mut ui = lock(&self.ui);
+            let Some(mut ui) = self.ui() else { return Vec::new() };
             let search = ui.state.search.clone();
             match &mut ui.state.mode {
                 Some(Mode::Search { bottom }) => *bottom = format!(" / {search}▌"),
@@ -331,7 +381,7 @@ impl Core {
                 lines: vec!["this row is no longer kept".to_owned()],
             },
         });
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return Vec::new() };
         let size = ui.term.size();
         let lines = screen_lines(&mut ui.state, size);
         let (Some(content), Some(Mode::Box { scroll, .. })) = (content, &mut ui.state.mode) else {
@@ -345,23 +395,44 @@ impl Core {
     }
 
     // Draws what was asked for.
-    fn flush(&self) {
-        let asked = {
-            let mut ui = lock(&self.ui);
-            std::mem::take(&mut ui.dirty) && ui.showing()
-        };
+    fn flush(self: &Arc<Core>) {
+        let asked = self
+            .ui()
+            .is_some_and(|mut ui| std::mem::take(&mut ui.dirty) && ui.showing());
         if asked {
             let lines = self.compose();
             let now = self.now();
-            lock(&self.ui).term.draw(lines, now);
+            if let Some(mut ui) = self.ui() {
+                ui.term.draw(lines, now);
+            }
             self.check_end();
         }
     }
 
-    // The way out: the terminal is given back, then the rows go to the normal screen again.
-    fn leave(&self) {
+    // The way out: the terminal is given back, then the rows go to the normal screen again. It is done on a thread of
+    // its own, with a limit: a terminal that nobody reads takes no write, and a stop must end start all the same. After
+    // the limit what start still says is dropped, and nothing waits for the screen.
+    fn leave(self: &Arc<Core>) {
+        let core = self.clone();
+        let (done, gone) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::Builder::new().name("ksproxy-screen-leave".to_owned());
+        let spawned = worker.spawn(move || {
+            core.give_back();
+            done.send(()).ok();
+        });
+        // Without a thread it is done here.
+        if spawned.is_err() {
+            return self.give_back();
+        }
+        if blocking(|| gone.recv_timeout(LEAVE_LIMIT)) == Err(RecvTimeoutError::Timeout) {
+            self.stuck.store(true, Ordering::SeqCst);
+        }
+        self.wake.notify_one();
+    }
+
+    fn give_back(&self) {
         {
-            let mut ui = lock(&self.ui);
+            let Some(mut ui) = self.ui() else { return };
             if ui.closed {
                 return;
             }
@@ -373,15 +444,15 @@ impl Core {
         self.wake.notify_one();
     }
 
-    fn stop_now(&self) {
+    fn stop_now(self: &Arc<Core>) {
         self.leave();
         (self.send)(Signal::Interrupt);
     }
 
     // The terminal may have ended on its own: then the screen closes and start is told, but for a signal that start
     // hears itself.
-    fn check_end(&self) {
-        let end = lock(&self.ui).term.take_end();
+    fn check_end(self: &Arc<Core>) {
+        let end = self.ui().and_then(|mut ui| ui.term.take_end());
         if let Some(end) = end {
             self.leave();
             if !matches!(end, End::Signal(_)) {
@@ -420,7 +491,7 @@ impl Core {
     // What start tells of each row: the table follows the entries of the targets; the row itself comes next, to `text`
     // or `started`, which pair it with this.
     fn observe(&self, info: RowInfo) {
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return };
         if let Some(entry) = &info.entry {
             ui.state.apply_entry(entry, info.project.as_deref());
         }
@@ -429,7 +500,7 @@ impl Core {
     }
 
     fn text(&self, name: Which, text: &str, whole: bool) {
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return };
         let [out, errors] = &mut ui.buffers;
         let buffer = match name {
             Which::Stdout => out,
@@ -447,7 +518,7 @@ impl Core {
     }
 
     fn started(&self, row: Started) {
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return };
         ui.calls.insert(row.call_id, row.id);
         let info = ui.take_seen(Some(row.id)).unwrap_or(RowInfo {
             id: Some(row.id),
@@ -462,7 +533,7 @@ impl Core {
 
     // The place of the STARTED row of a call that ended.
     fn take(self: &Arc<Core>, call_id: &str) -> Option<Slot> {
-        let ui = &mut *lock(&self.ui);
+        let ui = &mut *self.ui()?;
         let id = ui.calls.remove(call_id)?;
         let Some(row) = ui.state.row_of(id).cloned() else {
             // A row that is no longer kept: the result is a new row with its id.
@@ -476,7 +547,9 @@ impl Core {
             let Some(core) = core.upgrade() else {
                 return false;
             };
-            let mut ui = lock(&core.ui);
+            let Some(mut ui) = core.ui() else {
+                return false;
+            };
             let entry: Option<Object> = ui.take_seen(Some(id)).and_then(|info| info.entry);
             ui.state.add_row(Row {
                 id,
@@ -493,7 +566,7 @@ impl Core {
     }
 
     fn add_project(&self, project: Project) {
-        let mut ui = lock(&self.ui);
+        let Some(mut ui) = self.ui() else { return };
         let old = ui.projects.iter().position(|one| one.project == project.project);
         // The old one is dropped after the lock.
         let old = old.map(|at| ui.projects.swap_remove(at));
@@ -503,17 +576,18 @@ impl Core {
     }
 
     // Puts a hidden question on the bottom line. It ends the page of the key c.
-    fn push_prompt(&self, prompt: &str) -> Option<(u64, oneshot::Receiver<Typed>)> {
+    fn push_prompt(self: &Arc<Core>, prompt: &str, stopped_by_scope: bool) -> Option<(u64, oneshot::Receiver<Typed>)> {
         let now = self.now();
         {
-            let mut ui = lock(&self.ui);
+            let mut ui = self.ui()?;
             if ui.state.mode == Some(Mode::Page) {
-                ui.close_connect(now);
+                // It writes to the terminal.
+                blocking(|| ui.close_connect(now));
             }
         }
         // The way back can end the screen: then no question can be shown.
         self.check_end();
-        let mut ui = lock(&self.ui);
+        let mut ui = self.ui()?;
         if ui.closed {
             return None;
         }
@@ -527,6 +601,7 @@ impl Core {
             value: String::new(),
             answer,
             previous,
+            stopped_by_scope,
         });
         self.redraw(&mut ui);
         Some((number, heard))
@@ -748,7 +823,7 @@ impl Core {
             return self.stop_now();
         }
         let then = {
-            let mut ui = lock(&self.ui);
+            let Some(mut ui) = self.ui() else { return };
             let ui = &mut *ui;
             ui.state.note.clear();
             let then = match &key {
@@ -796,7 +871,7 @@ impl Core {
 
     // The target at this place of the table, with its project.
     fn target_at(&self, at: usize) -> Option<(Target, Option<Arc<Project>>)> {
-        let ui = lock(&self.ui);
+        let ui = self.ui()?;
         let target = ui.state.targets.get(at)?.clone();
         let project = ui.project(target.project.as_deref());
         Some((target, project))
@@ -819,7 +894,7 @@ impl Core {
                 Message::Login(_) | Message::End(_) => return true,
             };
             if let Some(core) = core.upgrade() {
-                let mut ui = lock(&core.ui);
+                let Some(mut ui) = core.ui() else { return true };
                 core.add_line(&mut ui, &line, None);
                 core.redraw(&mut ui);
             }
@@ -827,7 +902,7 @@ impl Core {
         });
         let going = (project.reconnect)(target.name, send);
         let core = Arc::downgrade(self);
-        tokio::spawn(async move {
+        watched(core.clone(), async move {
             if let (false, Some(core)) = (going.await, core.upgrade()) {
                 core.note("the reconnect failed");
             }
@@ -846,11 +921,11 @@ impl Core {
             return self.note("this target cannot be changed now");
         };
         // The question takes the keys from this one on.
-        let Some((_, answer)) = self.push_prompt(&format!("{name} (typed hidden): ")) else {
+        let Some((_, answer)) = self.push_prompt(&format!("{name} (typed hidden): "), false) else {
             return;
         };
         let core = Arc::downgrade(self);
-        tokio::spawn(async move {
+        watched(core.clone(), async move {
             let answer = answer.await;
             let Some(core) = core.upgrade() else {
                 return;
@@ -872,26 +947,30 @@ impl Core {
     // One piece of the input; an empty piece is its end.
     fn input(self: &Arc<Core>, bytes: &[u8]) {
         let now = self.now();
-        let keys = lock(&self.ui).term.input(bytes, now);
+        let Some(keys) = self.ui().map(|mut ui| ui.term.input(bytes, now)) else {
+            return;
+        };
         self.check_end();
         self.give(keys);
     }
 
-    fn input_failed(&self, error: &io::Error) {
-        lock(&self.ui).term.input_failed(error);
+    fn input_failed(self: &Arc<Core>, error: &io::Error) {
+        if let Some(mut ui) = self.ui() {
+            ui.term.input_failed(error);
+        }
         self.check_end();
     }
 
     fn give(self: &Arc<Core>, keys: Vec<Key>) {
         for key in keys {
-            if lock(&self.ui).term.phase() != Phase::Full {
+            if self.ui().is_none_or(|ui| ui.term.phase() != Phase::Full) {
                 return;
             }
             self.on_key(key);
         }
     }
 
-    fn signal(&self, signal: Signal) {
+    fn signal(self: &Arc<Core>, signal: Signal) {
         if !self.showing() {
             return;
         }
@@ -901,7 +980,7 @@ impl Core {
         }
         let now = self.now();
         {
-            let mut ui = lock(&self.ui);
+            let Some(mut ui) = self.ui() else { return };
             ui.term.signal(signal, now);
             if signal == Signal::Resize {
                 self.redraw(&mut ui);
@@ -912,14 +991,16 @@ impl Core {
 
     fn timers(self: &Arc<Core>) {
         let now = self.now();
-        let keys = lock(&self.ui).term.timers(now);
+        let Some(keys) = self.ui().map(|mut ui| ui.term.timers(now)) else {
+            return;
+        };
         self.check_end();
         self.give(keys);
     }
 
     // How long until the next timer of the terminal.
     fn wait(&self) -> Option<Duration> {
-        let due = lock(&self.ui).term.next_timer()?;
+        let due = self.ui()?.term.next_timer()?;
         Some(due.saturating_sub(self.now()))
     }
 }
@@ -932,6 +1013,24 @@ fn go_to_id(state: &mut State, text: &str) {
     if !text.is_empty() && !state.select_id_start(text) {
         state.note = format!("no row with an id that starts with {text}");
     }
+}
+
+// What start says of a fault of its own, and ends with. The words of a panic can hold a value: never print them.
+const FAULT: &str = "internal error";
+
+// Runs a task of the screen. A panic of it gives the terminal back, writes the line that the panic itself could not show,
+// and tells start, which ends as with any error of its own.
+fn watched(core: Weak<Core>, work: impl Future<Output = ()> + Send + 'static) {
+    let work = tokio::spawn(work);
+    tokio::spawn(async move {
+        if work.await.is_err_and(|ended| ended.is_panic())
+            && let Some(core) = core.upgrade()
+        {
+            core.leave();
+            core.rows.write_error(&format!("ksproxy: {FAULT}\n"));
+            core.broke.send_replace(true);
+        }
+    });
 }
 
 // Closes the screen when its task ends: also in a panic, and when the runtime goes.
@@ -953,7 +1052,7 @@ async fn drive(closes: Closes, wake: Arc<Notify>, mut keys: Box<dyn Keys>, mut s
             let Some(core) = closes.0.upgrade() else {
                 return;
             };
-            core.flush();
+            blocking(|| core.flush());
             if !core.showing() {
                 return;
             }
@@ -963,22 +1062,22 @@ async fn drive(closes: Closes, wake: Arc<Notify>, mut keys: Box<dyn Keys>, mut s
             piece = keys.next() => {
                 let Some(core) = closes.0.upgrade() else { return };
                 match piece {
-                    Ok(piece) => core.input(&piece),
-                    Err(error) => core.input_failed(&error),
+                    Ok(piece) => blocking(|| core.input(&piece)),
+                    Err(error) => blocking(|| core.input_failed(&error)),
                 }
             }
             signal = signals.recv(), if listening => {
                 let Some(core) = closes.0.upgrade() else { return };
                 match signal {
-                    Ok(signal) => core.signal(signal),
-                    Err(broadcast::error::RecvError::Lagged(_)) => core.signal(Signal::Resize),
+                    Ok(signal) => blocking(|| core.signal(signal)),
+                    Err(broadcast::error::RecvError::Lagged(_)) => blocking(|| core.signal(Signal::Resize)),
                     Err(broadcast::error::RecvError::Closed) => listening = false,
                 }
             }
             () = wake.notified() => {}
             () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {
                 let Some(core) = closes.0.upgrade() else { return };
-                core.timers();
+                blocking(|| core.timers());
             }
         }
     }
@@ -1003,19 +1102,6 @@ impl Sink for Shown {
     }
 }
 
-// The scope of `ctrl_c_cancels`: its stop ends a question, and `before_block` is told once, when the first question of
-// the scope is shown on the bottom line (the owner who asked for a reconnect is then told to look at the terminal).
-struct Scope {
-    stop: Option<Stop>,
-    before_block: Option<Arc<dyn Fn() + Send + Sync>>,
-    told: AtomicBool,
-}
-
-tokio::task_local! {
-    // It follows the calls of the work itself, not a task that it spawns.
-    static SCOPE: Arc<Scope>;
-}
-
 async fn any_stopped(stops: Vec<Stop>) {
     let mut stops = stops.into_iter();
     match (stops.next(), stops.next()) {
@@ -1036,27 +1122,26 @@ struct Asked<'a> {
 
 impl Drop for Asked<'_> {
     fn drop(&mut self) {
-        let mut ui = lock(&self.core.ui);
+        let Some(mut ui) = self.core.ui() else { return };
         self.core.finish(&mut ui, self.number, Some(Typed::Cancelled));
     }
 }
 
 // One hidden question on the bottom line.
-async fn ask_bottom(core: &Core, prompt: &str, stop: Option<Stop>) -> Typed {
-    let scope = SCOPE.try_with(Arc::clone).ok();
-    let scoped = scope.as_ref().and_then(|scope| scope.stop.clone());
-    let stops: Vec<Stop> = [stop, scoped].into_iter().flatten().collect();
+async fn ask_bottom(core: &Arc<Core>, prompt: &str, stop: Option<Stop>) -> Typed {
+    // The scope of `ctrl_c_cancels`: its stop ends the question, and the first question of it tells `before_block` (the
+    // owner who asked for a reconnect is then told to look at the terminal).
+    let scope = cancel_scope();
+    let scoped = scope.as_ref().and_then(|scope| scope.stop());
+    let stops: Vec<Stop> = [stop, scoped.clone()].into_iter().flatten().collect();
     let fired = stops.iter().any(|stop| *stop.borrow());
-    if let Some(scope) = scope.filter(|_| !fired)
-        && !scope.told.swap(true, Ordering::SeqCst)
-        && let Some(before_block) = &scope.before_block
-    {
-        before_block();
+    if let Some(scope) = scope.filter(|_| !fired) {
+        scope.tell_before_block();
     }
     if fired {
         return Typed::Cancelled;
     }
-    let Some((number, answer)) = core.push_prompt(prompt) else {
+    let Some((number, answer)) = core.push_prompt(prompt, scoped.is_some()) else {
         return Typed::Cancelled;
     };
     let _asked = Asked { core, number };
@@ -1147,13 +1232,8 @@ impl OwnerTerminal for ScreenTerminal {
         if self.screen().is_none() {
             return self.real.ctrl_c_cancels(stop, before_block, work);
         }
-        let scope = Arc::new(Scope {
-            stop,
-            before_block,
-            told: AtomicBool::new(false),
-        });
-        // The scope counts only while its work runs: the value ends with this future, and no task inherits it.
-        Box::pin(SCOPE.scope(scope, work))
+        // The one scope of the process, so that `spawn_within` carries it to the bottom line too.
+        within_cancel_scope(stop, before_block, work)
     }
 
     fn stop(&self) {
@@ -1265,6 +1345,8 @@ impl Screen {
         let mut state = State::new(&parts.label, color);
         state.can_secret = Some(offers_secret);
         let core = Arc::new(Core {
+            stuck: AtomicBool::new(false),
+            broke: watch::Sender::new(false),
             ui: Mutex::new(Ui {
                 state,
                 term: Term::new(parts.output, parts.console),
@@ -1314,7 +1396,7 @@ impl Screen {
         let line = format!("ssh: {}", sanitize_for_terminal(line));
         let core = &self.core;
         {
-            let mut ui = lock(&core.ui);
+            let Some(mut ui) = core.ui() else { return };
             if ui.showing() {
                 core.add_line(&mut ui, &line, None);
                 core.redraw(&mut ui);
@@ -1333,7 +1415,9 @@ impl Drop for Screen {
 
 impl ScreenHost for Screen {
     fn targets(&self, chosen: &[ChosenName]) {
-        lock(&self.core.ui).state.set_targets(chosen);
+        if let Some(mut ui) = self.core.ui() {
+            ui.state.set_targets(chosen);
+        }
     }
 
     fn register(&self, project: Registered) {
@@ -1358,7 +1442,7 @@ impl ScreenHost for Screen {
     }
 
     fn connect(&self, part: Connect) {
-        let mut ui = lock(&self.core.ui);
+        let Some(mut ui) = self.core.ui() else { return };
         match part {
             Connect::Web(address) => ui.web = Some(address),
             Connect::WebEnded => ui.web = Some("ended".to_owned()),
@@ -1371,7 +1455,7 @@ impl ScreenHost for Screen {
         // Before the terminal is taken, so that no signal is missed.
         let signals = (core.listen)();
         let keys = {
-            let mut ui = lock(&core.ui);
+            let Some(mut ui) = core.ui() else { return Ok(()) };
             if ui.opened || ui.closed {
                 return Ok(());
             }
@@ -1388,15 +1472,29 @@ impl ScreenHost for Screen {
             }
         };
         core.rows.attach(Arc::new(Shown(Arc::downgrade(core))));
-        core.redraw(&mut lock(&core.ui));
-        tokio::spawn(drive(Closes(Arc::downgrade(core)), core.wake.clone(), keys, signals));
+        if let Some(mut ui) = core.ui() {
+            core.redraw(&mut ui);
+        }
+        let closes = Closes(Arc::downgrade(core));
+        watched(Arc::downgrade(core), drive(closes, core.wake.clone(), keys, signals));
         Ok(())
+    }
+
+    fn failed(&self) -> Boxed<'static, String> {
+        let mut broke = self.core.broke.subscribe();
+        Box::pin(async move {
+            // A screen that is gone has not failed.
+            if broke.wait_for(|broke| *broke).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            FAULT.to_owned()
+        })
     }
 
     fn close(&self) {
         self.core.leave();
         // Dropped outside the lock.
-        let projects = std::mem::take(&mut lock(&self.core.ui).projects);
+        let projects = self.core.ui().map(|mut ui| std::mem::take(&mut ui.projects));
         drop(projects);
     }
 }

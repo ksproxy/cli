@@ -3,8 +3,10 @@
 //! waits for the page but the one wait for its address, and the page is ended with SIGKILL. The texts of a failure hold
 //! no path, host or stack.
 
+use std::collections::VecDeque;
+use std::io::ErrorKind;
+use std::os::fd::AsRawFd;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -13,9 +15,10 @@ use ksp_base::started::{self, Noted};
 use ksp_base::traits::{self, Stop};
 use ksp_base::{Env, Object, exec, js};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdin, ChildStdout};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::io::AsyncReadExt;
+use tokio::net::unix::pipe;
+use tokio::process::{Child, ChildStdout};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::lock::{prepare, refusal};
 
@@ -58,9 +61,16 @@ struct Process {
     child: Mutex<Child>,
     // close() was called: nothing more is read, written or told.
     closed: watch::Sender<bool>,
-    // The lines on their way to the page, and their bytes.
-    lines: Mutex<Option<mpsc::UnboundedSender<String>>>,
-    waiting: AtomicUsize,
+    // The standard input of the page; None once nothing more goes to it.
+    input: Mutex<Option<Input>>,
+    // Told when bytes wait.
+    more: Notify,
+}
+
+// The pipe to the page, and what it did not take yet.
+struct Input {
+    pipe: Arc<pipe::Sender>,
+    waiting: VecDeque<u8>,
 }
 
 impl Process {
@@ -68,8 +78,8 @@ impl Process {
         self.child.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn lines(&self) -> MutexGuard<'_, Option<mpsc::UnboundedSender<String>>> {
-        self.lines.lock().unwrap_or_else(PoisonError::into_inner)
+    fn input(&self) -> MutexGuard<'_, Option<Input>> {
+        self.input.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn is_closed(&self) -> bool {
@@ -82,8 +92,16 @@ impl Process {
             return;
         }
         self.child().start_kill().ok();
-        self.lines().take();
+        self.input().take();
     }
+}
+
+// Writes to the pipe what it takes at once, and gives how much that was. Not by tokio: before it has looked at the pipe
+// it takes it as full.
+fn write_now(pipe: &pipe::Sender, bytes: &[u8]) -> usize {
+    // SAFETY: the descriptor is open as long as the pipe, which does not block, and the bytes are those of the slice.
+    let taken = unsafe { libc::write(pipe.as_raw_fd(), bytes.as_ptr().cast(), bytes.len()) };
+    usize::try_from(taken).unwrap_or(0)
 }
 
 /// The running page. **Drop:** SIGKILL to the process and both pipes closed; it never waits.
@@ -110,14 +128,28 @@ impl Page {
         if self.process.is_closed() || js::len(&text) > MAX_LINE {
             return;
         }
-        let bytes = text.len() + 1;
-        if self.process.waiting.fetch_add(bytes, Ordering::SeqCst) + bytes > MAX_WAITING {
+        if self.write(text + "\n") > MAX_WAITING {
             self.close();
-            return;
         }
-        if let Some(lines) = self.process.lines().as_ref() {
-            lines.send(text + "\n").ok();
+    }
+
+    // Gives how many bytes wait after this line.
+    fn write(&self, line: String) -> usize {
+        let mut input = self.process.input();
+        let Some(input) = input.as_mut() else {
+            return 0;
+        };
+        // As Node, only what the pipe does not take now waits, and only that counts.
+        let taken = if input.waiting.is_empty() {
+            write_now(&input.pipe, line.as_bytes())
+        } else {
+            0
+        };
+        input.waiting.extend(line.as_bytes().get(taken..).unwrap_or_default());
+        if !input.waiting.is_empty() {
+            self.process.more.notify_one();
         }
+        input.waiting.len()
     }
 
     fn close(&self) {
@@ -237,18 +269,29 @@ fn yield_priority(pid: Option<u32>) {
     }
 }
 
-// Writes the lines of start to the page, one after the other, until the page is closed.
-async fn write_lines(process: Arc<Process>, mut input: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
+// Writes what waits for the page, as the pipe takes it, until the page is closed.
+async fn write_waiting(process: Arc<Process>, pipe: Arc<pipe::Sender>) {
     let mut closed = process.closed.subscribe();
     let writes = async {
-        while let Some(line) = lines.recv().await {
-            // A page that does not take it any more: it has ended, or it will.
-            if input.write_all(line.as_bytes()).await.is_err() {
-                break;
+        loop {
+            if process.input().as_ref().is_none_or(|input| input.waiting.is_empty()) {
+                process.more.notified().await;
+                continue;
             }
-            process.waiting.fetch_sub(line.len(), Ordering::SeqCst);
+            let mut failed = pipe.writable().await.is_err();
+            if let Some(input) = process.input().as_mut() {
+                match pipe.try_write(input.waiting.as_slices().0) {
+                    Ok(taken) => {
+                        input.waiting.drain(..taken);
+                    }
+                    Err(error) => failed |= error.kind() != ErrorKind::WouldBlock,
+                }
+            }
+            // A page that does not take it any more: it has ended, or it will.
+            if failed {
+                process.input().take();
+            }
         }
-        std::future::pending::<()>().await;
     };
     tokio::select! {
         () = writes => {}
@@ -289,7 +332,11 @@ async fn read_lines(
             if let Some(sender) = ready.take_if(|_| address_of(&line).is_some()) {
                 sender.send(address_of(&line).ok_or(ENDED)).ok();
             } else if ready.is_none() && !process.is_closed() {
-                events.send(PageEvent::Line(line)).await.ok();
+                // A start that takes no events must not keep a page that is closed from being waited for.
+                tokio::select! {
+                    _ = events.send(PageEvent::Line(line)) => {}
+                    _ = closed.wait_for(|closed| *closed) => {}
+                }
             }
         }
         if ended.is_none() && !matches!(process.child().try_wait(), Ok(None)) {
@@ -324,22 +371,26 @@ async fn open_with(
     let (mut child, noted) = spawn(program, args, env).ok_or(NO_START)?;
     yield_priority(child.id());
     let (input, output) = (child.stdin.take(), child.stdout.take());
-    let (send_lines, lines) = mpsc::unbounded_channel();
+    let pipe = input.and_then(|input| input.into_owned_fd().ok());
+    let pipe = pipe.and_then(|fd| pipe::Sender::from_owned_fd(fd).ok()).map(Arc::new);
     let process = Arc::new(Process {
         child: Mutex::new(child),
         closed: watch::Sender::new(false),
-        lines: Mutex::new(Some(send_lines)),
-        waiting: AtomicUsize::new(0),
+        input: Mutex::new(pipe.as_ref().map(|pipe| Input {
+            pipe: Arc::clone(pipe),
+            waiting: VecDeque::new(),
+        })),
+        more: Notify::new(),
     });
     // From here every way out that does not give the page drops it, which ends the process.
     let mut page = Page {
         address: String::new(),
         process: Arc::clone(&process),
     };
-    let (input, output) = input.zip(output).ok_or(NO_START)?;
+    let (pipe, output) = pipe.zip(output).ok_or(NO_START)?;
     let (tell_ready, told) = oneshot::channel();
     let (events, received) = mpsc::channel(WAITING_EVENTS);
-    tokio::spawn(write_lines(Arc::clone(&process), input, lines));
+    tokio::spawn(write_waiting(Arc::clone(&process), pipe));
     tokio::spawn(read_lines(process, output, noted, tell_ready, events));
     let stopped = async {
         match stop {

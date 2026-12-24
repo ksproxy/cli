@@ -732,3 +732,35 @@ async fn a_value_that_a_kind_refuses_is_named_with_its_key() {
     );
     nowhere(&ran, &["MARK"]);
 }
+
+// The keychain program of the store gets no credential variable of an inventory file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_program_of_the_store_gets_no_credential_variable() {
+    let mut world = crate::secrets::world();
+    world
+        .env
+        .insert("DBUS_SESSION_BUS_ADDRESS".into(), "unix:path=/nowhere/bus".into());
+    let stored = crate::secrets::cli(
+        &["set", "STORED_KEY", "Qstored-S3CR3T-value"],
+        &world.env,
+        crate::secrets::With {
+            terminal: Some(crate::secrets::terminal(&[])),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(stored.code, 0, "{}", stored.err);
+    world.inventory(json!({"targets": {"http": [
+        http("a", json!({"token": secret("STORED_KEY")})),
+        http("b", json!({"token": {"from": "env", "key": "JIRA_TOKEN"}})),
+    ]}}));
+    world.env.insert("JIRA_TOKEN".into(), "Qjira-S3CR3T".into());
+    std::fs::remove_file(world.at("kc/env")).ok();
+    let out = Arc::new(Keep::default());
+    let (code, _) = run_on(&world.env, &[], None, out.clone(), None).await;
+    let out = out.text.lock().unwrap().clone();
+    assert_eq!(code, 0, "{out}");
+    let names = world.read("kc/env");
+    assert!(names.lines().any(|line| line == "PATH"), "{names}");
+    assert!(!names.lines().any(|line| line == "JIRA_TOKEN"), "{names}");
+}

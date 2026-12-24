@@ -94,7 +94,7 @@ fn check(kind: &dyn Kind, name: &str) {
     let mut wrong: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for file in files(name) {
         for line in BufReader::new(file).lines() {
-            let line = js::parse_lossy(&line.expect("a line")).expect("JSON");
+            let line = js::parse_lossy(&answers::reworded(&line.expect("a line"))).expect("JSON");
             let function = line["f"].as_str().unwrap_or_default().to_owned();
             let count = counts.entry(function.clone()).or_default();
             count.0 += 1;
