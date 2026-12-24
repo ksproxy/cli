@@ -4691,7 +4691,7 @@ flowchart TD
     L4 -->|"yes"| E7["ERROR: the same, ending in: in the inventory file a backslash is written twice: two backslashes and a star"]
     L3 -->|"yes"| L6{"repeatedKeyProblem of the text, see src/raw-inventory.js: null?"}
     L6 -->|"no: a key written twice in an object"| E9["ERROR: inventory FILE: its text, which names the key and the line and column of the second"]
-    L6 -->|"yes"| V1["validateInventory"]
+    L6 -->|"yes"| V1["validateInventory: the text of its InventoryError is cleaned by sanitizeForTerminal"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
     V2 -->|"yes"| VK["checkKinds of the kinds key: none when left out, else one kind for each entry, each by checkedKind"]
@@ -9707,7 +9707,7 @@ What is read of an inventory file before it is checked. `rawItems` is the one pl
 - `placesOfForms`, for the web page: the top level and `targets`, the places of the two forms. No port forward and no object of another meaning ever shows as a target.
 - `forwardPlaces`, through `forwardItems` of a file and the key of a kind: the lists of the port forwards alone, for what only they have, the `localPort` that `usedPorts` of `src/projects.js` reads.
 
-`repeatedKeyProblem` says what is wrong with the text of a file in which a key is written twice in one object, at any depth. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. At the top level and directly in `targets`, `portforwards` or `kinds` the text ends `put both into one`, anywhere else `keep one`. A key longer than `MAX_KEY`, 64, is clipped.
+`repeatedKeyProblem` says what is wrong with the text of a file in which a key is written twice in one object, at any depth. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. At the top level and directly in `targets`, `portforwards` or `kinds` the text ends `put both into one`, anywhere else `keep one`. A key longer than `MAX_KEY`, 64, is clipped, and cleaned by `sanitizeForTerminal`.
 
 ```mermaid
 flowchart TD

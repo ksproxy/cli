@@ -1,6 +1,6 @@
 import { isObject } from './checks.js';
 import { repeatedKey } from './json-place.js';
-import { clip } from './text.js';
+import { clip, sanitizeForTerminal } from './text.js';
 
 // What is read of an inventory file before it is checked: the items of its lists, and whether a key stands twice.
 
@@ -47,5 +47,5 @@ export function repeatedKeyProblem(text) {
   if (found === null) return null;
   const where = found.deep === true || found.parent === null ? '' : ` in "${found.parent}"`;
   const action = found.deep === true ? 'keep one' : 'put both into one';
-  return `"${clip(found.key, MAX_KEY)}" is written twice${where}, again at line ${found.line}, column ${found.column}: ${action}`;
+  return `"${sanitizeForTerminal(clip(found.key, MAX_KEY))}" is written twice${where}, again at line ${found.line}, column ${found.column}: ${action}`;
 }

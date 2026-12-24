@@ -6,6 +6,7 @@ import {
 import { credentialRefs, secretNameOf } from './credentials.js';
 import { isSecretRef } from './secret-file.js';
 import { jsonErrorPlace } from './json-place.js';
+import { sanitizeForTerminal } from './text.js';
 import { KINDS } from './kinds/index.js';
 import {
   baseOf, checkedKind, keepKinds, kindsOf,
@@ -439,5 +440,11 @@ export function loadInventory(file, initHint = 'ksproxy init') {
   }
   const problem = repeatedKeyProblem(text);
   if (problem !== null) throw new InventoryError(`inventory ${file}: ${problem}`);
-  return validateInventory(raw);
+  try {
+    return validateInventory(raw);
+  } catch (err) {
+    // The text can hold a key of the file, and every command prints it.
+    if (err instanceof InventoryError) err.message = sanitizeForTerminal(err.message);
+    throw err;
+  }
 }
