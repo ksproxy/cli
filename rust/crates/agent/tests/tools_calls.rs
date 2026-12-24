@@ -5,6 +5,7 @@ use ksp_agent::tools::{CallContext, View, call_tool, listed_targets, target_stat
 use ksp_base::broker::Answer;
 use ksp_base::traits::Kinds;
 use serde_json::{Value, json};
+use std::os::unix::fs::OpenOptionsExt;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -572,13 +573,24 @@ async fn a_call_ends_when_the_process_of_its_session_is_gone() {
     let say = |line: &str| world.say(line);
     let mut ctx = CallContext::new(&kinds, &link, &world.env, &say, &NO_KEY);
     ctx.watch_session = true;
+    let out = world.dir.at("st/session/out");
     let end = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // The fifo takes a writer once the call reads it: the call runs then. The writer stays, so that the output does
+        // not end.
+        let writer = loop {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).custom_flags(libc::O_NONBLOCK);
+            if let Ok(writer) = options.open(&out) {
+                break writer;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
         other.kill().expect("killed");
         other.wait().expect("ended");
+        writer
     };
     let args = json!({"target": "one", "command": "ls"});
-    let (got, ()) = tokio::join!(call_tool("fake_exec", &args, &ctx), end);
+    let (got, _writer) = tokio::join!(call_tool("fake_exec", &args, &ctx), end);
     assert_eq!(got.text, "REFUSED (fake one): the session stopped during the call");
 }
 
