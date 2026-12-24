@@ -30,6 +30,10 @@ fn entry(more: Value) -> Value {
     entry
 }
 
+fn target_of(entry: Value) -> Object {
+    target(&Mssql, entry)
+}
+
 fn one(more: Value) -> Object {
     target(&Mssql, entry(more))
 }
@@ -358,6 +362,17 @@ async fn on_a_mac_a_way_out_names_the_keychain_and_a_ca_file_is_refused() {
     };
     let checked = Mssql.doctor_on(client.check_ctx(&secrets, &opened), "darwin").await;
     assert_eq!((checked.ok, checked.detail.as_str()), (false, refusal));
+    let problem = Mssql.value_problem_on(&opened.target, &secrets, false, "darwin");
+    assert_eq!(problem.as_deref(), Some(refusal));
+    assert_eq!(Mssql.for_check_on(&opened.target, "darwin"), Err(refusal.to_owned()));
+    assert_eq!(client.work_folders(), 0);
+    // A user from a variable that is none keeps the problem of the shared kind.
+    let mut named = entry(json!({"userEnv": "ORDERS_DB_USER"}));
+    named.as_object_mut().expect("an entry").shift_remove("user");
+    let mut secrets = secrets.clone();
+    secrets.insert("ORDERS_DB_USER".to_owned(), "a b".to_owned());
+    let problem = Mssql.value_problem_on(&target_of(named), &secrets, false, "linux");
+    assert!(problem.is_some_and(|p| p.starts_with("ORDERS_DB_USER: user: ")));
 }
 
 async fn doctor_of(client: &Client, secrets: &Env, host: &str) -> ksp_base::traits::Checkup {
@@ -464,4 +479,96 @@ async fn the_password_is_in_no_argument_and_in_no_output_the_core_shows() {
             .hidden_forms(&target, &secrets)
             .contains(&"Pa\\\"ss word".to_owned())
     );
+}
+
+// Node hides the secrets in the order of the target's own: the user of userEnv, then the password, whatever their names.
+// Here the password is a part of the user name, and its variable comes first in the order of the names.
+#[tokio::test]
+async fn the_doctor_line_hides_the_user_of_a_variable_before_the_password() {
+    let (client, _) = world();
+    let secrets = Env::from([
+        ("A_PASSWORD".to_owned(), "orders".to_owned()),
+        ("Z_USER".to_owned(), "orders_ro".to_owned()),
+    ]);
+    let mut echo = entry(json!({"host": "echo.example.com", "userEnv": "Z_USER", "passwordEnv": "A_PASSWORD"}));
+    echo.as_object_mut().expect("an entry").shift_remove("user");
+    let opened = Opened {
+        target: target(&Mssql, echo),
+        ..Opened::default()
+    };
+    let said = Mssql.doctor(client.check_ctx(&secrets, &opened)).await;
+    let start = "mssql exited with code 1; Sqlcmd: Error: [hidden] [31m [hidden] xxx";
+    assert!(said.detail.starts_with(start), "{}", said.detail);
+}
+
+#[tokio::test]
+async fn on_a_mac_tls_without_a_ca_file_stays_as_it_is_and_on_linux_a_ca_file_works() {
+    let (client, secrets) = world();
+    let ca_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    let cases = [
+        (json!({"tls": "verify"}), "darwin"),
+        (json!({"tls": "require"}), "darwin"),
+        (json!({}), "darwin"),
+        (json!({ "caFile": ca_file }), "linux"),
+    ];
+    for (extra, platform) in cases {
+        let target = one(extra);
+        Mssql
+            .open_on(&target, client.open_ctx(&secrets), platform)
+            .await
+            .expect("open");
+        assert_eq!(Mssql.value_problem_on(&target, &secrets, false, platform), None);
+        assert_eq!(Mssql.for_check_on(&target, platform), Ok(target.clone()));
+        let opened = Opened {
+            target,
+            ..Opened::default()
+        };
+        assert!(Mssql.doctor_on(client.check_ctx(&secrets, &opened), platform).await.ok);
+    }
+}
+
+#[tokio::test]
+async fn on_a_mac_the_bundle_of_the_extra_cas_is_left_out() {
+    let (client, secrets) = world();
+    let target = one(json!({"tls": "verify"}));
+    let line = "agent_ro@db1.example.com:1433/orders, read-only, TLS verify";
+    let bundle = Some("/tmp/bundle.pem");
+    assert_eq!(Mssql.opening_message_on(&target, bundle, "darwin"), line);
+    assert_eq!(
+        Mssql.opening_message_on(&target, bundle, "linux"),
+        format!("{line} with the extra CAs")
+    );
+    for (platform, kept) in [("darwin", None), ("linux", bundle)] {
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = bundle;
+        let opened = Mssql.open_on(&target, ctx, platform).await.expect("open");
+        assert_eq!(opened.extras.get("caBundle").and_then(Value::as_str), kept);
+        let opened = Opened {
+            target: one(json!({"tls": "verify", "host": "bad-cert"})),
+            extras: opened.extras,
+            ..Opened::default()
+        };
+        let mut ctx = client.check_ctx(&secrets, &opened);
+        ctx.extra_ca_bundle = bundle;
+        let way = Mssql.doctor_on(ctx, platform).await.way_out.expect("a way out");
+        assert_eq!(way.contains("extra CAs"), platform == "linux", "{way}");
+    }
+}
+
+#[tokio::test]
+async fn on_a_mac_the_way_out_of_a_demand_of_encryption_names_verify_alone() {
+    let (client, secrets) = world();
+    let target = one(json!({"host": "forced.example.com"}));
+    let way = "set \"tls\" to \"require\", or to \"verify\"";
+    Mssql
+        .open_on(&target, client.open_ctx(&secrets), "darwin")
+        .await
+        .expect_err("refused");
+    assert_eq!(*client.said.lock().expect("the lines"), [way]);
+    let opened = Opened {
+        target,
+        ..Opened::default()
+    };
+    let checked = Mssql.doctor_on(client.check_ctx(&secrets, &opened), "darwin").await;
+    assert_eq!(checked.way_out.as_deref(), Some(way));
 }

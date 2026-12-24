@@ -259,12 +259,19 @@ fn text_line(target: &Object) -> String {
 
 /// What a failed doctor check says after its verdict: the first line that sqlcmd printed, which holds the reason of the
 /// server, without control characters, cut to `DETAIL_CHARS`, and with every secret hidden, a user from a variable too.
-pub fn failure_line(result: &Output, secrets: &Env) -> Option<String> {
+pub fn failure_line(target: &Object, result: &Output, secrets: &Env) -> Option<String> {
     if result.exit_code == Some(0) {
         return None;
     }
     let mut whole = format!("{}{}", result.stderr, result.stdout);
-    for value in secrets.values() {
+    // In the order of the JavaScript object, that of the target's secrets: the user's variable, then the password's. It
+    // shows where one value is a part of the other.
+    let first: Vec<&String> = ["userEnv", "passwordEnv"]
+        .iter()
+        .filter_map(|key| secrets.get_key_value(text(target, key)?).map(|(name, _)| name))
+        .collect();
+    let others = secrets.keys().filter(|name| !first.contains(name));
+    for value in first.iter().copied().chain(others).filter_map(|name| secrets.get(name)) {
         let forms = std::iter::once(value.clone()).chain(mssql_printed_forms(value));
         for form in forms.filter(|form| !form.is_empty()) {
             whole = whole.replace(&form, "[hidden]");
@@ -480,7 +487,7 @@ impl SqlKind for Server {
     }
 
     fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<String>> {
-        let line = failure_line(result, check.secrets);
+        let line = failure_line(check.target, result, check.secrets);
         Box::pin(async move { line })
     }
 
