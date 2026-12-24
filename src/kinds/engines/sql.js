@@ -1036,6 +1036,12 @@ export function forUpdateAt(words) {
   return pairsAt(words, ['for'], ['update']);
 }
 
+// The index [i] of each NEXTVAL of an oracle statement, which moves a sequence inside a SELECT: right after a ".", also
+// in double quotes. CURRVAL only reads.
+export function sequenceNextAt(words) {
+  return words.flatMap((word, i) => (words[i - 1] === '.' && plainName(word) === 'nextval' ? [[i]] : []));
+}
+
 // The indexes [i, i + 1] of each WITH FUNCTION or WITH PROCEDURE of an oracle statement, PL/SQL code that the statement
 // brings with it. At its start the reader refuses it (PLSQL_START); this finds it anywhere, as in a query in brackets.
 export function inlineRoutineAt(words) {

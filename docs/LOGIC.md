@@ -17813,10 +17813,11 @@ flowchart TD
 ```mermaid
 flowchart TD
     U1["forUpdateAt of the words"] --> U2["pairsAt of for and update: the indexes of both words, a lock of the rows that are read"]
+    N1["sequenceNextAt of the words"] --> N2["the index of each nextval right after a dot, also in double quotes: it moves a sequence"]
     I1["inlineRoutineAt of the words"] --> I2["pairsAt of with and function or procedure: PL/SQL code in the statement, at any place"]
 ```
 
-`test/fixtures/sql-oracle.js` holds 200 texts, each with its words or its refusal.
+`test/fixtures/sql-oracle.js` holds more than 200 texts, each with its words or its refusal.
 
 ### checkOneLine: the statements of cql, tsql and oracle
 

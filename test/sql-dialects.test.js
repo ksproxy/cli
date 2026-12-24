@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
   CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, SQLCMD_COMMANDS, forUpdateAt, inlineRoutineAt, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
-  TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
+  TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
 import { ORACLE } from './fixtures/sql-oracle.js';
@@ -318,4 +318,15 @@ test('firstInBrackets: the first word that is no open bracket, for a kind that l
   assert.equal(first('(select 1 from dual)', 'oracle'), 'select');
   // What stands after the brackets is still found.
   assert.deepEqual(tsqlStatementsAt(readStatement('(select 1) drop table t', 'tsql')), [[4]]);
+});
+
+test('sequenceNextAt: each NEXTVAL of a sequence of oracle, right after a ".", also in double quotes', () => {
+  const at = (text) => sequenceNextAt(readStatement(text, 'oracle'));
+  assert.deepEqual(at('select seq.nextval from dual'), [[3]]);
+  assert.deepEqual(at('SELECT shop.seq . NEXTVAL, "Seq"."NEXTVAL" from dual'), [[5], [9]]);
+  assert.deepEqual(at('select seq.nextval@other from dual'), [[3]]);
+  assert.deepEqual(at('select a from t where b = (select seq.nextval from dual)'), [[11]]);
+  for (const text of ['select seq.currval from dual', 'select nextval from t', 'select a nextval from t', "select 'seq.nextval' from dual", 'select "seq.nextval" from t', 'select seq.nextvals from dual', 'select nextval.a from t']) {
+    assert.deepEqual(at(text), [], text);
+  }
 });
