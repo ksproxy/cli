@@ -202,14 +202,13 @@ Added after that:
 | Case | Test |
 | --- | --- |
 | a proxy that a killed doctor left is closed, with a line, and its folder goes | `tests/kinds_private.rs`, `a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes` |
-| no folder for temporary files at a call of a runs target | `tests/kinds_tunnel_run.rs`, `a_call_with_no_folder_for_temporary_files_fails_without_a_path_and_the_next_one_runs` |
 
 A person could meet these, and they have no test yet:
 
 - `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
   page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
 - `start/again.rs`: a line that the way through a jump host says during a reconnect.
-- `tunnel.rs`: no loopback port for a tunnel.
+- `tunnel.rs`: no temporary folder for a run through a tunnel; no loopback port for a tunnel.
 - `start/output.rs`: a terminal that closes while the row of a running call is open.
 - `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
   round.
