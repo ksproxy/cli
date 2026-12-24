@@ -30,12 +30,18 @@ const BUNDLE: &str = "extra-ca-bundle.pem";
 
 /// Whether this process is the one of the case `name`. When it is not, it runs that process and fails as it fails.
 fn in_child(name: &str) -> bool {
+    in_child_with(name, &[])
+}
+
+/// As `in_child`, with these variables in the process of the case.
+fn in_child_with(name: &str, more: &[(&str, &str)]) -> bool {
     if std::env::var(CASE).is_ok_and(|case| case == name) {
         return true;
     }
     let mut env: Env = std::env::vars().collect();
     env.insert(CASE.into(), name.into());
     env.remove("NODE_EXTRA_CA_CERTS");
+    env.extend(more.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())));
     let exe = std::env::current_exe().expect("this program");
     let mut command = ksp_base::exec::command(exe.to_str().expect("UTF-8"), &env);
     command.args(["--exact", name, "--nocapture"]);
@@ -51,8 +57,12 @@ fn in_child(name: &str) -> bool {
 }
 
 fn pem() -> String {
+    made_up("proxy")
+}
+
+fn made_up(name: &str) -> String {
     let cas = js::parse(include_str!("kinds2_data/cas.json")).expect("JSON");
-    js::to_text(&cas["proxy"])
+    format!("{}\n", js::to_text(&cas[name]).trim_ascii_end())
 }
 
 // A CA file in the folder of the world.
@@ -162,7 +172,23 @@ fn ssl_ca(answer: &str) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_stops() {
-    if !in_child("start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_stops") {
+    const NAME: &str = "start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_stops";
+    // The CAs that the process trusts before, those of NODE_EXTRA_CA_CERTS, and the store of the system, which holds
+    // one of its own and that first one again.
+    let cas = std::env::temp_dir().join(format!("ksp-trust-sql-cas-{}", std::process::id()));
+    let [before, store] = ["before.pem", "store.pem"].map(|file| cas.join(file).to_str().expect("UTF-8").to_owned());
+    if std::env::var(CASE).is_err() {
+        std::fs::create_dir_all(&cas).expect("a folder");
+        std::fs::write(&before, made_up("shared")).expect("written");
+        std::fs::write(&store, made_up("home") + &made_up("shared")).expect("written");
+    }
+    let more = [
+        ("NODE_EXTRA_CA_CERTS", before.as_str()),
+        ("SSL_CERT_FILE", store.as_str()),
+        ("SSL_CERT_DIR", ""),
+    ];
+    if !in_child_with(NAME, &more) {
+        std::fs::remove_dir_all(&cas).ok();
         return;
     }
     let own_ca = |world: &World| world.folder.at("db-ca.pem");
@@ -193,9 +219,8 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
     let text = std::fs::read_to_string(&bundle).expect("the bundle");
     let mode = std::fs::metadata(&bundle).expect("there").permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    // The CAs of the system beside the extra one.
-    assert!(text.contains(pem().trim_ascii_end()));
-    assert!(text.matches("BEGIN CERTIFICATE").count() > 1);
+    // The CAs of before, then the system's own one, then the extra one, each once.
+    assert_eq!(text, made_up("shared") + &made_up("home") + &pem());
     // The TLS check of each target that uses it ran with the file in place, already whole.
     let checks: Vec<Vec<String>> = seen(&world).into_iter().filter(|line| line[0] == bundle).collect();
     let sum = ksp_base::exec::run_sync(
@@ -260,8 +285,11 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
     kinds::ready(&plain).await;
     assert!(!std::path::Path::new(&bundle).exists());
     let err = plain.err.text();
+    let old_psql = "this psql cannot use the system's CAs";
     assert!(
-        rows(&err).iter().any(|row| row.starts_with("pg SKIPPED oldpq ")),
+        rows(&err)
+            .iter()
+            .any(|row| row.starts_with("pg SKIPPED oldpq ") && row.ends_with(old_psql)),
         "{err}"
     );
     for (name, line) in [
