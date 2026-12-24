@@ -248,8 +248,28 @@ impl Run {
         1
     }
 
+    // A stop of start_many that this run saw before its task did: the lines of the session that stops the others come
+    // first, and the close reason is here once they are written.
+    async fn hear_the_stop(self: &Arc<Self>) {
+        let Some(mut told) = self.halted.clone() else {
+            return;
+        };
+        if self.stopping.load(Ordering::SeqCst) || !*self.stop.borrow() {
+            return;
+        }
+        // A signal stops this run by itself: its own stop is heard then.
+        let mut own = self.stopped();
+        tokio::select! {
+            _ = told.changed() => {}
+            _ = own.changed() => {}
+        }
+        let reason = told.borrow().clone();
+        self.request_stop(reason.as_deref(), false);
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
+        self.hear_the_stop().await;
         self.announce_closing();
         self.cleanup().await;
         self.announce_closed();

@@ -183,6 +183,9 @@ pub(super) struct Run {
     pub terminal: Arc<dyn OwnerTerminal>,
     /// `host.ended`: the run ended on its own, with something open or not.
     pub ended: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    /// Of a session of `start_many`, before its CLOSING row, and the stop of `start_many` for it (`Session`).
+    pub ending: Option<Arc<dyn Fn(bool) -> bool + Send + Sync>>,
+    pub halted: Option<watch::Receiver<Option<String>>>,
     pub facts: OnceLock<Facts>,
     /// The session folder and the environment, once this run owns the folders.
     pub folders: OnceLock<(String, Env)>,
@@ -271,6 +274,8 @@ impl Run {
             screen,
             terminal,
             ended,
+            ending: None,
+            halted: None,
             facts: OnceLock::new(),
             folders: OnceLock::new(),
             slots: Mutex::default(),
@@ -328,7 +333,8 @@ impl Run {
                 _ => break,
             }
         }
-        self.stopping.load(Ordering::SeqCst)
+        // Also when `start_many` stopped this session and its task has not heard of it yet.
+        self.stopping.load(Ordering::SeqCst) || *self.stop.borrow()
     }
 
     pub fn stopped(&self) -> watch::Receiver<bool> {
@@ -349,7 +355,7 @@ impl Run {
         // a clean-up that hears it goes on at once, and would let the table write a summary that the handler of Node,
         // which runs in one piece, never lets through.
         if !ended
-            && !self.is_stopping()
+            && !self.stopping.load(Ordering::SeqCst)
             && let Some(table) = self.out.table()
         {
             table.close();

@@ -162,7 +162,16 @@ impl Run {
         closing.shift_remove("target");
         let reason = lock(&self.reason).clone();
         closing.insert("message".into(), reason.map_or(Value::Null, Value::from));
+        // A session of start_many that ends on its own stops the others before anyone can read that it ends.
+        let others = match &self.ending {
+            Some(ending) if !self.is_stopping() => ending(self.any_open()),
+            _ => false,
+        };
         self.out.lifecycle(closing);
+        // As their stop, which ends the question that one of them waits at.
+        if others {
+            self.terminal.stop();
+        }
     }
 
     pub fn announce_closed(&self) {
