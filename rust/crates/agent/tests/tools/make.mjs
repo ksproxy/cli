@@ -30,7 +30,6 @@ for (const line of zlib.gunzipSync(fs.readFileSync(from)).toString().split('\n')
   if (call.f === 'scrubOutput') scrubOutput(...call.a);
 }
 const kinds = KINDS.map((kind) => ({
-  key: kind.key, flag: kind.flag ?? null, label: kind.label, word: kind.word, noun: kind.noun, countNoun: kind.countNoun,
-  tool: [kind.tool.name, kind.tool.nameKey, kind.tool.detailKey], definition: kind.tool.definition, listed: kind.tool.listed !== false, brokered: kind.brokered === true,
+  key: kind.key, definition: kind.tool.definition, listed: kind.tool.listed !== false, brokered: kind.brokered === true,
 }));
 fs.writeFileSync(new URL('kinds.json.gz', import.meta.url), zlib.gzipSync(JSON.stringify({ kinds, words, texts }), { level: 9 }));
