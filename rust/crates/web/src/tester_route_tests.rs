@@ -369,3 +369,16 @@ fn the_state_of_the_page_is_what_the_test_reads() {
     assert!(state.projects().is_empty());
     assert_eq!(state.test_line("default", "1:1:1"), None);
 }
+
+#[tokio::test]
+async fn when_the_test_with_start_times_out_the_next_one_goes() {
+    let clock = Manual::new();
+    let (asker, sent) = asker(clock.clone(), Arc::new(Fake), Limits::default());
+    let first = asker.ask(&body("a"));
+    clock.advance(1000).await;
+    let _second = asker.ask(&body("b"));
+    assert_eq!(sent.lock().unwrap().len(), 1);
+    clock.advance(1000).await;
+    assert_eq!(first.await, failed("timeout"));
+    assert_eq!(sent.lock().unwrap().len(), 2);
+}

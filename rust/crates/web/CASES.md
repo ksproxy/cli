@@ -376,3 +376,20 @@ The last two rows are what an older kernel leaves open. The permission flags of 
 | the real page process is locked: the filters are there, and a link out of its folders is not read | whole::the_real_page_process_is_locked |
 | a lock that fails means no page | whole::a_page_that_cannot_be_locked_does_not_run |
 | the first start, with no state folder: it is made, and what is written there later shows | whole::a_state_folder_that_does_not_exist_yet_is_made_and_read |
+
+## Lines without a test
+
+Line coverage of the tests of ksp-web on Linux (`-C instrument-coverage`) was 98.5 % before the last tests. What no
+test runs, and why:
+
+| Where | Why |
+|---|---|
+| fields.rs `from_env`, lines.rs `with_cells`, project_lines.rs (4 `continue`), state.rs `Ring::push` `break`, tester_route.rs `answer` `return` | The other arm of a `let ... else` that the code before it rules out: an index of its own list, a known kind, an object. |
+| server.rs `head`, `pass_body`, `test`: a part that is not the one due; `request`: `return` after a last answer | The parser gives no second head before the end of a request; `send` gives the end of a last answer itself. |
+| server.rs: `accept` fails; a write of an answer fails | An error of the system (too many open files), and a client that takes no whole answer within the stall time: neither is made in a test. |
+| page.rs `run`, `run_page`: `return 1` | No random bytes, no socket on 127.0.0.1, no runtime, a standard input or output that is no pipe. That no lock means no page is tested. |
+| process.rs: `write` with no pipe; `write_waiting`: the pipe fails; `setsid` fails | A race with `close`, an error of the pipe, and code of the child before it starts the program. |
+| process.rs `open_page` | It starts this program itself: "Root" (crates/ksproxy/tests/web_process.rs, start_web.rs). |
+| lock.rs: a folder that cannot be said; a folder that is not there; Landlock not enforced | No home folder at all, a configuration folder that is missing, a kernel that answers neither way. |
+| lock.rs: the allocator says no | Run by `more_heap_than_the_limit_ends_the_process` in a process that the refusal ends, so it writes no profile. |
+| state.rs: `return` after an `await` or in a late follower | The state was closed or opened again in the meantime: a race that no test holds still. |

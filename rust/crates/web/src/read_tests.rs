@@ -319,6 +319,8 @@ fn a_place_at_the_end_of_a_file_is_one_and_digits_with_a_sign_are_none() {
     assert_eq!(older(format!("{dev}:{ino}:{end}")), Some(vec![1]));
     for none in [
         format!("{dev}:{ino}:+0"),
+        // Another device has files of the same numbers.
+        format!("{}:{ino}:{end}", dev + 1),
         format!("+{dev}:{ino}:0"),
         format!("{dev}:{ino}:"),
     ] {

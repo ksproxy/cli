@@ -1389,3 +1389,15 @@ async fn a_chunk_whose_size_comes_alone_is_read_as_it_was_meant() {
     until(|| !bodies.lock().unwrap().is_empty()).await;
     assert_eq!(*bodies.lock().unwrap(), [json!({"a": 1})]);
 }
+
+// The words of each status, as Node writes them.
+#[test]
+fn each_status_has_the_words_of_node() {
+    for (status, words) in [
+        (409, "Conflict"),
+        (422, "Unprocessable Entity"),
+        (503, "Service Unavailable"),
+    ] {
+        assert_eq!(reason(status), words);
+    }
+}
