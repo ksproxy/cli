@@ -208,7 +208,7 @@ fn every_other_state_line_keeps_its_text() {
         let line = printer(Format::Default, |_| {})
             .line(&entry, LineOptions::default())
             .unwrap();
-        let words: Vec<&str> = line.split_whitespace().collect();
+        let words = js::split_space(&line);
         assert!(words.ends_with(&[status, "why"]), "{line}");
     }
 }
