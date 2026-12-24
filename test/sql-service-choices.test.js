@@ -419,3 +419,30 @@ test('a kind gives the line of the agent notes about the text of a statement', (
   assert.equal(lines.filter((line) => line.startsWith('- One statement of plain SQL')).length, 0);
   assert.ok(plain.agentSection(plainTarget()).includes('\n- One statement of plain SQL: a `;` only at the very end,'));
 });
+
+test('a kind names a failure of its own, at open and in the doctor check, also with no TLS', async () => {
+  const own = { error: 'the server wants more', wayOut: 'give it more' };
+  const seen = [];
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
+    invocation: scriptedRun({ out: 'certificate wants more\n', code: 1 }),
+    errorText: (result) => result.stdout,
+    openFailure: (result, target) => {
+      seen.push([result.exitCode, target.tls]);
+      return result.stdout.includes('wants more') ? own : null;
+    },
+  });
+  for (const tls of [undefined, 'verify']) {
+    const target = check(kind, entry({ database: 'shop', tls }));
+    const said = [];
+    assert.deepEqual(await kind.open(target, ctxOf(world(), said)), { ok: false, error: own.error });
+    assert.deepEqual(said, [own.wayOut]);
+    assert.deepEqual(await kind.doctor({ target, program: fake }, ctxOf(world())), { ok: false, detail: own.error, wayOut: own.wayOut });
+  }
+  assert.deepEqual(seen.slice(0, 2), [[1, 'off'], [1, 'off']]);
+  // A run that passed is no failure.
+  const passing = sqlServiceKind({ ...PLAIN, openFailure: () => own });
+  assert.equal((await passing.open(check(passing, entry({ database: 'shop' })), ctxOf(world()))).ok, true);
+  assert.equal((await passing.doctor({ target: check(passing, entry({ database: 'shop' })), program: fake }, ctxOf(world()))).ok, true);
+});

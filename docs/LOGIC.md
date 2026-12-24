@@ -18294,6 +18294,7 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `errorText({ exitCode, stdout, stderr })` | the standard error | The text of a failed run that says why, which `tlsFailure` reads at open and in the doctor check, and which `clientVerdict` reads for the reason. |
 | `writing(words, dialect)` | `firstWriting` | The word that writes, which a read-only target refuses, or undefined. |
 | `textLine(target)` | the line about plain SQL | The line of the agent notes about the text of a statement. |
+| `openFailure(result, target)` | null | `{ error, wayOut }` of a failed run that the kind knows; `failureOf` asks it first, at open and in the doctor check, and only then `tlsFailure`. |
 
 No TLS failure is looked for with `tls` `prefer`, which checks nothing, or `off` (`UNCHECKED_TLS`), which a kind may give an entry that names no `tls`.
 

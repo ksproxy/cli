@@ -71,6 +71,8 @@ const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'ca
 // server that has no read-only setting at all. errorText({ exitCode, stdout, stderr }): the text of a failed run that
 // says why, for the TLS failures and the doctor check. writing(words, dialect): the word that writes, which a read-only
 // target refuses, or undefined. textLine(target): the line of the agent notes about the text of a statement.
+// openFailure(result, target): { error, wayOut } for a failed run whose reason the kind knows, or null; it goes before
+// the TLS failures, also for a tls with which none of those is looked for.
 const CHOICES = {
   versionQuery: 'select version()',
   doctorQuery: 'select 1',
@@ -81,6 +83,7 @@ const CHOICES = {
   readOnlySetting: true,
   errorText: (result) => result.stderr,
   writing: (words, dialect) => firstWriting(words, dialect),
+  openFailure: () => null,
   textLine: () => '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
 };
 // The values of tls with which no TLS failure is looked for: prefer checks nothing, and off, which a kind may give an
@@ -318,7 +321,13 @@ async function askServer(spec, target, program, {
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
   if (result.exitCode === 0) return { failure: null, server: serverIn(spec, result.stdout), learned };
-  return { failure: UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, tunnel?.forward, namedBy(spec)), server: undefined, learned };
+  return { failure: failureOf(spec, result, target, caBundle, tunnel), server: undefined, learned };
+}
+
+// Why a failed run skips the target: the failure that the kind names (openFailure), else that of TLS, or null.
+function failureOf(spec, result, target, caBundle, tunnel) {
+  return spec.openFailure(result, target)
+    ?? (UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, tunnel?.forward, namedBy(spec)));
 }
 
 // What tlsFailure takes of the kind.
@@ -717,7 +726,7 @@ export function sqlServiceKind(given) {
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut || UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, opened.tunnel?.forward, namedBy(spec));
+      const failure = result.exitCode === 0 || result.timedOut ? null : failureOf(spec, result, target, caBundle, opened.tunnel);
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict({ ...result, stderr: spec.errorText(result) }, {
         name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,
