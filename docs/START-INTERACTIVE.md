@@ -174,16 +174,16 @@ ksproxy start --all --interactive
 - **Without `--view`** the web page says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
 - **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
 - **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
-- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the longest line needs, up to the width of the window. A line that still does not fit is cut with `…`.
+- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the box of `v`, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
 - **A small terminal** is as for the box of `v`: a longer text scrolls with the same keys, and below 20 columns or 5 rows no box shows.
 
 > [!WARNING]
-> The box shows the address of the web page with its key. Do not press `a` while you share your screen.
+> The box shows the address of the web page with its key. Do not press `a` while you share your screen. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 
 ## What it never shows
 
 > [!IMPORTANT]
-> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. Only the [box to connect](#the-box-to-connect) shows the address of the web page, with its key, and only while it is open.
+> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. On the full screen, only the [box to connect](#the-box-to-connect) shows the address of the web page, with its key, and only while it is open. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >
