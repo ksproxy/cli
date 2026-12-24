@@ -2,7 +2,7 @@
 //! entry of the log. KSP_LINES names another file of streams, for a longer run.
 
 use ksp_agent::all_projects::AllProjects;
-use ksp_agent::mcp::{LIST_POLL, ListWatch, OneList, OneProject, serve};
+use ksp_agent::mcp::{LIST_POLL, ListWatch, OneList, OneProject, SERVER_VERSION, serve};
 use ksp_agent::mcp_all::serve_all;
 use ksp_agent::session_tools::SessionStamp;
 use ksp_base::broker::{CallAnswer, NotSent, call_refusal};
@@ -258,7 +258,10 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
     assert_eq!(code, 0);
     let written = String::from_utf8(output).expect("text");
     let expected = one["output"].as_str().expect("the output");
-    let mut want: Vec<String> = expected.split_terminator('\n').map(normal).collect();
+    let mut want: Vec<String> = expected
+        .split_terminator('\n')
+        .map(|line| of_this_version(&normal(line)))
+        .collect();
     let mut got: Vec<String> = written.split_terminator('\n').map(str::to_owned).collect();
     let (log, expected_log) = match projects {
         Some(projects) => {
@@ -287,6 +290,16 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
         }
     };
     ((got.join("\n"), log), (want.join("\n"), expected_log))
+}
+
+// Node wrote its version into the answer of initialize; Rust writes that of the package.
+fn of_this_version(line: &str) -> String {
+    const BEFORE: &str = r#""serverInfo":{"name":"ksproxy","version":""#;
+    let Some((start, rest)) = line.split_once(BEFORE) else {
+        return line.to_owned();
+    };
+    let end = rest.split_once('"').map_or("", |(_, end)| end);
+    format!("{start}{BEFORE}{SERVER_VERSION}\"{end}")
 }
 
 // The first place where the two differ.

@@ -7,7 +7,8 @@ use crate::tools::{self, CallContext, KeyFile, Stderr};
 use ksp_base::broker::Answer;
 use ksp_base::checks::InventoryError;
 use ksp_base::traits::{Boxed, Kinds, SessionLink, Stop};
-use ksp_base::{Env, Object, js, paths};
+use ksp_base::trust::{MAX_FILE_BYTES, read_limited_file};
+use ksp_base::{Env, Object, js, own, paths, session};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -59,6 +60,26 @@ pub fn inventory_for_tools(env: &Env, load: &LoadInventory) -> Result<Option<Obj
     Ok(tools::contain(|| load(&file).ok()).flatten())
 }
 
+/// The kinds of what `inventory_for_tools` gave: `kinds`, those of ksproxy, then the own ones of the inventory, or of
+/// the session that runs when the inventory could not be read. They are for names and texts only. A loaded inventory
+/// gives its targets alone, so the names and texts of its own kinds are read from the file, which was just checked.
+pub(crate) fn tool_kinds(kinds: &Kinds, env: &Env, inventory: Option<&Object>) -> Result<Kinds, String> {
+    let kinds = match inventory {
+        Some(_) => {
+            let file = paths::inventory_path(env)?;
+            let bytes = read_limited_file(&file, false, MAX_FILE_BYTES).ok();
+            let raw = bytes.and_then(|bytes| js::parse(&String::from_utf8_lossy(&bytes)).ok());
+            own::raw_kinds(kinds, &raw.unwrap_or_default())
+        }
+        None => {
+            let dir = paths::session_dir(env)?;
+            let session = session::live_session(&dir, session::is_live);
+            tools::kinds_of_session(kinds, &session.unwrap_or_default())
+        }
+    };
+    Ok(kinds)
+}
+
 /// Whether the inventory may give the agent tools of a live session.
 pub fn may_have_mcp(inventory: Option<&Object>) -> bool {
     inventory.is_none_or(|i| i.get("mcp").and_then(Value::as_array).is_some_and(|m| !m.is_empty()))
@@ -73,8 +94,9 @@ pub fn listed_tools(kinds: &Kinds, env: &Env, load: &LoadInventory, only: Option
     } else {
         Vec::new()
     };
+    let kinds = tool_kinds(kinds, env, inventory.as_ref())?;
     let inventory = inventory.map(Value::Object);
-    Ok(tools::tool_definitions(kinds, inventory.as_ref(), &direct, only))
+    Ok(tools::tool_definitions(&kinds, inventory.as_ref(), &direct, only))
 }
 
 /// What a `tools/call` is made with.

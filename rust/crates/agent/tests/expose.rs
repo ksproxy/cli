@@ -1,10 +1,13 @@
 //! test/expose.test.js and the recorded answers of src/expose.js.
 
-use ksp_agent::expose::{Entry, Only, count_text, expose_problem, exposed_of, parse_expose};
+use ksp_agent::expose::{Entry, Only, count_text, expose_problem, exposed_of, parse_expose, unknown_kind};
 use ksp_base::stand_ins::kinds;
-use ksp_base::{Object, answers};
+use ksp_base::traits::Kinds;
+use ksp_base::{Object, answers, own};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+
+mod common;
 
 fn entry(text: &str, project: Option<&str>, kind: Option<&str>, name: Option<&str>) -> Entry {
     let own = |text: Option<&str>| text.map(str::to_owned);
@@ -116,7 +119,7 @@ fn a_project_a_kind_of_a_project_and_one_target_are_read() {
 fn every_other_form_is_refused() {
     let form = "write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME";
     let why = |words: &[&str]| parse_expose(&kinds(), words).expect_err("refused");
-    assert_eq!(why(&["default/shh/dev"]), "default/shh/dev: shh is no kind of target");
+    assert_eq!(why(&["default/s/dev"]), "default/s/dev: s is no kind of target");
     for text in [
         "*",
         "*/ssh",
@@ -185,7 +188,7 @@ fn the_first_entry_that_matches_nothing_is_named() {
         assert_eq!(problem(word).as_deref(), Some(why), "{word}");
     }
     assert_eq!(
-        expose_problem(&kinds(), &entries(&["default"]), &HashMap::new()).as_deref(),
+        expose_problem(&kinds(), &entries(&["default"]), &HashMap::<_, Object>::new()).as_deref(),
         Some("default: there is no project default")
     );
 }
@@ -223,4 +226,57 @@ fn the_exposed_targets_are_counted_and_named() {
     );
     let nothing: Only = std::sync::Arc::new(|_, _| false);
     assert_eq!(count_text(&kinds(), &nothing, &inventory()), "0 of 6 targets");
+}
+
+// The cases of test/own-expose.test.js; `expose` with its usage is of the part commands.
+fn own_project() -> HashMap<Option<String>, (Kinds, Object)> {
+    let written = json!({"kinds": {"shop": {}}});
+    let kinds = own::raw_kinds(&common::making_own(kinds()), &written);
+    let targets = object(json!({"shop": [{"name": "shop-eu"}], "command": [{"name": "report"}]}));
+    HashMap::from([(None, (kinds, targets))])
+}
+
+#[test]
+fn a_word_that_could_be_the_name_of_an_own_kind_is_kept_until_the_project_is_loaded() {
+    assert_eq!(
+        entries(&["default/shop/shop-eu"]),
+        [entry("default/shop/shop-eu", None, Some("shop"), Some("shop-eu"))]
+    );
+    assert_eq!(
+        parse_expose(&kinds(), &["default/targets"]),
+        Err("default/targets: targets is no kind of target".to_owned())
+    );
+}
+
+#[test]
+fn an_own_kind_and_its_targets_are_exposed_as_any_other_and_command_does_not_hold_them() {
+    let project = own_project();
+    let given = |word: &str| {
+        let only = exposed_of(Some(&entries(&[word])), None).expect("something");
+        let (own, targets) = &project[&None];
+        count_text(own, &only, targets)
+    };
+    for word in ["default/shop", "default/shop/shop-eu"] {
+        assert_eq!(expose_problem(&kinds(), &entries(&[word]), &project), None);
+        assert_eq!(given(word), "1 of 2 targets: shop/shop-eu");
+    }
+    assert_eq!(given("default/command"), "1 of 2 targets: command/report");
+    assert_eq!(given("default"), "all 2 targets");
+}
+
+#[test]
+fn a_word_that_is_no_kind_of_the_project_is_named_once_the_project_is_loaded() {
+    let project = own_project();
+    let problem = Some("default/dns: dns is no kind of target".to_owned());
+    assert_eq!(expose_problem(&kinds(), &entries(&["default/dns"]), &project), problem);
+    assert_eq!(
+        unknown_kind(&kinds(), &entries(&["default", "default/dns"]), &project),
+        problem
+    );
+    let others = entries(&["default", "default/shop", "nope/dns"]);
+    assert_eq!(unknown_kind(&kinds(), &others, &project), None);
+    assert_eq!(
+        expose_problem(&kinds(), &entries(&["default/shop/x"]), &project),
+        Some("default/shop/x: the project default has no shop target x".to_owned())
+    );
 }
