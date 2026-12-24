@@ -56,8 +56,9 @@ pub(crate) struct Session {
     /// `[shop] `, or empty with one project.
     pub label: String,
     pub several: bool,
-    /// The signals, taken from before the session began: in place of `host.signals.subscribe()`.
-    pub signals: broadcast::Receiver<Signal>,
+    /// The signals, taken from before the session began: two receivers in place of the two of
+    /// `host.signals.subscribe()`. A start takes them out.
+    pub signals: Option<[broadcast::Receiver<Signal>; 2]>,
     /// A close reason of `start_many` (`host.stop`).
     pub stop: watch::Receiver<Option<String>>,
     /// The session is ready (`host.ready`).
@@ -770,6 +771,13 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         Err(_) => None,
     };
 
+    // The receivers of the sessions and of the task of the signals, made before the last look: a signal that comes
+    // after that look is in each of them, also one that comes before a session takes its first step.
+    let mut asked = host.signals.subscribe();
+    let receivers: Vec<[broadcast::Receiver<Signal>; 2]> = chosen
+        .iter()
+        .map(|_| [host.signals.subscribe(), host.signals.subscribe()])
+        .collect();
     // One that came between the steps above.
     while let Ok(signal) = heard.try_recv() {
         if let Some(code) = code_of(signal) {
@@ -791,8 +799,6 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         every_ready: watch::Sender::new(false),
         settled: watch::Sender::new(false),
     });
-    // Before any session is spawned, so that no signal is missed.
-    let mut asked = host.signals.subscribe();
     // Dropped with this future: the tasks of the sessions and of the signals end then.
     let mut sessions = JoinSet::new();
     let mut signals = JoinSet::new();
@@ -808,7 +814,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             run.stop_all(OUTPUT_CLOSED);
         }
     });
-    for (at, (one, stop)) in chosen.into_iter().zip(&run.stops).enumerate() {
+    for (at, ((one, stop), heard)) in chosen.into_iter().zip(&run.stops).zip(receivers).enumerate() {
         let project = one.project.clone();
         let label = says.label(project.as_deref());
         let line_stream = |real: &Arc<dyn Stream>| Arc::new(LineStream::new(real.clone(), label.clone()));
@@ -862,7 +868,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         let given = Session {
             label,
             several,
-            signals: host.signals.subscribe(),
+            signals: Some(heard),
             stop: stop.subscribe(),
             ready,
             every_ready: run.every_ready.subscribe(),

@@ -322,14 +322,14 @@ pub(crate) async fn start_in(
     options: StartOptions,
     env: Env,
     host: Host,
-    session: Option<Session>,
+    mut session: Option<Session>,
 ) -> Result<i32, String> {
     // Before anything else, so that no signal is lost. One subscriber lives to the end, so that the claim on the stop
     // signals always has someone who hears them.
-    let (heard, pending) = match &session {
-        Some(session) => (session.signals.resubscribe(), session.signals.resubscribe()),
-        None => (host.signals.subscribe(), host.signals.subscribe()),
-    };
+    let [heard, pending] = session
+        .as_mut()
+        .and_then(|session| session.signals.take())
+        .unwrap_or_else(|| [host.signals.subscribe(), host.signals.subscribe()]);
     let project = paths::project_of(&env)?.map(str::to_owned);
     let Host {
         kinds,
