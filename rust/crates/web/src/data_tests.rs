@@ -1672,7 +1672,7 @@ async fn the_log_is_read_back_to_the_session_start_also_over_a_file_of_other_lin
         &w.older_log("shop", "20261215-090000"),
         &[ready(ago(9000)), call(ago(8000))],
     );
-    w.say("shop", &[call(ago(7000))]);
+    w.say("shop", &[line("target_up", "web1", ago(7500)), call(ago(7000))]);
     assert_eq!(w.view("shop").await.calls, 2);
 }
 
@@ -1681,7 +1681,7 @@ async fn the_log_is_read_back_to_the_session_start_also_over_a_file_of_other_lin
 async fn the_cut_off_first_line_of_the_part_read_is_no_entry() {
     let w = world();
     let left = format!("{}\n", js::stringify(&call(ago(8000))));
-    let after = [ready(ago(7000)), call(ago(6000))];
+    let after = [call(ago(6000))];
     let after: String = after
         .iter()
         .map(|entry| format!("{}\n", js::stringify(entry)))

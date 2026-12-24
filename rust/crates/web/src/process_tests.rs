@@ -409,6 +409,8 @@ async fn a_line_of_exactly_max_line_is_sent() {
     );
     let (page, mut events) = open_ok(&script).await;
     let around = js::stringify(&json!({"a": ""})).len();
+    // One more is not sent at all: the first line that the page reads is the next one.
+    page.send(&json!({"a": "x".repeat(MAX_LINE - around + 1)}));
     page.send(&json!({"a": "x".repeat(MAX_LINE - around)}));
     assert_eq!(next(&mut events).await, Some(json!({"got": MAX_LINE})));
 }
