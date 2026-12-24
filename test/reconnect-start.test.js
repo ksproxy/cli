@@ -218,7 +218,7 @@ test('a refusal writes session.json and AGENT.md again through the one writer, a
   assert.notEqual(inode(w, 'AGENT.md'), nodes.agent, 'AGENT.md is written again');
   assert.equal(agentMd(w), md);
   assert.equal(inode(w, 'ssh_config'), nodes.ssh, 'the files of the kinds are not written again');
-  assert.equal(run.proc.stderr.text.split('\n').filter((line) => /agn +a1 +DOWN +the server refused the token$/.test(line)).length, 1);
+  assert.equal(run.proc.stderr.text.split('\n').filter((line) => /agn +a1 +DOWN$/.test(line)).length, 1);
   assert.equal(await stopWith(run), 0);
 });
 
@@ -292,7 +292,7 @@ test('reconnect: the target is closed and opened again, one result line, and the
   // On the screen every line of a reconnect is a log line: no OPENING (agn is not slow, and the connection is only in the
   // audit log), and UP with the description and the count.
   const said = run.proc.stderr.text.slice(errBefore);
-  assert.match(said, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  agn +a1 +REOPEN +${C12}\n[^\n]*agn +a1 +UP +the a1 box, 1 rule\n$`));
+  assert.match(said, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  agn +a1 +REOPEN +${C12}\n[^\n]*agn +a1 +UP\n$`));
   // The record: the same session, a1 made again from the new entry.
   assert.deepEqual(sessionOf(w), before);
   assert.equal(inode(w, 'ssh_config'), sshNode, 'only the files of the kind of the target are written again');
@@ -448,7 +448,8 @@ test('the health check leaves a reconnecting target alone, then checks its new e
   await waitFor(() => /agn +a1 +DOWN/.test(run.proc.stderr.text), 20000, 'a DOWN line');
   const more = probesOf('a1', second) + 2;
   await waitFor(() => probesOf('a1', second) >= more, 20000, 'two more rounds');
-  assert.deepEqual(linesOf(run.proc.stderr.text, /agn +a1 +DOWN/).map((line) => line.replace(/^.*DOWN +/, '')), [AGN_DOWN]);
+  assert.equal(linesOf(run.proc.stderr.text, /agn +a1 +DOWN$/).length, 1);
+  assert.deepEqual(auditOf(w).filter((entry) => entry.event === 'target_down' && entry.target === 'a1').map((entry) => entry.message), [AGN_DOWN]);
   againControl.probe = 'up';
   assert.equal(await stopWith(run), 0);
 });
@@ -1194,7 +1195,7 @@ test('a reconnect whose command left before the end still completes: the target 
   await waitFor(() => recordOf(w, 'a1')?.state === 'up', 20000, 'the record of a1 to be up again');
   const [, second] = nonces('a1');
   assert.ok(second !== undefined);
-  assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}agn +a1 +UP +the a1 box, 1 rule\n/m);
+  assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}agn +a1 +UP\n/m);
   assert.deepEqual(await ask(w, 'a1'), reached('a1', second));
   assert.equal(await stopWith(run), 0);
 });

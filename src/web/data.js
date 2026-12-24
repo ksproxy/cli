@@ -4,7 +4,8 @@ import path from 'node:path';
 import { PORT_KIND, rotatedLogs } from '../audit.js';
 import { NAME_RE, isObject } from '../checks.js';
 import { loadInventory, tunnelRoute } from '../inventory.js';
-import { KINDS, kindByKey } from '../kinds/index.js';
+import { kindByKey } from '../kinds/index.js';
+import { kindsOf, kindsOfSession, rawKinds } from '../kinds/own.js';
 import { routeAsks } from '../kinds/kubernetes/routes.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../kinds/shared.js';
 import { isCall, lineSubjects } from '../log-read.js';
@@ -33,8 +34,9 @@ import { readLimitedFile } from '../trust.js';
 //     stamp     what stat said of the file (device, inode, size, times), or null when stat failed
 //     error     null, or the text that ksproxy list prints for the file, after "project NAME: "
 //     targets   Target[], in the order of the kinds, then of the file:
-//       { kind, name, target, raw, tunnel, forward }
+//       { kind, name, target, raw, tunnel, forward }, and for a target of an own kind label and base
 //       kind      the key of its kind, such as ssh or kubernetes
+//       label, base   of an own kind only: its label, and command, the kind whose fields it has
 //       name      its name; for a raw entry the name clipped to 64, or null when it is no text
 //       target    the target as validateInventory gave it, or null when the file is not valid
 //       raw       null, or the entry as the file has it when the file is JSON but not a valid inventory (at most
@@ -60,7 +62,7 @@ import { readLimitedFile } from '../trust.js';
 //     pid, startedAt   of the session file while the session runs, else null (startedAt clipped to 64)
 //     targets   TargetView[] while the session runs, else none; at most MAX_TARGETS, and moreTargets says how many
 //               more the file has:
-//       { kind, name, state, otherRules }
+//       { kind, name, state, otherRules }, and for a target of an own kind label and base
 //       state     up, down, connecting or skipped: the word only, never a reason, which can name a host, a port or a
 //                 file; the DOWN and SKIPPED lines of the log have it
 //       otherRules  true when the running session has other allow or block rules than the file: also when the file
@@ -115,6 +117,10 @@ function statOf(file) {
   }
 }
 
+// The label and the base of the items of an own kind; none for a kind of ksproxy.
+const ownFields = (kind) => (kind.base === undefined ? {} : { label: kind.label, base: kind.base });
+const labelOfItem = (item) => item.label ?? kindByKey(item.kind).label;
+
 // The entries of a file that is JSON but no valid inventory, as they are: the objects of the lists of each kind, at the
 // top level and under "targets" (rawItems with placesOfForms), at most MAX_TARGETS; of a list that stands twice, the last
 // one. None when the file cannot be read or is not JSON.
@@ -126,8 +132,8 @@ function rawTargets(file) {
     return [];
   }
   const nameOf = (entry) => (typeof entry.name === 'string' ? clip(entry.name, MAX_NAME) : null);
-  return KINDS.flatMap((kind) => rawItems(raw, kind.key, placesOfForms).slice(0, MAX_TARGETS).filter(isObject).map((entry) => ({
-    kind: kind.key, name: nameOf(entry), target: null, raw: entry, tunnel: false,
+  return rawKinds(raw).flatMap((kind) => rawItems(raw, kind.key, placesOfForms).slice(0, MAX_TARGETS).filter(isObject).map((entry) => ({
+    kind: kind.key, name: nameOf(entry), target: null, raw: entry, tunnel: false, ...ownFields(kind),
   }))).slice(0, MAX_TARGETS);
 }
 
@@ -157,7 +163,7 @@ function readProject(env, name, previous) {
   // The file is read once more for the entries as they are written (for the JSON view of the web page); an entry that is
   // not found there, as when the file changed in between, is none, and the page falls back to the validated target.
   const entries = new Map(rawTargets(file).map((one) => [writtenKey(one.kind, one.name), one.raw]));
-  const targets = KINDS.flatMap((kind) => inventory[kind.key].map((target) => {
+  const targets = kindsOf(inventory).flatMap((kind) => inventory[kind.key].map((target) => {
     const route = tunnelRoute(inventory, kind.key, target.name);
     const item = {
       kind: kind.key,
@@ -166,6 +172,7 @@ function readProject(env, name, previous) {
       raw: null,
       tunnel: route !== null && routeAsks(route),
       forward: forwardOfTarget(inventory, kind.key, target.name),
+      ...ownFields(kind),
     };
     WRITTEN.set(item, entries.get(writtenKey(kind.key, target.name)));
     return item;
@@ -288,7 +295,7 @@ const attemptEnded = (tally) => tally.attempt.size > 0 && [...tally.attempt.valu
 // after the one before it, with a line of its own before it connects.
 function mayTunnelLater(tally, project) {
   if ([...tally.attempt.keys()].some((key) => key.startsWith(`${PORT_KIND}:`))) return false;
-  const tunnelled = project.targets.filter((t) => t.tunnel).map((t) => `${kindByKey(t.kind).label}:${t.name}`);
+  const tunnelled = project.targets.filter((t) => t.tunnel).map((t) => `${labelOfItem(t)}:${t.name}`);
   if (project.error === null && tunnelled.length === 0) return false;
   return !tunnelled.some((key) => tally.attempt.has(key));
 }
@@ -379,18 +386,19 @@ function rulesOf(target) {
 // of a cluster that did not answer at its open).
 const fileState = (value) => (value === 'up' || value === 'connecting' ? value : 'down');
 
-// A record that can be shown: an object of a known kind with a name that passes NAME_RE.
-const goodRecord = (record) => isObject(record) && kindByKey(record.kind) !== undefined
+// A record that can be shown: an object of a kind of kinds with a name that passes NAME_RE.
+const goodRecord = (record, kinds) => isObject(record) && kindByKey(record.kind, kinds) !== undefined
   && typeof record.name === 'string' && NAME_RE.test(record.name);
 
 // What the file says of one target: key, by the label of its kind as the log names it; its state, never the reason of
 // a record; rules, the text of rulesOf, or null for a selected target without a record, which is skipped.
-function subjectOf(item) {
+function subjectOf(item, kinds) {
   const { kind, name } = item.target ?? item.skipped;
-  const key = `${kindByKey(kind).label}:${name}`;
+  const found = kindByKey(kind, kinds);
+  const key = `${found.label}:${name}`;
   if (item.target === undefined) {
     return {
-      key, kind, name, state: 'skipped', rules: null,
+      key, kind, name, state: 'skipped', rules: null, ...ownFields(found),
     };
   }
   const { target: record } = item;
@@ -398,6 +406,7 @@ function subjectOf(item) {
     key,
     kind,
     name,
+    ...ownFields(found),
     state: fileState(record.state),
     rules: rulesOf(record),
   };
@@ -406,9 +415,10 @@ function subjectOf(item) {
 // The targets of a session file in the order of status: lineSubjects of src/log-read.js, given only the records that
 // goodRecord keeps, as values of the file are never trusted. At most MAX_TARGETS, and more, the number of the others.
 function subjectsOf(session) {
-  const targets = Array.isArray(session.targets) ? session.targets.filter(goodRecord) : [];
-  const all = lineSubjects({ selected: session.selected, targets });
-  return { list: all.slice(0, MAX_TARGETS).map(subjectOf), more: Math.max(0, all.length - MAX_TARGETS) };
+  const kinds = kindsOfSession(session);
+  const targets = Array.isArray(session.targets) ? session.targets.filter((record) => goodRecord(record, kinds)) : [];
+  const all = lineSubjects({ selected: session.selected, kinds: session.kinds, targets });
+  return { list: all.slice(0, MAX_TARGETS).map((item) => subjectOf(item, kinds)), more: Math.max(0, all.length - MAX_TARGETS) };
 }
 
 // The session file, read again only when its stamp changed: { stamp, mtimeMs, pid, startedAt, subjects }. null when it
@@ -454,6 +464,7 @@ function targetsOf(file, tally, project) {
     return {
       kind: subject.kind,
       name: subject.name,
+      ...(subject.base === undefined ? {} : { label: subject.label, base: subject.base }),
       ...stateOf(subject, tally, file.mtimeMs),
       otherRules: subject.rules !== null && (target === undefined || rulesOf(target) !== subject.rules),
     };

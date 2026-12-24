@@ -76,7 +76,7 @@ const sessionOf = (w, project) => JSON.parse(fs.readFileSync(path.join(w.env.KSP
 
 test('two projects in one start, each with a target of the same name: each call, probe and DOWN line reaches its own live object, which no file holds', async () => {
   const w = await world({ shop: { live: [liveTarget('shop')] }, ops: { live: [liveTarget('ops')] } });
-  const run = runMain(w, ['start', '--project', 'shop,ops', '--all']);
+  const run = runMain(w, ['start', '--project', 'shop,ops', '--all', '-v']);
   await allReady(run, ['shop', 'ops']);
   const own = Object.fromEntries(control.opened.map((o) => [o.description, o]));
   assert.deepEqual(Object.keys(own).sort(), ['ops live', 'shop live']);

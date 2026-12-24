@@ -173,7 +173,7 @@ test('a cluster whose rules write: nothing about a moved service, for a target o
 
 test('the proxy of the forwards goes: the target is down; a reconnect of the cluster opens it again, and the target comes back', async () => {
   const w = await world();
-  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  const run = launch(w, { kube: ['k8s-dev'], redis: ['cache'], verbose: true });
   await ready(run);
   try {
     process.kill(forwardPid(w), 'SIGKILL');
@@ -237,7 +237,7 @@ test('a cluster that does not open skips its targets; a reconnect of a cluster t
   const w = await world();
   w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
   writeApi(w);
-  const live = launch(w, { kube: ['k8s-dev'], redis: ['cache'] });
+  const live = launch(w, { kube: ['k8s-dev'], redis: ['cache'], verbose: true });
   await ready(live);
   try {
     // The forwards do not open again: the login of the second proxy fails now.
@@ -338,7 +338,7 @@ test('a kubernetes target that is not picked opens for the port forwards only: n
   w.api.objects[`${NS}/pods?labelSelector=${encodeURIComponent('app=cache')}`] = [200, { items: [POD] }];
   w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
   writeApi(w);
-  const run = launch(w, { portforward: ['cache-ui'] });
+  const run = launch(w, { portforward: ['cache-ui'], verbose: true });
   await ready(run);
   try {
     const err = () => run.proc.stderr.text;
@@ -379,7 +379,7 @@ test('session.json follows the state of a port of the owner: down when its clust
   raw.portforwards.kubernetes.push({ name: 'cache-ui', to: 'cache.billing.svc:6379', target: 'k8s-dev', localPort: port });
   fs.writeFileSync(file, JSON.stringify(raw));
   const forwards = () => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8')).forwards;
-  const run = launch(w, { kube: ['k8s-dev'], portforward: ['cache-ui'] });
+  const run = launch(w, { kube: ['k8s-dev'], portforward: ['cache-ui'], verbose: true });
   await ready(run);
   try {
     assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'up' }]);

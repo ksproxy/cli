@@ -608,7 +608,7 @@ for (const how of ['no store', 'a keychain store', 'a store already unlocked']) 
     slow.release();
     assert.equal(await run.done, 0);
     assert.deepEqual(asked(events), [...(unlocked ? [ASK_PASSPHRASE] : []), ask(CF, 'slow1')]);
-    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}gate {2}slow1 +UP +1 rule$/m);
+    assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}gate {2}slow1 +UP$/m);
     assert.match(proc.stderr.text, /CLOSING +Ctrl-C\n/);
     assert.doesNotMatch(proc.stderr.text, /remembered/);
     assert.equal(keychainCalls(w), calls, 'no keychain program after the stop');

@@ -7,7 +7,7 @@ import {
 import {
   credentialVariables, oldFieldWarnings, referencesOf, tunnelRoute,
 } from './inventory.js';
-import { KINDS } from './kinds/index.js';
+import { baseOf, kindsOf } from './kinds/own.js';
 import { sshPasswordProblem } from './kinds/ssh/askpass.js';
 import { makeLogPrinter, parseLogFormat } from './log-format.js';
 import { OWNER_LABEL } from './owner-ports.js';
@@ -216,7 +216,7 @@ export async function validate(plan, env, host) {
       const items = reviewer.keyEnv === null ? [] : [{ label: 'apiKey', name: reviewer.keyEnv }];
       await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(`the reviewer ${name}`));
     }
-    for (const kind of KINDS) {
+    for (const kind of kindsOf(inventory)) {
       for (const target of inventory[kind.key]) {
         const route = tunnelRoute(inventory, kind.key, target.name);
         // The login of a port forward is checked at the forward.
@@ -225,7 +225,7 @@ export async function validate(plan, env, host) {
         const fine = await entry(
           kind.label,
           `${prefix}${target.name}`,
-          [...itemsOf(kind.key, target), ...tunnel],
+          [...itemsOf(baseOf(kind), target), ...tunnel],
           oldFieldWarnings(inventory, kind.key, target.name),
           context(target.name),
           (secrets) => kind.valueProblem?.(target, secrets, { tunnel: route !== null }) ?? null,
@@ -258,7 +258,7 @@ export async function validate(plan, env, host) {
       line(null, check, 'FAIL', refusalText(named.problems, 'a file that the inventory names'));
       return;
     }
-    const targets = KINDS.reduce((n, kind) => n + inventory[kind.key].length, 0);
+    const targets = kindsOf(inventory).reduce((n, kind) => n + inventory[kind.key].length, 0);
     const reviewers = Object.keys(inventory.reviewers).length;
     line(null, check, 'OK', `loaded, ${count(targets, 'target')}${reviewers === 0 ? '' : `, ${count(reviewers, 'reviewer')}`}`);
     await checkProject(name, inventory, vault);
@@ -301,7 +301,7 @@ function namesOf(projects, loaded, several) {
     if (inventory === undefined) return [{ name: check }];
     const names = [
       ...Object.keys(inventory.reviewers).map((name) => `reviewer ${name}`),
-      ...KINDS.flatMap((kind) => inventory[kind.key].map((t) => t.name)),
+      ...kindsOf(inventory).flatMap((kind) => inventory[kind.key].map((t) => t.name)),
       ...forwardsOf(inventory).filter((f) => f.target === null).map((f) => f.name),
     ];
     return [{ name: check }, ...names.map((name) => ({ name: `${prefix}${name}` }))];

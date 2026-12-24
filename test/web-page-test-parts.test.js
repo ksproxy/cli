@@ -12,7 +12,7 @@ test('the numbers: 1,000 characters, 80 ms before a typed text is sent, 1 s befo
 });
 
 test('the label of the field: Query for a statement, Request for http, Command for the rest', () => {
-  for (const kind of ['pg', 'my', 'sqlt']) assert.equal(fieldOf(kind), WORDS.inputs.query);
+  for (const kind of ['pg', 'my', 'sqlt', 'cass']) assert.equal(fieldOf(kind), WORDS.inputs.query);
   assert.equal(fieldOf('http'), WORDS.inputs.request);
   for (const kind of ['ssh', 'kube', 'loc', 'cmd', 'rds', 'mcp', 'es']) assert.equal(fieldOf(kind), WORDS.inputs.command);
 });
@@ -106,7 +106,7 @@ test('the kinds that can be tested are those that the server can: a tool that ta
   const byServer = KINDS.filter((kind) => kind.tool.detailShape !== 'object' || kind.label === 'http').map((kind) => kind.label);
   assert.deepEqual([...TESTABLE_KINDS].sort(), byServer.sort());
   for (const label of ['es', 'mq', 'mgo', 'mcp', 'fwd', '--', 'nothing']) assert.equal(testable(label), false, label);
-  for (const label of ['ssh', 'loc', 'cmd', 'kube', 'http', 'pg', 'my', 'sqlt', 'rds', 'kfk']) assert.equal(testable(label), true, label);
+  for (const label of ['ssh', 'loc', 'cmd', 'kube', 'http', 'pg', 'my', 'sqlt', 'rds', 'kfk', 'cass']) assert.equal(testable(label), true, label);
 });
 
 test('an http line with a query goes back to the query field: the path has no ?', () => {

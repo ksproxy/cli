@@ -195,7 +195,7 @@ The file goes through a guard when the target opens, on every call, and once mor
 > **ksproxy's own files are off limits.** The guard refuses ksproxy's state and configuration folders and every file that ksproxy keeps from local targets, checking the file as written and its real path. A file swapped for a link after `start` is refused at the next call. If another inventory file cannot be read, no file of this machine opens, as for a `local` target.
 
 - **The reason.** `ksproxy's own files are off limits` (`ksproxy files` in the log).
-- **A refused file.** The target is `DOWN` with the guard's reason. A reconnect does not change this, also after the file is fixed: stop `start` and start it again.
+- **A refused file.** The target is `DOWN` with the guard's reason (on the terminal of `start` with `-v`). A reconnect does not change this, also after the file is fixed: stop `start` and start it again.
 - **`ksproxy check`** runs the same guard, without the `--tls-key` file of `ksproxy expose` and the `--extra-ca-file` files.
 
 Other texts (`file cannot be resolved: FILE`, `select 1 did not answer`) are in the fold below.

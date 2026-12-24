@@ -157,6 +157,26 @@ const FULL_INVENTORY = {
     },
     { name: 'bare', cwd: '/srv/bare' },
   ],
+  mssql: [
+    {
+      name: 'orders',
+      host: 'db1.example.com',
+      port: 14330,
+      database: 'orders',
+      user: 'agent_ro',
+      passwordEnv: 'ORDERS_DB_PASSWORD',
+      readOnly: false,
+      caFile: '/srv/certs/ca.pem',
+      tunnel: { host: 'bastion1.example.com' },
+      description: 'orders database',
+      allow: ['select ...'],
+      block: ['select * from secrets'],
+      review: { reviewer: 'fast', policy: 'read only' },
+    },
+    {
+      name: 'bare-ms', host: 'db2.example.com', database: 'orders', user: 'agent_ro', passwordEnv: 'ORDERS_DB_PASSWORD', tls: 'require',
+    },
+  ],
 };
 
 test('golden: a valid inventory that uses every field of every kind', () => {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { clip } from './text.js';
-import { kindByKey } from './kinds/index.js';
+import { KINDS, kindByKey } from './kinds/index.js';
 
 const MAX_ANSWER_BYTES = 65536;
 const VERDICTS = ['allow', 'refuse'];
@@ -137,16 +137,17 @@ const MAX_REPLY_BYTES = 65536;
 const MAX_CACHED = 500;
 const UNAVAILABLE = { allowed: false, short: 'review not available' };
 
-function validSubject(subject) {
+function validSubject(subject, kinds) {
   return subject !== null && typeof subject === 'object'
-    && kindByKey(subject.kind) !== undefined
+    && kindByKey(subject.kind, kinds) !== undefined
     && typeof subject.name === 'string'
     && Array.isArray(subject.argv) && subject.argv.length > 0 && subject.argv.length <= 256
     && subject.argv.every((a) => typeof a === 'string');
 }
 
+// kinds: those of the targets, with the own kinds of their inventory.
 export function startReviewServer({
-  socket, targets, fetchImpl = fetch, requestTimeoutMs = 5000,
+  socket, targets, fetchImpl = fetch, requestTimeoutMs = 5000, kinds = KINDS,
 }) {
   const cache = new Map();
   const used = new Map();
@@ -166,10 +167,10 @@ export function startReviewServer({
 
   // The same checks, cache, budget and verdict for a request from the socket and for one from inside start.
   const answerSubject = async (subject) => {
-    if (!validSubject(subject)) return UNAVAILABLE;
+    if (!validSubject(subject, kinds)) return UNAVAILABLE;
     const entry = targets.get(`${subject.kind}:${subject.name}`);
     if (entry === undefined) return UNAVAILABLE;
-    const { reviewServerCheck } = kindByKey(subject.kind);
+    const { reviewServerCheck } = kindByKey(subject.kind, kinds);
     if (reviewServerCheck !== undefined && reviewServerCheck(entry, subject) === false) return UNAVAILABLE;
     const cacheKey = JSON.stringify([subject.kind, subject.name, subject.argv]);
     if (cache.has(cacheKey)) return cache.get(cacheKey);

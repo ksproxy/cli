@@ -229,7 +229,7 @@ test('a system store that cannot be read stops start before anything opens, afte
   assert.equal(await run.done, 1);
   assert.equal(
     run.proc.stderr.text,
-    `${trustLine('Proxy Root CA', root)}\nthe system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened\n`,
+    `${trustLine('Proxy Root CA', root)}\nthe system's CAs could not be read for the bundle of psql, mysql and sqlcmd: the trust store could not be opened\n`,
   );
   assert.equal(run.proc.stdout.text, '');
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false, 'nothing of a session is written');

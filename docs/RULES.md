@@ -63,19 +63,27 @@ A typo in a key, such as `"blok"` for `"block"`, stops `ksproxy check` with exit
 ssh "web1": unknown key "blok"
 ```
 
+A key that is written twice in any object of the file is refused too, with the key and the place of the second:
+
+```
+"allow" is written twice, again at line L, column C: keep one
+```
+
+At the top level and directly in `targets`, `portforwards` and `kinds`, the text ends in `: put both into one`.
+
 ## The fields
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` (a command for an old field only, [SECRETS.md](SECRETS.md#a-secret-from-a-command)). No key may stand twice, here or directly in `targets` or `portforwards`. |
-| `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)) and `mcp` ([kinds/mcp.md](kinds/mcp.md)). |
+| top level | An object with optional `targets`, `kinds` ([kinds of your own](kinds/own.md)), `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` (a command for an old field only, [SECRETS.md](SECRETS.md#a-secret-from-a-command)). No key may stand twice in any object of the file (above). |
+| `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)), `mcp` ([kinds/mcp.md](kinds/mcp.md)) and one array for each kind of `kinds` ([kinds/own.md](kinds/own.md)). |
 | `reviewers`, `review` | Optional. Model review of commands no rule matches: [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with an earlier name (order of the kinds, then of the file) is refused. So is a port forward with the name of a target, or of another port forward. Two inventory files may use the same name. |
 | `credentials` | Optional. Where each secret of the entry comes from, never the value. The keys of each kind: [SECRETS.md](SECRETS.md#the-keys-of-each-kind). |
 | `description` | Optional. A string shown in the selection list and to the agent. |
 | `maxOutputKiB` | Optional, any kind. The limit of each of the two output streams of a call, in KiB: an integer from 256 to 4096. Default 256. It only raises the limit; the agent cannot ask for more. `list_targets` and `AGENT.md` show it when it is not 256. |
 | `fileRoots` | Optional, any kind. A list of absolute or `~/` folders that a command may read data files from; `~/` is expanded, and an empty list is valid. Only kubectl `create configmap` with `--from-file` reads from it ([the command gate](kinds/kubernetes.md#the-kubernetes-command-gate)). On other kinds the key is checked and nothing reads it. It is not `manifestRoots`: `fileRoots` never opens `-f`, and `manifestRoots` never opens `--from-file`. |
-| `allow` | An array of rule strings, or `"any"`. Missing means an empty list, which refuses everything; `start` warns for each selected target with an empty list. `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` targets, and for ssh targets with `jumps` or `init`; on ssh it sends the command as written. |
+| `allow` | An array of rule strings, or `"any"`. Missing means an empty list, which refuses everything; `start` warns for each selected target with an empty list. `"any"` is an error for `local`, `command`, `postgres`, `mysql`, `oracle`, `cassandra`, `sqlite`, `mongodb`, `kafka`, `mcp` and `mssql` targets, and for ssh targets with `jumps` or `init`; on ssh it sends the command as written. |
 | `block` | Optional. An array of rules, written like `allow`. A command that one of them matches is refused, whatever `allow` holds. `"any"`, or anything that is not an array, is an error. See [Block rules](#block-rules). |
 
 The fields of one kind are on its page: [ssh](kinds/ssh.md#the-fields), [kubernetes](kinds/kubernetes.md#the-fields), [local](kinds/local.md#the-fields), [mcp](kinds/mcp.md#set-it-up), and the service kinds listed in [SERVICES.md](SERVICES.md).
@@ -105,7 +113,7 @@ Example: a target that may return up to 1 MiB of output per stream.
 ## The state folder and the programs ksproxy runs
 
 - **State folder.** `~/.ksproxy` (override: `KSPROXY_STATE_DIR`). Directories are created 0700 and files 0600. What is in it: [SESSION-AND-LOG.md](SESSION-AND-LOG.md).
-- **Programs.** `ssh` and `kubectl` are found on `PATH`. `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `ksproxy start` uses these two to connect, and the agent's `ksproxy mcp` starts them for each call. So set them for both: in the shell of `start`, and in the `env` of the agent's MCP settings. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients. `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL` do it for the keychain programs of the store ([SECRETS.md](SECRETS.md#how-the-store-is-unlocked)).
+- **Programs.** `ssh` and `kubectl` are found on `PATH`. `KSPROXY_SSH` and `KSPROXY_KUBECTL` override them with absolute paths. `ksproxy start` uses these two to connect, and the agent's `ksproxy mcp` starts them for each call. So set them for both: in the shell of `start`, and in the `env` of the agent's MCP settings. `KSPROXY_PSQL`, `KSPROXY_MYSQL`, `KSPROXY_CQLSH`, `KSPROXY_SQLITE3` and `KSPROXY_MONGOSH` do the same for the database clients. `KSPROXY_SECURITY` and `KSPROXY_SECRET_TOOL` do it for the keychain programs of the store ([SECRETS.md](SECRETS.md#how-the-store-is-unlocked)).
 
 > [!IMPORTANT]
 > **Keep the state path short.** Unix socket paths are limited in length. `start` fails with a clear message if one would exceed 100 bytes, or 83 bytes for the socket of an ssh connection or a cluster tunnel, because ssh first creates that socket under a name 17 bytes longer.
@@ -127,7 +135,7 @@ A rule is whitespace-separated tokens, matched against the arguments of the comm
 | Token | Matches |
 |---|---|
 | a literal | an argument equal to it |
-| `*` | exactly one argument that does not start with `-` (in a `postgres` or `mysql` rule: one value, a number such as `-1` or `1.5` or one string in single quotes, never a name; for a local rule, see [kinds/local.md](kinds/local.md#rule-tokens)) |
+| `*` | exactly one argument that does not start with `-` (in a `postgres`, `mysql`, `oracle`, `cassandra` or `mssql` rule: one value, a number such as `-1` or `1.5` or one string in single quotes, never a name; for a local rule, see [kinds/local.md](kinds/local.md#rule-tokens)) |
 | `...` | zero or more arguments of any shape; only legal as the last token (in a local, `command` or `kafka` rule: never a word that starts with `-`; for a local rule, see also [kinds/local.md](kinds/local.md#rule-tokens)) |
 | `\*` | only the argument `*`, a literal star |
 | `regex(...)`, as the whole rule | the whole command matches the pattern |
@@ -368,7 +376,7 @@ To block a word wherever it stands among the words, write `regex(.*WORD.*)`, as 
 <details>
 <summary>What a block rule sees, kind by kind, and the other details</summary>
 
-- **`*` on other kinds.** On postgres, mysql and sqlite `*` is one value, such as `42`, `-1` or a quoted string. On an `mcp` target the value `"*"` is any value. On the http kinds no word starts with `-`.
+- **`*` on other kinds.** On postgres, mysql, oracle, cassandra, mssql and sqlite `*` is one value, such as `42`, `-1` or a quoted string. On an `mcp` target the value `"*"` is any value. On the http kinds no word starts with `-`.
 - **When it runs.** The command is read into its words first, with the checks of shape and their texts. Then the block list. Then everything else. So a blocked command gets the block text, not another one.
 - **No ending.** On the kinds whose `allow` rules take an ending (`+body`, `+query:NAME`, `+key:NAME`), a block rule with an ending is an error: it blocks the request whatever comes with it.
 - **The agent is told.** `list_targets` gives the `block` list of a target when it is not empty, and the session file records it, so the proxy decides with the same list. The notes for the agent hold `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`.

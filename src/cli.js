@@ -18,6 +18,7 @@ import {
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByKey,
 } from './kinds/index.js';
+import { kindsOf, kindsOfSession } from './kinds/own.js';
 import { REFUSED_REASONS } from './kinds/mcp/index.js';
 import { listenerLines } from './listen-status.js';
 import { lastCallSummary, lineSubjects, logRows } from './log-read.js';
@@ -160,6 +161,9 @@ function usageError(ctx, message) {
   ctx.proc.stderr.write(usage());
   return 2;
 }
+
+// usageError of ctx, for a command that finds a usage mistake only once its files are read.
+const usageFor = (ctx) => (message) => usageError(ctx, message);
 
 // The first of projects/default.json in the config folder and p/default in the root state folder that exists, or null.
 function oldDefaultProject(env) {
@@ -469,19 +473,20 @@ const stateCell = (state) => (state.length > 6 ? `${state} ` : state.padEnd(6));
 // The lines of one live session and whether each of its targets is up, or null when its file is malformed: a target
 // whose state cannot be found, or whose state is not a text. Such a session is left out, as one that is not live. A
 // selected target without a record is skipped: it has a line and does not change up.
-async function sessionLines({ project, session, env }) {
+async function sessionLines({ project, session, env }, stateOf) {
   const lines = [`${project === null ? '' : `project ${project}: `}session pid ${session.pid}, started ${session.startedAt}`];
   let up = true;
   try {
+    const kinds = kindsOfSession(session);
     for (const { target, skipped } of lineSubjects(session)) {
       if (skipped !== undefined) {
-        lines.push(`  ${stateCell('skipped')}${kindByKey(skipped.kind).label.padEnd(6)}${skipped.name}`);
+        lines.push(`  ${stateCell('skipped')}${kindByKey(skipped.kind, kinds).label.padEnd(6)}${skipped.name}`);
         continue;
       }
-      const state = await targetState(target, env);
+      const state = await stateOf(target, env, kinds);
       if (typeof state !== 'string') return null;
       if (state !== 'up') up = false;
-      const label = kindByKey(target.kind)?.label ?? '--';
+      const label = kindByKey(target.kind, kinds)?.label ?? '--';
       const refused = state === 'down' && target.state === 'down' && REFUSED_REASONS.includes(target.reason);
       lines.push(`  ${stateCell(state)}${label.padEnd(6)}${target.name}${refused ? `: ${target.reason}` : ''}`);
     }
@@ -493,12 +498,12 @@ async function sessionLines({ project, session, env }) {
   return { lines, up };
 }
 
-async function status(env, { out }) {
+async function status(env, { out }, stateOf) {
   const project = projectOf(env);
   const shown = [];
   for (const live of liveSessions(env)) {
     if (project !== null && live.project !== project) continue;
-    const block = await sessionLines(live);
+    const block = await sessionLines(live, stateOf);
     if (block !== null) shown.push(block);
   }
   if (shown.length === 0) {
@@ -518,7 +523,7 @@ const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
 // show) with the names of its targets, then, when no kind is asked for, its port forwards. A project without any target
 // or port forward shows (no targets) when no kind is asked for, and no line when one is.
 function projectLines(name, inventory, only) {
-  const kinds = KINDS.filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
+  const kinds = kindsOf(inventory).filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
   // The port forwards, without a kind word only: by name, and the description of one that has it. Never where it leads.
   const forwards = only === null ? forwardsOf(inventory) : [];
   if (kinds.length === 0 && forwards.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
@@ -539,22 +544,30 @@ function list(taken, env, ctx) {
   if (option !== undefined) return usageError(ctx, `unknown option: ${option}`);
   if (taken.rest.length > 1) return usageError(ctx, 'list takes at most one kind');
   const [word] = taken.rest;
-  // The key of a kind, or the word that check takes.
-  const only = word === undefined ? null : (kindByKey(word) ?? kindByCliName(word));
-  if (only === undefined) return usageError(ctx, `unknown kind: ${word}`);
-  const found = taken.named ? { names: [], problem: null } : projectFileNames(env);
-  const sources = taken.named ? [taken.project] : [...(fs.existsSync(inventoryPath(env)) ? [null] : []), ...found.names];
-  if (sources.length === 0 && found.problem === null) {
+  // The key of a kind, or the word that check takes. A word that is no kind of ksproxy is looked up in each inventory
+  // that loads, which may define it.
+  const named = (kinds) => kindByKey(word, kinds) ?? kindByCliName(word, kinds);
+  const only = word === undefined ? null : named(KINDS);
+  let found = only !== undefined;
+  const files = taken.named ? { names: [], problem: null } : projectFileNames(env);
+  const sources = taken.named ? [taken.project] : [...(fs.existsSync(inventoryPath(env)) ? [null] : []), ...files.names];
+  if (sources.length === 0 && files.problem === null) {
+    if (!found) return usageError(ctx, `unknown kind: ${word}`);
     err(NO_INVENTORY);
     return 1;
   }
-  let failed = found.problem !== null;
-  if (failed) err(found.problem);
+  let failed = files.problem !== null;
+  if (failed) err(files.problem);
   let shown = 0;
   for (const project of sources) {
     const own = withProject(env, project);
     try {
-      const lines = projectLines(project ?? PROJECT_DEFAULT, loadInventory(inventoryPath(own), initCommand(own)), only);
+      const inventory = loadInventory(inventoryPath(own), initCommand(own));
+      // A kind of this inventory, when the word is none of ksproxy: a project that does not have it shows nothing.
+      const kind = only === undefined ? named(kindsOf(inventory)) : only;
+      if (kind === undefined) continue;
+      found = true;
+      const lines = projectLines(project ?? PROJECT_DEFAULT, inventory, kind);
       for (const line of lines) out(line);
       if (lines.length > 0) shown += 1;
     } catch (e) {
@@ -562,18 +575,20 @@ function list(taken, env, ctx) {
       failed = true;
     }
   }
-  if (only !== null && shown === 0 && !failed) out(`no ${only.key} targets`);
+  if (!found && !failed) return usageError(ctx, `unknown kind: ${word}`);
+  if (only !== null && shown === 0 && !failed) out(`no ${only?.key ?? word} targets`);
   return failed ? 1 : 0;
 }
 
 function check(args, env, ctx) {
   const { out, err } = ctx;
   const [kindArg, name, ...rest] = args;
-  // The flag of a kind, or the key of a kind without a flag.
-  const kindOfArg = kindByCliName(kindArg);
-  if (kindOfArg === undefined || name === undefined || rest.length === 0) {
-    return usageError(ctx, `usage: ksproxy check ${PROJECT_USAGE} ${checkKinds()} <name> <command...>`);
-  }
+  // The flag of a kind, or the key of a kind without a flag. A word that is no kind of ksproxy is looked up in the
+  // inventory, which may define it.
+  const wrongKind = () => usageError(ctx, `usage: ksproxy check ${PROJECT_USAGE} ${checkKinds()} <name> <command...>`);
+  if (kindArg === undefined || name === undefined || rest.length === 0) return wrongKind();
+  // With no inventory file, no word but a kind of ksproxy can be one.
+  if (kindByCliName(kindArg) === undefined && !fs.existsSync(inventoryPath(env))) return wrongKind();
   // A target name never starts with a dash: the flag was written after the kind.
   if (name.startsWith('--project')) {
     return usageError(ctx, '--project must come before the kind: ksproxy check --project NAME <kind> <name> <command...>');
@@ -588,6 +603,8 @@ function check(args, env, ctx) {
     }
     throw e;
   }
+  const kindOfArg = kindByCliName(kindArg, kindsOf(inventory));
+  if (kindOfArg === undefined) return wrongKind();
   const list = inventory[kindOfArg.key];
   const target = list.find((t) => t.name === name);
   if (!target) {
@@ -618,7 +635,8 @@ function check(args, env, ctx) {
     }
     return 0;
   }
-  const route = reviewRoute(kindOfArg.key, decision, target.review !== undefined);
+  // A kind of the inventory is not found by its key.
+  const route = reviewRoute(kindOfArg.base === undefined ? kindOfArg.key : kindOfArg, decision, target.review !== undefined);
   if (route?.argv) {
     out(`NOT ON THE ALLOWLIST: a running session asks reviewer "${target.review.reviewer}"`);
     return 1;
@@ -712,7 +730,7 @@ async function expose(args, env, ctx, host) {
   else if (choice.projects === undefined) hasDefault = choice.entries.some((entry) => entry.project === null);
   const old = hasDefault ? oldDefaultRefusal(env) : null;
   if (old !== null) return usageError(ctx, old);
-  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc });
+  const code = await exposeCommand(choice, plan, env, { ...host, process: ctx.proc, usage: usageFor(ctx) });
   // A program that a call did not leave in time would keep the process alive: what is still listed ends at the exit.
   ctx.proc.exit(code);
   return code;
@@ -741,7 +759,7 @@ export async function main(argv, env = process.env, host = {}) {
     const vault = host.vault ?? vaultAccess({
       env: withoutVariables(secretsEnv, [...everyCredential(secretsEnv), ...nameOfSet(args)]), terminal,
     });
-    return secretsCommand(args, { ...ctx, usage: (message) => usageError(ctx, message) }, { terminal, vault, hints: proc.stdout.isTTY === true });
+    return secretsCommand(args, { ...ctx, usage: usageFor(ctx) }, { terminal, vault, hints: proc.stdout.isTTY === true });
   }
   const taken = takeProject(args, {
     beforeKind: command === 'check',
@@ -821,12 +839,12 @@ export async function main(argv, env = process.env, host = {}) {
       return portforwardCommand({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'status':
-      return status(projectEnv, ctx);
+      return status(projectEnv, ctx, host.targetState ?? targetState);
     case 'list':
       return list(taken, withProject(env, null), ctx);
     case 'reconnect':
       if (unsafeInventories(withProject(env, null), ctx, host)) return 1;
-      return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: (message) => usageError(ctx, message) }, { openBrowser: host.openBrowser });
+      return reconnectCommand(taken, withProject(env, null), { ...ctx, usage: usageFor(ctx) }, { openBrowser: host.openBrowser });
     case 'log': {
       const parsed = parseLogArgs(taken.rest);
       if (parsed.error) return usageError(ctx, parsed.error);

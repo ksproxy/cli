@@ -20,7 +20,8 @@ import { tempDir } from './temp.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KINDS_DIR = path.join(ROOT, 'docs', 'kinds');
 const INDEX = fs.readFileSync(path.join(ROOT, 'docs', 'EXAMPLES.md'), 'utf8');
-const PAGE_FILES = fs.readdirSync(KINDS_DIR).filter((name) => name.endsWith('.md')).sort();
+// own.md is the page of the kinds of the owner, which are no kinds of ksproxy: test/own-doc.test.js checks it.
+const PAGE_FILES = fs.readdirSync(KINDS_DIR).filter((name) => name.endsWith('.md') && name !== 'own.md').sort();
 const CONFIG_DIR = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_DIR = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const LABELS = { 'Read-only': 'read-only', 'Read and write': 'read and write', 'Another example': 'another' };

@@ -1,11 +1,12 @@
 # The SQL kinds
 
-What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [sqlite](kinds/sqlite.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
+What `postgres`, `mysql`, `oracle`, `sqlite`, `cassandra` and `mssql` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md), [cassandra](kinds/cassandra.md), [mssql](kinds/mssql.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
 
 **Contents**
 
 - [In short](#in-short)
 - [How a statement becomes words](#how-a-statement-becomes-words)
+- [The other dialects](#the-other-dialects)
 - [What a value is](#what-a-value-is)
 - [Regex rules](#regex-rules)
 - [Fixed refusals](#fixed-refusals)
@@ -18,20 +19,20 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 - **One statement per call.** ksproxy cuts it into words, matches them against `allow`, and refuses what no rule allows.
 - **Rules match words, not meaning.** The rights of the database user are the real boundary.
 - **Fixed refusals come first.** Some statements need a rule that names them. A reviewer never lifts them.
-- **Same rules, three dialects.** Only the quotes, the client and the lists of fixed refusals differ.
+- **Same rules, six dialects.** Only the quotes, the client and the lists of fixed refusals differ.
 
-| | `postgres` | `mysql` | `sqlite` |
-|---|---|---|---|
-| Word for `ksproxy check` | `pg` | `mysql` | `sqlite` |
-| Tool | `postgres_query` | `mysql_query` | `sqlite_query` |
-| Client | `psql` | `mysql` or `mariadb` | `sqlite3` |
-| A string | `'...'` | `'...'` and `"..."` | `'...'` |
-| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."`, `` `...` `` or `[...]` |
+| | `postgres` | `mysql` | `oracle` | `sqlite` | `cassandra` | `mssql` |
+|---|---|---|---|---|---|---|
+| Word for `ksproxy check` | `pg` | `mysql` | `oracle` | `sqlite` | `cassandra` | `mssql` |
+| Tool | `postgres_query` | `mysql_query` | `oracle_query` | `sqlite_query` | `cassandra_query` | `mssql_query` |
+| Client | `psql` | `mysql` or `mariadb` | `sqlplus` | `sqlite3` | `cqlsh` | Go `sqlcmd` |
+| A string | `'...'` | `'...'` and `"..."` | `'...'` and `N'...'` | `'...'` | `'...'` and `$$...$$` | `'...'` and `N'...'` |
+| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."` | `"..."`, `` `...` `` or `[...]` | `"..."` | `[...]` or `"..."` |
 
 > [!WARNING]
 > A rule opens what its words say, and no more. Give the database user only the rights the agent needs. A rule is the second guard, not the first.
 
-Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
+[oracle](kinds/oracle.md), [cassandra](kinds/cassandra.md) and [mssql](kinds/mssql.md) share the reader, the rules and the block rules, each with its own dialect; what differs, such as the read-only refusal and the one line, is on their pages. Everything below holds for `postgres`, `mysql` and `sqlite` ("the three kinds"), unless a row or a bullet names a kind. What belongs to one kind is on its page.
 
 ## How a statement becomes words
 
@@ -96,6 +97,40 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 - **Backslash in a string.** `postgres`: `a backslash inside a quoted text is not allowed: postgres reads it as an escape when standard_conforming_strings is off`. `mysql`: `a backslash inside a quoted text is not allowed: mysql reads it as an escape`. `sqlite`: `a backslash inside a quoted text is not allowed: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`.
 
 </details>
+
+## The other dialects
+
+The reader also knows the dialects below. `cql` is that of the [cassandra kind](kinds/cassandra.md), `oracle` that of the [oracle kind](kinds/oracle.md) and `tsql` that of the [mssql kind](kinds/mssql.md).
+
+| | `cql` | `tsql` | `oracle` |
+|---|---|---|---|
+| Server and client | Cassandra, `cqlsh` | SQL Server, `sqlcmd` | Oracle, `sqlplus` |
+| A string | `'...'` and `$$...$$` | `'...'` and `N'...'` | `'...'` and `N'...'` |
+| A quoted name | `"..."` | `[...]` and `"..."` | `"..."` |
+| Other signs of a name | none | `@`, `#` and `$` | `#` and `$`, not as the first |
+| Comments, all refused | `--`, `//` and `/* */` | `--` and `/* */` | `--` and `/* */` |
+| Other values for `*` | A uuid and a blob (`0x00ff`) | none | none |
+
+- **Example, `cql`.** `SELECT Name FROM shop.users WHERE id = 0x00FF` becomes the words `select name from shop . users where id = 0x00ff`.
+- **Example, `tsql`.** `SELECT [Name] FROM dbo.Users WHERE id = @id` becomes the words `select [Name] from dbo . users where id = @id`.
+- **Example, `oracle`.** `SELECT Name FROM Users@other WHERE id = 1` becomes the words `select name from users @ other where id = 1`.
+- **Numbers.** No letter, digit or other sign of a name may touch a number: `2024_sales` needs quotes.
+- **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
+- **One line.** A statement is one line, inside a quoted text too. The refusal is `a cql statement is one line: write it without a line break` (`a tsql statement` or `an oracle statement` for the others).
+- **Length, `oracle`.** `sqlplus` drops or cuts a long line, so a statement with its `;` may have at most 4000 bytes.
+- **Batches, `cql`.** Write a batch without `;` inside, up to `APPLY BATCH`. The refusal is `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
+- **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
+- **Refused in `oracle` only:**
+
+| The statement | Text |
+|---|---|
+| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run` |
+| Ends with `-` | `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on` |
+| Has `$` or `#` outside a name | `"$" is allowed only inside a name or a quoted text` |
+| Has `""` in a quoted name | `a '""' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name` |
+
+> [!IMPORTANT]
+> T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`, and the server runs both. A first word that is no keyword runs a stored procedure without `exec`: `selec 1` calls `selec`.
 
 ## What a value is
 

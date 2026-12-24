@@ -99,7 +99,7 @@ const EVENTS = [
   ],
   [
     { ts: TS, event: 'target_up', kind: 'kubernetes', target: 'lab', message: 'up' },
-    '19:00:59  kube  lab         UP                up', '19:00:59  kube  shop/lab    UP                up',
+    '19:00:59  kube  lab         UP', '19:00:59  kube  shop/lab    UP',
   ],
   [
     { ts: TS, event: 'target_skipped', kind: 'ssh', target: 'web1', message: 'no key' },
@@ -115,11 +115,11 @@ const EVENTS = [
   ],
   [
     { ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'lost' },
-    '19:00:59  ssh   web1        DOWN              lost', '19:00:59  ssh   shop/web1   DOWN              lost',
+    '19:00:59  ssh   web1        DOWN', '19:00:59  ssh   shop/web1   DOWN',
   ],
   [
     { ts: TS, event: 'target_recovered', kind: 'ssh', target: 'web1', message: 'back' },
-    '19:00:59  ssh   web1        UP                back', '19:00:59  ssh   shop/web1   UP                back',
+    '19:00:59  ssh   web1        UP', '19:00:59  ssh   shop/web1   UP',
   ],
   [
     { ts: TS, event: 'target_up', target: 'web1' },
@@ -331,7 +331,7 @@ test('values with control characters, bidi signs, {name} and line ends stay one 
       assert.ok(line.includes('from 192.0.2.7\\u0007  reboot {name}\\u000d\\u000a{status}\\u2028  [a\\u001b[2Jb]'), line);
     }
   }
-  const p = printer({ project: 'shop', several: true });
+  const p = printer({ project: 'shop', several: true, verbose: true });
   const lifecycle = p.line({
     ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'line one\nline two {time}\u202e',
   });
@@ -904,4 +904,42 @@ test('FIELDS: id first, then the others, and each is a field of a pattern', () =
   assert.deepEqual(FIELDS, ['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']);
   assert.deepEqual(pattern('{id}{time}').parts, [{ field: 'id' }, { field: 'time' }]);
   assert.equal(parseLogFormat('{ids}').error, `--log-format: unknown field {ids}; ${FIELD_LIST}`);
+});
+
+// The state words of a target that a health check or a reconnect writes, each with a text behind it.
+const STATES = [
+  [{ event: 'target_down', kind: 'mcp', message: 'no answer' }, 'DOWN', 'no answer'],
+  [{ event: 'target_recovered', kind: 'mcp', message: 'back again' }, 'UP', 'back again'],
+  [{ event: 'target_up', kind: 'mcp', description: 'The docs server', count: '2 of 3 tools' }, 'UP', 'The docs server, 2 of 3 tools'],
+  [{ event: 'target_up', kind: 'fwd', count: '127.0.0.1:18080' }, 'UP', '127.0.0.1:18080'],
+];
+
+test('the default line ends after DOWN or UP without -v, whatever the kind, and keeps the text with -v', () => {
+  for (const [rest, status, text] of STATES) {
+    const entry = { ts: TS, target: 'docs', ...rest };
+    assert.ok(printer().line(entry).endsWith(`  ${status}`), printer().line(entry));
+    assert.ok(printer({ verbose: true }).line(entry).endsWith(`  ${text}`));
+    // With the id column of a terminal and with colour it ends after the word as well.
+    assert.ok(printer().line(entry, { showId: true }).endsWith(`  ${status}`));
+    assert.ok(printer().line(entry, { color: true }).endsWith(`m${status}\u001b[0m`));
+  }
+});
+
+test('without -v every other state line keeps its text', () => {
+  for (const [event, status] of [['target_skipped', 'SKIPPED'], ['target_warn', 'WARN'], ['target_review', 'REVIEW'], ['target_reconnect', 'REOPEN'], ['target_opening', 'OPENING'], ['session_closing', 'CLOSING'], ['session_end', 'CLOSED'], ['session_start', 'READY'], ['session_exposed', 'EXPOSED'], ['session_unexposed', 'CLOSED'], ['doctor_ok', 'OK'], ['doctor_fail', 'FAIL']]) {
+    const line = printer().line({ ts: TS, event, kind: 'mcp', target: 'docs', message: 'why' });
+    assert.match(line, new RegExp(`${status} +why$`), event);
+  }
+});
+
+test('--log-format and --json give the text of a DOWN and UP line as before, with and without -v', () => {
+  for (const [rest, status, text] of STATES) {
+    const entry = { ts: TS, target: 'docs', ...rest };
+    for (const verbose of [false, true]) {
+      // Also a pattern that is the default one, written by the owner.
+      assert.ok(makeLogPrinter({ format: pattern('{time}  {kind}  {name}  {status}  {duration}  {command}'), verbose }).line(entry).endsWith(text));
+      assert.equal(makeLogPrinter({ format: pattern('{status}|{command}'), verbose }).line(entry), `${status.padEnd(8)}|${text}`);
+      assert.deepEqual(JSON.parse(makeLogPrinter({ format: pattern('json'), verbose }).line(entry)), { project: 'default', ...entry });
+    }
+  }
 });

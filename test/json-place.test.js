@@ -165,6 +165,10 @@ test('the place is the written place, and the place that Node gives where Node g
 const twice = (parent, key, line, column) => ({
   parent, key, line, column,
 });
+// One in any other object: it has no parent to name.
+const deeper = (key, line, column) => ({
+  deep: true, key, line, column,
+});
 
 test('repeatedKey gives the second place of a key that stands twice, at the top and in the object of a key in inside', () => {
   const cases = [
@@ -194,16 +198,29 @@ test('repeatedKey gives the second place of a key that stands twice, at the top 
   }
 });
 
-test('repeatedKey gives null when no key stands twice in an object that it looks at', () => {
+test('repeatedKey gives the second place of a key that stands twice in any other object', () => {
+  const cases = [
+    ['{"a": {"b": 1, "b": 2}}', deeper('b', 1, 16)],
+    ['{"x": {"x": {"a": 1, "a": 2}}}', deeper('a', 1, 22)],
+    ['{"x": [{"a": 1, "a": 2}]}', deeper('a', 1, 17)],
+    ['[{"a": 1, "a": 2}]', deeper('a', 1, 11)],
+    ['[[{"a": 1, "a": 2}], {"x": {"a": 1, "a": 2}}]', deeper('a', 1, 12)],
+    ['{"y": {"a": [{"b": 1}, {"b": 2,\n"b": 3}]}}', deeper('b', 2, 1)],
+  ];
+  for (const [text, found] of cases) {
+    assert.doesNotThrow(() => JSON.parse(text), text);
+    assert.deepEqual(repeatedKey(text, ['x', 'z']), found, text);
+  }
+});
+
+test('repeatedKey gives null when no key stands twice in one object', () => {
   const texts = [
     '{}', '[]', 'null', '7', '"a"', '{"a": 1}', '{"a": 1, "A": 2, "a ": 3, "\\u0061b": 4}',
     // The same key in two objects, and the key of an object again as a key in it.
     '{"x": {"b": 1}, "z": {"b": 1}, "b": 1}', '{"x": {"x": 1}}', '{"x": {"x": {"x": 1}}, "b": 1}',
+    '[{"a": 1}, {"a": 1}]', '{"a": [{"a": {"a": 1}}, {"a": 2}]}',
     // A text of a value is no key, also one that looks like a key.
     '{"a": "a", "x": "\\"a\\": 1, \\"a\\": 2"}', '{"a": ["a", "a"], "x": ["a", "a"]}',
-    // Under another key, deeper, in a list, and in a file that is a list: those objects are not looked at.
-    '{"a": {"b": 1, "b": 2}}', '{"x": {"x": {"a": 1, "a": 2}}}', '{"x": [{"a": 1, "a": 2}]}', '[{"a": 1, "a": 2}]',
-    '[[{"a": 1, "a": 2}], {"x": {"a": 1, "a": 2}}]',
   ];
   for (const text of texts) {
     assert.doesNotThrow(() => JSON.parse(text), text);

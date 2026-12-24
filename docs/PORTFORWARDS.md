@@ -138,7 +138,7 @@ A target names a port forward with its field `portforward`.
 
 | Kind | What `portforward` does |
 |---|---|
-| `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
+| `postgres`, `mysql`, `redis`, `oracle`, `cassandra`, `mssql` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
 | `postgres`, `mysql`, `redis` with `credentials.uri` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string). It must be the same as `to`, in any letter case. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | Refused. |
@@ -231,7 +231,7 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 - A port that cannot open: `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. The same `EADDRINUSE` text is said when `::1` is taken.
 - How the check works: before it listens, ksproxy binds `127.0.0.1` at that port for a moment. When that bind fails, the port is taken, and the program that holds it, such as another `start`, gets no connection. When the bind works, ksproxy tries a connection there. When something answers, as a program that listens on `0.0.0.0` does on macOS, the port is taken too.
 - A connection that fails with a reason: `fwd NAME WARN a connection failed: REASON`, for example `the service has no ready pod` through a cluster, or `the stream through ssh failed`. The same reason of the same port is not said again within 60 seconds.
-- Health: `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`.
+- Health: `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - Reconnect: `fwd NAME UP on 127.0.0.1:PORT`. Asked while its cluster reconnects, it ends with `SKIPPED its cluster k8s-dev is not open`.
 - Nothing opened: `nothing could be opened`.
 
@@ -465,7 +465,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>More about what is shown</summary>
 
-- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql and redis the `to` is the target's address.
+- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql, oracle, cassandra, mssql and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
 
 </details>
