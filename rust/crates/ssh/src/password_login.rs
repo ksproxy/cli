@@ -58,6 +58,7 @@ pub(crate) async fn saved_password_login(
             Err(OpenFailed {
                 error,
                 gave_secret: refused.then(|| name.to_owned()),
+                late: false,
             })
         }
     }
