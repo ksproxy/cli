@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, and no earlier row names the first server of a tunnel. See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, except an `UP` row, which keeps its description and count (with `-v`, and in its box). See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
 
 ## [0.29.0] - 2026-12-24
 

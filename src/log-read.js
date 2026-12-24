@@ -10,13 +10,14 @@ export function isCall(entry) {
 }
 
 // Where a text of a log line names a server, and the text without the name. A line of the log file can name the first
-// server of a tunnel, the server that plain http goes to, or the host of a certificate.
+// server of a tunnel, the server that plain http goes to, or the host of a certificate, and its text can be cut with …
+// anywhere, so no pattern needs what follows the name. Each part that repeats is bounded, for a long line of any file.
 const UNNAMED = [
-  [/the shared connections to \S+ and \S+ would/g, 'the shared connections of two tunnels would'],
-  [/the shared connection to \S+ (?=does not answer|is gone)/g, 'the shared connection of its tunnel '],
-  [/the first server \S+ failed/g, 'its first server failed'],
-  [/anyone on the way to .+? can read them/g, 'anyone on the way to the server can read them'],
-  [/the host name \S+(?=; )/g, 'the host name of the server'],
+  [/the shared connections to [^\s…]{1,300}(?: and [^\s…]{1,300})?/g, 'the shared connections of two tunnels'],
+  [/the shared connection to [^\s…]{1,300}/g, 'the shared connection of its tunnel'],
+  [/the first server [^\s…]{1,300}/g, 'its first server'],
+  [/anyone on the way to (?!the (?:login )?server\b).{1,300}?(?= can\b|…)/g, 'anyone on the way to the server'],
+  [/the host name (?!of the server)[^\s;…]{1,300}(?=;|…)/g, 'the host name of the server'],
 ];
 
 // An entry of the log as a screen or the web page shows it: an OPENING line without its text, which says where the target

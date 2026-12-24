@@ -402,16 +402,25 @@ for (const verbose of [false, true]) {
   });
 }
 
-test('an earlier row keeps the text of READY, CLOSED, EXPOSED and the count of an UP row', () => {
-  const w = world();
+test('an earlier row keeps the text of READY, CLOSED and EXPOSED, and the description and count of an UP row', () => {
+  const w = world({ verbose: true, columns: 200 });
   const entry = (event, message, more = {}) => ({
     ts: at(22, 10, 0, 0), event, kind: 'mcp', target: 'docs', message, ...more,
   });
-  w.log([entry('session_start', '2 targets, pid 7'), entry('session_end', '1 calls: 1 ok'), entry('session_exposed', '1 target on 192.0.2.1:8080'), entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
+  w.log([entry('session_start', '2 targets, pid 7'), entry('session_end', '1 calls: 1 ok'), entry('session_exposed', '1 target on 192.0.2.1:8080'), entry('session_unexposed', 'no longer exposed on 192.0.2.1:8080'), entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
   w.open();
   w.key('h');
   const rows = w.logRows().join('\n');
-  for (const text of ['2 targets, pid 7', '1 calls: 1 ok', '1 target on 192.0.2.1:8080']) assert.ok(rows.includes(text), rows);
+  for (const text of ['2 targets, pid 7', '1 calls: 1 ok', '1 target on 192.0.2.1:8080', 'no longer exposed on 192.0.2.1:8080']) assert.ok(rows.includes(text), rows);
+  assert.ok(w.logRows().some((line) => /UP +Docs, 1 of 2 tools$/.test(line)), rows);
+  // Without -v the row ends after UP, and the box says the rest.
+  const plain = world();
+  plain.log([entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
+  plain.open();
+  plain.key('h', 'up');
+  assert.ok(plain.selected().endsWith('UP'), plain.selected());
+  plain.key('v');
+  assert.ok(plain.plain().join('\n').includes('reason: Docs, 1 of 2 tools'), plain.plain().join('\n'));
 });
 
 test('a call that names a server in its reason is shown without the name', () => {
@@ -564,4 +573,29 @@ test('a port that ksproxy portforward opened or closed is no earlier row, as it 
   w.open();
   w.key('h');
   assert.deepEqual(w.logRows(), [...OLD_ROWS, `>${MARK(110).slice(1)}`]);
+});
+
+test('bare: a server that a cut text names is left out too', () => {
+  const cut = (text) => `${text}…`;
+  const cases = [
+    [cut(`url: plain http: anyone on the way to ${HOST.slice(0, 7)}`), 'url: plain http: anyone on the way to the server…'],
+    [cut(`url: plain http: anyone on the way to ${HOST} can rea`), 'url: plain http: anyone on the way to the server can rea…'],
+    [cut(`and the host name ${HOST.slice(0, 12)}`), 'and the host name of the server…'],
+    [cut(`the shared connection to ${HOST.slice(0, 7)}`), 'the shared connection of its tunnel…'],
+    [cut(`the route failed: the shared connection to ${HOST} does not an`), 'the route failed: the shared connection of its tunnel does not an…'],
+    [cut(`the first server ${HOST.slice(0, 7)}`), 'its first server…'],
+    [cut(`the shared connections to ${HOST} and web`), 'the shared connections of two tunnels…'],
+    ['anyone on the way to the login server can read them', 'anyone on the way to the login server can read them'],
+    ['anyone on the way to the server can read them', 'anyone on the way to the server can read them'],
+  ];
+  for (const [message, shown] of cases) assert.equal(bare({ event: 'target_warn', message }).message, shown, message);
+});
+
+test('bare: a long line of repeats takes no long time', () => {
+  for (const words of ['anyone on the way to ', 'the host name ', 'the shared connection to ', 'the shared connections to ', 'the first server ']) {
+    const message = words.repeat(Math.ceil((400 * 1024) / words.length));
+    const from = performance.now();
+    bare({ event: 'target_warn', message });
+    assert.ok(performance.now() - from < 500, words);
+  }
 });
