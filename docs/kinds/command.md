@@ -216,7 +216,7 @@ With `ping`, `ksproxy start` runs one command of your own to see that the target
   "env": { "SHOP_TOKEN": { "from": "secret", "key": "SHOP_TOKEN" } },
   "ping": "status --quick",
   "pingEvery": 60,
-  "allow": ["orders list"]
+  "allow": ["usage *", "summary", "regex(usage (daily|weekly))"]
 }
 ```
 
