@@ -159,16 +159,19 @@ function checkedHost(target, forward) {
 }
 
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
-// the extra CAs, or the system's CAs.
-function certificateWayOut(target, caBundle, forward) {
+// the extra CAs, or the system's CAs. It names a way to skip the check only with the modes, of those of the kind, that
+// check no certificate.
+function certificateWayOut(target, caBundle, forward, modes) {
   const host = checkedHost(target, forward);
+  const skipping = ['require', 'prefer'].filter((mode) => modes.includes(mode));
+  const skip = skipping.length === 0 ? null : `set "tls" to ${oneOf(skipping)} to skip the check`;
   if (target.caFile !== null) {
     return `the certificate was checked against the CA in "caFile" and ${host}; check that "caFile" names the CA that signed it, and that the certificate names this host`;
   }
   if (caBundle !== null) {
-    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, name it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+    return `the certificate was checked against the CAs that Node trusts, the extra CAs and ${host}; check that "extraCaFiles" or --extra-ca-file names the CA that signed it, ${skip === null ? 'or name it in "caFile"' : `name it in "caFile", or ${skip}`}`;
   }
-  return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile", or set "tls" to "require" or "prefer" to skip the check`;
+  return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile"${skip === null ? '' : `, or ${skip}`}`;
 }
 
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
@@ -178,16 +181,19 @@ function certificateWayOut(target, caBundle, forward) {
 // checks one, so such a text (a client certificate the server asks for, for example) is not a TLS failure. The word is
 // looked for only after the names of the target that hold the word and are longer than it (host, user, database) were
 // taken out of the text, so that a host such as certificate-db.internal is not one. databaseKey: the field of the
-// database.
-export function tlsFailure(text, target, caBundle = null, forward = undefined, databaseKey = 'database') {
+// database; modes: the values of tls of the kind, which alone a way out names.
+export function tlsFailure(text, target, caBundle = null, forward = undefined, {
+  databaseKey = CHOICES.databaseKey, modes = CHOICES.tls.modes,
+} = {}) {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };
   }
   if (NO_TLS.test(text)) {
-    return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS; set "tls" to "prefer" to connect without it` };
+    const without = modes.includes('prefer') ? '; set "tls" to "prefer" to connect without it' : '';
+    return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS${without}` };
   }
   if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target, databaseKey))) return null;
-  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward) };
+  return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward, modes) };
 }
 
 // Whether a run of the client failed because a connection pooler refused the startup options (PGOPTIONS):
@@ -250,8 +256,11 @@ async function askServer(spec, target, program, {
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
   if (result.exitCode === 0) return { failure: null, server: serverIn(spec, result.stdout), learned };
-  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, tunnel?.forward, spec.databaseKey), server: undefined, learned };
+  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, tunnel?.forward, namedBy(spec)), server: undefined, learned };
 }
+
+// What tlsFailure takes of the kind.
+const namedBy = (spec) => ({ databaseKey: spec.databaseKey, modes: spec.tls.modes });
 
 // The server's name in the answer to the question at open: what the kind reads in the whole answer, else what
 // spec.serverOf reads in its second line, which follows the name of the column.
@@ -640,7 +649,7 @@ export function sqlServiceKind(given) {
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward, databaseKey);
+      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward, namedBy(spec));
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
       const verdict = clientVerdict(result, {
         name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,

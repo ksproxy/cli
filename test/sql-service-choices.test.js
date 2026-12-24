@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { InventoryError } from '../src/checks.js';
 import { credentialRefs } from '../src/credentials.js';
 import { validateInventory } from '../src/inventory.js';
-import { sqlServiceKind } from '../src/kinds/engines/sql-service.js';
+import { sqlServiceKind, tlsFailure } from '../src/kinds/engines/sql-service.js';
 import { workRoot } from '../src/kinds/engines/command.js';
 import { cqlshBin, sqlcmdBin, sqlplusBin } from '../src/paths.js';
 import { tempDir } from './temp.js';
@@ -200,6 +200,36 @@ test('the doctor check asks the query of the kind, and select 1 without one', as
   assert.deepEqual(await run({}), { ok: true, detail: 'select 1 answered' });
   assert.deepEqual(await run({ doctorQuery: 'select 1 from dual' }), { ok: true, detail: 'select 1 from dual answered' });
   assert.deepEqual(asked, ['select 1', 'select 1 from dual']);
+});
+
+test('the way out of a TLS failure names only the modes of the kind', () => {
+  const system = 'the certificate was checked against the system\'s CAs and the "host" of this target; name the CA that signed it in "caFile"';
+  const bundle = 'the certificate was checked against the CAs that Node trusts, the extra CAs and the "host" of this target; check that "extraCaFiles" or --extra-ca-file names the CA that signed it';
+  const wayOut = (text, tls, modes, caBundle = null) => tlsFailure(text, { host: 'db.internal', tls, caFile: null }, caBundle, undefined, { modes }).wayOut;
+  const bad = 'certificate verify failed';
+  assert.equal(wayOut(bad, 'verify', ['verify']), system);
+  assert.equal(wayOut(bad, 'verify', ['verify', 'require']), `${system}, or set "tls" to "require" to skip the check`);
+  assert.equal(wayOut(bad, 'verify', ['verify', 'prefer']), `${system}, or set "tls" to "prefer" to skip the check`);
+  assert.equal(wayOut(bad, 'verify', ['prefer', 'require', 'verify']), `${system}, or set "tls" to "require" or "prefer" to skip the check`);
+  assert.equal(wayOut(bad, 'verify', ['verify'], '/b.pem'), `${bundle}, or name it in "caFile"`);
+  assert.equal(wayOut(bad, 'verify', ['verify', 'require'], '/b.pem'), `${bundle}, name it in "caFile", or set "tls" to "require" to skip the check`);
+  const none = 'server does not support SSL';
+  assert.equal(wayOut(none, 'require', ['verify', 'require']), '"tls" is "require", which needs TLS');
+  assert.equal(wayOut(none, 'require', ['require', 'prefer']), '"tls" is "require", which needs TLS; set "tls" to "prefer" to connect without it');
+});
+
+test('open and the doctor check give the way out with the modes of the kind', async () => {
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    tls: { modes: ['require'], byDefault: 'require', withCaFile: 'require' },
+    invocation: () => ({ fixedArgs: ['--host', 'x'], words: [], input: 'no tls' }),
+    program: () => fake,
+  });
+  const target = check(kind, entry({ database: 'shop' }));
+  const said = [];
+  await kind.open(target, ctxOf(world(), said));
+  const checked = await kind.doctor({ target, program: fake }, ctxOf(world()));
+  assert.deepEqual([...said, checked.wayOut], ['"tls" is "require", which needs TLS', '"tls" is "require", which needs TLS']);
 });
 
 test('the password as the script and the files write it is among the hidden forms', () => {
