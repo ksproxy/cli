@@ -1,0 +1,8 @@
+{
+  "name": "@ksproxy/cli-linux-arm64",
+  "description": "The program file of ksproxy for linux arm64. Install @ksproxy/cli, not this package.",
+  "os": ["linux"],
+  "cpu": ["arm64"],
+  "files": ["bin/ksproxy", "LICENSE", "LICENSE-third-party"],
+  "preferUnplugged": true
+}
