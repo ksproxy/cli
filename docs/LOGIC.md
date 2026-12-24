@@ -18291,6 +18291,11 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `checkUser(value, at)` | `checkDbName` | The check of the user name of the entry, and of the value of `userEnv`. |
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
+| `errorText({ exitCode, stdout, stderr })` | the standard error | The text of a failed run that says why, which `tlsFailure` reads at open and in the doctor check, and which `clientVerdict` reads for the reason. |
+| `writing(words, dialect)` | `firstWriting` | The word that writes, which a read-only target refuses, or undefined. |
+| `textLine(target)` | the line about plain SQL | The line of the agent notes about the text of a statement. |
+
+No TLS failure is looked for with `tls` `prefer`, which checks nothing, or `off` (`UNCHECKED_TLS`), which a kind may give an entry that names no `tls`.
 
 A spec may also give, with no value to take its place: `passed({ exitCode, stdout, stderr })` and `cleanStdout(stdout)`, drawn below; `relay(target)`, true for a target whose client cannot check a certificate, which then gets `relay` (`{ host, port }`) in its invocation and connects there without TLS; `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
 
@@ -18391,7 +18396,7 @@ flowchart TD
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text, never reviewed"]
     D2 --> B1["blockedStatement of the words, the target and the dialect, drawn below"]
     B1 -->|"a refusal"| R0["REFUSE: the block text, short blocked, as it is: no argv, no unmatched and no run, never reviewed"]
-    B1 -->|"null"| D3["decideStatement of the words, the target, the findings of the kind and writing, firstWriting with the dialect"]
+    B1 -->|"null"| D3["decideStatement of the words, the target, the findings of the kind and writing, spec.writing with the dialect"]
     D3 --> D4["runOf of the kind on the findings passed, none for postgres"]
     D4 --> D5["the decision, with run when runOf gave something, and the words as argv"]
 ```
@@ -18517,7 +18522,7 @@ flowchart TD
     C4 -->|"yes"| N1["no failure and no server: the target opens, and the text of a client that was stopped is never read"]
     C4 -->|"no"| C5{"exit code 0?"}
     C5 -->|"yes"| V1["no failure; the server is serverIn: what serverIn of the kind reads in the answer, else serverOf of the second line, the first being the name of the column"]
-    C5 -->|"no"| C6{"tls is prefer?"}
+    C5 -->|"no"| C6{"tls is prefer or off?"}
     C6 -->|"yes"| N1
     C6 -->|"no"| F0["the failure is tlsFailure of the standard error, the target and caBundle, drawn below"]
 ```

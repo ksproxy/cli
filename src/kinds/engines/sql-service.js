@@ -68,7 +68,9 @@ const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'ca
 // databaseKey: the field that holds the database, checked by checkDatabase(value, at). checkUser(value, at): the check
 // of the user name, of the entry and of userEnv. tls: the modes it takes, and
 // the mode of an entry that names none, byDefault, or withCaFile when it names a caFile. readOnlySetting: false for a
-// server that has no read-only setting at all.
+// server that has no read-only setting at all. errorText({ exitCode, stdout, stderr }): the text of a failed run that
+// says why, for the TLS failures and the doctor check. writing(words, dialect): the word that writes, which a read-only
+// target refuses, or undefined. textLine(target): the line of the agent notes about the text of a statement.
 const CHOICES = {
   versionQuery: 'select version()',
   doctorQuery: 'select 1',
@@ -77,7 +79,13 @@ const CHOICES = {
   checkUser: (value, at) => checkDbName(value, at),
   tls: { modes: ['verify', 'require', 'prefer'], byDefault: 'prefer', withCaFile: 'verify' },
   readOnlySetting: true,
+  errorText: (result) => result.stderr,
+  writing: (words, dialect) => firstWriting(words, dialect),
+  textLine: () => '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
 };
+// The values of tls with which no TLS failure is looked for: prefer checks nothing, and off, which a kind may give an
+// entry that names none, uses no TLS.
+const UNCHECKED_TLS = ['prefer', 'off'];
 
 // '"a"', '"a" or "b"', '"a", "b" or "c"'.
 const oneOf = (words) => {
@@ -310,7 +318,7 @@ async function askServer(spec, target, program, {
   }
   if (result.timedOut) return { failure: null, server: undefined, learned };
   if (result.exitCode === 0) return { failure: null, server: serverIn(spec, result.stdout), learned };
-  return { failure: target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, tunnel?.forward, namedBy(spec)), server: undefined, learned };
+  return { failure: UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, tunnel?.forward, namedBy(spec)), server: undefined, learned };
 }
 
 // What tlsFailure takes of the kind.
@@ -527,7 +535,7 @@ export function sqlServiceKind(given) {
   // The password as a reply can show it, and as the script or a file of the client holds it.
   const forms = (password) => [...spec.printedForms(password), ...(spec.writtenForms?.(password) ?? [])];
   const findings = (words) => spec.findings(words);
-  const writing = (words) => firstWriting(words, dialect);
+  const writing = (words) => spec.writing(words, dialect);
   const runOf = spec.runOf ?? (() => ({}));
   return withConnection({
     key,
@@ -708,9 +716,9 @@ export function sqlServiceKind(given) {
       const startupOptions = opened.startupOptions !== false;
       const first = await check(startupOptions);
       const result = startupOptions && startupRefused(spec, first) ? await check(false) : first;
-      const failure = result.exitCode === 0 || result.timedOut || target.tls === 'prefer' ? null : tlsFailure(result.stderr, target, caBundle, opened.tunnel?.forward, namedBy(spec));
+      const failure = result.exitCode === 0 || result.timedOut || UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, opened.tunnel?.forward, namedBy(spec));
       if (failure !== null) return { ok: false, detail: failure.error, wayOut: failure.wayOut };
-      const verdict = clientVerdict(result, {
+      const verdict = clientVerdict({ ...result, stderr: spec.errorText(result) }, {
         name: spec.word, describe: () => `${spec.doctorQuery} answered`, hidden: hiddenOf(secrets, forms(secrets[target.passwordEnv])), signal,
       });
       const advised = spec.doctorAdvice !== undefined && !result.timedOut && !signal.aborted;
@@ -726,7 +734,7 @@ export function sqlServiceKind(given) {
         `- Tool: \`${spec.tool.name}\` with \`target: "${target.name}"\` and one SQL statement in \`query\`.`,
         `- Allowed statements: ${describeAllow(target.allow)}`,
         ...blockedLine(target),
-        '- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E\'...\'`. Quote a string with single quotes and double a quote inside it.',
+        spec.textLine(target),
         '- In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name, a keyword such as `null`, or anything in brackets. `\\*` is the SQL star and `...` is the rest. Keywords and names are compared in lower case; a quoted string or name must match as written.',
         target.readOnly === false
           ? '- The user allowed changes on this target.'
