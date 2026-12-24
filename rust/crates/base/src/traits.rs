@@ -277,6 +277,8 @@ pub struct OpenFailed {
     pub error: String,
     /// The name of a saved password that the server got and may have refused.
     pub gave_secret: Option<String>,
+    /// A stop ended the open: nothing is said of the target.
+    pub late: bool,
 }
 
 impl From<String> for OpenFailed {
@@ -284,6 +286,7 @@ impl From<String> for OpenFailed {
         OpenFailed {
             error,
             gave_secret: None,
+            late: false,
         }
     }
 }

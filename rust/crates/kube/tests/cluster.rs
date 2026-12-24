@@ -395,6 +395,7 @@ impl SshConnections for Ssh {
             Err(OpenFailed {
                 error: "ssh exited with code 255".into(),
                 gave_secret: Some("P".into()),
+                late: false,
             })
         } else {
             Ok(Master {
