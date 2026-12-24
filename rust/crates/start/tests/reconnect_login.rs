@@ -646,7 +646,8 @@ async fn no_answer_within_the_wait_of_the_login_skips_the_target_and_start_runs_
 // A stop at a question or a wait of the login of a reconnect: the command sees the connection close, start ends at once,
 // no line of the target is written after CLOSING, CLOSED is the last line, raw mode is off and the port is free.
 async fn stopped_at(started: Started, pending: Asking, signal: Signal) -> Vec<Sent> {
-    let listener = pending.address().map(|address| listener_of(&address));
+    // In some cases the browser has answered and the listener is closed already.
+    let listener = pending.address().and_then(|address| Listening::find(port_of(&address)));
     let from = Instant::now();
     started.run.signals.send(signal);
     let (code, _, err) = started.run.ended().await;

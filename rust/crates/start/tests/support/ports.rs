@@ -54,9 +54,13 @@ pub struct Listening {
 impl Listening {
     /// The listeners of this program at `port`, which has at least one now.
     pub fn at(port: u16) -> Listening {
+        Listening::find(port).unwrap_or_else(|| panic!("nothing of this program listens at {port}"))
+    }
+
+    /// The same, or None when they are closed already.
+    pub fn find(port: u16) -> Option<Listening> {
         let sockets = listeners(port);
-        assert!(!sockets.is_empty(), "nothing of this program listens at {port}");
-        Listening { port, sockets }
+        (!sockets.is_empty()).then_some(Listening { port, sockets })
     }
 
     /// Whether every one of them is closed.
