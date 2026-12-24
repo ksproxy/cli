@@ -40,11 +40,11 @@ export function rawItems(raw, key, placesOf = everyPlace) {
 export const forwardItems = (raw, key) => rawItems(raw, key, forwardPlaces);
 
 // What is wrong with the text of an inventory file, valid JSON, in which a key stands twice at the top level or directly in
-// "targets" or "portforwards", or null. JSON.parse keeps the last of two equal keys and says nothing, so the targets,
+// "targets", "portforwards" or "kinds", or null. JSON.parse keeps the last of two equal keys and says nothing, so the targets,
 // port forwards, settings and protected files of the first would be gone without a message. The text names the key and
 // the place of the second, and no value.
 export function repeatedKeyProblem(text) {
-  const found = repeatedKey(text, ['targets', 'portforwards']);
+  const found = repeatedKey(text, ['targets', 'portforwards', 'kinds']);
   if (found === null) return null;
   const where = found.parent === null ? '' : ` in "${found.parent}"`;
   return `"${clip(found.key, MAX_KEY)}" is written twice${where}, again at line ${found.line}, column ${found.column}: put both into one`;

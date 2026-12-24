@@ -206,7 +206,7 @@ These forms are pinned by tests in `test/command-block.test.js`. In each, a rule
 
 ## Ping
 
-With `ping`, `ksproxy start` runs one command of your own to see that the target works, such as whether the CLI is still logged in.
+With `ping`, `ksproxy start` runs one command of your own to see that the target works. It can tell whether the CLI is still logged in.
 
 ```json
 {
@@ -221,14 +221,20 @@ With `ping`, `ksproxy start` runs one command of your own to see that the target
 
 Add the `allow` rules of the calls the agent may make, as on any target.
 
-- **The words.** `ping` is written as the agent writes a command: at most 4096 bytes, split on spaces and tabs, no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
-- **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it, with the first line that the program printed on standard error (else on standard output) as the reason.
-- **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line, and the next one that passes logs `UP`.
-- **It is your command.** It is not matched against `allow` or `block`, it is never reviewed, and it is not a call in the audit log. Calls of the agent are decided as without `ping`, also while the target is `DOWN`.
-- **It runs as a call runs:** the fixed `args` first, the private folder, the same environment and secrets, the output limit, and a time limit of 30 seconds. One ping of a target runs at a time.
-- **The line is shown** with every secret replaced by `[hidden]`, without control characters, and cut at 300 characters. When the ping did not end on its own (a time limit, the output limit), a last line without a line end is left out, since it can hold a part of a secret.
-- **`ksproxy doctor --command shop`** runs the ping once: `OK` with `ping passed`, or `FAIL` with the line.
-- **`ksproxy reconnect shop`** opens the target again, which runs the ping again.
+> [!IMPORTANT]
+> **No secret in `ping`.** The web page shows the words of `ping` as written. A secret belongs in `env`, not in `ping`.
+
+- **The words.** Write `ping` as the agent writes a command. It takes at most 4096 bytes, split on spaces and tabs, with no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
+- **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it.
+- **The reason** is the first line that the program printed on standard error, else on standard output. An empty line is passed over.
+- **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line. The next one that passes logs `UP` with `the ping passed`.
+- **It is your command.** It is not matched against `allow` or `block`, and it is never reviewed. It is not a call in the audit log. Calls of the agent are decided as without `ping`, also while the target is `DOWN`.
+- **It runs as a call runs.** The fixed `args` come first. It has the private folder, the environment and the secrets of a call. It has the output limit and a time limit of 30 seconds. A ping that prints more than the output limit fails.
+- **One at a time.** One ping of a target runs at a time.
+- **The line is shown** with every secret replaced by `[hidden]`. Colour codes and control characters are taken out. It is cut at 300 characters.
+- **A ping that was cut off** can end in a part of a secret. So after a time limit or the output limit, a last line without a line end is left out.
+- **`ksproxy doctor --command shop`** runs the ping once: `OK` with `ping passed`, or `FAIL` with the line. There the time limit is 29 seconds.
+- **`ksproxy reconnect shop`** ends a ping that still runs. It opens the target again, which runs the ping again.
 
 ## Examples
 

@@ -36,7 +36,12 @@ if (mode.stdout) process.stdout.write(mode.stdout);
 if (mode.stderr) process.stderr.write(mode.stderr);
 if (mode.echo) process.stderr.write('refused token ' + process.env.SHOP_TOKEN + ' here\\n');
 if (mode.kill) process.kill(process.pid, 'SIGKILL');
-if (mode.sleep) setTimeout(() => {}, 60000);
+// flood prints without end. late ends with 0 at once and leaves a child of its group that goes on printing.
+if (mode.flood) {
+  const more = () => { while (process.stdout.write('y'.repeat(65536))); process.stdout.once('drain', more); };
+  more();
+} else if (mode.late) require('node:child_process').spawn('sh', ['-c', 'sleep 0.05; exec yes'], { stdio: ['ignore', 'inherit', 'inherit'] }).unref();
+else if (mode.sleep) setTimeout(() => {}, 60000);
 else process.exitCode = mode.code || 0;
 `, { mode: 0o755 });
   const api = {
@@ -139,7 +144,7 @@ test('a ping that fails skips the target with the first line of standard error, 
   const cases = [
     [{ code: 2, stderr: '\nnot logged in\nsecond\n', stdout: 'other\n' }, 'not logged in'],
     [{ code: 2, stdout: 'no session\nmore\n' }, 'no session'],
-    [{ code: 2, stderr: '\u001b[31mred\u0007 line\n' }, '[31mred  line'],
+    [{ code: 2, stderr: '\u001b[31mred\u0007 line\n' }, 'red  line'],
     [{ code: 2, echo: true }, 'refused token [hidden] here'],
     [{ code: 3 }, 'the ping exited with code 3'],
   ];
@@ -180,7 +185,7 @@ test('a ping on the timer logs DOWN once, then UP once, with the secret hidden',
   const seen = w.cli.runs().length;
   await waitFor(() => w.cli.runs().length >= seen + 2, 10000, 'two more pings');
   w.cli.mode({});
-  await waitFor(() => /shop +UP +the call service is back/.test(run.proc.stderr.text), 10000, 'the UP line');
+  await waitFor(() => /shop +UP +the ping passed/.test(run.proc.stderr.text), 10000, 'the UP line');
   assert.equal(counted(run.proc.stderr.text, ' DOWN '), 1);
   assert.equal(await stopWith(run), 0);
   assert.ok(!(run.proc.stdout.text + run.proc.stderr.text + fs.readFileSync(w.auditLog, 'utf8')).includes(SECRET));
@@ -251,13 +256,13 @@ test('the ping has a time limit, stops with the signal, and keeps to the output 
     env, secrets: {}, timeoutMs, signal: signal ?? new AbortController().signal,
   });
   cli.mode({ sleep: true });
-  assert.deepEqual(await check(300), { ok: false, detail: 'the ping did not finish within 0.3 seconds' });
+  assert.deepEqual(await check(300), { ok: false, detail: 'the ping did not finish within 0.27 seconds' });
   cli.mode({ sleep: true, stderr: 'waiting for the server\n' });
   assert.deepEqual(await check(2000), { ok: false, detail: 'waiting for the server' });
   const stop = new AbortController();
   stop.abort();
   assert.equal((await check(30000, stop.signal)).ok, false);
-  cli.mode({ stdout: 'y'.repeat(400000) });
+  cli.mode({ flood: true });
   const flooded = await check(30000);
   assert.deepEqual(flooded, { ok: false, detail: 'the ping printed more than the output limit' });
   cli.mode({ sleep: false, code: 0 });
@@ -320,7 +325,7 @@ test('a ping that did not end on its own never shows an unfinished last line, wh
     env, secrets: { TOKEN: SECRET }, timeoutMs: 1500, signal: new AbortController().signal,
   });
   cli.mode({ sleep: true, stderr: `token ${SECRET.slice(0, 12)}` });
-  assert.deepEqual(await check(), { ok: false, detail: 'the ping did not finish within 1.5 seconds' });
+  assert.deepEqual(await check(), { ok: false, detail: 'the ping did not finish within 1.35 seconds' });
   cli.mode({ sleep: true, stderr: `waiting\ntoken ${SECRET.slice(0, 12)}` });
   assert.deepEqual(await check(), { ok: false, detail: 'waiting' });
   cli.mode({ code: 2, stderr: 'no newline at the end' });
@@ -335,4 +340,146 @@ test('a ping that a signal ends says so', async () => {
   assert.deepEqual(await commandKind.doctor(opened, { env, secrets: {}, signal: new AbortController().signal }), {
     ok: false, detail: 'the ping ended without an exit code',
   });
+});
+
+test('a ping that printed more than the output limit fails, also when the program ended with 0', async () => {
+  const cli = standIn(tempDir('ks-ping-'));
+  cli.mode({ late: true });
+  const env = { PATH: process.env.PATH, KSPROXY_STATE_DIR: tempDir('ks-ping-state-') };
+  const opened = { target: { ...one({ ping: 'status' }), program: cli.file }, program: cli.file };
+  const result = await commandKind.doctor(opened, { env, secrets: {}, signal: new AbortController().signal });
+  assert.equal(result.ok, false);
+});
+
+async function reconnectWithHungPing() {
+  const w = await world();
+  const run = launch(w, { command: ['shop'] }, FAST);
+  await ready(run);
+  w.cli.mode({ sleep: true });
+  w.cli.clear();
+  await waitFor(() => w.cli.runs().length === 1, 10000, 'a ping that hangs');
+  w.cli.mode({});
+  const messages = [];
+  const began = Date.now();
+  assert.deepEqual(await askControl(controlSocketPath(w.env), 'shop', (m) => messages.push(m)), { end: 0 });
+  return {
+    w, run, messages, took: Date.now() - began,
+  };
+}
+
+test('a reconnect ends the ping of the old entry that still runs, so it is quick', async () => {
+  const { w, run, took } = await reconnectWithHungPing();
+  assert.ok(took < 10000, `the reconnect took ${took} ms`);
+  await waitFor(() => !alive(w.cli.runs()[0].pid), 5000, 'the old ping to be gone');
+  assert.equal(await stopWith(run), 0);
+});
+
+test('a stop soon after a reconnect with a hung ping is quick', async () => {
+  const w = await world();
+  const run = launch(w, { command: ['shop'] }, FAST);
+  await ready(run);
+  w.cli.mode({ sleep: true });
+  w.cli.clear();
+  await waitFor(() => w.cli.runs().length === 1, 10000, 'a ping that hangs');
+  w.cli.mode({});
+  const asked = askControl(controlSocketPath(w.env), 'shop', () => {}).catch(() => {});
+  await new Promise((resolve) => { setTimeout(resolve, 700); });
+  const began = Date.now();
+  assert.equal(await stopWith(run), 0);
+  assert.ok(Date.now() - began < 10000, `the stop took ${Date.now() - began} ms`);
+  await asked;
+});
+
+test('after three reconnects one timer pings the target', async () => {
+  const w = await world();
+  const run = launch(w, { command: ['shop'] }, { limits: { pingSecondMs: 100 } });
+  await ready(run);
+  for (let i = 0; i < 3; i += 1) assert.deepEqual(await askControl(controlSocketPath(w.env), 'shop', () => {}), { end: 0 });
+  w.cli.clear();
+  // One timer of 500 ms gives at most 5 pings in 2.4 seconds; four timers would give about 16.
+  await new Promise((resolve) => { setTimeout(resolve, 2400); });
+  const count = w.cli.runs().length;
+  assert.ok(count >= 1 && count <= 6, `${count} pings`);
+  assert.equal(await stopWith(run), 0);
+});
+
+test('doctor itself shows the line of a ping that hangs, before its own time limit', async () => {
+  const w = await world();
+  w.cli.mode({ sleep: true, stderr: 'waiting for the login\n' });
+  const proc = fakeProcess();
+  const code = await main(['doctor', '--command', 'shop'], w.env, { process: proc, limits: { checkMs: 3000 } });
+  assert.equal(code, 1, proc.stdout.text);
+  assert.match(proc.stdout.text, /cmd +shop +FAIL +waiting for the login/);
+});
+
+test('a ping that cannot run at all skips the target at open, and logs DOWN on the timer', async () => {
+  const state = tempDir('ks-ping-state-');
+  fs.writeFileSync(path.join(state, 'run'), '');
+  const cli = standIn(tempDir('ks-ping-'));
+  const env = { PATH: process.env.PATH, KSPROXY_STATE_DIR: state };
+  const opened = await commandKind.open({ ...one({ ping: 'status' }), program: cli.file }, { env, secrets: {}, signal: new AbortController().signal });
+  assert.deepEqual(opened, { ok: false, error: 'the ping could not run' });
+  const w = await world();
+  const run = launch(w, { command: ['shop'] }, FAST);
+  await ready(run);
+  const folder = path.join(w.env.KSPROXY_STATE_DIR, 'run');
+  // The folder can be made again by a ping between the two steps, so both are tried until the file stands.
+  await waitFor(() => {
+    try {
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.writeFileSync(folder, '');
+      return true;
+    } catch {
+      return false;
+    }
+  }, 5000, 'the file in place of the folder');
+  await waitFor(() => /shop +DOWN +the ping could not run/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+  assert.equal(await stopWith(run), 0);
+});
+
+test('the UP line after a failed ping says that the ping passed', async () => {
+  const w = await world();
+  const run = launch(w, { command: ['shop'] }, FAST);
+  await ready(run);
+  w.cli.mode({ code: 1, stderr: 'gone\n' });
+  await waitFor(() => /shop +DOWN +gone/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+  w.cli.mode({});
+  await waitFor(() => /shop +UP +the ping passed/.test(run.proc.stderr.text), 10000, 'the UP line');
+  assert.doesNotMatch(run.proc.stderr.text, /the call service is back/);
+  assert.equal(await stopWith(run), 0);
+});
+
+test('the line: colour codes taken out whole, the next line when the first is empty, secrets hidden once more', async () => {
+  const cli = standIn(tempDir('ks-ping-'));
+  const env = { PATH: process.env.PATH, KSPROXY_STATE_DIR: tempDir('ks-ping-state-') };
+  const opened = { target: { ...one({ ping: 'status' }), program: cli.file }, program: cli.file };
+  const line = async (mode, secrets = {}) => {
+    cli.mode({ code: 2, ...mode });
+    return (await commandKind.doctor(opened, { env, secrets, signal: new AbortController().signal })).detail;
+  };
+  const esc = '\u001b';
+  assert.equal(await line({ stderr: `${esc}[1;31mnot logged in${esc}[0m\n` }), 'not logged in');
+  assert.equal(await line({ stderr: `${esc}[0m\n\u0007\nsecond line\n` }), 'second line');
+  assert.equal(await line({ stderr: `${esc}[0m\n`, stdout: 'on standard output\n' }), 'on standard output');
+  assert.equal(await line({ stderr: 'token pass\tword here\n' }, { TOKEN: 'pass word' }), 'token [hidden] here');
+  assert.equal(await line({ stderr: 'not logged in\r\nsecond line\r\nthird\r\n' }), 'not logged in');
+  assert.equal(await line({ stderr: 'reason\t\nsecond\n' }), 'reason');
+  assert.equal(await line({ stderr: `token pass${esc}[31mword here\n` }, { TOKEN: 'password' }), 'token [hidden] here');
+});
+
+test('the ping example of the page of the kind loads, and its ping passes and fails as the page says', async () => {
+  const page = fs.readFileSync(fileURLToPath(new URL('../docs/kinds/command.md', import.meta.url)), 'utf8');
+  const entry = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(page.slice(page.indexOf('\n## Ping')))[1]);
+  const cli = standIn(tempDir('ks-ping-'));
+  const [target] = validateInventory({ command: [{ ...entry, program: cli.file }] }).command;
+  const env = { PATH: process.env.PATH, KSPROXY_STATE_DIR: tempDir('ks-ping-state-') };
+  const secrets = { [target.env.SHOP_TOKEN]: SECRET };
+  const open = () => commandKind.open(target, { env, secrets, signal: new AbortController().signal });
+  assert.equal((await open()).ok, true);
+  assert.deepEqual(cli.runs()[0].argv, ['--region', 'eu', 'status', '--quick']);
+  cli.mode({ code: 1, stderr: 'not logged in\n' });
+  assert.deepEqual(await open(), { ok: false, error: 'not logged in' });
+  assert.equal(commandKind.probeEvery({ target }), 60);
+  assert.equal(commandKind.upMessage({ target }), 'the ping passed');
+  assert.equal(commandKind.upMessage({ target: one({}) }), null);
 });

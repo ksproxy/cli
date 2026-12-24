@@ -763,7 +763,7 @@ flowchart TD
 
 ### 5a.2 ownTimer
 
-A slot whose kind gives an interval in `probeEvery` (a `command` target with `ping`) has a timer of its own, apart from the round, so that a slow ping holds up no other target. `startHealth` starts it, and `healthItem` again for the new entry of a reconnect. A stop clears every timer and waits for the checks that run; their signal ends the program.
+A slot whose kind gives an interval in `probeEvery` (a `command` target with `ping`) has a timer of its own, apart from the round, so that a slow ping holds up no other target. `startHealth` starts it, and `healthItem` again for the new entry of a reconnect. A stop clears every timer and waits for the checks that run. The signal of a check fires at a stop, and when a reconnect of its slot begins (`beginReconnect` aborts the `cut` of the old item), which ends the program.
 
 ```mermaid
 flowchart TD
@@ -811,7 +811,8 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 | `ssh` | `connection is back` | `connection lost` |
 | `kubernetes` | `connection is back` | `proxy is not answering` |
 | `local` | `folder is back` | `folder is gone` |
-| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
+| `http`, `command` without `ping`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
+| `command` with `ping` (`upMessage`) | `the ping passed` | the line of the ping |
 | `sqlite` | `select 1 answers again` | `select 1 did not answer` for the state `down`, else the state itself |
 | `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or the fixed text of the failed health check: `the MCP server did not answer a ping` or `the MCP server did not answer server/discover` (no answer), `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N` (a status that is not 2xx); a 2026-07-28 server gets `server/discover`, which that version has in place of `ping` |
 
@@ -1093,7 +1094,7 @@ This diagram shows what each part of `start` does with a slot in each state.
 flowchart TD
     S1{"the state of the slot?"}
     S1 -->|"open"| O1["in session.json, AGENT.md and the files of its kind. Health check: probed, passed over while its item is refused.<br/>A brokered call runs. A reconnect starts. Cleanup closes its entry"]
-    S1 -->|"connecting"| C1["in session.json with the state connecting when it was open before, else in no record.<br/>Health check: passed over, and the result of a check that began before is dropped, the generation changed.<br/>A new brokered call: REFUSE target reconnecting, at once, no call_start. A brokered call already running: at most callWaitMs, then cut, target reconnected.<br/>A second reconnect: NAME is being connected again already, end 1.<br/>A stop: the open sees its stop signal, cleanup waits for the reconnect, then closes what is open"]
+    S1 -->|"connecting"| C1["in session.json with the state connecting when it was open before, else in no record.<br/>Health check: passed over, the probe of the old item ended, and the result of a check that began before is dropped, the generation changed.<br/>A new brokered call: REFUSE target reconnecting, at once, no call_start. A brokered call already running: at most callWaitMs, then cut, target reconnected.<br/>A second reconnect: NAME is being connected again already, end 1.<br/>A stop: the open sees its stop signal, cleanup waits for the reconnect, then closes what is open"]
     S1 -->|"skipped"| K1["only in selected of session.json. Health check: passed over.<br/>A brokered call: REFUSE target not open. A reconnect starts. A stop: nothing to close"]
 ```
 
@@ -3877,8 +3878,8 @@ flowchart TD
     L1["sessionLines of a live session"] --> L2["the header, see below"]
     L2 --> L2a["lineSubjects: the order of the lines, see the src/log-read.js section"]
     L2a --> L3{"next subject is a selected target without a record?"}
-    L3 -->|"yes"| L13["the line: skipped, one space, the label of its kind and its name.<br/>It does not change whether all are up"]
-    L3 -->|"no"| L3a["targetState with the environment of that session"]
+    L3 -->|"yes"| L13["the line: skipped, one space, the label of its kind, found in kindsOfSession of the session, and its name.<br/>It does not change whether all are up"]
+    L3 -->|"no"| L3a["targetState, or the one of the host, with the environment of that session and its kinds"]
     L3a --> L4{"it throws, as for a target that is not an object?"}
     L4 -->|"yes"| L9["null: the file is malformed"]
     L4 -->|"no"| L5{"the state is a text?"}
@@ -3922,13 +3923,12 @@ flowchart TD
     LS2 -->|"yes"| LS3["usage error, 2: unknown option: WORD"]
     LS2 -->|"no"| LS4{"more than one word?"}
     LS4 -->|"yes"| LS5["usage error, 2: list takes at most one kind"]
-    LS4 -->|"no"| LS6{"a word, and neither kindByKey nor kindByCliName finds it?"}
-    LS6 -->|"yes"| LS7["usage error, 2: unknown kind: WORD"]
-    LS6 -->|"no"| LS8{"named: --project was given, NAME or default?"}
+    LS4 -->|"no"| LS6["the kind of the word by kindByKey or kindByCliName; a word of no kind of ksproxy may be a kind of an inventory"]
+    LS6 --> LS8{"named: --project was given, NAME or default?"}
     LS8 -->|"yes"| LS9["the one project: NAME, or the default inventory"]
     LS8 -->|"no"| LS10["projectFileNames of the environment, in src/projects.js, and the default inventory first when inventory.json exists"]
     LS10 --> LS11{"no project at all and no problem with the folder?"}
-    LS11 -->|"yes"| LS12["print on stderr: no inventory, a dash, run: ksproxy init, 1"]
+    LS11 -->|"yes"| LS12["a word of no kind of ksproxy: usage error, 2: unknown kind: WORD<br/>else print on stderr: no inventory, a dash, run: ksproxy init, 1"]
     LS11 -->|"no"| LS13{"the folder could not be read?"}
     LS13 -->|"yes"| LS14["print on stderr: cannot read FOLDER: and the error, the exit code will be 1"]
     LS13 -->|"no"| LS15["continues in: list, the projects"]
@@ -3940,11 +3940,13 @@ flowchart TD
 flowchart TD
     LP1["list, the projects: next project, loadInventory of its file with initCommand, then projectLines, see below"] --> LP2{"loadInventory throws?"}
     LP2 -->|"yes"| LP3["print its message on stderr, as it is for --project, else after project NAME: with default for the default inventory, the exit code will be 1"]
-    LP2 -->|"no"| LP4["print the lines of projectLines, count the project when it gave any line"]
+    LP2 -->|"no"| LP4["the kind of a word of no kind of ksproxy, in kindsOf of this inventory: none, then no line.<br/>Else print the lines of projectLines, count the project when it gave any line"]
     LP3 --> LP5{"more projects?"}
     LP4 --> LP5
     LP5 -->|"yes"| LP1
-    LP5 -->|"no"| LP6{"a kind was asked for, no project gave a line and nothing failed?"}
+    LP5 -->|"no"| LP9{"a word that no inventory has as a kind, and nothing failed?"}
+    LP9 -->|"yes"| LP10["usage error, 2: unknown kind: WORD"]
+    LP9 -->|"no"| LP6{"a kind was asked for, no project gave a line and nothing failed?"}
     LP6 -->|"yes"| LP7["print no KIND targets, with the key of the kind"]
     LP6 -->|"no"| LP8["OK: 1 when anything failed, else 0"]
     LP7 --> LP8
@@ -3956,7 +3958,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    PL1["projectLines of a name, a validated inventory and the kind to show or null"] --> PL2["the kinds of KINDS, in order, that have at least one target, and are the asked kind when one is asked;<br/>the port forwards, forwardsOf of src/portforward.js, only when no kind is asked"]
+    PL1["projectLines of a name, a validated inventory and the kind to show or null"] --> PL2["the kinds of kindsOf of the inventory, in order, that have at least one target, and are the asked kind when one is asked;<br/>the port forwards, forwardsOf of src/portforward.js, only when no kind is asked"]
     PL2 --> PL3{"no such kind and no port forward?"}
     PL3 -->|"yes, and no kind was asked"| PL4["OK: project NAME, then two spaces and (no targets)"]
     PL3 -->|"yes, a kind was asked"| PL5["OK: no line, the project is left out"]
@@ -3986,15 +3988,19 @@ With no other inventory file and no other live session, which is the case of a u
 
 ```mermaid
 flowchart TD
-    C1["check KIND NAME WORDS, after takeProject took the flag before the kind"] --> C2{"kindByCliName finds KIND: the flag of a kind, or the key of a kind without a flag, NAME given and at least one word?"}
+    C1["check KIND NAME WORDS, after takeProject took the flag before the kind"] --> C2{"KIND, NAME and at least one word given?"}
     C2 -->|"no"| C3["usage error, 2: the message reads usage: ksproxy check [--project NAME], checkKinds with cliName of every kind, then name and command words"]
-    C2 -->|"yes"| CP{"NAME starts with --project? A target name never starts with a dash"}
+    C2 -->|"yes"| CF{"KIND is no kind of ksproxy, and there is no inventory file?"}
+    CF -->|"yes"| C3
+    CF -->|"no"| CP{"NAME starts with --project? A target name never starts with a dash"}
     CP -->|"yes"| CQ["usage error, 2: --project must come before the kind: ksproxy check --project NAME, kind, name and command"]
     CP -->|"no"| C4["loadInventory of the inventory file of the project, with initCommand as the hint"]
     C4 --> C5{"thrown?"}
     C5 -->|"InventoryError"| C6["print it, 2"]
     C5 -->|"any other error"| C7["rethrown"]
-    C5 -->|"no"| C8{"a target of that kind with that name?"}
+    C5 -->|"no"| CK{"kindByCliName finds KIND in kindsOf of the inventory: the flag of a kind, or the key of a kind without one?"}
+    CK -->|"no"| C3
+    CK -->|"yes"| C8{"a target of that kind with that name?"}
     C8 -->|"no"| C9["print unknown KIND target NAME and known: the names joined by comma and space, or none when the kind has no targets, 2"]
     C8 -->|"yes"| W1["targetWarnings of the kind and the target, in the src/checks.js section: ruleWarnings of the kind when it has it, else allowWarnings of its allow list"]
     W1 --> W2{"a rule at index N has a warning?"}
@@ -4647,7 +4653,7 @@ flowchart TD
 
 ## src/inventory.js
 
-Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles` and `secrets`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes, in the form of `credentials` (`inNewForm`); a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
+Reads and validates an inventory file, inventory.json or projects/NAME.json for a project (`loadInventory`, `validateInventory`) and throws an `InventoryError` that names the entry and field. A file has one of two forms: the kinds under `targets`, as `ksproxy init` writes them, or the kinds at the top level, the older form. `kindLists` finds the form and refuses a file that mixes them, with the text of `leftText` for the kinds that are left at the top level; everything after it is the same for both, so both give the same inventory. Before that, `loadInventory` refuses a file in which a key stands twice at the top level, directly in `targets`, `portforwards` or `kinds`, since `JSON.parse` would drop the first one without a word (`repeatedKeyProblem` of `src/raw-inventory.js`). The key `kinds` holds the kinds of the owner: `checkKinds` checks each with `checkedKind` of `src/kinds/own.js`, the loop goes over them after those of ksproxy, and `keepKinds` keeps them beside the inventory, so that `kindsOf` gives them. `namedSecrets` gets the list from `validateInventory`, so that the variables of their targets count as credentials. `SETTINGS` holds the keys of the whole file, `reviewers`, `extraCaFiles`, `secrets` and `kinds`, which stand at the top level in both forms, as the section of the port forwards does, `portforwards` (`SECTION_KEY` of `src/portforward.js`), which `kindLists` refuses inside `targets` with a text of its own. The readers of a file that is not checked use `rawItems` of `src/raw-inventory.js` instead. `sampleInventory` builds, from the `sample` of each kind in list order, what `ksproxy init` writes, in the form of `credentials` (`inNewForm`); a kind whose sample is empty (`sqlite`) gets no list there. Each kind validates its own entries; those checks are drawn in the section of the kind. The `reviewers` block and each target's `review` are checked as drawn in "Reviewers and the review of a target". The `extraCaFiles` list, the CA files of a proxy that every TLS connection trusts as well, is checked by `checkExtraCaFiles`; `src/trust.js` reads the files. The `secrets` key, a command for the value of a variable, is checked by `checkSecrets` after the kinds, against the names that `credentialVariables` gives; `credentialVariables` lives here, and `src/start.js`, `src/start-many.js` and `src/doctor.js` import it from this file.
 
 `validateInventory` also keeps, per inventory it gave, what `credentialRefs` of `src/credentials.js` found. `referencesOf` gives the references for `lookup`, `credentialFiles` the files of the `file` sources, `oldFieldWarnings` the warnings of one entry and `sharedOldFieldWarnings` those of the reviewers and port forwards, each with its name; `credentialsOf` throws for a copy. `namedSecrets` lists what holds a credential, names and references alike, and `credentialVariables` turns them into variable names with `secretNameOf`.
 
@@ -4695,7 +4701,9 @@ flowchart TD
     L6 -->|"yes"| V1["validateInventory"]
     V1 --> V2{"an object?"}
     V2 -->|"no"| E4["ERROR: top level must be an object"]
-    V2 -->|"yes"| V3["kindLists of the file, see the next diagram: the object that holds the list of each kind"]
+    V2 -->|"yes"| VK["checkKinds of the kinds key: none when left out, else one kind for each entry, each by checkedKind"]
+    VK -->|"refused"| E10["ERROR: inventory: kinds: must be an object, or the text of checkedKind"]
+    VK -->|"OK"| V3["kindLists of the file and the kinds, see the next diagram: the object that holds the list of each kind"]
     V3 -->|"refused"| E5["ERROR: the text of kindLists"]
     V3 -->|"OK"| V7["reviewers first, then checkExtraCaFiles, see the diagrams below,<br/>then one seenNames map for the whole file, shared by the port forwards and the targets,<br/>then checkSection of the portforwards section with heldByTargets of that object, see the src/portforward.js section"]
     V7 --> V5["then for each kind in list order and each of its entries: checkCommon, then one entry, see the diagram below.<br/>Before the first kind that is not ssh or kubernetes: settleForwards, the routes of the port forwards,<br/>each kept as frozenRoute under portforward:NAME"]
@@ -4707,7 +4715,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen), the keys of SETTINGS and portforwards?"}
+    K1["kindLists of a file that is an object, and the kinds: those of ksproxy, then its own"] --> K2{"only targets, the key of each of these kinds, the keys of SETTINGS and portforwards?"}
     K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
     K2 -->|"yes"| K3{"targets given?"}
     K3 -->|"no: the older form"| K4["the lists are in the file itself"]
@@ -9706,7 +9714,7 @@ What is read of an inventory file before it is checked. `rawItems` is the one pl
 - `placesOfForms`, for the web page: the top level and `targets`, the places of the two forms. No port forward and no object of another meaning ever shows as a target.
 - `forwardPlaces`, through `forwardItems` of a file and the key of a kind: the lists of the port forwards alone, for what only they have, the `localPort` that `usedPorts` of `src/projects.js` reads.
 
-`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level, directly in `targets` or directly in `portforwards`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
+`repeatedKeyProblem` says what is wrong with the text of a file in which a key stands twice at the top level, directly in `targets`, `portforwards` or `kinds`. `loadInventory` refuses such a file with it, and `readOthers` takes it as a file that cannot be read. A key that stands twice deeper, as a field in one entry, is not looked at. A key longer than `MAX_KEY`, 64, is clipped.
 
 ```mermaid
 flowchart TD
@@ -9719,9 +9727,9 @@ flowchart TD
     I1["itemsAt of a holder and a key"] --> I2{"the holder is an object, and its key holds a list?"}
     I2 -->|"yes"| I3["that list"]
     I2 -->|"no"| I4["an empty list"]
-    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, targets and portforwards, see src/json-place.js: null?"}
+    K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, targets, portforwards and kinds, see src/json-place.js: null?"}
     K2 -->|"yes"| K3["OK: null"]
-    K2 -->|"no"| K4["KEY is written twice, in targets or in portforwards when it stands there, again at line N, column M: put both into one"]
+    K2 -->|"no"| K4["KEY is written twice, in targets, portforwards or kinds when it stands there, again at line N, column M: put both into one"]
 ```
 
 ## src/portforward-cli.js
@@ -12054,7 +12062,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    C1["chooseTargets of inventory, options"] --> C2{"--all?"}
+    C1["chooseTargets of inventory, options: the kinds below are those of kindsOf of the inventory"] --> C2{"--all?"}
     C2 -->|"yes"| C3["OK: every target of every kind, under each kind's key, and the ports of the owner under FORWARD_KEY"]
     C2 -->|"no"| C4{"namesByKind of the options gives names for some kind: a kind flag, or named from startMany or doctor?"}
     C4 -->|"yes, or ports of the owner named"| C5["pickByName for each kind in list order, with its cliName as the label: its flag, or the key of a kind without one,<br/>then for the ports of the owner under FORWARD_KEY: --portforward, or named from startMany,<br/>first withoutLocalPort: an entry of the section without localPort"]
@@ -12097,7 +12105,7 @@ flowchart TD
 
 ### namesByKind, stopSignals and sayAbout
 
-`namesByKind` reads the target names of the options by kind key, so that no step after the command line needs a flag: `startMany` hands the picks of each project to its `start`, and `doctor` its target names, as `named`, which reaches a kind without a flag too. `stopSignals` gives each `open` its `ctx.signal`, one signal per target so that no signal gathers the listeners of many targets; `requestStop` fires them. A reconnect drops the signal of the entry it closed, and the signal of an open that failed, so that the list does not grow with each reconnect. `sayAbout` gives each `open` its `ctx.say`.
+`namesByKind` reads the target names of the options by kind key, for the kinds it is given (`KINDS` when left out), so that no step after the command line needs a flag: `startMany` hands the picks of each project to its `start`, and `doctor` its target names, as `named`, which reaches a kind without a flag too. `stopSignals` gives each `open` its `ctx.signal`, one signal per target so that no signal gathers the listeners of many targets; `requestStop` fires them. A reconnect drops the signal of the entry it closed, and the signal of an open that failed, so that the list does not grow with each reconnect. `sayAbout` gives each `open` its `ctx.say`.
 
 ```mermaid
 flowchart TD
@@ -12187,7 +12195,7 @@ In `start`, the parts come from `openOptions` of the slot of the target: `open` 
 
 ```mermaid
 flowchart TD
-    P1["prepareTargets of selection and env"] --> P2["prepare of each kind in list order that has it, with the selected targets of that kind and env, else an empty map"]
+    P1["prepareTargets of selection, env and the kinds, KINDS when left out"] --> P2["prepare of each kind in list order that has it, with the selected targets of that kind and env, else an empty map"]
     P2 --> P3{"a selected target has a review?"}
     P3 -->|"yes"| P4["reviewSocketPath of env"]
     P3 -->|"no"| P5{"a target of a brokered kind selected?"}
@@ -12384,6 +12392,8 @@ flowchart TD
 
 `start` keeps its whole selection as slots, one per selected target, in selection order: the kinds in list order, then the selected targets of each kind in inventory order. That is the order of the opens, of the records, of `session.json`, of `AGENT.md` and of the health rounds. A slot is `{ kind, target, key, route, prepared, state, opened, secrets, signal, record, item, refusal, generation, warnings, earlier }`: `kind` is the kind object, `key` is `KIND:NAME` with the kind key, `route` and `prepared` are what the run found for the target before any open. `state` is `skipped` until the open loop opens the target, then `open`. After the open loop only `reconnect` changes it: `connecting` while it runs, then `open` or `skipped` (Part 1, diagram 9.1). `opened`, `secrets`, `signal` (the stop signal given to that open) and `refusal` are set when the target opens, `record` when the records are made (diagram 2d.2) and `item` when the health loop starts (diagram 5a); a reconnect sets them for its new entry, or sets them all to null when its open failed. `generation` is 0 and grows by one at each reconnect, so that a health check that began before the reconnect drops its result (Part 1, diagram 5a.1). `warnings` is an empty list; `openedAgain` sets it to the texts of the `WARN` lines that can be the result of its reconnect (Part 1, diagram 9.3). `earlier` is an empty list too; `openedAgain` sets it to the texts that the command gets before its result: the earlier ones of `warnings` and the warnings of short secrets of that open. A slot that is skipped is in no record, no file of its kind, no call map and no health round; it is in `selected` of `session.json` only.
 
+The kinds of a run are `kindsOf` of its inventory, the same objects for the whole run. The call service, the review service and the rule tester of the page get them too. The health loop and `ksproxy status` give `targetState` these kinds, so that a target of an own kind without a ping is not read as an error. `session.json` gets `kinds` (`sessionKinds`: name, label and description of each own kind of the selection), and no such field without one. `chosenNames` and `routesOf` go over the same kinds, and the item of a target for the screen of `--interactive` has `base` when its kind has one.
+
 `openOptions` makes the parts that `openTarget` gets for the target of one slot, in one place, with the `lookup` its caller gives: the open loop gives the sources of the run, about the target, and a reconnect gives none, as `openFresh` gives the lookup of `credentialsOf`, and says that it is a reconnect, so that its lines go through `reconnectLine` (nothing once `quiet` is set) and its `say` through `reconnectSay`. `healthItem` makes the health item of an open slot, for `startHealth` and for a reconnect.
 
 ```mermaid
@@ -12398,7 +12408,7 @@ flowchart TD
     O5 --> O5c["countEntries of the new entry: the opened entries of the open slots of its kind in selection order, the new entry in the place of this slot.<br/>What the next write of the files of the kind holds, so at a reconnect the other open slots count"]
     O5c --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
     O6 --> O7["the open loop, when openTarget gave an entry: the slot becomes open. A reconnect makes it open itself, diagram 9.3"]
-    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry,<br/>the interval of probeEvery or none, and the signal of the slot"]
+    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry,<br/>the interval of probeEvery or none, and a signal of the slot's signal or the item's own cut"]
     H2 --> H3["kept in the slot and in its refusal"]
     H3 --> H4["its old timer cleared; once health runs, ownTimer for an interval, diagram 5a.2"]
 ```
@@ -14359,7 +14369,7 @@ The entries of one project, and the line of each:
 ```mermaid
 flowchart TD
     E1["sources: the variables held and the refs, no question, no command"] --> E2["each reviewer, then each target, then each new port forward"]
-    E2 --> E3["its credentials: itemsOf of a target, and loginItems of the tunnel of its route;<br/>loginItems and the kubeconfig of a new cluster for a port forward; envItems for the variables of a command or local mcp"]
+    E2 --> E3["its credentials: itemsOf of a target by baseOf of its kind, so an own kind reads env as command does, and loginItems of the tunnel of its route;<br/>loginItems and the kubeconfig of a new cluster for a port forward; envItems for the variables of a command or local mcp"]
     E3 --> E4["checkItem of each, in order"]
     E4 --> E4b["no error so far and every value read: refuses, the valueProblem of the kind"]
     E4b --> E5{"any error?"}
@@ -15427,7 +15437,7 @@ flowchart TD
     D2 -->|"yes"| D4["ok false, detail that error,<br/>control characters made spaces, at most 300 characters"]
     D2 -->|"no"| D3{"a ping?"}
     D3 -->|"no"| D5["ok true, detail program found"]
-    D3 -->|"yes"| D6["runPing with the time limit and signal of the context"]
+    D3 -->|"yes"| D6["runPing with the signal of the context, and its time limit less 1 s, or a tenth when that is less"]
     D6 --> D7["ok true, detail ping passed, or ok false with its line"]
 ```
 
@@ -15440,10 +15450,11 @@ flowchart TD
     P0["probe of the recorded target: env, secrets, opened, signal"] --> R1["runPing of the opened entry: at most 30 seconds"]
     R1 --> O1["oneAtATime by state folder and name: wait for the ping before"]
     O1 --> R2["perform with the words of splitCommand, the output limit and 32 KiB"]
-    R2 --> R3{"exit code 0 and not timed out?"}
+    R2 -->|"throws"| R6["the line: the ping could not run"]
+    R2 --> R3{"exit code 0, not timed out, not over the output limit?"}
     R3 -->|"yes"| R4["null: probe gives up"]
-    R3 -->|"no"| L1["pingLine: standard error, else standard output, secrets and forms hidden.<br/>A stream that did not end on its own loses a last line without a line end"]
-    L1 --> L2["first line, control characters made spaces, at most 300 characters"]
+    R3 -->|"no"| L1["pingLine of each stream: hide secrets and forms, take out colour codes,<br/>control characters made spaces, hide once more. A cut stream loses its unfinished last line"]
+    L1 --> L2["the first line that is not empty, standard error before standard output, at most 300 characters"]
     L2 --> L3{"empty?"}
     L3 -->|"no"| L4["probe gives ping: and the line, which downMessage gives back"]
     L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>ended without an exit code, or exited with code N"]
@@ -15475,7 +15486,7 @@ flowchart TD
 
 ## src/kinds/own.js
 
-The kinds that the owner defines in the inventory. `KINDS` stays the list of the kinds of ksproxy and never changes: each reader takes its list from what it reads. An own kind is a `command` kind (`base`) under the name of the owner, with no flag, no sample and no `reapStale`, since it runs its programs in the folder of `command`. `OWN_NAME` and `OWN_LABEL` are the patterns of a name and a label. A name of a kind of ksproxy (a key, a flag or a label) and a word that the file or the code uses (`RESERVED`) is no own name; a label of a kind of ksproxy is no own label.
+The kinds that the owner defines in the inventory. `KINDS` stays the list of the kinds of ksproxy and never changes: each reader takes its list from what it reads. An own kind is a `command` kind (`base`) under the name of the owner, with no flag, no sample and no `reapStale`, since it runs its programs in the folder of `command`. `OWN_NAME` and `OWN_LABEL` are the patterns of a name and a label. A name of a kind of ksproxy (a key, a flag or a label: `ofKsproxy`) and a word that the file or the code uses (`RESERVED`) is no own name; a label of a kind of ksproxy, or `PORT_LABEL`, the kind column of the ports of the owner, is no own label (`isKindLabel`).
 
 ### ownKind
 
@@ -15493,6 +15504,24 @@ flowchart TD
     V3 -->|"no"| V5["the value as it is, so that it is refused"]
     V4 --> V6["validate of the command kind with program, those args, ping and pingEvery"]
     V5 --> V6
+```
+
+### checkedKind
+
+The kind of one entry of `kinds`, checked, also without any target. `DEFINITION_KEYS` are its keys. The name and label errors write the name in double quotes, the others do not. The program, the arguments and the ping are checked by `validate` of the `command` kind on an entry without rules.
+
+```mermaid
+flowchart TD
+    C1["checkedKind of a name and a definition"] --> C2{"name: a reserved word, or of a kind of ksproxy, or not OWN_NAME?"}
+    C2 -->|"yes"| E1["ERROR: is a word that ksproxy uses itself, is a kind of ksproxy itself, or must match the pattern"]
+    C2 -->|"no"| C3{"an object with only DEFINITION_KEYS?"}
+    C3 -->|"no"| E2["ERROR: must be an object, or unknown key"]
+    C3 -->|"yes"| C4{"label: OWN_LABEL when written, and neither it nor the default one that of ksproxy?"}
+    C4 -->|"no"| E3["ERROR: label: must match the pattern, or is the label of a kind of ksproxy itself"]
+    C4 -->|"yes"| C5{"description a text or absent?"}
+    C5 -->|"no"| E4["ERROR: description: must be a string"]
+    C5 -->|"yes"| C6["validate of command: program, args, ping and pingEvery, their errors at inventory: kinds: NAME"]
+    C6 --> C7["ownKind of the definition and the name"]
 ```
 
 ### keepKinds and kindsOf
