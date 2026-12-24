@@ -238,12 +238,24 @@ struct Session {
 impl Session {
     /// A start of these targets, with a health round every `health` ms and a ping second of `second`.
     async fn begin(test: &str, targets: Value, board: Board, health: u64, second: Duration) -> Session {
+        let kinds = |board| Kinds(vec![Arc::new(Pinger(board))]);
+        Session::of(test, json!({ "echo": targets }), board, health, second, kinds).await
+    }
+
+    async fn of(
+        test: &str,
+        targets: Value,
+        board: Board,
+        health: u64,
+        second: Duration,
+        kinds: impl FnOnce(Arc<Board>) -> Kinds,
+    ) -> Session {
         let folder = PathBuf::from(format!("/tmp/kspr-{}-{test}", std::process::id()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(folder.join("c")).expect("a folder");
         let folder = folder.canonicalize().expect("its real path");
         let at = |name: &str| format!("{}/{name}", folder.display());
-        let inventory = json!({ "targets": { "echo": targets } });
+        let inventory = json!({ "targets": targets });
         std::fs::write(at("c/inventory.json"), js::stringify(&inventory)).expect("written");
         let env: Env = [
             ("PATH", std::env::var("PATH").expect("a PATH")),
@@ -266,7 +278,7 @@ impl Session {
         let signals = ProcessSignals::listen().expect("listen");
         let input = std::fs::File::open("/dev/null").expect("no input");
         let input_fd = std::os::fd::AsRawFd::as_raw_fd(&input);
-        let kinds = Arc::new(Kinds(vec![Arc::new(Pinger(board.clone()))]));
+        let kinds = Arc::new(kinds(board.clone()));
         let mut host = Host::new(kinds, io, crate::input::Input::from_fd(input_fd), signals.clone());
         host.limits.ping_second = second;
         let options = StartOptions {
@@ -445,4 +457,56 @@ async fn a_stop_soon_after_a_reconnect_with_a_hung_ping_is_quick_and_leaves_none
     assert!(took < Duration::from_secs(5), "{took:?}");
     assert!(board.hung().iter().all(|pid| !alive(*pid)), "{:?}", board.hung());
     assert_eq!(board.with("shop", |told| told.running), 0);
+}
+
+// test/own-kinds-start.test.js. The kind of the owner is among those that the host has: the key `kinds` of an inventory
+// is not read by this part.
+fn with_shop(board: Arc<Board>) -> Kinds {
+    let all = ksp_kinds::all();
+    let shop = all.by_key("command").and_then(|command| {
+        let mut definition = Object::new();
+        definition.insert("program".into(), "/bin/true".into());
+        command.own_kind("shop", Some("sh"), Some("the shop"), &definition)
+    });
+    Kinds(vec![Arc::new(Pinger(board)), shop.expect("the command kind")])
+}
+
+#[tokio::test]
+async fn the_session_file_names_the_own_kinds_of_the_selected_targets() {
+    let read = |session: &Session| {
+        let file = session.folder.join("s/session/session.json");
+        let text = std::fs::read_to_string(file).expect("a session file");
+        serde_json::from_str::<Value>(&text).expect("json")
+    };
+    let targets =
+        json!({ "echo": [target("web1", "never".into())], "shop": [{ "name": "shop-eu", "allow": ["orders list"] }] });
+    let mut session = Session::of(
+        "own-kinds",
+        targets,
+        Board::default(),
+        HOUR,
+        Duration::from_secs(1),
+        with_shop,
+    )
+    .await;
+    let written = read(&session);
+    assert_eq!(written["targets"][1]["kind"], "shop");
+    assert_eq!(
+        written["kinds"],
+        json!([{ "name": "shop", "label": "sh", "description": "the shop" }])
+    );
+    session.stop().await;
+
+    let targets = json!({ "echo": [target("web1", "never".into())] });
+    let mut session = Session::of(
+        "no-own-kind",
+        targets,
+        Board::default(),
+        HOUR,
+        Duration::from_secs(1),
+        with_shop,
+    )
+    .await;
+    assert_eq!(read(&session).get("kinds"), None);
+    session.stop().await;
 }
