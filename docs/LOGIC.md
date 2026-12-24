@@ -100,6 +100,7 @@ How to read the diagrams:
 - [src/start-live.js](#srcstart-livejs)
 - [src/start-screen/index.js](#srcstart-screenindexjs)
 - [src/start-screen/state.js](#srcstart-screenstatejs)
+- [src/start-screen/history.js](#srcstart-screenhistoryjs)
 - [src/start-screen/view.js](#srcstart-screenviewjs)
 - [src/start-screen/boxes.js](#srcstart-screenboxesjs)
 - [src/start-screen/term.js](#srcstart-screentermjs)
@@ -2755,7 +2756,7 @@ flowchart TD
 
 ## src/log-format.js
 
-The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. Without `verbose`, a printer that uses `DEFAULT_FORMAT` ends a line of the events of `BARE_EVENTS` (`target_up`, `target_recovered`, `target_down`) after UP or DOWN; a pattern and json give the text. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
+The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. `DATED_FORMAT` is the same with the id first and the date before the time, for the earlier rows of the screen. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. Without `verbose`, a printer that uses `DEFAULT_FORMAT` or `DATED_FORMAT` ends a line of the events of `BARE_EVENTS` (`target_up`, `target_recovered`, `target_down`) after UP or DOWN; a pattern and json give the text. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
 
 The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text }, { width })` gives the line that a target says, never coloured, so a colour given to it is not used, and never cut but at `width` when one is given: `start` gives one only for a line that repeats the output of another program while the table runs (see sayAbout). A JSON line is never cut.
 
@@ -2908,7 +2909,7 @@ flowchart TD
 
 ## src/log-read.js
 
-The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) shows it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), so that no screen shows a connection and no search finds one; every other entry as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
+The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `rowsBefore` (the newest rows written before a time, from the current file and the older ones, for the key `h` of the screen), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) shows it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), so that no screen shows a connection and no search finds one; every other entry as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
 
 ### logRows and isCall
 
@@ -13185,6 +13186,8 @@ flowchart TD
     K4 -->|"no"| K6{"which key?"}
     K6 -->|"q"| K7["confirm: stop ksproxy and close every target? y/n"]
     K6 -->|"t, tab or c"| K8["hide the table, move the selection, or open the page to connect"]
+    K6 -->|"h"| K15["toggleHistory"]
+    K15 --> K12
     K6 -->|"other"| K9{"the focus?"}
     K9 -->|"table"| K10["up, down, v, r, s"]
     K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
@@ -13242,7 +13245,7 @@ flowchart TD
 
 ## src/start-screen/state.js
 
-What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `g`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
+What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `showHistory` and `hideHistory` (the earlier rows of the key `h`, kept apart from the `KEPT_ROWS`, with a marker line under them that shows in a search too and is not counted), `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `g`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
 
 ```mermaid
 flowchart TD
@@ -13268,6 +13271,20 @@ flowchart TD
     D4 -->|"yes"| D5["following"]
     D4 -->|"no"| D6["paused, N new lines"]
     V1["visible"] --> V2["all rows, or those that hold the text in any case over the whole row"]
+```
+
+## src/start-screen/history.js
+
+`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It reads and writes them as `ksproxy log` does, with `rowsBefore` of `src/log-read.js`, in the layout `DATED_FORMAT`. An `OPENING` entry goes through `bare`, so no row and no box says where a target leads. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
+
+```mermaid
+flowchart TD
+    H1["h: toggleHistory, the focus to the log"] --> H2{"the history shows?"}
+    H2 -->|"yes"| H3["hideHistory: a selection on an earlier row or on the marker goes back to what it was"]
+    H2 -->|"no"| H4["earlierRows: for each project rowsBefore, then merged by time, the newest 500"]
+    H4 --> H5{"any row?"}
+    H5 -->|"no"| H6["note: no earlier rows in the log"]
+    H5 -->|"yes"| H7["showHistory: above the marker line, which is selected in the middle of the log"]
 ```
 
 ## src/start-screen/view.js

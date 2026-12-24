@@ -76,6 +76,8 @@ export function parseLogFormat(text) {
 const DEFAULT_PATTERN = '{time}  {kind}  {name}  {status}  {duration}  {command}';
 const freezeParts = (pattern) => Object.freeze(parseLogFormat(pattern).format.parts.map((part) => Object.freeze(part)));
 export const DEFAULT_FORMAT = Object.freeze({ parts: freezeParts(DEFAULT_PATTERN) });
+// The default lines of a terminal with the date before the time: the earlier rows of the screen of start --interactive.
+export const DATED_FORMAT = Object.freeze({ parts: freezeParts(`{id}  {date} ${DEFAULT_PATTERN}`) });
 // The default lines of a terminal, with the id of the call first (blank for a row that is no call): ksproxy start and
 // ksproxy log give it, and only the default layout gets the column on its own; a pattern shows an id where it names {id}.
 const ID_PARTS = freezeParts(`{id}  ${DEFAULT_PATTERN}`);
@@ -225,7 +227,8 @@ export function makeLogPrinter({
       const fields = logFields(entry, { ...options, id: idOf(entry) });
       if (fields === null) return null;
       if (format.json) return jsonLine(owner, clipEntry(entry));
-      if (!verbose && format.parts === DEFAULT_FORMAT.parts && BARE_EVENTS.has(entry.event)) fields.command = '';
+      const byDefault = format.parts === DEFAULT_FORMAT.parts || format.parts === DATED_FORMAT.parts;
+      if (!verbose && byDefault && BARE_EVENTS.has(entry.event)) fields.command = '';
       const max = Number.isInteger(width) && width >= 2 ? width : DEFAULT_WIDTH;
       const given = name === undefined || name === null ? undefined : sanitizeForTerminal(name);
       return render(piecesOf(partsFor(format.parts, showId), fields, widths, given), max, color);

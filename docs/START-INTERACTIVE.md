@@ -7,6 +7,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The screen](#the-screen)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
+- [Earlier runs](#earlier-runs)
 - [The box](#the-box)
 - [The page to connect](#the-page-to-connect)
 - [What it never shows](#what-it-never-shows)
@@ -45,7 +46,7 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit
+ ↑↓  v view  / search  g id  h hist  f follow  c connect  tab  t table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
@@ -88,6 +89,7 @@ ksproxy start --all --interactive
 | `v` | Open a [box](#the-box) with the selected row, or close it. |
 | `/` | Search. |
 | `g` | Go to the newest row whose id starts with the characters you type. |
+| `h` | Show the [earlier runs](#earlier-runs), or take them away. It works from the table too. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
@@ -108,6 +110,30 @@ ksproxy start --all --interactive
 | `review` | The reason of a model review. |
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
+
+## Earlier runs
+
+The log starts with the rows of this run. `h` puts the rows of earlier runs above them.
+
+> [!NOTE]
+> An example. Names and numbers here are made up.
+
+```
+  a1b2c3d4  2026-12-22 18:40:12  ssh   web1  ok          1.2s  uptime
+  9f8e7d6c  2026-12-22 18:41:03  pg    db1   DENIED            drop table t  [not on allowlist]
+>── earlier runs above · this run below ─────────────────────────────────────
+            09:15:01  ssh   web1    UP
+  5e6f7a8b  09:16:20  ssh   web1    ok          0.8s  df -h
+```
+
+- **What they are.** The last 500 rows of the log file from before this `start`, of every project that it runs. Several projects are merged by time.
+- **How they read.** As the rows of this run, with the date before the time.
+- **No connection.** An `OPENING` row ends after the word, unlike in `ksproxy log`.
+- **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `g` pass it by. A search keeps it and does not count it.
+- **The other keys** work on an earlier row as on any row. Its box shows what the log file holds, with the date in the title.
+- **New rows** of this run still arrive below, and `f` follows them.
+- **`h` again** takes the earlier rows away.
+- **No earlier rows.** A log that is missing, empty or unreadable gives `no earlier rows in the log` on the bottom line.
 
 ## The box
 

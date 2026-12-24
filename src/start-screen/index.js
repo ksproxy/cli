@@ -5,6 +5,7 @@ import { ID_WIDTH } from '../log-format.js';
 import { makeRows } from '../start-live.js';
 import { rowBox, targetBox } from './boxes.js';
 import { connectLines } from './connect.js';
+import { earlierRows } from './history.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
@@ -57,11 +58,13 @@ export function secretVarOf(target) {
 // targets, register, connect, open, close }, which start and startMany take as host.rows, host.terminal and
 // host.screen.
 export function makeScreen({
-  process: proc, env, label, several = false, serves = '--all', clock = realClock, makeTerminal, term: given,
+  process: proc, env, label, several = false, verbose = false, serves = '--all', clock = realClock, makeTerminal, term: given,
 }) {
   const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
   const registry = new Map();
+  // When this start began: what the log file holds from before it is what the key h shows.
+  const began = clock.now();
   const calls = new Map();
   const buffers = { stdout: '', stderr: '' };
   // What the page of the key c shows: see connectLines.
@@ -358,6 +361,20 @@ export function makeScreen({
     await reconnect(target);
   }
 
+  // The key h: the earlier rows of the log above the rows of this run, or away again. The focus goes to the log.
+  function toggleHistory() {
+    s.focus = 'log';
+    if (s.history !== null) {
+      state.hideHistory();
+      return;
+    }
+    const found = earlierRows({
+      env, projects: [...registry.values()], before: began, several, verbose, color: s.color,
+    });
+    if (found.length === 0) note('no earlier rows in the log');
+    else state.showHistory(found.map((row) => ({ ...row, text: plainOf(row.line), paint: paintOf(row.line) })));
+  }
+
   function inTable(key) {
     const target = state.selectedTarget();
     if (key === 'up') state.moveTable(-1);
@@ -397,7 +414,7 @@ export function makeScreen({
     else if (key === 'home') state.moveLog(-Infinity);
     else if (key === 'end') follow(true);
     else if (key === 'f') follow(!s.follow);
-    else if (key === 'v' && row !== undefined) openBox(boxOfRow(row.id));
+    else if (key === 'v' && row !== undefined && !row.marker) openBox(boxOfRow(row.id));
     else if (key === '/') {
       s.mode = {
         type: 'search',
@@ -470,6 +487,7 @@ export function makeScreen({
     else if (key === 'c') openConnect();
     else if (key === 't') state.toggleTable();
     else if (key === 'tab') state.focusNext();
+    else if (key === 'h') toggleHistory();
     else if (s.focus === 'table') inTable(key);
     else inLog(key);
     redraw();

@@ -18,7 +18,7 @@ export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
 export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit';
 export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  g id  h history  f follow  c connect  tab switch  t hide table  q quit';
 export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
@@ -66,8 +66,12 @@ function paintWord(text, at, len, code) {
   return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
 }
 
-// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words.
-const shortBar = (bar) => bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table');
+// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. The bar of the
+// log, with its h, can need one word less still.
+function shortBar(bar, columns) {
+  const short = bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table').replace('h history', 'h hist');
+  return placesIn(short) > columns && short.includes('h hist') ? short.replace('tab switch', 'tab') : short;
+}
 
 // The keys of a bar: the word that starts each of its parts, or for the bar of a box, which words them in one line, each key.
 const PART_KEYS = /(?<=^ |  )\S+/g;
@@ -76,7 +80,7 @@ const BOX_KEYS = /↑↓|PgUp|PgDn|\bv\b|Esc/g;
 // A keys bar, or its short form, cut to the width. With colour, each key that `keys` finds is painted when the cut left the whole key:
 // from the last to the first, so that the codes of one do not move the place of the next.
 function keyBar(full, columns, color, keys = PART_KEYS) {
-  const bar = placesIn(full) <= columns ? full : shortBar(full);
+  const bar = placesIn(full) <= columns ? full : shortBar(full, columns);
   const text = fit(bar, columns);
   if (!color) return text;
   return [...bar.matchAll(keys)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
@@ -136,9 +140,12 @@ export function screenLines(api, { columns, rows }) {
   const needle = s.search.text;
   for (let i = top; i < Math.min(list.length, top + height); i += 1) {
     const marked = s.focus === 'log' && i === at;
-    const text = fit(marked ? `>${list[i].text.slice(1)}` : list[i].text, columns);
+    const row = list[i];
+    // The marker line of the key h is filled to the width, and a search marks nothing in it.
+    const whole = row.marker ? `${row.text}${'─'.repeat(Math.max(0, columns - placesIn(row.text)))}` : row.text;
+    const text = fit(marked ? `>${whole.slice(1)}` : whole, columns);
     if (marked) out.push(reverse(text));
-    else if (needle !== '') out.push(highlight(text, needle));
+    else if (needle !== '' && !row.marker) out.push(highlight(text, needle));
     else out.push(s.color && list[i].paint !== undefined ? paintWord(text, list[i].paint.at, list[i].paint.len, list[i].paint.code) : text);
   }
   while (out.length < rows - 2) out.push('');

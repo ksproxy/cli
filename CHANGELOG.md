@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed

@@ -159,7 +159,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit',
+    ' ↑↓  v view  / search  g id  h hist  f follow  c connect  tab  t table  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 

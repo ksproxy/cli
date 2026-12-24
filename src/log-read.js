@@ -40,6 +40,19 @@ export function logRows(file, options, printer, ended) {
   });
 }
 
+// The newest count rows of the log of env that were written before the time before, oldest first, as logRows gives
+// them: the current file, and older files while there are not enough.
+export function rowsBefore(env, before, count, printer) {
+  const ended = new Set();
+  const read = (file) => logRows(file, {}, printer, ended).filter(({ entry }) => Date.parse(entry.ts) < before);
+  let rows = read(auditLogPath(env));
+  for (const name of rotatedLogs(logDir(env))) {
+    if (rows.length >= count) break;
+    rows = [...read(path.join(logDir(env), name)), ...rows];
+  }
+  return rows.slice(-count);
+}
+
 // The entries since the session started: the current file, and older files while none of them holds the start.
 export function sessionEntries(env) {
   const read = (file) => readAuditEntries(file).map(({ entry }) => entry);

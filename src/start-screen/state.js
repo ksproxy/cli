@@ -7,6 +7,8 @@ import { idOf } from '../log-format.js';
 
 export const KEPT_ROWS = 5000;
 const OPENING = 'OPENING';
+// The row between the earlier rows and the rows of this run: view.js fills it to the width.
+const MARKER = { id: 'marker', marker: true, text: ' ── earlier runs above · this run below ' };
 const STATUS_OF = {
   target_opening: OPENING, target_reconnect: OPENING, target_up: 'UP', target_recovered: 'UP', target_skipped: 'SKIPPED', target_down: 'DOWN',
 };
@@ -36,6 +38,10 @@ export function makeState({ label, color = false }) {
     targets: [],
     byKey: new Map(),
     rows: [],
+    // What the key h put above the rows: { rows, sel, follow } with the selection of before, or null while it shows none.
+    history: null,
+    // True for one window after h: the marker line goes to the middle of it.
+    center: false,
     focus: 'log',
     tableSel: 0,
     // The id of the selected row of the log; null follows the newest one.
@@ -51,11 +57,15 @@ export function makeState({ label, color = false }) {
     note: '',
   };
 
-  // The rows that the log shows now: all, or those that hold the text searched for, in any case, over the whole row.
+  const all = () => (s.history === null ? s.rows : [...s.history.rows, MARKER, ...s.rows]);
+  // The rows that the log shows now: all, or those that hold the text searched for, in any case, over the whole row. The
+  // marker line shows in a search too.
   const visible = () => {
     const text = s.search.text.toLowerCase();
-    return text === '' ? s.rows : s.rows.filter((row) => row.text.toLowerCase().includes(text));
+    return text === '' ? all() : all().filter((row) => row.marker || row.text.toLowerCase().includes(text));
   };
+  const counted = (list) => list.filter((row) => !row.marker).length;
+  const ownRow = (row) => ({ ...row, text: clean(String(row.text ?? '').replace(/\n/g, ' ')) });
   const indexOfSel = (list) => {
     if (s.sel === null) return list.length - 1;
     const at = list.findIndex((row) => row.id === s.sel);
@@ -109,7 +119,7 @@ export function makeState({ label, color = false }) {
     },
     // A row of the log: { id, text, entry?, said?, project }. A row that is kept already (its id) is changed in place.
     addRow(row) {
-      const own = { ...row, text: clean(String(row.text ?? '').replace(/\n/g, ' ')) };
+      const own = ownRow(row);
       const at = s.rows.findIndex((kept) => kept.id === own.id);
       if (at !== -1) {
         s.rows[at] = { ...s.rows[at], ...own };
@@ -121,7 +131,24 @@ export function makeState({ label, color = false }) {
       if (!s.follow && (text === '' || own.text.toLowerCase().includes(text))) s.fresh += 1;
     },
     // The row with this id, or undefined.
-    rowOf: (id) => s.rows.find((row) => row.id === id),
+    rowOf: (id) => all().find((row) => row.id === id),
+    // Puts earlier rows above the rows, apart from them, so that they push none of this run out; the selection goes to the
+    // marker line between the two.
+    showHistory(rows) {
+      s.history = { rows: rows.map(ownRow), sel: s.sel, follow: s.follow };
+      s.sel = MARKER.id;
+      s.follow = false;
+      s.center = true;
+    },
+    // Takes them away. A selection on one of them, or on the marker, goes back to what it was before; any other stays.
+    hideHistory() {
+      const { rows, sel, follow } = s.history;
+      s.history = null;
+      if (s.sel !== MARKER.id && !rows.some((row) => row.id === s.sel)) return;
+      s.sel = sel;
+      s.follow = follow;
+      if (follow) s.fresh = 0;
+    },
     // Follow on: the selection goes to the newest row. Off: the view stays where it is.
     setFollow(on) {
       s.follow = on;
@@ -160,7 +187,7 @@ export function makeState({ label, color = false }) {
     },
     // The text of the divider under the log.
     dividerText() {
-      if (s.search.text !== '') return `search "${s.search.text}": ${visible().length} of ${s.rows.length} lines`;
+      if (s.search.text !== '') return `search "${s.search.text}": ${counted(visible())} of ${counted(all())} lines`;
       if (s.follow) return 'following';
       return `paused, ${s.fresh} new line${s.fresh === 1 ? '' : 's'}`;
     },
@@ -169,6 +196,10 @@ export function makeState({ label, color = false }) {
     windowFor(h) {
       const list = visible();
       const last = Math.max(0, list.length - h);
+      if (s.center) {
+        s.top = Math.max(0, Math.min(last, indexOfSel(list) - Math.floor(h / 2)));
+        s.center = false;
+      }
       if (s.follow || s.sel === null) s.top = last;
       else {
         const at = indexOfSel(list);
