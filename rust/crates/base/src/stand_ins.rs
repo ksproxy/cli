@@ -1102,6 +1102,17 @@ mod tests {
                 "query",
             ),
             (
+                "oracle",
+                None,
+                "ora",
+                "oracle",
+                "oracle target",
+                "oracle target(s)",
+                "oracle_query",
+                "target",
+                "query",
+            ),
+            (
                 "mongodb",
                 Some("mongo"),
                 "mgo",
@@ -1124,6 +1135,17 @@ mod tests {
                 "command",
             ),
             (
+                "cassandra",
+                None,
+                "cass",
+                "cassandra",
+                "cassandra target",
+                "cassandra target(s)",
+                "cassandra_query",
+                "target",
+                "query",
+            ),
+            (
                 "mcp",
                 None,
                 "mcp",
@@ -1133,6 +1155,17 @@ mod tests {
                 "mcp_call",
                 "target",
                 "request",
+            ),
+            (
+                "mssql",
+                None,
+                "ms",
+                "mssql",
+                "mssql target",
+                "mssql target(s)",
+                "mssql_query",
+                "target",
+                "query",
             ),
         ];
         let got: Vec<_> = kinds()
