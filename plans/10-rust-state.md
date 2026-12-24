@@ -8,7 +8,17 @@
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 
-## In one look
+## State of 2026-12-24, 15:30 UTC (newer than the tables below)
+
+- `rust` = ca7adf81: `rust-musl`, `rust-e2e` and `rust-cases-more` (which holds `rust-cases`) are joined. Gate before the push: 4,236 pass, 0 fail, 45 ignored, as root, as another user with `CI=true`, in the Mac copy and with `TZ=Etc/GMT-14`. On GitHub: `rust` on Linux green (run 51608830980), `e2e` with the Rust program green (run 51608874394).
+- Opus review 2 is complete (calls at once and edited rules; the rules version in the log; the bytes to the client programs, twice): no Critical, no Important. Every commit of today was reviewed by Opus: yes.
+- Mended today, Rust now as Node: the name lookup on musl ("Try again"); a bad proxy address stops at start; a proxy login with only a password is left out for fetch; the signal at the time limit of a call (SIGKILL for calls and doctor checks, SIGTERM first for open's checks and probes); times without a zone near a clock change; Retry-After in the asctime form. Tests made certain: the ssh question helper (macOS), the follower, expose_random (69 open files, was 3,000), a freed port, a date table in other zones.
+- The Mac job: runs only on a push to the branch `rust-mac-check` or by hand; nobody has pushed that branch. Before a release: `git push origin rust:rust-mac-check`, with the owner's yes.
+- Still open in step 4: the owner's own try on his Mac; the Mac run. Five tests take a free port, close it and expect no service (http reach.rs, base resp/tests.rs, kube cluster.rs, wire listen server.rs, ssh stream.rs): can fail by chance, not mended. Two cases without a test: started "the one that removes the old list has it"; doctor "was not looked up" without a helper.
+- Measured, Linux x64, against Node 26.15.1: `--version` 2.4 ms (128 ms), idle `start` 17 MB (90 MB), program 35 MB, 12 MB as .tar.gz (156 and 49 MB); musl 34 MB and 12.4 MB.
+- For the owner before step 5: `rust/DIFFERENCES.md` (corrected today), first of all the block rule with 1,100 optional groups, which Node stops by its time limit and Rust runs; and the musl points (four POSIX TZ names an hour ahead in winter, two name servers that disagree, 48 of 60 addresses, a directory-service user without HOME).
+
+## In one look (state at the pause, older)
 
 | Step of plan 10 | State |
 | --- | --- |
