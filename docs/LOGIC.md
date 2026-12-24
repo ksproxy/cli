@@ -17565,7 +17565,7 @@ flowchart TD
 
 ## src/kinds/cassandra/index.js
 
-The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace` (`checkDatabase` takes none, and the target then has `keyspace` null), `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide` and `openingMessage`, which leaves out `TLS off` and a keyspace that is null.
+The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace` (`checkDatabase` takes none, and the target then has `keyspace` null), `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide`, `agentSection` and `openingMessage`, which leaves out `TLS off` and a keyspace that is null.
 
 ### cqlshInvocation and checkCqlsh
 
@@ -17592,6 +17592,10 @@ flowchart TD
 ### openingMessage
 
 `openingMessage` is the line of the SQL kinds without `, TLS off` at its end, and without `/null` for a target with no keyspace.
+
+### agentSection
+
+`agentSection` is the notes of the SQL kinds; for a target with no keyspace it adds `- This target has no keyspace: write a table as keyspace.table.` before the line about the output.
 
 ### ownRefusal and decide
 

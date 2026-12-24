@@ -250,6 +250,12 @@ test('the notes for the agent name what a read-only target takes and the command
   assert.ok(text.includes('SELECT, LIST, DESCRIBE or DESC'), text);
 });
 
+test('the notes for the agent say how to write a table of a target without keyspace', () => {
+  const line = '- This target has no keyspace: write a table as keyspace.table.';
+  assert.ok(cassandra.agentSection(validate({ keyspace: undefined })).includes(`\n${line}\n`));
+  assert.equal(cassandra.agentSection(validate()).includes(line), false);
+});
+
 // A TLS server that answers one line with pong; its port and its CA file.
 async function server(t, dnsName) {
   const { cert, key } = selfSigned(dnsName);

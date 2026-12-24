@@ -155,4 +155,13 @@ function openingMessage(target, ctx) {
   return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
 }
 
-export default { ...kind, decide, openingMessage };
+const NO_KEYSPACE = '- This target has no keyspace: write a table as keyspace.table.';
+// The notes of the SQL kinds; for a target without a keyspace, how to write a table, before the last note.
+function agentSection(target) {
+  const notes = kind.agentSection(target);
+  return target.keyspace === null ? notes.replace('\n- The output stops', `\n${NO_KEYSPACE}\n- The output stops`) : notes;
+}
+
+export default {
+  ...kind, decide, openingMessage, agentSection,
+};
