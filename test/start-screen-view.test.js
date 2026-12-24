@@ -499,3 +499,18 @@ test('screenLines: a question, a note, a search and an id input on the bottom li
   assert.equal(barOf(80, { mode: { type: 'search', bottom: ' / q▌' } }), ' / q▌');
   assert.equal(barOf(80, { mode: { type: 'id', bottom: ' id: f▌' } }), ' id: f▌');
 });
+
+test('screenLines: the columns are as wide as the longest text of all targets, so they do not move while the list scrolls', () => {
+  // The longest kind, name and description stand at the end, out of the first window.
+  const api = build({ targets: [...many(14), { target: 'a-very-long-name', kind: 'postgres', description: 'the only description' }] });
+  api.s.focus = 'table';
+  const header = (selected) => {
+    api.s.tableSel = selected;
+    return screenLines(api, { columns: 100, rows: 40 })[1];
+  };
+  assert.equal(header(0), ' KIND      STATUS    NAME              DESCRIPTION           ALLOWED');
+  assert.equal(header(14), header(0));
+  api.s.tableSel = 0;
+  const first = listRows(screenLines(api, { columns: 100, rows: 40 }))[0];
+  assert.ok(plain(first).startsWith('>ssh                 web1  '), first);
+});

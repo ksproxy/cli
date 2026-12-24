@@ -99,14 +99,14 @@ function highlight(text, needle) {
   return out + text.slice(from);
 }
 
-// The table: its header and one row per target. The columns are as wide as their longest text (the name and the description
-// at most 40), the last column is never padded. With a bar (a sign for each target) the rows of the targets are cut one place
+// The table: its header and one row per target. The columns are as wide as their longest text among `all`, the whole list, of
+// which `targets` may be the rows in view, so that they do not move while it scrolls (the name and the description at most 40), the last column is never padded. With a bar (a sign for each target) the rows of the targets are cut one place
 // earlier and the sign stands in the last column, outside the reverse video of the selected row.
-export function tableLines(targets, selected, columns, color = false, bar = null) {
-  const kind = Math.max(4, ...targets.map((t) => placesIn(t.kind)));
-  const name = Math.min(MAX_NAME, Math.max(4, ...targets.map((t) => placesIn(t.name))));
-  const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...targets.map((t) => placesIn(t.description))));
-  const withDescription = targets.some((t) => t.description !== '');
+export function tableLines(targets, selected, columns, color = false, bar = null, all = targets) {
+  const kind = Math.max(4, ...all.map((t) => placesIn(t.kind)));
+  const name = Math.min(MAX_NAME, Math.max(4, ...all.map((t) => placesIn(t.name))));
+  const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...all.map((t) => placesIn(t.description))));
+  const withDescription = all.some((t) => t.description !== '');
   const line = (marker, k, status, n, d, last) => `${marker}${pad(k, kind)}${GAP}${pad(status, STATUS_WIDTH)}${GAP}${pad(fit(n, name), name)}${GAP}${withDescription ? `${pad(fit(d, description), description)}${GAP}` : ''}${last}`.trimEnd();
   const lines = [fit(line(' ', 'KIND', 'STATUS', 'NAME', 'DESCRIPTION', 'ALLOWED'), columns)];
   const width = bar === null ? columns : columns - 1;
@@ -139,7 +139,7 @@ export function screenLines(api, { columns, rows }) {
     const first = Math.max(0, Math.min(s.tableSel - size + 1, total - size));
     const bar = size < total ? scrollBar(total, first, size) : null;
     if (bar !== null) count = fit(` ${first + 1}-${first + size} of ${total} `, columns);
-    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color, bar));
+    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color, bar, s.targets));
   }
   out.push(`${count}${'─'.repeat(columns - placesIn(count))}`);
   const height = Math.max(1, rows - out.length - 2);
