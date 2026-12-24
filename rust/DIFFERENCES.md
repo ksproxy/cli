@@ -41,11 +41,12 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **Certificates and servers that are refused here and taken by Node:**
   - a certificate that names the host only in its common name (CN), or one of version 1
   - a part of a label as wildcard, such as `w*.example.com` for `web1.example.com`
-  - an RSA key of fewer than 2048 bits
+  - an RSA key just under 2048 bits, such as 2047 (much shorter keys are refused by both)
+  - a certificate signed with RSA-PSS with a salt longer than the hash (`openssl` with `rsa_pss_saltlen:max`)
   - a certificate that says it is a CA and is shown as the server's own, under another CA
   - a CA with a secp256k1 key
   - a server that offers only old ciphers or key exchanges (TLS 1.2 with CBC ciphers only, RSA key exchange or DHE; P-521, X448 or ffdhe only; an RSA-PSS or Ed448 key; SHA-224): the handshake fails, with no code
-  - `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and options such as `--tls-min-v1.0` in `NODE_OPTIONS` change nothing
+  - `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and TLS options in `NODE_OPTIONS`, such as `--tls-min-v1.0 --tls-cipher-list=DEFAULT@SECLEVEL=0`, change nothing
 - **Six public CAs that Node holds and Rust does not:** Buypass Class 2 Root CA, Buypass Class 3 Root CA, QuoVadis Root CA 1 G3, QuoVadis Root CA 3 G3, DigiCert Trusted Root G4 and Certigna Root CA. A server under one of them is refused until you name the CA in `extraCaFiles`.
 - **SOCKS proxies.** With a `socks://` or `socks5://` proxy variable, the `http` kinds go direct in both. For MCP servers, logins and reviewers Node speaks SOCKS with the proxy; Rust refuses the request and says why.
 
@@ -55,7 +56,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 
 ### MCP and logins
 
-- **An MCP server whose message is very deep or holds a huge number.** A message with 128 levels of arrays and objects or more, or with a number too large for a double, counts as a line that is not JSON: the call ends with `the MCP server sent a line that is not JSON`, and such a tool list makes the target fail to open. Node reads it, and only leaves out a tool whose schema is deeper than 64 levels. Example: one tool with a schema nested 200 deep. A very deep `mcp-tools.json` (128 levels) gives the agent no direct tool at all; `mcp_call` still reaches the tools.
+- **An MCP server whose message is very deep or holds a huge number.** A message with 128 levels of arrays and objects or more, or with a number too large for a double, counts as a line that is not JSON: the call ends with `the MCP server sent a line that is not JSON`, and such a tool list makes the target fail to open. Node reads it, and only leaves out a tool whose schema is deeper than 64 levels. Example: one tool with a schema nested 200 deep.
 
 ## Rare
 
@@ -67,7 +68,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A group name written twice,** as `(?<a>(?<a>x)|y)`: Rust and Node 26 refuse the rule, Node 24 takes it.
 - **A group with the flag `i`,** such as `(?i:drop)`, is taken. Node versions 24 and 25 refuse it since 0.25.1; Node 26 takes it.
 - **Slow rules before a request with a body.** To say "a JSON body is needed", ksproxy matches the rules a second time. Rust stops that second pass 400 ms after the decision began and keeps the first text. The request is refused in both. Example: 20 slow rules before `POST /api +body`, and `POST /api` with no body.
-- **Refusals of SQL statements in the rule tester.** Where a statement ends before the word that the refusal is about, Node shows an error of its own and Rust the reason, without a mark. Both refuse. Example: the postgres statement `copy t to`, the sqlite statement `.`.
+- **Refusals of SQL statements in the rule tester.** Where a statement ends before the word that the refusal is about, Node says `the check could not be made`; Rust gives the reason and marks the words that are there. Both refuse. Example: the postgres statement `copy t to`, the sqlite statement `.`.
 
 ### Files and inventory
 
@@ -80,12 +81,10 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **Dates in another form than ISO 8601** are not read. ksproxy writes only ISO; Node also reads older forms. It shows in: a log line (`--:--:--`; on the web page not counted), `listen.json` (status shows no listener), a remembered browser login (counts as none, the next start logs in again), and the `Retry-After` of an MCP server (no time is named; Node says `retry after 0 seconds` for `-1`). Example: `Tue, 22 Dec 2026 10:00:00 GMT`. The hour of an old date can differ on a machine whose time zone data differs from that in Node.
 - **A machine without time zone files:** `TZ=Europe/Paris` shows UTC in the times of a log line, Node the right hour.
 - **A time without a zone** in the log, in the hour before a change of the clock, is read one hour off. ksproxy writes none.
-- **A log after a write that stopped half way** (full disk, kill): Node writes the next line behind the half one and loses both. Rust starts a new line and loses only the half one.
 
 ### Start and the screen
 
 - **A server name that is not ASCII, after a reconnect.** `start` compares the server of a `uriEnv` target to say when a reconnect goes to another one. Rust does not turn such a name into its punycode form, so `now connects to another server` can show where Node shows none. Example: `ÄB.example` and `xn--b-zfa.example`.
-- **A terminal that fails at a question** (the window is closed while a passphrase is asked): Node ends with the error of the system, Rust takes the question as cancelled.
 - **A terminal that refuses raw mode when `start -i` opens its screen** (no working terminal does): Node ends the screen as at a hang-up, Rust says `error:` and `start` ends with 1.
 - **The window is resized, with output and errors on two terminals.** `start` rewrites a STARTED row in place only while its window was not resized. Rust cannot tell which window was, so it writes the result as a new row on both.
 - **A stop while several projects fail.** When two projects fail at the same moment, Rust can stop the second before it wrote the `SKIPPED` row of its target, so its reason is not shown. The `CLOSING` rows of the projects come in any order. Example: `start --project shop,ops --all` with both servers down.
@@ -103,23 +102,21 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A program that a call ran and that became another user** (`sudo`) refuses the signal that ends the run, and the run ends with `kill EPERM`. Rust then stops reading it, so a program that still writes ends at its next line; Node keeps it. Example: `sudo tail -f log` ends with the next line of the log here and stays in Node.
 - **A program that leaves a folder it may not read** in its working folder (`mkdir x; chmod 000 x`): Node answers with an error in place of the result; Rust removes the folder and gives the result.
 - **A program of your own that talks to the sockets** (`call-sock`, `ctl-sock`) and shuts its sending side right after the request can get another answer: Node still sends a refusal that needs no waiting, where Rust can send nothing. If it closes right after a whole request, Rust still runs the call; Node may not. ksproxy itself does neither. Example: the line `{"cmd":"x"}` to `ctl-sock` with the sending side shut: Node says `the request could not be read`, Rust nothing.
-- **A program or a path with a byte 0:** neither starts it, with other words. Node repeats the argument, Rust says `nul byte found in provided data`.
 - **Output of `ssh` that nobody reads, when `ssh` fails:** Node drops up to about 60 kB at once; Rust keeps it until it is read.
 
 ### http and TLS
 
-- **Proxies.** An address that Node cannot read, or of another scheme than http and https, stops Node at its start; here each request that would use it fails. The proxy variables are read as Node 26 reads them, at the first request. A login with a password and no user name is sent here and by no Node. An `https://` proxy given as an IP address works here. `NO_PROXY` keeps from the proxy what Node 24 keeps and also what Node 26 keeps. A proxy that answers CONNECT with odd first lines, or sends bytes with its answer, can be taken by one and not by the other.
+- **Proxies.** An address that Node cannot read, or of another scheme than http and https, stops Node at its start; here each request that would use it fails. The proxy variables are read as Node 26 reads them, at the first request. A login with a password and no user name is sent here and not by Node. An `https://` proxy given as an IP address works here. `NO_PROXY=*.example.com` also keeps `example.com` itself from the proxy, as in Node 24; Node 26 sends it through. A proxy that answers CONNECT with `HTTP/2.0 200` opens the tunnel in Node and not here.
 - **Odd replies of a server.** More than 100 early replies (1xx), or more than 64 KiB of them, end as `the service could not be reached`; Node waits until the time is over. Rust takes a few odd forms of a reply that Node refuses (the same length twice, a bare line feed as line end) and refuses a few that Node takes (HTTP/1.0 with `chunked`, `HTTP/2.0` or `0.9` as version). A header name of digits only goes out in its place, in Node before `host`. Node counts the blanks behind a header value in its limit of 16 KiB; Rust does not.
-- **Damaged or unusual compressed replies** (gzip, br, zstd): Rust can read a little more or a little less than Node before it says `the reply was cut off`, and limits the work of one reply to 64 times the output limit; a gzip part with another method than deflate is `the reply was cut off` here. Example: the single byte `x` marked as gzip. A zstd reply can hold up to its window (at most 128 MB) in memory until it ends. A piece of a compressed body that unpacks to more than 128 MB is a failure for MCP servers, logins and reviewers.
-- **Requests to MCP servers, logins and reviewers:** a text body without a type goes out without one (Node adds `text/plain`), each request has its own connection, and a body without a length that ends in a reset counts as broken off (Node takes it as whole). A damaged chunk size is given a reason, some words of a `connection` header are taken differently, and `sec-fetch-mode` and `proxy-connection` in CONNECT are as Node 24 sends them.
-- **More about certificates.** Refused here and taken by Node: a certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, `nsCertType` or `ipAddrBlocks`; a middle certificate with a serial number over 20 bytes; a certificate that is no strict DER. Of two CAs with one name, Rust refuses the server if either of them may not sign, and Node accepts it if the one that signed may. A name written in another string type than in the CA is found for a CA of `extraCaFiles` or the system, not for a middle certificate or a built-in root.
-- **Taken here and refused by Node:** some chains that are whole and may sign but that Node does not build (two middle certificates of one name; a key identifier that names another key; a middle whose issuer only the server sends; a given root that names itself as issuer but was signed with another key), a certificate signed with RSA-PSS, a root of version 1, and some damaged files of `extraCaFiles`.
-- **Addresses of odd shapes** are read as Node reads them, but for a few: `file:/%2e/C|/x` and `file:/a.b/%2e%2E/a:/..`, names beyond ASCII (as Node 26 reads them, which differs from Node 24, as `http://1.ل/`), and a path that holds `x0--` to `x9--`.
-- **The network listener** takes the requests of a connection one after the other; a client that sends its request and ends its side can get no answer where Node sends one; after `Connection: upgrade` it reads the bytes that follow as the next request; a few broken requests get another status (400, 431) or the status later. A certificate and key that Node takes can be refused: an RSA key under 2048 bits, an Ed448 key, different kinds of certificate and key (`key values mismatch`), a PEM file that begins with a byte order mark. An encrypted key is refused by both with other words. A client needs TLS 1.2, ECDHE and an AEAD cipher.
+- **Damaged or unusual compressed replies** (gzip, br, zstd): Rust can read a little more or a little less than Node before it says `the reply was cut off`, and limits the work of one reply to 64 times the output limit. Examples: the single byte `x` marked as gzip; 150,000 empty gzip parts before the text. A zstd reply can hold up to its window (at most 128 MB) in memory until it ends. A piece of a compressed body that unpacks to more than 128 MB is a failure for MCP servers, logins and reviewers.
+- **A reply to an MCP server request, a login or a reviewer without a length that ends in a reset** counts as broken off here; Node takes it as whole.
+- **More about certificates.** Refused here and taken by Node: a certificate with a critical `policyConstraints`, `inhibitAnyPolicy`, or `nsCertType`; a middle certificate with a serial number over 20 bytes; a certificate that is no strict DER. Of two CAs with one name, Rust refuses the server if either of them may not sign, and Node accepts it if the one that signed may. A name written in another string type than in the CA is found for a CA of `extraCaFiles` or the system, not for a middle certificate or a built-in root.
+- **Taken here and refused by Node:** two middle certificates of one name of which the first sent leads to no root; a certificate that names the key of its issuer wrongly; a middle certificate of `extraCaFiles` whose own issuer only the server sends; a root of `extraCaFiles` that names itself as its issuer but was signed with another key; and some damaged files of `extraCaFiles`.
+- **Host names beyond ASCII** are read as Node 26 reads them, which differs from Node 24 both ways. Example: `http://1.ل/` is refused here and by Node 26, and taken by Node 24.
+- **The network listener:** a client that sends its request and ends its side gets no answer, where Node sends one. A head with a line that is both too long and broken gets 431 (Node 400), a `Content-Length` that is wrong gets its 400 only when its line ends, and a first line with `RTSP/1.0` gets 400 (Node answers it). A certificate and key that Node takes can be refused: an RSA key of 2047 bits, an Ed448 key, different kinds of certificate and key (`key values mismatch`), a PEM file that begins with a byte order mark. An encrypted key is refused by both with other words. A client of TLS 1.2 needs ECDHE and an AEAD cipher.
 
 ### MCP and logins
 
-- **A call that nobody ran** (the session ends while it is told to start): the agent gets the same text, and Rust also writes a log line saying it was not sent.
 - **A message from the agent that holds half a surrogate pair, 128 levels or a huge number** is answered `-32700 Parse error` and not run. Node reads it and runs the call. No line goes to the log for it.
 - **A request to the listener of a browser login with `<` or `>`** in it gets 400 and the wait goes on. A browser writes them as `%3C` and `%3E`, which both read.
 
@@ -128,10 +125,9 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **The proxy port is looked at again** right before `kubectl proxy` starts: `port 8001 is already in use`. A proxy that has ended when its first answer is there `did not start`.
 - **A `regex(...)` rule that needs a huge sample** (over a million characters) or half a surrogate pair opens no path of the proxy, where Node opens one.
 - **Several callers that wait for one proxy** are answered in no fixed order.
-- **The stop of a session** waits up to 1 s more for the calls that it stopped, so that their end is in the log.
 
 ## Only after an edit of ksproxy's own files, or in a broken session
 
 ksproxy never writes what these need.
 
-- **A target of an edited `session.json`** that no inventory gives (a list of rules that is a text and not `"any"`, a rule that is a number, a port or host of the wrong form, a local target without a folder, a `block` or `bootstrap` of another kind) can be refused here where Node goes on with what it holds, or fails with an error of its own. Rust writes the refusal to the log. Example: `"allow": ["select ...", 5]` on a postgres target refuses `select 1` here and not in Node. What is listed for the agent from such a target can differ too.
+- **A target of an edited `session.json`** that no inventory gives (a list of rules that is a text and not `"any"`, a rule that is a number, a port or host of the wrong form, a local target without a folder, a `block` or `bootstrap` of another kind) can be refused here where Node goes on with what it holds, or fails with an error of its own. Rust writes the refusal to the log. Example: `"allow": "w"` on an ssh target refuses the command `w` here and not in Node. What is listed for the agent from such a target can differ too.
