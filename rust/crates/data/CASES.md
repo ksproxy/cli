@@ -198,7 +198,7 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | a ping whose program cannot start skips the target | command_ping::a_program_that_cannot_start_skips_the_target |
 | a ping on the timer logs DOWN once, then UP once, with the secret hidden | command_ping::the_health_check_gets_the_line_and_the_texts_of_down_and_up; the timer and the log: the part start |
 | a ping that prints "up" and fails is still DOWN | command_ping::the_health_check_gets_the_line_and_the_texts_of_down_and_up |
-| one ping of a target runs at a time, and a stop ends the ping that runs | command_ping::two_pings_of_one_target_never_run_side_by_side, a_stop_ends_the_ping_of_open |
+| one ping of a target runs at a time, and a stop ends the ping that runs | command_ping::two_pings_of_one_target_never_run_side_by_side, a_stop_ends_the_ping_of_the_health_check |
 | reconnect runs the ping again, and the timer goes on for the new entry | the part start |
 | doctor runs the ping once: OK, or FAIL with the line | command_ping::without_a_ping_nothing_runs_and_doctor_leaves_open_its_ping; the row of the command: the part commands |
 | the ping has a time limit, stops with the signal, and keeps to the output limit | command_ping::the_ping_has_a_time_limit_and_keeps_to_the_output_limit, a_stop_ends_the_ping_of_open |
