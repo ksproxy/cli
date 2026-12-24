@@ -996,6 +996,7 @@ export function pairsAt(words, firsts, seconds) {
   return words.flatMap((word, i) => (firsts.includes(word) && seconds.includes(words[i + 1]) ? [[i, i + 1]] : []));
 }
 
+const ROW_WORDS = ['row', 'rows'];
 // The words that begin a statement of T-SQL which is not a plain read, or that run or open something inside one.
 export const TSQL_STATEMENT_WORDS = [
   'insert', 'update', 'delete', 'merge', 'into', 'exec', 'execute', 'drop', 'create', 'alter', 'truncate', 'use', 'set', 'declare', 'begin', 'commit',
@@ -1004,11 +1005,30 @@ export const TSQL_STATEMENT_WORDS = [
   'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load',
 ];
 
-// The indexes [i] of each word of a tsql statement that may begin a statement, at any place outside quotes, as T-SQL
-// needs no ";" between two statements. A word that is only a part of its statement (the SET of UPDATE, the FETCH of
-// OFFSET) or a column counts too, also after a ".": in "select 1. kill 5" the "." belongs to the number.
+// Whether the FETCH at i is that of a page, OFFSET n ROWS FETCH NEXT m ROWS ONLY, and no statement: it stands right after
+// ROW or ROWS, NEXT or FIRST and one word or one pair of brackets follow, and then ROW or ROWS and ONLY. The FETCH of a
+// cursor has no ONLY at that place.
+function pageFetch(words, i, closes) {
+  if (!ROW_WORDS.includes(words[i - 1]) || !['next', 'first'].includes(words[i + 1])) return false;
+  const end = (words[i + 2] === '(' ? closes[i + 2] : i + 2) + 1;
+  return ROW_WORDS.includes(words[end]) && words[end + 1] === 'only';
+}
+
+// The indexes of the words of a tsql statement that may begin a statement, a list [i] for each, at any place outside
+// quotes, as T-SQL needs no ";" between two statements; and [i, i + 1, i + 2] for each NEXT VALUE FOR, which moves a
+// sequence inside a SELECT. A word that is only a part of its statement (the SET of UPDATE) or a column counts too, also
+// after a ".": in "select 1. kill 5" the "." belongs to the number. Only the FETCH of a page (pageFetch) does not.
 export function tsqlStatementsAt(words) {
-  return words.flatMap((word, i) => (TSQL_STATEMENT_WORDS.includes(word) ? [[i]] : []));
+  const closes = closesOf(words);
+  return words.flatMap((word, i) => {
+    if (word === 'next' && words[i + 1] === 'value' && words[i + 2] === 'for') return [[i, i + 1, i + 2]];
+    return TSQL_STATEMENT_WORDS.includes(word) && !(word === 'fetch' && pageFetch(words, i, closes)) ? [[i]] : [];
+  });
+}
+
+// The first word of a statement that is no "(", or undefined: the SELECT of (select 1) union (select 2).
+export function firstInBrackets(words) {
+  return words.find((word) => word !== '(');
 }
 
 // The indexes [i, i + 1] of each FOR UPDATE of an oracle statement, which locks the rows that it reads.

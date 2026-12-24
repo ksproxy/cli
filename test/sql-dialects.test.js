@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
   CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, SQLCMD_COMMANDS, forUpdateAt, inlineRoutineAt, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
-  TSQL_STATEMENT_WORDS, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
+  TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
 import { ORACLE } from './fixtures/sql-oracle.js';
@@ -28,10 +28,10 @@ function refusalOf(text, dialect, read = readStatement) {
 const allows = (dialect, rule, text) => matchStatementRule(readStatement(text, dialect), rule, dialect);
 
 for (const dialect of DIALECTS) {
-  test(`${dialect}: the 200 texts of the fixture give the words or the refusal written there`, () => {
+  test(`${dialect}: the texts of the fixture, 200 or more, give the words or the refusal written there`, () => {
     const texts = FIXTURES[dialect];
-    assert.equal(texts.length, 200);
-    assert.equal(new Set(texts.map(([text]) => text)).size, 200, 'no text twice');
+    assert.ok(texts.length >= 200);
+    assert.equal(new Set(texts.map(([text]) => text)).size, texts.length, 'no text twice');
     for (const [text, wanted] of texts) {
       const label = `${dialect} ${JSON.stringify(text)}`;
       if (wanted.refused !== undefined) {
@@ -280,4 +280,42 @@ test('forUpdateAt and inlineRoutineAt: a lock of rows, and a function or procedu
   for (const text of ['with a as (select 1 b from dual) select b from a', 'select function from t', "select 'with function' from t", 'with "function" as (select 1 b from dual) select b from "function"']) {
     assert.deepEqual(inlineRoutineAt(words(text)), [], text);
   }
+});
+
+test('tsqlStatementsAt: the FETCH of a page is no statement, the FETCH of a cursor is one', () => {
+  const at = (text) => tsqlStatementsAt(readStatement(text, 'tsql'));
+  const page = 'select a from t order by a offset 10 rows';
+  for (const text of [`${page} fetch next 5 rows only`, `${page} FETCH FIRST 1 ROW ONLY;`, 'select a from t order by a offset 1 row fetch next @n rows only', `${page} fetch next (select max(b) from u) rows only option (recompile)`,
+    `select a from (${page} fetch next 5 rows only) x`, `${page} fetch next (@n) rows only`]) assert.deepEqual(at(text), [], text);
+  const fetchOf = (text) => readStatement(text, 'tsql').lastIndexOf('fetch');
+  for (const text of ['fetch next from c', 'fetch c', 'select 1 fetch next from c', `${page} fetch next from c`, `${page} fetch c`, `${page} fetch first from c into @a`, `${page} fetch prior from c`,
+    `${page} fetch next`, `${page} fetch next c`, `${page} fetch next 5`, `${page} fetch next 5 rows`, `${page} fetch next 5 only`, `${page} fetch next @c into @a`, `${page} fetch next (1`, `${page} fetch next (1) rows`,
+    'select a from t fetch next 5 rows only', 'select 1 as rows, 2 fetch next 5 rows only', `${page} [fetch] fetch next from c`]) assert.ok(at(text).some(([i]) => i === fetchOf(text)), text);
+  // Only that FETCH is left out: a statement in its brackets or after it is found.
+  assert.deepEqual(at(`${page} fetch next (exec p) rows only`).length, 1);
+  assert.deepEqual(at(`${page} fetch next 5 rows only fetch next from c`).length, 1);
+  assert.deepEqual(at(`${page} fetch next 5 rows only drop table t`).length, 1);
+});
+
+test('tsqlStatementsAt: NEXT VALUE FOR moves a sequence, at any place outside quotes', () => {
+  const at = (text) => tsqlStatementsAt(readStatement(text, 'tsql'));
+  assert.deepEqual(at('select next value for dbo.seq'), [[1, 2, 3]]);
+  assert.deepEqual(at('SELECT a, NEXT  VALUE FOR [dbo].[seq] OVER (order by a) FROM t'), [[3, 4, 5]]);
+  assert.deepEqual(at('select 1 where 1 < (select next value for seq) drop table t'), [[7, 8, 9], [12]], 'in the order of the text');
+  for (const text of ["select 'next value for seq'", 'select [next value for seq] from t', 'select "next" value from t', 'select next, value from t', 'select next value from t', 'select [next] value for json path', 'select a next from t for json path']) {
+    assert.deepEqual(at(text), [], text);
+  }
+});
+
+test('firstInBrackets: the first word that is no open bracket, for a kind that lets only some first words read', () => {
+  const first = (text, dialect = 'tsql') => firstInBrackets(readStatement(text, dialect));
+  assert.equal(first('(select 1) union (select 2)'), 'select');
+  assert.equal(first('((SELECT 1))'), 'select');
+  assert.equal(first('select (1)'), 'select');
+  assert.equal(first('(exec p)'), 'exec');
+  assert.equal(first('([select] 1)'), '[select]');
+  assert.equal(first('(('), undefined);
+  assert.equal(first('(select 1 from dual)', 'oracle'), 'select');
+  // What stands after the brackets is still found.
+  assert.deepEqual(tsqlStatementsAt(readStatement('(select 1) drop table t', 'tsql')), [[4]]);
 });
