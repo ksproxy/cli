@@ -376,9 +376,16 @@ impl Run {
                 tell(self.any_open());
             }
         } else {
+            // The value turns before the terminal ends its question, as Node fires its signals first: an open that the
+            // end of the question frees finds the stop. Those that wait for it wake only after, when the line of the
+            // prompt has ended.
+            self.stop.send_if_modified(|stop| {
+                *stop = true;
+                false
+            });
             self.terminal.stop();
         }
-        self.stop.send_replace(true);
+        self.stop.send_modify(|stop| *stop = true);
     }
 
     /// `screen.close()`. A panic of it keeps nothing from the run: the stop and the clean-up go on.
