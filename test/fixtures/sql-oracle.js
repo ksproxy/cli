@@ -1,4 +1,4 @@
-// 200 texts of Oracle SQL with odd quotes, comments, names and joins, for test/sql-dialects.test.js. Each is [text, words]
+// More than 200 texts of Oracle SQL with odd quotes, comments, names and joins, for test/sql-dialects.test.js. Each is [text, words]
 // or [text, no(short)]: the words that the reader must give, or the short text of its refusal. Words in one string stand
 // with single spaces between them; a list is used when a word holds a blank. The words are written by hand, from the
 // rules of Oracle and of sqlplus, never from the reader. The client is sqlplus with DEFINE OFF, so &name reaches the
@@ -16,6 +16,10 @@ export const ORACLE = [
   ['select u.id,o.id from users u,orders o where u.id=o.uid(+)', 'select u . id , o . id from users u , orders o where u . id = o . uid ( + )'],
   ['select * from t where a>=5 and b<>9', 'select * from t where a > = 5 and b < > 9'],
   ['select * from t where a!=5 and b^=6', 'select * from t where a ! = 5 and b ^ = 6'],
+  ['select seq.nextval from dual', 'select seq . nextval from dual'],
+  ['select shop.seq."NEXTVAL" from dual', 'select shop . seq . "NEXTVAL" from dual', SERVER],
+  ['select seq.currval from dual', 'select seq . currval from dual'],
+  ["select 'seq.nextval' from dual", "select 'seq.nextval' from dual"],
   ['select a||b from t', 'select a | | b from t'],
   ['select a+b,a-b,a*b,a/b from t', 'select a + b , a - b , a * b , a / b from t'],
   ['select * from t where rownum <= 10', 'select * from t where rownum < = 10'],
