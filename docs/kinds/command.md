@@ -221,8 +221,10 @@ With `ping`, `ksproxy start` runs one command of your own to see that the target
 
 Add the `allow` rules of the calls the agent may make, as on any target.
 
+> [!IMPORTANT]
+> **No secret in `ping`.** The web page shows the words of `ping` as written. A secret belongs in `env`, not in `ping`.
+
 - **The words.** Write `ping` as the agent writes a command. It takes at most 4096 bytes, split on spaces and tabs, with no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
-- **No secret in `ping`.** The words of `ping` are shown as written (page, doctor). A secret belongs in `env`, not in `ping`.
 - **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it.
 - **The reason** is the first line that the program printed on standard error, else on standard output. An empty line is passed over.
 - **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line. The next one that passes logs `UP` with `the ping passed`.

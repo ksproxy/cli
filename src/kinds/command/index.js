@@ -341,7 +341,7 @@ function pingLine(result, hidden, ms) {
   // has no line end, is left out.
   const ended = !result.timedOut && !result.truncated && !result.cutOff;
   const whole = (text) => (ended ? text : text.slice(0, text.lastIndexOf('\n') + 1));
-  const cleaned = (text) => hideSecrets(hideSecrets(whole(text), hidden).replace(COLOUR_CODE, '').replace(/(?!\n)\p{Cc}+/gu, ' '), hidden);
+  const cleaned = (text) => hideSecrets(hideSecrets(whole(text), hidden).replace(COLOUR_CODE, '').replace(/[^\P{Cc}\n]+/gu, ' '), hidden);
   const first = [result.stderr, result.stdout].flatMap((text) => cleaned(text).split('\n')).map((text) => text.trim()).find((text) => text !== '') ?? '';
   const line = clip(first, MAX_PING_LINE);
   if (line !== '') return line;
