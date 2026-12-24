@@ -168,6 +168,9 @@ test('a target with only what it needs shows its needed fields: every default is
   assert.deepEqual(rows(cass[0]), ['passwordEnv=CASS_PASS']);
   const unchecked = targetsOf({ cassandra: [{ ...MINIMAL.cassandra[0], tls: 'require' }] });
   assert.deepEqual(rows(unchecked[0]), ['passwordEnv=CASS_PASS', 'tls=require']);
+  // oracle: the same two defaults.
+  const ora = targetsOf({ oracle: [{ ...MINIMAL.oracle[0], caFile: '/etc/ssl/erp-ca.pem' }] });
+  assert.deepEqual(rows(ora[0]), ['passwordEnv=ORA_PASS']);
   // A tls of verify is the default only with a caFile.
   const verify = targetsOf({ postgres: [{ ...MINIMAL.postgres[0], tls: 'verify' }] });
   assert.deepEqual(rows(verify[0]).slice(-1), ['tls=verify']);
