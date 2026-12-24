@@ -7,6 +7,7 @@ use ksp_base::http::tls::{RelayRoots, connect_relay};
 use ksp_base::js;
 use ksp_base::traits::{Boxed, Duplex};
 use std::io;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
@@ -90,29 +91,46 @@ fn words(error: &io::Error, name: &str) -> String {
         Some("INVALID_PURPOSE") => "unsuitable certificate purpose",
         Some("PATH_LENGTH_EXCEEDED") => "path length constraint exceeded",
         Some("ERR_TLS_CERT_ALTNAME_INVALID") => {
-            let kind = if name.parse::<std::net::IpAddr>().is_ok() {
-                "IP"
-            } else {
-                "Host"
-            };
+            let kind = if name.parse::<IpAddr>().is_ok() { "IP" } else { "Host" };
             return format!("Hostname/IP does not match certificate's altnames: {kind}: {name}");
+        }
+        Some("ECONNRESET") => "read ECONNRESET",
+        _ if error.kind() == io::ErrorKind::UnexpectedEof => {
+            "Client network socket disconnected before secure TLS connection was established"
         }
         _ => return error.to_string(),
     };
     said.to_owned()
 }
 
+/// What Node says of a connection that could not be made to these addresses of `name`: the code and the address; of
+/// a name with several addresses the code alone, as its error has no message.
+fn not_reached(code: Option<&str>, name: &str, addresses: &[IpAddr], port: u16) -> Option<String> {
+    let code = code?;
+    if matches!(code, "ENOTFOUND" | "EAI_AGAIN") {
+        return Some(format!("getaddrinfo {code} {name}"));
+    }
+    let mut each = addresses.iter().collect::<Vec<_>>();
+    each.dedup();
+    Some(match each[..] {
+        [one] => format!("connect {code} {one}:{port}"),
+        [] => format!("connect {code} {name}:{port}"),
+        _ => code.to_owned(),
+    })
+}
+
 /// A connection to the address, or the words of Node for why there is none.
 async fn reach(address: &str, port: u16) -> Result<TcpStream, Failed> {
-    connect_tcp(address, port).await.map_err(|error| {
-        let code = code_of(&error).map(str::to_owned);
-        let error = match code.as_deref() {
-            Some("ENOTFOUND" | "EAI_AGAIN") => format!("getaddrinfo {} {address}", code.unwrap_or_default()),
-            Some(code) => format!("connect {code} {address}:{port}"),
-            None => error.to_string(),
-        };
-        Failed::Refused { error, no_tls: false }
-    })
+    match connect_tcp(address, port).await {
+        Ok(connected) => Ok(connected),
+        Err(error) => {
+            let found = tokio::net::lookup_host((address, port)).await;
+            let found: Vec<IpAddr> = found.map(|all| all.map(|one| one.ip()).collect()).unwrap_or_default();
+            let said = not_reached(code_of(&error), address, &found, port);
+            let error = said.unwrap_or_else(|| error.to_string());
+            Err(Failed::Refused { error, no_tls: false })
+        }
+    }
 }
 
 /// The handshake of one connection, `name` for the message of a failure.
@@ -279,10 +297,33 @@ async fn renegotiating(client: TcpStream, raw: Shared, to: &To, choose: fn(&[u8]
     };
     let (mut from_client, mut to_client) = client.into_split();
     let (mut from_server, mut to_server) = tokio::io::split(session);
-    let (mut held, mut spoken, mut again, mut judged, mut writing) = (Vec::new(), false, false, false, true);
+    let (mut held, mut spoken, mut again, mut writing) = (Vec::new(), false, false, true);
     let (mut of_client, mut of_server) = (vec![0; 16 * 1024], vec![0; 16 * 1024]);
     loop {
         tokio::select! {
+            // What the server sent is taken before more is written to it, so that it never waits for a reader.
+            biased;
+            read = from_server.read(&mut of_server) => {
+                let Ok(n @ 1..) = read else { return };
+                held.extend_from_slice(&of_server[..n]);
+                match choose(&held) {
+                    Choice::Wait => {}
+                    Choice::Pass => break,
+                    Choice::Again if spoken && !again => {
+                        again = true;
+                        let asked = std::mem::take(&mut held);
+                        drop((from_server, to_server));
+                        let Ok(session) = handshake(&to.connect, Box::new(raw.clone()), &to.name).await else {
+                            return;
+                        };
+                        (from_server, to_server) = tokio::io::split(session);
+                        if to_client.write_all(&asked).await.is_err() {
+                            return;
+                        }
+                    }
+                    Choice::Again | Choice::Refuse => return,
+                }
+            }
             read = from_client.read(&mut of_client), if writing => match read {
                 Ok(0) => {
                     writing = false;
@@ -299,40 +340,20 @@ async fn renegotiating(client: TcpStream, raw: Shared, to: &To, choose: fn(&[u8]
                 }
                 Err(_) => return,
             },
-            read = from_server.read(&mut of_server) => {
-                let Ok(n @ 1..) = read else { return };
-                let data = &of_server[..n];
-                if judged {
-                    if to_client.write_all(data).await.is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                held.extend_from_slice(data);
-                match choose(&held) {
-                    Choice::Wait => {}
-                    Choice::Pass => {
-                        judged = true;
-                        if to_client.write_all(&held).await.is_err() {
-                            return;
-                        }
-                    }
-                    Choice::Again if spoken && !again => {
-                        again = true;
-                        let asked = std::mem::take(&mut held);
-                        drop((from_server, to_server));
-                        let Ok(session) = handshake(&to.connect, Box::new(raw.clone()), &to.name).await else {
-                            return;
-                        };
-                        (from_server, to_server) = tokio::io::split(session);
-                        if to_client.write_all(&asked).await.is_err() {
-                            return;
-                        }
-                    }
-                    Choice::Again | Choice::Refuse => return,
-                }
-            }
         }
+    }
+    if to_client.write_all(&held).await.is_err() {
+        return;
+    }
+    // Nothing is looked at any more: both ways are copied at once. How it ended says nothing more.
+    if writing {
+        let mut session = from_server.unsplit(to_server);
+        let Ok(mut client) = from_client.reunite(to_client) else {
+            return;
+        };
+        let _ = copy_bidirectional(&mut client, &mut session).await;
+    } else {
+        let _ = tokio::io::copy(&mut from_server, &mut to_client).await;
     }
 }
 
