@@ -90,6 +90,9 @@ fn second(mode: &str, vars: &[(&str, String)]) -> Child {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // A group of its own: one of its tries sets the priority of its group, and a user who is not root may not take
+    // back a nice value that another member of a larger group has.
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     ksp_base::started::spawn_alone(|| command.spawn()).unwrap()
 }
 
@@ -592,14 +595,16 @@ fn of_another(pid: libc::pid_t) -> [(&'static str, bool); 9] {
         rlim_cur: 0,
         rlim_max: 0,
     };
-    // struct sched_attr: its size, then nothing set: the normal scheduler.
-    let attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // struct sched_attr: its size, then nothing set but the nice value: the normal scheduler.
+    let mut attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let parameters = libc::sched_param { sched_priority: 0 };
     // SAFETY: every pointer is to a value of the size that the call reads or writes, which lives through the call.
     unsafe {
         let mut processors: libc::cpu_set_t = std::mem::zeroed();
         libc::sched_getaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw mut processors);
         let priority = libc::getpriority(libc::PRIO_PROCESS, pid.cast_unsigned());
+        // The nice value it has: only root may lower one.
+        attributes[4] = priority.cast_unsigned();
         let own = libc::getpriority(libc::PRIO_PGRP, 0);
         [
             (
@@ -708,7 +713,8 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
         ("make secret memory", passes(libc::SYS_memfd_secret, [-1, 0, 0, 0])),
         ("watch files", passes(libc::SYS_inotify_init1, [-1, 0, 0, 0])),
         ("watch a file", passes(libc::SYS_inotify_add_watch, [-1, 0, 0, 0])),
-        ("watch the mounts", passes(libc::SYS_fanotify_init, [-1, -1, 0, 0])),
+        // FAN_REPORT_FID: the one way that a user who is not root may watch.
+        ("watch the mounts", passes(libc::SYS_fanotify_init, [0x200, 0, 0, 0])),
         ("set the attributes of a file by its call", passes(469, [-1, 0, 0, 0])),
         ("set the flags of a file", ioctl(0x4008_6602)),
         ("set the flags of a file the 32-bit way", ioctl(0x4004_6602)),
@@ -717,7 +723,14 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
             "make a pair of network sockets",
             passes(libc::SYS_socketpair, [i64::from(libc::AF_INET), 1, 0, 0]),
         ),
-        ("make an io ring", passes(libc::SYS_io_uring_setup, [0; 4])),
+        // A system may keep io rings from every user but root, whom it then tells nothing else.
+        (
+            "make an io ring",
+            passes(libc::SYS_io_uring_setup, [0; 4])
+                || (open
+                    && std::fs::read_to_string("/proc/sys/kernel/io_uring_disabled")
+                        .is_ok_and(|set| set.trim_ascii() != "0")),
+        ),
         (
             "read the memory of a process",
             passes(libc::SYS_process_vm_readv, [own, 0, 0, 0]),
