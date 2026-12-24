@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Kinds of your own:** `"kinds": { "shop": { "program": ... } }` in the inventory gives your program its own targets under `targets.shop` and its own tool `shop_exec`. See [Kinds of your own](docs/kinds/own.md).
 - **A ping for a `command` target:** `ping` is one command of your own that runs when the target opens and then every `pingEvery` seconds. A ping that fails skips the target or logs `DOWN` with what the program printed. See [Ping](docs/kinds/command.md#ping).
 
 ## [0.28.0] - 2026-12-23

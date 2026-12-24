@@ -2,7 +2,7 @@
 
 A kind of target is one folder under `src/kinds/`. ksproxy has fourteen: `ssh`, `kubernetes` and `local`, and eleven brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
-Kinds are files in this repository. Nothing loads a kind from the inventory, from an environment variable or from another package. To add a kind you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
+Kinds are files in this repository, but for the kinds of the owner, which the inventory defines ([Kinds of the owner](#kinds-of-the-owner)). Nothing loads code for a kind from the inventory, from an environment variable or from another package. To add a kind of ksproxy you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
 
 This page describes the interface as the code implements it. `test/kind-contract.js` holds the checks that every kind must pass, `test/kinds-contract.test.js` runs them for the kinds in the list, and `test/kinds-echo.test.js` takes a test-only kind (`test/fixtures/kind-echo.js`) through the whole core. A kind may also be brokered: carried out inside `ksproxy start`; see "Brokered kinds".
 
@@ -10,6 +10,7 @@ This page describes the interface as the code implements it. `test/kind-contract
 
 - [Layout](#layout)
 - [The list and the order](#the-list-and-the-order)
+- [Kinds of the owner](#kinds-of-the-owner)
 - [The interface](#the-interface)
 - [Brokered kinds](#brokered-kinds)
 - [The engines and the service kinds](#the-engines-and-the-service-kinds)
@@ -90,6 +91,25 @@ A kind is a plain object, the default export of `src/kinds/<name>/index.js`. The
 The core reads `KINDS` when a function is called, never when a module is loaded, so nothing is cached from it. A test can push a kind onto the array in its own process.
 
 The lookups return the kind or `undefined`: `kindByKey(key)`, `kindByFlag(flag)` (never a kind without a flag), `kindByTool(name)` and `kindByCliName(name)`, which finds a kind by `cliName(kind)`, the name that `ksproxy check` takes: the flag, or the key of a kind without a flag. `flaggedKinds()` gives the kinds that have a flag, in list order. `secretFilesOf(inventory)` collects the `secretFiles` of every kind over every inventory entry. `start` and `ksproxy check` add to them the `secretFiles` of every other inventory file (`everySecretFile` in `src/projects.js`), so a local target of one project never reaches a file that another project's file names.
+
+## Kinds of the owner
+
+`"kinds"` of an inventory defines more kinds; each is a `command` kind under the owner's name ([kinds/own.md](kinds/own.md)). `commandKind({ key, flag, label, word, noun, countNoun, sample, tool, title, description })` of `src/kinds/command/index.js` makes the `command` kind and each of them. `KINDS` never changes at run time, so each reader takes its list from what it reads, with `src/kinds/own.js`:
+
+| Name | What it gives |
+|---|---|
+| `ownKind(definition)` | The kind object of a definition, with `base: 'command'`. It checks nothing. |
+| `checkedKind(name, definition)` | The same, checked, for `validateInventory`. |
+| `kindsOf(inventory)` | `KINDS`, then the own kinds that `keepKinds` kept for the inventory. A copy of the inventory gives `KINDS`. |
+| `kindsOfSession(session)` | `KINDS`, then the own kinds of `kinds` of `session.json`. For names, texts and rules only: they hold no program. |
+| `rawKinds(raw)` | The same, of a file that is not valid, for the web page. |
+| `sessionKinds(kinds, selected)` | The value of `kinds` in `session.json`: `name`, `label` and `description` of each selected own kind. |
+| `ownNameOfTool(tool)` | `shop` for `shop_exec`, else `null`. |
+| `baseOf(kind)` | The key of the kind whose fields and formats it has. |
+
+- **Lookups:** `kindByKey`, `kindByTool` and `kindByCliName` of `src/kinds/index.js` take the list as a second argument.
+- **A new reader** of kinds takes its list the same way. One that looks only in `KINDS` misses the kinds of the owner without a message.
+- **Start decides** with the kinds it holds in memory, never with those of a session file.
 
 ## The interface
 

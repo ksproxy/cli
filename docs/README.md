@@ -37,6 +37,7 @@ Every kind page has the same sections in the same order: In short, Set it up, Th
 | [redis](kinds/redis.md), [mongodb](kinds/mongodb.md), [kafka](kinds/kafka.md) | client commands |
 | [command](kinds/command.md) | one program of yours, with fixed arguments |
 | [mcp](kinds/mcp.md) | the tools of an MCP server |
+| [a kind of your own](kinds/own.md) | one program of yours, under your own name and tool |
 
 What the service kinds share: [SERVICES.md](SERVICES.md).
 
