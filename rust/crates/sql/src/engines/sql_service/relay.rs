@@ -3,6 +3,7 @@
 //! the run. The listener is `openListener` of src/kinds/engines/tunnel.js, for one hold.
 
 use ksp_base::http::tcp::{code_of, connect_tcp};
+use ksp_base::http::tls::{RelayRoots, connect_relay};
 use ksp_base::js;
 use ksp_base::traits::{Boxed, Duplex};
 use std::io;
@@ -126,16 +127,30 @@ async fn handshake(connect: &Connector, raw: Box<dyn Duplex>, name: &str) -> Res
 }
 
 /// The check of the certificate of the run: with `checked`, it is signed by the CA of `ca_file`, else by a CA that the
-/// process or the system trusts, and names `name`; without it nothing is checked.
+/// process or the system trusts, and names `name`; without it nothing is checked. The CA file is read once.
 fn connector(server: &Server<'_>) -> Result<Connector, Failed> {
-    let refused = |error: String| Err(Failed::Refused { error, no_tls: false });
-    if server.checked
-        && let Some(file) = server.ca_file
-        && let Err(error) = std::fs::read(file)
-    {
-        return refused(js::system_error(&error, "open", &[file]));
-    }
-    refused("the relay is not built yet".to_owned())
+    let pem = match server.ca_file.filter(|_| server.checked) {
+        None => None,
+        Some(file) => match std::fs::read(file) {
+            Ok(pem) => Some(Arc::<str>::from(String::from_utf8_lossy(&pem).into_owned())),
+            Err(error) => {
+                let error = js::system_error(&error, "open", &[file]);
+                return Err(Failed::Refused { error, no_tls: false });
+            }
+        },
+    };
+    let (checked, name) = (server.checked, Arc::<str>::from(server.name));
+    Ok(Arc::new(move |stream| {
+        let (pem, name) = (pem.clone(), name.clone());
+        Box::pin(async move {
+            let roots = match &pem {
+                _ if !checked => RelayRoots::Unchecked,
+                Some(pem) => RelayRoots::Only(pem),
+                None => RelayRoots::DefaultAndSystem,
+            };
+            connect_relay(stream, &name, roots).await
+        })
+    }))
 }
 
 /// Opens the relay: one connection first, so that a server that cannot be reached or does not verify fails before any

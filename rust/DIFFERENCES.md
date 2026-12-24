@@ -59,6 +59,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 ### SQL clients
 
 - **The CA bundle of `psql` and `mysql` with `extraCaFiles`.** Node writes into it its own built-in CAs, those of `NODE_EXTRA_CA_CERTS`, the system's and yours. Rust writes all but the built-in ones. Example: a server with a public certificate on a machine whose own CA store lacks that root: `psql` trusts it with the bundle of Node, not with that of Rust. The TLS connections of ksproxy itself trust the built-in CAs in both.
+- **The reason of a certificate that a relay refuses** (a SQL kind whose client cannot check one: `cassandra`, `oracle`). For a certificate of another host Node lists the names of the certificate; Rust names the host alone. Example: in the `stderr` of a call, Node `Hostname/IP does not match certificate's altnames: Host: db1. is not in the cert's altnames: DNS:web1`, Rust `Hostname/IP does not match certificate's altnames: Host: db1`.
 
 ### MCP and logins
 

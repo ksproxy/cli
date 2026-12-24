@@ -295,3 +295,26 @@ async fn at_most_sixteen_connections_are_open_at_once_and_any_other_is_closed_at
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(ping(relay.port()).await, b"pong ping");
 }
+
+#[tokio::test]
+async fn a_server_that_answers_no_tls_is_said_to_offer_none() {
+    let listener = TcpListener::bind((HOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut first = [0; 1];
+            socket.read_exact(&mut first).await.ok();
+            socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await.ok();
+            let mut rest = Vec::new();
+            socket.read_to_end(&mut rest).await.ok();
+        }
+    });
+    for checked in [false, true] {
+        let server = Server { checked, ..to(port, never()) };
+        let Err(Failed::Refused { no_tls, .. }) = open(server).await else {
+            panic!("open");
+        };
+        assert!(no_tls);
+    }
+}
