@@ -116,6 +116,7 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
         "checkExtra" => {
             let rule = second["rule"].as_str()?.to_owned();
             let mut decided: Decided = allowlist::Decision::Allowed { rule, trace: None }.into();
+            decided.argv = words(&second["argv"]);
             decided.command = second["command"].as_str().map(str::to_owned);
             decided.prefix = second["prefix"].as_str().map(str::to_owned);
             kind.check_extra(&target()?, &decided).into()

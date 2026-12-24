@@ -8,6 +8,8 @@ mod locks;
 mod opens;
 mod output;
 mod page;
+#[cfg(test)]
+mod probes;
 mod state;
 #[cfg(test)]
 mod told;
@@ -55,6 +57,7 @@ impl Default for Limits {
     fn default() -> Limits {
         Limits {
             health_wait: Duration::from_millis(6000),
+            ping_second: Duration::from_millis(1000),
             log_bytes: audit::MAX_LOG_BYTES,
             follow: ksp_wire::log_follow::FOLLOW_INTERVAL,
             opening_ms: ksp_base::opening_line::OPENING_MS,

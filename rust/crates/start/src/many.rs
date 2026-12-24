@@ -310,7 +310,8 @@ fn check_every_project(host: &Host, projects: &[Option<String>], env: &Env, says
     }
     let loaded = load_projects(host, &idle, env, &|project| says.label(project))?;
     let some = |entry: &Entry| {
-        let mut kinds = host.kinds.iter();
+        let of_entry = entry.inventory.kinds(&host.kinds);
+        let mut kinds = of_entry.iter();
         let list = |key: &str| entry.inventory.targets().get(key).and_then(Value::as_array);
         kinds.any(|kind| list(kind.names().key).is_some_and(|list| !list.is_empty()))
             || !owner_forwards(&entry.inventory).is_empty()
@@ -402,8 +403,9 @@ async fn choose_all(
         });
         let asked = own.as_ref().map(|own| own as &dyn Picker);
         let selection = choose_targets(&host.kinds, &entry.inventory, false, given, asked).await?;
-        let mut kinds: std::collections::BTreeMap<String, Vec<String>> = host
-            .kinds
+        let mut kinds: std::collections::BTreeMap<String, Vec<String>> = entry
+            .inventory
+            .kinds(&host.kinds)
             .iter()
             .map(|kind| (kind.names().key.to_owned(), Vec::new()))
             .collect();
@@ -690,11 +692,14 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     if options.web {
         let shown: Arc<OnceLock<Weak<dyn PageSend>>> = Arc::default();
         let to_page = shown.clone();
-        let router = TestRouter::new(Arc::new(move |line: Value| {
-            if let Some(page) = to_page.get().and_then(Weak::upgrade) {
-                page.send(&line);
-            }
-        }));
+        let router = TestRouter::new(
+            host.kinds.clone(),
+            Arc::new(move |line: Value| {
+                if let Some(page) = to_page.get().and_then(Weak::upgrade) {
+                    page.send(&line);
+                }
+            }),
+        );
         let tests = router.clone();
         let (says, stopped, screen) = (says.clone(), stopping.clone(), host.screen.clone());
         let ask = PageAsk {

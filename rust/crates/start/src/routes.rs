@@ -237,7 +237,8 @@ pub fn route_masters(setup: RoutesSetup) -> Routes {
 /// `routesOf`.
 pub fn routes_of(kinds: &Kinds, inventory: &Inventory, selection: &Selection) -> RouteList {
     let mut routes = RouteList::new();
-    for kind in kinds.iter() {
+    // `kinds` are those of ksproxy; the inventory adds its own.
+    for kind in inventory.kinds(kinds).iter() {
         let key = kind.names().key;
         for (_, target) in selection.targets.iter().filter(|(of, _)| of.names().key == key) {
             let name = target.get("name").and_then(Value::as_str).unwrap_or_default();

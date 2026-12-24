@@ -316,7 +316,9 @@ async fn an_audit_log_that_cannot_be_written_does_not_stop_the_session() {
 async fn a_cluster_whose_proxy_is_gone_is_down() {
     let mut two = two();
     two.world.env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
-    let running = run(&two.world.env, only("kubernetes", "lab"), |_| {});
+    let mut options = only("kubernetes", "lab");
+    options.verbose = true;
+    let running = run(&two.world.env, options, |_| {});
     running.ready().await;
     let recorded = std::fs::read_to_string(two.world.state("s/kube-lab.pid")).expect("the pid file");
     let pid = js::parse(&recorded).expect("JSON")["pid"].as_u64().expect("a pid");
