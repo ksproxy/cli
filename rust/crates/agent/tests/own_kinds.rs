@@ -70,11 +70,31 @@ fn session_of_shop(state: &str) -> Value {
     session
 }
 
-// What a load gives: the targets of the file.
-fn load(file: &str) -> Result<Object, InventoryError> {
+// What a load gives: the kinds and the targets of the file, as `Inventory::kinds` and `Inventory::targets`.
+fn load(file: &str) -> Result<(Kinds, Object), InventoryError> {
     let text = std::fs::read_to_string(file).map_err(|e| InventoryError(e.to_string()))?;
     let raw = js::parse(&text).map_err(|_| InventoryError("not valid".to_owned()))?;
-    Ok(raw["targets"].as_object().cloned().unwrap_or_default())
+    let targets = raw["targets"].as_object().cloned().unwrap_or_default();
+    Ok((own::raw_kinds(&kinds(), &raw), targets))
+}
+
+// Node keeps the checked kinds with the inventory that it loaded: what the file holds by then is not looked at.
+#[test]
+fn the_own_kinds_of_the_list_are_those_of_the_load_and_the_file_is_not_read_again() {
+    let world = World::new("own-once");
+    world
+        .dir
+        .write("cfg/inventory.json", inventory_file(Some("Of the file.")));
+    let load = |_: &str| {
+        let targets = json!({"shop": [{"name": "shop-eu"}]});
+        let targets = targets.as_object().cloned().unwrap_or_default();
+        Ok((of_inventory(Some("Of the load.")), targets))
+    };
+    let tools = listed_tools(&kinds(), &world.env, &load, None).unwrap();
+    assert_eq!(description(&tools, "shop_exec"), "Of the load.");
+    let (kinds, link) = (kinds(), Link::default());
+    let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
+    assert_eq!(description(&all.tool_list(), "shop_exec"), "Of the load.");
 }
 
 fn inventory_file(text: Option<&str>) -> String {

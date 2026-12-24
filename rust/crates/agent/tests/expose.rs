@@ -7,8 +7,6 @@ use ksp_base::{Object, answers, own};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-mod common;
-
 fn entry(text: &str, project: Option<&str>, kind: Option<&str>, name: Option<&str>) -> Entry {
     let own = |text: Option<&str>| text.map(str::to_owned);
     Entry {
@@ -231,7 +229,7 @@ fn the_exposed_targets_are_counted_and_named() {
 // The cases of test/own-expose.test.js; `expose` with its usage is of the part commands.
 fn own_project() -> HashMap<Option<String>, (Kinds, Object)> {
     let written = json!({"kinds": {"shop": {}}});
-    let kinds = own::raw_kinds(&common::making_own(kinds()), &written);
+    let kinds = own::raw_kinds(&kinds(), &written);
     let targets = object(json!({"shop": [{"name": "shop-eu"}], "command": [{"name": "report"}]}));
     HashMap::from([(None, (kinds, targets))])
 }

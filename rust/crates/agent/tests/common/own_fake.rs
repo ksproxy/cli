@@ -1,7 +1,8 @@
-//! A `command` kind that makes own kinds, with what the agent side reads of `ownKind` of src/kinds/own.js. The kind
-//! itself is of the part data, which this part does not depend on.
+//! Own kinds that say what the agent side reads of `ownKind` of src/kinds/own.js: their definition, their bullet and
+//! their section. The stand-in of base gives the names and the tool; the kind itself is of the part data, which this
+//! part does not depend on.
 
-use ksp_base::traits::{Boxed, Decided, Detail, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx};
+use ksp_base::traits::{Boxed, Decided, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx};
 use ksp_base::traits::{Tool, ValidateCtx};
 use ksp_base::{Env, Object, checks};
 use serde_json::{Value, json};
@@ -9,40 +10,23 @@ use std::sync::Arc;
 
 pub const TOOL_TEXT: &str = "Run one command of a command target";
 
+// The own kind that the stand-in of base gives, with what the agent side reads of it.
 struct Own {
-    names: &'static Names,
-    tool: &'static Tool,
+    inner: Arc<dyn Kind>,
     description: String,
     bullet: &'static str,
 }
 
 struct Command(Arc<dyn Kind>);
 
-fn kept(text: &str) -> &'static str {
-    ksp_base::own::intern(text)
-}
-
-fn own(name: &str, label: Option<&str>, description: Option<&str>) -> Arc<dyn Kind> {
-    let key = kept(name);
-    let tool = kept(&format!("{name}_exec"));
+fn own(inner: Arc<dyn Kind>, description: Option<&str>) -> Arc<dyn Kind> {
+    let tool = inner.tool().name;
     let description = description.unwrap_or(TOOL_TEXT).to_owned();
     let line = description.lines().collect::<Vec<_>>().join(" ");
+    let bullet = format!("- `{tool} {{ target, command, timeout_seconds? }}` - {line}");
     Arc::new(Own {
-        names: Box::leak(Box::new(Names {
-            key,
-            flag: None,
-            label: kept(label.unwrap_or(&name[..name.len().min(4)])),
-            word: key,
-            noun: kept(&format!("{name} target")),
-            count_noun: kept(&format!("{name} target(s)")),
-        })),
-        tool: Box::leak(Box::new(Tool {
-            name: tool,
-            name_key: "target",
-            detail_key: "command",
-            detail: Detail::Text,
-        })),
-        bullet: kept(&format!("- `{tool} {{ target, command, timeout_seconds? }}` - {line}")),
+        inner,
+        bullet: ksp_base::own::intern(&bullet),
         description,
     })
 }
@@ -84,16 +68,16 @@ macro_rules! unused {
 impl Kind for Own {
     unused!();
     fn names(&self) -> &'static Names {
-        self.names
+        self.inner.names()
     }
     fn tool(&self) -> &'static Tool {
-        self.tool
+        self.inner.tool()
     }
     fn base_key(&self) -> &'static str {
-        "command"
+        self.inner.base_key()
     }
     fn definition(&self) -> Value {
-        json!({"name": self.tool.name, "description": self.description, "inputSchema": {"type": "object",
+        json!({"name": self.tool().name, "description": self.description, "inputSchema": {"type": "object",
             "properties": {"target": {"type": "string", "description": "Target name"}}}})
     }
     fn brokered(&self) -> bool {
@@ -107,7 +91,7 @@ impl Kind for Own {
     }
     fn agent_section(&self, target: &Object) -> String {
         let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
-        format!("### {} `{name}`", self.names.noun)
+        format!("### {} `{name}`", self.names().noun)
     }
 }
 
@@ -136,9 +120,10 @@ impl Kind for Command {
         name: &str,
         label: Option<&str>,
         description: Option<&str>,
-        _definition: &Object,
+        definition: &Object,
     ) -> Option<Arc<dyn Kind>> {
-        Some(own(name, label, description))
+        let inner = self.0.own_kind(name, label, description, definition)?;
+        Some(own(inner, description))
     }
     fn agent_section(&self, target: &Object) -> String {
         self.0.agent_section(target)

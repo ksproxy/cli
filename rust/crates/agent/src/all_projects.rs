@@ -1,7 +1,7 @@
 //! src/all-projects.js: what answers for every running project. A target is named `PROJECT/TARGET`; a call runs with
 //! the short name and the environment of its project, and the full name is put in on the way out.
 
-use crate::mcp::{Backend, How, LoadInventory, inventory_for_tools, may_have_mcp, tool_kinds};
+use crate::mcp::{Backend, How, LoadInventory, inventory_for_tools, listed_kinds, may_have_mcp};
 use crate::session_tools::{SessionStamp, SessionTool, file_stamp};
 use crate::tools::{self, CallContext, KeyFile, Stderr, View};
 use ksp_base::broker::Answer;
@@ -96,7 +96,8 @@ fn not_running(root: &Env, project: Option<&str>) -> String {
 struct Known {
     project: Option<String>,
     env: Env,
-    inventory: Option<Object>,
+    // With its kinds; None when it cannot be read.
+    inventory: Option<(Kinds, Object)>,
 }
 
 struct Inventories {
@@ -163,7 +164,9 @@ impl<'a> AllProjects<'a> {
             .into_iter()
             .map(|project| {
                 let env = with_project(&self.root, project.as_deref());
-                let inventory = inventory_for_tools(&env, self.load_inventory).ok().flatten();
+                let inventory = inventory_for_tools(self.kinds, &env, self.load_inventory)
+                    .ok()
+                    .flatten();
                 Known {
                     project,
                     env,
@@ -182,8 +185,8 @@ impl<'a> AllProjects<'a> {
         let mut texts: HashMap<&'static str, Vec<(&str, Value)>> = HashMap::new();
         for known in &known.projects {
             // The folders of a listed project have a name.
-            let kinds =
-                tool_kinds(self.kinds, &known.env, known.inventory.as_ref()).unwrap_or_else(|_| self.kinds.clone());
+            let loaded = known.inventory.clone();
+            let kinds = listed_kinds(self.kinds, &known.env, loaded).map_or_else(|_| self.kinds.clone(), |(k, _)| k);
             let project = known.project.as_deref().unwrap_or(PROJECT_DEFAULT);
             for kind in &kinds.0 {
                 if kind.base_key() == kind.names().key {
@@ -215,7 +218,11 @@ impl<'a> AllProjects<'a> {
         if known.problem.is_some() {
             return None;
         }
-        let inventories: Option<Vec<&Object>> = known.projects.iter().map(|p| p.inventory.as_ref()).collect();
+        let inventories = known
+            .projects
+            .iter()
+            .map(|p| p.inventory.as_ref().map(|(_, targets)| targets));
+        let inventories: Option<Vec<&Object>> = inventories.collect();
         let inventories = inventories?;
         let union = kinds.iter().map(|kind| {
             let key = kind.names().key;
@@ -233,7 +240,10 @@ impl<'a> AllProjects<'a> {
             known
                 .projects
                 .iter()
-                .filter(|p| may_have_mcp(p.inventory.as_ref()) && is_project_folder(&self.root, p.project.as_deref()))
+                .filter(|p| {
+                    may_have_mcp(p.inventory.as_ref().map(|(_, targets)| targets))
+                        && is_project_folder(&self.root, p.project.as_deref())
+                })
                 .map(|p| (p.project.clone(), p.env.clone()))
                 .collect()
         } else {

@@ -98,10 +98,10 @@ impl AsyncRead for Pieces {
 }
 
 // The inventory of make.mjs: an object with nothing or with mcp targets is one, any other text is not.
-fn load(file: &str) -> Result<Object, InventoryError> {
+fn load(file: &str) -> Result<(Kinds, Object), InventoryError> {
     let text = std::fs::read_to_string(file).map_err(|e| InventoryError(e.to_string()))?;
     match js::parse(&text) {
-        Ok(Value::Object(inventory)) => Ok(inventory),
+        Ok(Value::Object(inventory)) => Ok((kinds(), inventory)),
         _ => Err(InventoryError("not an inventory".to_owned())),
     }
 }
