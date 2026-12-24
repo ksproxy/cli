@@ -31,7 +31,7 @@ const RELAYED: Test = Test {
 };
 
 fn certificates() -> Value {
-    serde_json::from_str(include_str!("../../../base/tests/data/tls-cases.json")).expect("JSON")
+    ksp_base::js::parse(include_str!("../../../base/tests/data/tls-cases.json")).expect("JSON")
 }
 
 fn pem(name: &str, part: &str) -> String {
@@ -329,7 +329,7 @@ async fn a_server_without_tls_is_named_by_open_the_doctor_check_and_a_call_with_
         let (open, said, check) = world.open_and_doctor(&target).await;
         assert_eq!(open.map(drop), Err("the server does not offer TLS".to_owned()));
         let way = format!("\"tls\" is \"{tls}\", which needs TLS; set \"tls\" to \"prefer\" to connect without it");
-        assert_eq!(said, [way.clone()]);
+        assert_eq!(said, std::slice::from_ref(&way));
         assert_eq!(
             (check.ok, check.detail.as_str(), check.way_out.clone()),
             (false, "the server does not offer TLS", Some(way.clone()))
