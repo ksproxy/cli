@@ -151,7 +151,7 @@ DENIED: "delete" can change data or the schema, and this target is read-only
 <details>
 <summary>The words</summary>
 
-`insert`, `update`, `delete`, `merge`, `into`, `exec`, `execute`, `drop`, `create`, `alter`, `truncate`, `use`, `set`, `declare`, `begin`, `commit`, `rollback`, `save`, `shutdown`, `kill`, `dbcc`, `backup`, `restore`, `deny`, `grant`, `revoke`, `waitfor`, `enable`, `disable`, `throw`, `raiserror`, `print`, `if`, `while`, `goto`, `return`, `open`, `close`, `fetch`, `bulk`, `reconfigure`, `checkpoint`, `openrowset`, `openquery`, `opendatasource`, `writetext`, `updatetext`, `send`, `receive`, `setuser`, `dump`, `load`.
+`insert`, `update`, `delete`, `merge`, `into`, `exec`, `execute`, `drop`, `create`, `alter`, `truncate`, `use`, `set`, `declare`, `begin`, `commit`, `rollback`, `save`, `shutdown`, `kill`, `dbcc`, `backup`, `restore`, `deny`, `grant`, `revoke`, `waitfor`, `enable`, `disable`, `throw`, `raiserror`, `print`, `if`, `while`, `goto`, `return`, `open`, `close`, `fetch`, `bulk`, `reconfigure`, `checkpoint`, `openrowset`, `openquery`, `opendatasource`, `writetext`, `updatetext`, `send`, `receive`, `setuser`, `dump`, `load`, `add`, `revert`, `deallocate`, `disk`, `next value for`; and the pairs `end conversation`, `get conversation`, `move conversation`, `rename object`, `rename database`, `{call`.
 
 </details>
 
