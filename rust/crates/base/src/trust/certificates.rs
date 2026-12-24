@@ -1,5 +1,5 @@
 //! The extra CA files of the inventory (`src/trust.js`): the certificates of a proxy that signs TLS with its own root
-//! CA, trusted by every TLS connection on top of the usual CAs, and the bundle of them for psql and mysql.
+//! CA, trusted by every TLS connection on top of the usual CAs, and the bundle of them for psql, mysql and sqlcmd.
 
 use super::{FileProblem, MAX_FILE_BYTES, ReadError, read_limited_file};
 use crate::http::tls::add_extra_cas;
@@ -349,7 +349,7 @@ pub fn trust_lines(certificates: &[Certificate], now: i64) -> Vec<String> {
         .collect()
 }
 
-/// What `apply_extra_cas` found, for the bundle of psql and mysql: the default CAs of before, the CAs of the system and
+/// What `apply_extra_cas` found, for the bundle of psql, mysql and sqlcmd: the default CAs of before, the CAs of the system and
 /// the PEM texts of those added.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Trusted {
@@ -416,7 +416,7 @@ fn system_cas() -> Result<Vec<String>, TrustError> {
     let found = rustls_native_certs::load_native_certs();
     if let (true, Some(error)) = (found.certs.is_empty(), found.errors.first()) {
         return Err(TrustError {
-            message: format!("the system's CAs could not be read for the bundle of psql and mysql: {error}"),
+            message: format!("the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: {error}"),
             added: true,
         });
     }
