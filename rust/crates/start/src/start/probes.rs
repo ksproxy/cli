@@ -255,7 +255,10 @@ impl Session {
         std::fs::create_dir_all(folder.join("c")).expect("a folder");
         let folder = folder.canonicalize().expect("its real path");
         let at = |name: &str| format!("{}/{name}", folder.display());
-        let inventory = json!({ "targets": targets });
+        let mut inventory = json!({ "targets": targets });
+        if inventory["targets"].get("shop").is_some() {
+            inventory["kinds"] = json!({ "shop": { "program": "/bin/sh", "label": "sh", "description": "the shop" } });
+        }
         std::fs::write(at("c/inventory.json"), js::stringify(&inventory)).expect("written");
         let env: Env = [
             ("PATH", std::env::var("PATH").expect("a PATH")),
@@ -460,16 +463,11 @@ async fn a_stop_soon_after_a_reconnect_with_a_hung_ping_is_quick_and_leaves_none
     assert_eq!(board.with("shop", |told| told.running), 0);
 }
 
-// test/own-kinds-start.test.js. The kind of the owner is among those that the host has: the key `kinds` of an inventory
-// is not read by this part.
-fn with_shop(board: Arc<Board>) -> Kinds {
+// test/own-kinds-start.test.js. The kind of the owner is that of the key `kinds` of the inventory.
+fn with_commands(board: Arc<Board>) -> Kinds {
     let all = ksp_kinds::all();
-    let shop = all.by_key("command").and_then(|command| {
-        let mut definition = Object::new();
-        definition.insert("program".into(), "/bin/sh".into());
-        command.own_kind("shop", Some("sh"), Some("the shop"), &definition)
-    });
-    Kinds(vec![Arc::new(Pinger(board)), shop.expect("the command kind")])
+    let command = all.0.into_iter().find(|kind| kind.names().key == "command");
+    Kinds(vec![Arc::new(Pinger(board)), command.expect("the command kind")])
 }
 
 #[tokio::test]
@@ -487,7 +485,7 @@ async fn the_session_file_names_the_own_kinds_of_the_selected_targets() {
         Board::default(),
         HOUR,
         Duration::from_secs(1),
-        with_shop,
+        with_commands,
     )
     .await;
     let written = read(&session);
@@ -505,7 +503,7 @@ async fn the_session_file_names_the_own_kinds_of_the_selected_targets() {
         Board::default(),
         HOUR,
         Duration::from_secs(1),
-        with_shop,
+        with_commands,
     )
     .await;
     assert_eq!(read(&session).get("kinds"), None);

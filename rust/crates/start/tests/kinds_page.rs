@@ -62,7 +62,7 @@ fn main() {
         exec::at_start();
         page(&env);
     }
-    let tests: [askpass_ssh::Test; 3] = [
+    let tests: [askpass_ssh::Test; 4] = [
         (
             "a_ctrl_c_while_the_page_starts_ends_the_run_with_nothing_selected",
             || {
@@ -74,6 +74,9 @@ fn main() {
             "a_rule_test_of_a_target_that_is_not_open_yet_says_how_far_it_is",
             || Box::pin(a_rule_test_of_a_target_that_is_not_open_yet_says_how_far_it_is()),
         ),
+        ("a_rule_test_of_a_target_of_an_own_kind_is_decided_as_a_call", || {
+            Box::pin(a_rule_test_of_a_target_of_an_own_kind_is_decided_as_a_call())
+        }),
         ("the_page_is_told_when_a_value_of_the_store_was_written", || {
             Box::pin(the_page_is_told_when_a_value_of_the_store_was_written())
         }),
@@ -162,6 +165,29 @@ exec '{real}' "$@"
     std::fs::remove_file(&waits).expect("removed");
     ready(&running).await;
     assert_ne!(tested(&world, 3, "web2").await, closed);
+    stop(running).await;
+}
+
+// test/own-whole.test.js: the rule test of start decides a call of an own target as the call is decided.
+async fn a_rule_test_of_a_target_of_an_own_kind_is_decided_as_a_call() {
+    let world = world();
+    inventory(
+        &world,
+        &json!({ "kinds": { "shop": { "program": "/bin/sh" } },
+            "targets": { "shop": [{ "name": "shop-eu", "allow": ["orders list"] }] } }),
+    );
+    let running = run(&world.env, viewed(), |_| {});
+    ready(&running).await;
+    for (id, input, verdict) in [(1, "orders list", "allowed"), (2, "orders delete", "refused")] {
+        let line = json!({ "test": { "id": id, "mode": "try", "project": "default", "kind": "shop",
+            "name": "shop-eu", "input": input, "logged": null } });
+        std::fs::write(world.folder.at("page-ask.part"), line.to_string()).expect("written");
+        std::fs::rename(world.folder.at("page-ask.part"), world.folder.at("page-ask")).expect("moved");
+        let answered = |world: &World| told(world).into_iter().find(|line| line["tested"]["id"] == id);
+        until("the answer", || answered(&world).is_some()).await;
+        let answer = answered(&world).expect("an answer")["tested"]["answer"].clone();
+        assert_eq!(answer["verdict"], verdict, "{answer}");
+    }
     stop(running).await;
 }
 
