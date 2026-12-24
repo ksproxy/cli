@@ -126,3 +126,13 @@ test('the inventory of the mssql group loads: the three kinds of tls, a wrong CA
     assert.ok(made.includes(`runner/${variable.toLowerCase()}`), variable);
   }
 });
+
+// The ignore file of the runner image lets nothing in but what its "!" lines name, so a COPY of anything else fails
+// the build.
+test('every file that the runner image copies from the repository is let into its build context', () => {
+  const allowed = read('e2e/images/runner/Dockerfile.dockerignore').split('\n').filter((line) => line.startsWith('!')).map((line) => line.slice(1));
+  const sources = read('e2e/images/runner/Dockerfile').split('\n').filter((line) => line.startsWith('COPY ') && !line.includes('--from='))
+    .flatMap((line) => line.split(/\s+/).slice(1).filter((word) => !word.startsWith('--')).slice(0, -1));
+  assert.ok(sources.length > 5, sources.join(' '));
+  assert.deepEqual(sources.filter((source) => !allowed.some((entry) => source === entry || source.startsWith(`${entry}/`))), []);
+});
