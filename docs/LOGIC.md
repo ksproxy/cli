@@ -19150,7 +19150,7 @@ flowchart TD
     D8 -->|"none"| D10["allowed by its rule"]
 ```
 
-### macCaFileProblem, reaching, openingMessage, open, doctor, valueProblem and forCheck
+### macCaFileProblem, reaching, macWayOut, openingMessage, open, doctor, valueProblem and forCheck
 
 ```mermaid
 flowchart TD
@@ -19158,6 +19158,7 @@ flowchart TD
     A2 -->|"yes"| A3["the text that caFile does not work on macOS: open skips the target, doctor fails, validate fails, check denies"]
     A2 -->|"no"| A4["the hook of the shared kind; forCheck gives the target"]
     B1["openingMessage, open and doctor on darwin"] --> B2["reaching gives the shared hook the context without extraCaBundle:<br/>sqlcmd does not read it there, so no line names the extra CAs"]
+    B1 --> B3["open and doctor: macWayOut rewrites a way out that names caFile<br/>to the keychain, or to verify alone"]
 ```
 
 ### textLine, sqlcmdErrorText, sqlcmdFailure and failureLine

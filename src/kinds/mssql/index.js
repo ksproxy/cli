@@ -217,18 +217,25 @@ export const macCaFileProblem = (target, platform) => (platform === 'darwin' && 
 // Nor does sqlcmd get the bundle of the extra CAs there, so that no text of the kind names them.
 const reaching = (ctx, platform) => (platform === 'darwin' ? { ...ctx, extraCaBundle: null } : ctx);
 
+// A way out of the shared kind that names caFile, which a target on macOS cannot have, said for the keychain.
+const macWayOut = (wayOut) => wayOut.replace('name the CA that signed it in "caFile"', 'add the CA that signed it to the keychain').replace(', or to "verify" with "caFile"', ', or to "verify"');
+
 function openingMessage(target, ctx = {}, platform = process.platform) {
   return kind.openingMessage(target, reaching(ctx, platform));
 }
 
 async function open(target, ctx, platform = process.platform) {
   const problem = macCaFileProblem(target, platform);
-  return problem === null ? kind.open(target, reaching(ctx, platform)) : { ok: false, error: problem };
+  if (problem !== null) return { ok: false, error: problem };
+  const say = platform === 'darwin' ? (line) => ctx.say(macWayOut(line)) : ctx.say;
+  return kind.open(target, { ...reaching(ctx, platform), say });
 }
 
 async function doctor(opened, ctx, platform = process.platform) {
   const problem = macCaFileProblem(opened.target, platform);
-  return problem === null ? kind.doctor(opened, reaching(ctx, platform)) : { ok: false, detail: problem };
+  if (problem !== null) return { ok: false, detail: problem };
+  const result = await kind.doctor(opened, reaching(ctx, platform));
+  return platform !== 'darwin' || result.wayOut === undefined ? result : { ...result, wayOut: macWayOut(result.wayOut) };
 }
 
 // For ksproxy validate.

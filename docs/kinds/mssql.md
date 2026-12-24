@@ -106,7 +106,7 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 | `"tls": "verify"`, or a `caFile` | `-N true` | encrypted, CA and host name checked |
 
 - **No other value.** There is no `prefer`.
-- **A server that demands encryption** skips a target without TLS: `the server demands encryption`, with the way out `set "tls" to "require", or to "verify" with "caFile"`.
+- **A server that demands encryption** skips a target without TLS: `the server demands encryption`, with the way out `set "tls" to "require", or to "verify" with "caFile"` (on macOS `set "tls" to "require", or to "verify"`).
 - **Without TLS** the password and the rows are not encrypted on the way.
 - **A server without encryption** skips a target with `require` or `verify`: `the server does not offer TLS`.
 - **`caFile`** names the CA, and makes `verify` the default. On Linux it is used instead of the CAs of this system.
