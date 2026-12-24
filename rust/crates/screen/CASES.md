@@ -236,6 +236,7 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | --- | --- |
 | the screen opens once start is ready; `r` reconnects; the box; Ctrl-C | the_screen_opens_when_start_is_ready_and_r_reconnects |
 | `s`: the secret and the passphrase of a new store are asked over the screen, saved, the target opens; `q` and `y` | s_saves_a_missing_secret_with_the_questions_over_the_screen |
+| two questions of one block follow each other without the keys drawn between, as in Node | tests::a_question_that_follows_another_is_drawn_without_the_keys_between |
 | the end while a box is open | the_end_while_a_box_is_open_gives_the_terminal_back |
 | `Screen::new`, open, drop | the_screen_closes_and_drops_without_a_start |
 | a browser login of a reconnect makes the store (a spawned task asks): Esc ends the question alone, UP, not remembered (test/reconnect-login.test.js, the same at Ctrl-C without a screen) | login::esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question |

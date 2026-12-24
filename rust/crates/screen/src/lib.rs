@@ -158,12 +158,18 @@ struct Ui {
     closed: bool,
     // A drawing is asked for.
     dirty: bool,
+    // Nothing is composed before this time: a question was just answered, and the next one may be on its way.
+    held_until: Option<Duration>,
     prompts: Vec<Prompt>,
     asked: u64,
     // When the last up reached the log, and whether f or End ended the scroll that it may belong to.
     last_up: Option<Duration>,
     scroll_ended: bool,
 }
+
+// How long the drawing waits after an answer: in Node the code that was answered asks its next question before the loop
+// draws again, so the keys do not show between the two questions of a block.
+const ANSWER_HOLD: Duration = Duration::from_millis(5);
 
 struct Core {
     ui: Mutex<Ui>,
@@ -396,9 +402,14 @@ impl Core {
 
     // Draws what was asked for.
     fn flush(self: &Arc<Core>) {
-        let asked = self
-            .ui()
-            .is_some_and(|mut ui| std::mem::take(&mut ui.dirty) && ui.showing());
+        let now = self.now();
+        let asked = self.ui().is_some_and(|mut ui| {
+            if ui.held_until.is_some_and(|until| until > now) {
+                return false;
+            }
+            ui.held_until = None;
+            std::mem::take(&mut ui.dirty) && ui.showing()
+        });
         if asked {
             let lines = self.compose();
             let now = self.now();
@@ -591,6 +602,7 @@ impl Core {
         if ui.closed {
             return None;
         }
+        ui.held_until = None;
         ui.asked += 1;
         let number = ui.asked;
         let bottom = format!(" {}", sanitize_for_terminal(prompt));
@@ -617,6 +629,7 @@ impl Core {
         let answer = answer.unwrap_or(Typed::Text(prompt.value));
         // A question that was dropped hears nothing.
         prompt.answer.send(answer).ok();
+        ui.held_until = Some(self.now() + ANSWER_HOLD);
         self.redraw(ui);
     }
 
@@ -1000,7 +1013,9 @@ impl Core {
 
     // How long until the next timer of the terminal.
     fn wait(&self) -> Option<Duration> {
-        let due = self.ui()?.term.next_timer()?;
+        let ui = self.ui()?;
+        let due = ui.term.next_timer().into_iter().chain(ui.held_until).min()?;
+        drop(ui);
         Some(due.saturating_sub(self.now()))
     }
 }
@@ -1359,6 +1374,7 @@ impl Screen {
                 opened: false,
                 closed: false,
                 dirty: false,
+                held_until: None,
                 prompts: Vec::new(),
                 asked: 0,
                 last_up: None,

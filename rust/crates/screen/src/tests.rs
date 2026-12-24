@@ -1603,6 +1603,40 @@ async fn a_scope_that_ended_counts_for_nothing() {
     assert_eq!(*lock(&told), 0);
 }
 
+// In Node the code that was answered asks its next question before the loop draws again, so that the keys do not flash
+// between the two questions of a block, and the second one is not held back by the pace of the drawing.
+#[tokio::test]
+async fn a_question_that_follows_another_is_drawn_without_the_keys_between() {
+    let mut w = fixture();
+    w.ready();
+    let terminal = turns(&w);
+    // One turn of the task that draws.
+    let drawn = |w: &Fixture| {
+        w.core().flush();
+        w.core().timers();
+        w.output.screen_rows().last().cloned().unwrap_or_default()
+    };
+    w.pass(1000);
+    let first = ask(&terminal, "one: ", None);
+    w.settle().await;
+    w.pass(1000);
+    assert!(drawn(&w).contains("one:"), "{}", drawn(&w));
+    w.pass(1000);
+    w.core().on_key(Key::Enter);
+    // The task that draws may come before the one that was answered.
+    assert!(drawn(&w).contains("one:"), "{}", drawn(&w));
+    assert!(text_of(first).await == typed(""));
+    let second = ask(&terminal, "two: ", None);
+    w.settle().await;
+    assert!(drawn(&w).contains("two:"), "{}", drawn(&w));
+    // With no question after it, the keys are back after a moment.
+    w.pass(1000);
+    w.core().on_key(Key::Enter);
+    text_of(second).await;
+    w.pass(5);
+    assert!(drawn(&w).contains("q quit"), "{}", drawn(&w));
+}
+
 #[tokio::test]
 async fn a_dropped_question_leaves_the_bottom_line() {
     let mut w = fixture();
