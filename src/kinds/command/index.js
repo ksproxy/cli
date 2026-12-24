@@ -31,6 +31,10 @@ const PING_MS = 30000;
 // The room past the output limit that a call is read with before it is stopped.
 const PING_MARGIN = 32 * 1024;
 const MAX_PING_LINE = 300;
+// A colour code of a terminal: ESC [, its numbers, m.
+const COLOUR_CODE = /\u001b\[[0-9;:]*m/g;
+// How long before the time limit of doctor its ping ends, so that the line it printed can still be given.
+const DOCTOR_ROOM_MS = 1000;
 const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
 export const LOADER_PREFIXES = ['LD_', 'DYLD_'];
 const HOME_PREFIX = '~/';
@@ -330,14 +334,16 @@ async function oneAtATime(key, run) {
   }
 }
 
-// The line of a ping that failed: the first of standard error, else of standard output, hidden as a whole stream first.
+// The line of a ping that failed: the first that is not empty of standard error, else of standard output. A stream is
+// hidden whole, then cleaned of colour codes and control characters, then hidden once more, as a secret can then show.
 function pingLine(result, hidden, ms) {
   // A stream that did not end on its own can end in a part of a secret, which no hiding knows: its last line, when it
   // has no line end, is left out.
   const ended = !result.timedOut && !result.truncated && !result.cutOff;
   const whole = (text) => (ended ? text : text.slice(0, text.lastIndexOf('\n') + 1));
-  const first = [result.stderr, result.stdout].map((text) => hideSecrets(whole(text), hidden).trim()).find((text) => text !== '') ?? '';
-  const line = clip(first.split('\n')[0].replace(/\p{Cc}+/gu, ' ').trim(), MAX_PING_LINE);
+  const cleaned = (text) => hideSecrets(hideSecrets(whole(text), hidden).replace(COLOUR_CODE, '').replace(/(?!\n)\p{Cc}+/gu, ' '), hidden);
+  const first = [result.stderr, result.stdout].flatMap((text) => cleaned(text).split('\n')).map((text) => text.trim()).find((text) => text !== '') ?? '';
+  const line = clip(first, MAX_PING_LINE);
   if (line !== '') return line;
   if (result.truncated) return 'the ping printed more than the output limit';
   if (result.timedOut) return `the ping did not finish within ${ms / 1000} seconds`;
@@ -350,10 +356,15 @@ function runPing(opened, { env, secrets, timeoutMs = PING_MS, signal }) {
   const { target, program } = opened;
   const ms = Math.min(timeoutMs, PING_MS);
   return oneAtATime(`${stateDir(env)}\0${target.name}`, async () => {
-    const result = await performCommand({ ...target, program }, { argv: splitCommand(target.ping) }, {
-      env, secrets, timeoutMs: ms, maxBytes: outputKiB(target) * 1024 + PING_MARGIN, signal, opened,
-    });
-    if (result.exitCode === 0 && !result.timedOut) return null;
+    let result;
+    try {
+      result = await performCommand({ ...target, program }, { argv: splitCommand(target.ping) }, {
+        env, secrets, timeoutMs: ms, maxBytes: outputKiB(target) * 1024 + PING_MARGIN, signal, opened,
+      });
+    } catch {
+      return 'the ping could not run';
+    }
+    if (result.exitCode === 0 && !result.timedOut && !result.truncated) return null;
     const values = Object.values(secrets);
     return pingLine(result, [...values, ...commandForms(target, secrets)], ms);
   });
@@ -426,7 +437,7 @@ export function commandKind({
     // The check of ksproxy doctor: the program is found as open finds it. Without ping nothing runs; with it the ping
     // runs once.
     doctor(opened, {
-      env, secrets, timeoutMs, signal,
+      env, secrets, timeoutMs = PING_MS, signal,
     }) {
       const resolved = resolveProgram(opened.target.program, env);
       if (resolved.error !== undefined) {
@@ -434,7 +445,7 @@ export function commandKind({
       }
       if (opened.target.ping === undefined) return { ok: true, detail: 'program found' };
       return runPing({ target: opened.target, program: resolved.program }, {
-        env, secrets, timeoutMs, signal,
+        env, secrets, timeoutMs: timeoutMs - Math.min(DOCTOR_ROOM_MS, timeoutMs / 10), signal,
       }).then((line) => (line === null ? { ok: true, detail: 'ping passed' } : { ok: false, detail: line }));
     },
     // The seconds between two pings of an opened target, or null without ping: start then asks probe at that interval.
@@ -470,6 +481,10 @@ export function commandKind({
       return state?.startsWith(PING_FAILED) ? state.slice(PING_FAILED.length) : 'the call service is not answering';
     },
     backMessage: 'the call service is back',
+    // The UP line of a target with a ping; null leaves backMessage.
+    upMessage(opened) {
+      return opened.target.ping === undefined ? null : 'the ping passed';
+    },
     decide: decideCommand,
     wordPlaces: commandPlaces,
     perform: performCommand,

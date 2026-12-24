@@ -1544,8 +1544,10 @@ export async function start(options, startEnv = process.env, host = {}) {
       refused: slot.refusal.reason !== null,
       tunnel: tunnelControl(slot.opened),
       every: slot.kind.probeEvery?.(slot.opened) ?? null,
-      signal: slot.signal,
+      // Fired by a reconnect of the slot, which ends a probe of this entry that still runs.
+      cut: new AbortController(),
     };
+    slot.item.signal = AbortSignal.any([slot.signal, slot.item.cut.signal]);
     slot.refusal.item = slot.item;
     clearInterval(slot.timer);
     if (healthOn && !stopping && slot.item.every !== null) ownTimer(slot);
@@ -1606,7 +1608,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           event: 'target_recovered',
           kind: item.kind,
           target: item.name,
-          message: item.of.backMessage,
+          message: item.of.upMessage?.(item.opened) ?? item.of.backMessage,
         });
       } else {
         lifecycle({
@@ -2431,8 +2433,9 @@ export async function start(options, startEnv = process.env, host = {}) {
         const calling = calls.get(slot.key);
         slot.state = 'connecting';
         reviewed.delete(slot.key);
-        // A health check of the old entry that is still running drops its result.
+        // A health check of the old entry that is still running drops its result, and its probe is ended.
         slot.generation += 1;
+        slot.item?.cut.abort();
         // The refusal of the old entry is retired: a refusal of that entry that comes later does nothing.
         if (hold.entry !== null) slot.refusal.retired = true;
         // A new call to a brokered target is refused at once while it is connecting.

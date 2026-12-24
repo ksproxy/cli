@@ -138,7 +138,7 @@ Targets are checked one after another. For each, doctor:
 | `kubernetes` | `GET /version` through the opened proxy. |
 | `local` | The folder checks. |
 | `http` | The host answers on its port (TLS for https). No request is sent. Through a `tunnel`: `OPTIONS *` on plain http, the TLS handshake on https. |
-| `command` | The program is found. Nothing is run. |
+| `command` | The program is found. With `ping`, the ping runs once ([Ping](kinds/command.md#ping)). Without it, nothing is run. |
 | `elasticsearch` | `GET /_cluster/health` |
 | `rabbitmq` | `GET /api/whoami` |
 | `redis` | `PING` |

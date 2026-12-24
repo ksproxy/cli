@@ -763,7 +763,7 @@ flowchart TD
 
 ### 5a.2 ownTimer
 
-A slot whose kind gives an interval in `probeEvery` (a `command` target with `ping`) has a timer of its own, apart from the round, so that a slow ping holds up no other target. `startHealth` starts it, and `healthItem` again for the new entry of a reconnect. A stop clears every timer and waits for the checks that run; their signal ends the program.
+A slot whose kind gives an interval in `probeEvery` (a `command` target with `ping`) has a timer of its own, apart from the round, so that a slow ping holds up no other target. `startHealth` starts it, and `healthItem` again for the new entry of a reconnect. A stop clears every timer and waits for the checks that run. The signal of a check fires at a stop, and when a reconnect of its slot begins (`beginReconnect` aborts the `cut` of the old item), which ends the program.
 
 ```mermaid
 flowchart TD
@@ -811,7 +811,8 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 | `ssh` | `connection is back` | `connection lost` |
 | `kubernetes` | `connection is back` | `proxy is not answering` |
 | `local` | `folder is back` | `folder is gone` |
-| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
+| `http`, `command` without `ping`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
+| `command` with `ping` (`upMessage`) | `the ping passed` | the line of the ping |
 | `sqlite` | `select 1 answers again` | `select 1 did not answer` for the state `down`, else the state itself |
 | `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or the fixed text of the failed health check: `the MCP server did not answer a ping` or `the MCP server did not answer server/discover` (no answer), `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N` (a status that is not 2xx); a 2026-07-28 server gets `server/discover`, which that version has in place of `ping` |
 
@@ -1093,7 +1094,7 @@ This diagram shows what each part of `start` does with a slot in each state.
 flowchart TD
     S1{"the state of the slot?"}
     S1 -->|"open"| O1["in session.json, AGENT.md and the files of its kind. Health check: probed, passed over while its item is refused.<br/>A brokered call runs. A reconnect starts. Cleanup closes its entry"]
-    S1 -->|"connecting"| C1["in session.json with the state connecting when it was open before, else in no record.<br/>Health check: passed over, and the result of a check that began before is dropped, the generation changed.<br/>A new brokered call: REFUSE target reconnecting, at once, no call_start. A brokered call already running: at most callWaitMs, then cut, target reconnected.<br/>A second reconnect: NAME is being connected again already, end 1.<br/>A stop: the open sees its stop signal, cleanup waits for the reconnect, then closes what is open"]
+    S1 -->|"connecting"| C1["in session.json with the state connecting when it was open before, else in no record.<br/>Health check: passed over, the probe of the old item ended, and the result of a check that began before is dropped, the generation changed.<br/>A new brokered call: REFUSE target reconnecting, at once, no call_start. A brokered call already running: at most callWaitMs, then cut, target reconnected.<br/>A second reconnect: NAME is being connected again already, end 1.<br/>A stop: the open sees its stop signal, cleanup waits for the reconnect, then closes what is open"]
     S1 -->|"skipped"| K1["only in selected of session.json. Health check: passed over.<br/>A brokered call: REFUSE target not open. A reconnect starts. A stop: nothing to close"]
 ```
 
@@ -12391,7 +12392,7 @@ flowchart TD
     O5 --> O5c["countEntries of the new entry: the opened entries of the open slots of its kind in selection order, the new entry in the place of this slot.<br/>What the next write of the files of the kind holds, so at a reconnect the other open slots count"]
     O5c --> O6["onOpened of the entry and its secrets: the slot gets the entry, the secrets, the new signal and the new refusal"]
     O6 --> O7["the open loop, when openTarget gave an entry: the slot becomes open. A reconnect makes it open itself, diagram 9.3"]
-    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry,<br/>the interval of probeEvery or none, and the signal of the slot"]
+    H1["healthItem of an open slot"] --> H2["item: the kind, its label, the name, the record, the opened entry, the secrets,<br/>up when the record state is up, refused when the refusal has a reason, tunnelControl of the entry,<br/>the interval of probeEvery or none, and a signal of the slot's signal or the item's own cut"]
     H2 --> H3["kept in the slot and in its refusal"]
     H3 --> H4["its old timer cleared; once health runs, ownTimer for an interval, diagram 5a.2"]
 ```
@@ -15416,7 +15417,7 @@ flowchart TD
     D2 -->|"yes"| D4["ok false, detail that error,<br/>control characters made spaces, at most 300 characters"]
     D2 -->|"no"| D3{"a ping?"}
     D3 -->|"no"| D5["ok true, detail program found"]
-    D3 -->|"yes"| D6["runPing with the time limit and signal of the context"]
+    D3 -->|"yes"| D6["runPing with the signal of the context, and its time limit less 1 s, or a tenth when that is less"]
     D6 --> D7["ok true, detail ping passed, or ok false with its line"]
 ```
 
@@ -15429,10 +15430,11 @@ flowchart TD
     P0["probe of the recorded target: env, secrets, opened, signal"] --> R1["runPing of the opened entry: at most 30 seconds"]
     R1 --> O1["oneAtATime by state folder and name: wait for the ping before"]
     O1 --> R2["perform with the words of splitCommand, the output limit and 32 KiB"]
-    R2 --> R3{"exit code 0 and not timed out?"}
+    R2 -->|"throws"| R6["the line: the ping could not run"]
+    R2 --> R3{"exit code 0, not timed out, not over the output limit?"}
     R3 -->|"yes"| R4["null: probe gives up"]
-    R3 -->|"no"| L1["pingLine: standard error, else standard output, secrets and forms hidden.<br/>A stream that did not end on its own loses a last line without a line end"]
-    L1 --> L2["first line, control characters made spaces, at most 300 characters"]
+    R3 -->|"no"| L1["pingLine of each stream: hide secrets and forms, take out colour codes,<br/>control characters made spaces, hide once more. A cut stream loses its unfinished last line"]
+    L1 --> L2["the first line that is not empty, standard error before standard output, at most 300 characters"]
     L2 --> L3{"empty?"}
     L3 -->|"no"| L4["probe gives ping: and the line, which downMessage gives back"]
     L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>ended without an exit code, or exited with code N"]
