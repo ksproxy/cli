@@ -37,7 +37,7 @@ pub struct Facts {
 }
 
 /// Where each kind implements the trait: the file under rust/crates and the name after `Kind for `.
-const SOURCES: [(&str, &str, &str); 15] = [
+const SOURCES: [(&str, &str, &str); 18] = [
     ("ssh", "ssh/src/kind.rs", "SshKind"),
     ("kubernetes", "kube/src/kind.rs", "KubeKind"),
     ("local", "local/src/kind.rs", "LocalKind"),
@@ -52,6 +52,9 @@ const SOURCES: [(&str, &str, &str); 15] = [
     ("sqlite", "sql/src/sqlite.rs", "Sqlite"),
     ("mongodb", "data/src/mongodb/index.rs", "MongodbKind"),
     ("kafka", "data/src/kafka/index.rs", "KafkaKind"),
+    ("oracle", "sql/src/oracle.rs", "Oracle"),
+    ("cassandra", "sql/src/cassandra.rs", "Cassandra"),
+    ("mssql", "sql/src/mssql.rs", "Mssql"),
     ("echo", "base/src/stand_ins.rs", "EchoKind"),
 ];
 

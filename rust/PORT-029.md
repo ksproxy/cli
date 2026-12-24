@@ -58,3 +58,23 @@ None asked for. To look at in `sql-service`: the relay makes a second TLS sessio
 - `Dialect::Cql`, `Tsql` and `Oracle` read like no dialect until `sql-reader` is merged: the tests of `start` samplers and of `web` that decide a statement of the three kinds pass only then.
 - The stubs refuse every target, so a test that loads an inventory with one of the three kinds, or compares the sample inventory, the tool list or a list of kinds with 0.29.0, passes only after wave B.
 - A kind of the owner can be made and called now; its targets load from an inventory only with `inventory`.
+
+## Tests that fail on the trunk
+
+49 tests, all for want of the port (4,190 and more pass; fmt and clippy are clean). `ksp-` is left out of the crate names.
+
+| Leaf | Tests |
+| --- | --- |
+| `sql-reader` | `sql --test answers_sql`: all 4 |
+| `sql-service` | `sql --test answers_service`: `the_functions_answer_as_node` |
+| `ping` | `data --test command_kind`: `the_other_functions_of_the_kind_answer_as_node` |
+| `inventory` | `inventory --test answers`: `raw_inventory`; `--test replay`: `the_recorded_answers_of_validate` (make its `cases/` anew); `base --lib`: `json_place::tests::repeated_key_answers_as_node` |
+| `log` | `base --lib`: `audit::tests::pure_functions_answer_as_node`; `wire --lib`: `log_format::tests::the_recorded_answers` |
+| `agent` | `agent --test agent_md`, `expose`, `mcp_diff`, `tools_answers`: one each |
+| `start` | `start --lib`: `rule_tester::tests::the_functions_answer_as_node` |
+| `screen` | `screen --lib`: `row_box`, `target_box`, `fit_row`, `box_over`; `--test beside_node`: 6 |
+| `web` | `web --lib`: `fields::tests` 4, `lines::tests` 1, `project_lines::tests` 1. Some of `fields` need the three kinds too |
+| `commands` | `commands --test cli`: `check::check_needs_a_kind_a_name_and_a_command`, `docs::every_kind_has_its_page_…`, `kinds::check_takes_the_kind_word_mcp_…`, `kinds::the_usage_shows_no_flag_…`, `expose_random`, `random` |
+| wave B | `commands --test cli`: `docs::the_table_of_every_kind_…`, `other::every_example_of_a_kind_page_…`; `kinds --test across` 1, `contract` 4 (also needs `ping`), `node_list` 1, `hook_answers` 1 (also `ping`), `inventory` 1; `start --test no_connection`: `every_kind_has_a_case` |
+
+Shared test files in wave B: each of the three leaves adds its own name, at the place of the list, and its own case function to `start/tests/no_connection.rs`. The other tests of `kinds/tests/` take their samples from the kind and need no change.
