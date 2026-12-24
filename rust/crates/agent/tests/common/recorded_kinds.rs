@@ -10,21 +10,23 @@ struct Recorded {
     inner: Arc<dyn Kind>,
     data: Arc<Value>,
     written: Value,
+    names: &'static Names,
+    tool: &'static Tool,
 }
 
 impl Recorded {
     fn words(&self, argv: &[String], at: usize) -> Option<String> {
-        let key = js::stringify(&json!([self.inner.names().key, argv]));
+        let key = js::stringify(&json!([self.names.key, argv]));
         self.data["words"][key.as_str()][at].as_str().map(str::to_owned)
     }
 }
 
 impl Kind for Recorded {
     fn names(&self) -> &'static Names {
-        self.inner.names()
+        self.names
     }
     fn tool(&self) -> &'static Tool {
-        self.inner.tool()
+        self.tool
     }
     fn definition(&self) -> Value {
         self.written["definition"].clone()
@@ -96,23 +98,16 @@ impl Kind for Recorded {
 
 pub fn recorded_kinds() -> Kinds {
     let data = Arc::new(js::parse(&unpack(include_bytes!("../tools/kinds.json.gz"))).expect("JSON"));
-    let kinds = ksp_base::stand_ins::kinds()
-        .0
-        .iter()
-        .map(|inner| {
-            let written = data["kinds"]
-                .as_array()
-                .expect("kinds")
-                .iter()
-                .find(|k| k["key"] == inner.names().key)
-                .expect("the kind")
-                .clone();
-            Arc::new(Recorded {
-                inner: inner.clone(),
-                data: data.clone(),
-                written,
-            }) as Arc<dyn Kind>
-        })
-        .collect();
-    Kinds(kinds)
+    let written = data["kinds"].as_array().expect("kinds");
+    let kinds = written.iter().map(|written| {
+        let (inner, names, tool) = super::stand_in(written);
+        Arc::new(Recorded {
+            inner,
+            data: data.clone(),
+            written: written.clone(),
+            names,
+            tool,
+        }) as Arc<dyn Kind>
+    });
+    Kinds(kinds.collect())
 }
