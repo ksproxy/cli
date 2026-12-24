@@ -30,6 +30,8 @@ struct FakeConsole {
     no_raw: bool,
     // Called once raw mode is off.
     given_back: Arc<Mutex<Option<Call>>>,
+    // Called when a question asks for the hang-up, which is just before its prompt.
+    before_prompt: Mutex<Option<Call>>,
 }
 
 struct RawOff(Events, Arc<Mutex<Option<Call>>>);
@@ -88,6 +90,10 @@ impl Console for FakeConsole {
         lock(&self.events).push("SIGINT".to_owned());
     }
     fn hung_up(&self) -> Boxed<'_, ()> {
+        let call = lock(&self.before_prompt).clone();
+        if let Some(call) = call {
+            call();
+        }
         Box::pin(self.hang_up.notified())
     }
 }
@@ -111,6 +117,7 @@ impl Fake {
             hang_up: Notify::new(),
             no_raw,
             given_back: Arc::default(),
+            before_prompt: Mutex::default(),
         });
         Fake {
             terminal: Arc::new(Terminal::with(console.clone())),
@@ -1444,5 +1451,24 @@ async fn stop_ends_the_line_of_an_open_question_itself() {
         assert_eq!(asked.await.unwrap(), Typed::Cancelled);
         fake.terminal.stop();
         assert_eq!(fake.count("new line"), 1, "hidden {hidden}");
+    }
+}
+
+// A stop that comes after the question has looked at it and before the prompt is written: nothing is written behind what
+// the stop says, no prompt and no new line.
+#[tokio::test]
+async fn a_prompt_is_not_written_after_stop() {
+    for hidden in [false, true] {
+        let fake = Fake::new();
+        let terminal = fake.terminal.clone();
+        *lock(&fake.console.before_prompt) = Some(Arc::new(move || terminal.stop()));
+        let mut turn = fake.terminal.exclusive(hidden).await;
+        assert_eq!(turn.ask(PROMPT, None).await, Typed::Cancelled);
+        drop(turn);
+        assert_eq!(
+            (fake.count(&prompt()), fake.count("new line")),
+            (0, 0),
+            "hidden {hidden}"
+        );
     }
 }

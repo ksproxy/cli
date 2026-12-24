@@ -276,8 +276,18 @@ struct LineState {
 }
 
 impl PromptLine {
-    fn prompt(&self, text: &str) {
+    // Nothing is written after a stop. `stop` turns before `end_now` takes the lock, so it is seen here, or `end_now`
+    // comes after the prompt and ends its line.
+    fn prompt(&self, text: &str, stop: &watch::Sender<bool>) {
         let mut state = lock(&self.state);
+        if *stop.borrow() {
+            // As a line that `stop` ended: the question does not end it.
+            *state = LineState {
+                open: false,
+                ended: true,
+            };
+            return;
+        }
         self.console.write(text);
         *state = LineState {
             open: true,
@@ -349,7 +359,7 @@ impl Terminal {
     ) -> (End, Typed) {
         // Before the prompt, so that a signal at the first moment is heard.
         let mut hung_up = self.console.hung_up();
-        self.line.prompt(prompt);
+        self.line.prompt(prompt, &self.stop);
         let mut typing = Typing::new(MAX_TYPED_BYTES);
         let mut stops = Box::pin(async {
             tokio::select! {
