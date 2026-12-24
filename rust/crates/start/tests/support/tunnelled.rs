@@ -37,6 +37,8 @@ pub struct Steer {
     pub extra_connections: Mutex<usize>,
     /// What `open` fails with, and the secret it gave to the server.
     pub open_fails: Mutex<Option<(String, Option<String>)>>,
+    /// The failure of `open` is one of a stop: it says so itself.
+    pub open_late: Mutex<bool>,
     /// Said by the doctor hook as it starts, then awaited.
     pub in_doctor: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub warn: Mutex<Option<String>>,
@@ -72,6 +74,7 @@ impl Default for Steer {
             doctor_answer: Mutex::default(),
             extra_connections: Mutex::default(),
             open_fails: Mutex::default(),
+            open_late: Mutex::default(),
             in_doctor: Mutex::default(),
             warn: Mutex::default(),
             notes: Mutex::default(),
@@ -256,7 +259,12 @@ impl Kind for Tunnelled {
                     Some(path) => format!("{error} {path}"),
                     None => error,
                 };
-                return Err(OpenFailed { error, gave_secret });
+                let late = *lock(&self.steer.open_late);
+                return Err(OpenFailed {
+                    error,
+                    gave_secret,
+                    late,
+                });
             }
             let named = |text: String| match &path {
                 Some(path) => format!("{text} {path}"),
