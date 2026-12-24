@@ -38,11 +38,14 @@ for (let n = 0; n < 3000; n += 1) {
 const ANY = () => one([null, true, false, 0, 1, -1, 1.5, 127, 1e21, '', 'x', [], [1, null, 'a'], {}, { a: 1 }, words(5), { toString: 1 }, [[{ toString: null }]], { valueOf: 1 }]);
 const EVENTS = ['call', 'call', 'call', 'call_start', 'list', 'target_up', 'target_down', 'target_opening', 'target_reconnect', 'target_skipped', 'target_warn',
   'target_review', 'target_recovered', 'session_start', 'session_closing', 'session_end', 'doctor_ok', 'doctor_fail', 'said', 'mystery', 'toString', 'portforward_open', 'portforward_close'];
+// Labels and tools of own kinds, and what only looks like one.
+const OWN_LABELS = ['shop', 'wh', 'a-1', 'fwd', 'shops', 'Shop', '1a', 'warehouse'];
+const OWN_TOOLS = ['shop_exec', 'warehouse_exec', 'httpie_exec', 'kinds_exec', 'mssql_exec', 'S_exec', 'shop_run', '_exec'];
 const GOOD = {
   ts: () => one(['2026-12-14T19:00:59.000Z', '2026-01-02T03:04:05.678Z', '2026-12-14', 'no time', '0033-01-02T03:04:05.000Z', 0, 1790000000000]),
   event: () => one(EVENTS),
-  kind: () => one([...KINDS.map((k) => k.label), ...KINDS.map((k) => k.key), 'nope']),
-  tool: () => one([...KINDS.map((k) => k.tool.name), 'nope']),
+  kind: () => one([...KINDS.map((k) => k.label), ...KINDS.map((k) => k.key), 'nope', ...OWN_LABELS, ...OWN_LABELS]),
+  tool: () => one([...KINDS.map((k) => k.tool.name), 'nope', ...OWN_TOOLS, ...OWN_TOOLS]),
   target: () => (chance(0.7) ? one(NAMES) : words(12)),
   command: () => one(['uptime', 'df -h', words(12), words(60)]),
   args: () => one([['get', 'pods'], [], [words(4), words(4)], ['a', null, 1]]),

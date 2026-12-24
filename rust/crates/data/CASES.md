@@ -186,6 +186,38 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | the example of the page loads without a warning, and does what the page says | replay |
 | the sentences of the page about the words and about rules that stop nothing you meant are true | replay |
 
+### test/command-ping.test.js
+
+| Case | Covered by |
+| --- | --- |
+| ping and pingEvery are validated; without ping the target has neither | command_ping::ping_and_ping_every_are_validated |
+| the web page shows ping and pingEvery beside the other fields; the default 30 is left out | the part web |
+| open runs the ping once with the fixed arguments, the secrets and plain values, in a private folder; no call is audited | command_ping::open_runs_the_ping_once_…; the UP line and the log: the part start |
+| a ping that fails skips the target with the first line of standard error, else of standard output, secrets hidden | command_ping::a_failed_ping_gives_its_first_line_with_secrets_hidden; the SKIPPED line: the part start |
+| open gives the line of a failed ping cut at 300, as the doctor text of this kind is | command_ping::the_line_is_cut_at_300 |
+| a ping whose program cannot start skips the target | command_ping::a_program_that_cannot_start_skips_the_target |
+| a ping on the timer logs DOWN once, then UP once, with the secret hidden | command_ping::the_health_check_gets_the_line_and_the_texts_of_down_and_up; the timer and the log: the part start |
+| a ping that prints "up" and fails is still DOWN | command_ping::the_health_check_gets_the_line_and_the_texts_of_down_and_up |
+| one ping of a target runs at a time, and a stop ends the ping that runs | command_ping::two_pings_of_one_target_never_run_side_by_side, a_stop_ends_the_ping_of_open |
+| reconnect runs the ping again, and the timer goes on for the new entry | the part start |
+| doctor runs the ping once: OK, or FAIL with the line | command_ping::without_a_ping_nothing_runs_and_doctor_leaves_open_its_ping; the row of the command: the part commands |
+| the ping has a time limit, stops with the signal, and keeps to the output limit | command_ping::the_ping_has_a_time_limit_and_keeps_to_the_output_limit, a_stop_ends_the_ping_of_open |
+| a target without ping runs nothing at open, at doctor or on the timer | command_ping::without_a_ping_nothing_runs_and_doctor_leaves_open_its_ping |
+| two pings of one target never run side by side | command_ping::two_pings_of_one_target_never_run_side_by_side |
+| the ping of a target is asked at pingEvery, not at the health round | command_ping (probe_every); the timer: the part start |
+| a stop while the ping of open runs ends it, with no SKIPPED line | command_ping::a_stop_ends_the_ping_of_open (`late`); no SKIPPED line: the part start (`start/tests/open.rs`) |
+| a ping that did not end on its own never shows an unfinished last line, which may hold a part of a secret | command_ping::an_unfinished_last_line_of_a_cut_off_ping_is_not_shown |
+| a ping that a signal ends says so | command_ping::a_failed_ping_gives_its_first_line_with_secrets_hidden |
+| a ping that printed more than the output limit fails, also when the program ended with 0 | command_ping::the_ping_has_a_time_limit_and_keeps_to_the_output_limit |
+| a reconnect ends the ping of the old entry that still runs, so it is quick | the part start |
+| a stop soon after a reconnect with a hung ping is quick | the part start |
+| after three reconnects one timer pings the target | the part start |
+| doctor itself shows the line of a ping that hangs, before its own time limit | command_ping::the_ping_has_a_time_limit_and_keeps_to_the_output_limit (the limit of the ping); the command: the part commands |
+| a ping that cannot run at all skips the target at open, and logs DOWN on the timer | command_ping::a_ping_that_cannot_run_at_all_says_so; the DOWN line: the part start |
+| the UP line after a failed ping says that the ping passed | command_ping::the_health_check_gets_the_line_and_the_texts_of_down_and_up; the line: the part start |
+| the line: colour codes taken out whole, the next line when the first is empty, secrets hidden once more | command_ping::colour_codes_are_taken_out_and_secrets_hidden_once_more |
+| the ping example of the page of the kind loads, and its ping passes and fails as the page says | command_ping::the_ping_example_of_the_page_of_the_kind_passes_and_fails_as_it_says |
+
 ## kafka
 
 `replay` is `tests/kafka_replay.rs`: every call that the JavaScript tests make to the kafka kind, in the
