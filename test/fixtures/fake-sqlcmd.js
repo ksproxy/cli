@@ -7,7 +7,8 @@ import path from 'node:path';
 // reads the file of -i and answers with one JSON line (arguments, environment, the file and its mode, the working folder),
 // then the text that the file prints at its end. The first line of the file steers it: fail prints an error on stdout
 // and ends with 1, unfinished ends with 0 before the last line, slow waits, newline prints the last line between empty
-// lines. A host that starts with no-tls or bad-cert fails as the real program does, on stdout.
+// lines. A host that starts with bad-cert or refused fails as the real program does, on stdout; one that starts with
+// echo repeats the user and the password in its error.
 const argv = process.argv.slice(2);
 const name = path.basename(process.argv[1]);
 const after = (flag) => argv[argv.indexOf(flag) + 1];
@@ -29,7 +30,9 @@ if (argv.includes('--version')) {
     process.stdout.write(`${out}\n`);
     process.exitCode = 1;
   };
-  if (host.startsWith('bad-cert')) fail('Sqlcmd: Error: TLS Handshake failed: tls: failed to verify certificate');
+  if (host.startsWith('refused')) fail("mssql: Login failed for user 'agent_ro'. (18456)\nmssql: Login failed for user 'agent_ro'. (18456)");
+  else if (host.startsWith('echo')) fail(`\nSqlcmd: Error: ${process.env.SQLCMDUSER} \u001b[31m ${process.env.SQLCMDPASSWORD} ${'x'.repeat(400)}`);
+  else if (host.startsWith('bad-cert')) fail('Sqlcmd: Error: TLS Handshake failed: tls: failed to verify certificate');
   else if (statement.includes('fail')) fail("Msg 208, Level 16, State 1, Server db1, Line 1\nInvalid object name 'fail'.");
   else if (statement.includes('unfinished')) process.stdout.write('half\n');
   else if (statement.includes('slow')) setTimeout(() => {}, 60000);

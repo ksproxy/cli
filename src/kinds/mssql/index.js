@@ -106,6 +106,18 @@ const NOTES = [
 // The line of the agent notes about the text of a statement, and for a read-only target what it refuses.
 const textLine = (target) => (target.readOnly === false ? TEXT_LINE : `${TEXT_LINE}\n${READ_ONLY_LINE}`);
 
+const DETAIL_CHARS = 200;
+
+// What a failed doctor check says after its verdict: the first line that sqlcmd printed, which holds the reason of the
+// server, without control characters, cut to DETAIL_CHARS, and with every secret hidden, a user from a variable too.
+function failureLine(target, program, result, { secrets }) {
+  if (result.exitCode === 0) return null;
+  const hidden = Object.values(secrets).flatMap((value) => [value, ...mssqlPrintedForms(value)]).filter((value) => value !== '');
+  const whole = hidden.reduce((text, value) => text.replaceAll(value, '[hidden]'), sqlcmdErrorText(result));
+  const line = whole.split('\n').map((part) => part.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()).find((part) => part !== '');
+  return line === undefined ? null : line.slice(0, DETAIL_CHARS);
+}
+
 // The errors of sqlcmd stand on its standard output, so the text of a failed run is both streams.
 export const sqlcmdErrorText = ({ stdout, stderr }) => `${stderr}${stdout}`;
 
@@ -146,6 +158,7 @@ const kind = sqlServiceKind({
   notes: NOTES,
   writing: mssqlWriting,
   errorText: sqlcmdErrorText,
+  doctorAdvice: failureLine,
   textLine,
   tool: { name: 'mssql_query' },
 });

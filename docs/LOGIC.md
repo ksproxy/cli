@@ -19142,7 +19142,7 @@ flowchart TD
     D8 -->|"none"| D10["allowed by its rule"]
 ```
 
-### textLine and sqlcmdErrorText
+### textLine, sqlcmdErrorText and failureLine
 
 ```mermaid
 flowchart TD
@@ -19150,6 +19150,7 @@ flowchart TD
     A2 --> A3{"read-only?"}
     A3 -->|"yes"| A4["and the line about SELECT or WITH"]
     E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors"]
+    F1["failureLine, the doctorAdvice: a failed check?"] -->|"yes"| F2["the first line of sqlcmdErrorText with every secret hidden, no control characters, at most DETAIL_CHARS"]
 ```
 
 ### Short reasons in the log

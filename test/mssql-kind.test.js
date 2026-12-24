@@ -315,3 +315,11 @@ test('a certificate that does not verify, which sqlcmd says on its standard outp
   assert.deepEqual(said, [way]);
   assert.deepEqual(await mssql.doctor({ target }, ctxOf(world())), { ok: false, detail: 'the server\'s TLS certificate did not verify', wayOut: way });
 });
+
+test('the doctor check shows the first line that a failed sqlcmd printed, without the password or a user from a variable', async () => {
+  const checked = async (target, more = {}) => mssql.doctor({ target }, { ...ctxOf(world()), ...more });
+  assert.deepEqual(await checked(one({ host: 'refused.example.com' })), { ok: false, detail: "mssql exited with code 1; mssql: Login failed for user 'agent_ro'. (18456)" });
+  const named = one({ host: 'echo.example.com', user: undefined, userEnv: 'ORDERS_DB_USER' });
+  const said = await checked(named, { secrets: { ...secrets, ORDERS_DB_USER: 'agent_hidden' } });
+  assert.equal(said.detail, `mssql exited with code 1; Sqlcmd: Error: [hidden] [31m [hidden] ${'x'.repeat(400)}`.slice(0, 'mssql exited with code 1; '.length + 200));
+});

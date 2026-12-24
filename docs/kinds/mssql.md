@@ -93,6 +93,8 @@ Run one statement at a time on SQL Server or Azure SQL, through Microsoft's `sql
 
 </details>
 
+A failed `ksproxy doctor` check adds the first line that `sqlcmd` printed, such as `mssql: Login failed for user 'agent_ro'. (18456)`.
+
 ## TLS
 
 TLS is your choice. Write `tls` or `caFile` to have it.
