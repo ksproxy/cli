@@ -21,7 +21,7 @@ use ksp_web::rules_history::{rule_text_at, rules_at};
 use serde_json::{Value, json};
 
 // The keys of the kinds: a message names one of them. `ksp_kinds::all()` is not at hand here; a test compares the two.
-const KIND_KEYS: [&str; 14] = [
+const KIND_KEYS: [&str; 17] = [
     "ssh",
     "kubernetes",
     "local",
@@ -33,9 +33,12 @@ const KIND_KEYS: [&str; 14] = [
     "postgres",
     "mysql",
     "sqlite",
+    "oracle",
     "mongodb",
     "kafka",
+    "cassandra",
     "mcp",
+    "mssql",
 ];
 // The codes of a failed test, each with its fixed text.
 const TEST_ERRORS: [(&str, &str); 7] = [

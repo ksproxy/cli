@@ -734,7 +734,7 @@ async fn the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_
         let given = stand.given.lock().unwrap();
         assert_eq!(given.len(), 1);
         assert_eq!(given[0].named.kinds["ssh"], ["web1"]);
-        assert_eq!(given[0].named.kinds.len(), 14);
+        assert_eq!(given[0].named.kinds.len(), 17);
         assert_eq!(given[0].named.ports, Some(Vec::new()));
     }
     picks.answers.lock().unwrap().extend([None]);

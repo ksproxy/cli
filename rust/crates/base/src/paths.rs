@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn functions_of_env_answer_as_node() {
         type One = fn(&Env) -> Result<String, String>;
-        let all: [(&str, One); 29] = [
+        let all: [(&str, One); 32] = [
             ("askSocketPath", ask_socket_path),
             ("auditLogPath", audit_log_path),
             ("callSocketPath", call_socket_path),
@@ -436,6 +436,9 @@ mod tests {
             ("stateDir", state_dir),
             ("vaultDir", vault_dir),
             ("psqlBin", |e| Ok(psql_bin(e))),
+            ("cqlshBin", |e| Ok(cqlsh_bin(e))),
+            ("sqlcmdBin", |e| Ok(sqlcmd_bin(e))),
+            ("sqlplusBin", |e| Ok(sqlplus_bin(e))),
             ("sqlite3Bin", |e| Ok(sqlite3_bin(e))),
             ("securityBin", |e| Ok(security_bin(e))),
             ("secretToolBin", |e| Ok(secret_tool_bin(e))),
