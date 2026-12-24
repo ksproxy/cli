@@ -45,6 +45,10 @@ fn world() -> (Client, Env) {
     let path = std::env::var("PATH").expect("a PATH with node");
     client.env.insert("PATH".to_owned(), path);
     client.env.insert("LANG".to_owned(), "C".to_owned());
+    // The folder behind its links, as a program sees its own: the temporary folder of a Mac is a link.
+    let dir = std::fs::canonicalize(&client.dir).expect("the folder");
+    let state = format!("{}/state", dir.to_string_lossy());
+    client.env.insert("KSPROXY_STATE_DIR".to_owned(), state);
     let secrets = Env::from([("ORDERS_DB_PASSWORD".to_owned(), PASSWORD.to_owned())]);
     (client, secrets)
 }

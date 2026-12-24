@@ -45,9 +45,7 @@ fn runs(dir: &str) -> Value {
         let run = js::parse(line).expect("a run");
         let cwd = run["cwd"].as_str().expect("a folder");
         let fixed = line.replace(cwd, "<cwd>");
-        // The folder as the program names it, which on a Mac is the one behind the link.
-        let real = std::fs::canonicalize(dir).expect("the folder");
-        let fixed = fixed.replace(&*real.to_string_lossy(), "<dir>").replace(dir, "<dir>");
+        let fixed = fixed.replace(dir, "<dir>");
         let run = js::parse(&without_markers(fixed)).expect("a run");
         let mut env: Vec<(String, Value)> = run["env"]
             .as_object()
@@ -74,7 +72,12 @@ fn runs(dir: &str) -> Value {
 #[tokio::test]
 async fn sqlcmd_gets_the_bytes_that_node_gives_it() {
     let mut client = Client::new("sqlcmd", "KSPROXY_SQLCMD");
-    let dir = client.dir.clone();
+    // The folder behind its links, as a program sees its own: the temporary folder of a Mac is a link.
+    let dir = std::fs::canonicalize(&client.dir).expect("the folder");
+    let dir = dir.to_string_lossy().into_owned();
+    client
+        .env
+        .insert("KSPROXY_STATE_DIR".to_owned(), format!("{dir}/state"));
     let stand_in = format!("{dir}/sqlcmd.mjs");
     std::fs::write(&stand_in, STAND_IN).expect("the stand-in");
     std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).expect("a mode");
