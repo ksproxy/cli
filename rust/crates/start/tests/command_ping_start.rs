@@ -103,6 +103,8 @@ impl Shop {
 
     async fn reconnect(&self) -> (bool, Vec<String>) {
         let socket = ksp_base::paths::control_socket_path(&self.world.env).expect("a path");
+        // The socket is made just after the last lines of the start.
+        until("the control socket", || std::path::Path::new(&socket).exists()).await;
         let mut lines = Vec::new();
         let ended = ask_control(&socket, "shop", |message| {
             lines.push(format!("{message:?}"));
