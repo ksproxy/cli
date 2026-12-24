@@ -4566,8 +4566,8 @@ flowchart TD
     E1 -->|"no"| E3
     E2 --> E3{"the project matches PROJECT_RE, the others NAME_RE?"}
     E3 -->|"no, also an empty part or another star"| E4["error: TEXT: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME"]
-    E3 -->|"yes"| E5{"a second part that is no key and no flag of a kind?"}
-    E5 -->|"yes"| E6["error: TEXT: WORD is no kind of target"]
+    E3 -->|"yes"| E5{"keyOfWord of a second part finds nothing: no key and no flag of a kind,<br/>and not the shape of the name of an own kind, ownNameOfTool?"}
+    E5 -->|"yes"| E6["error of noKind: TEXT: WORD is no kind of target"]
     E5 -->|"no"| E7["entry: text, project, null for default, kind as its key or null, name or null"]
     E4 --> P3["the first error is the answer"]
     E6 --> P3
@@ -4585,12 +4585,14 @@ flowchart TD
     X2 -->|"no more"| X3["null"]
     X2 -->|"yes"| X4{"its project in the Map?"}
     X4 -->|"no"| X5["TEXT: there is no project PROJECT"]
-    X4 -->|"yes"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
+    X4 -->|"yes"| X8{"lacksKind: the entry names a kind that its project does not have?"}
+    X8 -->|"yes"| X9["noKind: TEXT: WORD is no kind of target"]
+    X8 -->|"no"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
     X6 -->|"yes"| X2
     X6 -->|"no"| X7["TEXT: the project PROJECT has no KIND target NAME, less the parts that the entry does not have"]
 ```
 
-`targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of the kinds. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
+A word that could be the name of an own kind is kept by `parseExpose`, which reads no file. `lacksKind` then says whether the project has that kind, and `unknownKind` gives the text of the first entry whose project has not, or null. `targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of `kindsOf` the inventory, its own kinds included. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
 
 ### exposedOf and countText
 
@@ -12929,7 +12931,9 @@ flowchart TD
     P4 -->|"no"| P5{"the flags?"}
     P5 -->|"yes"| P6["flagEntries gives the entries, or an error"]
     P5 -->|"no"| P7
-    P6 --> P7{"entries, and exposeProblem gives a text?"}
+    P6 --> P6b{"entries, and unknownKind gives a text?"}
+    P6b -->|"yes"| X5["ERROR with usage true: it, cleaned"]
+    P6b -->|"no"| P7{"entries, and exposeProblem gives a text?"}
     P7 -->|"yes"| X3["ERROR: it, cleaned"]
     P7 -->|"no"| P8["each project with a target of any kind, with its only, exposedOf"]
     P8 --> P9{"none?"}
@@ -12962,7 +12966,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     E1["exposedProjects, then checkListen of src/listener-lines.js"] --> E2{"an error?"}
-    E2 -->|"yes"| X1["print it, 1"]
+    E2 -->|"yes"| X1["print it, 1. With usage true: host.usage of it, which cli gives to print the usage; without one, print it, 2"]
     E2 -->|"no"| E3["servedEnvs of the projects, of env less everyCredential: the listener sees no credential"]
     E3 --> E4["handlers for the signals, a crash and the error of an output, each of which ends the wait"]
     E4 --> E5{"startListener: it threw?"}

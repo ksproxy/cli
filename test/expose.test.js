@@ -47,7 +47,7 @@ test('parseExpose counts an entry given twice once, however it is written', () =
 });
 
 test('parseExpose names a word that is no kind of target', () => {
-  assert.deepEqual(parseExpose(['default/shh/dev']), { error: 'default/shh/dev: shh is no kind of target' });
+  assert.deepEqual(parseExpose(['default/s/dev']), { error: 'default/s/dev: s is no kind of target' });
 });
 
 test('parseExpose refuses every other form', () => {
