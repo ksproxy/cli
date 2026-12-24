@@ -108,8 +108,9 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 - **No other value.** There is no `prefer`.
 - **A server that demands encryption** skips a target without TLS: `the server demands encryption`, with the way out `set "tls" to "require", or to "verify" with "caFile"`.
 - **Without TLS** the password and the rows are not encrypted on the way.
-- **`caFile`** names the CA, and makes `verify` the default. `sqlcmd` gets it as `SSL_CERT_FILE`, which it reads on Linux.
-- **On macOS** `sqlcmd` checks against the certificates of the system, so the CA must be in the keychain.
+- **A server without encryption** skips a target with `require` or `verify`: `the server does not offer TLS`.
+- **`caFile`** names the CA, and makes `verify` the default. On Linux it is used instead of the CAs of this system.
+- **On macOS** `sqlcmd` does not read `caFile`. It checks against the keychain, so the CA must be there, and every CA of the keychain is trusted.
 - **`verify` without `caFile`** uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 - **Through a tunnel,** `verify` checks the name in `host`, not `127.0.0.1`.
 
@@ -205,9 +206,10 @@ DENIED: "delete" can change data or the schema, and this target is read-only
 
 - **Statement size.** At most 16384 bytes.
 - **Output.** Past the output limit (256 KiB by default) plus 32 KiB, the program is stopped.
-- **Values** come back whole. Binary prints as `0x...` and `NULL` as `NULL`. A tab, a line end or another control character in a value prints as a space.
+- **Values** come back whole. Binary prints as `0x...` and `NULL` as `NULL`. A tab, a line end or another ASCII control character in a value prints as a space. Characters such as U+0085 print as they are.
 - **Time.** The time limit of the call ends `sqlcmd`. ksproxy sets no limit on the server.
 - **The run.** `sqlcmd` reads the statement from a private file of the call, never from its command line. Its `HOME` is the empty folder of the call, so no saved settings are read.
+- **After `kill -9`** of ksproxy the folder of a running call, with the statement and no password, stays until the next `ksproxy start`.
 
 ## Block rules
 

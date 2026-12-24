@@ -16,6 +16,8 @@ const VERSION_MAX_BYTES = 4096;
 const WRONG_PROGRAM = 'this sqlcmd is not Microsoft\'s Go sqlcmd 1.10.0 or newer';
 const WRONG_PROGRAM_WAY = 'install Microsoft\'s sqlcmd (the Go version) 1.10.0 or newer, or name it in KSPROXY_SQLCMD';
 const FILE = 'query.sql';
+// A name in the working folder of the call that holds nothing.
+const NO_CERTS = 'no-certs';
 // The column separator, the character itself: sqlcmd takes the first character of what -s gets, so "0x1F" would be "0".
 const SEPARATOR = '\u001f';
 const READ_STARTS = ['select', 'with'];
@@ -62,7 +64,8 @@ export function sqlcmdInvocation(target, statement, { password, tunnel, caBundle
     ],
     words: [],
     childEnv: { SQLCMDUSER: target.user, SQLCMDPASSWORD: password, ...(ca === null ? {} : { SSL_CERT_FILE: ca }) },
-    folderPaths: { HOME: '.' },
+    // Go reads the folders of the system beside SSL_CERT_FILE; with a caFile they are one that holds nothing.
+    folderPaths: { HOME: '.', ...(target.caFile === null ? {} : { SSL_CERT_DIR: NO_CERTS }) },
     files: { [FILE]: `${statement}\nGO\nprint N'${newMarker()}'\nGO\n` },
   };
 }
@@ -119,9 +122,11 @@ function failureLine(target, program, result, { secrets }) {
   return line === undefined ? null : line.slice(0, DETAIL_CHARS);
 }
 
-// What sqlcmd 1.11.0 prints when a server that demands encryption gets a login without it, and when the server refuses
-// the user or the password.
-const NO_HANDSHAKE = 'TLS Handshake failed: cannot read handshake packet: EOF';
+// What sqlcmd 1.11.0 prints: a server that demands encryption and gets a login without it starts a handshake that fails,
+// as "cannot read handshake packet: EOF" or with "connection reset by peer"; with -N disable sqlcmd makes no handshake
+// otherwise. A server without encryption, asked for it. A server that refuses the user or the password.
+const HANDSHAKE_FAILED = 'TLS Handshake failed';
+const NOT_ENCRYPTING = 'server does not support encryption';
 const LOGIN_FAILED = /Login failed for user .*\(18456\)/;
 const ENCRYPTION_DEMANDED = { error: 'the server demands encryption', wayOut: 'set "tls" to "require", or to "verify" with "caFile"' };
 
@@ -132,8 +137,12 @@ export function sqlcmdErrorText({ stdout, stderr }) {
   return LOGIN_FAILED.test(text) ? `authentication failed\n${text}` : text;
 }
 
-// Why a target without TLS is skipped, when the server demands encryption; null for every other failure.
-export const sqlcmdFailure = (result, target) => (target.tls === 'off' && result.stdout.includes(NO_HANDSHAKE) ? ENCRYPTION_DEMANDED : null);
+// Why a target is skipped that asks for no TLS of a server that demands it, or for TLS of a server without it; null for
+// every other failure.
+export function sqlcmdFailure(result, target) {
+  if (target.tls === 'off') return result.stdout.includes(HANDSHAKE_FAILED) ? ENCRYPTION_DEMANDED : null;
+  return result.stdout.includes(NOT_ENCRYPTING) ? { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS` } : null;
+}
 
 // The fixed list of the kind: a statement word that can start a second statement, which a rule passes only by writing
 // it out.

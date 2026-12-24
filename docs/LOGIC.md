@@ -4692,7 +4692,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fourteen), the keys of SETTINGS and portforwards?"}
+    K1["kindLists of a file that is an object"] --> K2{"only targets, the key of each kind in the list (all fifteen), the keys of SETTINGS and portforwards?"}
     K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
     K2 -->|"yes"| K3{"targets given?"}
     K3 -->|"no: the older form"| K4["the lists are in the file itself"]
@@ -19122,7 +19122,7 @@ flowchart TD
     I5 -->|"yes"| I6["--server-name, the real host"]
     I5 -->|"no"| I7["-k 1, -s with the character U+001F, -y 0, -i query.sql"]
     I6 --> I7
-    I7 --> I8["environment SQLCMDUSER, SQLCMDPASSWORD and, for verify with a caFile or a bundle, SSL_CERT_FILE; HOME the working folder"]
+    I7 --> I8["environment SQLCMDUSER, SQLCMDPASSWORD and, for verify with a caFile or a bundle, SSL_CERT_FILE; with a caFile SSL_CERT_DIR names nothing; HOME the working folder"]
     I8 --> I9["private file query.sql: the statement, GO, print of a newMarker, GO"]
 ```
 
@@ -19158,7 +19158,8 @@ flowchart TD
     A2 --> A3{"read-only?"}
     A3 -->|"yes"| A4["and the line about SELECT or WITH"]
     E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors;<br/>authentication failed before them for Login failed (18456)"]
-    G1["sqlcmdFailure, the openFailure: tls off and no handshake packet?"] -->|"yes"| G2["the server demands encryption, with its way out"]
+    G1["sqlcmdFailure, the openFailure: tls off?"] -->|"yes, a handshake failed"| G2["the server demands encryption, with its way out"]
+    G1 -->|"no, the server does not support encryption"| G3["the server does not offer TLS"]
     F1["failureLine, the doctorAdvice: a failed check?"] -->|"yes"| F2["the first line of sqlcmdErrorText with every secret hidden, no control characters, at most DETAIL_CHARS"]
 ```
 

@@ -137,8 +137,12 @@ test('require adds -C, a tunnel dials the loopback address under the real name, 
   assert.equal(mssql.tunnelProblem, undefined);
   const named = await seen(one({ caFile: '/etc/ca.pem' }), 'select 1');
   assert.equal(named.env.SSL_CERT_FILE, '/etc/ca.pem');
+  // Go reads the folders of the system beside SSL_CERT_FILE, so with a caFile they are one that holds nothing.
+  assert.equal(named.env.SSL_CERT_DIR, `${named.cwd}/no-certs`);
+  assert.equal(required.env.SSL_CERT_DIR, undefined);
   const bundled = await seen(one({ tls: 'verify' }), 'select 1', { opened: { caBundle: '/tmp/bundle.pem' } });
   assert.equal(bundled.env.SSL_CERT_FILE, '/tmp/bundle.pem');
+  assert.equal(bundled.env.SSL_CERT_DIR, undefined);
 });
 
 test('a call passed only when sqlcmd ended with 0 and the last line is the marker, which is cut', async () => {
@@ -337,6 +341,8 @@ test('a server that demands encryption skips a target without TLS and says which
 test('the same words are no demand of encryption when the target has TLS', () => {
   const out = { exitCode: 1, stdout: 'TLS Handshake failed: cannot read handshake packet: EOF\n', stderr: '' };
   assert.equal(sqlcmdFailure(out, { tls: 'require' }), null);
+  const reset = { ...out, stdout: 'TLS Handshake failed: cannot read handshake packet: read tcp 192.0.2.1:5->192.0.2.2:1433: read: connection reset by peer\n' };
+  assert.equal(sqlcmdFailure(reset, { tls: 'off' }).error, 'the server demands encryption');
   assert.equal(sqlcmdFailure(out, { tls: 'off' }).error, 'the server demands encryption');
   assert.equal(sqlcmdFailure({ ...out, stdout: 'other\n' }, { tls: 'off' }), null);
 });
@@ -465,4 +471,20 @@ test('on a read-only target no other first word than SELECT and WITH passes, VAL
 test('SQLCMDPASSWORD is the only variable of sqlcmd that holds the password', async () => {
   const got = await seen(one({}), 'select 1');
   assert.deepEqual(Object.keys(got.env).filter((key) => got.env[key].includes(PASSWORD)), ['SQLCMDPASSWORD']);
+});
+
+test('a connection reset in the handshake is the same demand of encryption', async () => {
+  assert.deepEqual(await mssql.open(one({ host: 'reset.example.com' }), ctxOf(world())), { ok: false, error: 'the server demands encryption' });
+});
+
+test('a server without encryption skips a target with tls require or verify', async () => {
+  for (const tls of ['require', 'verify']) {
+    const target = one({ host: 'plain.example.com', tls });
+    const way = `"tls" is "${tls}", which needs TLS`;
+    const said = [];
+    assert.deepEqual(await mssql.open(target, ctxOf(world(), said)), { ok: false, error: 'the server does not offer TLS' });
+    assert.deepEqual(said, [way]);
+    assert.deepEqual(await mssql.doctor({ target }, ctxOf(world())), { ok: false, detail: 'the server does not offer TLS', wayOut: way });
+  }
+  assert.equal((await mssql.open(one({ host: 'plain.example.com' }), ctxOf(world()))).ok, true);
 });

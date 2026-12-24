@@ -32,6 +32,8 @@ if (argv.includes('--version')) {
     process.exitCode = 1;
   };
   if (host.startsWith('forced') && after('-N') === 'disable') fail('TLS Handshake failed: cannot read handshake packet: EOF\nTLS Handshake failed: cannot read handshake packet: EOF');
+  else if (host.startsWith('reset') && after('-N') === 'disable') fail('TLS Handshake failed: cannot read handshake packet: read tcp 192.0.2.1:50000->192.0.2.2:1433: read: connection reset by peer');
+  else if (host.startsWith('plain') && after('-N') === 'true') fail('server does not support encryption\nserver does not support encryption');
   else if (host.startsWith('silent')) process.exitCode = 1;
   else if (host.startsWith('twice')) fail(`${process.env.SQLCMDPASSWORD} and ${process.env.SQLCMDPASSWORD}`);
   else if (host.startsWith('refused')) fail("mssql: Login failed for user 'agent_ro'. (18456)\nmssql: Login failed for user 'agent_ro'. (18456)");
