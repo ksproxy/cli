@@ -60,7 +60,7 @@ fn random_calls_answer_as_node() {
         let listed = args[0]["allow"]
             .as_array()
             .is_some_and(|a| a.iter().all(Value::is_string));
-        if decides && !listed && got.to_string() != line[2].as_str().unwrap_or_default() {
+        if decides && !listed && got.to_string().as_str() != line[2].as_str().unwrap_or_default() {
             let want = js::parse(line[2].as_str().expect("an answer")).expect("JSON");
             assert!(
                 got["r"]["allowed"] == false && want["r"]["allowed"] != true,
@@ -80,7 +80,7 @@ fn random_calls_answer_as_node() {
         allowed += u32::from(got["r"]["allowed"] == true);
     }
     assert!(
-        count >= 1000 && allowed > 50 && edited < 100,
+        count >= 1000 && allowed > 50 && edited * 20 < count,
         "{count} calls, {allowed} allowed, {edited} edited"
     );
 }
@@ -141,10 +141,11 @@ fn runs_of(dir: &str, relayed: bool) -> Vec<Value> {
         let text = |name: &str| String::from_utf8_lossy(&read(name)).into_owned();
         let nul_ended = |name: &str| -> Vec<String> { text(name).split_terminator('\0').map(str::to_owned).collect() };
         let mut argv = nul_ended("argv");
-        if relayed && argv.first().is_some_and(|a| a != "--help") {
-            if let Some(last) = argv.last_mut() {
-                "RELAY".clone_into(last);
-            }
+        if relayed
+            && argv.first().is_some_and(|a| a != "--help")
+            && let Some(last) = argv.last_mut()
+        {
+            "RELAY".clone_into(last);
         }
         let home_is_cwd = std::path::Path::new(&format!("{folder}/home-is-cwd")).exists();
         let mut variables: Vec<String> = nul_ended("env")
