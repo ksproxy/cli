@@ -230,3 +230,21 @@ async fn the_console_of_start_leaves_a_sigterm_to_the_stop_of_start() {
     let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
     assert!(left.as_mut().poll(&mut at_once).is_pending());
 }
+
+// A terminal that cannot be opened again by its name, as in a container without /dev: here the master side of a pair,
+// which the reader reads as it is, blocking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_cannot_be_opened_again_is_read_and_emptied_all_the_same() {
+    let (screen, side, _quiet) = terminal();
+    let mut side = std::fs::File::from(side);
+    let input = Input::from_fd(screen.as_raw_fd());
+    assert!(input.is_tty());
+    let mut keys = input.keys().expect("keys");
+    type_into(&mut side, "one");
+    assert_eq!(&*keys.next().await.expect("a piece"), b"one");
+    type_into(&mut side, "typed ahead");
+    assert!(readable(screen.as_raw_fd(), 60_000));
+    let left: Vec<u8> = keys.end().iter().flat_map(|piece| piece.to_vec()).collect();
+    assert_eq!(left, b"typed ahead");
+    assert!(!readable(screen.as_raw_fd(), 0), "none is left");
+}

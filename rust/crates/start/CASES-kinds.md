@@ -188,7 +188,8 @@ local-cli: the command line and `check`, which are not in this crate.
 Measured with rustc's coverage over the tests of ksp-start, ksp-commands and ksproxy, the program that the tests of
 ksproxy start included: rust-start 558c4444, rust-start-rows2 300db89 and this branch. Test files and
 `src/start/locks.rs`, which holds stand-ins of tests only, are not counted. 183 lines were not reached. The tests below
-reach 11 of them; each was seen to fail with its line changed. About 172 are left (by subtraction, not measured again).
+reach 11 of them, and the tests after those reach more; each was seen to fail with its line changed. The lines were
+not measured again.
 
 | Case | Test |
 | --- | --- |
@@ -202,17 +203,26 @@ Added after that:
 | Case | Test |
 | --- | --- |
 | a proxy that a killed doctor left is closed, with a line, and its folder goes | `tests/kinds_private.rs`, `a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes` |
+| the folder of a run through a tunnel cannot be made at a call | `tests/kinds_tunnel_run.rs`, `a_call_whose_work_folder_cannot_be_made_fails_without_a_path_and_the_next_one_runs` |
+| stdout closes while a call runs | `tests/rows_ids.rs`, `a_start_whose_stdout_closes_while_a_call_runs_stops_at_its_result` |
+| the fallback reader of a terminal that cannot be opened again | `tests/input.rs`, `a_terminal_that_cannot_be_opened_again_is_read_and_emptied_all_the_same` |
+| a Ctrl-C while the page starts | `tests/kinds_page.rs`, `a_ctrl_c_while_the_page_starts_ends_the_run_with_nothing_selected` |
+| a rule test from the page of a target that is not open yet | `tests/kinds_page.rs`, `a_rule_test_of_a_target_that_is_not_open_yet_says_how_far_it_is` |
+| the time of a value of the store, as the page is told it | `tests/kinds_page.rs`, `the_page_is_told_when_a_value_of_the_store_was_written` |
+| a line that the way through a jump host says during a reconnect | `tests/kinds_ssh_tunnels.rs`, `a_reconnect_that_logs_in_without_the_value_says_so_in_the_terminal_of_start` |
+| a health probe that answers down after the stop | `tests/rows_reconnect.rs`, `a_probe_that_answers_down_after_the_stop_says_no_down_line` |
 
-A person could meet these, and they have no test yet:
+What a person could meet and stays without a test, one line each:
 
-- `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
-  page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
-- `start/again.rs`: a line that the way through a jump host says during a reconnect.
-- `tunnel.rs`: no temporary folder for a run through a tunnel; no loopback port for a tunnel.
-- `start/output.rs`: a terminal that closes while the row of a running call is open.
-- `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
-  round.
-- `input.rs`: the reader of a terminal that cannot be opened again by its name.
+- `tunnel.rs`, no loopback port for a tunnel: only a process out of file descriptors meets it, and nothing stands in
+  for the listener.
+- `start/opens.rs`, a page that ends before `--view` with `-i` shows it: the full screen is told so, and no test drives
+  that screen with a page.
+- `start/opens.rs`, a stop while the review server or the call server starts: both starts wait for nothing, so only a
+  signal in that very instant meets it.
+- `many.rs`, a signal between the last question and the first session: no step in between waits.
+- `start/health.rs`, a stop between two targets of one health round or at a tick: the round is waited for, and no line
+  follows either way.
 
 Reached only by tests: `open.rs`, `NoFiles`, for an open without private files; `start`, `doctor` and `portforward`
 all have them.
