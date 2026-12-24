@@ -18434,7 +18434,7 @@ flowchart TD
     HF1["hiddenForms of the target and the secrets"] --> HF2["printedForms of the kind for the password, then writtenForms when the kind has it: the forms a reply or a file of the client holds it in, which the core hides with the password"]
     F1["secretFiles of the targets, or of the raw entries of another inventory file"] --> F2["each caFile that is a text: no local target may reach it, so no agent can replace it"]
     W1["ruleWarnings of a target"] --> W2["sqlRuleWarnings of its allow list and the dialect, then statementFieldWarnings, then blockRuleWarnings, drawn below"]
-    O1["openingMessage of the target and the context, none given counts as empty"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText of the target and bundleOf the target and ctx.extraCaBundle"]
+    O1["openingMessage of the target and the context, none given counts as empty"] --> O2["address, then read-only, or read-write when readOnly is false, then tlsText of the target and bundleOf the target and ctx.extraCaBundle, nothing for tls off"]
     T1{"tlsText: a caFile?"} -->|"yes"| T2["TLS and the mode, then with caFile"]
     T1 -->|"no"| T3{"a bundle?"}
     T3 -->|"yes"| T4["TLS and the mode, then with the extra CAs: TLS verify with the extra CAs"]

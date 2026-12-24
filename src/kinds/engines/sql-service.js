@@ -600,8 +600,9 @@ export function sqlServiceKind(given) {
     },
     // ctx is the context of open, with extraCaBundle when start or doctor wrote the bundle of the extra CAs.
     openingMessage(target, ctx = {}) {
-      const tls = tlsText(target, bundleOf(target, ctx.extraCaBundle));
-      return `${address(target, databaseKey)}, ${target.readOnly === false ? 'read-write' : 'read-only'}, ${tls}`;
+      // Nothing of TLS for a target that uses none.
+      const tls = target.tls === 'off' ? '' : `, ${tlsText(target, bundleOf(target, ctx.extraCaBundle))}`;
+      return `${address(target, databaseKey)}, ${target.readOnly === false ? 'read-write' : 'read-only'}${tls}`;
     },
     // The program and what the kind learns about its client, for every mode, then the question at open (askServer)
     // once: the server, and for verify and require the TLS check, with the bundle of the extra CAs for a target that
