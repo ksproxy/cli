@@ -231,8 +231,17 @@ mod tests {
         let table = js::parse(include_str!("../tests/data/js-dates.json")).unwrap();
         for row in table.as_array().unwrap() {
             let got = date_ms(&row[0]);
-            assert_eq!(got.map_or(Value::Null, Into::into), row[1], "{}", row[0]);
-            if let Some(ms) = got {
+            // The table was made in UTC, and a date with a time and no zone is local time.
+            let local_time = row[0].as_str().is_some_and(|text| {
+                text.split_once('T')
+                    .is_some_and(|(_, t)| !t.contains(['Z', 'z', '+', '-']))
+            });
+            let want = match row[1].as_i64() {
+                Some(ms) if local_time => Value::from(from_local(ms)),
+                _ => row[1].clone(),
+            };
+            assert_eq!(got.map_or(Value::Null, Into::into), want, "{}", row[0]);
+            if let Some(ms) = row[1].as_i64() {
                 assert_eq!(iso_string(ms), row[2].as_str().unwrap(), "{}", row[0]);
                 let at = utc(ms);
                 let parts = json!([at.year, at.month, at.day, at.hour, at.minute, at.second]);

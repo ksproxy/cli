@@ -157,7 +157,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     drop(wide);
     assert_eq!(copies(&mut search), 0, "before");
 
-    let folder = std::env::temp_dir().join(format!("ksc-wipe-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksw-{}", std::process::id()));
     std::fs::remove_dir_all(&folder).ok();
     std::fs::create_dir_all(&folder).expect("a folder");
     let folder = folder.to_str().expect("UTF-8").to_owned();

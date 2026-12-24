@@ -475,12 +475,13 @@ async fn a_key_in_capitals_is_no_address() {
     assert!(page.address().starts_with("http://127.0.0.1:10/"), "{}", page.address());
 }
 
-// What the page writes there could name a path, and it goes nowhere. Linux says where a descriptor leads.
+// What the page writes there could name a path, and it goes nowhere. Linux says where a descriptor leads. readlink is
+// in /usr/bin, where the folders of a Mac have it too (mac-tmp.sh).
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn the_standard_error_of_the_page_goes_nowhere() {
     let script = format!(
-        "to=$(/bin/readlink /proc/$$/fd/2); echo '{}'; echo \"{{\\\"to\\\":\\\"$to\\\"}}\"; exec /bin/sleep 30",
+        "to=$(/usr/bin/readlink /proc/$$/fd/2); echo '{}'; echo \"{{\\\"to\\\":\\\"$to\\\"}}\"; exec /bin/sleep 30",
         ready_line(9)
     );
     let (_page, mut events) = open_ok(&script).await;
