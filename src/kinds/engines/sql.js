@@ -111,14 +111,14 @@ export const SQLCMD_COMMANDS = [[':'], ['!', '!'], ['exit'], ['quit'], ['go'], [
 // other first words as its own commands. For the kind.
 export const ORACLE_SERVER_STARTS = [
   ['select'], ['with'], ['insert'], ['update'], ['delete'], ['merge'], ['create'], ['alter'], ['drop'], ['truncate'], ['grant'], ['revoke'],
-  ['commit'], ['rollback'], ['savepoint'], ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'], ['explain'], ['lock'], ['comment'],
+  ['commit'], ['rollback'], ['savepoint'], ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'], ['set', 'constraints'], ['explain'], ['lock'], ['comment'],
   ['analyze'], ['rename'], ['audit'], ['noaudit'], ['associate'], ['disassociate'], ['flashback'], ['purge'], ['call'], ['validate'], ['('],
 ];
 // The most bytes of the line that sqlplus gets, the statement with its ";": it drops a line of 4999 bytes or more with
 // exit code 0, and cuts one over 14999 bytes and reads the rest as a new line. For the kind, which checks it.
 export const ORACLE_LINE_BYTES = 4000;
 // A block of PL/SQL, by its first words: sqlplus reads it up to a line with only "/".
-const PLSQL_START = /^(?:begin|declare|with (?:function|procedure)|create (?:or replace )?(?:(?:non)?editionable )?(?:procedure|function|type|trigger|package))(?: |$)/;
+const PLSQL_START = /^(?:begin|declare|with (?:function|procedure)|create (?:or replace )?(?:(?:(?:non)?editionable )?(?:procedure|function|type|trigger|package|library)|(?:and (?:resolve|compile) )?(?:noforce )?java))(?: |$)/;
 // A later line that starts with delimiter in any letter case, also inside a quoted text or as the start of a longer
 // name: the mysql client reads such a line in its own way. A blank or a CR alone before the word makes it no such line.
 // The first line too when another one follows it, with or without a blank before the word.
@@ -355,8 +355,8 @@ function checkOneLine(text, words, dialect) {
   if (dialect === 'oracle' && words.at(-1) === '-') {
     throw new AllowError('an oracle statement may not end with "-": sqlplus reads such a line as one that goes on', 'line continuation');
   }
-  if (dialect === 'oracle' && PLSQL_START.test(words.slice(0, 5).join(' '))) {
-    throw new AllowError('a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run', 'plsql block');
+  if (dialect === 'oracle' && PLSQL_START.test(words.slice(0, 7).join(' '))) {
+    throw new AllowError('a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run', 'plsql block');
   }
 }
 

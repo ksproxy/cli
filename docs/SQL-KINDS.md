@@ -124,7 +124,7 @@ The reader also knows the dialects below. No target can use them yet.
 
 | The statement | Text |
 |---|---|
-| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run` |
+| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run` |
 | Ends with `-` | `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on` |
 | Has `$` or `#` outside a name | `"$" is allowed only inside a name or a quoted text` |
 | Has `""` in a quoted name | `a '""' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name` |

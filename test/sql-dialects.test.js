@@ -228,13 +228,14 @@ test('oracle: the texts of its refusals, with their place', () => {
 });
 
 test('oracle: a PL/SQL block is refused, as sqlplus runs one only after a line of its own with "/"', () => {
-  const message = 'a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run';
-  const blocks = ['begin', 'BEGIN null', 'declare x number', 'with function f return number is', 'WITH PROCEDURE p is'];
-  for (const kind of ['procedure', 'function', 'type', 'trigger', 'package']) {
+  const message = 'a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run';
+  const blocks = ['begin', 'BEGIN null', 'declare x number', 'with function f return number is', 'WITH PROCEDURE p is',
+    'create java source named x as class x', 'create or replace java class x', 'create or replace and compile java source x', 'create or replace and resolve noforce java source x'];
+  for (const kind of ['procedure', 'function', 'type', 'trigger', 'package', 'library']) {
     blocks.push(`create ${kind} x`, `CREATE OR REPLACE ${kind} x`, `create or replace editionable ${kind} x`, `create noneditionable ${kind} x`);
   }
   for (const text of blocks) assert.deepEqual(refusalOf(text, 'oracle'), { short: 'plsql block', message, at: undefined }, text);
-  for (const text of ['create table type (a number)', 'create or replace view v as select 1 a from dual', 'create', 'create index package on t (a)', 'drop function f', 'alter trigger t disable',
+  for (const text of ['create table type (a number)', 'create or replace view v as select 1 a from dual', 'create', 'create index package on t (a)', 'create table java (a number)', 'create synonym library for x', 'drop function f', 'alter trigger t disable',
     'with a as (select 1 b from dual) select b from a', 'with', 'select begin from t', 'call p(1)']) assert.equal(refusalOf(text, 'oracle'), undefined, text);
   assert.equal(refusalOf('create function f', 'postgres'), undefined);
 });
@@ -257,7 +258,7 @@ test('oracle: the warnings of a pattern know its quotes and its numbers', () => 
 test('oracle: ORACLE_SERVER_STARTS and ORACLE_LINE_BYTES, which the kind needs for sqlplus', () => {
   assert.deepEqual(ORACLE_SERVER_STARTS, [
     ...['select', 'with', 'insert', 'update', 'delete', 'merge', 'create', 'alter', 'drop', 'truncate', 'grant', 'revoke', 'commit', 'rollback', 'savepoint'].map((word) => [word]),
-    ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'],
+    ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'], ['set', 'constraints'],
     ...['explain', 'lock', 'comment', 'analyze', 'rename', 'audit', 'noaudit', 'associate', 'disassociate', 'flashback', 'purge', 'call', 'validate', '('].map((word) => [word]),
   ]);
   const server = (text) => {

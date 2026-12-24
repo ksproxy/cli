@@ -17829,7 +17829,7 @@ flowchart TD
 ```
 
 - **The texts.** `a cql statement is one line: write it without a line break` (`a tsql statement`, `an oracle statement`), and `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on`.
-- **PL/SQL.** `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run`.
+- **PL/SQL.** `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run`.
 - **Rules.** A rule is not checked for any of this, as with the lines of mysql and sqlite.
 
 ### sqliteNameAt, quotedValue and itemValue: a single-quoted text is a value only
