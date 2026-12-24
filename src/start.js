@@ -41,6 +41,7 @@ import { startControlServer } from './control.js';
 import {
   KINDS, cliName, countOf, flaggedKinds, kindByKey,
 } from './kinds/index.js';
+import { kindsOf, sessionKinds } from './kinds/own.js';
 import { openBrowser } from './kinds/mcp/browser-login.js';
 import { askpassServer, terminalQuestion } from './kinds/ssh/askpass.js';
 import { wayOutOf } from './kinds/ssh/password-login.js';
@@ -151,13 +152,13 @@ function pickByName(label, names, list) {
 
 // The selection has one list per kind, under the kind's key, in list order, and the ports of the owner (ownerForwards
 // of src/owner-ports.js) under FORWARD_KEY.
-const NOTHING = () => ({ selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, []])), [FORWARD_KEY]: [] } });
+const NOTHING = (kinds) => ({ selection: { ...Object.fromEntries(kinds.map((kind) => [kind.key, []])), [FORWARD_KEY]: [] } });
 
 // The target names given for each kind, by kind key, or null. The command line gives them under the flag of each kind
 // that has one; startMany (the picks) and doctor (the target names) give them by kind key in named, which reaches a
 // kind without a flag too.
-export function namesByKind(options) {
-  return Object.fromEntries(KINDS.map((kind) => {
+export function namesByKind(options, kinds = KINDS) {
+  return Object.fromEntries(kinds.map((kind) => {
     let given;
     if (options.named !== undefined) given = options.named[kind.key];
     else if (kind.flag !== undefined) given = options[kind.flag];
@@ -191,16 +192,17 @@ export function manyProjectsProblem(options, flags, count) {
 
 export async function chooseTargets(inventory, options, proc, pick) {
   const owners = ownerForwards(inventory);
+  const kinds = kindsOf(inventory);
   if (options.all) {
-    return { selection: { ...Object.fromEntries(KINDS.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
+    return { selection: { ...Object.fromEntries(kinds.map((kind) => [kind.key, inventory[kind.key]])), [FORWARD_KEY]: owners } };
   }
 
   // The ports of the owner come by --portforward, or from startMany by FORWARD_KEY in named.
-  const named = namesByKind(options);
+  const named = namesByKind(options, kinds);
   const ownNames = (options.named === undefined ? options[FORWARD_KEY] : options.named[FORWARD_KEY]) ?? null;
-  if (KINDS.some((kind) => named[kind.key]) || ownNames !== null) {
+  if (kinds.some((kind) => named[kind.key]) || ownNames !== null) {
     const selection = {};
-    for (const kind of KINDS) {
+    for (const kind of kinds) {
       const picked = pickByName(cliName(kind), named[kind.key] ?? [], inventory[kind.key]);
       if (picked.error) return picked;
       selection[kind.key] = picked.list;
@@ -223,7 +225,7 @@ export async function chooseTargets(inventory, options, proc, pick) {
 
   // One group per kind that has targets, and one for the ports of the owner, last, when the inventory has one: never
   // the address of a port, only its name and description.
-  const groups = KINDS.filter((kind) => inventory[kind.key].length > 0).map((kind) => ({
+  const groups = kinds.filter((kind) => inventory[kind.key].length > 0).map((kind) => ({
     key: kind.key, list: inventory[kind.key], noun: kind.countNoun, title: `Which ${kind.key} targets?`,
   }));
   if (owners.length > 0) {
@@ -235,16 +237,16 @@ export async function chooseTargets(inventory, options, proc, pick) {
   let chosenGroups = groups;
   if (groups.length > 1) {
     const picked = await pick({ title: 'Which kinds of proxy?', items });
-    if (picked === null) return NOTHING();
+    if (picked === null) return NOTHING(kinds);
     chosenGroups = picked.map((i) => groups[i]);
   }
 
-  const selection = NOTHING().selection;
+  const selection = NOTHING(kinds).selection;
   for (const group of chosenGroups) {
     // Beside the name only the description, as the table shows it: never a host, port, user or database.
     const choices = group.list.map((t) => ({ label: t.name, hint: shownDescription(t.description) }));
     const picked = await pick({ title: group.title, items: choices });
-    if (picked === null) return NOTHING();
+    if (picked === null) return NOTHING(kinds);
     selection[group.key] = picked.map((i) => group.list[i]);
   }
   return { selection };
@@ -254,14 +256,12 @@ export async function chooseTargets(inventory, options, proc, pick) {
 // src/start-table.js take them: { project, target, kind, description } for each, project null for the default, kind the
 // label of the kind, description that of the target or undefined, in selection order. start gives them to its printer
 // and its table; startMany gathers those of every project for each of its starts and for the one table of the run.
-export function chosenNames(project, selection) {
+export function chosenNames(project, selection, kinds = KINDS) {
   const item = (kind) => (t) => ({
     project, target: t.name, kind, description: t.description,
   });
-  return [...KINDS.flatMap((kind) => selection[kind.key].map(item(kind.label))), ...selection[FORWARD_KEY].map(item(OWNER_LABEL))];
+  return [...kinds.flatMap((kind) => selection[kind.key].map(item(kind.label))), ...selection[FORWARD_KEY].map(item(OWNER_LABEL))];
 }
-
-const logKind = (key) => kindByKey(key).label;
 
 // The lines of a target that are rows of the table of the opening part while it runs.
 const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn', 'target_review']);
@@ -456,13 +456,13 @@ export async function openAskpass({
 // The socket paths of a selection, checked kind by kind in list order through prepare, then the review socket when a
 // selected target has a review, then the call socket when a brokered target is selected. Gives what each kind
 // prepared, by kind key and target name; the first path over its limit throws.
-export function prepareTargets(selection, env) {
+export function prepareTargets(selection, env, kinds = KINDS) {
   const prepared = new Map();
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     prepared.set(kind.key, kind.prepare === undefined ? new Map() : kind.prepare(selection[kind.key], { env }));
   }
-  if (KINDS.some((kind) => selection[kind.key].some((t) => t.review))) reviewSocketPath(env);
-  if (KINDS.some((kind) => kind.brokered === true && selection[kind.key].length > 0)) callSocketPath(env);
+  if (kinds.some((kind) => selection[kind.key].some((t) => t.review))) reviewSocketPath(env);
+  if (kinds.some((kind) => kind.brokered === true && selection[kind.key].length > 0)) callSocketPath(env);
   return prepared;
 }
 
@@ -514,7 +514,7 @@ export function goneTextOf(route, name, masters) {
 // The routes of a selection, by "KIND:NAME", in the order start opens the targets: only the targets that have one.
 export function routesOf(inventory, selection) {
   const routes = new Map();
-  for (const kind of KINDS) {
+  for (const kind of kindsOf(inventory)) {
     for (const t of selection[kind.key]) {
       const route = tunnelRoute(inventory, kind.key, t.name);
       if (route !== null) routes.set(`${kind.key}:${t.name}`, route);
@@ -1734,6 +1734,9 @@ export async function start(options, startEnv = process.env, host = {}) {
       for (const line of named.refusal) say(line);
       return 1;
     }
+    // The kinds of this inventory, those of ksproxy and its own: the same objects for the whole run.
+    const kinds = kindsOf(inventory);
+    const logKind = (key) => kindByKey(key, kinds).label;
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
     const credentials = credentialVariables(inventory);
     for (const name of credentials) held.set(name, env[name]);
@@ -1802,9 +1805,9 @@ export async function start(options, startEnv = process.env, host = {}) {
     }
     const { selection } = chosen;
     // The widths of the log lines: the names that startMany gave stay, else those of the targets chosen here.
-    if (host.logNames === undefined) printer.setNames(chosenNames(project, selection));
-    if (tabled && table === null) table = makeStartTable({ targets: chosenNames(project, selection), projects: [project] });
-    host.screen?.targets(chosenNames(project, selection));
+    if (host.logNames === undefined) printer.setNames(chosenNames(project, selection, kinds));
+    if (tabled && table === null) table = makeStartTable({ targets: chosenNames(project, selection, kinds), projects: [project] });
+    host.screen?.targets(chosenNames(project, selection, kinds));
     // Every other inventory file is read once, before any target opens: for the files that hold credentials in each of
     // them, and with every other live session for the ports.
     const inventories = otherInventories(env);
@@ -1839,7 +1842,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const login = {
       vault, terminal, label: host.terminalLabel ?? '', project, browser: true, openBrowser: (address) => opener(address, { env: bare }),
     };
-    if (KINDS.every((kind) => selection[kind.key].length === 0) && selection[FORWARD_KEY].length === 0) {
+    if (kinds.every((kind) => selection[kind.key].length === 0) && selection[FORWARD_KEY].length === 0) {
       say('nothing selected');
       return 1;
     }
@@ -1853,7 +1856,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (slot === undefined) return null;
         return slot.state === 'open' && slot.record !== null ? { state: 'open', target: slot.record } : { state: slot.state };
       };
-      unregisterTester = registerTester(project ?? PROJECT_DEFAULT, (request) => answerTest(request, { env, targetOf }));
+      unregisterTester = registerTester(project ?? PROJECT_DEFAULT, (request) => answerTest(request, { env, targetOf, kindOf: (key) => kindByKey(key, kinds) }));
     }
 
     ensureStateDir(env, project);
@@ -1879,7 +1882,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     // Socket paths are checked kind by kind in list order, then the review socket; the first error stops.
     let prepared;
     try {
-      prepared = prepareTargets(selection, env);
+      prepared = prepareTargets(selection, env, kinds);
     } catch (err) {
       say(err.message);
       return 1;
@@ -1948,7 +1951,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       return 1;
     }
     // One slot per selected target, in the order start opens them; each one is skipped until it opens.
-    for (const kind of KINDS) {
+    for (const kind of kinds) {
       for (const t of selection[kind.key]) {
         const key = `${kind.key}:${t.name}`;
         slots.push({
@@ -2151,7 +2154,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         return exitCode;
       }
       if (reviewed.size > 0) {
-        reviewStart = Promise.resolve().then(() => openReview({ socket: reviewSocketPath(env), targets: reviewed }));
+        reviewStart = Promise.resolve().then(() => openReview({ socket: reviewSocketPath(env), targets: reviewed, kinds }));
         const started = await reviewStart.then(() => true, () => false);
         reviewRuns = started;
         if (stopping) {
@@ -2196,6 +2199,9 @@ export async function start(options, startEnv = process.env, host = {}) {
         ...(selection[FORWARD_KEY].length === 0 ? {} : { forwards: owners.list() }),
         ...(forwardPorts.length === 0 ? {} : { forwardPorts }),
       };
+      // The names, labels and texts of the own kinds of the selection, for the readers of the session file.
+      const ownKinds = sessionKinds(kinds, session.selected);
+      if (ownKinds !== undefined) session.kinds = ownKinds;
       const ownStart = processStartTime(proc.pid);
       if (ownStart !== null) session.processStartedAt = ownStart;
       sessionOut = { dir: sessionDir, session };
@@ -2219,6 +2225,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       if (slots.some((slot) => slot.kind.brokered === true)) {
         const context = {
           calls,
+          kinds,
           session,
           env,
           review: (subject) => reviewStart.then((server) => server.ask(subject)),
@@ -2265,7 +2272,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       // mcp.json, which never changes; then the session record: each kind's own files, in list order, written even when
       // no target of that kind is open, AGENT.md, and session.json last.
       writeFileAtomic(path.join(sessionDir, 'mcp.json'), configText);
-      writeSessionFiles({ kinds: KINDS });
+      writeSessionFiles({ kinds });
       firstWritten = true;
       ownRowsDone = true;
       // The summary of the table comes before the last lines: with startMany, once every project has opened its targets.
@@ -2681,7 +2688,11 @@ export async function start(options, startEnv = process.env, host = {}) {
         ruleText: ruleLookup(startEnv),
         item: (name) => {
           const slot = byName.get(name);
-          return slot === undefined ? null : { kind: slot.kind.key, target: slot.target, raw: slot.target };
+          if (slot === undefined) return null;
+          const { key, base } = slot.kind;
+          return {
+            kind: key, ...(base === undefined ? {} : { base }), target: slot.target, raw: slot.target,
+          };
         },
       });
       controlStart = Promise.resolve().then(() => openControl({ socket: controlSocketPath(env), handle: reconnectRequest }));
