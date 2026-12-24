@@ -9,6 +9,8 @@ mod opens;
 mod output;
 mod page;
 mod state;
+#[cfg(test)]
+mod told;
 
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -87,6 +89,9 @@ pub struct Hooks {
     pub review_client: Option<Arc<dyn Fetch>>,
     #[cfg(test)]
     made: Option<Made>,
+    /// Holds back the task that takes the stop of `start_many`, until it turns true.
+    #[cfg(test)]
+    pub(crate) hold_stop: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 /// `host` of `start` and `startMany`, as the command line gives it. The part adds what its own tests replace.
@@ -351,7 +356,7 @@ pub(crate) async fn start_in(
             }
             send();
         });
-        rows.guard(input.terminal(&io, interrupt))
+        rows.guard(input.terminal_of_start(&io, interrupt))
     });
     let mut printer = LogPrinter::new(
         &kinds,
@@ -392,7 +397,7 @@ pub(crate) async fn start_in(
             })
         },
     }));
-    let run = Arc::new(Run::new(
+    let mut run = Run::new(
         kinds,
         out,
         limits,
@@ -400,7 +405,13 @@ pub(crate) async fn start_in(
         terminal,
         session.as_ref().map(|session| session.ended.clone()),
         hooks.open_browser.clone(),
-    ));
+    );
+    if let Some(session) = &session {
+        run.stop = session.halt.clone();
+        run.ending = Some(session.ending.clone());
+        run.halted = Some(session.stop.clone());
+    }
+    let run = Arc::new(run);
     *lock(&run.pending) = Some(pending);
     let _ = link.set(Arc::downgrade(&run));
     #[cfg(test)]
@@ -410,12 +421,18 @@ pub(crate) async fn start_in(
     let _signals = heed(Arc::downgrade(&run), heard);
     // start_many stops a session with a close reason of its own, such as another project stopped.
     let _stop = session.as_ref().map(|session| {
+        #[cfg(test)]
+        let hold = hooks.hold_stop.clone();
         let mut asked = session.stop.clone();
         let run = Arc::downgrade(&run);
         Ends(tokio::spawn(async move {
             let Ok(reason) = asked.wait_for(Option::is_some).await.map(|reason| reason.clone()) else {
                 return;
             };
+            #[cfg(test)]
+            if let Some(mut hold) = hold {
+                hold.wait_for(|go| *go).await.ok();
+            }
             if let Some(run) = run.upgrade() {
                 run.request_stop(reason.as_deref(), false);
             }

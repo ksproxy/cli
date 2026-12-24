@@ -10,6 +10,8 @@ mod fake;
 mod kubectl;
 #[path = "support/live_kind.rs"]
 mod live_kind;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -345,11 +347,6 @@ struct Echo {
     kinds: Arc<Kinds>,
 }
 
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    listener.local_addr().expect("a port").port()
-}
-
 // `echoWorld`: ssh web1, the cluster lab, the local folder infra and the echo target x.
 fn echo() -> Echo {
     let mut world = world(json!({}));
@@ -359,7 +356,7 @@ fn echo() -> Echo {
     let kubeconfig = world.folder.at("kube.yaml");
     std::fs::write(&kubeconfig, "apiVersion: v1\n").expect("a kubeconfig");
     let inventory = json!({"ssh": [web1()],
-        "kubernetes": [{"name": "lab", "kubeconfig": kubeconfig, "proxyPort": free_port(), "description": "lab cluster",
+        "kubernetes": [{"name": "lab", "kubeconfig": kubeconfig, "proxyPort": pick::free_port(), "description": "lab cluster",
             "allow": ["get ..."]}],
         "local": [{"name": "infra", "cwd": proj, "description": "a repo", "allow": ["ls ...", "cat *"]}],
         "echo": [{"name": "x", "description": "prints words", "allow": ["say *", "hello ..."]}]});

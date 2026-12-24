@@ -186,8 +186,10 @@ impl SecretSources {
         }
     }
 
+    // Also the terminal: the stop of `start` ends a question through it a moment before its own flag turns, and in Node
+    // the whole of a stop runs before the code that asked goes on.
     fn stopped(&self) -> bool {
-        self.with.stop.as_ref().is_some_and(|stop| *stop.borrow())
+        self.with.stop.as_ref().is_some_and(|stop| *stop.borrow()) || self.with.terminal.stopped()
     }
 
     // On the terminal, the command runs inside its lock, as it may ask a question there; without it, outside, as it cannot

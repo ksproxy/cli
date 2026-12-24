@@ -30,10 +30,14 @@ async fn within<T>(work: impl Future<Output = T>) -> T {
         .expect("no answer")
 }
 
+type OnWrite = Box<dyn FnMut(&str) + Send>;
+
 #[derive(Default)]
 struct Text {
     text: Mutex<String>,
     closed: AtomicBool,
+    // Run at every write, with what is written, before it is kept.
+    on_write: Mutex<Option<OnWrite>>,
 }
 
 impl Text {
@@ -46,6 +50,9 @@ impl Stream for Text {
     fn write(&self, text: &str) -> std::io::Result<()> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        if let Some(hook) = self.on_write.lock().unwrap().as_mut() {
+            hook(text);
         }
         self.text.lock().unwrap().push_str(text);
         Ok(())
@@ -653,13 +660,6 @@ async fn a_ctrl_c_while_the_part_of_a_left_out_project_is_held_ends_the_table_wi
     stand.set("ops", Does::Empty);
     let release = stand.hold("ops");
     let got = run(&w, &[Some("shop"), Some("ops")], stand, every());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     release.notify_one();
@@ -684,13 +684,6 @@ async fn nothing_opened_anywhere_is_1() {
 async fn one_project_has_no_prefix_and_no_hint_of_every_project() {
     let w = two();
     let got = run(&w, &[Some("shop")], Arc::default(), all());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -730,13 +723,6 @@ async fn the_picker_runs_once_for_each_project_and_what_was_picked_goes_by_kind_
         ..With::default()
     };
     let got = run(&w, &[Some("shop"), Some("ops")], Arc::default(), with);
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     got.signals.send(Signal::Interrupt);
     let stand = got.stand.clone();
@@ -895,6 +881,7 @@ fn a_signal_counts_as_a_stop_as_soon_as_it_is_sent() {
         stopping: Arc::default(),
         table: None,
         stops: Vec::new(),
+        halts: Vec::new(),
         progress: Mutex::default(),
         every_ready: watch::Sender::new(false),
         settled: watch::Sender::new(false),
@@ -965,13 +952,6 @@ async fn the_one_page_hears_of_a_left_out_project_one_stop_and_the_remembered_na
         })
     };
     let got = run_as(&w, &[Some("shop"), Some("ops")], stand, with, Some(start));
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     release.notify_one();
     got.says(&got.out, HINT).await;
@@ -1134,13 +1114,6 @@ async fn every_session_is_ready_only_once_the_last_one_is() {
     let release = stand.hold("ops");
     let w = two();
     let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    eprintln!(
-        "ERR {:?} OUT {:?} {}",
-        got.err.text(),
-        got.out.text(),
-        got.stand.given.lock().unwrap().len()
-    );
     got.says(&got.err, "opened shop").await;
     let ready = got.stand.given.lock().unwrap()[0].every_ready.clone();
     assert!(!*ready.borrow(), "not while ops is still opening");
@@ -1204,4 +1177,161 @@ async fn a_screen_whose_own_work_fails_stops_every_project() {
     let mut reasons = stand.reasons.lock().unwrap().clone();
     reasons.sort();
     assert_eq!(reasons, ["ops: error: internal error", "shop: error: internal error"]);
+}
+
+// The CLOSING row of a project, as words.
+fn closing_row(text: &str, project: &str) -> Option<usize> {
+    let mut at = 0;
+    text.split_inclusive('\n').find_map(|line| {
+        let begins = at;
+        at += line.len();
+        let words: Vec<&str> = js::split_space(line)
+            .into_iter()
+            .filter(|word| !word.is_empty())
+            .collect();
+        words
+            .windows(2)
+            .any(|two| two == [project, "CLOSING"])
+            .then_some(begins)
+    })
+}
+
+// An ssh that opens a shared connection once the file `go` is there, and keeps the host of each call.
+const SLOW_SSH: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/calls"
+case "$*" in *web1*) case "$*" in *-M*) while [ -d "$dir" ] && [ ! -e "$dir/go" ]; do sleep 0.02; done ;; esac ;; esac
+exit 1
+"#;
+
+/// A project that ends on its own stops the others as the handler of Node does, in one piece: they count as stopped
+/// when its CLOSING row is written, also while the task that takes the stop to them has not run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_others_are_stopped_when_the_closing_row_of_a_project_that_ends_on_its_own_is_written() {
+    let tool = json!({"command": [{"name": "tool", "program": "/bin/echo", "allow": ["hello"]}]});
+    let shop = json!({"ssh": [
+        {"name": "web1", "host": "web1.example.com", "allow": ["uptime"]},
+        {"name": "web2", "host": "web2.example.com", "allow": ["uptime"]},
+    ]});
+    let w = world(&[(Some("shop"), shop), (Some("jira"), tool)]);
+    let ssh = format!("{}/ssh", w.folder);
+    std::fs::write(&ssh, SLOW_SSH).unwrap();
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut w = w;
+    w.env.insert("KSPROXY_SSH".into(), ssh);
+    let session = paths::session_dir(&paths::with_project(&w.env, Some("jira"))).unwrap();
+
+    let (go, hold) = watch::channel(false);
+    let shop_stop: Arc<Mutex<Option<watch::Receiver<bool>>>> = Arc::default();
+    let calls = format!("{}/calls", w.folder);
+    let start: StartOne = {
+        let (shop_stop, asked) = (shop_stop.clone(), calls.clone());
+        Arc::new(move |options, env, mut host, given: Option<Session>| {
+            if env.get("KSPROXY_PROJECT").is_some_and(|name| name == "shop") {
+                *shop_stop.lock().unwrap() = given.as_ref().map(|given| given.halt.subscribe());
+                host.hooks.hold_stop = Some(hold.clone());
+            }
+            let first = env.get("KSPROXY_PROJECT").is_some_and(|name| name == "jira");
+            let asked = asked.clone();
+            Box::pin(async move {
+                // jira begins once shop is at the open of its first target.
+                while first && !std::fs::read_to_string(&asked).is_ok_and(|calls| calls.contains("web1")) {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                crate::start::start_in(options, env, host, given).await
+            })
+        })
+    };
+    let got = run_as(&w, &[Some("shop"), Some("jira")], Arc::default(), all(), Some(start));
+    // jira cannot write its session file once its target is up: a folder is in its place.
+    let told_at_the_row: Arc<Mutex<Option<bool>>> = Arc::default();
+    let (seen, stop) = (told_at_the_row.clone(), shop_stop.clone());
+    let calls = format!("{}/calls", w.folder);
+    *got.err.on_write.lock().unwrap() = Some(Box::new(move |text: &str| {
+        if text.contains("UP") && text.contains("jira/tool") {
+            std::fs::create_dir_all(format!("{session}/session.json")).unwrap();
+        }
+        if closing_row(text, "jira").is_some() {
+            let stop = stop.lock().unwrap();
+            *seen.lock().unwrap() = stop.as_ref().map(|stop| *stop.borrow());
+        }
+    }));
+    within(async {
+        while closing_row(&got.err.text(), "jira").is_none() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    assert_eq!(*told_at_the_row.lock().unwrap(), Some(true), "told before the row");
+    // The open of shop ends while its stop task is held back: nothing more of shop is opened.
+    std::fs::write(format!("{}/go", w.folder), "").unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let text = got.err.text();
+    // The open of web1 failed by itself, which is said as ever; web2 is not begun.
+    assert!(!text.contains("shop/web2"), "{text}");
+    go.send_replace(true);
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(1), "{err}");
+    let shop = closing_row(&err, "shop").expect("shop closed");
+    assert!(err[shop..].contains("another project stopped"), "{err}");
+    assert!(!std::fs::read_to_string(calls).unwrap().contains("web2"), "{err}");
+    assert!(closing_row(&err, "jira").expect("jira closed") < shop, "{err}");
+}
+
+// Every stop that start_many sends itself (a closed stream, a screen that fails, a project that ends on its own) is at
+// each session before its task has heard of it.
+#[test]
+fn a_stop_of_start_many_is_at_every_session_at_once() {
+    let (_signals, heard) = broadcast::channel(4);
+    let halts = [watch::Sender::new(false), watch::Sender::new(false)];
+    let asked = [watch::Sender::new(None), watch::Sender::new(None)];
+    let running = Running {
+        says: Says {
+            out: Arc::new(Text::default()),
+            err: Arc::new(Text::default()),
+            several: true,
+        },
+        sessions: 2,
+        heard: Mutex::new(heard),
+        stopping: Arc::default(),
+        table: None,
+        stops: asked.to_vec(),
+        halts: halts.to_vec(),
+        progress: Mutex::default(),
+        every_ready: watch::Sender::new(false),
+        settled: watch::Sender::new(false),
+    };
+    let own = halts[0].subscribe();
+    running.halt(Some(0));
+    assert!(!*own.borrow() && *halts[1].borrow(), "but the one that ends");
+    // Nobody is woken: each session does that for itself.
+    assert!(!halts[1].subscribe().has_changed().unwrap());
+    running.stop_all(OUTPUT_CLOSED);
+    assert!(*halts[0].borrow() && *halts[1].borrow());
+    assert!(asked.iter().all(|one| one.borrow().as_deref() == Some(OUTPUT_CLOSED)));
+}
+
+// The question that the shared terminal ends at a signal frees an open: every session has its stop value by then, as
+// each session of Node has fired its signals before its terminal is stopped.
+#[tokio::test]
+async fn a_signal_is_at_every_session_before_the_shared_terminal_ends_its_question() {
+    let stand = Arc::new(Stand::default());
+    let halts: Arc<Mutex<Vec<watch::Receiver<bool>>>> = Arc::default();
+    let start: StartOne = {
+        let (halts, inner) = (halts.clone(), start_of(&stand));
+        Arc::new(move |options, env, host, given: Option<Session>| {
+            let halt = given.as_ref().map(|given| given.halt.subscribe());
+            halts.lock().unwrap().extend(halt);
+            inner(options, env, host, given)
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], stand, all(), Some(start));
+    got.says(&got.out, HINT).await;
+    let terminal = got.stand.given.lock().unwrap()[0].terminal.clone();
+    got.signals.send(Signal::Interrupt);
+    until(|| terminal.stopped()).await;
+    // The stand-in never sets it itself.
+    assert!(halts.lock().unwrap().iter().all(|halt| *halt.borrow()));
+    assert_eq!(got.ended().await.0, Ok(0));
 }

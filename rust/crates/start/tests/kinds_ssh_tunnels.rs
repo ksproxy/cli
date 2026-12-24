@@ -9,6 +9,8 @@ mod fake;
 mod kinds;
 #[path = "support/kubectl.rs"]
 mod kubectl;
+#[path = "support/ports.rs"]
+mod pick;
 #[path = "support/session.rs"]
 mod session;
 #[path = "support/sql.rs"]
@@ -33,10 +35,7 @@ const VALUE: &str = "correct horse 42";
 const WRONG: &str = "wrong horse 17";
 
 fn port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .expect("a port")
-        .port()
+    pick::free_port()
 }
 
 /// What a world holds: the targets of each kind, the value of the variable and the questions of a login.

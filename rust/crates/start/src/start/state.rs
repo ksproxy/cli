@@ -183,6 +183,9 @@ pub(super) struct Run {
     pub terminal: Arc<dyn OwnerTerminal>,
     /// `host.ended`: the run ended on its own, with something open or not.
     pub ended: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    /// Of a session of `start_many`, before its CLOSING row, and the stop of `start_many` for it (`Session`).
+    pub ending: Option<Arc<dyn Fn(bool) -> bool + Send + Sync>>,
+    pub halted: Option<watch::Receiver<Option<String>>>,
     pub facts: OnceLock<Facts>,
     /// The session folder and the environment, once this run owns the folders.
     pub folders: OnceLock<(String, Env)>,
@@ -271,6 +274,8 @@ impl Run {
             screen,
             terminal,
             ended,
+            ending: None,
+            halted: None,
             facts: OnceLock::new(),
             folders: OnceLock::new(),
             slots: Mutex::default(),
@@ -328,7 +333,8 @@ impl Run {
                 _ => break,
             }
         }
-        self.stopping.load(Ordering::SeqCst)
+        // Also when `start_many` stopped this session and its task has not heard of it yet.
+        self.stopping.load(Ordering::SeqCst) || *self.stop.borrow()
     }
 
     pub fn stopped(&self) -> watch::Receiver<bool> {
@@ -349,7 +355,7 @@ impl Run {
         // a clean-up that hears it goes on at once, and would let the table write a summary that the handler of Node,
         // which runs in one piece, never lets through.
         if !ended
-            && !self.is_stopping()
+            && !self.stopping.load(Ordering::SeqCst)
             && let Some(table) = self.out.table()
         {
             table.close();
@@ -370,9 +376,16 @@ impl Run {
                 tell(self.any_open());
             }
         } else {
+            // The value turns before the terminal ends its question, as Node fires its signals first: an open that the
+            // end of the question frees finds the stop. Those that wait for it wake only after, when the line of the
+            // prompt has ended.
+            self.stop.send_if_modified(|stop| {
+                *stop = true;
+                false
+            });
             self.terminal.stop();
         }
-        self.stop.send_replace(true);
+        self.stop.send_modify(|stop| *stop = true);
     }
 
     /// `screen.close()`. A panic of it keeps nothing from the run: the stop and the clean-up go on.
@@ -648,4 +661,41 @@ pub(super) fn kept_values(targets: &[(Arc<dyn Kind>, Object)], held: &Env, conne
         }
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // test/start-units.test.js: keptValues.
+    #[test]
+    fn only_a_value_that_is_not_empty_is_kept_for_a_name_that_a_secret_of_a_target_or_a_route_has() {
+        let kinds = ksp_kinds::all();
+        let kind = |key: &str| kinds.shared(key).expect("a kind");
+        let object = |value: Value| value.as_object().cloned().unwrap_or_default();
+        let targets = vec![(
+            kind("ssh"),
+            object(json!({ "name": "web1", "host": "web1", "passwordEnv": "A_VALUE" })),
+        )];
+        let held: Env = [
+            ("A_VALUE", "good-value"),
+            ("B_VALUE", ""),
+            ("C_VALUE", "of a route"),
+            ("D_VALUE", "a key"),
+            ("E_VALUE", "not named"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        let connections = [
+            object(json!({ "host": "b1", "passwordEnv": "B_VALUE" })),
+            object(json!({ "host": "b2", "passwordEnv": "env C_VALUE", "identityFile": "env D_VALUE" })),
+        ];
+        let kept = kept_values(&targets, &held, &connections);
+        let names: Vec<&str> = kept.keys().map(String::as_str).collect();
+        assert_eq!(names, ["A_VALUE", "C_VALUE", "D_VALUE"]);
+        assert_eq!(kept["A_VALUE"], "good-value");
+        assert!(kept_values(&[], &held, &[]).is_empty());
+    }
 }

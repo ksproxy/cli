@@ -14,9 +14,10 @@ pub const PG_VAR: &str = "SQL_TEST_PG_PASSWORD";
 pub const MY_VAR: &str = "SQL_TEST_MY_PASSWORD";
 
 // The report of a run: the name of the client, each word and each variable it got.
+// What a Mac has only in /usr/bin is named from there: a test may give PATH nothing but the stand-ins and /bin.
 const REPORT: &str = r#"printf 'client %s\n' "$name"
 for word; do printf 'ARG %s\n' "$word"; done
-env | grep -vE '^(PWD|SHLVL|OLDPWD|_)=' | sed 's/^/ENV /'"#;
+/usr/bin/env | /usr/bin/grep -vE '^(PWD|SHLVL|OLDPWD|_)=' | /usr/bin/sed 's/^/ENV /'"#;
 
 const PSQL: &str = r#"#!/bin/sh
 name=psql
@@ -46,14 +47,14 @@ if [ "$statement" = 'select version()' ]; then
 fi
 case "$statement" in
   *slow*) exec sleep 60 ;;
-  *flood*) exec yes yyyyyyyyyyyyyyyy ;;
+  *flood*) exec /usr/bin/yes yyyyyyyyyyyyyyyy ;;
   *fail*) echo 'ERROR:  relation "fail" does not exist' >&2; exit 1 ;;
 esac
 REPORT
 "#;
 
 const MYSQL: &str = r#"#!/bin/sh
-name=$(basename "$0")
+name=$(/usr/bin/basename "$0")
 echo "$name $$" >> 'STARTS'
 case "$name" in *mariadb*) mariadb=1 ;; *) mariadb= ;; esac
 statement= host= foreign= verifies= requires=
@@ -99,7 +100,7 @@ if [ "$statement" = 'select version()' ]; then
 fi
 case "$statement" in
   *slow*) exec sleep 60 ;;
-  *flood*) exec yes yyyyyyyyyyyyyyyy ;;
+  *flood*) exec /usr/bin/yes yyyyyyyyyyyyyyyy ;;
   *fail*) echo "ERROR 1146 (42S02): Table 'crm.fail' doesn't exist" >&2; exit 1 ;;
 esac
 REPORT

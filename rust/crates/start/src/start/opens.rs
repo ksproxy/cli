@@ -248,8 +248,30 @@ impl Run {
         1
     }
 
+    // A stop of start_many that this run saw before its task did: the lines of the session that stops the others come
+    // first, and the close reason is here once they are written.
+    async fn hear_the_stop(self: &Arc<Self>) {
+        let Some(mut told) = self.halted.clone() else {
+            return;
+        };
+        // A signal stops this run by itself, and its own stop is heard then: listened for before the look, so that one
+        // that completes meanwhile is not missed. A signal that has come is taken by the look itself.
+        let mut own = self.stopped();
+        self.is_stopping();
+        if self.stopping.load(Ordering::SeqCst) || !*self.stop.borrow() {
+            return;
+        }
+        tokio::select! {
+            _ = told.changed() => {}
+            _ = own.changed() => {}
+        }
+        let reason = told.borrow().clone();
+        self.request_stop(reason.as_deref(), false);
+    }
+
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.
     async fn ended_by_stop(self: &Arc<Self>) -> i32 {
+        self.hear_the_stop().await;
         self.announce_closing();
         self.cleanup().await;
         self.announce_closed();
@@ -258,10 +280,14 @@ impl Run {
 }
 
 // What a lookup gave, once a stop that ended its question counts: the terminal of the projects of start_many only
-// sends the signal, and the open that asked looks at the stop right after.
-fn heard<T>(run: &Weak<Run>, got: T) -> T {
-    if let Some(run) = run.upgrade() {
-        run.is_stopping();
+// sends the signal, and the open that asked looks at the stop right after. The stop may be seen while another thread is
+// still on its way through it, as the handler of Node is never seen half way: its value is waited for.
+pub(super) async fn heard<T>(run: &Weak<Run>, got: T) -> T {
+    if let Some(run) = run.upgrade()
+        && run.is_stopping()
+    {
+        let mut stopped = run.stopped();
+        stopped.wait_for(|stopped| *stopped).await.ok();
     }
     got
 }
@@ -582,7 +608,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
             Arc::new(move |name: &str, label: &str| {
                 let (sources, run) = (sources.clone(), run.clone());
                 let (name, label) = (name.to_owned(), label.to_owned());
-                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await) }) as Boxed<'static, _>
+                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await).await }) as Boxed<'static, _>
             })
         }),
         remember: Some(sources.clone()),
@@ -900,7 +926,7 @@ async fn opened(
             Arc::new(move |wanted: &str| {
                 let (sources, run) = (sources.clone(), run.clone());
                 let (wanted, about) = (wanted.to_owned(), about.clone());
-                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await) }) as Boxed<'static, _>
+                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await).await }) as Boxed<'static, _>
             })
         };
         let login = run.login_ctx(

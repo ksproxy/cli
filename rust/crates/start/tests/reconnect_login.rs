@@ -31,7 +31,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
-use ksp_base::traits::{Boxed, Hook, Kinds, StoreRead};
+use ksp_base::opening_line::Exclusive;
+use ksp_base::traits::{Boxed, Hook, Kinds, OwnerTerminal, Stop, StoreRead, Turn};
 use ksp_base::{Env, js};
 use ksp_mcpkind::kind::McpKind;
 use ksp_secrets::vault_access::{Numbers, Settings, VaultAccess};
@@ -162,6 +163,44 @@ struct W {
     network: Arc<Network>,
     login_wait: Duration,
     by_start: Opened,
+    // How long `stop` of the terminal of start holds its caller, once the questions have ended.
+    stop_takes: Duration,
+}
+
+// The terminal of start, whose `stop` returns late: what its end of a question frees runs on meanwhile.
+struct SlowStop(Arc<dyn OwnerTerminal>, Duration);
+
+impl Exclusive for SlowStop {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        self.0.run(work)
+    }
+}
+
+impl OwnerTerminal for SlowStop {
+    fn can_ask(&self) -> bool {
+        self.0.can_ask()
+    }
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        self.0.exclusive(hidden)
+    }
+    fn note(&self, text: &str) {
+        self.0.note(text);
+    }
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        self.0.ctrl_c_cancels(stop, before_block, work)
+    }
+    fn stop(&self) {
+        self.0.stop();
+        std::thread::sleep(self.1);
+    }
+    fn stopped(&self) -> bool {
+        self.0.stopped()
+    }
 }
 
 fn inventory_of(mcp: &str, notes: &str) -> Value {
@@ -211,6 +250,7 @@ async fn world(keychain: bool) -> W {
         network: Arc::default(),
         login_wait: Duration::from_secs(60),
         by_start: Arc::default(),
+        stop_takes: Duration::ZERO,
     }
 }
 
@@ -234,6 +274,7 @@ impl W {
         let tty = Tty::new(is_tty);
         let (kinds, used) = (self.kinds(), tty.clone());
         let opener = player(&self.by_start);
+        let stop_takes = self.stop_takes;
         let options = StartOptions {
             all: true,
             ..StartOptions::default()
@@ -244,7 +285,8 @@ impl W {
             host.limits.opening_ms = 600_000;
             host.limits.reconnect_stop = Duration::from_secs(20);
             host.limits.call_wait = Duration::from_millis(300);
-            host.terminal = Some(used.terminal(host.io.stderr.clone(), host.signals.clone()));
+            let terminal = used.terminal(host.io.stderr.clone(), host.signals.clone());
+            host.terminal = Some(Arc::new(SlowStop(terminal, stop_takes)));
             host.hooks.open_browser = Some(opener);
         });
         Started { run, tty }
@@ -1021,4 +1063,43 @@ async fn a_login_is_per_project_and_target() {
     );
     assert_eq!(w.mcp.calls().last().expect("a call").0["authorization"], bearer);
     assert_eq!(run.stop().await.0, Ok(0));
+}
+
+// A stop by a signal while the login write of a reconnect asks: nothing is said of the target any more, as in Node.
+async fn stopped_at_the_new_passphrase(signal: Signal, stop_takes: Duration) {
+    let mut w = world(false).await;
+    w.stop_takes = stop_takes;
+    let started = w.no_store_yet(true).await;
+    let opened = Opened::default();
+    let _pending = asking(&w.env, "cloudflare", Some(player(&opened)));
+    said(&started, NEW_PASS, 1).await;
+    let tty = started.tty.clone();
+    until("raw mode", || tty.raw.load(Ordering::SeqCst)).await;
+    let before = started.run.err.text().len();
+    started.run.signals.send(signal);
+    let (code, _, err) = started.run.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    let said = &err[before..];
+    let of_target: Vec<String> = rows(said)
+        .into_iter()
+        .filter(|row| row.split(' ').any(|word| word == "cloudflare"))
+        .collect();
+    assert_eq!(of_target, Vec::<String>::new(), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigint_at_the_new_passphrase_stops_start_with_no_line_of_the_target() {
+    stopped_at_the_new_passphrase(Signal::Interrupt, Duration::ZERO).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sigterm_at_the_new_passphrase_stops_start_with_no_line_of_the_target() {
+    stopped_at_the_new_passphrase(Signal::Terminate, Duration::ZERO).await;
+}
+
+// The stop has begun for whatever the end of the question frees: the open that goes on finds it, though `stop` of the
+// terminal has not returned.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_that_the_stop_of_the_terminal_frees_says_nothing_of_its_target() {
+    stopped_at_the_new_passphrase(Signal::Terminate, Duration::from_millis(500)).await;
 }

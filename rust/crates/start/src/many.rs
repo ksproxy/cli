@@ -75,6 +75,11 @@ pub(crate) struct Session {
     pub vault: Option<Arc<VaultAccess>>,
     /// The session began to end on its own; true when a target or a port of it is open.
     pub ended: Arc<dyn Fn(bool) + Send + Sync>,
+    /// Before the CLOSING row of a session that ends on its own, with what `ended` is told: every other session counts
+    /// as stopped from here on. True: there were others to stop, as `ended` will.
+    pub ending: Arc<dyn Fn(bool) -> bool + Send + Sync>,
+    /// The stop of the run of this session: `start_many` turns it true when it stops the session.
+    pub halt: watch::Sender<bool>,
 }
 
 /// The page that `start_many` opened.
@@ -445,6 +450,8 @@ struct Running {
     stopping: Arc<AtomicBool>,
     table: Option<StartTable>,
     stops: Vec<watch::Sender<Option<String>>>,
+    // The stop of the run of each session.
+    halts: Vec<watch::Sender<bool>>,
     progress: Mutex<Progress>,
     every_ready: watch::Sender<bool>,
     // Every session is ready, or one ended.
@@ -485,8 +492,23 @@ impl Running {
         if let Some(table) = &self.table {
             table.close();
         }
+        self.halt(None);
         for stop in &self.stops {
             stop.send_replace(Some(reason.into()));
+        }
+    }
+
+    // What `requestStop` of each session does at once: Node stops them in one piece, so nothing that one of them waits
+    // for is taken before. Here their tasks hear of it later. Nobody is woken: each session does that for itself, after
+    // the lines that come first.
+    fn halt(&self, but: Option<usize>) {
+        for (at, halt) in self.halts.iter().enumerate() {
+            if Some(at) != but {
+                halt.send_if_modified(|halted| {
+                    *halted = true;
+                    false
+                });
+            }
         }
     }
 
@@ -738,7 +760,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     let terminal: Arc<dyn OwnerTerminal> = host
         .terminal
         .clone()
-        .unwrap_or_else(|| rows.guard(host.input.terminal(&io, host.signals.interrupt())));
+        .unwrap_or_else(|| rows.guard(host.input.terminal_of_start(&io, host.signals.interrupt())));
     let every_named = other_inventories(&env).and_then(|others| every_credential(&env, &others, &host.kinds));
     let vault = match every_named {
         Ok(names) => {
@@ -756,6 +778,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     }
 
     let stops: Vec<watch::Sender<Option<String>>> = chosen.iter().map(|_| watch::Sender::new(None)).collect();
+    let halts: Vec<watch::Sender<bool>> = chosen.iter().map(|_| watch::Sender::new(false)).collect();
     let run = Arc::new(Running {
         says: says.clone(),
         sessions: chosen.len(),
@@ -763,6 +786,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         stopping,
         table: table.clone(),
         stops,
+        halts,
         progress: Mutex::default(),
         every_ready: watch::Sender::new(false),
         settled: watch::Sender::new(false),
@@ -784,7 +808,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             run.stop_all(OUTPUT_CLOSED);
         }
     });
-    for (one, stop) in chosen.into_iter().zip(&run.stops) {
+    for (at, (one, stop)) in chosen.into_iter().zip(&run.stops).enumerate() {
         let project = one.project.clone();
         let label = says.label(project.as_deref());
         let line_stream = |real: &Arc<dyn Stream>| Arc::new(LineStream::new(real.clone(), label.clone()));
@@ -801,6 +825,20 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
                     lock(&run.progress).ready += 1;
                     run.check_ready();
                 }
+            })
+        };
+        let ending = {
+            let run = Arc::downgrade(&run);
+            Arc::new(move |any_open: bool| {
+                // As `ended`: one that is left out stops nobody, and after a stop there is nobody left to stop.
+                let Some(run) = run.upgrade() else {
+                    return false;
+                };
+                if (every && !any_open) || run.stopping() {
+                    return false;
+                }
+                run.halt(Some(at));
+                true
             })
         };
         let ended = {
@@ -830,6 +868,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             all_credentials: all_credentials.clone(),
             vault: vault.clone(),
             ended,
+            ending,
+            halt: run.halts[at].clone(),
         };
         let mut own = Host::new(
             host.kinds.clone(),
@@ -866,13 +906,19 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         sessions.spawn(over);
         parts.push(project);
     }
-    // A signal reaches every session by itself; here a question that is open ends.
+    // A signal reaches every session by itself; here a question that is open ends. The open that this frees finds the
+    // stop of its session, as Node has fired the signals of every session before it stops the terminal.
     signals.spawn({
-        let terminal = terminal.clone();
+        let (terminal, run) = (terminal.clone(), Arc::downgrade(&run));
         async move {
             loop {
                 match asked.recv().await {
-                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => terminal.stop(),
+                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
+                        if let Some(run) = run.upgrade() {
+                            run.halt(None);
+                        }
+                        terminal.stop();
+                    }
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return,
                 }
