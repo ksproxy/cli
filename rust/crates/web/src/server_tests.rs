@@ -364,6 +364,8 @@ impl Tab {
             if self.raw.len() < from + size + 2 {
                 break;
             }
+            // A chunk of nothing ends an answer; a stream has none while it is open.
+            self.ended |= size == 0;
             self.text.extend_from_slice(&self.raw[from..from + size]);
             at = from + size + 2;
         }
@@ -1364,4 +1366,26 @@ async fn a_log_of_a_project_that_the_state_does_not_name_is_404() {
         get(&server, &format!("/api/log?project=other&at={AT}")).await.status,
         404
     );
+}
+
+// The framing of a body may come apart from what it frames.
+#[tokio::test]
+async fn a_chunk_whose_size_comes_alone_is_read_as_it_was_meant() {
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let server = start_with(&Fake::two(), Some(asking(&bodies)), PageLimits::default(), &FILES);
+    let mut head = post(&server, "");
+    head.body = None;
+    head.more = vec![
+        ("Content-Type", "application/json".into()),
+        ("Transfer-Encoding", "chunked".into()),
+    ];
+    let mut socket = connect(&server).await;
+    let head = head.text(server.port());
+    for piece in [head.as_str(), "7\r\n", "{\"a\":1}", "\r\n", "0\r\n", "\r\n"] {
+        socket.write_all(piece.as_bytes()).await.unwrap();
+        // Each piece in a read of its own, as far as a test can make it.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    until(|| !bodies.lock().unwrap().is_empty()).await;
+    assert_eq!(*bodies.lock().unwrap(), [json!({"a": 1})]);
 }

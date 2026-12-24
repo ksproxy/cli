@@ -1901,12 +1901,15 @@ fn told_names_are_variables_and_since_is_a_date() {
         {"name": "1A", "source": "env"},
         {"name": "", "source": "env"},
         {"name": "_A", "source": "env", "since": "1-bad"},
+        {"name": "a".repeat(128), "source": "env", "since": "2026-01"},
+        {"name": "a".repeat(129), "source": "env"},
         {"name": "B", "source": "env", "since": "2026-01-02T00:00:00Z"},
     ]);
     assert_eq!(
         told_items(Some(&items), true),
         [
             json!({"name": "_A", "source": "env", "since": null}),
+            json!({"name": "a".repeat(128), "source": "env", "since": null}),
             json!({"name": "B", "source": "env", "since": "2026-01-02T00:00:00Z"}),
         ]
     );
@@ -2045,4 +2048,16 @@ async fn a_line_of_a_target_that_is_gone_leaves_the_picture() {
     wait_for("the target of the session", extra).await;
     w.session("shop", &live(json!([record("web1")])));
     wait_for("its line to go", || !extra()).await;
+}
+
+// What the server calls when the first tab comes and the last one goes.
+#[tokio::test]
+async fn the_server_opens_and_closes_the_state_through_its_trait() {
+    let w = world();
+    let state = State::new(w.env.clone(), kinds(), fast());
+    let page: &dyn crate::server::PageState = &state;
+    page.open(Box::new(|_| {}));
+    assert!(!page.picture().is_empty());
+    page.close();
+    assert!(page.picture().is_empty());
 }
