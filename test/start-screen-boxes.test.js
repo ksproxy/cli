@@ -87,7 +87,7 @@ test('rowBox: an event without a call (a log line that is no call) shows its who
     ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'connection lost',
   }, { text: ' web1 is down: connection lost' }));
   assert.equal(target.title, `${TIME}  ssh  web1`);
-  assert.deepEqual(target.lines, ['web1 is down: connection lost']);
+  assert.deepEqual(target.lines, ['web1 is down: connection lost', 'reason: connection lost']);
 });
 
 test('rowBox: a line that a target said, and a row without an entry', () => {
@@ -219,6 +219,24 @@ test('targetBox: a text with escape codes never shows raw: name, kind, status, r
   api.applyEntry({ event: 'target_down', target: `web1${EVIL}`, message: EVIL }, null);
   const kept = targetBox(api.s.targets[0], null);
   assert.doesNotMatch([kept.title, ...kept.lines].join('\n'), /[\u001b\u0007\r]/);
+});
+
+test('rowBox: the row of a DOWN or UP line has the reason, the text that -v would print, also without it', () => {
+  // The row as start writes it without -v: it ends after the word.
+  const box = (entry, word) => rowBox(rowOf(2, { ts: TS, kind: 'mcp', target: 'docs', ...entry }, { text: `   ${TIME}  mcp   docs        ${word}` })).lines;
+  assert.deepEqual(box({ event: 'target_down', message: 'the MCP server did not answer server/discover' }, 'DOWN'), [
+    `${TIME}  mcp   docs        DOWN`, 'reason: the MCP server did not answer server/discover',
+  ]);
+  assert.deepEqual(box({ event: 'target_recovered', message: 'the MCP server answers again' }, 'UP'), [
+    `${TIME}  mcp   docs        UP`, 'reason: the MCP server answers again',
+  ]);
+  assert.deepEqual(box({ event: 'target_up', description: 'The docs server', count: '2 of 3 tools' }, 'UP'), [
+    `${TIME}  mcp   docs        UP`, 'reason: The docs server, 2 of 3 tools',
+  ]);
+  // Nothing behind the word, no line; a raw code never shows; any other state line has no such line.
+  assert.deepEqual(box({ event: 'target_up' }, 'UP'), [`${TIME}  mcp   docs        UP`]);
+  assert.deepEqual(box({ event: 'target_down', message: EVIL }, 'DOWN')[1], `reason: ${EVIL_OUT}`);
+  assert.equal(box({ event: 'target_warn', message: 'slow' }, 'WARN  slow').length, 1);
 });
 
 test('the boxes on the screen: wrapped, drawn over the screen, no raw code in any line', async () => {

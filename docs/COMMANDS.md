@@ -113,7 +113,7 @@ With `start -v` the line has the reason behind it:
 
 - **Every kind.** That holds for every target and every port for yourself of `start`, and for the text behind `UP` too: the description and the count, or what came back.
 - **Other lines keep their text** without `-v`: `SKIPPED`, `WARN`, `REVIEW`, `REOPEN` and the rest. The table of `start` is as it is.
-- **Where the reason stays without `-v`.** The log file, `ksproxy log`, the [web page](WEB-PAGE.md) and, on the [screen](START-INTERACTIVE.md), the box of the target (`v` in the table).
+- **Where the reason stays without `-v`.** The log file, `ksproxy log`, the [web page](WEB-PAGE.md) and, on the [screen](START-INTERACTIVE.md), the box of the target or of the row (`v`).
 - **Not changed:** `ksproxy log`, which always shows the text, a `--log-format` pattern, `json` and `ksproxy portforward`.
 
 `start -v` also adds:

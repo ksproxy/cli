@@ -3,12 +3,14 @@ import { signPlaces } from './places.js';
 import { summaryOf } from './state.js';
 
 // The rows of the screen of ksproxy start --interactive, from the state of state.js and the size of the terminal: pure.
-// Every row is at most `columns` places wide. The only codes in them are REVERSE, the colours of a status, KEY, QUIT_KEY and
-// RESET, which term.js lets through.
+// Every row is at most `columns` places wide. The only codes in them are REVERSE, the colours of a status, KEY, QUIT_KEY, DIM
+// and RESET, which term.js lets through.
 
 const CSI = '\u001b[';
 export const REVERSE = `${CSI}7m`;
 export const RESET = `${CSI}0m`;
+// The screen behind a box, with colour.
+const DIM = `${CSI}2m`;
 // A key of the keys bar in bold cyan, the key that quits in bold red.
 const KEY_CODE = '1;36';
 const QUIT_CODE = '1;31';
@@ -147,25 +149,84 @@ export function screenLines(api, { columns, rows }) {
   return out.slice(0, rows);
 }
 
-// A box in the middle of the screen: title and lines (already cut to the room by wrapText), scrolled by `scroll` rows.
-// The first and the last row, the header and the keys bar, stay in sight.
-export function boxOver(base, { title, lines, scroll }, { columns, rows }) {
-  const width = Math.min(columns, 100);
-  const inner = width - 4;
+// The box of the key v is at most BOX_WIDTH wide. A smaller screen than these shows no box.
+const BOX_WIDTH = 100;
+const BOX_MIN_COLUMNS = 20;
+const BOX_MIN_ROWS = 5;
+// The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
+// the box is scrolled.
+const SCROLL_KEYS = ['↑↓ PgUp PgDn scroll · v or Esc close', '↑↓ scroll · v or Esc close', 'v or Esc close'];
+const CLOSE_KEYS = ['v or Esc close'];
+const CODE = /\u001b\[[0-9;]*m/g;
+// The emoji form selector: some terminals draw the sign before it two places wide, which would move the edge of a box.
+const EMOJI_FORM = /\ufe0f/g;
+
+const boxWidth = (columns) => Math.min(columns, BOX_WIDTH);
+// The places of the text in a row of a box, and the rows of text that a box of a screen of `rows` rows has at most.
+export const boxInner = (columns) => boxWidth(columns) - 4;
+export const boxRoom = (rows) => Math.max(1, rows - 4);
+// The first line shown: not before the first one, and not so far that the box ends below the last one.
+export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
+
+// The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest. It touches the top or the
+// bottom only when the first or the last line is in view.
+function scrollBar(total, start, room) {
+  const size = Math.max(1, Math.min(room - 1, Math.round((room * room) / total)));
+  const last = total - room;
+  let at = Math.round((start / last) * (room - size));
+  if (start > 0 && start < last) at = Math.max(1, Math.min(room - size - 1, at));
+  return Array.from({ length: room }, (_, i) => (i >= at && i < at + size ? '█' : '░'));
+}
+
+// The text without its first `places` places; a wide sign that stands on that edge is a blank after it.
+function skip(text, places) {
+  let at = 0;
+  let out = '';
+  for (const sign of text) {
+    const size = signPlaces(sign);
+    if (at >= places && (out !== '' || size > 0)) out += sign;
+    else {
+      at += size;
+      if (at > places) out += ' '.repeat(at - places);
+    }
+  }
+  return out;
+}
+
+const dim = (text) => (text.trim() === '' ? text : `${DIM}${text}${RESET}`);
+
+// A box in the middle of the screen, over the rows of base: the title in its top line, the keys in its bottom line, the
+// text of lines (cut to boxInner by wrapText) scrolled by `scroll` rows, and, when the text is longer than the box, a bar
+// in its right edge and the lines in view in the top line. The first and the last row of the screen, the header and the
+// keys bar, stay in sight. With color the screen behind is dimmed. A screen too small for a box is base as it is.
+export function boxOver(base, { title, lines, scroll }, { columns, rows, color = false }) {
+  if (columns < BOX_MIN_COLUMNS || rows < BOX_MIN_ROWS) return base.slice(0, rows);
+  const width = boxWidth(columns);
   const height = Math.min(rows - 2, lines.length + 2);
   const room = height - 2;
-  const start = Math.max(0, Math.min(scroll, Math.max(0, lines.length - room)));
-  const left = ' '.repeat(Math.floor((columns - width) / 2));
-  const frame = (text) => `${left}│ ${cutPad(text, inner)} │`;
-  const heading = fit(` ${title} `, width - 2);
+  const start = boxScroll(scroll, lines.length, rows);
+  const scrolls = lines.length > room;
+  const bar = scrolls ? scrollBar(lines.length, start, room) : [];
+  let count = scrolls ? ` ${start + 1}-${start + room} of ${lines.length} ─` : '';
+  if (placesIn(count) > width - 7) count = '';
+  const name = title.replace(EMOJI_FORM, '');
+  const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));
+  const keys = (scrolls ? SCROLL_KEYS : CLOSE_KEYS).map((text) => ` ${text} `).find((text) => placesIn(text) <= width - 3);
+  const inner = boxInner(columns);
   const box = [
-    `${left}┌${heading}${'─'.repeat(Math.max(0, width - 2 - placesIn(heading)))}┐`,
-    ...lines.slice(start, start + room).map(frame),
+    `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,
+    ...lines.slice(start, start + room).map((line, i) => `│ ${cutPad(line.replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),
+    `╰─${keys}${'─'.repeat(width - 3 - placesIn(keys))}╯`,
   ];
-  box.push(`${left}└${'─'.repeat(width - 2)}┘`);
-  const out = [...base];
+  const left = Math.floor((columns - width) / 2);
+  const behind = base.map((line) => line.replace(CODE, '').replace(EMOJI_FORM, ''));
+  const out = color ? behind.map(dim) : [...base];
   const top = 1 + Math.floor((rows - 2 - height) / 2);
-  box.forEach((line, i) => { out[top + i] = line; });
+  box.forEach((line, i) => {
+    const under = color ? behind[top + i] ?? '' : '';
+    const beside = color ? dim(cutPad(skip(under, left + width), columns - left - width)) : '';
+    out[top + i] = `${color ? dim(cutPad(under, left)) : ' '.repeat(left)}${line}${beside}`;
+  });
   return out.slice(0, rows);
 }
 

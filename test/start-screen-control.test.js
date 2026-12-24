@@ -390,10 +390,10 @@ test('v on a row that is no longer kept says so; v on an empty log does nothing'
   const world = fixture({ targets: [] });
   world.open();
   world.key('v');
-  assert.ok(!world.text().includes('┌'));
+  assert.ok(!world.text().includes('╭'));
   world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
   world.key('v');
-  assert.ok(world.text().includes('┌'));
+  assert.ok(world.text().includes('╭'));
   world.screen.state.s.rows.length = 0;
   world.clock.flush();
   world.key('down');
@@ -908,10 +908,10 @@ test('v closes the box of a row and the box of a target, as esc does, and the bo
     world.key(...focus);
     for (const close of ['v', 'esc']) {
       world.key('v');
-      assert.ok(world.text().includes('┌'));
+      assert.ok(world.text().includes('╭'));
       assert.equal(bottom(), ' ↑↓ scroll  v hide  esc hide');
       world.key(close);
-      assert.ok(!world.text().includes('┌'));
+      assert.ok(!world.text().includes('╭'));
       assert.ok(bottom().includes(bar));
     }
   }
@@ -1027,4 +1027,197 @@ test('the page of c: when the way back ends the screen, the question that ended 
   world.screen.terminal.ask('Passphrase: ').then((result) => { settled = result; });
   await new Promise((resolve) => { setImmediate(resolve); });
   assert.deepEqual(settled, { cancelled: true });
+});
+
+// A target whose rules are longer than the box of a screen of 24 rows.
+const RULES = ['uptime', 'df -h', 'free -m', 'whoami', 'hostname', 'date', 'uname -a', 'ls /var/log', 'ls /srv', 'cat /etc/os-release', 'tail -n 200 /var/log/nginx/error.log', 'tail -n 200 /var/log/nginx/access.log', 'systemctl status nginx', 'systemctl status ssh', 'journalctl -u nginx -n 100', 'du -sh /srv', 'ps aux', 'ss -tln', 'id', 'nproc'];
+const longTarget = () => ({
+  kind: 'ssh',
+  target: {
+    name: 'web1', kind: 'ssh', host: 'web1.example.com', allow: RULES, block: ['rm *', 'reboot'], description: 'web servers', readOnly: undefined,
+  },
+  raw: {},
+});
+function longBox(options = {}) {
+  const world = fixture({ rows: 24, targets: TARGETS, ...options });
+  world.register({ item: longTarget });
+  ready(world);
+  world.screen.rows.record({ entry: up('web1', 'ssh', '22 rules'), project: null });
+  world.key('tab', 'v');
+  return world;
+}
+const boxRows = (world) => world.lines().slice(world.lines().findIndex((line) => line.includes('╭')), world.lines().findIndex((line) => line.includes('╰')) + 1);
+const countOf = (world) => / (\d+-\d+ of \d+) /.exec(boxRows(world)[0])?.[1];
+
+test('a box scrolls by a row, by the rows in view, to the end and back; the list and the log behind stay where they are', () => {
+  const world = longBox();
+  const { s } = world.screen.state;
+  world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  const behind = () => [s.tableSel, s.sel, s.follow];
+  const before = behind();
+  assert.equal(countOf(world), '1-20 of 28');
+  for (const [key, count] of [['down', '2-21 of 28'], ['down', '3-22 of 28'], ['up', '2-21 of 28'], ['pagedown', '9-28 of 28'], ['down', '9-28 of 28'],
+    ['pageup', '1-20 of 28'], ['up', '1-20 of 28'], ['end', '9-28 of 28'], ['up', '8-27 of 28'], ['home', '1-20 of 28'], ['x', '1-20 of 28']]) {
+    world.key(key);
+    assert.equal(countOf(world), count, key);
+  }
+  // Several keys before a draw, as one swipe of the wheel gives them: each one counts.
+  for (const key of ['end', 'up', 'up']) world.term.handlers.onKey(key);
+  world.clock.flush();
+  assert.equal(countOf(world), '7-26 of 28');
+  assert.deepEqual(behind(), before);
+});
+
+test('PgUp and PgDn move a box by the rows it shows, so that no line is passed over', () => {
+  const world = longBox({ rows: 12 });
+  assert.equal(countOf(world), '1-8 of 28');
+  world.key('pagedown');
+  assert.equal(countOf(world), '9-16 of 28');
+  world.key('pageup');
+  assert.equal(countOf(world), '1-8 of 28');
+});
+
+test('a resize with a box open cuts its text anew and keeps the place; a screen too small for it shows no box, and v closes it', () => {
+  const world = longBox();
+  const size = (columns, rows) => {
+    world.term.size = { columns, rows };
+    world.term.handlers.onResize(world.term.size);
+    world.clock.flush();
+  };
+  world.key('end');
+  size(80, 10);
+  assert.equal(countOf(world), '9-14 of 28');
+  size(80, 50);
+  assert.equal(countOf(world), undefined);
+  assert.ok(boxRows(world).some((line) => line.includes('  nproc')));
+  size(40, 12);
+  assert.equal(countOf(world), '1-8 of 30', 'all was in view just before, and here the long rules are two lines');
+  size(19, 12);
+  assert.ok(!world.text().includes('╭'));
+  size(40, 4);
+  assert.ok(!world.text().includes('╭'));
+  world.key('v');
+  size(40, 12);
+  assert.ok(!world.text().includes('╭'));
+});
+
+test('a log that grows behind an open box leaves its text where it is', () => {
+  const world = longBox();
+  world.key('down', 'down');
+  const before = boxRows(world);
+  for (let i = 0; i < 30; i += 1) world.row(100 + i, call(), `14:20:00  ssh   web1    ok  0.4s  echo ${i}`);
+  assert.deepEqual(boxRows(world), before);
+  world.key('esc');
+  assert.ok(world.text().includes('echo 29'));
+});
+
+test('after a box, a scroll to the top of the log and f still selects the newest row', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  for (let i = 0; i < 30; i += 1) world.row(i, call(), `14:20:00  ssh   web1    ok  0.4s  echo ${i}`);
+  world.key('v', 'down', 'pagedown', 'esc');
+  for (let i = 0; i < 60; i += 1) world.key('up');
+  assert.ok(selectedLine(world).endsWith('echo 0'));
+  world.key('f', 'up', 'up');
+  assert.ok(selectedLine(world).endsWith('echo 29'));
+});
+
+test('a box dims the screen behind it with colour, and not with NO_COLOR or TERM=dumb', () => {
+  for (const [env, dimmed] of [[{}, true], [{ NO_COLOR: '1' }, false], [{ TERM: 'dumb' }, false]]) {
+    const world = fixture({ env, targets: TARGETS });
+    ready(world);
+    world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+    world.key('v');
+    assert.equal(world.lines()[0].startsWith('\u001b[2m'), dimmed, JSON.stringify(env));
+    assert.equal(world.lines().at(-1).startsWith('\u001b[2m'), dimmed);
+    assert.ok(boxRows(world).every((line) => !line.includes('\u001b')));
+    world.key('v');
+    assert.ok(!world.text().includes('\u001b[2m'));
+  }
+});
+
+// The boxes as they are drawn, row by row.
+test('the box of a target with a long rule list, scrolled to the middle, on 80 by 24', () => {
+  const world = longBox();
+  world.key('down', 'down', 'down', 'down');
+  assert.deepEqual(boxRows(world), [
+    '╭─ ssh  web1 ───────────────────────────────────────────────────── 5-24 of 28 ─╮',
+    '│ allow:                                                                      ░│',
+    '│   uptime                                                                    ░│',
+    '│   df -h                                                                     ░│',
+    '│   free -m                                                                   █│',
+    '│   whoami                                                                    █│',
+    '│   hostname                                                                  █│',
+    '│   date                                                                      █│',
+    '│   uname -a                                                                  █│',
+    '│   ls /var/log                                                               █│',
+    '│   ls /srv                                                                   █│',
+    '│   cat /etc/os-release                                                       █│',
+    '│   tail -n 200 /var/log/nginx/error.log                                      █│',
+    '│   tail -n 200 /var/log/nginx/access.log                                     █│',
+    '│   systemctl status nginx                                                    █│',
+    '│   systemctl status ssh                                                      █│',
+    '│   journalctl -u nginx -n 100                                                █│',
+    '│   du -sh /srv                                                               █│',
+    '│   ps aux                                                                    ░│',
+    '│   ss -tln                                                                   ░│',
+    '│   id                                                                        ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  ]);
+});
+
+test('the box of a row of the log, short, with no bar', () => {
+  const world = fixture({ rows: 24, targets: TARGETS });
+  ready(world);
+  world.screen.rows.record({
+    id: 3, entry: { ts: NOW, event: 'target_down', kind: 'mcp', target: 'docs', message: 'the MCP server did not answer server/discover' }, project: null, stream: 'stderr',
+  });
+  world.screen.rows.text('stderr', '14:20:10  mcp   docs        DOWN\n', true);
+  world.clock.flush();
+  world.key('v');
+  assert.deepEqual(boxRows(world), [
+    '╭─ 14:20:10  mcp  docs ────────────────────────────────────────────────────────╮',
+    '│ 14:20:10  mcp   docs        DOWN                                             │',
+    '│ reason: the MCP server did not answer server/discover                        │',
+    '╰─ v or Esc close ─────────────────────────────────────────────────────────────╯',
+  ]);
+});
+
+test('the box of the same target on 80 by 24 and on 40 by 12', () => {
+  assert.deepEqual(boxRows(longBox()), [
+    '╭─ ssh  web1 ───────────────────────────────────────────────────── 1-20 of 28 ─╮',
+    '│ status: UP                                                                  █│',
+    '│ description: web servers                                                    █│',
+    '│ allowed: 22 rules                                                           █│',
+    '│                                                                             █│',
+    '│ allow:                                                                      █│',
+    '│   uptime                                                                    █│',
+    '│   df -h                                                                     █│',
+    '│   free -m                                                                   █│',
+    '│   whoami                                                                    █│',
+    '│   hostname                                                                  █│',
+    '│   date                                                                      █│',
+    '│   uname -a                                                                  █│',
+    '│   ls /var/log                                                               █│',
+    '│   ls /srv                                                                   █│',
+    '│   cat /etc/os-release                                                       ░│',
+    '│   tail -n 200 /var/log/nginx/error.log                                      ░│',
+    '│   tail -n 200 /var/log/nginx/access.log                                     ░│',
+    '│   systemctl status nginx                                                    ░│',
+    '│   systemctl status ssh                                                      ░│',
+    '│   journalctl -u nginx -n 100                                                ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  ]);
+  assert.deepEqual(boxRows(longBox({ columns: 40, rows: 12 })), [
+    '╭─ ssh  web1 ────────────── 1-8 of 30 ─╮',
+    '│ status: UP                          █│',
+    '│ description: web servers            █│',
+    '│ allowed: 22 rules                   ░│',
+    '│                                     ░│',
+    '│ allow:                              ░│',
+    '│   uptime                            ░│',
+    '│   df -h                             ░│',
+    '│   free -m                           ░│',
+    '╰─ ↑↓ scroll · v or Esc close ─────────╯',
+  ]);
 });

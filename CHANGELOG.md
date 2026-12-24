@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A `DOWN` or `UP` line of `start` ends after the word.** The reason, and any text behind `UP`, shows with `-v`. It stays in the log file, in `ksproxy log`, on the web page and in the box of the target of `start --interactive`. See [the log](docs/COMMANDS.md#the-log).
+- **The box of `v` in `start --interactive` is a popup:** rounded corners, the title on top, the keys below, the screen behind it dimmed. A text longer than the box has a scroll bar and `1-8 of 23`; `PgUp`, `PgDn`, `Home` and `End` move it too. The box of a `DOWN` or `UP` row shows `reason:`. See [the box](docs/START-INTERACTIVE.md#the-box).
 
 ## [0.28.0] - 2026-12-23
 

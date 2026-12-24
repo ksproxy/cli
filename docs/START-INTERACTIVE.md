@@ -7,6 +7,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The screen](#the-screen)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
+- [The box](#the-box)
 - [The page to connect](#the-page-to-connect)
 - [What it never shows](#what-it-never-shows)
 - [Ids and STARTED rows](#ids-and-started-rows)
@@ -70,14 +71,12 @@ ksproxy start --all --interactive
 | `↑` `↓` | Select a target. |
 | `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
 | `s` | Set the secret it was skipped for. |
-| `v` | Open a box with the target, or close it. |
+| `v` | Open a [box](#the-box) with the target, or close it. |
 
 - **`r` on a target that is not up** reconnects at once.
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
-- **The box** opens in the middle of the screen.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
-- **Scroll the box** with `↑` `↓`. `v` or `esc` closes it.
 
 ## Keys in the log
 
@@ -86,7 +85,7 @@ ksproxy start --all --interactive
 | `↑` `↓`, `PgUp` `PgDn`, `Home` | Move the selection. Going up pauses the following. |
 | `End` | Jump to the newest row and follow. |
 | `f` | Follow on or off. |
-| `v` | Open a box with the selected row, or close it. |
+| `v` | Open a [box](#the-box) with the selected row, or close it. |
 | `/` | Search. |
 | `g` | Go to the newest row whose id starts with the characters you type. |
 | `esc` | Clear the search. |
@@ -96,9 +95,10 @@ ksproxy start --all --interactive
 - **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
 - **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
-- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it, and `v` or `esc` closes it.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
+- **The row of a `DOWN` or `UP` line** also shows `reason:`, the text that [`start -v`](COMMANDS.md#the-log) prints behind the word.
 
 | Line of the box | What it holds |
 |---|---|
@@ -108,6 +108,40 @@ ksproxy start --all --interactive
 | `review` | The reason of a model review. |
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
+
+## The box
+
+`v` opens a box in the middle of the screen. The screen behind it is dimmed.
+
+> [!NOTE]
+> An example. Names and rules here are made up.
+
+```
+╭─ mcp  docs ──────────────────────── 1-8 of 23 ─╮
+│ status: DOWN                                  █│
+│ reason: the MCP server did not answer …       █│
+│ description: The docs server                  ░│
+│ allowed: 12 of 41 tools                       ░│
+│                                               ░│
+│ allow:                                        ░│
+│   search *                                    ░│
+│   read *                                      ░│
+╰─ ↑↓ PgUp PgDn scroll · v or Esc close ─────────╯
+```
+
+| Key | What it does |
+|---|---|
+| `↑` `↓`, the wheel | Move the text by a line. |
+| `PgUp` `PgDn` | Move the text by the lines that the box shows. |
+| `Home` `End` | Go to the first or the last line. |
+| `v`, `esc` | Close the box. |
+
+- **Only the box moves.** The keys scroll its text, never the table or the log behind it. The log goes on there.
+- **The bar.** A text longer than the box has a bar at the right: `█` for the part in view, `░` for the rest. The top line says `1-8 of 23`.
+- **A short text** has no bar and no count, and the bottom line says `v or Esc close`.
+- **Long lines** are wrapped to the width of the box. The box is at most 100 columns wide.
+- **A small terminal** makes the box smaller. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
+- **No colour.** With `NO_COLOR` or `TERM=dumb` nothing is dimmed.
 
 ## The page to connect
 
