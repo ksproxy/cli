@@ -2,6 +2,7 @@ import path from 'node:path';
 import { clock, readAuditEntries, rotatedLogs } from './audit.js';
 import { NAME_RE, isObject } from './checks.js';
 import { kindByKey } from './kinds/index.js';
+import { kindsOfSession } from './kinds/own.js';
 import { auditLogPath, logDir } from './paths.js';
 
 export function isCall(entry) {
@@ -62,12 +63,13 @@ export function lastCallSummary(env) {
 }
 
 // The entries of session.selected, the whole selection of start in its order, when it is a list of { kind, name } with a
-// known kind and a name that passes NAME_RE; else null. A value of the file is never trusted: anything else is ignored.
+// known kind, one of ksproxy or of session.kinds, and a name that passes NAME_RE; else null. A value of the file is never trusted: anything else is ignored.
 // A kind and name that the list holds twice keep their first place: the repeat is dropped.
 export function selectionOf(session) {
   const { selected } = session;
+  const kinds = kindsOfSession(session);
   const valid = Array.isArray(selected) && selected.every((entry) => isObject(entry)
-    && kindByKey(entry.kind) !== undefined && typeof entry.name === 'string' && NAME_RE.test(entry.name));
+    && kindByKey(entry.kind, kinds) !== undefined && typeof entry.name === 'string' && NAME_RE.test(entry.name));
   if (!valid) return null;
   const seen = new Set();
   return selected.filter(({ kind, name }) => {
