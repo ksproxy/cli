@@ -1355,12 +1355,7 @@ async fn a_stdio_server_is_in_the_list_of_programs_while_it_runs() {
     env.insert("KSP_TEST_LIST".into(), folder.path().to_owned());
     let own = std::env::current_exe().expect("this program");
     let words = ["--exact", "a_ksproxy_with_a_stdio_server", "--nocapture"];
-    let ran = ksp_base::exec::run(
-        own.to_str().expect("UTF-8"),
-        &words,
-        ksp_base::exec::Options::new(&env),
-    )
-    .await;
+    let ran = ksp_base::exec::run(own.to_str().expect("UTF-8"), &words, ksp_base::exec::Options::new(&env)).await;
     let said = String::from_utf8_lossy(&ran.stdout);
     assert_eq!(ran.exit_code, Some(0), "{said}");
     assert!(said.contains("listed and forgotten"), "{said}");

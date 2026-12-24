@@ -1587,6 +1587,53 @@ async fn what_an_earlier_run_left_is_said_and_cleaned() {
     assert!(!w.exists("st/d-gone01"), "{}", r.out);
 }
 
+// test/started.test.js, "doctor says what it ended of an earlier run, and warns of a helper".
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_says_what_it_ended_of_an_earlier_run_and_warns_of_a_helper() {
+    use std::io::Read as _;
+    use std::os::unix::process::CommandExt as _;
+
+    let w = Bench::with(&[]);
+    // A program that leads a group of its own: `script` of sh, with its standard output here.
+    let leading = |script: &str| {
+        let env: Env = [("PATH".to_owned(), "/usr/bin:/bin".to_owned())].into_iter().collect();
+        let mut command = ksp_base::exec::command("/bin/sh", &env);
+        command
+            .args(["-c", script])
+            .process_group(0)
+            .stdout(std::process::Stdio::piped());
+        ksp_base::started::spawn_alone(|| command.spawn()).expect("a program")
+    };
+    let mut stays = leading("exec sleep 300");
+    // A group whose leader is gone, with a helper left in it.
+    let mut leader = leading("sleep 300 >/dev/null 2>&1 & echo $!");
+    let mut out = String::new();
+    let piped = leader.stdout.as_mut().expect("piped");
+    piped.read_to_string(&mut out).expect("the pid");
+    leader.wait().expect("it ends");
+    let helper: i32 = out.trim_ascii().parse().expect("a pid");
+    let pid = stays.id().cast_signed();
+    let program = |pid: i32, started: Option<i64>, name: &str| json!({"pid": pid, "startedAt": started, "program": name, "group": true});
+    let list = json!({"version": 1, "mark": ksp_base::session::machine_mark(), "pid": 1_073_741_824,
+    "processStartedAt": null, "programs": [
+        program(pid, ksp_base::session::process_start_time(pid), "sleep"),
+        program(leader.id().cast_signed(), Some(0), "sh"),
+    ]});
+    w.put("st/started/1073741824-0a1b2c3d.json", &js::stringify(&list));
+    let r = w.doctor(&[]).await;
+    ksp_base::session::signal_group(leader.id().cast_signed(), libc::SIGKILL).ok();
+    stays.kill().ok();
+    stays.wait().ok();
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let lines = brief(&r.out);
+    for want in [
+        format!("-- leftovers OK ended 1 program that an earlier run left: sleep (pid {pid})"),
+        format!("-- leftovers WARN a helper of an earlier run may still run: sleep (pid {helper})"),
+    ] {
+        assert!(lines.contains(&want), "{want}: {}", r.out);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_a_target_says_is_a_line_of_doctor_without_its_secrets() {
     let w = Bench::with(&["chatty"]);
