@@ -177,6 +177,9 @@ ksproxy start --all --interactive
 - **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the longest line needs, up to the width of the window. A line that still does not fit is cut with `…`.
 - **A small terminal** is as for the box of `v`: a longer text scrolls with the same keys, and below 20 columns or 5 rows no box shows.
 
+> [!WARNING]
+> The box shows the address of the web page with its key. Do not press `a` while you share your screen.
+
 ## What it never shows
 
 > [!IMPORTANT]
