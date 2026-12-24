@@ -215,10 +215,11 @@ With `ping`, `ksproxy start` runs one command of your own to see that the target
   "args": ["--region", "eu"],
   "env": { "SHOP_TOKEN": { "from": "secret", "key": "SHOP_TOKEN" } },
   "ping": "status --quick",
-  "pingEvery": 60,
-  "allow": ["usage *", "summary", "regex(usage (daily|weekly))"]
+  "pingEvery": 60
 }
 ```
+
+Add the `allow` rules of the calls the agent may make, as on any target.
 
 - **The words.** `ping` is written as the agent writes a command: at most 4096 bytes, split on spaces and tabs, no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
 - **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it, with the first line that the program printed on standard error (else on standard output) as the reason.
