@@ -249,9 +249,10 @@ fn counted<'a>(lower: &'a Option<String>, upper: &'a Option<String>) -> Option<&
 }
 
 impl Proxy {
-    /// The proxy that an address names. A login that does not decode makes Node fail.
-    fn of(url: &url::Url) -> Result<Proxy, Unusable> {
-        let authorization = if url.username().is_empty() && url.password().is_empty() {
+    /// The proxy that an address names, with its login or, without `login`, with none. A login that does not decode
+    /// makes Node fail.
+    fn of(url: &url::Url, login: bool) -> Result<Proxy, Unusable> {
+        let authorization = if !login || url.username().is_empty() && url.password().is_empty() {
             None
         } else {
             let user = try_decoded(&url.username()).ok_or(Unusable)?;
@@ -361,7 +362,7 @@ impl Proxies {
             return Ok(None);
         }
         let url = url::parse(address).ok_or(Unusable)?;
-        let proxy = Proxy::of(&url)?;
+        let proxy = Proxy::of(&url, true)?;
         let no_proxy = counted(&self.no_lower, &self.no_upper).map(widen_no_proxy);
         if no_proxy.is_some_and(|list| !list.is_empty() && bypasses(&list, host, port)) {
             return Ok(None);
@@ -400,12 +401,9 @@ impl Proxies {
             let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
             return Err(why);
         }
-        let mut proxy = Proxy::of(&url).map_err(|_| None)?;
-        // `fetch` of Node leaves a login without a user name out.
-        if url.username().is_empty() {
-            proxy.authorization = None;
-        }
-        Ok(Some(proxy))
+        // `fetch` of Node leaves a login without a user name out, and reads nothing of it.
+        let login = !url.username().is_empty();
+        Proxy::of(&url, login).map(Some).map_err(|_| None)
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is

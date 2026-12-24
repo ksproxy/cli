@@ -310,3 +310,18 @@ fn fetch_sends_a_proxy_login_only_when_it_has_a_user_name() {
         assert_eq!(got.authorization, http.map(sent), "http {login:?}");
     }
 }
+
+// Node 26.15.1 reads nothing of a login without a user name, so a bad escape in its password fails no request.
+#[test]
+fn fetch_does_not_decode_a_password_that_it_leaves_out() {
+    let env: crate::Env = [
+        ("NODE_USE_ENV_PROXY".to_owned(), "1".to_owned()),
+        ("HTTP_PROXY".to_owned(), "HTTP://:%zz@proxy:3128".to_owned()),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(stops_at_start(&env), None);
+    let got = Proxies::from_env(&env).choose_for_fetch(false, "web1", 80);
+    let got = got.ok().flatten().expect("the request goes to the proxy");
+    assert_eq!((got.host.as_str(), got.port, got.authorization), ("proxy", 3128, None));
+}
