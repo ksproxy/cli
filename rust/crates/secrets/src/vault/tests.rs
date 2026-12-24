@@ -230,6 +230,11 @@ fn random_files_open_and_are_refused_as_in_node() {
 fn the_folder_is_the_same_for_every_project() {
     let env = Env::from_iter([("KSPROXY_STATE_DIR".to_owned(), "/st".to_owned())]);
     assert_eq!(paths::vault_dir(&env).unwrap(), "/st/vault");
+    let plain = Env::new();
+    assert_eq!(
+        paths::vault_dir(&plain).unwrap(),
+        format!("{}/vault", paths::root_state_dir(&plain).unwrap())
+    );
     assert_eq!(
         paths::vault_dir(&paths::with_project(&env, Some("shop"))).unwrap(),
         "/st/vault"
@@ -292,6 +297,8 @@ fn no_value_or_name_in_the_clear_on_disk() {
     put(&dir, &key, NAME, "s3cret-value-1", later());
     let all = names(&dir);
     assert_eq!(all.len(), 2);
+    // Nothing else anywhere under the state folder.
+    assert_eq!(names(&temp.join("state")), ["vault"]);
     let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
     for name in all {
         let file = format!("{dir}/{name}");
@@ -546,7 +553,8 @@ fn a_link_to_nothing_counts_as_no_file() {
     symlink("nothing-here", &file).unwrap();
     assert_eq!(read_item(&dir, &key, "secret", NAME), Ok(None));
     let listed = list_items(&dir, &key).unwrap();
-    assert_eq!((listed.items.len(), listed.damaged.len()), (1, 0));
+    assert_eq!(listed.items, [item("secret", "JIRA_TOKEN", "s3cret-value-2", NOW_TEXT)]);
+    assert!(listed.damaged.is_empty());
     assert_eq!(
         remove_item(&dir, &key, "secret", NAME),
         Ok(true),
@@ -628,7 +636,8 @@ fn a_file_is_bound_to_exactly_its_type_and_name() {
     write_json(&file, &sealed_text(&key, text));
     assert_eq!(read_item(&dir, &key, "secret", "x\nJIRA_TOKEN"), Err(NOT_ENTRY_TEXT));
     let listed = list_items(&dir, &key).unwrap();
-    assert_eq!((listed.items.len(), listed.damaged), (1, vec![base_name(&file)]));
+    assert_eq!(listed.items, [item("secret", "JIRA_TOKEN", "s3cret-value-2", NOW_TEXT)]);
+    assert_eq!(listed.damaged, [base_name(&file)]);
     assert_eq!(read_item(&dir, &key, "a", "b\nc"), Err(TYPE_TEXT));
 }
 
@@ -689,7 +698,9 @@ fn a_folder_or_a_pipe_at_the_place_of_an_entry_is_left_as_it_was() {
         );
         assert_eq!(remove_item(&dir, &key, "secret", NAME), Err(refused.clone()));
         assert_eq!(names(&dir).len(), 2, "no temporary file");
-        assert_eq!(list_items(&dir, &key).unwrap().damaged, [base_name(&file)]);
+        let listed = list_items(&dir, &key).unwrap();
+        assert_eq!(listed.items, [item("secret", "JIRA_TOKEN", "s3cret-value-2", NOW_TEXT)]);
+        assert_eq!(listed.damaged, [base_name(&file)]);
     };
     fs::create_dir(&file).unwrap();
     both();
@@ -717,17 +728,16 @@ fn two_entries_are_sorted_whatever_their_file_names() {
                 .unwrap();
             put(&dir, &key, &shop(first), "v1", now());
             write_item(&dir, &key, second, &shop(first + 1), &"v2".into(), now()).unwrap();
-            let told: Vec<String> = list_items(&dir, &key)
-                .unwrap()
-                .items
-                .into_iter()
-                .map(|i| i.name.clone())
-                .collect();
-            let mut expected = [shop(first), shop(first + 1)];
+            let listed = list_items(&dir, &key).unwrap();
+            let mut expected = [
+                item("secret", &shop(first), "v1", NOW_TEXT),
+                item(second, &shop(first + 1), "v2", NOW_TEXT),
+            ];
             if second == "login" {
                 expected.reverse();
             }
-            assert_eq!(told, expected);
+            assert_eq!(listed.items, expected);
+            assert!(listed.damaged.is_empty());
         }
     }
 }

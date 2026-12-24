@@ -122,6 +122,7 @@ struct OpenedWith {
     stop: Stop,
     password: bool,
     keys: Option<String>,
+    looks_up: bool,
 }
 
 struct StandIn {
@@ -219,6 +220,7 @@ impl Forwards for Io {
             own_tunnel: options.own_tunnel,
             version: options.version,
             keys: options.keys.as_ref().map(|keys| keys.name.clone()),
+            looks_up: options.keys.as_ref().is_some_and(|keys| keys.access.is_some()),
             start_ms: options.start_ms,
             again: options.again,
             stop: options.stop.clone(),
@@ -1494,4 +1496,20 @@ async fn a_password_that_the_proxy_looks_up_at_a_reconnect_is_asked_inside_the_s
     assert_eq!(*asks.answered.lock().unwrap(), ["cancelled"]);
     // The Ctrl-C cancelled the question and nothing else.
     assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
+}
+
+// test/private-files-errors.test.js, "an open again of the forwards without a lookup gives the proxy none".
+#[tokio::test]
+async fn an_open_again_without_a_lookup_gives_the_proxy_none() {
+    let run = Arc::new(Run {
+        private: true,
+        ..Run::default()
+    });
+    let w = saved(&run);
+    assert_eq!(w.clusters.open("k8s-dev", None).await, ok());
+    assert!(w.clusters.close_cluster("k8s-dev").await);
+    assert_eq!(w.clusters.open_again("k8s-dev", None, None, None).await, ok());
+    let opens = w.io.opens.lock().unwrap();
+    assert_eq!(opens.len(), 2);
+    assert!(opens[1].keys.is_some() && !opens[1].looks_up);
 }
