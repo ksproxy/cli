@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rotatedLogs } from './audit.js';
 import { addressHidden, isObject } from './checks.js';
-import { KINDS, kindByKey } from './kinds/index.js';
+import { kindByKey } from './kinds/index.js';
+import { OWN_NAME, kindsOf } from './kinds/own.js';
 import { describeRule } from './kinds/mcp/rules.js';
 import { logDir, writeFileAtomic } from './paths.js';
 import {
@@ -44,7 +45,9 @@ function recordOf(line) {
   const {
     ts, kind, name, v, allow, block, version,
   } = record;
-  const typed = typeof ts === 'string' && typeof kind === 'string' && kindByKey(kind) !== undefined && typeof name === 'string'
+  // A kind of ksproxy, or one with the shape of the name of an own kind: the file of a project can have lost it since.
+  const typed = typeof ts === 'string' && typeof kind === 'string' && (kindByKey(kind) !== undefined || OWN_NAME.test(kind))
+    && typeof name === 'string'
     && typeof v === 'string' && ID_RE.test(v) && typeof version === 'string' && (allow === 'any' || Array.isArray(allow)) && Array.isArray(block);
   if (!typed || rulesId(kind, allow, block) !== v) return null;
   return {
@@ -230,7 +233,7 @@ export function recordRules(where, inventory, { version, now = new Date(), limit
   }
   const newest = new Map(records.map((record) => [keyOf(record), record.v]));
   const ts = now.toISOString();
-  const lines = KINDS.flatMap((kind) => (inventory[kind.key] ?? []).flatMap((target) => {
+  const lines = kindsOf(inventory).flatMap((kind) => (inventory[kind.key] ?? []).flatMap((target) => {
     const v = rulesId(kind.key, target.allow, target.block);
     if (newest.get(`${kind.key}:${target.name}`) === v || holdsHidden(target)) return [];
     return [lineOf({

@@ -47,7 +47,8 @@ const sizeOf = (input) => {
 const keyOfLabel = (label) => KINDS.find((kind) => kind.label === label)?.key;
 
 // The message to start for a body, { message } without its id, or { code } of a body that is not a test.
-// state.projects() gives the projects of the page, state.testLine(project, at) the call of a line of the log.
+// state.projects() gives the projects of the page, state.testLine(project, at) the call of a line of the log, and
+// state.kindOfLabel(project, label, name) the kind of a target of an own kind.
 export function messageOf(body, state, inputChars = TEST_LIMITS.inputChars) {
   if (!isObject(body) || !Object.hasOwn(FIELDS, body.mode) || !exactly(body, FIELDS[body.mode])) return { code: 'bad_request' };
   const { mode, project } = body;
@@ -63,8 +64,9 @@ export function messageOf(body, state, inputChars = TEST_LIMITS.inputChars) {
       },
     };
   }
-  const kind = keyOfLabel(body.kind);
-  if (kind === undefined || !isName(body.name)) return { code: 'bad_request' };
+  if (!isName(body.name)) return { code: 'bad_request' };
+  const kind = keyOfLabel(body.kind) ?? state.kindOfLabel?.(project, body.kind, body.name);
+  if (kind === undefined) return { code: 'bad_request' };
   const input = mode === 'try' ? body.input : null;
   if (mode === 'try') {
     const typed = typeof input === 'string' || isObject(input) || (Array.isArray(input) && input.every((one) => typeof one === 'string'));

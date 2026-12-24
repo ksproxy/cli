@@ -161,6 +161,9 @@ function isDefault(value, given, owner) {
   return JSON.stringify(value) === JSON.stringify(wanted);
 }
 
+// The kind whose fields a Target has: command for one of an own kind.
+const baseOfItem = (item) => item.base ?? item.kind;
+
 // The formats of the fields of a kind: those of every kind and its own; only those of every kind for a kind that this
 // version does not know.
 const formatsOf = (kind) => ({ ...EVERY, ...own(KIND_FORMATS, kind) });
@@ -170,11 +173,12 @@ const formatsOf = (kind) => ({ ...EVERY, ...own(KIND_FORMATS, kind) });
 // the rules. An entry of a file that is not valid gives each field of the lists that it has as SET, by the name of its
 // row.
 export function fieldsOf(item) {
-  const formats = formatsOf(item.kind);
+  const kind = baseOfItem(item);
+  const formats = formatsOf(kind);
   if (item.target === null) {
     return Object.keys(item.raw).filter((name) => Object.hasOwn(formats, name)).map((name) => ({ name: formats[name].row ?? name, value: SET }));
   }
-  const defaults = { ...DEFAULTS.every, ...own(DEFAULTS, item.kind) };
+  const defaults = { ...DEFAULTS.every, ...own(DEFAULTS, kind) };
   return Object.entries({ ...item.target, [FORWARD_KEY]: item.forward }).filter(([name]) => Object.hasOwn(formats, name))
     .filter(([name, value]) => namesTlsBesideString(name, item.target) || !isDefault(value, own(defaults, name), item.target))
     .flatMap(([name, value]) => formats[name](name, value))
@@ -208,7 +212,7 @@ export function jsonOf(item, written = item.raw) {
   if (!isObject(entry)) return null;
   const valid = item.target !== null;
   const rules = valid ? rulesOf(item) : null;
-  const formats = { ...formatsOf(item.kind), ...own(WRITTEN, item.kind) };
+  const formats = { ...formatsOf(baseOfItem(item)), ...own(WRITTEN, baseOfItem(item)) };
   const room = { left: JSON_KEYS };
   const keys = takeKeys(entry, room);
   const shown = (key) => {

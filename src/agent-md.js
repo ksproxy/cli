@@ -1,5 +1,6 @@
 import { DEFAULT_OUTPUT_KIB, END_PART_KIB, outputKiB } from './checks.js';
-import { KINDS, kindByKey } from './kinds/index.js';
+import { kindByKey } from './kinds/index.js';
+import { kindsOfSession } from './kinds/own.js';
 
 // The agent runs node itself, so the flag of the shebang of bin/ksproxy.js is given here too: SIGUSR1 never opens the
 // inspector of ksproxy mcp, not even in the first milliseconds, before the bin adds its listener.
@@ -51,9 +52,9 @@ function outputLine(target) {
 // The section on cut output: the limit, the cut line, the end part of ssh, kubernetes and local, what a brokered call
 // shows and loses, and the hint of each kind with a target in the
 // session, once for each text, after the tools of the kinds that give it.
-function cutSection(session) {
+function cutSection(session, kinds) {
   const hints = new Map();
-  for (const kind of KINDS) {
+  for (const kind of kinds) {
     if (kind.cutHint === undefined || !session.targets.some((t) => t.kind === kind.key)) continue;
     hints.set(kind.cutHint, [...(hints.get(kind.cutHint) ?? []), `\`${kind.tool.name}\``]);
   }
@@ -71,7 +72,8 @@ function cutSection(session) {
 }
 
 export function agentMdText(session) {
-  const sections = session.targets.map((t) => `${kindByKey(t.kind).agentSection(t)}${outputLine(t)}`);
+  const kinds = kindsOfSession(session);
+  const sections = session.targets.map((t) => `${kindByKey(t.kind, kinds).agentSection(t)}${outputLine(t)}`);
   return [
     session.project === undefined ? '# ksproxy session' : `# ksproxy session: project ${session.project}`,
     '',
@@ -80,7 +82,7 @@ export function agentMdText(session) {
     '## Tools',
     '',
     '- `list_targets` - the open targets, their state and their allowed commands.',
-    ...KINDS.filter((kind) => kind.brokered !== true || session.targets.some((t) => t.kind === kind.key))
+    ...kinds.filter((kind) => kind.brokered !== true || session.targets.some((t) => t.kind === kind.key))
       .map((kind) => kind.toolBullet),
     '',
     'Every call is checked against the target\'s allowlist and written to an audit log that the user is watching. A refused call tells you what is allowed.',
@@ -89,7 +91,7 @@ export function agentMdText(session) {
     '',
     sections.join('\n\n'),
     '',
-    ...cutSection(session),
+    ...cutSection(session, kinds),
     '## Off limits',
     '',
     '- Do not run `ssh`, `kubectl`, `curl` or any other program to reach these targets yourself; use the tools above.',

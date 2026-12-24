@@ -63,12 +63,20 @@ A typo in a key, such as `"blok"` for `"block"`, stops `ksproxy check` with exit
 ssh "web1": unknown key "blok"
 ```
 
+A key that is written twice in any object of the file is refused too, with the key and the place of the second:
+
+```
+"allow" is written twice, again at line L, column C: keep one
+```
+
+At the top level and directly in `targets`, `portforwards` and `kinds`, the text ends in `: put both into one`.
+
 ## The fields
 
 | Field | Rule |
 |---|---|
-| top level | An object with optional `targets`, `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` (a command for an old field only, [SECRETS.md](SECRETS.md#a-secret-from-a-command)). No key may stand twice, here or directly in `targets` or `portforwards`. |
-| `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)) and `mcp` ([kinds/mcp.md](kinds/mcp.md)). |
+| top level | An object with optional `targets`, `kinds` ([kinds of your own](kinds/own.md)), `reviewers`, `extraCaFiles` ([SERVICES.md](SERVICES.md#trusting-a-proxys-ca)), `portforwards` ([TUNNELS.md](PORTFORWARDS.md#in-short)) and `secrets` (a command for an old field only, [SECRETS.md](SECRETS.md#a-secret-from-a-command)). No key may stand twice in any object of the file (above). |
+| `targets` | An object with optional `ssh`, `kubernetes`, `local`, the service-kind arrays ([SERVICES.md](SERVICES.md)), `mcp` ([kinds/mcp.md](kinds/mcp.md)) and one array for each kind of `kinds` ([kinds/own.md](kinds/own.md)). |
 | `reviewers`, `review` | Optional. Model review of commands no rule matches: [MODEL-REVIEW.md](MODEL-REVIEW.md). |
 | `name` | `^[a-z0-9][a-z0-9-]{0,30}$`, used once in one inventory file, whatever the kind. A second target with an earlier name (order of the kinds, then of the file) is refused. So is a port forward with the name of a target, or of another port forward. Two inventory files may use the same name. |
 | `credentials` | Optional. Where each secret of the entry comes from, never the value. The keys of each kind: [SECRETS.md](SECRETS.md#the-keys-of-each-kind). |

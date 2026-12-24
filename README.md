@@ -117,9 +117,10 @@ The inventory lists your targets by kind, under `targets`:
 }
 ```
 
-- **Settings of the whole file** stand beside `targets`, not in it: `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Settings of the whole file** stand beside `targets`, not in it: `kinds`, `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Kinds of your own:** `kinds` gives one of your programs its own name, group and tool, such as `shop_exec` ([docs/kinds/own.md](docs/kinds/own.md)).
 - **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the keys to move.
-- **Strict inventory:** an unknown key is an error, and so is a list or a setting written twice, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **Strict inventory:** an unknown key is an error, and so is a key written twice in any object of the file, so a typo never drops a restriction. A missing `allow` refuses everything.
 
 <details>
 <summary>The fourteen kinds and their flags</summary>

@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import readline from 'node:readline';
 import { loadInventory } from './inventory.js';
+import { kindsOfSession } from './kinds/own.js';
 import { inventoryPath, sessionDir, startCommand } from './paths.js';
 import { sessionStamp } from './session-tools.js';
+import { liveSession } from './session.js';
 import { callTool, directTools, toolDefinitions } from './tools.js';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -45,10 +47,12 @@ export function inventoryForTools(env) {
 export const mayHaveMcp = (inventory) => inventory === null || (inventory.mcp ?? []).length > 0;
 
 // The tool list of tools/list: the fixed tools for the inventory, then the tools of the live session, see directTools,
-// when the inventory may have them. only: the targets that the caller may see, as callTool takes it.
+// when the inventory may have them. only: the targets that the caller may see, as callTool takes it. When the inventory
+// cannot be read, the own kinds are those of the session that runs.
 export function listedTools(env, only = undefined) {
   const inventory = inventoryForTools(env);
-  return toolDefinitions(inventory, mayHaveMcp(inventory) ? directTools(env, only) : [], only);
+  const own = inventory === null ? kindsOfSession(liveSession(sessionDir(env))) : undefined;
+  return toolDefinitions(inventory, mayHaveMcp(inventory) ? directTools(env, only) : [], only, own);
 }
 
 // How often, once its client is initialized, serve checks whether the tool list changed.

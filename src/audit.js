@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KINDS, kindByKey } from './kinds/index.js';
+import { OWN_LABEL, ownNameOfTool } from './kinds/own.js';
 import { PROJECT_DEFAULT } from './paths.js';
 import { clip, sanitizeForTerminal } from './text.js';
 
@@ -192,7 +193,21 @@ const DEFAULT_CALL_KIND = 'ssh';
 
 const namesKind = (entry, kind) => entry.kind === kind.label || entry.kind === kind.key;
 
+// Whether a label is one that ksproxy uses itself: of a kind of ksproxy, or of a port of the owner.
+const ofKsproxy = (label) => label === PORT_KIND || KINDS.some((kind) => kind.label === label);
+
+// entry.kind when it has the shape of the label of an own kind and is none of ksproxy's, else undefined.
+const ownLabel = (entry) => (typeof entry.kind === 'string' && OWN_LABEL.test(entry.kind) && !ofKsproxy(entry.kind) ? entry.kind : undefined);
+
+// The kind of a call, as far as a line shows it: { key, label, tool }. The line of an own kind says by its tool, NAME_exec,
+// that it is one, before its label is looked at, and needs no inventory: the file can have lost the kind since.
 function callKind(entry) {
+  const own = ownNameOfTool(entry.tool);
+  if (own !== null) {
+    // A label of ksproxy, which ksproxy never writes on such a line, gives way to the first signs of the own name.
+    const label = ofKsproxy(entry.kind) ? own.slice(0, 4) : ownLabel(entry) ?? '--';
+    return { key: own, label, tool: { detailKey: 'command' } };
+  }
   const other = KINDS.find((kind) => kind.key !== DEFAULT_CALL_KIND && (entry.tool === kind.tool.name || namesKind(entry, kind)));
   return other ?? kindByKey(DEFAULT_CALL_KIND);
 }
@@ -267,7 +282,7 @@ export const PORT_CLOSE_EVENT = 'portforward_close';
 const PORT_STATUS = { [PORT_OPEN_EVENT]: 'OPEN', [PORT_CLOSE_EVENT]: 'CLOSED' };
 
 function lifecycleKind(entry) {
-  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? (entry.kind === PORT_KIND ? PORT_KIND : '--');
+  return KINDS.find((kind) => namesKind(entry, kind))?.label ?? (entry.kind === PORT_KIND ? PORT_KIND : ownLabel(entry) ?? '--');
 }
 
 const MAX_FROM = 64;

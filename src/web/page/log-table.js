@@ -44,20 +44,20 @@ export function shownRows(rows, ui, scope = null) {
 
 // The kind of a line: its icon and its short label, with the full name of the kind as the tooltip and the name for a screen
 // reader (role img: a name on a plain span is not read, on an image it is). The label -- (no target) has no icon.
-export function kindTag(label, className = 'kindtag') {
+export function kindTag(label, className = 'kindtag', like = undefined) {
   if (label === '--') return label;
-  const { icon: name, name: full } = kindOf(label);
+  const { icon: name, name: full } = kindOf(label, like);
   return ['span', { class: className, title: full, role: 'img', 'aria-label': full }, icon(name), ['span', {}, label]];
 }
 
 // One row: a node that stays the same while its line stays, found again by its key.
-function rowTree(row, columns, selected, now) {
+function rowTree(row, columns, selected, now, likeOf) {
   const key = rowKey(row);
   return ['tr', {
     key, class: key === selected ? 'sel' : null, 'data-act': 'row', 'data-key': key, tabindex: 0,
   }, ...columns.map((name) => ['td', {
     class: name === 'status' && row.color !== null ? `status ${row.color}` : name,
-  }, name === 'kind' ? kindTag(row.kind) : (name === 'time' ? timeOf(row, now) : row[name])])];
+  }, name === 'kind' ? kindTag(row.kind, undefined, likeOf(row)) : (name === 'time' ? timeOf(row, now) : row[name])])];
 }
 
 // The width of the two columns that grow with their text, in characters of the mono font; the others have none here.
@@ -67,8 +67,9 @@ const widthOf = (name, nameWidth, timeWidth) => {
 };
 
 // The table: a box of fixed size that scrolls inside both ways, a header row that stays, one line for each row, every
-// cell whole (the page cuts nothing), and a word when there is none. data-hold says that a pointer, the focus or the scroll in it holds the new lines back.
-export function logTable(rows, columns, selected, nameWidth, now) {
+// cell whole (the page cuts nothing), and a word when there is none. likeOf(row) gives the label that the page treats
+// the kind of a row of an own kind as, else undefined. data-hold says that a pointer, the focus or the scroll in it holds the new lines back.
+export function logTable(rows, columns, selected, nameWidth, now, likeOf) {
   // The Time column is as wide as the longest time shown: 8 characters, more only when a line is not from today.
   const timeWidth = Math.max(8, ...rows.map((row) => timeOf(row, now).length));
   return ['div', { class: 'logbox', 'data-hold': '' },
@@ -77,7 +78,7 @@ export function logTable(rows, columns, selected, nameWidth, now) {
       // characters, and 16 px is the room of the cell); the table never moves a column when a longer name comes, but once.
       ['colgroup', ...columns.map((name) => ['col', { class: name, style: widthOf(name, nameWidth, timeWidth) }])],
       ['thead', ['tr', ...columns.map((name) => ['th', { class: name }, WORDS.columns[name]])]],
-      ['tbody', ...rows.map((row) => rowTree(row, columns, selected, now))]],
+      ['tbody', ...rows.map((row) => rowTree(row, columns, selected, now, likeOf))]],
     rows.length === 0 ? ['div', { class: 'empty' }, WORDS.noLogs] : null];
 }
 
