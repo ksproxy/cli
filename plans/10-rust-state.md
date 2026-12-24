@@ -1,6 +1,6 @@
 # 10. ksproxy in Rust: the state at the pause of 2026-12-24
 
-**PAUSED by the owner on 2026-12-24: "let handoff rust and pause".** Nothing of the Rust work goes on until he says so. His order of work now: the features of plans 14 and 13 first, in the Node version of today.
+**Going on again since 2026-12-24, about 11:00 UTC (the owner: "continue rust").** It was paused earlier that day ("let handoff rust and pause"). Three sessions work on "What the next session does first" below: a trunk and join session (Sonnet), an Opus review of the `rust-musl` mends and of `rust-cases`, and an Opus session for the rest of review 2. Step 5 still needs his yes for each part. His order of work now: the features of plans 14 and 13 first, in the Node version of today.
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 

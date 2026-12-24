@@ -1,6 +1,6 @@
 # Handoff: ksproxy after 0.25.0
 
-**State of 2026-12-24, read this first.** Releases up to 0.28.0 are out. The Rust move (plan 10) is PAUSED by the owner: `plans/10-rust-state.md` says where it stands and what comes first when he says go on. In work now, in the Node version, by his word: a kind that the user defines himself (`plans/14-own-kinds.md`) and the kinds `cassandra`, `mssql`, `oracle` (`plans/13-cassandra-mssql-oracle.md`). Plans 11 and 12 are released (0.26.0 to 0.28.0). The sections below are of 0.25.0; where they differ from this note, the note and the newer plan files hold.
+**State of 2026-12-24, read this first.** Releases up to 0.28.0 are out. The Rust move (plan 10) was paused and goes on again since 2026-12-24 (the owner: "continue rust"), at the end of its step 4: `plans/10-rust-state.md` says where it stands. In work now, in the Node version, by his word: a kind that the user defines himself (`plans/14-own-kinds.md`) and the kinds `cassandra`, `mssql`, `oracle` (`plans/13-cassandra-mssql-oracle.md`). Plans 11 and 12 are released (0.26.0 to 0.28.0). The sections below are of 0.25.0; where they differ from this note, the note and the newer plan files hold.
 
 Written 2026-12-22 for an agent in a Claude cloud session. It replaces the earlier versions. It stands on the branch `handoff` of `ksproxy/cli`, with the plans beside it. Everything you need is here and in the repository.
 
