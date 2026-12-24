@@ -96,6 +96,8 @@ ALLOWED by rule: orders list
 <details>
 <summary>Names and labels that are refused</summary>
 
+- A name of another form: `inventory: kinds: "Shop": name: must be 2 to 16 lower-case letters and digits, starting with a letter`.
+- A label of another form: `inventory: kinds: "shop": label: must be 1 to 4 lower-case letters, digits and "-", starting with a letter`.
 - A key, flag or label of a kind of ksproxy: `inventory: kinds: "ssh" is a kind of ksproxy itself; choose another name`.
 - A word that ksproxy uses itself (`secrets`, `reviewers`, `reviewer`, `portforward`, `portforwards`, `targets`, `kinds`, `constructor`, `fwd`): `inventory: kinds: "secrets" is a word that ksproxy uses itself; choose another name`.
 - A label of a kind of ksproxy, or `fwd`, written or by default: `inventory: kinds: "httpie": label: "http" is the label of a kind of ksproxy itself; write another "label"`.

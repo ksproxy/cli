@@ -50,7 +50,7 @@ test('every sample call of the page is decided as the page says', async () => {
 });
 
 test('each refusal text of the page is what the code says', () => {
-  const cases = [['ssh', {}], ['secrets', {}], ['httpie', {}]];
+  const cases = [['ssh', {}], ['secrets', {}], ['httpie', {}], ['Shop', {}], ['shop', { label: 'Sh' }]];
   for (const [name, more] of cases) {
     assert.throws(() => validateInventory({ kinds: { [name]: { program: 'shopctl', ...more } } }), (err) => PAGE.includes(`\`${err.message}\``), name);
   }
