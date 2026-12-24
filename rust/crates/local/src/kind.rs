@@ -738,6 +738,7 @@ impl Kind for LocalKind {
             let failed = |error: String| OpenFailed {
                 error,
                 gave_secret: None,
+                late: false,
             };
             if let Some(problem) = ctx.secret_files_problem.filter(|p| !p.is_empty()) {
                 return Err(failed(problem.into()));

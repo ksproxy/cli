@@ -1149,3 +1149,35 @@ async fn a_subject_that_cannot_be_written_is_not_sent() {
     assert_eq!(ask_review(&socket, &deep, LONG, None).await, unavailable());
     assert!(said.try_recv().is_err());
 }
+
+// test/own-log.test.js: the review server takes a target of an own kind when it gets the list that holds it.
+#[tokio::test]
+async fn a_target_of_an_own_kind_is_reviewed_with_the_list_that_holds_it() {
+    let own = ksp_base::own::kinds_of_session(&stand_ins::kinds(), &json!({"kinds": [{"name": "shop"}]}));
+    let subject = json!({"kind": "shop", "name": "shop-eu", "argv": ["orders", "list"]});
+    for (kinds, approved) in [(stand_ins::kinds(), false), (own, true)] {
+        let dir = Dir::new("review-own");
+        let socket = dir.path("review-sock");
+        let (client, calls) = client(|_| content(r#"{"verdict":"allow","certainty":"sure","reason":"fine"}"#));
+        let targets = HashMap::from([("shop:shop-eu".to_owned(), target(reviewer(), review()))]);
+        let server = start_review_server(ReviewOptions {
+            kinds: &kinds,
+            socket: &socket,
+            targets: Arc::new(Mutex::new(targets)),
+            client,
+            request_timeout: REQUEST_TIMEOUT,
+        });
+        let server = server.unwrap();
+        let expected = match approved {
+            true => Reviewed::Approved {
+                certainty: Certainty::Sure,
+                reason: "fine".into(),
+            },
+            false => unavailable(),
+        };
+        assert_eq!(ask_review(&socket, &subject, LONG, None).await, expected);
+        assert_eq!(server.ask(&subject).await, expected);
+        assert_eq!(calls.load(Ordering::SeqCst), usize::from(approved));
+        server.close().await;
+    }
+}

@@ -1,17 +1,19 @@
 // Random texts of the SQL reader with the answers of the Node version.
 //
-//   node reader.mjs SEED COUNT > OUT.jsonl
+//   node reader.mjs SEED COUNT [DIALECTS] > OUT.jsonl
 //
-// COUNT statements for each of the three dialects, and beside them rules against their words and patterns for the
-// warnings. A line is [function, arguments as JSON texts, answer as a JSON text].
+// COUNT statements for each of the dialects, postgres,mysql,sqlite when none are named (reader.jsonl.gz); those of
+// dialects.jsonl.gz are cql,tsql,oracle. Beside them rules against their words and patterns for the warnings. A line is [function, arguments as JSON texts, answer as a JSON text].
 import { once } from 'node:events';
 import { isRegexRule, regexSource } from '../../../../../src/allowlist.js';
 import {
-  matchSqlWords, namedStatementWords, patternCapitals, patternNumberName, readStatement, splitRule, sqlBlockRuleWarnings,
-  sqlRuleWarnings, statementTokens, widePattern, wordStarts,
+  firstInBrackets, forUpdateAt, inlineRoutineAt, matchSqlWords, namedStatementWords, patternCapitals, patternNumberName, plainName,
+  readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, statementTokens, tsqlStatementsAt, valueLength,
+  widePattern, wordStarts,
 } from '../../../../../src/kinds/engines/sql.js';
+import { blockedStatement, decideStatement, statementFieldWarnings } from '../../../../../src/kinds/engines/sql-service.js';
 
-const [seedText = 'seed', countText = '1000'] = process.argv.slice(2);
+const [seedText = 'seed', countText = '1000', dialectText = 'postgres,mysql,sqlite'] = process.argv.slice(2);
 
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 const random = () => {
@@ -44,7 +46,25 @@ const LINES = ['delimiter', 'DeLiMiTeR', 'delimiters', 'delimiter_1', 'delimite'
 const BREAKS = ['', '', ' ', '\n', '\n', '\r\n', '\r', '\t', '\n ', '\n\t', '\n\n', ' \n', "'\n", '"\n', '`\n', '/*\n', '-- x\n', '#\n', ';\n'];
 const NAMES = ['a', 't', 'users', 'T1', '_x', 'shop', 'load_extension', 'current_user', 'definer', 'cron', 'schedule'];
 
+// What only cql, tsql or oracle read in their own way: quotes, uuids, numbers with their types, signs of a name, the
+// words that their kinds look for, and the ends of a line.
+const ID = '123e4567-e89b-12d3-a456-426655440000';
+const OWN = {
+  cql: ['$$', '$$', '$$a b$$', "$$a'b$$", '$$$$', '$$A$b$$', 'a$$b$$', ID, ID.toUpperCase(), `-${ID}`, `- ${ID}`, `${ID}x`, `${ID}_`, `${ID}'a'`,
+    `x${ID}`, `.${ID}`, `${ID}-1`, ID.slice(0, 35), `${ID}0`, 'abcdef01-aaaa-bbbb-cccc-ddddeeeeffff', '//', '/ /', '0x', '0XfF', '0x00ff', '0xfg', '1h', '1h30m', '1MO2w', '1mox', '1us5ns',
+    '1y2', '2d3', '1.5h', '1e5h', '.5e3', '1e5', '1.e', "'a\\b'", 'begin', 'begin batch', 'apply batch', 'BEGIN UNLOGGED BATCH', '?', 'describe'],
+  tsql: ['[a]', '[a]]b]', '[]', '[a', ']]', "N'a'", "n'it''s'", "N'", 'N"a"', "a'b'", 'a[b]', '@a', '@@version', '#t', '##t', '$a', '$action', '$5', '$', '$(a)', '$$', '$_',
+    '1@x', '1$', '1#', '0x', '0x1F', '0x1g', '1e5', '1.e', '.5', '5.', '1.x', "'a\\b'", '"a\\b"', 'go', ':r', '!!', 'exec', 'kill 5', 'drop table', 'end conversation', 'get conversation',
+    'move conversation', 'rename object', 'rename database', '{ call', '{ fn', 'next value for', 'next value', 'offset 1 rows', 'fetch next 5 rows only', 'row fetch first ( 1 ) row only',
+    'rows fetch next', 'rows fetch next ( ( 1 ) rows only', 'fetch next from c', 'fetch', 'only', 'row', 'rows', 'next', '(', ')'],
+  oracle: ['v$session', 'serial#', 'a$', '$a', '#a', '$', '#', '"a""b"', '""', '"a"', "N'a'", "n'it''s'", "q'[a]'", "nq'[a]'", 'N"a"', '1f', '1.5D', '1fx', '1d$', '1$', '1#', '1e5f', '1e', '1.f',
+    '0x1', '0xff', '5.', '.5d', "'a\\b'", '-', ' -', 'begin', 'declare', 'with function', 'with procedure', 'create or replace', 'create', 'and compile', 'and resolve', 'noforce', 'java', 'type', 'package',
+    'library', 'editionable', 'noneditionable', 'procedure', 'trigger', 'for update', 'for', 'seq.nextval', 'seq . "NEXTVAL"', 'seq.currval', 'nextval', '&a', ':a', '@other'],
+};
+const OWN_BREAKS = ['\n', '\r', '\r\n', '\u2028', '\u2029', "'a\u2028b'", "'a\nb'"];
+
 function piece(dialect) {
+  if (Object.hasOwn(OWN, dialect) && chance(0.45)) return chance(0.02) ? pick(OWN_BREAKS) : pick(OWN[dialect]);
   const at = random();
   if (at < 0.34) {
     const word = pick(KEYWORDS);
@@ -110,19 +130,41 @@ function lineStatement(dialect) {
   return text;
 }
 
+// Starts of PL/SQL, batches and pages with a word more, less or in another place.
+const SHAPES = {
+  cql: ['begin batch insert into t ( a ) values ( 1 ) apply batch', 'begin unlogged batch delete from t apply batch ;', 'begin batch apply batch'],
+  tsql: ['select a from t offset 1 rows fetch next 5 rows only', 'select a from t offset 1 row fetch first ( select 1 ) row only drop table t',
+    'select ( next value for s ) end conversation x', '( ( select 1 ) ) union ( select 2 ) exec p'],
+  oracle: ['create or replace and compile noforce java source x', 'create or replace and resolve java x', 'create or replace noneditionable package x',
+    'create editionable function f', 'create type x', 'with function f', 'with procedure p', 'declare x', 'begin x', 'select a from t for update of a -', 'select s . nextval from dual'],
+};
+
+function shaped(dialect) {
+  const words = pick(SHAPES[dialect]).split(' ');
+  const at = () => Math.floor(random() * words.length);
+  if (chance(0.4)) words.splice(at(), 1);
+  if (chance(0.4)) words.splice(at(), 0, pick([...pick(SHAPES[dialect]).split(' '), pick(OWN[dialect])]));
+  if (chance(0.2)) words.splice(at(), 1, pick(['"a"', "'b'", 'x', '(', ')']));
+  return words.map((w) => (chance(0.2) ? w.toUpperCase() : w)).join(' ');
+}
+
 function statement(dialect) {
+  if (Object.hasOwn(OWN, dialect) && chance(0.15)) return shaped(dialect);
   if (chance(0.12)) return lineStatement(dialect);
   if (dialect === 'sqlite' && chance(0.5)) return sqliteStatement();
   // Half of the texts are of pieces that a reader takes, so that most of them are read to their end.
   const clean = chance(0.5);
   let text = '';
+  // The new dialects take one line only, so a break there is rare.
+  const spaces = Object.hasOwn(OWN, dialect) && chance(0.95) ? [' ', ' ', ' ', '\t', '  '] : SPACES;
   const length = chance(0.02) ? many(80) : many(14);
   for (let i = 0; i < length; i += 1) {
-    if (i > 0 && (clean || chance(0.8))) text += pick(SPACES);
+    if (i > 0 && (clean || chance(0.8))) text += pick(spaces);
     if (!clean) text += piece(dialect);
     else {
       const at = random();
-      if (at < 0.45) text += pick(KEYWORDS);
+      if (Object.hasOwn(OWN, dialect) && chance(0.3)) text += pick(OWN[dialect]);
+      else if (at < 0.45) text += pick(KEYWORDS);
       else if (at < 0.62) text += pick(["'a'", "'b c'", '"T"', 'a', 't', '1', '2.5']);
       else text += pick(['(', ')', ',', '.', '=', '+', '*', '(', ',']);
     }
@@ -151,7 +193,9 @@ const PATTERN = ['select', 'DROP', 'a', 'B', ' ', '.', '*', '+', '?', '{2,}', '{
   '(?<n>', '(?<a', '(?=', '(?<!', '[', ']', '[^', '-', '^', '$', '|', '\\', '\\s', '\\S', '\\w', '\\W', '\\d', '\\D', '\\b',
   '\\B', '\\x41', '\\u0041', '\\u{41}', '\\cA', '\\101', '\\k<n>', '\\P', '\\A', "'", '"', '`', "\\'", '\\[', '\\]', '\\(',
   '2fa', '1', '24_x', 'x', 'A-Z', 'a-z', 'É', 'İ', 'é', ' -~', "0-9'", ',', '{', '}', '\\-', '\\.', '1e5', '0x1f', '9z'];
-const pattern = () => Array.from({ length: many(10) }, () => pick(PATTERN)).join('');
+// What patterns hold of the marks of the new dialects.
+const OWN_PATTERN = ['\\$\\$', '\\$', '$', '\\]\\]', ']]', '\\]]', ']\\]', '\\[', '\\]', '\\\\', '[\\]', '\uE000', '\\\uE000', ID, ID.toUpperCase(), `${ID}x`, `${ID}_`, `${ID}X`, `(${ID}`, 'abcdef01-aaaa-bbbb-cccc-ddddeeeeffff', '1h30m', '0x00ff', '1f', '1.5d', '1$', '1@', "'", '"', 'A', ' '];
+const pattern = (dialect) => Array.from({ length: many(10) }, () => pick(Object.hasOwn(OWN, dialect) && chance(0.4) ? OWN_PATTERN : PATTERN)).join('');
 
 // The JSON text of a value, at times with every unit of a string written as an escape.
 function raw(value) {
@@ -170,6 +214,13 @@ function compiles(source) {
   }
 }
 
+// What a decision of a kind needs beside the reader: a fixed list, here the words that may begin a statement of tsql, and
+// the word that writes, here any first word but select. common/mod.rs has the same two.
+const LISTED = {
+  findings: (words) => tsqlStatementsAt(words).map((at) => ({ at, reason: `"${words[at[0]]}" begins a statement`, short: 'listed' })),
+  writing: (words) => (words[0] === 'select' ? undefined : words[0]),
+};
+
 let pending = [];
 function add(f, args, run) {
   let answer;
@@ -182,7 +233,7 @@ function add(f, args, run) {
 }
 
 for (let n = 0; n < Number(countText); n += 1) {
-  for (const d of ['postgres', 'mysql', 'sqlite']) {
+  for (const d of dialectText.split(',')) {
     const text = statement(d);
     let words;
     add('readStatement', [text, d], () => {
@@ -211,11 +262,41 @@ for (let n = 0; n < Number(countText); n += 1) {
         } catch {
           continue;
         }
-        add('matchSqlWords', [words, split], () => matchSqlWords(words, split));
+        if (!Object.hasOwn(OWN, d)) add('matchSqlWords', [words, split], () => matchSqlWords(words, split));
+        else add('matchSqlWords', [words, split, d], () => matchSqlWords(words, split, d));
       }
     }
+    if (words !== undefined && Object.hasOwn(OWN, d) && chance(0.5)) {
+      // Rules that the inventory takes: those that the reader or the engine splits.
+      const taken = (rule) => {
+        try {
+          return isRegexRule(rule) ? compiles(regexSource(rule)) : splitRule(rule, d).length > 0;
+        } catch {
+          return false;
+        }
+      };
+      const list = (max) => Array.from({ length: many(max) }, () => ruleFor(words)).filter(taken);
+      const target = { allow: list(3), block: chance(0.3) ? list(2) : [], readOnly: chance(0.6) };
+      add('blockedStatement', [words, target, d], () => blockedStatement(words, target, d));
+      add('decideStatement', [words, target, d], () => decideStatement(words, target, { found: LISTED.findings(words), writing: LISTED.writing, dialect: d }).decision);
+      if (chance(0.2)) add('statementFieldWarnings', [target, d], () => statementFieldWarnings(target, { ...LISTED, dialect: d }));
+    }
+    if (words !== undefined && Object.hasOwn(OWN, d)) {
+      const at = Math.floor(random() * words.length);
+      add('valueLength', [words, at, d], () => valueLength(words, at, d));
+      if (chance(0.2)) add('valueLength', [words, at], () => valueLength(words, at));
+      const word = pick(words);
+      add('plainName', [word], () => plainName(word));
+      if (d === 'tsql') add('tsqlStatementsAt', [words], () => tsqlStatementsAt(words));
+      if (d === 'oracle') {
+        add('forUpdateAt', [words], () => forUpdateAt(words));
+        add('sequenceNextAt', [words], () => sequenceNextAt(words));
+        add('inlineRoutineAt', [words], () => inlineRoutineAt(words));
+      }
+      if (chance(0.2)) add('firstInBrackets', [words], () => firstInBrackets(words));
+    }
     if (chance(0.15)) {
-      const source = pattern();
+      const source = pattern(d);
       add('widePattern', [source], () => widePattern(source));
       add('patternNumberName', [source, d], () => patternNumberName(source, d));
       // The warnings run only on a pattern that compiles.

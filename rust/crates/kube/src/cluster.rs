@@ -259,6 +259,7 @@ pub async fn open_cluster(mut opening: Opening<'_>, env: &Env) -> Result<OpenClu
         let master = opening.ssh.open_master(open, env).await.map_err(|failed| OpenFailed {
             error: format!("ssh tunnel: {}", failed.error),
             gave_secret: failed.gave_secret,
+            late: failed.late,
         })?;
         unused_secrets = master.unused_secrets;
         handle.tunnel = json!({ "host": host, "socket": socket, "pid": master.pid });

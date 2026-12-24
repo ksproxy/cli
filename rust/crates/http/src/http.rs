@@ -297,6 +297,7 @@ pub(crate) fn opened_or_failed(target: &Object, problem: Option<String>) -> Resu
         Some(error) => Err(OpenFailed {
             error,
             gave_secret: None,
+            late: false,
         }),
         None => Ok(Opened {
             target: target.clone(),

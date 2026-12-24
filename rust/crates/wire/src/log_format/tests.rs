@@ -49,10 +49,8 @@ fn the_recorded_answers() {
     answers::check("log-format", "parseLogFormat", |a| {
         Ok(parse(a[0].as_str().ok_or("not text")?))
     });
-    answers::check("log-format", "idOf", |a| Ok(id_of(a[0].as_object()).into()));
-    answers::check("log-format", "placesOf", |a| {
-        let sign = a[0].as_str().and_then(|text| text.chars().next()).ok_or("no sign")?;
-        Ok::<_, Thrown>(places_of(sign).into())
+    answers::check("log-format", "idOf", |a| {
+        Ok::<_, Thrown>(id_of(a[0].as_object()).into())
     });
 }
 
@@ -135,4 +133,104 @@ fn a_line_of_no_place_is_nothing_or_the_ellipsis() {
     assert_eq!(render(&[piece("a")], Some(1), false), "a");
     assert_eq!(render(&[piece("   ")], Some(0), true), "");
     assert_eq!(render(&[], None, true), "");
+}
+
+// test/log-format.test.js: the state words of a target that a health check or a reconnect writes, with a text behind.
+fn states() -> [(Value, &'static str, &'static str); 4] {
+    let ts = "2026-12-14T19:00:59.000Z";
+    let up = |kind: &str, more: Value| {
+        let mut entry = object(json!({"ts": ts, "target": "docs", "event": "target_up", "kind": kind}));
+        entry.extend(object(more));
+        Value::from(entry)
+    };
+    [
+        (
+            json!({"ts": ts, "target": "docs", "event": "target_down", "kind": "mcp", "message": "no answer", "from": "192.0.2.7"}),
+            "DOWN",
+            "no answer",
+        ),
+        (
+            json!({"ts": ts, "target": "docs", "event": "target_recovered", "kind": "mcp", "message": "back again"}),
+            "UP",
+            "back again",
+        ),
+        (
+            up(
+                "mcp",
+                json!({"description": "The docs server", "count": "2 of 3 tools"}),
+            ),
+            "UP",
+            "The docs server, 2 of 3 tools",
+        ),
+        (up("fwd", json!({"count": "127.0.0.1:18080"})), "UP", "127.0.0.1:18080"),
+    ]
+}
+
+#[test]
+fn the_default_line_ends_after_down_or_up_without_verbose() {
+    for (entry, status, text) in states() {
+        let line = |verbose, how| {
+            printer(Format::Default, |with| with.verbose = verbose)
+                .line(&object(entry.clone()), how)
+                .unwrap()
+        };
+        let how = LineOptions::default();
+        assert!(
+            line(false, how).ends_with(&format!("  {status}")),
+            "{}",
+            line(false, how)
+        );
+        assert!(line(true, how).ends_with(&format!("  {text}")), "{}", line(true, how));
+        let with_id = line(false, LineOptions { show_id: true, ..how });
+        assert!(with_id.ends_with(&format!("  {status}")), "{with_id}");
+        let coloured = line(false, LineOptions { color: true, ..how });
+        assert!(coloured.ends_with(&format!("m{status}\u{1b}[0m")), "{coloured}");
+    }
+}
+
+#[test]
+fn every_other_state_line_keeps_its_text() {
+    for (event, status) in [
+        ("target_skipped", "SKIPPED"),
+        ("target_warn", "WARN"),
+        ("target_review", "REVIEW"),
+        ("target_reconnect", "REOPEN"),
+        ("target_opening", "OPENING"),
+        ("session_closing", "CLOSING"),
+        ("session_end", "CLOSED"),
+        ("session_start", "READY"),
+        ("session_exposed", "EXPOSED"),
+        ("session_unexposed", "CLOSED"),
+        ("doctor_ok", "OK"),
+        ("doctor_fail", "FAIL"),
+    ] {
+        let entry = object(json!({"ts": "x", "event": event, "kind": "mcp", "target": "docs", "message": "why"}));
+        let line = printer(Format::Default, |_| {})
+            .line(&entry, LineOptions::default())
+            .unwrap();
+        let words = js::split_space(&line);
+        assert!(words.ends_with(&[status, "why"]), "{line}");
+    }
+}
+
+#[test]
+fn a_pattern_and_json_give_the_text_of_a_down_and_up_line() {
+    let default = "{time}  {kind}  {name}  {status}  {duration}  {command}";
+    for (entry, status, text) in states() {
+        for verbose in [false, true] {
+            let line = |format| {
+                let one = printer(format, |with| with.verbose = verbose);
+                one.line(&object(entry.clone()), LineOptions::default()).unwrap()
+            };
+            assert!(line(pattern(default)).ends_with(text));
+            let short = line(pattern("{status}|{command}"));
+            assert!(
+                short.starts_with(&format!("{status:<8}|")) && short.ends_with(text),
+                "{short}"
+            );
+            let mut whole = object(json!({"project": "default"}));
+            whole.extend(object(entry.clone()));
+            assert_eq!(line(Format::Json), js::stringify(&whole.into()));
+        }
+    }
 }

@@ -221,7 +221,8 @@ fn contents(name: &[u8]) -> &[u8] {
 
 #[derive(Debug)]
 pub(super) struct Verifier {
-    usual: Arc<WebPkiServerVerifier>,
+    /// `None` when there is no root at all, which the library does not take.
+    usual: Option<Arc<WebPkiServerVerifier>>,
     /// The roots of `usual`, and for each CA given that is among them its place in `anchors` and among the roots.
     roots: Vec<TrustAnchor<'static>>,
     placed: Vec<(usize, usize)>,
@@ -242,9 +243,27 @@ impl Verifier {
         provider: Arc<CryptoProvider>,
         now: UnixTime,
     ) -> Result<Verifier, Error> {
-        let mut roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
+        Verifier::with_roots(host, webpki_roots::TLS_SERVER_ROOTS.to_vec(), given, provider, now)
+    }
+
+    /// The check for `host` with the CAs `given` alone, as the option `ca` of Node.
+    pub(super) fn only(
+        host: &str,
+        given: &[CertificateDer<'static>],
+        provider: Arc<CryptoProvider>,
+        now: UnixTime,
+    ) -> Result<Verifier, Error> {
+        Verifier::with_roots(host, Vec::new(), given, provider, now)
+    }
+
+    fn with_roots(
+        host: &str,
+        builtin: Vec<TrustAnchor<'static>>,
+        given: &[CertificateDer<'static>],
+        provider: Arc<CryptoProvider>,
+        now: UnixTime,
+    ) -> Result<Verifier, Error> {
+        let mut roots = RootCertStore { roots: builtin };
         let (anchors, others): (Vec<Known>, Vec<Known>) =
             given.iter().filter_map(Known::read).partition(Known::signed_itself);
         let mut placed = Vec::new();
@@ -255,9 +274,14 @@ impl Verifier {
             }
         }
         let kept = roots.roots.clone();
-        let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
-            .build()
-            .map_err(|error| Error::General(error.to_string()))?;
+        let usual = if kept.is_empty() {
+            None
+        } else {
+            let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+                .build()
+                .map_err(|error| Error::General(error.to_string()))?;
+            Some(usual)
+        };
         Ok(Verifier {
             usual,
             roots: kept,
@@ -390,7 +414,9 @@ impl Verifier {
         all.extend(self.others.iter().map(|one| one.der.clone()));
         let chain: Vec<&Known> = std::iter::once(&leaf).chain(&sent).chain(&self.others).collect();
         let other = self.with_other_writings(&chain);
-        let library = other.as_ref().unwrap_or(&self.usual);
+        let Some(library) = other.as_ref().or(self.usual.as_ref()) else {
+            return Err(self.no_root(&leaf, &sent, now));
+        };
         let walk = || self.walk(&leaf, &sent, now, &mut Vec::new(), &mut 0);
         if let Err(error) = library.verify_server_cert(cert, &all, server_name, ocsp, now) {
             let Error::InvalidCertificate(why) = error else {
@@ -458,7 +484,7 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.usual.verify_tls12_signature(message, cert, signed)
+        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
     }
 
     fn verify_tls13_signature(
@@ -467,11 +493,51 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.usual.verify_tls13_signature(message, cert, signed)
+        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.usual.supported_verify_schemes()
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// No check of the chain or of the name, as `rejectUnauthorized: false` of Node: for the relay of a target without TLS
+/// checks. The signatures of the handshake are checked.
+#[derive(Debug)]
+pub(super) struct Unchecked(pub(super) Arc<CryptoProvider>);
+
+impl ServerCertVerifier for Unchecked {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.0.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.0.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
     }
 }
 

@@ -5,7 +5,8 @@
 The other tests:
 
 - `tests/answers_*.rs`: the recorded answers of the Node version, one file for each module of `src/`.
-- `tests/random_reader.rs`: the reader and the connection against Node on texts and targets made at random (`tests/random/reader.mjs`, `connection.mjs`): more than 500,000 statements for each of postgres, mysql and sqlite.
+- `tests/random_reader.rs`: the reader and the connection against Node on texts and targets made at random (`tests/random/reader.mjs`, `connection.mjs`): more than 500,000 statements for each of postgres, mysql and sqlite, more than 100,000 for each of cql, tsql and oracle, these with decisions of a target too.
+- `tests/dialects.rs`: `test/sql-dialects.test.js`, the dialects cql, tsql and oracle of the reader.
 - `tests/random_kinds.rs`: the kinds against Node on random entries, targets and statements (`tests/random/kinds.mjs`).
 - `tests/calls_*.rs`: `open`, `perform` and the doctor check with a stand-in client program.
 - `tests/contract.rs`: `test/kind-contract.js` and the fixed texts of each kind.
@@ -44,6 +45,38 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there | `replay`, 10 |
 | sqlite: a star in the arguments of a virtual table gets its own warning, as the module reads them its own way | `replay`, 9 |
 | sqlite: a rule that holds a single-quoted text where sqlite reads a name gets a warning, as it can never match | `replay`, 4 |
+
+## test/sql-dialects.test.js
+
+The tests are those of `tests/dialects.rs`, where no other file is named.
+
+| Case | Covered by |
+| --- | --- |
+| cql, tsql, oracle: the texts of the fixture, 200 or more, give the words or the refusal written there | `tests/answers_sql.rs`: `the_reader_answers_as_node`; their places: `random_reader` |
+| the new dialects never throw anything but AllowError, and their words hold every character of the text but blanks | `random_reader`; `tests/answers_sql.rs` |
+| cql: the texts of its refusals, with their place | `cql_the_texts_of_its_refusals_with_their_place` |
+| cql, tsql and oracle: a statement is one line, inside a quoted text too | `a_statement_of_the_new_dialects_is_one_line_inside_a_quoted_text_too` |
+| cql: CQLSH_LINE_WORDS holds the words that cqlsh takes as its own command, and the reader gives them as words | `cql_the_words_that_cqlsh_takes_as_its_own_command` |
+| cql: a * takes one text, number, blob or uuid, never a name | `cql_a_star_takes_one_text_number_blob_or_uuid_never_a_name` |
+| cql: the warnings of a pattern know its quotes, $$ too, its uuids and its numbers | `cql_the_warnings_of_a_pattern_know_its_quotes_its_uuids_and_its_numbers` |
+| a backslash in a quoted text is a plain character in the new dialects, and refused outside one | `a_backslash_in_a_quoted_text_is_a_plain_character_in_the_new_dialects` |
+| tsql: the texts of its refusals, with their place | `tsql_the_texts_of_its_refusals_with_their_place` |
+| tsql: a * takes one text, N'...' too, or one number, never a name or a variable | `tsql_a_star_takes_one_text_or_one_number_never_a_name_or_a_variable` |
+| tsql: the warnings of a pattern know its quotes, ]] in a name too, and its numbers | `tsql_the_warnings_of_a_pattern_know_its_quotes_and_its_numbers` |
+| tsqlStatementsAt: every word that begins a statement, at any place outside quotes, as T-SQL needs no ; before it | `tsql_every_word_that_begins_a_statement_is_found_at_any_place_outside_quotes` |
+| cql: a batch that starts with BEGIN ends with APPLY BATCH, else cqlsh waits for the rest and runs nothing | `cql_a_batch_that_starts_with_begin_ends_with_apply_batch` |
+| tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as the reader gives them | `tsql_the_first_words_of_each_command_of_sqlcmd` |
+| oracle: the texts of its refusals, with their place | `oracle_the_texts_of_its_refusals_with_their_place` |
+| oracle: a PL/SQL block is refused, as sqlplus runs one only after a line of its own with "/" | `oracle_a_block_of_plsql_is_refused` |
+| oracle: a * takes one text, N'...' too, or one number, never a name | `oracle_a_star_takes_one_text_or_one_number_never_a_name` |
+| oracle: the warnings of a pattern know its quotes and its numbers | `oracle_the_warnings_of_a_pattern_know_its_quotes_and_its_numbers` |
+| oracle: ORACLE_SERVER_STARTS and ORACLE_LINE_BYTES, which the kind needs for sqlplus | `oracle_the_statements_that_sqlplus_sends_to_the_server_and_its_longest_line` |
+| forUpdateAt and inlineRoutineAt: a lock of rows, and a function or procedure written after WITH, at any place outside quotes | `oracle_a_lock_of_rows_an_inline_routine_and_a_step_of_a_sequence_are_found` |
+| tsqlStatementsAt: the FETCH of a page is no statement, the FETCH of a cursor is one | `tsql_the_fetch_of_a_page_is_no_statement_the_fetch_of_a_cursor_is_one`; the other texts: `answers_sql` |
+| tsqlStatementsAt: NEXT VALUE FOR moves a sequence, at any place outside quotes | `tsql_a_step_of_a_sequence_and_the_statements_of_two_words`; the other texts: `answers_sql` |
+| firstInBrackets: the first word that is no open bracket, for a kind that lets only some first words read | `the_first_word_that_is_no_open_bracket` |
+| sequenceNextAt: each NEXTVAL of a sequence of oracle, right after a ".", also in double quotes | `oracle_a_lock_of_rows_an_inline_routine_and_a_step_of_a_sequence_are_found`; the other texts: `answers_sql` |
+| tsqlStatementsAt: a statement that only two words show, as the first of them also stands in an expression or is a plain name | `tsql_a_step_of_a_sequence_and_the_statements_of_two_words`; the other texts: `answers_sql` |
 
 ## test/sql-block.test.js
 
