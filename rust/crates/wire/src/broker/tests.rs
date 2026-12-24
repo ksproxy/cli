@@ -1143,7 +1143,7 @@ async fn whatever_the_moment_a_call_marked_not_sent_never_ran_and_no_other_is_lo
         seed % n
     };
     let (mut marked, mut ran_all, mut unmarked) = (0, 0, 0);
-    for _ in 0..60 {
+    for round in 0..60 {
         let world = Arc::new(serve_with(
             async |request: Value, _| {
                 tokio::time::sleep(Duration::from_micros(request["input"][1].as_u64().unwrap())).await;
@@ -1156,6 +1156,13 @@ async fn whatever_the_moment_a_call_marked_not_sent_never_ran_and_no_other_is_lo
         for id in 0..50 {
             let (wait, leave_at, work) = (300 + below(8000), below(12_000), below(3000));
             let (later, leaves) = (below(2000), below(3) == 0);
+            // Every fourth waits as long as it takes and stays, so that on a slow machine too calls get through.
+            let patient = id % 4 == 0;
+            let (wait, leaves) = if patient {
+                (LONG.as_micros() as u64, false)
+            } else {
+                (wait, leaves)
+            };
             let world = world.clone();
             calls.spawn(async move {
                 tokio::time::sleep(Duration::from_micros(later)).await;
@@ -1176,9 +1183,17 @@ async fn whatever_the_moment_a_call_marked_not_sent_never_ran_and_no_other_is_lo
                 (id, got)
             });
         }
-        let stop_at = below(12_000);
+        // Every second round stops at a moment by the clock, the others once 4 to 12 calls have run: there are 13
+        // patient ones, so that many do run.
+        let after = if round % 2 == 0 { 0 } else { 4 + below(9) as usize };
+        let stop_at = below(if after == 0 { 12_000 } else { 2000 });
         let stopper = world.clone();
         let stopping = tokio::spawn(async move {
+            let start = Instant::now();
+            while stopper.ran() < after {
+                assert!(start.elapsed() < LONG, "{} calls ran", stopper.ran());
+                tokio::time::sleep(Duration::from_micros(100)).await;
+            }
             tokio::time::sleep(Duration::from_micros(stop_at)).await;
             stopper.server.close().await;
         });

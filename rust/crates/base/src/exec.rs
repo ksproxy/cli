@@ -1499,9 +1499,17 @@ mod tests {
     #[test]
     fn a_program_gets_no_descriptor_but_the_standard_ones() {
         let (from, _to) = std::io::pipe().unwrap();
-        // SAFETY: F_DUPFD makes a second descriptor of an open one, at 700 or above, without close-on-exec.
-        let kept = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&from), libc::F_DUPFD, 700) };
-        assert!(kept >= 700);
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: getrlimit writes the two numbers.
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+        // Far above what `ls` opens, and below a low limit of open files.
+        let floor = i32::try_from(limit.rlim_cur.saturating_sub(56).min(700)).expect("a number");
+        // SAFETY: F_DUPFD makes a second descriptor of an open one, at `floor` or above, without close-on-exec.
+        let kept = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&from), libc::F_DUPFD, floor) };
+        assert!(floor > 100 && kept >= floor, "{kept} {floor}");
         let seen = descriptors_of_a_program();
         // SAFETY: the descriptor was made above and nothing else holds it.
         unsafe { libc::close(kept) };
