@@ -539,7 +539,7 @@ test('applyExtraCas whose read of the system CAs throws gives a TrustError with 
     tlsModule: recordingTls(['A'], calls, failing), say: (line) => calls.push(['say', line]), now: NOW,
   }), (err) => {
     assert.ok(err instanceof TrustError, err.stack);
-    assert.equal(err.message, "the system's CAs could not be read for the bundle of psql and mysql: the trust store could not be opened");
+    assert.equal(err.message, "the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: the trust store could not be opened");
     assert.equal(err.cause, cause);
     // added: the CAs were in the default list already when it came.
     assert.equal(err.added, true);

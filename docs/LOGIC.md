@@ -14328,7 +14328,7 @@ flowchart TD
     A6 -->|"throws a TrustError: a Node before 24.5.0, or a second call"| E2["THROWS it: the lines are said already, nothing set"]
     A6 -->|"throws another error, of getCACertificates or setDefaultCACertificates"| E4["THROWS it as it is: the lines are said already"]
     A6 -->|"OK: before"| S1["systemCas of tlsModule: getCACertificates of system, once, after the default list was set,<br/>the CAs of the operating system's store, such as the macOS keychain or /etc/ssl/certs, read only"]
-    S1 -->|"throws"| E3["THROWS TrustError: the system's CAs could not be read for the bundle of psql and mysql: REASON,<br/>REASON the message of the error, which is its cause, marked added: the default list stays set"]
+    S1 -->|"throws"| E3["THROWS TrustError: the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: REASON,<br/>REASON the message of the error, which is its cause, marked added: the default list stays set"]
     S1 -->|"OK: system"| A7["OK: before, the default CAs as they were, system, and the certificates, for the bundle of psql, mysql and sqlcmd"]
 ```
 
