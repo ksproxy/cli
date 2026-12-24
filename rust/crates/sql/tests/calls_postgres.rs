@@ -508,3 +508,120 @@ async fn a_run_that_cannot_start_or_a_ca_file_that_is_no_path_is_not_ok() {
     let check = kind.doctor(client.check_ctx(&secrets, &plain)).await;
     assert!(!check.ok && !check.detail.is_empty(), "{}", check.detail);
 }
+
+// The CA file of a run of the stand-in, by the variable that libpq reads.
+fn root_of(client: &Client) -> Option<String> {
+    client.runs().pop().expect("a run").1.get("PGSSLROOTCERT").cloned()
+}
+
+// test/trust-sql.test.js, "open: only a verify target without a caFile checks TLS with the bundle and keeps it".
+#[tokio::test]
+async fn only_a_verify_target_without_a_ca_file_opens_with_the_bundle_and_keeps_it() {
+    let (client, kind, secrets) = setup();
+    let ca = format!("{}/db-ca.pem", client.dir);
+    client.put("db-ca.pem", "a made-up CA\n");
+    let bundle = "/nowhere/extra-ca-bundle.pem";
+    let rows = [
+        (json!({"tls": "verify"}), Some(bundle), Some(bundle), Some(bundle)),
+        (json!({"caFile": ca}), Some(bundle), None, Some(ca.as_str())),
+        (json!({"tls": "require"}), Some(bundle), None, None),
+        (json!({}), Some(bundle), None, None),
+        (json!({"tls": "verify"}), None, None, Some("system")),
+    ];
+    for (more, given, kept, root) in rows {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        let opened = kind.open(&target, ctx).await.expect("open");
+        assert_eq!(opened.extras.get("caBundle").and_then(Value::as_str), kept, "{more}");
+        assert_eq!(root_of(&client).as_deref(), root, "{more}");
+    }
+    // A certificate that does not verify against the bundle: the way out names the extra CAs.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "2");
+    let verify = target(&kind, entry(json!({"tls": "verify"})));
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.extra_ca_bundle = Some(bundle);
+    let failed = kind.open(&verify, ctx).await.expect_err("a bad certificate");
+    assert_eq!(failed.error, "the server's TLS certificate did not verify");
+    let said = client.said.lock().expect("the lines").clone();
+    assert!(
+        said.last().is_some_and(|line| line.contains(", the extra CAs and ")),
+        "{said:?}"
+    );
+}
+
+// test/trust-sql.test.js, "perform and doctor: the bundle that open kept, or for the trial before open the bundle of
+// the context".
+#[tokio::test]
+async fn a_call_and_the_check_use_the_bundle_that_open_kept_and_the_trial_that_of_the_context() {
+    let (client, kind, secrets) = setup();
+    let bundle = "/nowhere/extra-ca-bundle.pem";
+    let verify = target(&kind, entry(json!({"tls": "verify"})));
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.extra_ca_bundle = Some(bundle);
+    let kept = kind.open(&verify, ctx).await.expect("open");
+    let without = kind.open(&verify, client.open_ctx(&secrets)).await.expect("open");
+    client.runs();
+    let decided = kind.decide(&verify, &json!("select 1"), &client.env);
+    for (opened, root) in [(&kept, bundle), (&without, "system")] {
+        let input = json!("select 1");
+        let mut record = opened.target.clone();
+        record.insert("program".to_owned(), opened.extras["program"].clone());
+        let done = kind
+            .perform(&record, &decided, client.call_ctx(&secrets, &input, opened))
+            .await
+            .expect("a kind of calls");
+        assert_eq!(done.exit_code, Some(0), "{}", done.stderr);
+        assert_eq!(root_of(&client).as_deref(), Some(root));
+    }
+    // An entry that open made without the bundle keeps checking as it did, whatever the context holds.
+    let ca = format!("{}/db-ca.pem", client.dir);
+    client.put("db-ca.pem", "a made-up CA\n");
+    let own = target(&kind, entry(json!({"caFile": ca})));
+    let own = kind.open(&own, client.open_ctx(&secrets)).await.expect("open");
+    client.runs();
+    let mut ctx = client.check_ctx(&secrets, &own);
+    ctx.extra_ca_bundle = Some(bundle);
+    assert!(kind.doctor(ctx).await.ok);
+    assert_eq!(root_of(&client).as_deref(), Some(ca.as_str()));
+    // The trial before open: the entry has no program and no bundle.
+    for (tls, given, root) in [
+        ("verify", Some(bundle), Some(bundle)),
+        ("require", Some(bundle), None),
+        ("verify", None, Some("system")),
+    ] {
+        let trial = Opened {
+            target: target(&kind, entry(json!({"tls": tls}))),
+            ..Opened::default()
+        };
+        let mut ctx = client.check_ctx(&secrets, &trial);
+        ctx.extra_ca_bundle = given;
+        assert!(kind.doctor(ctx).await.ok, "{tls}");
+        assert_eq!(root_of(&client).as_deref(), root, "{tls} {given:?}");
+    }
+    // A certificate that does not verify against the bundle, on the trial and after open: the way out of open.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "2");
+    let trial = Opened {
+        target: verify.clone(),
+        ..Opened::default()
+    };
+    for (opened, given) in [(&trial, Some(bundle)), (&kept, None)] {
+        let mut ctx = client.check_ctx(&secrets, opened);
+        ctx.extra_ca_bundle = given;
+        let check = kind.doctor(ctx).await;
+        assert_eq!(
+            (check.ok, check.detail.as_str()),
+            (false, "the server's TLS certificate did not verify")
+        );
+        assert!(
+            check
+                .way_out
+                .as_ref()
+                .is_some_and(|way| way.contains(", the extra CAs and ")),
+            "{:?}",
+            check.way_out
+        );
+    }
+}
