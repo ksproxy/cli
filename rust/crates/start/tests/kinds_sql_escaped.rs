@@ -50,7 +50,14 @@ async fn a_password_is_hidden_in_the_form_that_the_client_or_the_server_writes_i
         let file = if tool == "mysql_query" { "mysql-out" } else { "psql-out" };
         std::fs::write(world.folder.at(file), printed).expect("written");
         let env = world.env.clone();
-        async move { call(&env, tool, json!({ "target": target, "query": "select name, secret from logins" })).await }
+        async move {
+            call(
+                &env,
+                tool,
+                json!({ "target": target, "query": "select name, secret from logins" }),
+            )
+            .await
+        }
     };
 
     // As batch mode prints the value.
@@ -66,7 +73,10 @@ async fn a_password_is_hidden_in_the_form_that_the_client_or_the_server_writes_i
     let printed = r#"{"db_password": "Pw\\\\x7\\tQ9\\nz!"}"#;
     assert_eq!(
         ask("mysql_query", "crm", printed).await,
-        (false, "exit code: 0\n--- stdout ---\n{\"db_password\": \"[hidden]\"}".to_owned())
+        (
+            false,
+            "exit code: 0\n--- stdout ---\n{\"db_password\": \"[hidden]\"}".to_owned()
+        )
     );
     let printed = format!(
         "settings\n{}\n{}\n{quoted}\n",

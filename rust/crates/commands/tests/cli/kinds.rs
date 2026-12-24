@@ -1332,7 +1332,12 @@ async fn check_of_echo_says_whether_a_command_would_be_allowed() {
     world.inventory(json!({"echo": [{"name": "x", "description": "prints words", "allow": ["say *", "hello ..."]}]}));
     let checked = |words: &'static [&'static str]| cli(words, &world.env, with_echo(), &[]);
     let ran = checked(&["check", "echo", "x", "say", "hi"]).await;
-    assert_eq!((ran.code, ran.out.as_str()), (0, "ALLOWED by rule: say *\n"), "{}", ran.err);
+    assert_eq!(
+        (ran.code, ran.out.as_str()),
+        (0, "ALLOWED by rule: say *\n"),
+        "{}",
+        ran.err
+    );
     let ran = checked(&["check", "echo", "x", "other"]).await;
     assert_eq!(ran.code, 1);
     assert!(
@@ -1396,9 +1401,8 @@ async fn the_list_of_tools_ends_with_that_of_echo() {
     let world = World::new();
     let kinds = with_echo();
     let loaded = kinds.clone();
-    let load = move |file: &str| {
-        load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
-    };
+    let load =
+        move |file: &str| load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone());
     let project = OneProject {
         kinds: &kinds,
         link: &Link,
@@ -1418,5 +1422,8 @@ async fn the_list_of_tools_ends_with_that_of_echo() {
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect();
-    assert_eq!(names, ["list_targets", "ssh_exec", "kubectl", "local_exec", "echo_exec"]);
+    assert_eq!(
+        names,
+        ["list_targets", "ssh_exec", "kubectl", "local_exec", "echo_exec"]
+    );
 }

@@ -964,7 +964,11 @@ async fn the_check_asks_only_for_the_version_and_cuts_what_it_is_told() {
             let length = body.len();
             let answer = format!("HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}");
             met.write_all(answer.as_bytes()).expect("written");
-            String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_owned()
+            String::from_utf8_lossy(&head)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
         });
         let check = cluster::version_check(port, Duration::from_secs(20), None).await;
         assert_eq!((check.ok, check.detail), want);
