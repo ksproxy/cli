@@ -344,3 +344,35 @@ Tests in `src/tester_route_tests.rs`.
 ## test/web-page-run.test.js
 
 Stays JavaScript: it runs the files of the page, which the program holds unchanged.
+
+### What the lock needs of a Linux kernel
+
+Landlock versions are asked for up to 9; what a kernel does not know is left out without a word.
+
+| Feature | Since | Without it |
+| --- | --- | --- |
+| Landlock, files (version 1) | 5.13, and switched on | no page |
+| seccomp filters | 3.17 (`CONFIG_SECCOMP_FILTER`) | no page |
+| `TSYNC` or threads | not needed | the lock is set while the process has one thread |
+| Landlock, moving files between folders (2) | 5.19 | nothing: seccomp refuses rename and link |
+| Landlock, truncate (3) | 6.2 | nothing: seccomp refuses truncate and ftruncate, and opening to write |
+| Landlock, TCP (4) | 6.7 | nothing: seccomp allows no socket but `AF_UNIX`, and no bind or listen |
+| Landlock, ioctl on devices (5) | 6.10 | an ioctl on a device that the page can open; it can open the files of its folders only |
+| Landlock, abstract unix sockets (6) | 6.12 | the page can connect to an abstract unix socket of another program |
+| Landlock, unix sockets by path (9) | 7.1 | the page can connect to any unix socket file that the owner's user can, not only to the control sockets |
+
+seccomp also refuses to change another process (`prlimit64`, `sched_set*`, `setpriority` with a pid that is not 0 or for a group or user; `ioprio_set`, `move_pages`, `migrate_pages` whole). seccomp allows `kill` with signal 0 only and `tgkill` for this process only, and refuses to say who gets the signals of a file (`F_SETOWN`, `F_SETOWN_EX`, `F_SETSIG`, `FIOSETOWN`, `SIOCSPGRP`). The macOS sandbox does not stop `F_SETOWN`; the signal that comes of it there is SIGIO, which does nothing where nothing waits for it.
+
+seccomp also refuses namespaces (`unshare`, `setns`), userfaults, the key rings, System V and POSIX queues and memory, secret memory, the watching of files (inotify, fanotify), and the setting of the flags and attributes of a file.
+
+The last two rows are what an older kernel leaves open. The permission flags of Node 24 do not limit sockets either.
+
+## The memory of the page (no test of Node)
+
+| Case | Rust |
+| --- | --- |
+| 8 tabs that never read, long lines that come on: the page lives and answers | whole::eight_tabs_that_do_not_read_do_not_end_the_page |
+| 20 such tabs with Japanese text | whole::twenty_tabs_that_do_not_read_with_japanese_text_do_not_end_the_page |
+| the real page process is locked: the filters are there, and a link out of its folders is not read | whole::the_real_page_process_is_locked |
+| a lock that fails means no page | whole::a_page_that_cannot_be_locked_does_not_run |
+| the first start, with no state folder: it is made, and what is written there later shows | whole::a_state_folder_that_does_not_exist_yet_is_made_and_read |

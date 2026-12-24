@@ -72,7 +72,9 @@ impl Vt {
         }
         self.columns = columns;
         self.rows = rows;
-        self.at = (self.at.0.min(rows - 1), self.at.1.min(columns - 1));
+        let within = |(row, column): (usize, usize)| (row.min(rows - 1), column.min(columns - 1));
+        self.at = within(self.at);
+        self.saved = within(self.saved);
     }
 
     /// The screen that shows now.

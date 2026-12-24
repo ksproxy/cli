@@ -308,3 +308,79 @@ async fn the_reasons_before_any_process() {
         "a folder name holds a comma or a star"
     );
 }
+
+// A page that reads at once: it says so after `count` lines, and reads on.
+fn reads(count: usize) -> String {
+    format!(
+        "echo '{}'; n=0; while [ $n -lt {count} ]; do read -r line; n=$((n+1)); done; echo '{{\"read\":{count}}}'; exec /bin/cat >/dev/null",
+        ready_line(9)
+    )
+}
+
+// As Node, only what the pipe did not take at once counts as waiting. The sizes pass 64 KiB in all, and stay below it
+// by what a pipe of 16 KiB takes, the smallest of a Mac.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_of_more_than_64_kib_does_not_end_a_page_that_reads() {
+    // {"text":"…"}: 11 bytes and the text; with its end the longest line is one byte more than may wait.
+    let longest = "y".repeat(MAX_LINE - 11);
+    let bursts: [(usize, String); 4] = [
+        (10, "y".repeat(7500)),
+        (1, longest),
+        (1, "日".repeat(25_000)),
+        (1000, "y".repeat(68)),
+    ];
+    for (count, text) in bursts {
+        let (page, mut events) = open_ok(&reads(count)).await;
+        let line = json!({ "text": text });
+        for _ in 0..count {
+            page.send(&line);
+        }
+        assert_eq!(next(&mut events).await, Some(json!({ "read": count })), "{count} lines");
+    }
+}
+
+// What the pipe takes later counts no more: many bursts, one after the other.
+#[tokio::test]
+async fn bursts_that_the_page_has_read_do_not_add_up() {
+    let script = format!(
+        "echo '{}'; while :; do n=0; while [ $n -lt 10 ]; do read -r line || exit 0; n=$((n+1)); done; echo '{{\"read\":10}}'; done",
+        ready_line(9)
+    );
+    let (page, mut events) = open_ok(&script).await;
+    let line = json!({"text": "y".repeat(9000)});
+    for round in 0..5 {
+        for _ in 0..10 {
+            page.send(&line);
+        }
+        assert_eq!(next(&mut events).await, Some(json!({"read": 10})), "round {round}");
+    }
+}
+
+// A page that floods and is dropped while nobody takes its events: it is waited for all the same.
+#[tokio::test]
+async fn a_dropped_page_that_flooded_is_reaped_although_its_events_are_not_taken() {
+    let dir = TempDir::new();
+    let file = dir.join("pid");
+    let script = format!(
+        "echo $$ > {file}; echo '{}'; while :; do echo '{{\"a\":1}}'; done",
+        ready_line(9)
+    );
+    let (page, events) = open_ok(&script).await;
+    let pid = pid_in(&file).await;
+    let full = Instant::now() + Duration::from_secs(30);
+    while events.len() < WAITING_EVENTS {
+        assert!(Instant::now() < full, "no flood");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Time for the reader to wait at the full queue.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(page);
+    // A process that was not waited for is still there for kill(pid, 0).
+    let end = Instant::now() + Duration::from_secs(30);
+    // SAFETY: kill takes two numbers; signal 0 sends nothing.
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(Instant::now() < end, "not reaped");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    drop(events);
+}

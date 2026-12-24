@@ -4,6 +4,16 @@
 // openpty and the settings of a terminal are libc's.
 #![allow(unsafe_code)]
 
+#[cfg(target_os = "linux")]
+#[path = "../../start/tests/support/auth.rs"]
+mod auth;
+#[cfg(target_os = "linux")]
+#[path = "../../mcpkind/tests/common/http.rs"]
+mod http;
+#[cfg(target_os = "linux")]
+#[path = "../../mcpkind/tests/common/mcp.rs"]
+mod mcp;
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -13,6 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use ksp_base::traits::Kinds;
 use ksp_base::{Env, js, started};
 use ksp_screen::{Screen, ScreenOptions};
 use ksp_start::input::Input;
@@ -28,7 +39,19 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 // A stream that keeps what is written, as a terminal of 120 by 24.
 #[derive(Default)]
-struct Kept(Mutex<String>, Stall);
+struct Kept(Mutex<String>, Stall, Fault);
+
+// What the next writes and the size are, for a screen that fails.
+#[derive(Default)]
+struct Fault {
+    // `FAILS` or `PANICS` (once), else 0.
+    next: AtomicUsize,
+    // Columns in place of 120, so that a resize draws again.
+    columns: AtomicUsize,
+}
+
+const FAILS: usize = 1;
+const PANICS: usize = 2;
 
 // While set, a write waits, as to a terminal that nobody reads.
 #[derive(Default)]
@@ -50,6 +73,14 @@ impl Kept {
 
 impl Stream for Kept {
     fn write(&self, text: &str) -> std::io::Result<()> {
+        match self.2.next.load(Ordering::SeqCst) {
+            FAILS => return Err(std::io::Error::other("the terminal takes nothing")),
+            PANICS => {
+                self.2.next.store(0, Ordering::SeqCst);
+                panic!("a fault of the drawing");
+            }
+            _ => {}
+        }
         let mut stalled = self.1.set.lock().unwrap_or_else(PoisonError::into_inner);
         while *stalled {
             stalled = self.1.ended.wait(stalled).unwrap_or_else(PoisonError::into_inner);
@@ -62,7 +93,10 @@ impl Stream for Kept {
         true
     }
     fn columns(&self) -> Option<u64> {
-        Some(120)
+        match self.2.columns.load(Ordering::SeqCst) {
+            0 => Some(120),
+            columns => u64::try_from(columns).ok(),
+        }
     }
     fn rows(&self) -> Option<u64> {
         Some(24)
@@ -170,6 +204,10 @@ struct Running {
 }
 
 fn run(world: &World) -> Running {
+    run_with(world, ksp_kinds::all(), |_| {})
+}
+
+fn run_with(world: &World, kinds: Kinds, adjust: impl FnOnce(&mut Host)) -> Running {
     let terminal = Terminal::new();
     let (out, err) = (Arc::new(Kept::default()), Arc::new(Kept::default()));
     let io = Io {
@@ -178,7 +216,7 @@ fn run(world: &World) -> Running {
     };
     let input = Input::from_fd(terminal.side.as_raw_fd());
     let signals = ProcessSignals::listen().expect("listen");
-    let kinds = Arc::new(ksp_kinds::all());
+    let kinds = Arc::new(kinds);
     let screen = Arc::new(Screen::new(ScreenOptions {
         io: io.clone(),
         env: world.env.clone(),
@@ -194,6 +232,7 @@ fn run(world: &World) -> Running {
     host.terminal = Some(screen.terminal());
     let as_host: Arc<dyn ScreenHost> = screen.clone();
     host.screen = Some(as_host);
+    adjust(&mut host);
     let options = StartOptions {
         all: true,
         ..StartOptions::default()
@@ -396,4 +435,242 @@ async fn the_screen_closes_and_drops_without_a_start() {
     assert!(terminal.raw());
     drop(screen);
     assert!(!terminal.raw());
+}
+
+// A browser login of an mcp target at a reconnect, with the stand-ins of the MCP server and of the authorization
+// server. The store is one of a passphrase, which a Mac has not.
+#[cfg(target_os = "linux")]
+mod login {
+    use super::*;
+
+    use std::sync::atomic::AtomicBool;
+
+    use ksp_base::http::{Fetch, FetchError, FetchRequest, Reply};
+    use ksp_base::traits::{Boxed, Hook};
+    use ksp_mcpkind::kind::McpKind;
+    use ksp_wire::control::{Asked, Message, ask_control};
+
+    // While `reachable` is off nothing is reached.
+    struct Network {
+        reachable: AtomicBool,
+        there: http::Loopback,
+    }
+
+    impl Fetch for Network {
+        fn fetch<'a>(&'a self, request: FetchRequest<'a>) -> Boxed<'a, Result<Reply, FetchError>> {
+            Box::pin(async move {
+                if !self.reachable.load(Ordering::SeqCst) {
+                    return Err(FetchError {
+                        reason: Some("the connection was refused"),
+                    });
+                }
+                self.there.fetch(request).await
+            })
+        }
+    }
+
+    // What a browser asks of an address on this machine: where it is sent on to.
+    fn get(address: &str) -> Option<String> {
+        use std::io::Read;
+        let rest = address.strip_prefix("http://").expect("an address of this machine");
+        let (host, path) = rest.split_once('/').expect("a path");
+        let mut connection = std::net::TcpStream::connect(host).expect("the server");
+        write!(
+            connection,
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nconnection: close\r\n\r\n"
+        )
+        .expect("asked");
+        let mut answer = Vec::new();
+        connection.read_to_end(&mut answer).ok();
+        String::from_utf8_lossy(&answer).lines().find_map(|line| {
+            let (name, value) = line.split_once(": ")?;
+            name.eq_ignore_ascii_case("location").then(|| value.to_owned())
+        })
+    }
+
+    // Plays the user's browser.
+    fn browse(address: &str) {
+        let address = address.to_owned();
+        std::thread::spawn(move || {
+            if let Some(back) = get(&address) {
+                get(&back);
+            }
+        });
+    }
+
+    // A reconnect whose login writes the store from a spawned task, up to the passphrase question on the bottom line.
+    struct AtTheQuestion {
+        running: Running,
+        world: World,
+        sent: Arc<Mutex<Vec<String>>>,
+        asked: tokio::task::JoinHandle<Asked>,
+        _servers: (auth::AuthServer, mcp::McpHttp),
+    }
+
+    async fn at_the_question() -> AtTheQuestion {
+        let auth = auth::AuthServer::new(json!({})).await;
+        let tools = json!([{"name": "get_issue", "description": "Get one issue",
+            "inputSchema": {"type": "object", "properties": {}}}]);
+        let server = mcp::McpHttp::new(json!({"tools": tools, "oauth": {"authServer": auth.issuer}})).await;
+        let given = auth.giver();
+        server.tokens.lock().unwrap_or_else(PoisonError::into_inner).accept =
+            Some(Box::new(move |token: &str| given().iter().any(|one| one == token)));
+        let world = World::new(&json!({
+            "targets": {
+                "ssh": [{ "name": "web1", "host": "web1.example.com", "allow": ["uptime"] }],
+                "mcp": [{ "name": "cloudflare", "url": server.url, "login": "oauth", "allow": ["get_issue"] }]
+            }
+        }));
+        let network = Arc::new(Network {
+            reachable: false.into(),
+            there: http::Loopback::default(),
+        });
+        let mut kinds = ksp_kinds::all();
+        kinds.0.retain(|kind| kind.names().key != "mcp");
+        kinds.0.push(Arc::new(McpKind::new(network.clone())));
+        let opener: Hook = Arc::new(browse);
+        let running = run_with(&world, kinds, |host| host.hooks.open_browser = Some(opener));
+        running.shows("the browser login failed").await;
+        running.shows(" following").await;
+        network.reachable.store(true, Ordering::SeqCst);
+
+        // As `ksproxy reconnect cloudflare` does.
+        let socket = ksp_base::paths::control_socket_path(&world.env).expect("the socket");
+        let sent: Arc<Mutex<Vec<String>>> = Arc::default();
+        let keep = sent.clone();
+        let asked = tokio::spawn(async move {
+            ask_control(&socket, "cloudflare", |message| {
+                let told = match message {
+                    Message::Login(address) => {
+                        browse(&address);
+                        "login".to_owned()
+                    }
+                    Message::Wait => "wait".to_owned(),
+                    Message::Line(line) | Message::Error(line) => line,
+                    Message::End(_) => return true,
+                };
+                keep.lock().unwrap_or_else(PoisonError::into_inner).push(told);
+                true
+            })
+            .await
+        });
+        running.shows("new passphrase for the ksproxy store").await;
+        // The command was told to look at the terminal before the question was there.
+        let started = Instant::now();
+        while !sent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|one| one == "wait")
+        {
+            assert!(started.elapsed() < DEADLINE, "no wait: {sent:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        AtTheQuestion {
+            running,
+            world,
+            sent,
+            asked,
+            _servers: (auth, server),
+        }
+    }
+
+    // Ctrl-C stops start from the bottom line, as in Node from any mode: Esc is the key that ends the question alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn esc_at_the_passphrase_of_a_store_that_a_reconnect_makes_cancels_only_the_question() {
+        let _one = ONE.lock().await;
+        let AtTheQuestion {
+            mut running,
+            world: _world,
+            sent,
+            asked,
+            _servers,
+        } = at_the_question().await;
+        running
+            .press("\u{1b}", "the login was not remembered: the store is locked")
+            .await;
+        let asked = tokio::time::timeout(DEADLINE, asked)
+            .await
+            .expect("an answer")
+            .expect("no panic");
+        assert_eq!(asked, Asked::End(true));
+        let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(sent, ["login", "wait", "mcp cloudflare UP"]);
+        assert!(!running.done.is_finished(), "start runs on");
+        running.press("q", "stop ksproxy and close every target? y/n").await;
+        running.press("y", LEAVE).await;
+        running.ended().await;
+    }
+
+    // Node runs on its SIGINT before the question that it cancelled is gone on with: nothing of the target is said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ctrl_c_at_the_passphrase_of_a_store_that_a_reconnect_makes_stops_start() {
+        let _one = ONE.lock().await;
+        for _ in 0..5 {
+            let AtTheQuestion {
+                mut running,
+                world,
+                sent,
+                asked,
+                _servers,
+            } = at_the_question().await;
+            running.press("\u{3}", LEAVE).await;
+            let vault = world.dir.join("s/vault/key.json");
+            let err = running.ended().await;
+            tokio::time::timeout(DEADLINE, asked)
+                .await
+                .expect("an answer")
+                .expect("no panic");
+            let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            assert!(!sent.iter().any(|line| line.contains("cloudflare UP")), "{sent:?}");
+            let (_, after) = err.rsplit_once(LEAVE).expect("left");
+            assert!(!after.contains("cloudflare"), "{after:?}");
+            assert!(!vault.exists());
+        }
+    }
+
+    // The end of the screen leaves the question to the stop of start: that stop must come, whichever way the screen ends.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_screen_that_ends_by_its_own_fault_at_that_question_ends_start() {
+        let _one = ONE.lock().await;
+        for fault in ["hang-up", "a write that fails", "a panic in a write"] {
+            let AtTheQuestion {
+                mut running,
+                world,
+                sent,
+                asked,
+                _servers,
+            } = at_the_question().await;
+            let from = Instant::now();
+            match fault {
+                "hang-up" => running.terminal.typing = File::open("/dev/null").expect("nothing"),
+                _ => {
+                    let next = if fault == "a write that fails" { FAILS } else { PANICS };
+                    running.err.2.columns.store(100, Ordering::SeqCst);
+                    running.err.2.next.store(next, Ordering::SeqCst);
+                    running.signals.send(Signal::Resize);
+                }
+            }
+            let ended = tokio::time::timeout(DEADLINE, &mut running.done).await;
+            let ended = ended
+                .unwrap_or_else(|_| panic!("{fault}: start runs on"))
+                .expect("no panic");
+            assert!(
+                from.elapsed() < Duration::from_secs(10),
+                "{fault}: {:?}",
+                from.elapsed()
+            );
+            tokio::time::timeout(DEADLINE, asked)
+                .await
+                .expect("an answer")
+                .expect("no panic");
+            let sent = sent.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            assert!(
+                !sent.iter().any(|line| line.contains("cloudflare UP")),
+                "{fault}: {sent:?}"
+            );
+            assert!(!world.dir.join("s/vault/key.json").exists(), "{fault}");
+            ended.unwrap_or_else(|error| panic!("{fault}: {error}"));
+        }
+    }
 }

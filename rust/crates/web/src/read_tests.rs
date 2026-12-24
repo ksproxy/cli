@@ -279,3 +279,76 @@ fn token_dates_none_a_token_and_a_pipe_or_a_large_file_in_its_place() {
     fifo(&file);
     assert_eq!(token_dates(&env, now), dates("unreadable"));
 }
+
+#[test]
+fn which_call_start_a_call_takes_away() {
+    let logs = Logs::new();
+    let start = |n: u64, id: &str| line(json!({"n": n, "callId": id, "start": true}));
+    let bare_start = line(json!({"n": 4, "start": true}));
+    let text = start(1, "a")
+        + &start(2, "b")
+        + &start(3, "c")
+        + &bare_start
+        + &line(json!({"n": 5, "callId": "b"}))
+        + &line(json!({"n": 6}))
+        + &start(7, "d")
+        + &start(8, "d");
+    let before = text.len();
+    // After the place: a call_start again is no end of a call, a call is.
+    let after = line(json!({"n": 9, "callId": "a", "event": "call_start"}))
+        + &line(json!({"tool": "x", "callId": "c", "n": 10}));
+    let current = logs.write("audit.log", &(text + &after));
+    let found = std::fs::metadata(&current).unwrap();
+    let at = place_text(Place {
+        dev: found.dev(),
+        ino: found.ino(),
+        offset: before as u64,
+    });
+    let lines = older_lines(&logs.file(), &at, 10, item).unwrap().unwrap();
+    assert_eq!(lines, [1, 4, 5, 6, 7, 8]);
+}
+
+#[test]
+fn a_place_at_the_end_of_a_file_is_one_and_digits_with_a_sign_are_none() {
+    let logs = Logs::new();
+    let text = call(1);
+    let current = logs.write("audit.log", &text);
+    let found = std::fs::metadata(&current).unwrap();
+    let (dev, ino, end) = (found.dev(), found.ino(), text.len());
+    let older = |at: String| older_lines(&logs.file(), &at, 10, item).unwrap();
+    assert_eq!(older(format!("{dev}:{ino}:{end}")), Some(vec![1]));
+    for none in [
+        format!("{dev}:{ino}:+0"),
+        format!("+{dev}:{ino}:0"),
+        format!("{dev}:{ino}:"),
+    ] {
+        assert_eq!(older(none.clone()), None, "{none}");
+    }
+}
+
+#[test]
+fn a_file_changed_at_the_very_time_is_not_older_than_it() {
+    let logs = Logs::new();
+    let rotated = logs.write("audit-20261201-100000.log", &call(1));
+    let newer = logs.write("audit-20261202-100000.log", &(line(json!({"event": "session_start"}))));
+    logs.write("audit.log", &call(2));
+    // The newer file holds no session_start that counts for the older one once it is read: take it away.
+    std::fs::write(&newer, call(3)).unwrap();
+    let marker = line(json!({"event": "session_start"}));
+    std::fs::write(logs.file(), marker + &call(2)).unwrap();
+    let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000_000);
+    for file in [&rotated, &newer] {
+        std::fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+    let at = 2_000_000_000_000.0;
+    assert_eq!(
+        read_all(&logs.file(), at).0,
+        [json!(1), json!(3), json!("session_start"), json!(2)]
+    );
+    assert_eq!(read_all(&logs.file(), at + 1.0).0, [json!("session_start"), json!(2)]);
+}

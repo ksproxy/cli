@@ -149,5 +149,6 @@ The checks of the Rust version (`rust/`), while it is built beside the Node vers
 - `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
 - `--locked`: a build that would change `rust/Cargo.lock` fails.
 - `--no-fail-fast`: a failure in one crate does not hide those of the others, so one run on a Mac tells all.
+- No debug information and no files for a next build (`CARGO_PROFILE_DEV_DEBUG`, `CARGO_INCREMENTAL`): the runner builds once, and a failed test still names its file and line. The Mac has 90 minutes, as its tests alone took 34 when they were half as many.
 - On Linux also `cargo deny check` against `rust/deny.toml` (licences, advisories, crates.io as the only source). `cargo install` builds that one version of `cargo-deny` on the runner, a few minutes; no action of another publisher is used. So a new advisory can fail a run whose code did not change.
 - No coverage gate yet: it needs a package that is not installed.
