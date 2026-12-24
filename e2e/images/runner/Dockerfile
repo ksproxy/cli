@@ -78,13 +78,19 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     install -d -o node -g node -m 0755 /srv/shop /srv/notes
 
-# The client of the mssql kind: Microsoft's Go sqlcmd, one program from its release on GitHub. The build secret
-# build_ca is used as for npx above.
+# The client of the mssql kind: Microsoft's Go sqlcmd, one program from its release on GitHub. The release has no
+# checksum file; the sums are the sha256 digests that GitHub shows beside each file of the release v1.11.0. The build
+# secret build_ca is used as for npx above.
 RUN --mount=type=secret,id=build_ca \
     set -eux; \
     if [ -s /run/secrets/build_ca ]; then export CURL_CA_BUNDLE=/run/secrets/build_ca; fi; \
-    case "$(dpkg --print-architecture)" in amd64) arch=amd64 ;; arm64) arch=arm64 ;; *) exit 1 ;; esac; \
+    case "$(dpkg --print-architecture)" in \
+      amd64) arch=amd64 sum=2e41111d2e00782d50b9f8887bf603890af1e85e308708703e4ce27dc3c410e7 ;; \
+      arm64) arch=arm64 sum=9e8540e7d8e6d9941a73846b7cf9bbbe20d20b2abb9b0f0fa43fdc35ea9f157f ;; \
+      *) exit 1 ;; \
+    esac; \
     curl -fsSL -o /tmp/sqlcmd.tar.bz2 "https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-$arch.tar.bz2"; \
+    echo "$sum  /tmp/sqlcmd.tar.bz2" | sha256sum -c -; \
     tar -xjf /tmp/sqlcmd.tar.bz2 -C /usr/local/bin sqlcmd; \
     rm /tmp/sqlcmd.tar.bz2
 

@@ -7,7 +7,7 @@ import { tunnelRoute, validateInventory } from '../src/inventory.js';
 import { inventory } from '../e2e/driver/inventory.js';
 import { PROJECT_INVENTORY as TUNNEL_PROJECT } from '../e2e/driver/tunnels.js';
 import { PROJECT_INVENTORY as PASSWORD_PROJECT } from '../e2e/driver/ssh-password.js';
-import { MSSQL_INVENTORY } from '../e2e/driver/mssql-inventory.js';
+import { MSSQL_INVENTORY, mssqlInventory } from '../e2e/driver/mssql-inventory.js';
 
 // The e2e servers cannot run without Docker, but the inventories that the driver writes must load with the real
 // validator, so that a target under the wrong kind or a bad passwordEnv fails here and not in a run of scripts/e2e.sh.
@@ -135,4 +135,12 @@ test('every file that the runner image copies from the repository is let into it
     .flatMap((line) => line.split(/\s+/).slice(1).filter((word) => !word.startsWith('--')).slice(0, -1));
   assert.ok(sources.length > 5, sources.join(' '));
   assert.deepEqual(sources.filter((source) => !allowed.some((entry) => source === entry || source.startsWith(`${entry}/`))), []);
+});
+
+// The driver of group m also runs on a machine that has the two servers on ports of its own and no ssh server.
+test('the inventory of the mssql group on a machine: the servers at the given addresses, and no tunnel without a route', () => {
+  const targets = validateInventory(mssqlInventory({ E2E_MSSQL: '127.0.0.1:11433', E2E_MSSQL_FORCED: '127.0.0.1:11434', E2E_NO_TUNNEL: '1' })).mssql;
+  assert.equal(targets.some((t) => t.name === 'ms-tunnel'), false);
+  const address = (name) => targets.filter((t) => t.name === name).map((t) => `${t.host}:${t.port}`)[0];
+  assert.deepEqual([address('ms-verify'), address('ms-forced-none')], ['127.0.0.1:11433', '127.0.0.1:11434']);
 });

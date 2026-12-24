@@ -9,11 +9,16 @@ import path from 'node:path';
 import { doctor } from './doctor.js';
 import { Checks, StdioClient, clip } from './lib.js';
 import { startPlain } from './session.js';
-import { CA_FILE, MSSQL_INVENTORY, OTHER_CA_FILE } from './mssql-inventory.js';
+import { fileURLToPath } from 'node:url';
+import { CA_FILE, OTHER_CA_FILE, mssqlInventory } from './mssql-inventory.js';
 
 const HOME = os.homedir();
 const CERT = "the server's TLS certificate did not verify";
-const secretFile = (name) => fs.readFileSync(path.join('/secrets', name), 'utf8').trim();
+const SECRETS = process.env.E2E_SECRETS ?? '/secrets';
+const inventory = mssqlInventory(process.env);
+const TUNNEL = inventory.mssql.some((target) => target.name === 'ms-tunnel');
+const tunnelled = (names) => names.filter((name) => TUNNEL || name !== 'ms-tunnel');
+const secretFile = (name) => fs.readFileSync(path.join(SECRETS, name), 'utf8').trim();
 const env = {
   MSSQL_RO_PASSWORD: secretFile('mssql_ro_password'),
   MSSQL_RW_PASSWORD: secretFile('mssql_rw_password'),
@@ -24,18 +29,18 @@ const seen = (name, text) => process.stdout.write(`SEEN ${name}:\n${String(text)
 const texts = [];
 
 fs.mkdirSync(path.dirname(CA_FILE), { recursive: true, mode: 0o700 });
-fs.copyFileSync('/secrets/ca.crt', CA_FILE);
-fs.copyFileSync('/secrets/other_ca.crt', OTHER_CA_FILE);
+fs.copyFileSync(path.join(SECRETS, 'ca.crt'), CA_FILE);
+fs.copyFileSync(path.join(SECRETS, 'other_ca.crt'), OTHER_CA_FILE);
 const config = path.join(HOME, '.config', 'ksproxy');
 fs.mkdirSync(config, { recursive: true, mode: 0o700 });
-fs.writeFileSync(path.join(config, 'inventory.json'), `${JSON.stringify({ targets: MSSQL_INVENTORY }, null, 2)}\n`, { mode: 0o600 });
+fs.writeFileSync(path.join(config, 'inventory.json'), `${JSON.stringify({ targets: inventory }, null, 2)}\n`, { mode: 0o600 });
 
 checks.begin('mssql: the client');
 const version = spawnSync('sqlcmd', ['--version'], { encoding: 'utf8' });
 seen('sqlcmd --version', `${version.stdout}${version.stderr}`);
 
 checks.begin('mssql: doctor, each target');
-const OK = ['ms-verify', 'ms-require', 'ms-none', 'ms-rw', 'ms-tunnel', 'ms-forced-require'];
+const OK = tunnelled(['ms-verify', 'ms-require', 'ms-none', 'ms-rw', 'ms-tunnel', 'ms-forced-require']);
 for (const name of OK) {
   const ran = await doctor([name], env);
   texts.push(ran.text);
@@ -78,10 +83,10 @@ seen('a row of two columns, -y 0', JSON.stringify(first.text));
 checks.check('the marker line is cut', !first.text.includes('ksproxy-end-'), first.text);
 await ran('ms-require', 'select id, name from dbo.orders where id = 7', row);
 await ran('ms-none', 'select id, name from dbo.orders where id = 7', row);
-await ran('ms-tunnel', 'select id, name from dbo.orders where id = 7', row);
+if (TUNNEL) await ran('ms-tunnel', 'select id, name from dbo.orders where id = 7', row);
 // What the server says of its own side of each connection.
 const ENCRYPTED = 'select encrypt_option from sys.dm_exec_connections where session_id = @@spid';
-for (const [name, option] of [['ms-verify', 'TRUE'], ['ms-require', 'TRUE'], ['ms-tunnel', 'TRUE'], ['ms-none', 'FALSE']]) {
+for (const [name, option] of [['ms-verify', 'TRUE'], ['ms-require', 'TRUE'], ['ms-none', 'FALSE'], ...(TUNNEL ? [['ms-tunnel', 'TRUE']] : [])]) {
   await ran(name, ENCRYPTED, (text) => text.includes(`\n${option}`), `${name}: encrypt_option is ${option}`);
 }
 await refused('ms-verify', 'delete from dbo.orders where id = 7', 'this target is read-only');
@@ -121,10 +126,10 @@ for (const [name, value] of Object.entries(env)) {
 }
 
 checks.begin('mssql: the SERVER texts of the reader');
-const server = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '/opt/ksproxy/test/mssql-server.test.js'], {
+const server = spawnSync(process.execPath, ['--test', '--test-reporter=spec', fileURLToPath(new URL('../../test/mssql-server.test.js', import.meta.url))], {
   encoding: 'utf8',
   env: {
-    PATH: process.env.PATH, HOME, LANG: 'C.UTF-8', KSPROXY_TEST_MSSQL: 'mssql:1433', KSPROXY_TEST_MSSQL_PASSWORD: secretFile('mssql_test_password'),
+    PATH: process.env.PATH, HOME, LANG: 'C.UTF-8', KSPROXY_TEST_MSSQL: process.env.E2E_MSSQL ?? 'mssql:1433', KSPROXY_TEST_MSSQL_PASSWORD: secretFile('mssql_test_password'),
   },
 });
 process.stdout.write(`${server.stdout}${server.stderr}`);
