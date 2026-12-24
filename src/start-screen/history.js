@@ -12,7 +12,8 @@ export const HISTORY_ROWS = 500;
 // The screen cuts a row at its own width.
 const WHOLE = 100000;
 // The events whose text ksproxy writes in one form, with counts or with the address that it listens on. Every other line
-// of a target or of CLOSING can hold any text of a program or a server, so an earlier row shows none of it.
+// of a target or of CLOSING can hold any text of a program or a server, so an earlier row shows none of it, except an UP
+// row, which keeps its description and count (with -v, and in its box).
 const KEEPS_TEXT = new Set(['session_start', 'session_end', 'session_exposed', 'session_unexposed']);
 // What ksproxy portforward writes of a port: start shows no row for it.
 const NO_ROW = new Set([PORT_OPEN_EVENT, PORT_CLOSE_EVENT]);

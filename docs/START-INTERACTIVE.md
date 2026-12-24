@@ -129,11 +129,10 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 
 - **What they are.** The last 500 rows of the log files from before this `start`, of every project that it runs. Several projects are merged by time.
 - **How they read.** As the rows of this run, with the date before the time.
-- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it.
-- **No server name.** The reason of a refused call never names the first server of a tunnel.
+- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it. An `UP` row is the exception: it keeps its description and count (with `-v`, and in its box).
 - **Not shown.** The ports of `ksproxy portforward`, and a line with a field of a wrong type.
 - **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `g` pass it by. A search keeps it and does not count it.
-- **The other keys** work on an earlier row as on any row. Its box shows what the log file holds, with the date in the title.
+- **The other keys** work on an earlier row as on any row. The box of an earlier call shows what the log file holds. The box of every earlier row has the date in its title.
 - **New rows** of this run still arrive below, and `f` follows them.
 - **`h` again** takes the earlier rows away.
 - **No earlier rows.** A log that is missing, empty or unreadable gives `no earlier rows in the log` on the bottom line.
