@@ -3,6 +3,9 @@
 
 mod common;
 
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
+
 use common::{Tunneled, object, opened};
 use ksp_base::traits::{CallCtx, CheckCtx, Checkup, Kind, Opened, Performed};
 use ksp_base::{Env, js};
@@ -556,9 +559,8 @@ async fn the_doctor_of_rabbitmq() {
 
 #[tokio::test]
 async fn a_doctor_with_no_service_no_answer_or_a_stop() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
-    let port = listener.local_addr().expect("an address").port();
-    drop(listener);
+    // A port that stays without a service: one that the system gave and got back can go to another test at once.
+    let port = ports::free_port();
     let secrets = env(&[("U", USER), ("P", SECRET)]);
     for (kind, name) in [(&ELASTICSEARCH, "elasticsearch"), (&RABBITMQ, "rabbitmq")] {
         let held = service_target(name, port, BASIC);
