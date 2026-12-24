@@ -129,6 +129,7 @@ ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a por
 
 - **`:dedicated`** keeps a shared server from sending the client to another address, past a tunnel.
 - **Never plain by accident.** With `tls`, a server that does not speak TLS, or does not finish the second handshake, fails the call.
+- **No redirect.** With `tls`, ksproxy ends the connection when the listener answers with a redirect, which would lead `sqlplus` to another address without TLS.
 - **No wallet.** `sqlplus` takes only an Oracle wallet, not a CA file, so the client of ksproxy checks the certificate.
 - **A client certificate** is not supported: the listener must not ask for one.
 
@@ -144,7 +145,7 @@ ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a por
 
 ## The question when the target opens
 
-`ksproxy start` and `ksproxy doctor` run `select banner from v$version` once. A user that may only connect can run it. `ksproxy doctor` checks with `select 1 from dual` and names the `ORA-` code of a failure.
+`ksproxy start` and `ksproxy doctor` run `select banner from v$version` once. A user that may only connect can run it. `ksproxy doctor` checks with `select 1 from dual` and names the `ORA-` code of a failure, such as `authentication failed; ORA-01017`.
 
 ```sh
 ksproxy doctor erp-db

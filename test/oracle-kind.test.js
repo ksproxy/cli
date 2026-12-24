@@ -135,8 +135,8 @@ test('credentials take a user and a password, and no connection string', () => {
 });
 
 test('the opening line names the target and the mode', () => {
-  assert.equal(oracle.openingMessage(one()), 'agent_ro@db1.example.com:1521/ERPPDB1, read-only, TLS off');
-  assert.equal(oracle.openingMessage(one({ readOnly: false })), 'agent_ro@db1.example.com:1521/ERPPDB1, read-write, TLS off');
+  assert.equal(oracle.openingMessage(one()), 'agent_ro@db1.example.com:1521/ERPPDB1, read-only');
+  assert.equal(oracle.openingMessage(one({ readOnly: false })), 'agent_ro@db1.example.com:1521/ERPPDB1, read-write');
 });
 
 test('the program is sqlplus, or the one in KSPROXY_SQLPLUS', async () => {
@@ -233,8 +233,8 @@ test('the doctor check asks select 1 from dual, and names the ORA- code of a fai
   const program = standIn();
   assert.deepEqual(await oracle.doctor({ target: one(), program }, ctxOf(world())), { ok: true, detail: 'select 1 from dual answered' });
   const bad = path.join(tempDir('ks-sqlplus-'), 'sqlplus');
-  fs.writeFileSync(bad, `#!${process.execPath}\nprocess.stdout.write('ERROR:\\nORA-01017: invalid credential\\n'); process.exit(1);\n`, { mode: 0o700 });
-  assert.deepEqual(await oracle.doctor({ target: one(), program: bad }, ctxOf(world())), { ok: false, detail: 'oracle exited with code 1; ORA-01017' });
+  fs.writeFileSync(bad, `#!${process.execPath}\nprocess.stdout.write('ERROR:\\nORA-01017: invalid credential or not authorized; logon denied\\n'); process.exit(1);\n`, { mode: 0o700 });
+  assert.deepEqual(await oracle.doctor({ target: one(), program: bad }, ctxOf(world())), { ok: false, detail: 'authentication failed; ORA-01017' });
   fs.writeFileSync(bad, `#!${process.execPath}\nprocess.exit(3);\n`, { mode: 0o700 });
   assert.deepEqual(await oracle.doctor({ target: one(), program: bad }, ctxOf(world())), { ok: false, detail: 'oracle exited with code 3' });
 });
@@ -309,6 +309,8 @@ test('the notes for the agent and the tool', () => {
   assert.ok(notes.includes('### Oracle target `erp-db`'), notes);
   assert.ok(notes.includes('- Read-only: the statement runs in a read-only transaction, and a statement that changes data or the schema is refused.'), notes);
   assert.ok(notes.includes('at most 4000 bytes'), notes);
+  assert.ok(notes.includes('- One statement of plain SQL on one line: a `;` only at the very end, no comments, no backslash outside a quoted text, no prefixed strings such as `q\'[...]\'`. Quote a string with single quotes and double a quote inside it. `$` and `#` may stand inside a name (`v$session`).'), notes);
+  assert.ok(!notes.includes('no `$`'), notes);
   assert.equal(oracle.tool.name, 'oracle_query');
   assert.equal(oracle.label, 'ora');
   assert.equal(oracle.flag, undefined);

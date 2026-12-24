@@ -4,10 +4,10 @@ import { InventoryError } from '../../checks.js';
 import { sqlplusBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
 import {
-  blockRuleWarnings, blockedStatement, decideStatement, sqlServiceKind, statementFieldWarnings, writesData,
+  sqlServiceKind, writesData,
 } from '../engines/sql-service.js';
 import {
-  ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, readStatement, sequenceNextAt, sqlRuleWarnings,
+  ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, sequenceNextAt,
 } from '../engines/sql.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
@@ -55,8 +55,6 @@ function oracleWriting(words) {
   if (sequenceNextAt(words).length > 0) return 'nextval';
   return writesData(words) ? words[0] : undefined;
 }
-
-const rules = { findings: () => [], writing: oracleWriting, dialect: DIALECT };
 
 // What sqlplus would not run as it is read, on every target and whatever the rules say: a first word of its own, and a
 // line that is too long for it, which it drops or cuts. Gives an AllowError, or null.
@@ -154,7 +152,10 @@ function passwordProblem(target, program, { secrets }) {
   };
 }
 
-// The ORA- code of a failed check, which sqlplus prints on its standard output, where the verdict does not look.
+// The text of a failed run that says why: sqlplus prints its errors on standard output, ksproxy's relay on standard error.
+const errorText = ({ stdout, stderr }) => stderr || stdout;
+
+// The ORA- code of a failed check, added to the detail of the doctor check.
 const serverCode = (target, program, result) => (result.exitCode === 0 ? null : SERVER_CODE.exec(result.stdout)?.[0] ?? null);
 
 function checkUser(value, at) {
@@ -199,7 +200,9 @@ const base = sqlServiceKind({
   tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
   relay: (target) => target.tls !== 'off',
   secondHandshake: oracleSecondHandshake,
-  findings: rules.findings,
+  findings: () => [],
+  writing: oracleWriting,
+  errorText,
   program: (target, env) => sqlplusBin(env),
   programEnv: oracleProgramEnv,
   invocation: oracleInvocation,
@@ -212,8 +215,9 @@ const base = sqlServiceKind({
   cleanStdout: oracleCleanStdout,
   notHolding: [],
   printedForms: (password) => jsonForms([password]),
+  textLine: () => '- One statement of plain SQL on one line: a `;` only at the very end, no comments, no backslash outside a quoted text, no prefixed strings such as `q\'[...]\'`. Quote a string with single quotes and double a quote inside it. `$` and `#` may stand inside a name (`v$session`).',
   notes: [
-    `- Oracle: write the statement on one line, at most ${ORACLE_LINE_BYTES} bytes with its \`;\`. \`$\` and \`#\` may stand inside a name (\`v$session\`). Only a statement that sqlplus sends to the database runs: no PL/SQL block and no command of sqlplus such as DESCRIBE. A read-only target takes SELECT and WITH only, without FOR UPDATE and without NEXTVAL.`,
+    `- Oracle: the line is at most ${ORACLE_LINE_BYTES} bytes with its \`;\`. Only a statement that sqlplus sends to the database runs: no PL/SQL block and no command of sqlplus such as DESCRIBE. A read-only target takes SELECT and WITH only, without FOR UPDATE and without NEXTVAL.`,
     '- The result is CSV with a line of column names; a value may run over several lines.',
   ],
   tool: { name: 'oracle_query' },
@@ -221,22 +225,11 @@ const base = sqlServiceKind({
 
 export default {
   ...base,
-  ruleWarnings(target) {
-    return [...sqlRuleWarnings(target.allow, DIALECT), ...statementFieldWarnings(target, rules), ...blockRuleWarnings(target, DIALECT)];
-  },
-  // As the shared kind decides, with the refusals of sqlplus and what oracle counts as writing on a read-only target.
+  // As the shared kind decides, then the refusals of sqlplus, for a statement that the reader and the block list passed.
   decide(target, input) {
-    let words;
-    try {
-      words = readStatement(input, DIALECT);
-    } catch {
-      return base.decide(target, input);
-    }
-    const blocked = blockedStatement(words, target, DIALECT);
-    if (blocked !== null) return blocked;
-    const refusal = sqlplusRefusal(words, input);
-    if (refusal !== null) return markedWith({ allowed: false, reason: refusal.message, short: refusal.short }, () => readerTrace(refusal));
-    const { decision } = decideStatement(words, target, { ...rules, found: [] });
-    return { ...decision, argv: words };
+    const decision = base.decide(target, input);
+    if (decision.argv === undefined) return decision;
+    const refusal = sqlplusRefusal(decision.argv, input);
+    return refusal === null ? decision : markedWith({ allowed: false, reason: refusal.message, short: refusal.short }, () => readerTrace(refusal));
   },
 };

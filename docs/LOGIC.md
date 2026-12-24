@@ -19352,20 +19352,17 @@ A file on a server has no program and no protected list in its record, only `onS
 
 ## src/kinds/oracle/index.js
 
-The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its default export is that kind with its own `decide` and `ruleWarnings`.
+The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its choices `writing` (`oracleWriting`), `errorText` (standard error, else standard output, where `sqlplus` prints) and `textLine` replace those of `sql-service.js`. Its default export is that kind with its own `decide`.
 
-### decide and ruleWarnings
+### decide
 
 ```mermaid
 flowchart TD
-    D1["decide of the statement"] --> D2{"readStatement reads it?"}
-    D2 -->|"no"| D3["decide of sqlServiceKind: the refusal of the reader"]
-    D2 -->|"yes"| D4{"blockedStatement?"}
-    D4 -->|"yes"| D5["refused: blocked"]
-    D4 -->|"no"| D6{"sqlplusRefusal: a first word of sqlplus, or a long line?"}
-    D6 -->|"yes"| D7["refused, whatever the rules say"]
-    D6 -->|"no"| D8["decideStatement with no fixed list and oracleWriting"]
-    W1["ruleWarnings"] --> W2["sqlRuleWarnings, statementFieldWarnings with oracleWriting, blockRuleWarnings"]
+    D1["decide of sqlServiceKind: the reader, the block list, the rules and read-only with oracleWriting"] --> D2{"it gave the words: the reader and the block list passed?"}
+    D2 -->|"no"| D3["its decision"]
+    D2 -->|"yes"| D4{"sqlplusRefusal: a first word of sqlplus, or a long line?"}
+    D4 -->|"yes"| D5["refused, whatever the rules say"]
+    D4 -->|"no"| D3
 ```
 
 `startsOnServer` says whether the words start with one of `ORACLE_SERVER_STARTS`. `checkUser` takes the names of Oracle, unquoted or in double quotes. `statementLine` is the statement trimmed, without its last `;`, then one `;`: the line that `sqlplus` gets and whose bytes `sqlplusRefusal` counts against `ORACLE_LINE_BYTES`.
