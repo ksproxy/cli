@@ -594,3 +594,16 @@ test('without a platform the hooks take that of the process', async () => {
   const target = one({ caFile: fileURLToPath(import.meta.url) });
   assert.deepEqual(mssql.forCheck(target, {}), process.platform === 'darwin' ? { refusal: MAC_CA } : { target });
 });
+
+test('each condition of an exempt word is needed', () => {
+  refusedFor('alter ...', 'drop', 'alter role r drop u');
+  refusedFor('alter ...', 'add', 'alter table t alter column a add constraint k default 0');
+  refusedFor('alter ...', 'if', 'alter table t drop column if (select 1) select 2');
+  refusedFor('create ...', 'alter', 'create or alter table t (a int)');
+  refusedFor('drop ...', 'if', 'drop table if (select 1) select 2', 'drop if exists (select 1) select 2');
+});
+
+test('IF EXISTS passes only right after the one phrase that names the kind of object', () => {
+  refusedFor('drop ...', 'if', 'drop table data if exists (select 1) select 2', 'drop view source if exists (select 1) select 2', 'drop data if exists (select 1) select 2');
+  runs('drop ...', 'drop external data source if exists s', 'drop external file format if exists f', 'drop security policy if exists p', 'drop partition scheme if exists s', 'drop partition function if exists f', 'drop xml schema collection if exists c', 'drop external table if exists t');
+});
