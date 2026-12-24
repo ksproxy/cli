@@ -316,7 +316,7 @@ port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs
 | start-web-secrets | 12 | start |  |
 | start-web | 19 | commands, ksproxy, start |  |
 | start | 24 | start |  |
-| started | 48 | base, commands, kube, ksproxy, local, mcpkind, ssh | not written, with the reason in base/CASES.md: a list that cannot be taken over, a `ps` that cannot list or tell, another process that removes the old list |
+| started | 48 | base, commands, kube, ksproxy, local, mcpkind, ssh | not written, with the reason in base/CASES.md: another process that removes the old list |
 | steady | 3 | - | left out: tests the harness of the JavaScript tests |
 | target-count | 5 | base |  |
 | terminal | 54 | base, secrets |  |

@@ -1252,6 +1252,129 @@ mod tests {
         assert!(files(&env).is_empty());
     }
 
+    // test/started.test.js: a file that cannot be taken over is left, and so are its programs. Root writes into every
+    // folder, so this shows nothing there.
+    #[tokio::test]
+    async fn a_list_that_cannot_be_taken_over_is_left_with_its_programs() {
+        // SAFETY: geteuid takes nothing and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let env = new_env("locked");
+        let mut programs = Programs::default();
+        let pid = programs.sleeper(true, false, &[]);
+        let file = leftover(&env, &[entry(pid)]);
+        // A temporary file that cannot be removed either is left.
+        let temporary = format!("{}/{}-0a1b2c3d.json.1.ab.tmp", folder(&env), dead_pid());
+        std::fs::write(&temporary, "").unwrap();
+        let mode = |mode| std::fs::set_permissions(folder(&env), std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o500);
+        let lines = look(&env, 300).await;
+        mode(0o700);
+        assert!(lines.is_empty(), "{lines:?}");
+        assert!(programs.runs(pid));
+        assert!(std::path::Path::new(&file).exists() && std::path::Path::new(&temporary).exists());
+    }
+
+    /// Run by `look_with_path` as a process of its own, whose PATH has another `ps` or none: it looks once.
+    #[tokio::test]
+    async fn helper_that_looks() {
+        if std::env::var_os("KSP_STARTED_LOOK").is_none() {
+            return;
+        }
+        let env: Env = std::env::vars_os()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+            .collect();
+        for line in look(&env, 300).await {
+            println!("\nline {line}");
+        }
+        println!("\nlooked");
+    }
+
+    /// The lines of a look by a process whose PATH is `dir` alone.
+    fn look_with_path(env: &Env, dir: &str) -> Vec<String> {
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "started::tests::helper_that_looks",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .envs(env)
+            .env("PATH", dir)
+            .env("KSP_STARTED_LOOK", "1")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && out.lines().any(|line| line == "looked"),
+            "{out}"
+        );
+        out.lines()
+            .filter_map(|line| line.strip_prefix("line ").map(Into::into))
+            .collect()
+    }
+
+    // A folder of its own for the PATH of a look, with this `ps` in it, or with none.
+    fn path_with(env: &Env, ps: Option<&str>) -> String {
+        let dir = format!("{}-path", env["KSPROXY_STATE_DIR"]);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(script) = ps {
+            let file = format!("{dir}/ps");
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        dir
+    }
+
+    // test/started.test.js: a helper that ps cannot list is not said, and nothing is signalled
+    #[test]
+    fn a_helper_that_ps_cannot_list_is_not_said() {
+        let env = new_env("nolist");
+        let mut leader = Command::new("/bin/sh")
+            .args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"])
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = String::new();
+        std::io::Read::read_to_string(leader.stdout.as_mut().unwrap(), &mut out).unwrap();
+        leader.wait().unwrap();
+        let helper: i32 = out.trim_ascii().parse().unwrap();
+        leftover(
+            &env,
+            &[json!({"pid": leader.id(), "startedAt": 0, "program": "sh", "group": true})],
+        );
+        // It prints the helper and fails: what a `ps` that failed printed is not taken.
+        let ps = format!("#!/bin/sh\necho '{helper} {} S sleep'\nexit 1\n", leader.id());
+        let lines = look_with_path(&env, &path_with(&env, Some(&ps)));
+        let runs = !pid_gone(helper);
+        signal(helper, libc::SIGKILL).ok();
+        assert!(lines.is_empty(), "{lines:?}");
+        assert!(runs);
+    }
+
+    // test/started.test.js: when ps cannot tell, nothing is ended
+    #[test]
+    fn without_a_ps_nothing_is_ended() {
+        let env = new_env("nops");
+        let mut programs = Programs::default();
+        let led = programs.sleeper(true, false, &[]);
+        let proxy = programs.sleeper(false, false, &["x", "proxy", "y"]);
+        leftover(
+            &env,
+            &[
+                entry(led),
+                with(entry(proxy), json!({"group": false, "program": "kubectl"})),
+            ],
+        );
+        let lines = look_with_path(&env, &path_with(&env, None));
+        assert!(lines.is_empty(), "{lines:?}");
+        // A signal would have ended them at once; give it the time to show.
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(programs.runs(led) && programs.runs(proxy));
+    }
+
     /// Run by the tests below as a process of its own: it lists a program and does what `how` says.
     #[test]
     fn helper_with_a_list() {
