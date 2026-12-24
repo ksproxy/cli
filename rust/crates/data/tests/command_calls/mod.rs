@@ -151,7 +151,9 @@ pub fn call(function: &str, a: &[Value]) -> Result<Value, String> {
             };
             Value::Object(CommandKind.record(&opened(first), &ctx))
         }
-        "downMessage" => CommandKind.down_message(&target(), "", &Opened::default()).into(),
+        "downMessage" => CommandKind
+            .down_message(&target(), text(second), &Opened::default())
+            .into(),
         "resolveProgram" => match ksp_base::command::resolve_program(text(first), &env(second)) {
             Ok(program) => json!({ "program": program }),
             Err(error) => json!({ "error": error }),
