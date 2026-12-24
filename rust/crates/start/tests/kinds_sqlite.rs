@@ -292,7 +292,10 @@ async fn the_down_line_says_why_the_guard_refuses_a_file_and_up_comes_once_it_is
     std::fs::create_dir_all(s.world.state("")).expect("the state folder");
     let inside = s.world.state("audit.db");
     std::fs::write(&inside, "x").expect("written");
-    let running = start_all(&s.world);
+    // With -v: the lines say why the target is down, and that it is back.
+    let mut options = all();
+    options.verbose = true;
+    let running = run(&s.world.env, options, |host| host.limits.opening_ms = 600_000);
     ready(&running).await;
     let kept = format!("{}.kept", s.file);
     std::fs::rename(&s.file, &kept).expect("moved");

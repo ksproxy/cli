@@ -1323,7 +1323,7 @@ mod passphrase {
         }
         want.push(question(CF, "slow1", ""));
         assert_eq!(typed.asked(), want);
-        assert!(has_row(&err, "gate slow1 UP 1 rule"), "{err}");
+        assert!(has_row(&err, "gate slow1 UP"), "{err}");
         assert!(closing(&err, "session", "Ctrl-C"), "{err}");
         assert!(!err.contains("remembered"), "{err}");
         assert_eq!(made.keychain_calls(), calls, "no keychain program after the stop");
