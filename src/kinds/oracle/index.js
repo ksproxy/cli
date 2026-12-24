@@ -37,6 +37,54 @@ const MARK_LINE = /^ksproxy-done-[0-9a-f]{32}$/;
 const MARK_AT_END = /(^|\n)ksproxy-done-[0-9a-f]{32}\r?\n?\s*$/;
 const SERVER_CODE = /ORA-\d{5}/;
 
+// A database whose character set is not Unicode turns some characters into a quote when it reads a statement, so that a
+// quoted text can end in another place than ksproxy sees. The server is asked at open which they are: its character set
+// (a row CS...) and each code point from 128 on that it turns into ' or " (a row Q...), a character above U+FFFF as
+// its two halves. A database with AL32UTF8 or UTF8 is asked for none. unistr takes the code point whatever the national
+// character set is.
+const ASCII_END = 128;
+const CODE_POINTS = 0x110000 - ASCII_END;
+const UNICODE_SETS = "('AL32UTF8', 'UTF8')";
+const CHARACTER_SET = "from nls_database_parameters where parameter = 'NLS_CHARACTERSET'";
+const HIGH = "to_char(case when n < 65536 then n else 55296 + trunc((n - 65536) / 1024) end, 'FM0XXX')";
+const LOW = "case when n >= 65536 then '\\' || to_char(56320 + mod(n - 65536, 1024), 'FM0XXX') end";
+const QUOTE_QUESTION = `select 'CS' || value ${CHARACTER_SET} union all select 'Q' || n from `
+  + `(select level + ${ASCII_END - 1} n from dual connect by level <= case when (select value ${CHARACTER_SET}) in ${UNICODE_SETS} then 1 else ${CODE_POINTS} end) `
+  + `where n not between 55296 and 57343 and (select value ${CHARACTER_SET}) not in ${UNICODE_SETS} `
+  + `and instr(translate(to_char(unistr('\\' || ${HIGH} || ${LOW})), '"', ''''), '''') > 0`;
+const QUESTION_MS = 15000;
+const NOT_ASCII = /[^\0-\x7f]/u;
+const CHECK_NOTE = 'note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does';
+
+// The answer of the database to QUOTE_QUESTION: { characterSet, quotes } or { unknown: true }.
+async function quoteCharacters(ask) {
+  const { exitCode, stdout, truncated } = await ask(QUOTE_QUESTION, QUESTION_MS);
+  const characterSet = /^"CS([A-Za-z0-9]+)"$/m.exec(stdout)?.[1];
+  if (exitCode !== 0 || truncated || characterSet === undefined) return { unknown: true };
+  return { characterSet, quotes: [...stdout.matchAll(/^"Q(\d+)"$/gm)].map((match) => Number(match[1])) };
+}
+
+// The refusal of a character that the database reads as a quote, wherever it stands in the statement; when the database
+// could not say which those are, of every character outside ASCII. A target that was never opened (ksproxy check) has no
+// answer and no state, and is not judged here. Gives an AllowError, or null.
+function characterRefusal(target, statement) {
+  if (target.kept === undefined && target.state === undefined) return null;
+  const { quotes, characterSet } = target.kept ?? {};
+  let at = 0;
+  for (const character of statement) {
+    const code = character.codePointAt(0);
+    if (code >= ASCII_END && quotes === undefined) {
+      return new AllowError('a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote', 'character not allowed', at);
+    }
+    if (quotes?.includes(code)) {
+      const name = `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+      return new AllowError(`the character ${name} is not allowed: the database has the character set ${characterSet} and reads it as a quote`, 'character not allowed', at);
+    }
+    at += character.length;
+  }
+  return null;
+}
+
 // The statement as sqlplus gets it: one line that ends with one ";".
 const statementLine = (statement) => `${statement.trim().replace(/;$/, '').trimEnd()};`;
 
@@ -211,6 +259,7 @@ const base = sqlServiceKind({
   doctorQuery: 'select 1 from dual',
   doctorAdvice: serverCode,
   clientFamily: passwordProblem,
+  atOpen: quoteCharacters,
   passed: oraclePassed,
   cleanStdout: oracleCleanStdout,
   notHolding: [],
@@ -225,11 +274,16 @@ const base = sqlServiceKind({
 
 export default {
   ...base,
-  // As the shared kind decides, then the refusals of sqlplus, for a statement that the reader and the block list passed.
+  // As the shared kind decides, then the refusals of a character and of sqlplus, for a statement that the reader and the
+  // block list passed.
   decide(target, input) {
     const decision = base.decide(target, input);
     if (decision.argv === undefined) return decision;
-    const refusal = sqlplusRefusal(decision.argv, input);
+    const refusal = characterRefusal(target, input) ?? sqlplusRefusal(decision.argv, input);
     return refusal === null ? decision : markedWith({ allowed: false, reason: refusal.message, short: refusal.short }, () => readerTrace(refusal));
+  },
+  // ksproxy check decides without the database, and says so for a statement where that matters.
+  checkExtra(target, decision) {
+    return decision.argv.some((word) => NOT_ASCII.test(word)) ? [CHECK_NOTE] : [];
   },
 };

@@ -30,6 +30,8 @@ export async function oracleScenario({ checks, agent }) {
   await refused('erp-wide', 'host ls', 'a command of sqlplus', 'does not start a statement that sqlplus sends');
   await refused('erp-wide', `select '${'x'.repeat(3990)}' from dual`, 'longer than sqlplus reads', 'at most 4000 bytes', 'refused: a statement over the byte limit');
   await allowed('erp-wide', 'select count(*) from orders', '"20"', 'the refused calls changed nothing');
+  // The database of the image has AL32UTF8, which reads no character as a quote.
+  await allowed('erp-wide', "select count(*) from orders where status = '\uff07'", '"0"', 'a character outside ASCII passes on a Unicode database');
 
   checks.begin('oracle: erp-rw, may assign tickets (agent_rw), tls verify');
   await allowed('erp-rw', "update tickets set assignee = 'ops-team' where id = 7", '1 row updated.');

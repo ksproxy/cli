@@ -19357,7 +19357,7 @@ A file on a server has no program and no protected list in its record, only `onS
 
 ## src/kinds/oracle/index.js
 
-The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its choices `writing` (`oracleWriting`), `errorText` (standard error, else standard output, where `sqlplus` prints) and `textLine` replace those of `sql-service.js`. Its default export is that kind with its own `decide`.
+The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, built by `sqlServiceKind` with the dialect `oracle`, the default port 1521, the field `service` (`checkService`), `tls` `require` or `verify` (left out: `off`, plain), `relay` for a target with TLS, `oracleSecondHandshake`, `program` from `sqlplusBin`, `oracleProgramEnv`, `oracleInvocation`, `passed` (`oraclePassed`) and `cleanStdout` (`oracleCleanStdout`). Its choices `writing` (`oracleWriting`), `errorText` (standard error, else standard output, where `sqlplus` prints) and `textLine` replace those of `sql-service.js`, and `atOpen` is `quoteCharacters`. Its default export is that kind with its own `decide` and `checkExtra`.
 
 ### decide
 
@@ -19365,12 +19365,28 @@ The `oracle` kind: key `oracle`, no flag, label `ora`, tool `oracle_query`, buil
 flowchart TD
     D1["decide of sqlServiceKind: the reader, the block list, the rules and read-only with oracleWriting"] --> D2{"it gave the words: the reader and the block list passed?"}
     D2 -->|"no"| D3["its decision"]
-    D2 -->|"yes"| D4{"sqlplusRefusal: a first word of sqlplus, or a long line?"}
+    D2 -->|"yes"| D4{"characterRefusal, else sqlplusRefusal: a first word of sqlplus, or a long line?"}
     D4 -->|"yes"| D5["refused, whatever the rules say"]
     D4 -->|"no"| D3
 ```
 
 `startsOnServer` says whether the words start with one of `ORACLE_SERVER_STARTS`. `checkUser` takes the names of Oracle, unquoted or in double quotes. `statementLine` is the statement trimmed, without its last `;`, then one `;`: the line that `sqlplus` gets and whose bytes `sqlplusRefusal` counts against `ORACLE_LINE_BYTES`.
+
+### quoteCharacters, characterRefusal and checkExtra
+
+```mermaid
+flowchart TD
+    Q1["quoteCharacters at open: the question for the character set and each code point from 128 that the database turns into a quote"] --> Q2{"it ran, and named the set?"}
+    Q2 -->|"no"| Q3["kept: unknown"]
+    Q2 -->|"yes"| Q4["kept: the set and the code points, none for AL32UTF8 and UTF8"]
+    C1["characterRefusal of the target and the statement"] --> C2{"an opened target: kept or state?"}
+    C2 -->|"no"| C3["null: ksproxy check"]
+    C2 -->|"yes"| C4{"the code points are known?"}
+    C4 -->|"no"| C5["refuse the first character outside ASCII"]
+    C4 -->|"yes"| C6["refuse the first character that is one of them"]
+```
+
+`checkExtra` gives `ksproxy check` a `note:` line for a statement with a character outside ASCII, since it does not connect.
 
 ### oracleWriting
 
@@ -19445,6 +19461,7 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
+| `character not allowed` | a character that the database reads as a quote, or one outside ASCII when the database could not be asked |
 | `client command` | a first word that `sqlplus` keeps for itself |
 | `statement too long` | a statement over 4000 bytes with its `;` |
 

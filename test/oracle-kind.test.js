@@ -33,7 +33,14 @@ if (statement.includes('fail')) {
   process.stdout.write('ERROR:\\nORA-01017: invalid credential or not authorized; logon denied\\n');
   process.exit(1);
 }
-if (statement.includes('v$version')) process.stdout.write('"BANNER"\\n"Oracle AI Database 26ai Free Release 23.26.4.0.0"\\n\\n');
+// The character set of the database, by the host of the CONNECT line: we8.example.com has an old one, fails.example.com
+// does not answer, any other has AL32UTF8.
+const connect = lines.find((line) => line.startsWith('CONNECT '));
+if (statement.includes('nls_database_parameters')) {
+  if (connect.includes('//fails.')) process.exit(1);
+  const old = connect.includes('//we8.');
+  process.stdout.write('"HEADER"\\n"CS' + (old ? 'WE8MSWIN1252' : 'AL32UTF8') + '"\\n' + (old ? '"Q697"\\n"Q65287"\\n"Q119070"\\n' : ''));
+} else if (statement.includes('v$version')) process.stdout.write('"BANNER"\\n"Oracle AI Database 26ai Free Release 23.26.4.0.0"\\n\\n');
 else if (statement.includes('sp2')) process.stdout.write('SP2-0158: unknown SET option "sp2"\\n');
 else process.stdout.write('\\n"SEEN"\\n"' + JSON.stringify(seen).replaceAll('"', '""') + '"\\n\\n');
 process.stdout.write(mark + '\\n');
@@ -144,7 +151,7 @@ test('the program is sqlplus, or the one in KSPROXY_SQLPLUS', async () => {
   assert.deepEqual(await oracle.open(one(), ctxOf({ ...env, PATH: '/nonexistent' })), { ok: false, error: 'program sqlplus was not found on PATH' });
   const program = standIn();
   const opened = await oracle.open(one(), ctxOf({ ...env, KSPROXY_SQLPLUS: program }));
-  assert.deepEqual(opened, { ok: true, extras: { program, server: 'oracle' } });
+  assert.deepEqual(opened, { ok: true, extras: { program, server: 'oracle', kept: { characterSet: 'AL32UTF8', quotes: [] } } });
 });
 
 test('the client runs with fixed options, and the login and the statement go on its standard input', async () => {
@@ -328,7 +335,7 @@ test('the password is hidden as it is and as JSON writes it, and only a select o
 test('a server whose banner does not name Oracle is not recorded', async () => {
   const program = path.join(tempDir('ks-sqlplus-'), 'sqlplus');
   fs.writeFileSync(program, `#!${process.execPath}\nprocess.stdout.write('"BANNER"\\n"Other"\\n${MARK}\\n');\n`, { mode: 0o700 });
-  assert.deepEqual(await oracle.open(one(), ctxOf(world({ KSPROXY_SQLPLUS: program }))), { ok: true, extras: { program } });
+  assert.deepEqual(await oracle.open(one(), ctxOf(world({ KSPROXY_SQLPLUS: program }))), { ok: true, extras: { program, kept: { unknown: true } } });
 });
 
 test('a read-only target refuses NEXTVAL of a sequence, in any letter case and in quotes; CURRVAL passes', () => {
@@ -358,4 +365,71 @@ test('a user name from a variable is checked as a written one', async () => {
   const open = (value) => oracle.open(target, { ...ctxOf(env), secrets: { ERP_PW: PASSWORD, ERP_USER: value } });
   assert.equal((await open('C##AGENT')).ok, true);
   assert.deepEqual(await open('a b'), { ok: false, error: 'ERP_USER: user: must be 1 to 128 letters, digits, "_", "-", ".", "$" and "#", not starting with "-", "$" or "#", or such characters in double quotes' });
+});
+
+// The target of a session, as start records it after it opened the target.
+async function opened(extra = {}) {
+  const program = standIn();
+  const target = one({ allow: ['regex(.*)'], ...extra });
+  const result = await oracle.open(target, ctxOf(world({ KSPROXY_SQLPLUS: program })));
+  return oracle.record({ target, ...result.extras }, { reviewed: false });
+}
+const answerOn = (target, statement) => {
+  const decision = oracle.decide(target, statement);
+  return decision.allowed ? 'allowed' : `${decision.short}: ${decision.reason}`;
+};
+const quoteText = (code) => `character not allowed: the character ${code} is not allowed: the database has the character set WE8MSWIN1252 and reads it as a quote`;
+const unknownText = 'character not allowed: a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote';
+
+test('at open the database is asked for its character set and the characters that it reads as a quote', async () => {
+  const target = await opened({ host: 'we8.example.com' });
+  assert.deepEqual(target.kept, { characterSet: 'WE8MSWIN1252', quotes: [697, 65287, 119070] });
+  const program = path.join(tempDir('ks-sqlplus-'), 'sqlplus');
+  const log = path.join(path.dirname(program), 'inputs');
+  fs.writeFileSync(program, `#!${process.execPath}\nconst fs = require('node:fs');\nfs.appendFileSync(${JSON.stringify(log)}, fs.readFileSync(0, 'utf8'));\n`, { mode: 0o700 });
+  await oracle.open(one(), ctxOf(world({ KSPROXY_SQLPLUS: program })));
+  const asked = fs.readFileSync(log, 'utf8').split('\n').filter((line) => line.includes('nls_database_parameters'));
+  assert.equal(asked.length, 1);
+  assert.ok(Buffer.byteLength(asked[0]) <= 4000 && asked[0].startsWith('select '), asked[0]);
+  assert.ok(asked[0].includes("unistr('\\'") && asked[0].includes("in ('AL32UTF8', 'UTF8')"), asked[0]);
+});
+
+test('a statement with a character that the database reads as a quote is refused, wherever it stands, on every target', async () => {
+  for (const readOnly of [true, false]) {
+    const target = await opened({ host: 'we8.example.com', readOnly });
+    assert.equal(answerOn(target, "select 'a\uff07 union select 1' from dual"), quoteText('U+FF07'));
+    assert.equal(answerOn(target, 'select 1 "a\u02b9" from dual'), quoteText('U+02B9'));
+    assert.equal(answerOn(target, "select n'\u{1d11e}' from dual"), quoteText('U+1D11E'));
+    assert.equal(answerOn(target, "select 'h\u00e9llo \u2019' from dual"), 'allowed');
+    assert.equal(answerOn(target, 'select 1 from dual'), 'allowed');
+  }
+  const narrow = await opened({ host: 'we8.example.com', allow: ['select 1 from dual'] });
+  const decision = oracle.decide(narrow, "select '\uff07' from dual");
+  assert.equal(decision.unmatched, undefined, 'never sent to a reviewer');
+  assert.equal(decision.short, 'character not allowed');
+  assert.deepEqual(marked(() => oracle.decide(narrow, "select '\uff07' from dual")).trace, { by: 'reader', at: null, marks: [{ c: 8, role: 'refuse' }] });
+});
+
+test('when the database could not be asked, every character outside ASCII is refused', async () => {
+  const target = await opened({ host: 'fails.example.com' });
+  assert.deepEqual(target.kept, { unknown: true });
+  assert.equal(answerOn(target, "select 'h\u00e9' from dual"), unknownText);
+  assert.equal(answerOn(target, 'select 1 from dual'), 'allowed');
+  const { kept, ...without } = target;
+  assert.equal(answerOn(without, "select 'h\u00e9' from dual"), unknownText, 'an opened target with no answer');
+});
+
+test('a database with AL32UTF8 reads no character as a quote, and every character passes', async () => {
+  const target = await opened();
+  assert.equal(answerOn(target, "select 'a\uff07 union select 1 h\u00e9' from dual"), 'allowed');
+});
+
+test('ksproxy check does not connect: it decides by the rules and says what it cannot tell', () => {
+  const target = one({ allow: ['regex(.*)'] });
+  const decision = oracle.decide(target, "select '\uff07' from dual");
+  assert.equal(decision.allowed, true);
+  assert.deepEqual(oracle.checkExtra(target, decision), [
+    'note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does',
+  ]);
+  assert.deepEqual(oracle.checkExtra(target, oracle.decide(target, 'select 1 from dual')), []);
 });

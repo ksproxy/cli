@@ -146,7 +146,7 @@ ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a por
 
 ## The question when the target opens
 
-`ksproxy start` and `ksproxy doctor` run `select banner from v$version` once. A user that may only connect can run it. `ksproxy doctor` checks with `select 1 from dual` and names the `ORA-` code of a failure, such as `authentication failed; ORA-01017`.
+`ksproxy start` and `ksproxy doctor` run `select banner from v$version` once. `ksproxy start` then asks for the character set and the [characters that it reads as a quote](#characters-that-the-database-reads-as-a-quote). A user that may only connect can run it. `ksproxy doctor` checks with `select 1 from dual` and names the `ORA-` code of a failure, such as `authentication failed; ORA-01017`.
 
 ```sh
 ksproxy doctor erp-db
@@ -171,6 +171,29 @@ ksproxy check oracle erp-db "select serial# from v$session"
 
 - **Another first word:** `"WORD" does not start a statement that sqlplus sends to the database` (`client command` in the log).
 - **A long statement:** `an oracle statement is at most 4000 bytes with its ";", and this one is N: sqlplus cannot read a longer line` (`statement too long`).
+
+</details>
+
+### Characters that the database reads as a quote
+
+A database whose character set is not Unicode turns some characters into `'` or `"` when it reads a statement. `U+FF07` is one on `WE8MSWIN1252`.
+
+- **Asked at open.** ksproxy asks the database which characters those are. `ksproxy reconnect` asks again.
+- **Refused on every target.** A statement with one of them is refused, wherever it stands, before `sqlplus` starts.
+- **No answer.** When the database could not be asked, every character outside ASCII is refused.
+- **Unicode databases.** With `AL32UTF8` or `UTF8` no character is read as a quote, and nothing is refused.
+- **`ksproxy check`** does not connect, so it decides by the rules only. It adds a `note:` line for a statement with a character outside ASCII.
+
+```sh
+ksproxy check oracle erp-db "select 'a＇' from dual"
+```
+
+<details>
+<summary>The refusal texts and the note</summary>
+
+- **A character read as a quote:** `the character U+FF07 is not allowed: the database has the character set WE8MSWIN1252 and reads it as a quote` (`character not allowed` in the log).
+- **No answer from the database:** `a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote`.
+- **The note of `ksproxy check`:** `note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does`.
 
 </details>
 
