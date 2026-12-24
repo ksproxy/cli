@@ -17561,7 +17561,7 @@ flowchart TD
 
 ## src/kinds/engines/sql.js
 
-The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql` or `sqlite`. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
+The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite` or `cql` (Cassandra; no kind uses it yet, see [The dialect cql](#the-dialect-cql)). `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
 
 ### readStatement and readWords
 
@@ -17698,6 +17698,38 @@ flowchart TD
 `BACKSLASH_WHY` says why: for mysql, `mysql reads it as an escape`; for postgres, `postgres reads it as an escape when standard_conforming_strings is off`; for sqlite, `sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`. A postgres server reads a backslash in a plain string as text only while `standard_conforming_strings` is on. `psqlInvocation` sets it on, but the reader does not depend on that: with the setting off, `'\''` would end the string one quote later and let a second statement through.
 
 In sqlite a name in square brackets ends at the first `]` and has no escape, as in sqlite itself. `[a]]` is refused with `a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"` (where SQL Server would read the name `a]`); sqlite would refuse the lone `]` after `[a]` anyway. An open square bracket with no `]` after it is refused as `the quote [ is not closed`. A blob literal `X'..'` or `x'..'` is one word: `x` in lower case and the quoted text as written, so `X'00FF'` is the word `x'00FF'`. The reader does not check that the text is hex: sqlite refuses a bad blob before it runs anything. A word that touches a double quote, a backtick or an open square bracket is a prefixed string in sqlite (`x"a"`, `a[b]`), as in the other dialects.
+
+### The dialect cql
+
+CQL of Cassandra, sent through `cqlsh`. The diagrams above hold for it, with these differences. The forms are those of the grammar of the server, and of the lexer of cqlsh 6.2.2 (`cqlshlib/cql3handling.py` and `cqlshlib/cqlhandling.py`), which was read, not run.
+
+```mermaid
+flowchart TD
+    A1["scanWords with the dialect cql, at a character"] --> A2{"uuidAt: a uuid starts here, UUID_AT?"}
+    A2 -->|"yes, right after a minus sign"| E1["REFUSE: a minus sign right before a uuid is not allowed, short sign touches a uuid"]
+    A2 -->|"yes, and a letter, digit or underscore after it"| E2["refuseTouching: REFUSE, short number touches a word"]
+    A2 -->|"yes"| A3["one word in lower case, after checkPrefix"]
+    A2 -->|"no"| A4{"a number, OWN_NUMBERS, that touches a word?"}
+    A4 -->|"yes"| E2
+    A4 -->|"no"| A5{"two dollar signs, DOLLARS?"}
+    A5 -->|"yes"| A6["dollarEnd: one word up to the next two dollar signs, kept as written"]
+    A6 -->|"none follow"| E3["REFUSE: the quote is not closed, short unterminated quote"]
+    A6 -->|"a backslash inside"| E4["refuseQuotedBackslash: REFUSE, short backslash"]
+    A5 -->|"no"| A7{"two slashes?"}
+    A7 -->|"yes"| E5["refuseComment: REFUSE, short comment"]
+    A7 -->|"no"| A8["as in the other dialects"]
+```
+
+- **Quotes.** A text is `'...'` or `$$...$$`, a name is `"..."`. In `$$...$$` every quote is a character like any other, and the next `$$` ends it. A lone `$` is refused as in the other dialects. A word that touches `$$` is a prefixed string.
+- **Backslash.** Cassandra has no escape with it. It is refused in a quoted text for the reason that sqlite has: `plainBackslash` writes that text of `BACKSLASH_WHY`.
+- **Numbers.** `OWN_NUMBERS` holds the exact forms of a dialect: here a blob (`0x`, `0x00ff`), a duration (`1h30m`), and digits with a fraction and an exponent. `touchedNumber` takes them in place of `NUMBER` and `AFTER_NUMBER`. After one stands no letter, digit or underscore, so `1x` and `2024_sales`, which postgres takes, are refused.
+- **Uuids.** A uuid is one word, though it stands without quotes. After a `-` the server may read `-12345678` as one number, so that place is refused; `a - UUID` with a space passes. The error of a uuid that touches a word shows its last 20 characters.
+- **Lines.** cqlsh ends a command of its own at the line break, and reads the next line as a new statement: `describe tables`, a line break and `drop table t` are two statements. `CQLSH_LINE_WORDS` holds those words. A statement that starts with one is one line, as with `MYSQL_CLIENT_WORDS`: `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **Batches.** `begin batch ... apply batch` passes only with no `;` inside, as a `;` may only end a statement.
+- **Values.** A `*` takes a text in `$$`, a uuid and a blob too (`UUID_WORD`, `BLOB_WORD`). A duration and `1e5` are no values.
+- **Patterns.** `patternMarks` writes each `\$\$` of a pattern as the one character `PAIR_MARK`, by `PATTERN_PAIRS`, so that `PATTERN_QUOTES` can name it as a quote. patternCapitals and patternNumberName read the pattern after it. A uuid in a pattern is no name that starts with digits.
+
+`test/fixtures/sql-cql.js` holds 200 texts, each with its words or its refusal. Those marked `SERVER` must be compared with a real server.
 
 ### sqliteNameAt, quotedValue and itemValue: a single-quoted text is a value only
 
@@ -17927,6 +17959,8 @@ flowchart TD
     V1["valueLength of the words at at"] --> V2{"the word?"}
     V2 -->|"none"| Z["0"]
     V2 -->|"starts with a single quote, a string, or with x and a single quote, a sqlite blob"| V3["1"]
+    V2 -->|"starts with two dollar signs, or is a uuid: only cql gives such a word"| V3
+    V2 -->|"with the dialect cql, a blob 0x.., BLOB_WORD"| V3
     V2 -->|"a minus or a plus sign"| V4{"signStarts: at the start, or after a punctuation mark that is not a closing bracket?"}
     V4 -->|"no, after a name, a value, a string or a closing bracket: the operator"| Z
     V4 -->|"yes"| V5["the digits are looked for one word on"]
@@ -18064,10 +18098,10 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `statement too long` | over 16384 bytes |
 | `control character` | a NUL or another control character but tab, newline and CR, anywhere |
 | `backslash` | a backslash outside a quote or inside one |
-| `comment` | two dashes, slash star, or for mysql a hash sign |
+| `comment` | two dashes, slash star, for mysql a hash sign, or for cql two slashes |
 | `dollar quote` | postgres dollar-quoted text |
 | `dollar sign` | any other dollar outside a quote |
-| `unterminated quote` | a quote, or a sqlite open square bracket, that is not closed |
+| `unterminated quote` | a quote, a sqlite open square bracket, or a `$$` of cql, that is not closed |
 | `bracket in name` | a sqlite name in square brackets followed right away by another `]`, as in `[a]]` |
 | `escape string` | a postgres `E'...'` string |
 | `prefixed string` | a word touching a quote (`B'`, `X'` but a sqlite blob, `N'`, `_utf8'`, in sqlite also `a[`), or `U&'...'` |
@@ -18075,8 +18109,10 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
 | `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
+| `client command line` | a mysql statement that starts with a word of the mysql client, or a cql statement that starts with a word of cqlsh, on more than one line, or a line of a mysql statement that starts with delimiter |
 | `client command` | a mysql statement that starts with a word of the mysql client, when no rule names it (the fixed list of the mysql kind) |
 | `number touches a word` | a number with a word right after it, or with an unfinished exponent after a `.` (see checkNumber) |
+| `sign touches a uuid` | in cql, a uuid right after a `-` (see uuidAt) |
 | `rest not last` | a rule with three dots that are not its last word |
 | `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |
 

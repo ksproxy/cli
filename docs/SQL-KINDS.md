@@ -6,6 +6,7 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 
 - [In short](#in-short)
 - [How a statement becomes words](#how-a-statement-becomes-words)
+- [Dialects that no kind uses yet](#dialects-that-no-kind-uses-yet)
 - [What a value is](#what-a-value-is)
 - [Regex rules](#regex-rules)
 - [Fixed refusals](#fixed-refusals)
@@ -96,6 +97,23 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 - **Backslash in a string.** `postgres`: `a backslash inside a quoted text is not allowed: postgres reads it as an escape when standard_conforming_strings is off`. `mysql`: `a backslash inside a quoted text is not allowed: mysql reads it as an escape`. `sqlite`: `a backslash inside a quoted text is not allowed: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`.
 
 </details>
+
+## Dialects that no kind uses yet
+
+The reader also knows the dialect below. No target can use it yet.
+
+| | `cql` |
+|---|---|
+| Server and client | Cassandra, `cqlsh` |
+| A string | `'...'` and `$$...$$` |
+| A quoted name | `"..."` |
+| Comments, all refused | `--`, `//` and `/* */` |
+| A value besides numbers and strings | A uuid and a blob (`0x00ff`) |
+
+- **Example.** `SELECT Name FROM shop.users WHERE id = 0x00FF` becomes the words `select name from shop . users where id = 0x00ff`.
+- **Numbers.** No letter, digit or `_` may touch a number: `2024_sales` needs quotes.
+- **One line.** A `cql` statement that starts with a word of `cqlsh`, such as `describe`, is one line. The refusal is `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
 
 ## What a value is
 
