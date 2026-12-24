@@ -74,7 +74,7 @@ A version with `-`, such as `0.30.0-alpha.1`, releases the program of `rust/`. n
 
 1. Before the tag, all of this must be true, or the job `check` stops the release after the tag:
    - `package.json`, `rust/Cargo.toml` (`[workspace.package]`) and `rust/Cargo.lock` have the same version (`cargo update --workspace` in `rust/` writes the last).
-   - `cargo test --workspace --locked` passes in `rust/` **with that version set**. Setting it is not enough: a test passes only if it writes no version out, and if a comparison with recorded answers of Node takes the version of the package in place of the recorded one. Five tests do not yet: `mcp_serve` of `ksp-agent` and `words` of `ksp-commands` write it out; `mcp_diff` of `ksp-agent`, and `random` and `expose_random` of `ksp-commands`, compare with recorded files that hold it.
+   - `cargo test --workspace --locked` passes in `rust/` **with that version set**. Setting it is not enough: a test passes only if it writes no version out, and if a comparison with recorded answers of Node takes the version of the package in place of the recorded one.
 2. Commit on the branch, tag that commit `vX.Y.Z-alpha.N` and push the tag. The tag stays on the branch; `main` does not move.
 3. Check `npm view @ksproxy/cli dist-tags`, then install it: `npm install -g @ksproxy/cli@alpha`.
 
