@@ -145,6 +145,9 @@ pub struct World {
     pub env: Env,
 }
 
+/// The version of Node that made the recordings of tests/random. A new recording changes it.
+pub const RECORDED: &str = "0.29.0";
+
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 impl World {
