@@ -344,6 +344,8 @@ See [The test route](#the-test-route) for the request behind these popups.
 
 The table on Overview, Logs and the screen of a target is the line of `ksproxy log`, column for column: Time, Kind, Name, Status, Duration and Command. A refused call shows its reason behind the command, as in the terminal.
 
+A text that names the first server of a tunnel, the server of plain http or the host of a certificate shows without the name, such as `the shared connection of its tunnel does not answer`, also for a line that an older version wrote. An `OPENING` line has no text. `ksproxy log` shows each line as it was written.
+
 <details>
 <summary>The Kind column</summary>
 
