@@ -27,6 +27,16 @@ Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file s
 - Not checked anywhere: a real Mac, real cqlsh, sqlcmd, sqlplus and their servers, IPv6, the release workflow (never ran), the arm64 build.
 - Two points that hold for released Node 0.29.0 too were told to him in the session and stay out of GitHub until he decides.
 
+**For the day the Node source goes (step 5; found by the Opus review of `rust-docs`, 2026-12-24). None of it is done:**
+- Merge `rust-docs` to main only together with the stable Rust release: a push to main that touches `site/` publishes the page at once, while npm's `latest` and `install.sh` still give the Node version.
+- `release-rust.yml`: `publish` stops for a version that is not alpha or beta, takes the npm tag from that word, and makes a GitHub prerelease, which `releases/latest` (so `install.sh`) skips. Sending stable tags to it is not enough.
+- `src/` cannot simply go: the Rust program includes `src/web/page/*` (`web/src/page_files.rs`); tests read `src/kinds/local/scope.js`, `src/vault-access.js`, `bin/ksproxy.js`; `test/fixtures` stay (the Rust tests run them; some `kind-*.js` import `src/`).
+- `scripts/build-rust.mjs`, `pack-npm.mjs`, `test-install.mjs` import `build-binary.mjs`, which imports `src/web/page-process.js`.
+- The root `package.json` (bin, files, engines, test, esbuild), `ci.yml`, `binaries.yml`, `scripts/release.sh`, `e2e.yml`'s default, `e2e/driver/tunnels.js` and the runner's Dockerfile, `rust/tools` (`node-tests.sh` takes origin/main; record, replay).
+- Tests that read a page and `src/`: logic-docs, examples-doc, own-doc, agent-setup-doc, inventory-targets, web-page-panels, portforward-texts, command-block, command-ping, kafka-block, redis-named, sql-block, ssh-block. Pages that name `test/*-block.test.js`: command, elasticsearch, http, kubernetes, local, mongodb, rabbitmq, redis (`local.md` also names `src/exec.js`). `KINDS.md`, `LOGIC.md` headings, `WEB-PAGE.md`, `DEVELOPMENT.md`.
+- `site/install.sh` says "needs Node.js 24"; `docs/RELEASING.md` ("latest stays the Node version"); CHANGELOG lines for the new requirements (the npm launcher needs Node 22.14+ or 23.7+).
+- Texts wanted in `docs/SESSION-AND-LOG.md` (the owner's page): a rule's match stops after 400 ms in Rust (100 ms in Node; true, measured); a shown `node ... bin/ksproxy.js` line becomes the path to `ksproxy`.
+
 **How the work is run:** the main session only orchestrates. Work in nested cloud sessions on Sonnet, reviews on Opus, never Fable or Haiku. A leaf owns its files; the trunk session merges. The session limit: archive finished sessions before starting new ones.
 
 ## State of 2026-12-24, 15:30 UTC (older)
