@@ -1480,7 +1480,7 @@ async fn a_paste_goes_into_a_secret_or_a_search_and_nowhere_else() {
     assert!(text_of(answer).await == typed("pa ste"));
     let long = ask(&turns(&w), "secret: ", None);
     w.settle().await;
-    w.keys(&[Key::Paste("x".repeat(65536)), Key::Paste("y".into()), Key::Enter]);
+    w.keys(&[Key::Paste("x".repeat(65536).into()), Key::Paste("y".into()), Key::Enter]);
     let Typed::Text(got) = text_of(long).await else {
         panic!("no answer");
     };
@@ -1495,7 +1495,12 @@ async fn a_paste_goes_into_a_secret_or_a_search_and_nowhere_else() {
 async fn a_search_is_cut_at_200_units() {
     let mut w = fixture();
     w.ready();
-    w.keys(&[Key::Sign('/'), Key::Paste("a".repeat(300)), Key::Sign('b'), Key::Space]);
+    w.keys(&[
+        Key::Sign('/'),
+        Key::Paste("a".repeat(300).into()),
+        Key::Sign('b'),
+        Key::Space,
+    ]);
     assert_eq!(lock(&w.core().ui).state.search.len(), 200);
 }
 
@@ -1601,6 +1606,40 @@ async fn a_scope_that_ended_counts_for_nothing() {
     drop(stop);
     assert!(*lock(&got) == Some(Typed::Cancelled));
     assert_eq!(*lock(&told), 0);
+}
+
+// In Node the code that was answered asks its next question before the loop draws again, so that the keys do not flash
+// between the two questions of a block, and the second one is not held back by the pace of the drawing.
+#[tokio::test]
+async fn a_question_that_follows_another_is_drawn_without_the_keys_between() {
+    let mut w = fixture();
+    w.ready();
+    let terminal = turns(&w);
+    // One turn of the task that draws.
+    let drawn = |w: &Fixture| {
+        w.core().flush();
+        w.core().timers();
+        w.output.screen_rows().last().cloned().unwrap_or_default()
+    };
+    w.pass(1000);
+    let first = ask(&terminal, "one: ", None);
+    w.settle().await;
+    w.pass(1000);
+    assert!(drawn(&w).contains("one:"), "{}", drawn(&w));
+    w.pass(1000);
+    w.core().on_key(Key::Enter);
+    // The task that draws may come before the one that was answered.
+    assert!(drawn(&w).contains("one:"), "{}", drawn(&w));
+    assert!(text_of(first).await == typed(""));
+    let second = ask(&terminal, "two: ", None);
+    w.settle().await;
+    assert!(drawn(&w).contains("two:"), "{}", drawn(&w));
+    // With no question after it, the keys are back after a moment.
+    w.pass(1000);
+    w.core().on_key(Key::Enter);
+    text_of(second).await;
+    w.pass(5);
+    assert!(drawn(&w).contains("q quit"), "{}", drawn(&w));
 }
 
 #[tokio::test]
