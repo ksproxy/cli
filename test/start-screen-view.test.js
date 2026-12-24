@@ -514,3 +514,12 @@ test('screenLines: the columns are as wide as the longest text of all targets, s
   const first = listRows(screenLines(api, { columns: 100, rows: 40 }))[0];
   assert.ok(plain(first).startsWith('>ssh                 web1  '), first);
 });
+
+test('screenLines: the selected target is on the screen in a window of any height that shows a target', () => {
+  for (let rows = 3; rows <= 30; rows += 1) {
+    for (const selected of [0, 1, 2, 11, 22]) {
+      const lines = listAt(23, rows, { selected });
+      assert.ok(lines.some((line) => line.startsWith(`${REVERSE}>`) && lastWord(line.split(RESET)[0]) === `web${selected + 1}`), `rows ${rows}, web${selected + 1}`);
+    }
+  }
+});

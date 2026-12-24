@@ -17,18 +17,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 Start it like any `start`. It takes the other options of `start`, but not `--log-format`.
 
 ```
- KIND   STATUS    NAME     DESCRIPTION   ALLOWED
- ssh    UP        web3     shop front    12 rules                              ░
- ssh    UP        web4     shop front    12 rules                              █
- kube   UP        k8s-dev  dev cluster   3 rules                               █
- pg     UP        db1      orders        2 rules                               █
- pg     DOWN      db2      billing                                             █
- mysql  UP        db3      stock         2 rules                               ░
- redis  UP        cache1   sessions      4 rules                               ░
- mongo  UP        docs1    catalogue     1 rule                                ░
- http   UP        api1     payments      3 rules                               ░
->kafka  UP        events1  click stream  2 rules                               ░
- 3-12 of 23 ────────────────────────────────────────────────────────────────────
+ksproxy start --all --interactive
 ```
 
 `-i` is the short form: `ksproxy start --all -i`. Only `start` has it.
@@ -101,16 +90,16 @@ When the list cannot show every target, it scrolls, and the selection stays in v
 
 ```
  KIND   STATUS    NAME     DESCRIPTION   ALLOWED
- ssh    UP        web3     shop front    12                                    ░
- ssh    UP        web4     shop front    12                                    █
- kube   UP        k8s-dev  dev cluster   3                                     █
- pg     UP        db1      orders        2                                     █
+ ssh    UP        web3     shop front    12 rules                              ░
+ ssh    UP        web4     shop front    12 rules                              █
+ kube   UP        k8s-dev  dev cluster   3 rules                               █
+ pg     UP        db1      orders        2 rules                               █
  pg     DOWN      db2      billing                                             █
- mysql  UP        db3      stock         2                                     ░
- redis  UP        cache1   sessions      4                                     ░
- mongo  UP        docs1    catalogue     1                                     ░
- http   UP        api1     payments      3                                     ░
->kafka  UP        events1  click stream  2                                     ░
+ mysql  UP        db3      stock         2 rules                               ░
+ redis  UP        cache1   sessions      4 rules                               ░
+ mongo  UP        docs1    catalogue     1 rule                                ░
+ http   UP        api1     payments      3 rules                               ░
+>kafka  UP        events1  click stream  2 rules                               ░
  3-12 of 23 ────────────────────────────────────────────────────────────────────
 ```
 

@@ -120,8 +120,9 @@ export function tableLines(targets, selected, columns, color = false, bar = null
 }
 
 // The rows of targets that the list shows on a screen of `rows` rows: at most LIST_ROWS, and never more than half of the
-// rows, so that the log keeps its place; at least two.
-export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, Math.floor((rows - 4) / 2)));
+// rows, so that the log keeps its place; at least two, but no more than stand below the header of the table, so that the
+// selected one is not cut off.
+export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, Math.floor((rows - 4) / 2)), Math.max(1, rows - 2));
 
 // The whole screen as rows. What is not given (no terminal size) is the caller's concern: columns and rows are positive.
 // `bottom` is the text of the bottom line when a question or an input holds it, else null for the bar of keys.
