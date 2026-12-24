@@ -34,16 +34,23 @@ function packed(says) {
   return out;
 }
 
-const run = (out) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'test-npm.mjs'), out], {
-  encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 240000,
+// The node of this process first, so that the launcher runs on it too.
+const run = (out, more = {}) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'test-npm.mjs'), out], {
+  encoding: 'utf8', env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: process.env.HOME, ...more }, timeout: 240000,
 });
+const WAYS = ['npm install -g', 'the agent line of a Node install', 'npx', 'npx with an empty cache', 'npm install -g --ignore-scripts', 'npx --ignore-scripts', 'npx --omit=optional'];
+const passed = (got) => {
+  assert.equal(got.status, 0, `${got.stdout}${got.stderr}`);
+  for (const way of WAYS) assert.ok(`\n${got.stdout}`.includes(`\nok: ${way}\n`), `${way}\n${got.stdout}`);
+};
 
 test('every way of installing gives the program, and without the optional package one line', () => {
-  const got = run(packed(version));
-  assert.equal(got.status, 0, `${got.stdout}${got.stderr}`);
-  for (const way of ['npm install -g', 'the agent line of a Node install', 'npx', 'npx with an empty cache', 'npm install -g --ignore-scripts', 'npx --ignore-scripts', 'npx --omit=optional']) {
-    assert.ok(got.stdout.includes(`\nok: ${way}\n`) || got.stdout.startsWith(`ok: ${way}\n`), `${way}\n${got.stdout}`);
-  }
+  passed(run(packed(version)));
+});
+
+// As on Node 22.14.0, which has the flag of the launcher and no process.execve: the launcher stays as the parent.
+test('the same on a Node without process.execve, where the program is a child of the launcher', () => {
+  passed(run(packed(version), { NODE_OPTIONS: '--import=data:text/javascript,process.execve=undefined' }));
 });
 
 test('a program of another version fails it', () => {

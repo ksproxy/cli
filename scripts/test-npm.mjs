@@ -63,8 +63,24 @@ const run = async (command, args, cache) => {
   }
 };
 
+// Whether the node that runs the launcher can become the program: process.execve came with Node 22.15.0 and 23.11.0.
+const becomes = async () => (await exec('node', ['-p', 'typeof process.execve'], { env: envFor('node') })).stdout.trim() === 'function';
+
+// The process that was started must be the program itself, with no node left beside it; where process.execve is
+// missing, the launcher stays and the program is its child.
+async function checkProcess(pid) {
+  if (await becomes()) {
+    const { stdout } = await exec('ps', ['-ww', '-o', 'command=', '-p', String(pid)]);
+    assert.ok(stdout.includes(PROGRAM), `the process is not the program: ${stdout}`);
+    return;
+  }
+  const { stdout } = await exec('ps', ['-A', '-ww', '-o', 'ppid=,command='], { maxBuffer: 1 << 24 });
+  const children = stdout.split('\n').filter((line) => Number(line.trim().split(' ')[0]) === pid);
+  assert.ok(children.some((line) => line.includes(PROGRAM)), `the program is not a child of the launcher: ${children.join(' | ')}`);
+}
+
 // The MCP server that the words start: initialize and tools/list, then the end of its input ends it. With direct, the
-// process that was started must be the program itself, with no node left beside it.
+// words start the launcher or the program without npx, and the processes are checked.
 async function mcp(words, cache, direct) {
   const [command, ...args] = words;
   const child = spawn(command, [...args, 'mcp'], { env: envFor(cache), cwd: work, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -85,10 +101,7 @@ async function mcp(words, cache, direct) {
   await ask(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'try', version: '0' } });
   const { tools } = await ask(2, 'tools/list', {});
   assert.ok(tools.some((tool) => tool.name === 'local_exec'), JSON.stringify(tools.map((tool) => tool.name)));
-  if (direct) {
-    const { stdout } = await exec('ps', ['-ww', '-o', 'command=', '-p', String(child.pid)]);
-    assert.ok(stdout.includes(PROGRAM), `the process is not the program: ${stdout}`);
-  }
+  if (direct) await checkProcess(child.pid);
   child.stdin.end();
   assert.equal(await ended, 0, errors);
   clearTimeout(limit);
