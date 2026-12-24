@@ -6,8 +6,8 @@ file does not always hold each of its cases: its CASES file says which, and the 
 open. "-" with "left out" is a file that no Rust test is meant to hold.
 
 How this was made: a search for the names, then a look at the files where the names of the cases were not found, partly by
-reading code and not by running it. The rows of private-files*, started, trust*, vault*, allow* and block* were compared
-case by case, by reading; askpass has no file of its own and guard is left out. No other row without a remark was.
+reading code and not by running it. The rows of private-files*, started, trust*, vault*, allow*, block*, ssh-askpass-server,
+ssh-askpass, ssh-master-askpass and guard were compared case by case, by reading. No other row without a remark was.
 
 Tests of Rust with no file of test/ of their own, so with no row here: `start/tests/kinds_page.rs` (cases added after the
 port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs`, `screen/tests/wipe.rs` and
@@ -312,7 +312,7 @@ port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs
 | start-screen | 1 | screen |  |
 | start-sources | 31 | commands, start |  |
 | start-table | 12 | start |  |
-| start-units | 22 | ssh, start, wire | left out, with the reason in start/CASES.md: `emptyDirectory` past an entry that it cannot remove (the tests run as root) |
+| start-units | 22 | start | left out, with the reason in start/CASES.md: `emptyDirectory` past an entry that it cannot remove (the tests run as root) |
 | start-web-secrets | 12 | start |  |
 | start-web | 19 | commands, ksproxy, start |  |
 | start | 24 | start |  |
@@ -324,7 +324,7 @@ port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs
 | tools-extra | 18 | agent, ssh |  |
 | tools | 42 | agent, ssh |  |
 | trust-cli | 5 | commands |  |
-| trust-doctor | 7 | base, commands |  |
+| trust-doctor | 7 | commands |  |
 | trust-inventory | 6 | inventory |  |
 | trust-sql | 9 | base, commands, sql, start |  |
 | trust-start | 12 | start |  |
