@@ -261,12 +261,14 @@ impl Run {
         if self.stopping.load(Ordering::SeqCst) || !*self.stop.borrow() {
             return;
         }
+        // Not for ever: a session that stops the others and then hangs would keep every one of them open.
         tokio::select! {
             _ = told.changed() => {}
             _ = own.changed() => {}
+            () = tokio::time::sleep(super::finish::SERVER_CLOSE) => {}
         }
         let reason = told.borrow().clone();
-        self.request_stop(reason.as_deref(), false);
+        self.request_stop(Some(reason.as_deref().unwrap_or(crate::many::ANOTHER_STOPPED)), false);
     }
 
     // The run ended by its own stop: the lines of the end, the clean-up, and the exit code.

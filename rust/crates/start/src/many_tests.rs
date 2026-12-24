@@ -304,10 +304,11 @@ async fn one(
         }
         _ => {
             (session.ready)();
+            let [mut signals, _] = session.signals.take().expect("the signals");
             let stopped = async {
                 loop {
                     tokio::select! {
-                        heard = session.signals.recv() => {
+                        heard = signals.recv() => {
                             if matches!(heard, Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp)) {
                                 return "signal".to_owned();
                             }
@@ -1334,4 +1335,100 @@ async fn a_signal_is_at_every_session_before_the_shared_terminal_ends_its_questi
     // The stand-in never sets it itself.
     assert!(halts.lock().unwrap().iter().all(|halt| *halt.borrow()));
     assert_eq!(got.ended().await.0, Ok(0));
+}
+
+// A session that said it ends on its own has stopped the others already: they get the reason, also when it has nothing
+// open a moment later, which alone would leave it out and stop nobody.
+#[tokio::test]
+async fn others_that_were_stopped_get_the_reason_also_from_a_project_that_is_left_out_after_all() {
+    let stand = Arc::new(Stand::default());
+    let start: StartOne = {
+        let inner = start_of(&stand);
+        Arc::new(move |options, env, host, given: Option<Session>| {
+            if env.get("KSPROXY_PROJECT").is_some_and(|name| name == "ops") {
+                return Box::pin(async move {
+                    let given = given.expect("a session");
+                    assert!((given.ending)(true));
+                    (given.ended)(false);
+                    Ok(1)
+                });
+            }
+            inner(options, env, host, given)
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], stand, every(), Some(start));
+    let reasons = got.stand.clone();
+    within(async {
+        while reasons.reasons.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    assert_eq!(got.reasons(), ["shop: another project stopped"]);
+    assert_eq!(got.ended().await.0, Ok(1));
+}
+
+// A session that was stopped and never gets the reason, as from one that hangs before it sends it, ends all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_session_does_not_wait_for_ever_for_the_reason() {
+    let shop = json!({"ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}]});
+    let mut w = world(&[(Some("shop"), shop)]);
+    let ssh = format!("{}/ssh", w.folder);
+    std::fs::write(&ssh, SLOW_SSH).unwrap();
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.env.insert("KSPROXY_SSH".into(), ssh);
+    let halts: Arc<Mutex<Option<watch::Sender<bool>>>> = Arc::default();
+    let never = watch::Sender::new(None);
+    let start: StartOne = {
+        let (halts, never) = (halts.clone(), never.clone());
+        Arc::new(move |options, env, host, mut given: Option<Session>| {
+            if let Some(given) = &mut given {
+                given.stop = never.subscribe();
+                *halts.lock().unwrap() = Some(given.halt.clone());
+            }
+            Box::pin(crate::start::start_in(options, env, host, given))
+        })
+    };
+    let got = run_as(&w, &[Some("shop")], Arc::default(), all(), Some(start));
+    let calls = format!("{}/calls", w.folder);
+    until(|| std::fs::read_to_string(&calls).is_ok_and(|calls| calls.contains("web1"))).await;
+    let halt = halts.lock().unwrap().clone().expect("a session");
+    halt.send_if_modified(|halted| {
+        *halted = true;
+        false
+    });
+    std::fs::write(format!("{}/go", w.folder), "").unwrap();
+    let (_, _, err) = got.ended().await;
+    let shop = closing_row(&err, "session").expect("closed");
+    assert!(err[shop..].contains("another project stopped"), "{err}");
+}
+
+// A signal right after the last look of start_many for one, before the first step of any session: each of them ends at
+// it. The stand-in only sends it as the start of the first project is called.
+#[tokio::test]
+async fn a_signal_before_the_first_step_of_the_sessions_reaches_every_one_of_them() {
+    let tool = || json!({"command": [{"name": "tool", "program": "/bin/echo", "allow": ["hello"]}]});
+    let w = world(&[(Some("shop"), tool()), (Some("ops"), tool()), (Some("jira"), tool())]);
+    let signals: Arc<std::sync::OnceLock<ProcessSignals>> = Arc::default();
+    let start: StartOne = {
+        let (signals, sent) = (signals.clone(), AtomicBool::new(false));
+        Arc::new(move |options, env, host, given| {
+            if !sent.swap(true, Ordering::SeqCst) {
+                signals.get().expect("the signals").send(Signal::Interrupt);
+            }
+            Box::pin(crate::start::start_in(options, env, host, given))
+        })
+    };
+    let projects = [Some("shop"), Some("ops"), Some("jira")];
+    let got = run_as(&w, &projects, Arc::default(), all(), Some(start));
+    // The run begins only at the next await of this test.
+    assert!(signals.set(got.signals.clone()).is_ok());
+    let (code, _, err) = got.ended().await;
+    assert_eq!(code, Ok(0), "{err}");
+    for project in ["shop", "ops", "jira"] {
+        let closing = closing_row(&err, project).unwrap_or_else(|| panic!("{project}: {err}"));
+        let row = err[closing..].lines().next().expect("a line");
+        assert!(row.ends_with("Ctrl-C"), "{project}: {err}");
+    }
 }
