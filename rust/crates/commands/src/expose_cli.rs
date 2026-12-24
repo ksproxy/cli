@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ksp_agent::expose::{Entry, count_text, expose_problem, exposed_of, parse_expose};
+use ksp_agent::expose::{Entry, count_text, expose_problem, exposed_of, parse_expose, unknown_kind};
 use ksp_agent::mcp::{How, LoadInventory, OneProject, handle_message};
 use ksp_base::audit::append_audit;
 use ksp_base::checks::InventoryError;
@@ -171,20 +171,32 @@ async fn flag_entries(
     Ok(parse_expose(kinds, &words))
 }
 
-// What expose serves, or the line that refuses it.
+// Why nothing is served: the line that says it, and for a word that is no kind of target the usage after it.
+enum Refusal {
+    Line(String),
+    Usage(String),
+}
+
+impl From<String> for Refusal {
+    fn from(text: String) -> Refusal {
+        Refusal::Line(text)
+    }
+}
+
+// What expose serves, or why not.
 async fn exposed_projects(
     kinds: &Kinds,
     choice: Choice,
     plan: &ExposeArgs,
     env: &Env,
-) -> Result<Result<Chosen, String>, String> {
+) -> Result<Result<Chosen, Refusal>, String> {
     let (names, problem) = project_names(env);
     if let Some(problem) = problem {
-        return Ok(Err(problem));
+        return Ok(Err(problem.into()));
     }
     let flags = matches!(choice, Choice::Flags(_));
     if !flags && names.is_empty() {
-        return Ok(Err(NO_INVENTORY.to_owned()));
+        return Ok(Err(NO_INVENTORY.to_owned().into()));
     }
     // A project of the flags that has no inventory file is loaded too: the load says so, as start does. One that a list
     // names is left to expose_problem, which says that there is no such project.
@@ -206,7 +218,7 @@ async fn exposed_projects(
                 } else {
                     format!("[{}] ", shown(project.as_deref()))
                 };
-                return Ok(Err(format!("{label}{error}")));
+                return Ok(Err(format!("{label}{error}").into()));
             }
             Err(NotLoaded::Other(error)) => return Err(error),
         }
@@ -214,21 +226,27 @@ async fn exposed_projects(
     if flags {
         match flag_entries(kinds, plan, &loaded).await? {
             Ok(made) => entries = Some(made),
-            Err(error) => return Ok(Err(error)),
+            Err(error) => return Ok(Err(error.into())),
         }
     }
     if let Some(entries) = &entries {
-        let inventories: HashMap<Option<String>, Object> = loaded
+        let inventories: HashMap<Option<String>, (Kinds, Object)> = loaded
             .iter()
-            .map(|(project, inventory)| (project.clone(), inventory.targets().clone()))
+            .map(|(project, inventory)| {
+                let own = (inventory.kinds(kinds), inventory.targets().clone());
+                (project.clone(), own)
+            })
             .collect();
+        if let Some(word) = unknown_kind(kinds, entries, &inventories) {
+            return Ok(Err(Refusal::Usage(text::sanitize_for_terminal(&word))));
+        }
         if let Some(problem) = expose_problem(kinds, entries, &inventories) {
-            return Ok(Err(text::sanitize_for_terminal(&problem)));
+            return Ok(Err(text::sanitize_for_terminal(&problem).into()));
         }
     }
     loaded.retain(|(_, inventory)| has_targets(kinds, inventory));
     if loaded.is_empty() {
-        return Ok(Err(NOTHING.to_owned()));
+        return Ok(Err(NOTHING.to_owned().into()));
     }
     Ok(Ok(Chosen {
         entries,
@@ -374,7 +392,8 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
     };
     let chosen = match exposed_projects(kinds, choice, &plan, env).await? {
         Ok(chosen) => chosen,
-        Err(error) => return refuse(&error),
+        Err(Refusal::Line(error)) => return refuse(&error),
+        Err(Refusal::Usage(word)) => return Ok(host.usage_error(&word)),
     };
     let now = host.now.clone().unwrap_or_else(|| Arc::new(ksp_base::time::now_ms));
     // Only a standard output that is a terminal shows a new token.
