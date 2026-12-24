@@ -117,10 +117,11 @@ The reader also knows the dialects below. No target can use them yet.
 - **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
 - **One line, `tsql`.** A statement is one line. The refusal is `a tsql statement is one line: write it without a line break`.
 - **One line, `cql`.** A statement that starts with a word of `cqlsh`, such as `describe`, is one line. The refusal is `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **Batches, `cql`.** Write a batch without `;` inside, up to `APPLY BATCH`. The refusal is `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
 - **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
 
 > [!IMPORTANT]
-> T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`.
+> T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`, and the server runs both. A first word that is no keyword runs a stored procedure without `exec`: `selec 1` calls `selec`.
 
 ## What a value is
 

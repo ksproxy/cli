@@ -17724,7 +17724,7 @@ flowchart TD
 - **Numbers.** `OWN_NUMBERS` holds the exact forms of a dialect: here a blob (`0x`, `0x00ff`), a duration (`1h30m`), and digits with a fraction and an exponent. `touchedNumber` takes them in place of `NUMBER` and `AFTER_NUMBER`. After one stands no letter, digit or underscore, so `1x` and `2024_sales`, which postgres takes, are refused.
 - **Uuids.** A uuid is one word, though it stands without quotes. After a `-` the server may read `-12345678` as one number, so that place is refused; `a - UUID` with a space passes. The error of a uuid that touches a word shows its last 20 characters.
 - **Lines.** cqlsh ends a command of its own at the line break, and reads the next line as a new statement: `describe tables`, a line break and `drop table t` are two statements. `CQLSH_LINE_WORDS` holds those words. A statement that starts with one is one line, as with `MYSQL_CLIENT_WORDS`: `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
-- **Batches.** `begin batch ... apply batch` passes only with no `;` inside, as a `;` may only end a statement.
+- **Batches.** `begin batch ... apply batch` passes only with no `;` inside, as a `;` may only end a statement. cqlsh joins the words from `BEGIN` to `APPLY BATCH`. Without that end it waits for more and runs nothing (seen on cqlsh 6.2.2), so the reader refuses it: `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
 - **Values.** A `*` takes a text in `$$`, a uuid and a blob too (`UUID_WORD`, `BLOB_WORD`). A duration and `1e5` are no values.
 - **Patterns.** `patternMarks` writes each `\$\$` of a pattern as the one character `PAIR_MARK`, by `PATTERN_PAIRS`, so that `PATTERN_QUOTES` can name it as a quote. patternCapitals and patternNumberName read the pattern after it. A uuid in a pattern is no name that starts with digits.
 
@@ -17748,7 +17748,7 @@ flowchart TD
     A5 -->|"no"| A9{"a dollar sign?"}
     A9 -->|"yes"| A10["a word of its own: money, or the start of a variable of sqlcmd"]
     A9 -->|"no"| A11["as in the other dialects"]
-    B1["readStatement, after the words"] --> B2{"a CR or LF anywhere?"}
+    B1["readStatement, after the words"] --> B2{"a mark of TSQL_LINE_ENDS anywhere: CR, LF, U+2028 or U+2029?"}
     B2 -->|"yes"| E3["REFUSE: a tsql statement is one line, short line break"]
     B2 -->|"no"| B3["OK: the words"]
 ```
@@ -17758,8 +17758,9 @@ flowchart TD
 - **The dollar sign.** `$(NAME)` gives the words `$`, `(`, `name`, `)`, so a rule sees a variable of sqlcmd. Inside a quoted text it is a part of that text. `$5` gives `$` and `5`.
 - **Comments.** They nest in T-SQL. Each one is refused where it opens, so the reader never looks for its end.
 - **Backslash.** It is a plain character inside a quoted text (`'DOMAIN\user'`). T-SQL joins two lines at a backslash, but no statement of more than one line passes.
-- **Lines.** sqlcmd takes `GO` and its own commands on any line. The text is `a tsql statement is one line: write it without a line break`.
-- **Client commands.** On its one line sqlcmd still takes `exit`, `quit`, `reset`, `ed`, `on error`, `go`, `!!` and words after a `:` as its own commands. The reader gives them as words; the list belongs to the kind.
+- **Lines.** sqlcmd takes `GO` and its own commands at the start of every line. The text is `a tsql statement is one line: write it without a line break`.
+- **Client commands.** At the start of the line sqlcmd takes a word after a `:`, `!!`, `exit`, `quit`, `go`, `reset`, `ed` and `on error` as its own commands. Later on the line they are SQL (seen on go-sqlcmd 1.11.0 with SQL Server 2022). `SQLCMD_COMMANDS` holds the first words of each, for the list of the kind. The reader refuses none.
+- **Other letters.** sqlcmd folds the letter case of every letter: it took a `RESET` with U+017F for its S as its command. A character beyond ASCII outside quotes, a byte order mark too, is refused as in the other dialects.
 - **Patterns.** `PATTERN_PAIRS` makes `]]` one `PAIR_MARK`, which ends no name.
 
 ```mermaid
@@ -17773,7 +17774,8 @@ flowchart TD
 T-SQL needs no `;` between two statements: `select 1 drop table t` is two. `TSQL_STATEMENT_WORDS` holds the words that begin a statement, or run or open something inside one: `insert`, `exec`, `drop`, `openrowset` and the others. `tsqlStatementsAt` finds them at any place outside quotes.
 
 - **Too many, never too few.** The `set` of an `update`, the `fetch` of an `offset` and a column `t.open` count too. A word after a `.` cannot be left out: in `select 1. kill 5` the `.` belongs to the number, and `kill` is a statement.
-- **Reads are not in the list.** `select 1 select 2` is one call with two selects. A rule sees the whole text, so only a rule that takes the second select allows it.
+- **Reads are not in the list.** `select 1 select 2` is one call with two selects. A rule sees the whole text, so only a rule that takes the second select allows it. The server runs both, with or without a `;`.
+- **A procedure without `exec`.** SQL Server runs a first word that is no keyword as a stored procedure: `selec 1` calls the procedure `selec`. The reader gives it as a word, and no list finds it.
 
 `test/fixtures/sql-tsql.js` holds 200 texts, each with its words or its refusal. Those marked `SERVER` must be compared with a real server.
 
@@ -18158,7 +18160,8 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `client command line` | a mysql statement that starts with a word of the mysql client, or a cql statement that starts with a word of cqlsh, on more than one line, or a line of a mysql statement that starts with delimiter |
 | `client command` | a mysql statement that starts with a word of the mysql client, when no rule names it (the fixed list of the mysql kind) |
 | `number touches a word` | a number with a word right after it, or with an unfinished exponent after a `.` (see checkNumber) |
-| `line break` | in tsql, a line break anywhere, inside a quote too |
+| `line break` | in tsql, a line break anywhere, inside a quote too, also U+2028 and U+2029 |
+| `unfinished batch` | in cql, a statement that starts with BEGIN and does not end with APPLY BATCH |
 | `sign touches a uuid` | in cql, a uuid right after a `-` (see uuidAt) |
 | `rest not last` | a rule with three dots that are not its last word |
 | `string as name` | in sqlite, a single-quoted text where sqlite reads a name or refuses it (see sqliteNameAt) |

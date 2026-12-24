@@ -469,7 +469,7 @@ The kind `redis` (`src/kinds/redis/index.js`, label `rds`, flag `redis`) takes `
 The reader has dialects that no kind uses yet:
 
 - **`cql`** (Cassandra, through `cqlsh`): texts in `'...'` and `$$...$$`, names in `"..."`, and the comments `--`, `//` and `/* */`, which are refused. A uuid and a blob (`0x00ff`) are one word each, and a `*` takes them. A statement that starts with a word of `CQLSH_LINE_WORDS`, such as `describe`, holds no line break.
-- **`tsql`** (SQL Server, through `sqlcmd`): texts in `'...'` and `N'...'`, names in `[...]` (with `]]` for `]`) and `"..."`, and `@`, `#` and `$` as signs of a name. A statement is one line. `tsqlStatementsAt(words)` gives the index of each word that may begin a statement, `[[i], ...]`, for a finding of the kind.
+- **`tsql`** (SQL Server, through `sqlcmd`): texts in `'...'` and `N'...'`, names in `[...]` (with `]]` for `]`) and `"..."`, and `@`, `#` and `$` as signs of a name. A statement is one line. `tsqlStatementsAt(words)` gives the index of each word that may begin a statement, `[[i], ...]`, for a finding of the kind, and `SQLCMD_COMMANDS` the first words of the commands of `sqlcmd`.
 
 A new kind gives its dialect to `readStatement`, `splitRule` and `sqlRuleWarnings`, as `postgres` does. The words that act on the server or this machine are the list of the kind, not of the reader. The words of each dialect: [LOGIC.md](LOGIC.md#the-dialect-cql).
 

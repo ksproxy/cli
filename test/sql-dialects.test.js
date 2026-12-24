@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
-  CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
+  CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, SQLCMD_COMMANDS, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
   TSQL_STATEMENT_WORDS, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
@@ -181,4 +181,35 @@ test('tsqlStatementsAt: every word that begins a statement, at any place outside
   assert.deepEqual(at('select 1. kill 5'), [[3]]);
   assert.deepEqual(at('select t.open from t'), [[3]]);
   assert.deepEqual(at('select 1 select 2'), [], 'a second select is one text with the first, which a rule sees whole');
+});
+
+test('cql: a batch that starts with BEGIN ends with APPLY BATCH, else cqlsh waits for the rest and runs nothing', () => {
+  const message = 'a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing';
+  for (const text of ['begin batch', 'begin', 'BEGIN BATCH insert into t (a) values (1)', 'begin batch insert into t (a) values (1) apply', 'begin unlogged batch delete from t where a = 1;',
+    'begin batch apply batch insert into t (a) values (1)', "begin batch insert into t (a) values ('apply batch')"]) {
+    assert.deepEqual(refusalOf(text, 'cql'), { short: 'unfinished batch', message, at: undefined }, text);
+  }
+  for (const text of ['BEGIN BATCH insert into t (a) values (1) APPLY BATCH', 'begin unlogged batch delete from t where a = 1 apply batch;', 'select begin from t']) {
+    assert.equal(refusalOf(text, 'cql'), undefined, text);
+  }
+  assert.doesNotThrow(() => splitRule('begin batch ...', 'cql'), 'a rule may leave the end to its last word');
+  assert.equal(refusalOf('begin transaction', 'postgres'), undefined);
+});
+
+test('tsql: the other marks of a line end, and a character beyond ASCII outside quotes, which sqlcmd may read as a letter', () => {
+  for (const ch of ['\u2028', '\u2029']) assert.deepEqual(refusalOf(`select 'a${ch}b'`, 'tsql'), { short: 'line break', message: 'a tsql statement is one line: write it without a line break', at: 9 });
+  for (const ch of ['\u000b', '\u000c', '\u0085']) assert.equal(refusalOf(`select 'a${ch}b'`, 'tsql').short, 'control character');
+  // Go folds the letter case of all letters: U+017F is an s, and U+212A a k.
+  for (const text of ['\ufeffselect 1', 're\u017fet', '\u212aill 5', 'select 1\u2028', '\u3000select 1']) assert.equal(refusalOf(text, 'tsql').short, 'character not allowed', text);
+  assert.deepEqual(readStatement("select 'a\u2028b'", 'cql'), ['select', "'a\u2028b'"], 'no line end for cqlsh');
+});
+
+test('tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as the reader gives them', () => {
+  assert.deepEqual(SQLCMD_COMMANDS, [[':'], ['!', '!'], ['exit'], ['quit'], ['go'], ['reset'], ['ed'], ['on', 'error']]);
+  const command = (text) => {
+    const words = readStatement(text, 'tsql');
+    return SQLCMD_COMMANDS.some((first) => first.every((word, i) => words[i] === word));
+  };
+  for (const text of [':r file', ' \t:connect db1', ':!!ls', '!!ls', 'EXIT', 'exit(select 7)', 'Quit;', 'GO 5', 'RESET', 'ed', 'on error exit']) assert.equal(command(text), true, text);
+  for (const text of ['select 1', 'select 1 exit', 'exits', "select ':r'", '[go]', 'on x', '! a']) assert.equal(command(text), false, text);
 });

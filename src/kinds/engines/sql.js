@@ -79,6 +79,8 @@ const SQLITE_PARAMETER_MARKS = ['@', ':', '#'];
 const SQLITE_END_LINE = /^[ \t\r]*(?:go|\/)[ \t\r]*$/i;
 // The ends of a line, for the client commands of mysql and sqlite: LF, and CR, taken as one too.
 export const LINE_ENDS = /[\r\n]/;
+// The ends of a line in a tsql statement: the line and paragraph separators of Unicode too.
+const TSQL_LINE_ENDS = /[\r\n\u2028\u2029]/;
 // Words the mysql client, or that of MariaDB, takes as its own command at the start of a line when no statement is
 // pending; it reads the rest of the line as their arguments.
 export const MYSQL_CLIENT_WORDS = [
@@ -91,6 +93,9 @@ export const CQLSH_LINE_WORDS = [
   'help', '?', 'consistency', 'serial', 'describe', 'desc', 'show', 'source', 'capture', 'login', 'debug', 'tracing', 'expand', 'paging', 'exit',
   'quit', 'clear', 'cls', 'history',
 ];
+// The words that each command of sqlcmd starts with, at the start of a line, blanks before them or not: the first words of
+// the reader. Later on the line they are SQL. The list is for the kind; the reader refuses none of them.
+export const SQLCMD_COMMANDS = [[':'], ['!', '!'], ['exit'], ['quit'], ['go'], ['reset'], ['ed'], ['on', 'error']];
 // A later line that starts with delimiter in any letter case, also inside a quoted text or as the start of a longer
 // name: the mysql client reads such a line in its own way. A blank or a CR alone before the word makes it no such line.
 // The first line too when another one follows it, with or without a blank before the word.
@@ -316,7 +321,7 @@ function readWords(text, dialect, rule) {
 // start of a later line of another statement is judged as before: the client reads it there as part of the pending
 // statement. Only a line that starts with delimiter is refused (DELIMITER_LINE). cqlsh ends a command of its own at the
 // line break and reads what follows as a statement, so a cql statement whose first word is one of CQLSH_LINE_WORDS holds
-// no line break either. A tsql statement is one line: sqlcmd reads its input line by line, takes GO and its own commands
+// no line break either. A batch of cql that does not end with APPLY BATCH is no whole statement for cqlsh. A tsql statement is one line: sqlcmd reads its input line by line, takes GO and its own commands
 // on any line, and T-SQL joins two lines at a backslash, also inside a quoted text.
 export function readStatement(text, dialect) {
   const words = readWords(text, dialect, false);
@@ -329,8 +334,11 @@ export function readStatement(text, dialect) {
   if (dialect === 'cql' && CQLSH_LINE_WORDS.includes(words[0]) && LINE_ENDS.test(text)) {
     throw new AllowError(`a statement that starts with a word of cqlsh ("${words[0]}") is one line: write it without a line break`, 'client command line');
   }
-  if (dialect === 'tsql' && LINE_ENDS.test(text)) {
-    throw new AllowError('a tsql statement is one line: write it without a line break', 'line break', text.search(LINE_ENDS));
+  if (dialect === 'cql' && words[0] === 'begin' && words.slice(-2).join(' ') !== 'apply batch') {
+    throw new AllowError('a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing', 'unfinished batch');
+  }
+  if (dialect === 'tsql' && TSQL_LINE_ENDS.test(text)) {
+    throw new AllowError('a tsql statement is one line: write it without a line break', 'line break', text.search(TSQL_LINE_ENDS));
   }
   if (dialect === 'sqlite' && text.split('\n').some((line) => SQLITE_END_LINE.test(line))) {
     throw new AllowError('only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"', 'more than one statement');
