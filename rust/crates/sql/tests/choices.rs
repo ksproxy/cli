@@ -26,9 +26,10 @@ fn quoted(password: &str) -> String {
 fn script(client: &Client) {
     let dir = &client.dir;
     let script = format!(
-        r#"#!/bin/sh
+        r#"#!/bin/bash
 d='{dir}'
-host=''; while [ $# -gt 0 ]; do printf '%s\n' "$1" >> "$d/args"; [ "$1" = --host ] && host="$2"; shift; done
+echo start >> "$d/starts"
+host=''; port=''; while [ $# -gt 0 ]; do printf '%s\n' "$1" >> "$d/args"; [ "$1" = --host ] && host="$2"; [ "$1" = --port ] && port="$2"; shift; done
 env > "$d/env"; pwd > "$d/cwd"
 : > "$d/files"
 for f in *; do [ -e "$f" ] && {{ printf '%s %s\n' "$(ls -l "$f" | cut -c1-10)" "$f" >> "$d/files"; cat "$f" >> "$d/files"; }}; done
@@ -36,6 +37,7 @@ input="$(cat)"; printf '%s\n' "$input" > "$d/input"; printf '%s\n' "$input" >> "
 [ -e "$d/sleep" ] && {{ cat "$d/out" 2>/dev/null; echo $$ > "$d/pid"; exec sleep 120; }}
 case "$host" in named*) echo "cannot open $SQLISH_SERVICE" >&2; exit 1;; esac
 case "$input" in
+  'ping '*) i=0; while [ $i -lt ${{input#ping }} ]; do exec 3<>"/dev/tcp/$host/$port"; printf ping >&3; cat <&3; echo; exec 3>&-; i=$((i+1)); done; exit 0;;
   'no tls') echo 'server does not support SSL' >&2; exit 1;;
   *'v$version'*) printf 'BANNER\n------\nBanner of oracleish\n'; exit 0;;
 esac
@@ -112,6 +114,7 @@ struct Test {
     doctor_query: Option<&'static str>,
     env_folder: bool,
     text_line: bool,
+    relayed: bool,
 }
 
 const PLAIN: Test = Test {
@@ -128,6 +131,7 @@ const PLAIN: Test = Test {
     doctor_query: None,
     env_folder: false,
     text_line: false,
+    relayed: false,
 };
 
 const CHOSEN: Test = Test {
@@ -288,6 +292,9 @@ impl SqlKind for Test {
     }
     fn notes(&self) -> Vec<String> {
         Vec::new()
+    }
+    fn relay(&self, target: &Object) -> bool {
+        self.relayed && text(target, "tls") != "prefer"
     }
 }
 

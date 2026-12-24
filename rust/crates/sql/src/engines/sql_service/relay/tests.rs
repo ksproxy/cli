@@ -311,7 +311,10 @@ async fn a_server_that_answers_no_tls_is_said_to_offer_none() {
         }
     });
     for checked in [false, true] {
-        let server = Server { checked, ..to(port, never()) };
+        let server = Server {
+            checked,
+            ..to(port, never())
+        };
         let Err(Failed::Refused { no_tls, .. }) = open(server).await else {
             panic!("open");
         };
