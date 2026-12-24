@@ -56,17 +56,12 @@ fn random_calls_answer_as_node() {
             edited += 1;
             continue;
         }
-        // An "allow" that no inventory gives refuses on both sides, in other words (DIFFERENCES.md).
+        // An "allow" that no inventory gives is refused here, where Node may go on with what it holds (DIFFERENCES.md).
         let listed = args[0]["allow"]
             .as_array()
             .is_some_and(|a| a.iter().all(Value::is_string));
         if decides && !listed && got.to_string().as_str() != line[2].as_str().unwrap_or_default() {
-            let want = js::parse(line[2].as_str().expect("an answer")).expect("JSON");
-            assert!(
-                got["r"]["allowed"] == false && want["r"]["allowed"] != true,
-                "{function}{}",
-                line[1]
-            );
+            assert!(got["r"]["allowed"] == false, "{function}{}", line[1]);
             edited += 1;
             continue;
         }
