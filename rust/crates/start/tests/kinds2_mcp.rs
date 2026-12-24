@@ -340,8 +340,10 @@ async fn a_hostile_server_never_stops_start_or_another_target_and_its_secret_rea
     mcp_call(env, "bad", GET, key.clone()).await;
     let stopped = failed("the MCP server stopped (exit 5)");
     assert_eq!(mcp_call(env, "bad", GET, key.clone()).await, stopped);
-    until("the DOWN line", || {
-        has_row(&started.err.text(), "mcp bad DOWN the MCP server stopped (exit 5)")
+    // The lines of what the server wrote come after the row.
+    until("the DOWN line and what the server wrote", || {
+        let err = started.err.text();
+        has_row(&err, "mcp bad DOWN the MCP server stopped (exit 5)") && err.contains("stderr: [hidden]\n")
     })
     .await;
     let err = started.err.text();
