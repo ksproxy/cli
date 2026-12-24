@@ -9,7 +9,7 @@ umask 077
 
 out=/secrets
 work=$(mktemp -d)
-for dir in runner web1 app1 db inner-db mcp-remote crm-db cache mongo inner-mongo mq grafana es kafka; do
+for dir in runner web1 app1 db inner-db mcp-remote crm-db cassandra cache mongo inner-mongo mq grafana es kafka oracle mssql mssql-forced; do
   mkdir -p "$out/$dir"
 done
 
@@ -103,6 +103,12 @@ cp "$out/crm-db/tunnel_ro_password" "$out/runner/crm_db_tunnel_password"
 put "mysql://agent_ro:$(cat "$out/crm-db/agent_ro_password")@crm-db:3306/crm" runner/crm_db_uri
 put agent_ro runner/crm_db_user
 
+# Cassandra: the two roles of the e2e tests (e2e/images/cassandra/start.sh).
+put "$(secret)" cassandra/agent_ro_password
+cp "$out/cassandra/agent_ro_password" "$out/runner/events_db_password"
+put "$(secret)" cassandra/agent_rw_password
+cp "$out/cassandra/agent_rw_password" "$out/runner/events_db_rw_password"
+
 # MongoDB: root for the image's setup, and the two users of the mongodb examples, given to the runner as
 # connection strings.
 put "$(secret)" mongo/root_password
@@ -180,29 +186,70 @@ client_file kafka-ops.properties e2e-kafka-ops "$kafka_ops"
 put "$(secret)" runner/gh_read_token
 put "$(secret)" runner/gh_triage_token
 
+# Oracle: the two logins of the oracle examples, and the password of its wallet file.
+put "$(secret)" oracle/agent_ro_password
+cp "$out/oracle/agent_ro_password" "$out/runner/erp_db_password"
+put "$(secret)" oracle/agent_rw_password
+cp "$out/oracle/agent_rw_password" "$out/runner/erp_db_rw_password"
+put "$(secret)" oracle/wallet_password
+
+# SQL Server (group m): sa, which only the seed of each server uses, the logins of the targets, the login of
+# test/mssql-server.test.js and a value that no server holds. SQL Server wants three kinds of characters in a password.
+strong() {
+  printf 'Aa1-%s' "$(secret)"
+}
+put "$(strong)" mssql/sa_password mssql-forced/sa_password
+put "$(strong)" mssql/ro_password mssql-forced/ro_password runner/mssql_ro_password
+put "$(strong)" mssql/rw_password mssql-forced/rw_password runner/mssql_rw_password
+put "$(strong)" mssql/test_password mssql-forced/test_password runner/mssql_test_password
+put "$(strong)" runner/mssql_wrong_password
+
 # A CA of this run, which only the runner and the servers that check it trust, and a certificate for each server name
 # that is reached over https or TLS: also PostgreSQL (db and inner-db) and MariaDB (crm-db), whose targets check it
 # with caFile.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=ksproxy e2e CA' \
   -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
   -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
+# cert NAME [rsa]: an EC key, or with rsa an RSA key, which SQL Server needs.
 cert() {
-  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$1" \
+  local key=(ec -pkeyopt ec_paramgen_curve:P-256) usage=digitalSignature
+  if [ "${2:-}" = rsa ]; then
+    key=(rsa:2048)
+    usage=digitalSignature,keyEncipherment
+  fi
+  openssl req -newkey "${key[@]}" -nodes -subj "/CN=$1" \
     -keyout "$work/$1.key" -out "$work/$1.csr" 2>/dev/null
   printf '%s\n' "subjectAltName=DNS:$1" 'basicConstraints=critical,CA:FALSE' \
-    'keyUsage=critical,digitalSignature' 'extendedKeyUsage=serverAuth' > "$work/$1.ext"
+    "keyUsage=critical,$usage" 'extendedKeyUsage=serverAuth' > "$work/$1.ext"
   openssl x509 -req -in "$work/$1.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
     -extfile "$work/$1.ext" -out "$work/$1.crt" 2>/dev/null
   cp "$work/$1.crt" "$out/$1/server.crt"
   cp "$work/$1.key" "$out/$1/server.key"
 }
-for name in mcp-remote cache mq grafana es kafka db inner-db crm-db; do
+for name in mcp-remote cache mq grafana es kafka db inner-db crm-db cassandra; do
   cert "$name"
 done
+for name in mssql mssql-forced; do
+  cert "$name" rsa
+done
 cp "$work/ca.crt" "$out/runner/ca.crt"
+# The certificate of the Oracle listener, with an RSA key, in the PKCS#12 file that the database makes its wallet of.
+openssl req -newkey rsa:2048 -nodes -subj '/CN=oracle' -keyout "$work/oracle.key" -out "$work/oracle.csr" 2>/dev/null
+printf '%s\n' 'subjectAltName=DNS:oracle' 'basicConstraints=critical,CA:FALSE' \
+  'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' > "$work/oracle.ext"
+openssl x509 -req -in "$work/oracle.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
+  -extfile "$work/oracle.ext" -out "$work/oracle.crt" 2>/dev/null
+openssl pkcs12 -export -inkey "$work/oracle.key" -in "$work/oracle.crt" -certfile "$work/ca.crt" \
+  -passout "file:$out/oracle/wallet_password" -out "$out/oracle/ewallet.p12"
+# A CA that signed nothing, for the target ms-bad-ca.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=other CA' -addext basicConstraints=critical,CA:TRUE \
+  -keyout "$work/other_ca.key" -out "$out/runner/other_ca.crt" 2>/dev/null
 cp "$work/ca.crt" "$out/cache/ca.crt"
 cp "$work/ca.crt" "$out/mq/ca.crt"
 cp "$work/ca.crt" "$out/es/ca.crt"
+# A CA of no server, for the check that a wrong caFile is refused.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=ksproxy e2e other CA' \
+  -addext basicConstraints=critical,CA:TRUE -keyout "$work/other-ca.key" -out "$out/runner/other-ca.crt" 2>/dev/null
 put "$(secret)" mcp-remote/token
 cp "$out/mcp-remote/token" "$out/runner/mcp_token"
 # The key that the target gateway-mcp sends in the header X-Gateway-Key in place of the bearer token.
@@ -227,20 +274,30 @@ node /opt/ksproxy/e2e/setup/list-secrets.js "$out/runner/secrets.json" \
   "mcp gateway key=$out/mcp-remote/gateway_key" "elastic password=$out/es/elastic_password" \
   "es search password=$out/es/search_password" "kafka admin password=$out/kafka/admin_password" \
   "kafka reader password=$out/kafka/reader_password" "kafka ops password=$out/kafka/ops_password" \
+  "cassandra agent_ro password=$out/runner/events_db_password" "cassandra agent_rw password=$out/runner/events_db_rw_password" \
+  "cassandra key=$work/cassandra.key" \
   "gh read token=$out/runner/gh_read_token" "gh triage token=$out/runner/gh_triage_token" \
   "web1 login password=$out/runner/web1_password" "app1 login password=$out/runner/app1_password" \
   "wrong login password=$out/runner/web1_wrong_password" \
   "runner key=$work/runner_key" "app key=$work/app_key" "fwd key=$work/fwd_key" "jmp key=$work/jmp_key" "web1 host key=$work/web1_host" \
   "app1 host key=$work/app1_host" "CA key=$work/ca.key" "mcp-remote key=$work/mcp-remote.key" \
   "cache key=$work/cache.key" "mq key=$work/mq.key" "grafana key=$work/grafana.key" "es key=$work/es.key" \
-  "kafka key=$work/kafka.key" "db key=$work/db.key" "crm-db key=$work/crm-db.key"
+  "kafka key=$work/kafka.key" "db key=$work/db.key" "crm-db key=$work/crm-db.key" \
+  "oracle agent_ro password=$out/oracle/agent_ro_password" "oracle agent_rw password=$out/oracle/agent_rw_password" \
+  "oracle wallet password=$out/oracle/wallet_password" "oracle key=$work/oracle.key" \
+  "mssql sa password=$out/mssql/sa_password" "mssql agent_ro password=$out/runner/mssql_ro_password" \
+  "mssql agent_rw password=$out/runner/mssql_rw_password" "mssql agent_test password=$out/runner/mssql_test_password" \
+  "mssql wrong password=$out/runner/mssql_wrong_password" "mssql key=$work/mssql.key" "mssql-forced key=$work/mssql-forced.key"
 
 # Each folder belongs to the user that reads it: node (1000) in the runner, mcp-remote and grafana, elasticsearch (1000)
-# in es, and appuser (1000) in kafka; postgres, mysql, mongodb and rabbitmq (999) in db, inner-db, crm-db, mongo,
+# in es, and appuser (1000) in kafka; postgres, mysql, cassandra, mongodb and rabbitmq (999) in db, inner-db, crm-db, mongo,
 # inner-mongo and mq; redis
-# (999, group 1000) in cache; root on the ssh servers, which copy their files into place.
+# (999, group 1000) in cache; oracle (54321) in oracle; mssql (10001) in mssql and mssql-forced; root on the ssh
+# servers, which copy their files into place.
 chown -R 1000:1000 "$out/runner" "$out/mcp-remote" "$out/grafana" "$out/es" "$out/kafka"
-chown -R 999:999 "$out/db" "$out/inner-db" "$out/crm-db" "$out/mongo" "$out/inner-mongo" "$out/mq"
+chown -R 999:999 "$out/db" "$out/inner-db" "$out/crm-db" "$out/cassandra" "$out/mongo" "$out/inner-mongo" "$out/mq"
 chown -R 999:1000 "$out/cache"
+chown -R 54321:54321 "$out/oracle"
+chown -R 10001:0 "$out/mssql" "$out/mssql-forced"
 chmod 0700 "$out"/*
 echo "secrets made"

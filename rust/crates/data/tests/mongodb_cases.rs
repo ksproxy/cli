@@ -383,6 +383,7 @@ async fn open(world: &World, target: &Object, uri: &str, stop: watch::Receiver<b
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     };
     MongodbKind.open(target, ctx).await
 }

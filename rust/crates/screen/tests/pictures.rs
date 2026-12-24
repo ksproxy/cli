@@ -5,7 +5,7 @@ use std::io::Read;
 use ksp_base::js;
 use ksp_screen::state::{Focus, Mode, Paint, Row, State};
 use ksp_screen::term::fit_row;
-use ksp_screen::view::{Size, box_over, screen_lines, wrap_text};
+use ksp_screen::view::{Size, box_inner, box_over, box_scroll, screen_lines, wrap_text};
 use ksp_start::table::ChosenName;
 use serde_json::Value;
 
@@ -67,6 +67,7 @@ fn mode(value: &Value) -> Option<Mode> {
         "box" => Mode::Box {
             of: ksp_screen::state::BoxOf::Row(0),
             scroll: 0,
+            keys: value["keys"].as_str().map(str::to_owned),
         },
         "search" => Mode::Search { bottom },
         _ => Mode::Confirm {
@@ -133,14 +134,14 @@ fn random_states_are_drawn_as_node_draws_them() {
         assert_eq!(s.top as i64, number(&case["top"]), "the top of picture {count}: {line}");
         if let Some(boxed) = case.get("box") {
             let size = size(&case["size"]);
-            let inner = size.columns.min(100) as i64 - 4;
+            let inner = box_inner(size.columns);
             let wrapped: Vec<String> = texts(&boxed["raw"])
                 .iter()
                 .flat_map(|line| wrap_text(line, inner))
                 .collect();
-            let room = size.rows.saturating_sub(4).max(1) as i64;
-            let scroll = number(&boxed["scroll"]).min(wrapped.len() as i64 - room).max(0);
-            let over = box_over(&drawn, &text(&boxed["title"]), &wrapped, scroll, size);
+            let scroll = box_scroll(number(&boxed["scroll"]), wrapped.len(), size.rows);
+            let color = case["color"] == true;
+            let over = box_over(&drawn, &text(&boxed["title"]), &wrapped, scroll as i64, size, color);
             assert_eq!(over, texts(&case["over"]), "the box of picture {count}: {line}");
         }
         let columns = size(&case["size"]).columns;

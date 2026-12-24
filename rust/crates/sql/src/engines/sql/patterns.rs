@@ -1,7 +1,7 @@
 //! What the warnings read from the source of a regex rule, unit by unit as the JavaScript reads it.
 
 use super::Dialect;
-use super::reader::{ascii, string, touched_number, units};
+use super::reader::{ascii, small_hex, string, touched_number, units, uuid_end};
 use ksp_base::allowlist::group_places;
 use ksp_base::js;
 
@@ -222,12 +222,56 @@ fn class_capitals(body: &[u16], named: bool) -> bool {
     !holds(&small)
 }
 
+/// Stands in the source of a pattern for the $$ of cql, or for the "]]" inside a name of tsql, which ends nothing.
+const PAIR_MARK: char = '\u{e000}';
+
+fn is_unit(source: &[u16], at: usize, mark: char) -> bool {
+    source.get(at).is_some_and(|&unit| u32::from(unit) == u32::from(mark))
+}
+
+/// The end of the two characters at `at` that are one mark in the dialect: `\$\$` in cql, two "]" in tsql, each escaped
+/// or not.
+fn pair_end(source: &[u16], at: usize, dialect: Dialect) -> Option<usize> {
+    let escaped = |at: usize, mark: char| {
+        (ascii(source, at) == Some('\\') && ascii(source, at + 1) == Some(mark)).then_some(at + 2)
+    };
+    let bracket = |at: usize| escaped(at, ']').or_else(|| (ascii(source, at) == Some(']')).then_some(at + 1));
+    match dialect {
+        Dialect::Cql => escaped(at, '$').and_then(|at| escaped(at, '$')),
+        Dialect::Tsql => bracket(at).and_then(bracket),
+        _ => None,
+    }
+}
+
+/// The source of a pattern with one character, `PAIR_MARK`, for each mark of two characters of the dialect. A mark in a
+/// character class, or behind a "\" that is escaped itself, is none.
+fn pattern_marks(source: &str, dialect: Dialect) -> Vec<u16> {
+    let source = units(source);
+    let mut marked = Vec::with_capacity(source.len());
+    let mut i = 0;
+    while i < source.len() {
+        if let Some(end) = pair_end(&source, i, dialect) {
+            marked.extend(u16::try_from(u32::from(PAIR_MARK)));
+            i = end;
+            continue;
+        }
+        let escape = (ascii(&source, i) == Some('\\')).then_some(i + 2);
+        let end = closed_class(&source, i).or(escape).unwrap_or(i + 1).min(source.len());
+        marked.extend_from_slice(source.get(i..end).unwrap_or_default());
+        i = end;
+    }
+    marked
+}
+
 /// The marks that open a quoted text of a statement in a pattern, with the mark that closes it.
 fn pattern_quotes(dialect: Dialect) -> &'static [(char, char)] {
     match dialect {
         Dialect::Postgres => &[('\'', '\''), ('"', '"')],
         Dialect::Mysql => &[('\'', '\''), ('"', '"'), ('`', '`')],
         Dialect::Sqlite => &[('\'', '\''), ('"', '"'), ('`', '`'), ('[', ']')],
+        Dialect::Cql => &[('\'', '\''), ('"', '"'), (PAIR_MARK, PAIR_MARK)],
+        Dialect::Oracle => &[('\'', '\''), ('"', '"')],
+        Dialect::Tsql => &[('\'', '\''), ('"', '"'), ('[', ']')],
     }
 }
 
@@ -270,7 +314,7 @@ fn group_open(source: &[u16], i: usize) -> (Option<bool>, usize) {
 /// quoted part that the pattern writes, outside a group that turns on the flag i, and outside a negated class; a class
 /// counts when it holds a capital and not its small letter.
 pub fn pattern_capitals(source: &str, dialect: Dialect) -> bool {
-    let source = units(source);
+    let source = pattern_marks(source, dialect);
     let named = source.windows(4).any(|w| {
         ascii(w, 0) == Some('(')
             && ascii(w, 1) == Some('?')
@@ -358,10 +402,10 @@ fn closed_class(source: &[u16], at: usize) -> Option<usize> {
 /// The end of a quoted part that a pattern writes: the mark that opens it, escaped or not (an open "[" is always
 /// escaped), what it holds, and the mark that closes it when it is there; "|" ends it.
 fn quoted_part(source: &[u16], at: usize, (open, close): (char, char)) -> Option<usize> {
-    let escaped = ascii(source, at) == Some('\\') && ascii(source, at + 1) == Some(open);
+    let escaped = ascii(source, at) == Some('\\') && is_unit(source, at + 1, open);
     let mut j = if escaped {
         at + 2
-    } else if open != '[' && ascii(source, at) == Some(open) {
+    } else if open != '[' && is_unit(source, at, open) {
         at + 1
     } else {
         return None;
@@ -372,16 +416,16 @@ fn quoted_part(source: &[u16], at: usize, (open, close): (char, char)) -> Option
             continue;
         }
         match ascii(source, j) {
-            Some('\\') if j + 1 < source.len() && ascii(source, j + 1) != Some(close) => j += 2,
+            Some('\\') if j + 1 < source.len() && !is_unit(source, j + 1, close) => j += 2,
             Some('\\' | '|') => break,
-            Some(c) if c == close => break,
+            _ if is_unit(source, j, close) => break,
             _ if j < source.len() => j += 1,
             _ => break,
         }
     }
-    if ascii(source, j) == Some(close) {
+    if is_unit(source, j, close) {
         j += 1;
-    } else if ascii(source, j) == Some('\\') && ascii(source, j + 1) == Some(close) {
+    } else if ascii(source, j) == Some('\\') && is_unit(source, j + 1, close) {
         j += 2;
     }
     Some(j)
@@ -429,12 +473,18 @@ fn letter_part(source: &[u16], at: usize) -> Option<usize> {
 /// Whether a regex rule's pattern writes a name that the reader takes only in quotes, as its number touches a word:
 /// digits and then letters as plain characters, outside a quoted part that the pattern writes.
 pub fn pattern_number_name(source: &str, dialect: Dialect) -> bool {
-    let source = units(source);
+    let source = pattern_marks(source, dialect);
     let quotes = pattern_quotes(dialect);
+    // A uuid of cql, one word though it stands without quotes.
+    let uuid = |at: usize| {
+        let end = uuid_end(&source, at, small_hex).filter(|_| dialect == Dialect::Cql)?;
+        let goes_on = |c: char| c.is_ascii_digit() || c.is_ascii_lowercase() || c == '_';
+        (!ascii(&source, end).is_some_and(goes_on)).then_some(end)
+    };
     let mut i = 0;
     while i < source.len() {
         let quoted = quotes.iter().find_map(|&pair| quoted_part(&source, i, pair));
-        if let Some(end) = quoted.or_else(|| letter_part(&source, i)) {
+        if let Some(end) = quoted.or_else(|| uuid(i)).or_else(|| letter_part(&source, i)) {
             i = end;
         } else if ascii(&source, i) == Some('\\') && i + 1 < source.len() {
             i += 2;
@@ -454,7 +504,7 @@ pub fn pattern_number_name(source: &str, dialect: Dialect) -> bool {
                 continue;
             }
             let run = source.get(i..end).unwrap_or_default();
-            if touched_number(run, 0).is_some() {
+            if touched_number(run, 0, dialect).is_some() {
                 return true;
             }
             i = end;

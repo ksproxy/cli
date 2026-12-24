@@ -57,6 +57,7 @@ fn the_server_names_and_the_texts_of_a_kind_that_the_tests_of_node_leave_out() {
         decided: &empty,
         probe: false,
         startup_options: true,
+        relay: None,
     };
     let made = postgres::psql_invocation(&object(json!({"tls": "junk"})), "select 1", &run);
     assert!(!made.child_env.contains_key("PGSSLMODE") && !made.child_env.contains_key("PGPASSWORD"));
@@ -114,7 +115,14 @@ fn a_string_whose_user_the_entry_replaces_adds_no_user_to_hide() {
         ),
         ("PW".to_owned(), "s3cr3t-word".to_owned()),
     ]);
-    let inner = ksp_sql::engines::sql_connection::inner_of(&target, &secrets, |_| Vec::new(), false).expect("inner");
+    let inner = ksp_sql::engines::sql_connection::inner_of(
+        &target,
+        &secrets,
+        |_| Vec::new(),
+        false,
+        ksp_sql::engines::sql_service::check_db_name,
+    )
+    .expect("inner");
     assert!(inner.secrets.values().all(|value| value != "string-user"));
     assert_eq!(inner.target["user"], "agent_ro");
 }

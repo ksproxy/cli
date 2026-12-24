@@ -4,8 +4,8 @@
 use super::contain::{contain, contain_future};
 use super::output::{self, Ended, Fit, Given};
 use super::{
-    CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, exposes, exposes_direct, js_string, review_route,
-    scrub, session_of, session_tools, write_audit,
+    CONNECTING_WHY, LIST_TARGETS, ROUTED_TOOL, ReviewRoute, Stderr, exposes, exposes_direct, js_string,
+    kinds_of_session, review_route, scrub, session_of, session_tools, write_audit,
 };
 use crate::expose::Only;
 use ksp_base::broker::{self, Answer, call_failed, call_refusal};
@@ -16,7 +16,7 @@ use ksp_base::text::clip;
 use ksp_base::traits::{
     self, CallOptions, Certainty, CommandCtx, Decided, Detail, Kind, Kinds, REVIEW_WAIT, Reviewed, SessionLink, Stop,
 };
-use ksp_base::{Env, Object, allowlist, exec, js, paths, rules_id};
+use ksp_base::{Env, Object, allowlist, exec, js, own, paths, rules_id};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::future::Future;
@@ -471,12 +471,18 @@ pub async fn listed_targets(
     entry.extend(origin_fields(origin));
     write_audit(env, &entry, stderr);
     let seen = |target: &&Value| target.is_null() || exposes(only, field(target, "kind"), field(target, "name"));
+    let kinds = kinds_of_session(kinds, &kinds_part(session));
     let targets = list_of(session)
         .iter()
         .filter(seen)
-        .map(|t| listed_target(kinds, t, env))
+        .map(|t| listed_target(&kinds, t, env))
         .collect();
     join_all(targets).await.into_iter().collect()
+}
+
+// The part of a session that names its own kinds.
+fn kinds_part(session: &Object) -> Value {
+    json!({"kinds": session.get("kinds")})
 }
 
 async fn list_targets(session: &Object, ctx: &CallContext<'_>) -> Result<Answer, String> {
@@ -630,7 +636,8 @@ async fn exec_tool(
     dir: &str,
     ctx: &CallContext<'_>,
 ) -> Result<Answer, String> {
-    let kind = ctx.kinds.by_tool(tool).ok_or_else(|| format!("unknown tool: {tool}"))?;
+    let kinds = kinds_of_session(ctx.kinds, &kinds_part(session));
+    let kind = kinds.by_tool(tool).ok_or_else(|| format!("unknown tool: {tool}"))?;
     let names = kind.names();
     let (name_key, detail_key) = (kind.tool().name_key, kind.tool().detail_key);
     let name = args.get(name_key);
@@ -890,8 +897,51 @@ async fn call_direct(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<
     exec_tool(ROUTED_TOOL, &routed, &session, &dir, ctx).await
 }
 
+// A call of the tool of an own kind, NAME_exec: the session that runs says whether it has the kind. A caller of expose
+// that may see no target of it gets an unknown tool, as for a tool of an mcp target, so that the answer does not tell
+// it that the kind exists; `exec_tool` writes the refusal in the log.
+async fn call_own(
+    name: &str,
+    args: &Value,
+    session: &Object,
+    dir: &str,
+    ctx: &CallContext<'_>,
+) -> Result<Answer, String> {
+    let unknown = answer(format!("unknown tool: {name}"), true);
+    let kinds = kinds_of_session(ctx.kinds, &kinds_part(session));
+    let Some(kind) = kinds.by_tool(name) else {
+        return Ok(unknown);
+    };
+    if let Some(only) = &ctx.only {
+        let key = kind.names().key;
+        let mut seen = false;
+        for target in list_of(session) {
+            if target.is_null() {
+                return Err(NULL_TARGET.to_owned());
+            }
+            let kind = field(target, "kind");
+            if kind.is_some_and(|k| k == key) && exposes(Some(only), kind, field(target, "name")) {
+                seen = true;
+                break;
+            }
+        }
+        if !seen {
+            let empty = Object::new();
+            let args = args.as_object().unwrap_or(&empty);
+            exec_tool(name, args, session, dir, ctx).await?;
+            return Ok(unknown);
+        }
+    }
+    let Some(args) = args.as_object() else {
+        return Ok(answer("invalid arguments: expected an object", true));
+    };
+    exec_tool(name, args, session, dir, ctx).await
+}
+
 async fn call(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<Answer, String> {
-    if name != LIST_TARGETS && ctx.kinds.by_tool(name).is_none() {
+    let fixed = ctx.kinds.by_tool(name).is_some();
+    let own = !fixed && own::own_name_of_tool(ctx.kinds, name).is_some();
+    if name != LIST_TARGETS && !fixed && !own {
         return call_direct(name, args, ctx).await;
     }
     let Some((dir, session)) = session_of(ctx.env)? else {
@@ -903,6 +953,9 @@ async fn call(name: &str, args: &Value, ctx: &CallContext<'_>) -> Result<Answer,
     };
     if name == LIST_TARGETS {
         return list_targets(&session, ctx).await;
+    }
+    if own {
+        return call_own(name, args, &session, &dir, ctx).await;
     }
     let Some(args) = args.as_object() else {
         return Ok(answer("invalid arguments: expected an object", true));

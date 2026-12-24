@@ -34,7 +34,7 @@ ksproxy reconnect [--project NAME] TARGET
 
 Nothing to set up: `ksproxy start` must run, and the command works from any other terminal.
 
-1. Look at the terminal of `start`. A target that fails shows `DOWN` with a reason.
+1. Look at the terminal of `start`. A target that fails shows `DOWN`. `ksproxy log` shows the reason, and so does the line of `start -v` ([the log](COMMANDS.md#the-log)).
 2. Fix the cause. For a token that the store keeps, run `ksproxy secrets set NAME`.
 3. Connect the target again:
 
@@ -45,7 +45,7 @@ Nothing to set up: `ksproxy start` must run, and the command works from any othe
 4. Read the result line: `ssh web1 UP` (exit 0), a `WARN` line such as `mcp cloudflare WARN review is off: the review service is not running` (also exit 0, as the target is open), or a `SKIPPED` line (exit 1).
 
 ```
-19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start)
+19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start -v)
 
 $ ksproxy secrets set CLOUDFLARE_API_TOKEN                                (another terminal)
 remembered CLOUDFLARE_API_TOKEN, ab***z
@@ -166,7 +166,7 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 > [!IMPORTANT]
 > `OPENING` shows the description and never the connection. When a step fails inside `start`, the error itself is not shown.
 
-The terminal of `start` shows the same lines as at `start`, after its table:
+The terminal of `start` shows the same lines as at `start`, after its table. This is `start -v`: without it the `UP` line ends after `UP`.
 
 ```text
 19:03:10  mcp   cloudflare  REOPEN            the owner asked to connect this target again
@@ -220,7 +220,7 @@ When the close of the kind fails in a way that it reports later, or does not end
 <summary>Step 6: the lines of the open</summary>
 
 - **Audit log:** `target_opening` with the connection, then `target_up`, a `target_warn` in place of it, or `target_skipped` with the reason.
-- **Terminal:** `UP` with the description and the count of the target, a `WARN` in place of `UP`, or `SKIPPED` with the reason.
+- **Terminal:** `UP`, with `-v` followed by the description and the count of the target, a `WARN` in place of `UP`, or `SKIPPED` with the reason.
 - **`OPENING`** shows the description and never the connection. It appears only when the target is still opening after 2 seconds, or at once for an ssh target, a target with a `tunnel` and a Kubernetes target with its own ssh tunnel.
 - **A refusal once the target is open** (for example a browser login that has already ended): the reconnect fails, the new connection is closed, and `start` writes `SKIPPED` with the reason of the refusal, such as `mcp cloudflare SKIPPED the login ended: log in again`. It writes no `DOWN` line. The terminal shows `UP` first, then that `SKIPPED` line, and the audit log `target_up`, then `target_skipped`: the target had opened before the refusal was known, as an open of `start` itself shows `UP` first.
 - **A server that answers `401` at the open itself** (a credential that is still bad) is not such a refusal. The open fails, and the result is `SKIPPED` with the general text of an open that failed, as at `start`, for example `mcp cloudflare SKIPPED the MCP server could not be reached; the reason is in the start terminal`. Only a refusal that comes once the target is open has the texts of a refused credential.
@@ -391,7 +391,7 @@ its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
 <details>
 <summary>A cluster that is open for the port forwards only</summary>
 
-A new cluster, or a kubernetes target that is not picked, has no line of its own. When it does not answer, each target and port through it is `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. `ksproxy reconnect NAME` of one of them opens the cluster again: its ssh tunnel, when it has one, and its second proxy. `ksproxy reconnect k8s-dev` of a kubernetes target that is not picked is refused, as it is no target of this start.
+A new cluster, or a kubernetes target that is not picked, has no line of its own. When it does not answer, each target and port through it is `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. `ksproxy reconnect NAME` of one of them opens the cluster again: its ssh tunnel, when it has one, and its second proxy. `ksproxy reconnect k8s-dev` of a kubernetes target that is not picked is refused, as it is no target of this start. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 
 </details>
 

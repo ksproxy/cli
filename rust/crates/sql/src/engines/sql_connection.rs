@@ -287,12 +287,12 @@ fn uri_part(target: &Object, secrets: &Env, tunnel: bool) -> Result<Part, String
 }
 
 /// The user from userEnv, checked as a written user; its error names the variable, never its value.
-fn user_part(target: &Object, secrets: &Env) -> Result<Part, String> {
+fn user_part(target: &Object, secrets: &Env, check_user: &CheckUser<'_>) -> Result<Part, String> {
     let Some(user_env) = target.get("userEnv") else {
         return Ok(Part::default());
     };
     let value = secret(secrets, Some(user_env)).map(Value::from);
-    let user = check_db_name(value.as_ref(), &format!("{}: user", js::to_text(user_env))).map_err(|e| e.0)?;
+    let user = check_user(value.as_ref(), &format!("{}: user", js::to_text(user_env))).map_err(|e| e.0)?;
     Ok(Part {
         fields: vec![("user", user.into())],
         ..Part::default()
@@ -314,14 +314,27 @@ impl fmt::Debug for Made {
     }
 }
 
+/// The kind's check of a user name from userEnv: the value, and the field of the message.
+pub type CheckUser<'a> = dyn Fn(Option<&Value>, &str) -> Checked<String> + 'a;
+
 /// `connectionOf`: `tunnel` says that the target has one, which changes only a text.
 pub fn connection_of(target: &Object, secrets: &Env, tunnel: bool) -> Result<Made, String> {
+    connection_with(target, secrets, tunnel, check_db_name)
+}
+
+/// `connection_of` with the kind's check of a user name.
+pub fn connection_with(
+    target: &Object,
+    secrets: &Env,
+    tunnel: bool,
+    check_user: impl Fn(Option<&Value>, &str) -> Checked<String>,
+) -> Result<Made, String> {
     let mut filled = target.clone();
     let mut password = None;
     let mut notes = Vec::new();
     for user in [false, true] {
         let part = if user {
-            user_part(&filled, secrets)?
+            user_part(&filled, secrets, &check_user)?
         } else {
             uri_part(&filled, secrets, tunnel)?
         };
@@ -373,8 +386,9 @@ pub fn inner_of<'a>(
     secrets: &'a Env,
     printed_forms: impl Fn(&str) -> Vec<String>,
     tunnel: bool,
+    check_user: impl Fn(Option<&Value>, &str) -> Checked<String>,
 ) -> Result<Inner<'a>, String> {
-    let made = connection_of(target, secrets, tunnel)?;
+    let made = connection_with(target, secrets, tunnel, check_user)?;
     if !from_secrets(target) {
         return Ok(Inner {
             target: Cow::Borrowed(target),
@@ -403,7 +417,7 @@ pub fn inner_of<'a>(
 
 /// The text of the address of a target whose string or user comes from a variable, which names the variable and no part
 /// of the string; None for any other.
-pub fn named_address(target: &Object) -> Option<String> {
+pub fn named_address(target: &Object, database_key: &str) -> Option<String> {
     let user_env = target.get("userEnv");
     if let Some(uri_env) = target.get("uriEnv") {
         let uri_env = js::to_text(uri_env);
@@ -418,7 +432,7 @@ pub fn named_address(target: &Object) -> Option<String> {
         "user from {user_env} at {}:{}/{}",
         field("host"),
         field("port"),
-        field("database")
+        field(database_key)
     ))
 }
 
@@ -448,16 +462,29 @@ fn check_user_env(entry: &Object, place: &str) -> Checked<Option<String>> {
 }
 
 /// `validate` with uriEnv and userEnv: `inner` checks the entry with stand-ins in their place, and the target gets null
-/// where a secret fills it.
-pub fn validate(entry: &Object, place: &str, inner: impl FnOnce(&Object) -> Checked<Object>) -> Checked<Object> {
+/// where a secret fills it. `reads` is the key of the kind and its field of the database. A kind that reads no
+/// connection string keeps uriEnv in the entry, so that it is refused as an unknown key.
+pub fn validate(
+    entry: &Object,
+    place: &str,
+    (kind, database_key): (&str, &str),
+    inner: impl FnOnce(&Object) -> Checked<Object>,
+) -> Checked<Object> {
     let named = check_user_env(entry, place)?;
-    let uri = check_uri_env(entry, place, &LOGINS)?;
+    let reads_string = kind_strings(Some(&Value::from(kind))).is_some();
+    let uri = if reads_string {
+        check_uri_env(entry, place, &LOGINS)?
+    } else {
+        None
+    };
     if named.is_none() && uri.is_none() {
         return inner(entry);
     }
     let mut rest = entry.clone();
     rest.shift_remove("userEnv");
-    rest.shift_remove("uriEnv");
+    if reads_string {
+        rest.shift_remove("uriEnv");
+    }
     let mut stand_in = rest.clone();
     let mut put = |key: &str, value: Value| {
         stand_in.insert(key.to_owned(), value);
@@ -478,7 +505,7 @@ pub fn validate(entry: &Object, place: &str, inner: impl FnOnce(&Object) -> Chec
         }
     }
     let mut checked = inner(&stand_in)?;
-    let database = checked.get("database").cloned().unwrap_or(Value::Null);
+    let database = checked.get(database_key).cloned().unwrap_or(Value::Null);
     let user = checked.get("user").cloned().unwrap_or(Value::Null);
     let mut put = |key: &str, value: Value| {
         checked.insert(key.to_owned(), value);

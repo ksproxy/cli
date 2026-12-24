@@ -9,6 +9,7 @@ use ksp_agent::mcp_all::serve_all;
 use ksp_agent::session_tools::SessionStamp;
 use ksp_agent::stdio::stop_signals;
 use ksp_base::checks::InventoryError;
+use ksp_base::traits::Kinds;
 use ksp_base::{Env, Object, paths};
 use ksp_inventory::inventory::load_inventory;
 use ksp_wire::broker::Link;
@@ -46,8 +47,8 @@ pub(super) async fn mcp(host: &Host, taken: &Taken, env: Env) -> Result<i32, Str
     };
     let kinds = &host.kinds;
     let loaded = host.kinds.clone();
-    let load = move |file: &str| -> Result<Object, InventoryError> {
-        load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
+    let load = move |file: &str| -> Result<(Kinds, Object), InventoryError> {
+        load_inventory(file, "ksproxy init", &loaded).map(|i| (i.kinds(&loaded), i.targets().clone()))
     };
     // What a call says beside its answer goes to standard error.
     let say = |line: &str| {

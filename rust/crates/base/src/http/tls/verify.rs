@@ -6,6 +6,7 @@
 //! Every refusal is `Error::General` with the code that Node gives the failure, for `reach_reason` and the doctor check.
 
 use crate::http::tls::name;
+use aws_lc_rs::signature::{UnparsedPublicKey, VerificationAlgorithm};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::CryptoProvider;
@@ -14,13 +15,15 @@ use rustls::{CertificateError, DigitallySignedStruct, Error, RootCertStore, Sign
 use std::net::IpAddr;
 use std::sync::Arc;
 use x509_cert::Certificate;
+use x509_cert::der::asn1::ObjectIdentifier;
 use x509_cert::der::oid::AssociatedOid;
-use x509_cert::der::{Decode, Encode, Tag, Tagged};
+use x509_cert::der::{AnyRef, Decode, Encode, SliceReader, Tag, Tagged};
 use x509_cert::ext::pkix::constraints::NameConstraints;
 use x509_cert::ext::pkix::crl::CrlDistributionPoints;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{BasicConstraints, CertificatePolicies, ExtendedKeyUsage, KeyUsage, SubjectAltName};
 use x509_cert::name::Name;
+use x509_cert::spki::SubjectPublicKeyInfoRef;
 
 const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
 const NETSCAPE_TYPE: &str = "2.16.840.1.113730.1.1";
@@ -221,7 +224,8 @@ fn contents(name: &[u8]) -> &[u8] {
 
 #[derive(Debug)]
 pub(super) struct Verifier {
-    usual: Arc<WebPkiServerVerifier>,
+    /// `None` when there is no root at all, which the library does not take.
+    usual: Option<Arc<WebPkiServerVerifier>>,
     /// The roots of `usual`, and for each CA given that is among them its place in `anchors` and among the roots.
     roots: Vec<TrustAnchor<'static>>,
     placed: Vec<(usize, usize)>,
@@ -242,9 +246,27 @@ impl Verifier {
         provider: Arc<CryptoProvider>,
         now: UnixTime,
     ) -> Result<Verifier, Error> {
-        let mut roots = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
+        Verifier::with_roots(host, webpki_roots::TLS_SERVER_ROOTS.to_vec(), given, provider, now)
+    }
+
+    /// The check for `host` with the CAs `given` alone, as the option `ca` of Node.
+    pub(super) fn only(
+        host: &str,
+        given: &[CertificateDer<'static>],
+        provider: Arc<CryptoProvider>,
+        now: UnixTime,
+    ) -> Result<Verifier, Error> {
+        Verifier::with_roots(host, Vec::new(), given, provider, now)
+    }
+
+    fn with_roots(
+        host: &str,
+        builtin: Vec<TrustAnchor<'static>>,
+        given: &[CertificateDer<'static>],
+        provider: Arc<CryptoProvider>,
+        now: UnixTime,
+    ) -> Result<Verifier, Error> {
+        let mut roots = RootCertStore { roots: builtin };
         let (anchors, others): (Vec<Known>, Vec<Known>) =
             given.iter().filter_map(Known::read).partition(Known::signed_itself);
         let mut placed = Vec::new();
@@ -255,9 +277,14 @@ impl Verifier {
             }
         }
         let kept = roots.roots.clone();
-        let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
-            .build()
-            .map_err(|error| Error::General(error.to_string()))?;
+        let usual = if kept.is_empty() {
+            None
+        } else {
+            let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+                .build()
+                .map_err(|error| Error::General(error.to_string()))?;
+            Some(usual)
+        };
         Ok(Verifier {
             usual,
             roots: kept,
@@ -390,7 +417,9 @@ impl Verifier {
         all.extend(self.others.iter().map(|one| one.der.clone()));
         let chain: Vec<&Known> = std::iter::once(&leaf).chain(&sent).chain(&self.others).collect();
         let other = self.with_other_writings(&chain);
-        let library = other.as_ref().unwrap_or(&self.usual);
+        let Some(library) = other.as_ref().or(self.usual.as_ref()) else {
+            return Err(self.no_root(&leaf, &sent, now));
+        };
         let walk = || self.walk(&leaf, &sent, now, &mut Vec::new(), &mut 0);
         if let Err(error) = library.verify_server_cert(cert, &all, server_name, ocsp, now) {
             let Error::InvalidCertificate(why) = error else {
@@ -458,7 +487,7 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.usual.verify_tls12_signature(message, cert, signed)
+        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
     }
 
     fn verify_tls13_signature(
@@ -467,11 +496,143 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        self.usual.verify_tls13_signature(message, cert, signed)
+        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.provider.signature_verification_algorithms)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.usual.supported_verify_schemes()
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+/// No check of the chain or of the name, as `rejectUnauthorized: false` of Node: for the relay of a target without TLS
+/// checks. The signatures of the handshake are checked.
+#[derive(Debug)]
+pub(super) struct Unchecked(pub(super) Arc<CryptoProvider>);
+
+/// The public key of a certificate, read past every other field of it, whatever they hold: `rejectUnauthorized: false`
+/// of Node takes each certificate that OpenSSL reads, such as one of version 1 or with an unknown critical extension.
+fn public_key(cert: &[u8]) -> Option<SubjectPublicKeyInfoRef<'_>> {
+    let cert = AnyRef::from_der(cert).ok()?;
+    let tbs = AnyRef::decode(&mut SliceReader::new(cert.value()).ok()?).ok()?;
+    let mut fields = SliceReader::new(tbs.value()).ok()?;
+    // The serial number, after the version, which version 1 leaves out; then the algorithm of the signature, the
+    // issuer, the dates and the subject.
+    if AnyRef::decode(&mut fields).ok()?.tag().is_context_specific() {
+        AnyRef::decode(&mut fields).ok()?;
+    }
+    for _ in 0..4 {
+        AnyRef::decode(&mut fields).ok()?;
+    }
+    SubjectPublicKeyInfoRef::decode(&mut fields).ok()
+}
+
+const RSA: &str = "1.2.840.113549.1.1.1";
+const ELLIPTIC: &str = "1.2.840.10045.2.1";
+const ED25519: &str = "1.3.101.112";
+const P256: &str = "1.2.840.10045.3.1.7";
+const P384: &str = "1.3.132.0.34";
+const P521: &str = "1.3.132.0.35";
+
+/// The check of a signature of `scheme` with a key of this kind, or `None` for a pair that is left to the TLS library.
+/// An RSA key under 2048 bits is checked with PKCS#1 v1.5 alone.
+fn algorithm(
+    scheme: SignatureScheme,
+    key: &str,
+    curve: Option<&str>,
+    tls13: bool,
+) -> Option<&'static dyn VerificationAlgorithm> {
+    use SignatureScheme as Scheme;
+    use aws_lc_rs::signature as aws;
+    Some(match (key, scheme) {
+        (RSA, Scheme::RSA_PSS_SHA256) => &aws::RSA_PSS_2048_8192_SHA256,
+        (RSA, Scheme::RSA_PSS_SHA384) => &aws::RSA_PSS_2048_8192_SHA384,
+        (RSA, Scheme::RSA_PSS_SHA512) => &aws::RSA_PSS_2048_8192_SHA512,
+        (RSA, Scheme::RSA_PKCS1_SHA256) if !tls13 => &aws::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
+        (RSA, Scheme::RSA_PKCS1_SHA384) if !tls13 => &aws::RSA_PKCS1_2048_8192_SHA384,
+        (RSA, Scheme::RSA_PKCS1_SHA512) if !tls13 => &aws::RSA_PKCS1_1024_8192_SHA512_FOR_LEGACY_USE_ONLY,
+        (ED25519, Scheme::ED25519) => &aws::ED25519,
+        // In TLS 1.2 a scheme names the hash alone, in TLS 1.3 the curve too.
+        (ELLIPTIC, Scheme::ECDSA_NISTP256_SHA256) => match curve? {
+            P256 => &aws::ECDSA_P256_SHA256_ASN1,
+            P384 if !tls13 => &aws::ECDSA_P384_SHA256_ASN1,
+            P521 if !tls13 => &aws::ECDSA_P521_SHA256_ASN1,
+            _ => return None,
+        },
+        (ELLIPTIC, Scheme::ECDSA_NISTP384_SHA384) => match curve? {
+            P384 => &aws::ECDSA_P384_SHA384_ASN1,
+            P256 if !tls13 => &aws::ECDSA_P256_SHA384_ASN1,
+            P521 if !tls13 => &aws::ECDSA_P521_SHA384_ASN1,
+            _ => return None,
+        },
+        (ELLIPTIC, Scheme::ECDSA_NISTP521_SHA512) => match curve? {
+            P521 => &aws::ECDSA_P521_SHA512_ASN1,
+            P256 if !tls13 => &aws::ECDSA_P256_SHA512_ASN1,
+            P384 if !tls13 => &aws::ECDSA_P384_SHA512_ASN1,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The signature of a handshake against the bare key of the certificate, or `None` when the key or the scheme is one
+/// that is left to the TLS library.
+fn signed_by_key(
+    message: &[u8],
+    cert: &CertificateDer<'_>,
+    signed: &DigitallySignedStruct,
+    tls13: bool,
+) -> Option<Result<HandshakeSignatureValid, Error>> {
+    let info = public_key(cert)?;
+    let key = info.algorithm.oid.to_string();
+    let curve = info
+        .algorithm
+        .parameters
+        .and_then(|p| p.decode_as::<ObjectIdentifier>().ok());
+    let curve = curve.map(|curve| curve.to_string());
+    let algorithm = algorithm(signed.scheme, &key, curve.as_deref(), tls13)?;
+    let public = UnparsedPublicKey::new(algorithm, info.subject_public_key.as_bytes()?);
+    Some(match public.verify(message, signed.signature()) {
+        Ok(()) => Ok(HandshakeSignatureValid::assertion()),
+        Err(_) => Err(Error::InvalidCertificate(CertificateError::BadSignature)),
+    })
+}
+
+impl ServerCertVerifier for Unchecked {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        signed_by_key(message, cert, signed, false).unwrap_or_else(|| {
+            rustls::crypto::verify_tls12_signature(message, cert, signed, &self.0.signature_verification_algorithms)
+        })
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        signed_by_key(message, cert, signed, true).unwrap_or_else(|| {
+            rustls::crypto::verify_tls13_signature(message, cert, signed, &self.0.signature_verification_algorithms)
+        })
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
     }
 }
 

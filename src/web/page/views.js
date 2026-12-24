@@ -198,7 +198,8 @@ const clientRow = (client) => ['div', { class: 'row', key: `${client.from} ${cli
 
 // The log table of a screen, one page of it, and the pages under it.
 function logPart(model, columns, view) {
-  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now), pager(model, view, olderOf(model) !== null)];
+  const like = (row) => likeOf(model.data, row.project, row.kind, row.target);
+  return [logTable(view.rows, columns, model.ui.selected, model.data.nameWidth, model.now, like), pager(model, view, olderOf(model) !== null)];
 }
 
 // Projects (and port forwards and the listener) stand in the left column, the lanes and the log in the main area. On a
@@ -247,7 +248,7 @@ function listItem({ project, kind, name, target }, chosen) {
   const on = chosen !== null && chosen.project === project && chosen.kind === kind && chosen.name === name;
   return ['a', {
     href: linkOf(project, kind, name), class: on ? 'item on' : 'item', key: targetKey(project, kind, name),
-  }, dot(state), ['span', { class: 'name', title: name }, name], kindTag(kind, 'kindtag kind')];
+  }, dot(state), ['span', { class: 'name', title: name }, name], kindTag(kind, 'kindtag kind', target?.like)];
 }
 
 // The id of the part of a panel that folds.
@@ -308,8 +309,8 @@ function rulesPanel(ui, chosen, target) {
   const rules = target === undefined ? null : target.rules;
   // A list that the page cannot read (a file that is not valid) shows no block, only the links.
   return panel('rules', ['div', { class: 'head' }, ['h2', {}, foldButton(ui, 'rules', WORDS.rules)]],
-    foldBody(ui, 'rules', ...(rules === null ? [ruleLinks(chosen)] : [ruleBlock(ui, 'allow', WORDS.ruleBlocks.allow, rules.allow, testableKind(chosen.kind)),
-      ruleBlock(ui, 'block', WORDS.ruleBlocks.block, rules.block, testableKind(chosen.kind), ruleLinks(chosen))])));
+    foldBody(ui, 'rules', ...(rules === null ? [ruleLinks(chosen)] : [ruleBlock(ui, 'allow', WORDS.ruleBlocks.allow, rules.allow, testableKind(chosen.kind, target.like)),
+      ruleBlock(ui, 'block', WORDS.ruleBlocks.block, rules.block, testableKind(chosen.kind, target.like), ruleLinks(chosen))])));
 }
 
 const settingRows = (target) => (target === undefined ? [] : target.fields.map((field) => ['div', { class: 'row', key: field.name },
@@ -359,7 +360,7 @@ function targetMain(model, chosen) {
   const found = isForward ? data.forwards.get(forwardKey(project, name)) : data.targets.get(targetKey(project, kind, name));
   const slots = hourSeries([countsOf(data, project, kind, name).hours], model.now);
   const view = pageView(tableRows(model), model.ui);
-  const head = heading(`${project}/${name}`, kindTag(kind, 'kindtag kind'), stateTree(found === undefined ? null : found.state),
+  const head = heading(`${project}/${name}`, kindTag(kind, 'kindtag kind', found?.like), stateTree(found === undefined ? null : found.state),
     ['span', { class: 'since' }, found === undefined || isForward ? '' : clock(found.since)]);
   return ['div', { class: 'a-main' },
     panel('target', head,
@@ -527,7 +528,10 @@ function timedRecord({ data, ui }, record) {
 }
 
 // Whether a record can be tested: its line has the version of the rules it was decided by, and a command, a target and a kind that the page can test.
-const testable = (record) => typeof record.detail.rulesVersion === 'string' && record.command !== '' && record.target !== '' && testableKind(record.kind);
+// like of the target line of a record or of a test, for a target of an own kind.
+const likeOf = (data, project, kind, name) => data.targets.get(targetKey(project, kind, name))?.like;
+const testable = (data, record) => typeof record.detail.rulesVersion === 'string' && record.command !== '' && record.target !== ''
+  && testableKind(record.kind, likeOf(data, record.project, record.kind, record.target));
 
 // The rule line of a record that has the version of its rules: the place that decided (allow[3]) and, when the line test has
 // answered with the time of those rules, that time (17 Dec 14:02); then, when the answer has no marks and says why, the info
@@ -558,14 +562,14 @@ function popup(model) {
   }, ...(record === null ? [] : [
     ['div', { class: 'popup-head' },
       ['span', { class: `status ${record.color}` }, record.status], ['span', { class: 'mono' }, record.duration], ['span', { class: 'since' }, timeOf(timedRecord(model, record), model.now)],
-      testable(record) ? ['button', {
+      testable(model.data, record) ? ['button', {
         type: 'button', class: 'iconbutton testthis', 'data-act': 'test-this', 'aria-label': WORDS.testThis, title: WORDS.testThis,
       }, icon('flask')] : null,
       ['button', {
         type: 'button', class: 'iconbutton close', 'data-act': 'close', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],
     ['div', { class: 'popup-body' },
-      ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind'), ['span', { class: 'name' }, record.name]],
+      ['h2', { id: 'popup-title', class: 'popup-title' }, kindTag(record.kind, 'kindtag kind', likeOf(model.data, record.project, record.kind, record.target)), ['span', { class: 'name' }, record.name]],
       record.command === '' ? null : commandBlock(model, record),
       ...detailRows(record, ruleLine(model, record)),
       copyButton(model.ui, 'json', WORDS.copyJson, 'braces', WORDS.agents.json, model.ui.record === null)]])];
@@ -635,7 +639,7 @@ function testPopup(model) {
     class: 'popup', 'data-test': '', 'data-act': 'backdrop-test', 'aria-labelledby': 'test-title',
   }, ...(!test.open ? [] : [
     ['div', { class: 'popup-head' },
-      ['h2', { id: 'test-title' }, kindTag(test.kind, 'kindtag kind'), ['span', {}, WORDS.test], ['span', { class: 'name' }, test.name]],
+      ['h2', { id: 'test-title' }, kindTag(test.kind, 'kindtag kind', likeOf(model.data, test.project, test.kind, test.name)), ['span', {}, WORDS.test], ['span', { class: 'name' }, test.name]],
       ['button', {
         type: 'button', class: 'iconbutton close', 'data-act': 'close-test', 'aria-label': WORDS.close, title: WORDS.close,
       }, icon('cross')]],

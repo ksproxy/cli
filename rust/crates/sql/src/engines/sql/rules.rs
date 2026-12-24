@@ -1,7 +1,7 @@
 //! A rule of the allow or block list against the words of a statement, and the warnings of the lists.
 
 use super::patterns::{pattern_capitals, pattern_number_name, wide_pattern};
-use super::reader::split_rule;
+use super::reader::{small_hex, split_rule, units, uuid_end};
 use super::sqlite_names::sqlite_name_at;
 use super::{
     CAPITALS_WARNING, Dialect, LITERAL_STAR, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, NUMBER_NAME_WARNING, REST,
@@ -33,11 +33,25 @@ fn sign_starts(words: &[String], at: usize) -> bool {
     mark.is_some_and(|c| "(,.=<>+-*/%!|&^~:;[{?@#".contains(c))
 }
 
-/// How many words of the statement one value takes from `at`: a single-quoted string or a sqlite blob x'..' is 1; a
-/// number is an optional sign, digits, and an optional "." with digits. 0 when no value starts there.
-pub fn value_length(words: &[String], at: usize) -> usize {
+/// The length of a uuid.
+const UUID: usize = 36;
+
+fn is_uuid(word: &str) -> bool {
+    word.len() == UUID && uuid_end(&units(word), 0, small_hex) == Some(UUID)
+}
+
+fn is_blob(word: &str) -> bool {
+    word.strip_prefix("0x").is_some_and(|rest| rest.chars().all(small_hex))
+}
+
+/// How many words of the statement one value takes from `at`: a single-quoted string, a sqlite blob x'..', a text of cql
+/// in $$, a uuid, an N'..' of tsql and oracle or, in cql, a blob 0x.. is 1 (no other dialect gives such a word); a number is an optional sign, digits, and an optional "." with digits. 0 when no value starts there.
+pub fn value_length(words: &[String], at: usize, dialect: Dialect) -> usize {
     let Some(word) = get(words, at) else { return 0 };
-    if word.starts_with('\'') || word.starts_with("x'") {
+    if ["'", "x'", "n'", "$$"].iter().any(|mark| word.starts_with(mark)) || is_uuid(word) {
+        return 1;
+    }
+    if dialect == Dialect::Cql && is_blob(word) {
         return 1;
     }
     let mut next = at;
@@ -60,14 +74,14 @@ pub fn value_length(words: &[String], at: usize) -> usize {
 /// A word rule against the words of a statement: each * takes one value, \* the SQL star, any other rule word that
 /// word; ... at the end takes the rest. None when the rule does not match, else for each word whether a rule word other
 /// than * and ... took it: such a word is named by the rule.
-pub fn match_sql_words(words: &[String], rule_words: &[String]) -> Option<Vec<bool>> {
+pub fn match_sql_words(words: &[String], rule_words: &[String], dialect: Dialect) -> Option<Vec<bool>> {
     let open = rule_words.last().is_some_and(|w| w == REST);
     let fixed = rule_words.len() - usize::from(open);
     let mut named = vec![false; words.len()];
     let mut at = 0;
     for rule_word in rule_words.iter().take(fixed) {
         if rule_word == "*" {
-            match value_length(words, at) {
+            match value_length(words, at, dialect) {
                 0 => return None,
                 size => at += size,
             }
@@ -98,12 +112,12 @@ pub fn named_statement_words(
     if way != 0 {
         return Ok(None);
     }
-    Ok(match_sql_words(words, &split_rule(rule, dialect)?))
+    Ok(match_sql_words(words, &split_rule(rule, dialect)?, dialect))
 }
 
 /// The plain matcher of a block rule, which names nothing; `block_refusal` never gives it a regex rule.
 pub fn match_statement_rule(words: &[String], rule: &str, dialect: Dialect) -> Result<bool, AllowError> {
-    Ok(match_sql_words(words, &split_rule(rule, dialect)?).is_some())
+    Ok(match_sql_words(words, &split_rule(rule, dialect)?, dialect).is_some())
 }
 
 /// The words of a word rule for the test of cover, with each * as one value; None for a regex rule.

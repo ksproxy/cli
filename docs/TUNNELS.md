@@ -64,7 +64,7 @@ Reach a database, a cache or a web service that only a server of yours can reach
 
 | Field | Detail |
 |---|---|
-| `tunnel` | Optional object on a `postgres`, `mysql`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq` or `sqlite` target. Unknown keys are an error. |
+| `tunnel` | Optional object on a `postgres`, `mysql`, `oracle`, `redis`, `mongodb`, `http`, `elasticsearch`, `rabbitmq`, `cassandra`, `mssql` or `sqlite` target. Unknown keys are an error. |
 | `host` | Required. The first server, as the `host` of an ssh target: a name from your ssh configuration, or a login and an address such as `deploy@192.0.2.10`. |
 | `jumps` | Optional. 0 to 5 ssh commands, in order ([JUMPS.md](JUMPS.md#how-a-jump-must-be-written)). A `~` is refused: a path without a leading `/` starts in the home folder of that login on the server before the jump. |
 | `options` | Optional. 1 to 16 settings `Key=Value` for `host` ([ssh](kinds/ssh.md#the-fields)), such as `["Port=2222", "StrictHostKeyChecking=accept-new"]`. |
@@ -114,7 +114,7 @@ Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a war
 <details>
 <summary>The service address, other rules, and exact texts of the refusals</summary>
 
-- **The service address** is the `host` and `port` of a postgres, mysql or redis target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
+- **The service address** is the `host` and `port` of a postgres, mysql, oracle, redis, cassandra or mssql target, the one host of a mongodb connection string, and the host and port of the URL of an http, elasticsearch or rabbitmq target (`baseUrl` or `url`). A URL with no port means 80 for `http` and 443 for `https`. No port is written in the `tunnel`.
 - **Other rules do not change.** `allow`, `block` and the rest work as without a tunnel.
 - **IPv6.** An IPv6 service address is allowed only without `jumps`: in a nested command its brackets would be shell characters.
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
@@ -166,7 +166,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 1. **The inventory is read.** The route is checked: the grammar of `host` and `jumps`, and what the kind refuses without a secret (a mysql target with `"tls": "verify"`). A broken route is an inventory error.
 2. **The first servers open, one at a time,** before the first target that has a route. Each different `host` is opened once, and every target that names it shares that connection. A password is asked once per server.
-3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
+3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql, oracle, cassandra, mssql and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
 4. **A target that fails is `SKIPPED`** (`FAIL` in `doctor`) with a reason: ssh's failure, the route, the service, or the refusal of the kind, such as the ones under [What each kind does](#what-each-kind-does). When a first server cannot be opened, every target behind it is `SKIPPED` with ssh's failure, usually `ssh exited with code N`.
 5. **While running,** the health check asks the shared connection first ([When the shared connection drops](#when-the-shared-connection-drops)).
 6. **At Ctrl-C,** each target's kind is closed, then its loopback port and its ssh children, then every shared connection. `ksproxy doctor` closes the same things before it removes its temporary folder.
@@ -175,7 +175,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **The trial time** is 10 seconds for the first server and for each jump, and 10 seconds more.
 
 > [!IMPORTANT]
-> The way out that a failed TLS check gives (postgres and mysql) names the target's fields and host name, never the route or the loopback port.
+> The way out that a failed TLS check gives (postgres, mysql, oracle, cassandra and mssql) names the target's fields and host name, never the route or the loopback port.
 
 - **The log.** The audit log entry `target_opening` ends with `, through bastion1` or `, through bastion1, then 1 jump`. The `OPENING` row in the terminal shows the target's description and never the route.
 
@@ -197,7 +197,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **A typed password** is remembered as soon as that login works, before the targets behind it have opened. A password is looked up once per server.
 - **The route failed.** What follows is ssh's own text, on one line, at most 300 characters. Or it is ksproxy's own reason when no connection could be made (`the shared connection is not open`, or a limit of connections with jumps). Or, when the trial failed with no word from ssh and the shared connection no longer answers its check: `the shared connection of its tunnel does not answer`.
 - **A `sqlite` target** reaches no service: its reason is the text of the failed check as it is (see [A client on a server](#a-client-on-a-server)).
-- **TLS on postgres and mysql.** With `"tls": "verify"` or `"require"`, the reason is the one the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`. The same way out stands on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). A route that failed in the same trial is still `the route failed: ...`.
+- **TLS on postgres, mysql, oracle, cassandra and mssql.** With `"tls": "verify"` or `"require"`, the reason is the one the target gets without a tunnel when TLS fails, such as `the server does not offer TLS`. The same way out stands on a line of its own just before it, never cut to the width of the terminal (see "TLS" under [postgres](kinds/postgres.md)). A route that failed in the same trial is still `the route failed: ...`.
 - **The trial of each http kind.** An `http` target sends `OPTIONS *` on plain http (a request with no path and no credential; any reply that starts with `HTTP/` is an answer), and only the TLS handshake on https, with the certificate checked against the real host. An `elasticsearch` target sends `GET /_cluster/health` and a `rabbitmq` target `GET /api/whoami`, the fixed request of its `ksproxy doctor` check, with its credential, through the tunnel.
 - **The `OPENING` row** of such a target shows at once, when its own open begins (after the first server is open).
 
@@ -205,7 +205,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 ## Ports
 
-- **No port is written.** For postgres, mysql and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
+- **No port is written.** For postgres, mysql, oracle, cassandra, mssql and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
 - **No port at all** for `redis`, `http`, `elasticsearch` and `rabbitmq`: ksproxy's own code uses the ssh stream as its socket.
 - **Open only while needed.** The port accepts a connection only while an open, a check or a call of that target is running, and is closed after those calls have ended.
 - **The agent decides how long.** One call can run up to 600 seconds (and a second more before it is given up), and calls can overlap.
@@ -231,10 +231,13 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 |---|---|
 | `postgres` | `psql` gets `PGHOSTADDR=127.0.0.1` and the loopback port. `--host` stays the real name, so `"tls": "verify"` still checks the certificate against it. |
 | `mysql` | The client gets `--host=127.0.0.1 --port=PORT --protocol=TCP`. Both clients check the certificate's name against that address, so `"tls": "verify"` is refused in the inventory, and so is a `caFile`, which only `verify` uses. Leave `tls` out (`prefer`) or write `"tls": "require"` where your client supports it. |
+| `oracle` | `sqlplus` gets `127.0.0.1` and the loopback port in its connect text, on standard input. With `tls`, ksproxy connects to that port and checks the real name, so `verify` works. |
+| `mssql` | `sqlcmd` gets `-S tcp:127.0.0.1,PORT` and `--server-name` with `host`, under which it logs in and checks the certificate, so `"tls": "verify"` works. |
 | `redis` | The ssh stream is the socket. With `tls`, the handshake runs over that stream and the certificate is still checked against the real host. |
 | `mongodb` | The host of the connection string is replaced as text by `127.0.0.1:PORT`, and `directConnection=true` is set. `serverSelectionTimeoutMS=30000` is added unless you write one: otherwise `mongosh` would wait only 2 seconds for an address on this machine. |
 | `http`, `elasticsearch`, `rabbitmq` | The ssh stream is the socket of each request. No port is opened. The `Host` header is the real host of the URL. With `https`, the TLS handshake runs over the stream and the certificate is checked against the real host. Plain `http` is allowed, and then [the servers on the route can read the traffic](#who-can-read-the-traffic). A proxy of the environment (`NODE_USE_ENV_PROXY`) is never used for a tunnelled request. |
 | `sqlite` | No service is reached: `sqlite3` runs on the last server. Read-only only. See [A client on a server](#a-client-on-a-server). |
+| `cassandra` | `cqlsh` connects to the loopback port. With `tls`, ksproxy connects through the tunnel and `verify` checks the certificate against `host`. |
 | `kafka`, `command`, `mcp` | Not supported. Kafka brokers tell clients their own addresses. |
 
 ```json
@@ -323,7 +326,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 - **The words of the command line** are only words of ksproxy and of you: `sqlite3`, its fixed flags and the file come from the kind and the inventory. `file` is already limited to plain characters, so each shell on the way reads it as it is written.
 - **The trial** runs before anything of this machine is reached. The audit log entry `target_opening` ends with `, through web1`.
-- **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again.
+- **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - **Run limits.** With jumps each run is a full ssh login on every hop after the first server. The time limit and the output limit are those of every kind: the output limit stops the `ssh` of the run. `at most 6 runs may be open at once for one target` and `at most 8 runs and connections with jumps may be open at once over one shared connection`.
 - **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there ended with code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after Ns` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
 - **Trial: program not found.** `sqlite3 was not found on the server` (exit code 127 and a first line of error that names `sqlite3` and says `not found`). Any other code 127, such as `ssh` missing on a jump server or a `sqlite3` that cannot load its libraries, gives its first line.
@@ -384,7 +387,7 @@ restrict,command="ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o ConnectTime
 
 The health check asks the shared connection of a target first, on every round. While that check fails:
 
-- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target.
+- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - **A new call is refused** with `the connection to this target is down`, and new connections to its loopback port are closed at once. A running call fails with its client's own error.
 
 > [!IMPORTANT]

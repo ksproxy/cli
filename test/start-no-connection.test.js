@@ -412,6 +412,16 @@ const CASES = [
     opening: ['my', 'myw'],
   },
   {
+    kind: 'mssql',
+    env: { NC_PASSWORD: SECRET, [key('SQLCMD')]: fixture('fake-sqlcmd.js') },
+    targets: () => [{
+      name: 'ms', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'msw', host: HOST, port: PORT, database: DB, user: USER, passwordEnv: 'NC_PASSWORD', tls: 'require', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['ms', 'msw'],
+  },
+  {
     // The whole connection from a variable, with and without a route, and only the user from one. The password of one
     // string is short, and an option of it is not used.
     kind: 'postgres',
@@ -451,6 +461,26 @@ const CASES = [
     }],
     shows: ['NC_URI: not used: charset'],
     opening: ['mys', 'myu'],
+  },
+  {
+    kind: 'oracle',
+    env: { NC_PASSWORD: SECRET, NC_USER: USER, [key('SQLPLUS')]: fixture('fake-sqlplus.js') },
+    targets: () => [{
+      name: 'ora', host: HOST, port: PORT, service: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'orau', host: HOST, port: PORT, service: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['ora', 'orau'],
+  },
+  {
+    kind: 'cassandra',
+    env: { NC_PASSWORD: SECRET, [key('CQLSH')]: fixture('fake-cqlsh.js') },
+    targets: () => [{
+      name: 'cass', host: HOST, port: PORT, keyspace: DB, user: USER, passwordEnv: 'NC_PASSWORD', allow: ['select ...'], tunnel: route(),
+    }, {
+      name: 'cassw', host: HOST, port: PORT, keyspace: DB, user: USER, passwordEnv: 'NC_PASSWORD', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['cass', 'cassw'],
   },
   {
     kind: 'redis',

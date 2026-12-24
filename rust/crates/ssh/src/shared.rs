@@ -798,6 +798,7 @@ impl Runner {
                 max_bytes: options.max_bytes,
                 kill_at_limit: options.kill_at_limit,
                 stop: options.stop,
+                files: &[],
                 input: options.input,
             };
             Ok(ran_over(run_client(client).await?))

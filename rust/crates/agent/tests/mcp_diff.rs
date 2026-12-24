@@ -98,10 +98,10 @@ impl AsyncRead for Pieces {
 }
 
 // The inventory of make.mjs: an object with nothing or with mcp targets is one, any other text is not.
-fn load(file: &str) -> Result<Object, InventoryError> {
+fn load(file: &str) -> Result<(Kinds, Object), InventoryError> {
     let text = std::fs::read_to_string(file).map_err(|e| InventoryError(e.to_string()))?;
     match js::parse(&text) {
-        Ok(Value::Object(inventory)) => Ok(inventory),
+        Ok(Value::Object(inventory)) => Ok((kinds(), inventory)),
         _ => Err(InventoryError("not an inventory".to_owned())),
     }
 }
@@ -258,7 +258,10 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
     assert_eq!(code, 0);
     let written = String::from_utf8(output).expect("text");
     let expected = one["output"].as_str().expect("the output");
-    let mut want: Vec<String> = expected.split_terminator('\n').map(normal).collect();
+    let mut want: Vec<String> = expected
+        .split_terminator('\n')
+        .map(|line| of_this_version(&normal(line)))
+        .collect();
     let mut got: Vec<String> = written.split_terminator('\n').map(str::to_owned).collect();
     let (log, expected_log) = match projects {
         Some(projects) => {
@@ -287,6 +290,15 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
         }
     };
     ((got.join("\n"), log), (want.join("\n"), expected_log))
+}
+
+// The version of package.json when the streams were recorded: a new recording changes it.
+const RECORDED: &str = "0.29.0";
+
+// Node wrote it into the answer of initialize; Rust writes that of the package.
+fn of_this_version(line: &str) -> String {
+    let version = |version: &str| format!("\"version\":\"{version}\"");
+    line.replace(&version(RECORDED), &version(env!("CARGO_PKG_VERSION")))
 }
 
 // The first place where the two differ.

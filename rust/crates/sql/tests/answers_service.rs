@@ -43,7 +43,13 @@ fn the_functions_answer_as_node() {
         let text = a[0].as_str().expect("a text");
         let bundle = a.get(2).and_then(Value::as_str);
         let forward = a.get(3).and_then(Value::as_str);
-        let failure = service::tls_failure(text, &object(&a[1]), bundle, forward);
+        let chosen = a.get(4).cloned().unwrap_or_default();
+        let database = chosen["databaseKey"].as_str().unwrap_or("database");
+        let modes = chosen
+            .get("modes")
+            .map_or_else(|| service::TLS.modes.iter().map(|m| (*m).to_owned()).collect(), texts);
+        let modes: Vec<&str> = modes.iter().map(String::as_str).collect();
+        let failure = service::tls_failure(text, &object(&a[1]), bundle, forward, database, &modes);
         Ok(failure.map_or(Value::Null, |f| json!({"error": f.error, "wayOut": f.way_out})))
     });
     answers::check(MODULE, "writesData", |a| Ok(service::writes_data(&texts(&a[0])).into()));

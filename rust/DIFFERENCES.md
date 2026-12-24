@@ -47,6 +47,10 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
   - a CA with a secp256k1 key
   - a server that offers only old ciphers or key exchanges (TLS 1.2 with CBC ciphers only, RSA key exchange or DHE; P-521, X448 or ffdhe only; an RSA-PSS or Ed448 key; SHA-224): the handshake fails, with no code
   - `NODE_TLS_REJECT_UNAUTHORIZED=0` turns no check off, and TLS options in `NODE_OPTIONS`, such as `--tls-min-v1.0 --tls-cipher-list=DEFAULT@SECLEVEL=0`, change nothing
+- **The same holds for `cassandra` and `oracle` with `tls`**, where ksproxy makes the TLS connection for the client, and databases with certificates of their own often have the host in the CN alone. Refused here and taken by Node:
+  - with `verify` and `require`: a server that offers only TLS 1.2 with CBC ciphers, RSA key exchange or DHE, or only P-521, X448 or ffdhe; an RSA-PSS or Ed448 key; SHA-224
+  - with `verify` also: the host only in the common name (CN), a certificate of version 1, a `caFile` with `BEGIN TRUSTED CERTIFICATE`
+  - with `require`, which checks no certificate and takes one of any version and with any extension, as Node does: a key that the crypto library cannot check, so the handshake fails. That is an RSA key under 2048 bits that signs with RSA-PSS (every TLS 1.3 server and most of TLS 1.2; one that signs with PKCS#1 v1.5 and SHA-256 or SHA-512 connects), an RSA key under 1024 or over 8192 bits, an RSA-PSS, Ed448 or secp256k1 key.
 - **Six public CAs that Node holds and Rust does not:** Buypass Class 2 Root CA, Buypass Class 3 Root CA, QuoVadis Root CA 1 G3, QuoVadis Root CA 3 G3, DigiCert Trusted Root G4 and Certigna Root CA. A server under one of them is refused until you name the CA in `extraCaFiles`.
 - **SOCKS proxies.** With a `socks://` or `socks5://` proxy variable, the `http` kinds go direct in both. For MCP servers, logins and reviewers Node speaks SOCKS with the proxy; Rust refuses the request and says why.
 
@@ -59,6 +63,9 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 ### SQL clients
 
 - **The CA bundle of `psql` and `mysql` with `extraCaFiles`.** Node writes into it its own built-in CAs, those of `NODE_EXTRA_CA_CERTS`, the system's and yours. Rust writes all but the built-in ones. Example: a server with a public certificate on a machine whose own CA store lacks that root: `psql` trusts it with the bundle of Node, not with that of Rust. The TLS connections of ksproxy itself trust the built-in CAs in both.
+- **The reason of a certificate that a relay refuses** (a SQL kind whose client cannot check one: `cassandra`, `oracle`). For a certificate of another host Node lists the names of the certificate; Rust names the host alone. Example: in the `stderr` of a call, Node `Hostname/IP does not match certificate's altnames: Host: db1. is not in the cert's altnames: DNS:web1`, Rust `Hostname/IP does not match certificate's altnames: Host: db1`.
+- **Other texts of a relay that fails.** For a certificate that fails for a reason without words of its own here, the `stderr` of a call says `the certificate is refused: ` and a code (such as `UNSPECIFIED`), where Node says what is wrong. Another error of TLS is said in the words of the Rust TLS library.
+- **A server that sends 1 to 4 bytes that are no TLS** and nothing more is said here at once to offer no TLS; Node waits until the time limit.
 
 ### MCP and logins
 
@@ -102,6 +109,8 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A request that does not arrive whole** is answered 400 after 10 s; Node can wait up to 40 s.
 - **A browser that closes its sending side** after a rule test still gets the answer; from Node it gets nothing. A tab that reads gets a burst of changes of 12 MB whole, where Node can cut it.
 - **A page process that stops reading** is ended a little earlier than by Node.
+- **The heap of the page process** may hold 256 MiB here and 64 MiB in Node, which counts its heap another way. A page that needs more ends.
+- **The page process can signal no other process.** On Linux its lock refuses every signal to another process but signal 0, which asks whether it lives. On macOS its sandbox profile allows signals to the process itself only, so signal 0 to another is refused too, and the page reads that refusal as a process that lives (read in the code, not run on macOS). Node's permission switch does not limit signals.
 
 ### The commands
 

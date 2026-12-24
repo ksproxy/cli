@@ -4,7 +4,7 @@
 use ksp_base::traits::Kinds;
 
 /// The keys of src/kinds/index.js, in its order.
-pub const KEYS: [&str; 14] = [
+pub const KEYS: [&str; 17] = [
     "ssh",
     "kubernetes",
     "local",
@@ -16,9 +16,12 @@ pub const KEYS: [&str; 14] = [
     "postgres",
     "mysql",
     "sqlite",
+    "oracle",
     "mongodb",
     "kafka",
+    "cassandra",
     "mcp",
+    "mssql",
 ];
 
 /// All kinds of the list.

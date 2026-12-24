@@ -722,17 +722,13 @@ async fn the_ports_of_every_project_are_rows_of_one_table_which_stays_as_it_is()
 
     // The health round: the port goes down, and comes back. Both are log lines after the table.
     std::fs::write(&fail_once, "bastion2").expect("written");
-    let said = |term: &Term, status: &str, end: &str| {
+    let said = |term: &Term, status: &str| {
         let text = term.err.text();
         text.lines()
-            .any(|l| l.contains("fwd   shop/admin-ui") && l.contains(status) && l.ends_with(end))
+            .any(|l| l.contains("fwd   shop/admin-ui") && l.ends_with(status))
     };
-    run.until("the port to come back", |term| {
-        said(term, " UP ", "its route answers again")
-    })
-    .await;
-    let gone = "its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again";
-    assert!(said(&run, " DOWN ", gone), "{}", run.err.text());
+    run.until("the port to come back", |term| said(term, " UP")).await;
+    assert!(said(&run, " DOWN"), "{}", run.err.text());
     assert!(
         run.err.text().starts_with(&opened),
         "nothing of the table was written again"

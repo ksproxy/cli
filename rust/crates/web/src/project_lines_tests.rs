@@ -1,7 +1,7 @@
 // The cases of test/web-state-parts.test.js, test/credentials.test.js and test/secret-texts.test.js that read
 // src/web/project-lines.js, and its recorded answers.
 use super::*;
-use crate::data::read_projects;
+use crate::data::{Own, read_projects};
 use crate::fields::json_of;
 use crate::tally::feed_tally;
 use crate::testing::TempDir;
@@ -361,6 +361,7 @@ fn view(word: &'static str, pid: Option<i32>, targets: &[(&str, &'static str)]) 
         name: name.into(),
         state,
         other_rules: false,
+        own: None,
     });
     Arc::new(View::stand_in(word, pid, targets.collect()))
 }
@@ -412,4 +413,35 @@ fn each_target_of_the_file_and_of_the_session_once_and_the_description_of_each()
     );
     w.items.clear();
     assert_eq!(target_lines(&kinds(), &w).len(), 2);
+}
+
+#[test]
+fn the_target_lines_of_own_targets_say_their_label_and_the_kind_that_the_page_treats_them_as() {
+    let recorded = Project::recorded(&json!({"name": null, "error": null, "targets": [
+        {"kind": "shop", "label": "shop", "base": "command", "name": "shop-eu", "raw": null,
+         "target": {"name": "shop-eu", "env": {"SHOP_TOKEN": "SHOP_TOKEN_EU"}, "description": "eu", "allow": [], "block": []}},
+    ]}));
+    let mut w = watched(Arc::new(recorded), Tally::default());
+    let gone = TargetView {
+        kind: "shop".into(),
+        name: "old".into(),
+        state: "up",
+        other_rules: true,
+        own: Some(Own {
+            label: "sh".into(),
+            base: "command".into(),
+        }),
+    };
+    w.view = Some(Arc::new(View::stand_in(words::HERE, Some(10_001), vec![gone])));
+    let lines = target_lines(&kinds(), &w);
+    let shown: Vec<_> = lines
+        .iter()
+        .map(|line| json!([line["kind"], line["like"], line["name"]]))
+        .collect();
+    assert_eq!(shown, [json!(["shop", "cmd", "shop-eu"]), json!(["sh", "cmd", "old"])]);
+    let secrets = secrets_line_of(&kinds(), &w, false, None);
+    assert_eq!(
+        secrets["items"][0]["usedBy"],
+        json!([{"kind": "shop", "name": "shop-eu"}])
+    );
 }

@@ -173,6 +173,7 @@ fn field_keys(kind: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "ssh" => &[("password", "passwordEnv"), ("identityFile", "identityFile")],
         "kubernetes" => &[("kubeconfig", "kubeconfig")],
         "postgres" | "mysql" | "redis" => SQL,
+        "cassandra" | "mssql" | "oracle" => &[("user", "userEnv"), ("password", "passwordEnv")],
         "mongodb" => &[("uri", "uriEnv")],
         "elasticsearch" => &[
             ("user", "userEnv"),
@@ -226,7 +227,7 @@ fn validated(field: &str) -> Vec<Vec<String>> {
 }
 
 fn plain_user_kind(kind: &str) -> bool {
-    matches!(kind, "postgres" | "mysql")
+    matches!(kind, "postgres" | "mysql" | "cassandra" | "mssql" | "oracle")
 }
 
 // The text of a string field of an object.

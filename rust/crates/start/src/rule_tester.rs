@@ -12,6 +12,7 @@ use std::time::Instant;
 use ksp_agent::tools::{ReviewRoute, review_route};
 use ksp_base::allowlist::{Decision, is_regex_rule, marked, rule_sample};
 use ksp_base::mcp_names::describe_rule;
+use ksp_base::own::own_name_of_tool;
 use ksp_base::rules_id::{REVIEW_AT, is_rules_id, rule_at_of, rule_at_place, target_rules_id};
 use ksp_base::text::{clip, sanitize_for_terminal};
 use ksp_base::traits::{Decided, Detail, Kind, Kinds};
@@ -20,23 +21,6 @@ use ksp_sql::engines::sql::{Dialect, rule_statement, split_rule};
 use ksp_web::rules_history::{rule_text_at, rules_at};
 use serde_json::{Value, json};
 
-// The keys of the kinds: a message names one of them. `ksp_kinds::all()` is not at hand here; a test compares the two.
-const KIND_KEYS: [&str; 14] = [
-    "ssh",
-    "kubernetes",
-    "local",
-    "http",
-    "command",
-    "elasticsearch",
-    "rabbitmq",
-    "redis",
-    "postgres",
-    "mysql",
-    "sqlite",
-    "mongodb",
-    "kafka",
-    "mcp",
-];
 // The codes of a failed test, each with its fixed text.
 const TEST_ERRORS: [(&str, &str); 7] = [
     ("bad_request", "the test is not valid"),
@@ -158,9 +142,11 @@ fn read_logged(value: &Value) -> Option<Logged> {
 }
 
 // The test of one line from the page, or None for anything else: exactly {test: {...}} with the seven fields, each of its
-// type: id a whole number from 0, mode one of the three, project and name short texts, kind the key of a kind, input
+// type: id a whole number from 0, mode one of the three, project and name short texts, kind the key of a kind of ksproxy,
+// those of `kinds`, or what has the shape of the name of an own kind (the project is not known yet; `answer_test` says
+// whether it has such a kind), input
 // null for examples and not null to try, logged the logged part for line and null else.
-fn read_test_message(line: &Value) -> Option<Request> {
+fn read_test_message(kinds: &Kinds, line: &Value) -> Option<Request> {
     let test = has_keys(line, &["test"])?.get("test")?;
     let test = has_keys(test, &MESSAGE_KEYS)?;
     let id = test.get("id")?;
@@ -191,7 +177,8 @@ fn read_test_message(line: &Value) -> Option<Request> {
         _ if logged.is_null() => None,
         _ => return None,
     };
-    (fits && KIND_KEYS.contains(&kind)).then_some(())?;
+    let named = kinds.by_key(kind).is_some() || own_name_of_tool(kinds, &format!("{kind}_exec")).is_some();
+    (fits && named).then_some(())?;
     Some(Request {
         id: id.clone(),
         mode,
@@ -575,6 +562,7 @@ enum Sampler {
     Sql(Dialect),
 }
 
+// By the base key: an own kind has the sampler of the command kind.
 fn sampler_of(key: &str) -> Option<Sampler> {
     Some(match key {
         "ssh" | "local" | "command" => Sampler::Command,
@@ -583,6 +571,9 @@ fn sampler_of(key: &str) -> Option<Sampler> {
         "postgres" => Sampler::Sql(Dialect::Postgres),
         "mysql" => Sampler::Sql(Dialect::Mysql),
         "sqlite" => Sampler::Sql(Dialect::Sqlite),
+        "oracle" => Sampler::Sql(Dialect::Oracle),
+        "cassandra" => Sampler::Sql(Dialect::Cql),
+        "mssql" => Sampler::Sql(Dialect::Tsql),
         _ => return None,
     })
 }
@@ -659,7 +650,7 @@ impl Sampler {
 // of the first sample, and an input of no rule, kept when refused (not when it goes to the reviewer). At most
 // `MAX_CANDIDATES` decisions for each list, none after `EXAMPLES_BUDGET_MS`; an input over `MAX_INPUT` is passed over.
 fn examples_answer(kind: &dyn Kind, target: &Object, env: &Env, now: &dyn Fn() -> u64) -> Value {
-    let Some(sampler) = sampler_of(kind.names().key).filter(|_| kind.has_word_places()) else {
+    let Some(sampler) = sampler_of(kind.base_key()).filter(|_| kind.has_word_places()) else {
         return failure("unsupported");
     };
     let samples_of = |list: &str| -> Vec<Value> {
@@ -744,7 +735,7 @@ fn answer_test(request: &Request, env: &Env, kinds: &Kinds, target_of: &TargetOf
     let now = clock();
     match kinds.by_key(&request.kind) {
         Some(kind) => answer_with(kind, request, env, kinds, target_of, &*now),
-        None => failure("unsupported"),
+        None => failure("unknown_target"),
     }
 }
 
@@ -773,6 +764,8 @@ struct Routed {
 }
 
 struct Router {
+    // The kinds of ksproxy, which a message is read with.
+    kinds: Arc<Kinds>,
     send: Arc<dyn Fn(Value) + Send + Sync>,
     now: Now,
     routed: Mutex<Routed>,
@@ -788,12 +781,13 @@ pub(crate) struct TestRouter(Arc<Router>);
 
 impl TestRouter {
     /// `send`: one line to the page.
-    pub(crate) fn new(send: Arc<dyn Fn(Value) + Send + Sync>) -> TestRouter {
-        TestRouter::with_clock(send, clock())
+    pub(crate) fn new(kinds: Arc<Kinds>, send: Arc<dyn Fn(Value) + Send + Sync>) -> TestRouter {
+        TestRouter::with_clock(kinds, send, clock())
     }
 
-    fn with_clock(send: Arc<dyn Fn(Value) + Send + Sync>, now: Now) -> TestRouter {
+    fn with_clock(kinds: Arc<Kinds>, send: Arc<dyn Fn(Value) + Send + Sync>, now: Now) -> TestRouter {
         TestRouter(Arc::new(Router {
+            kinds,
             send,
             now,
             routed: Mutex::default(),
@@ -808,7 +802,7 @@ impl TestRouter {
     /// One line that the page wrote. It decides, which can take long for a slow `regex(...)` rule: async code calls it
     /// off the threads of the runtime.
     pub(crate) fn on_line(&self, line: &Object) {
-        let request = read_test_message(&Value::Object(line.clone()));
+        let request = read_test_message(&self.0.kinds, &Value::Object(line.clone()));
         let mut routed = locked(&self.0.routed);
         let Some(request) = request else {
             routed.dropped += 1;

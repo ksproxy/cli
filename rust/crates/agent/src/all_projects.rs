@@ -1,7 +1,7 @@
 //! src/all-projects.js: what answers for every running project. A target is named `PROJECT/TARGET`; a call runs with
 //! the short name and the environment of its project, and the full name is put in on the way out.
 
-use crate::mcp::{Backend, How, LoadInventory, inventory_for_tools, may_have_mcp};
+use crate::mcp::{Backend, How, LoadInventory, inventory_for_tools, listed_kinds, may_have_mcp};
 use crate::session_tools::{SessionStamp, SessionTool, file_stamp};
 use crate::tools::{self, CallContext, KeyFile, Stderr, View};
 use ksp_base::broker::Answer;
@@ -9,11 +9,11 @@ use ksp_base::checks::is_target_name;
 use ksp_base::mcp_names::MAX_NAME;
 use ksp_base::paths::{self, PROJECT_DEFAULT, with_project};
 use ksp_base::projects::{self, is_project_folder, live_sessions, project_file_names, project_folders, project_names};
-use ksp_base::traits::{Boxed, Kinds, SessionLink};
-use ksp_base::{Env, Object, js, rules_id};
+use ksp_base::traits::{Boxed, Kind, Kinds, SessionLink};
+use ksp_base::{Env, Object, js, own, rules_id};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 // The end of a shortened name: _ and this many hex characters of the hash.
 const HASH_LENGTH: usize = 8;
@@ -96,7 +96,8 @@ fn not_running(root: &Env, project: Option<&str>) -> String {
 struct Known {
     project: Option<String>,
     env: Env,
-    inventory: Option<Object>,
+    // With its kinds; None when it cannot be read.
+    inventory: Option<(Kinds, Object)>,
 }
 
 struct Inventories {
@@ -109,7 +110,7 @@ pub struct ProjectCall {
     /// None for the default project.
     pub project: Option<String>,
     target: String,
-    word: &'static str,
+    word: String,
     // The answer while the project is not running.
     gone: String,
     tool: String,
@@ -163,7 +164,9 @@ impl<'a> AllProjects<'a> {
             .into_iter()
             .map(|project| {
                 let env = with_project(&self.root, project.as_deref());
-                let inventory = inventory_for_tools(&env, self.load_inventory).ok().flatten();
+                let inventory = inventory_for_tools(self.kinds, &env, self.load_inventory)
+                    .ok()
+                    .flatten();
                 Known {
                     project,
                     env,
@@ -174,15 +177,54 @@ impl<'a> AllProjects<'a> {
         Inventories { projects, problem }
     }
 
+    // The kinds of every project in one: those of ksproxy, then one for each name of an own kind, of each project's
+    // inventory, or of its session when the inventory cannot be read. There is one tool for a name: its text is the one
+    // of the projects when all are equal, else "PROJECT: text" for each. The texts by tool name come with the kinds.
+    fn union_kinds(&self, known: &Inventories) -> (Kinds, HashMap<&'static str, String>) {
+        let mut own: Vec<Arc<dyn Kind>> = Vec::new();
+        let mut texts: HashMap<&'static str, Vec<(&str, Value)>> = HashMap::new();
+        for known in &known.projects {
+            // The folders of a listed project have a name.
+            let loaded = known.inventory.clone();
+            let kinds = listed_kinds(self.kinds, &known.env, loaded).map_or_else(|_| self.kinds.clone(), |(k, _)| k);
+            let project = known.project.as_deref().unwrap_or(PROJECT_DEFAULT);
+            for kind in &kinds.0 {
+                if kind.base_key() == kind.names().key {
+                    continue;
+                }
+                let found = texts.entry(kind.tool().name).or_insert_with(|| {
+                    own.push(kind.clone());
+                    Vec::new()
+                });
+                found.push((project, kind.definition()["description"].clone()));
+            }
+        }
+        let texts = texts.into_iter().map(|(tool, all)| {
+            let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+            let same = all.windows(2).all(|two| matches!(two, [a, b] if a.1 == b.1));
+            let each = |(project, value): &(&str, Value)| format!("{project}: {}", text(value));
+            let joined = match all.first() {
+                Some((_, value)) if same => text(value),
+                _ => all.iter().map(each).collect::<Vec<_>>().join(" "),
+            };
+            (tool, joined)
+        });
+        (self.kinds.with_own(&own), texts.collect())
+    }
+
     // The targets of every inventory in one; None, which lists the tool of every kind, when one of them or the projects
     // folder cannot be read.
-    fn union(&self, known: &Inventories) -> Option<Value> {
+    fn union(kinds: &Kinds, known: &Inventories) -> Option<Value> {
         if known.problem.is_some() {
             return None;
         }
-        let inventories: Option<Vec<&Object>> = known.projects.iter().map(|p| p.inventory.as_ref()).collect();
+        let inventories = known
+            .projects
+            .iter()
+            .map(|p| p.inventory.as_ref().map(|(_, targets)| targets));
+        let inventories: Option<Vec<&Object>> = inventories.collect();
         let inventories = inventories?;
-        let union = self.kinds.iter().map(|kind| {
+        let union = kinds.iter().map(|kind| {
             let key = kind.names().key;
             let targets = inventories.iter().filter_map(|i| i.get(key).and_then(Value::as_array));
             let targets: Vec<Value> = targets.flatten().cloned().collect();
@@ -198,7 +240,10 @@ impl<'a> AllProjects<'a> {
             known
                 .projects
                 .iter()
-                .filter(|p| may_have_mcp(p.inventory.as_ref()) && is_project_folder(&self.root, p.project.as_deref()))
+                .filter(|p| {
+                    may_have_mcp(p.inventory.as_ref().map(|(_, targets)| targets))
+                        && is_project_folder(&self.root, p.project.as_deref())
+                })
                 .map(|p| (p.project.clone(), p.env.clone()))
                 .collect()
         } else {
@@ -233,10 +278,13 @@ impl<'a> AllProjects<'a> {
         if name == "list_targets" {
             return list_route(args);
         }
-        let Some(kind) = self.kinds.by_tool(name) else {
+        let kind = self.kinds.by_tool(name);
+        // The tool of an own kind, NAME_exec, needs no list: the session of the project of the target decides.
+        let own = own::own_name_of_tool(self.kinds, name).filter(|_| kind.is_none());
+        let Some(word) = kind.map(|kind| kind.names().word).or(own) else {
             return self.direct_route(name, args);
         };
-        let name_key = kind.tool().name_key;
+        let name_key = kind.map_or("target", |kind| kind.tool().name_key);
         let Some(full) = args.get(name_key).filter(|v| v.is_string()) else {
             return Route::Answer(failed(format!("invalid arguments: {name_key} must be a string")));
         };
@@ -251,7 +299,7 @@ impl<'a> AllProjects<'a> {
             gone: not_running(&self.root, project.as_deref()),
             project,
             target,
-            word: kind.names().word,
+            word: word.to_owned(),
             tool: name.to_owned(),
             args,
             unknown: None,
@@ -275,7 +323,7 @@ impl<'a> AllProjects<'a> {
         Route::Call(Box::new(ProjectCall {
             project,
             target: item.target,
-            word,
+            word: word.to_owned(),
             gone: unknown.clone(),
             tool: tool.to_owned(),
             args: args.clone(),
@@ -375,12 +423,13 @@ impl<'a> AllProjects<'a> {
     /// The tools of this server: the fixed ones for every inventory together, then those of the MCP servers.
     pub fn tool_list(&self) -> Vec<Value> {
         let known = self.inventories();
-        let union = self.union(&known);
-        let fixed = tools::tool_definitions(self.kinds, union.as_ref(), &[], None);
+        let (kinds, texts) = self.union_kinds(&known);
+        let union = Self::union(&kinds, &known);
+        let fixed = tools::tool_definitions(&kinds, union.as_ref(), &[], None);
         let direct = self.direct(&known);
         fixed
             .into_iter()
-            .map(|definition| self.fixed_definition(definition))
+            .map(|definition| fixed_definition(&kinds, &texts, definition))
             .chain(
                 direct
                     .iter()
@@ -388,34 +437,37 @@ impl<'a> AllProjects<'a> {
             )
             .collect()
     }
+}
 
-    // The definition of a fixed tool as this server lists it: the target argument says PROJECT/TARGET, and
-    // `list_targets` takes a project.
-    fn fixed_definition(&self, mut definition: Value) -> Value {
-        let kind = definition
-            .get("name")
-            .and_then(Value::as_str)
-            .and_then(|n| self.kinds.by_tool(n));
-        let properties = definition
-            .get_mut("inputSchema")
-            .and_then(|s| s.get_mut("properties"))
-            .and_then(Value::as_object_mut);
-        let Some(properties) = properties else {
-            return definition;
-        };
-        match kind {
-            None => {
-                let project = json!({"type": "string", "description": PROJECT_ARGUMENT});
-                properties.insert("project".into(), project);
-            }
-            Some(kind) => {
-                if let Some(target) = properties.get_mut(kind.tool().name_key).and_then(Value::as_object_mut) {
-                    target.insert("description".into(), TARGET_ARGUMENT.into());
-                }
+// The definition of a fixed tool as this server lists it: the target argument says PROJECT/TARGET, `list_targets` takes
+// a project, and the tool of an own kind has the text of the projects.
+fn fixed_definition(kinds: &Kinds, texts: &HashMap<&'static str, String>, mut definition: Value) -> Value {
+    let kind = definition
+        .get("name")
+        .and_then(Value::as_str)
+        .and_then(|n| kinds.by_tool(n));
+    if let Some(text) = kind.and_then(|kind| texts.get(kind.tool().name)) {
+        definition["description"] = text.as_str().into();
+    }
+    let properties = definition
+        .get_mut("inputSchema")
+        .and_then(|s| s.get_mut("properties"))
+        .and_then(Value::as_object_mut);
+    let Some(properties) = properties else {
+        return definition;
+    };
+    match kind {
+        None => {
+            let project = json!({"type": "string", "description": PROJECT_ARGUMENT});
+            properties.insert("project".into(), project);
+        }
+        Some(kind) => {
+            if let Some(target) = properties.get_mut(kind.tool().name_key).and_then(Value::as_object_mut) {
+                target.insert("description".into(), TARGET_ARGUMENT.into());
             }
         }
-        definition
     }
+    definition
 }
 
 fn list_route(args: &Value) -> Route {

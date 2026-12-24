@@ -38,7 +38,9 @@ use crate::connect::connect_lines;
 use crate::keys::{Hidden, Key};
 use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target};
 use crate::term::{End, Phase, Term};
-use crate::view::{KEY, RESET, box_over, screen_lines, wrap_text};
+use crate::view::{
+    KEY, RESET, box_inner, box_keys, box_over, box_room, box_scroll, screen_lines, without_colour, wrap_text,
+};
 
 pub mod boxes;
 pub mod connect;
@@ -56,7 +58,6 @@ pub mod view;
 const LEAD: &str = "  ";
 const MAX_SECRET_BYTES: usize = 65536;
 const QUIT: &str = "stop ksproxy and close every target? y/n";
-const BOX_WIDTH: usize = 100;
 const MAX_SEARCH: i64 = 200;
 const PAGE: i64 = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers
@@ -199,24 +200,6 @@ struct Core {
     turn: Arc<tokio::sync::Mutex<()>>,
 }
 
-// The line without its colour codes, ESC [ digits and semicolons m.
-fn without_colour(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some((before, after)) = rest.split_once("\u{1b}[") {
-        out += before;
-        let end = after.find(|sign: char| !sign.is_ascii_digit() && sign != ';');
-        match end.and_then(|at| after.get(at..)?.strip_prefix('m')) {
-            Some(next) => rest = next,
-            None => {
-                out += "\u{1b}[";
-                rest = after;
-            }
-        }
-    }
-    out + rest
-}
-
 fn plain_of(line: &str) -> String {
     format!("{LEAD}{}", without_colour(line))
 }
@@ -268,6 +251,13 @@ enum Then {
     Stop,
     Reconnect(usize),
     Secret(usize),
+    Scroll(Key),
+}
+
+// The text of a box, cut to the width of a box of a screen of `columns` columns.
+fn box_lines(content: &Content, columns: usize) -> Vec<String> {
+    let inner = box_inner(columns);
+    content.lines.iter().flat_map(|line| wrap_text(line, inner)).collect()
 }
 
 impl Ui {
@@ -355,34 +345,28 @@ impl Core {
         self.redraw(&mut ui);
     }
 
-    // The lines of the screen now, with the box or the question over them.
-    fn compose(&self) -> Vec<String> {
-        // The box is made outside the lock: the rule text and the item are read from the state of start.
-        let boxed = {
-            let Some(mut ui) = self.ui() else { return Vec::new() };
-            let search = ui.state.search.clone();
-            match &mut ui.state.mode {
-                Some(Mode::Search { bottom }) => *bottom = format!(" / {search}▌"),
-                Some(Mode::Id { text, bottom }) => *bottom = format!(" id: {text}▌"),
-                _ => {}
-            }
-            match ui.state.mode {
+    // The text of the box that is open, or None without one. It is made outside the lock: the rule text and the item are
+    // read from the state of start.
+    fn box_content(&self) -> Option<Content> {
+        let (row, target, project) = {
+            let ui = self.ui()?;
+            match &ui.state.mode {
                 Some(Mode::Box { of: BoxOf::Row(id), .. }) => {
-                    let row = ui.state.row_of(id).cloned();
+                    let row = ui.state.row_of(*id).cloned();
                     let project = row.as_ref().and_then(|row| ui.project(row.project.as_deref()));
-                    Some((row, None, project))
+                    (row, None, project)
                 }
                 Some(Mode::Box {
                     of: BoxOf::Target(at), ..
                 }) => {
-                    let target = ui.state.targets.get(at).cloned();
+                    let target = ui.state.targets.get(*at).cloned();
                     let project = target.as_ref().and_then(|target| ui.project(target.project.as_deref()));
-                    Some((None, target, project))
+                    (None, target, project)
                 }
-                _ => None,
+                _ => return None,
             }
         };
-        let content = boxed.map(|(row, target, project)| match (row, target) {
+        Some(match (row, target) {
             (Some(row), _) => {
                 let rule_text = project.as_ref().map(|project| &*project.rule_text);
                 let rule_text = rule_text.map(|find| find as &ksp_base::audit::RuleText);
@@ -396,18 +380,58 @@ impl Core {
                 title: "row".to_owned(),
                 lines: vec!["this row is no longer kept".to_owned()],
             },
-        });
+        })
+    }
+
+    // The lines of the screen now, with the box or the question over them.
+    fn compose(&self) -> Vec<String> {
+        {
+            let Some(mut ui) = self.ui() else { return Vec::new() };
+            let search = ui.state.search.clone();
+            match &mut ui.state.mode {
+                Some(Mode::Search { bottom }) => *bottom = format!(" / {search}▌"),
+                Some(Mode::Id { text, bottom }) => *bottom = format!(" id: {text}▌"),
+                _ => {}
+            }
+        }
+        let content = self.box_content();
         let Some(mut ui) = self.ui() else { return Vec::new() };
         let size = ui.term.size();
+        let boxed = content.map(|content| (box_lines(&content, size.columns), content.title));
+        if let (Some((text, _)), Some(Mode::Box { keys, .. })) = (&boxed, &mut ui.state.mode) {
+            *keys = Some(format!(" {}", box_keys(text.len(), size)));
+        }
         let lines = screen_lines(&mut ui.state, size);
-        let (Some(content), Some(Mode::Box { scroll, .. })) = (content, &mut ui.state.mode) else {
+        let color = ui.state.color;
+        let (Some((text, title)), Some(Mode::Box { scroll, .. })) = (boxed, &mut ui.state.mode) else {
             return lines;
         };
-        let inner = size.columns.min(BOX_WIDTH) as i64 - 4;
-        let wrapped: Vec<String> = content.lines.iter().flat_map(|line| wrap_text(line, inner)).collect();
-        let room = size.rows.saturating_sub(4).max(1);
-        *scroll = (*scroll).min(wrapped.len().saturating_sub(room));
-        box_over(&lines, &content.title, &wrapped, *scroll as i64, size)
+        *scroll = box_scroll(*scroll as i64, text.len(), size.rows);
+        box_over(&lines, &title, &text, *scroll as i64, size, color)
+    }
+
+    // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end. The text is made
+    // anew, so that each key counts from the lines that there are now.
+    fn scroll_box(&self, key: &Key) {
+        let Some(content) = self.box_content() else { return };
+        let Some(mut ui) = self.ui() else { return };
+        let size = ui.term.size();
+        let total = box_lines(&content, size.columns).len();
+        let page = box_room(size.rows) as i64;
+        let Some(Mode::Box { scroll, .. }) = &mut ui.state.mode else {
+            return;
+        };
+        let step = match key {
+            Key::Up => -1,
+            Key::Down => 1,
+            Key::PageUp => -page,
+            Key::PageDown => page,
+            Key::Home => i64::MIN,
+            Key::End => i64::MAX,
+            _ => return,
+        };
+        *scroll = box_scroll((*scroll as i64).saturating_add(step), total, size.rows);
+        self.redraw(&mut ui);
     }
 
     // Draws what was asked for.
@@ -700,16 +724,12 @@ impl Core {
                     };
                 }
             }
-            Some(Mode::Box { of, mut scroll }) => {
-                match key {
-                    Key::Esc | Key::Sign('v') => return then,
-                    Key::Up => scroll = scroll.saturating_sub(1),
-                    Key::Down => scroll = scroll.saturating_add(1),
-                    Key::PageUp => scroll = scroll.saturating_sub(PAGE as usize),
-                    Key::PageDown => scroll = scroll.saturating_add(PAGE as usize),
-                    _ => {}
+            Some(Mode::Box { of, scroll, keys }) => {
+                if matches!(key, Key::Esc | Key::Sign('v')) {
+                    return then;
                 }
-                ui.state.mode = Some(Mode::Box { of, scroll });
+                ui.state.mode = Some(Mode::Box { of, scroll, keys });
+                then = Then::Scroll(key.clone());
             }
             Some(Mode::Search { bottom }) => {
                 match key {
@@ -762,6 +782,7 @@ impl Core {
                 state.mode = Some(Mode::Box {
                     of: BoxOf::Target(at),
                     scroll: 0,
+                    keys: None,
                 });
             }
             Key::Sign('r') => {
@@ -812,7 +833,11 @@ impl Core {
             Key::Sign('v') => {
                 if let Some(id) = ui.state.selected_row().map(|row| row.id) {
                     let of = BoxOf::Row(id);
-                    ui.state.mode = Some(Mode::Box { of, scroll: 0 });
+                    ui.state.mode = Some(Mode::Box {
+                        of,
+                        scroll: 0,
+                        keys: None,
+                    });
                 }
             }
             Key::Sign('/') => {
@@ -892,6 +917,7 @@ impl Core {
             Then::Stop => self.stop_now(),
             Then::Reconnect(at) => self.reconnect(at),
             Then::Secret(at) => self.secret_flow(at),
+            Then::Scroll(key) => self.scroll_box(&key),
         }
     }
 

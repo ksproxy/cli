@@ -205,27 +205,27 @@ target_opening no kind | several projects | 09:05:07  --    shop/web1   OPENING 
 target_opening bogus | one project, plain | 09:05:07  --    web1        OPENING           message for target_opening
 target_opening bogus | one project, verbose | 09:05:07  --    web1        OPENING           message for target_opening
 target_opening bogus | several projects | 09:05:07  --    shop/web1   OPENING           message for target_opening
-target_up ssh | one project, plain | 09:05:07  ssh   web1        UP                message for target_up
+target_up ssh | one project, plain | 09:05:07  ssh   web1        UP
 target_up ssh | one project, verbose | 09:05:07  ssh   web1        UP                message for target_up
-target_up ssh | several projects | 09:05:07  ssh   shop/web1   UP                message for target_up
-target_up kube | one project, plain | 09:05:07  kube  web1        UP                message for target_up
+target_up ssh | several projects | 09:05:07  ssh   shop/web1   UP
+target_up kube | one project, plain | 09:05:07  kube  web1        UP
 target_up kube | one project, verbose | 09:05:07  kube  web1        UP                message for target_up
-target_up kube | several projects | 09:05:07  kube  shop/web1   UP                message for target_up
-target_up kubernetes | one project, plain | 09:05:07  kube  web1        UP                message for target_up
+target_up kube | several projects | 09:05:07  kube  shop/web1   UP
+target_up kubernetes | one project, plain | 09:05:07  kube  web1        UP
 target_up kubernetes | one project, verbose | 09:05:07  kube  web1        UP                message for target_up
-target_up kubernetes | several projects | 09:05:07  kube  shop/web1   UP                message for target_up
-target_up loc | one project, plain | 09:05:07  loc   web1        UP                message for target_up
+target_up kubernetes | several projects | 09:05:07  kube  shop/web1   UP
+target_up loc | one project, plain | 09:05:07  loc   web1        UP
 target_up loc | one project, verbose | 09:05:07  loc   web1        UP                message for target_up
-target_up loc | several projects | 09:05:07  loc   shop/web1   UP                message for target_up
-target_up local | one project, plain | 09:05:07  loc   web1        UP                message for target_up
+target_up loc | several projects | 09:05:07  loc   shop/web1   UP
+target_up local | one project, plain | 09:05:07  loc   web1        UP
 target_up local | one project, verbose | 09:05:07  loc   web1        UP                message for target_up
-target_up local | several projects | 09:05:07  loc   shop/web1   UP                message for target_up
-target_up no kind | one project, plain | 09:05:07  --    web1        UP                message for target_up
+target_up local | several projects | 09:05:07  loc   shop/web1   UP
+target_up no kind | one project, plain | 09:05:07  --    web1        UP
 target_up no kind | one project, verbose | 09:05:07  --    web1        UP                message for target_up
-target_up no kind | several projects | 09:05:07  --    shop/web1   UP                message for target_up
-target_up bogus | one project, plain | 09:05:07  --    web1        UP                message for target_up
+target_up no kind | several projects | 09:05:07  --    shop/web1   UP
+target_up bogus | one project, plain | 09:05:07  --    web1        UP
 target_up bogus | one project, verbose | 09:05:07  --    web1        UP                message for target_up
-target_up bogus | several projects | 09:05:07  --    shop/web1   UP                message for target_up
+target_up bogus | several projects | 09:05:07  --    shop/web1   UP
 target_skipped ssh | one project, plain | 09:05:07  ssh   web1        SKIPPED           message for target_skipped
 target_skipped ssh | one project, verbose | 09:05:07  ssh   web1        SKIPPED           message for target_skipped
 target_skipped ssh | several projects | 09:05:07  ssh   shop/web1   SKIPPED           message for target_skipped
@@ -289,48 +289,48 @@ target_review no kind | several projects | 09:05:07  --    shop/web1   REVIEW   
 target_review bogus | one project, plain | 09:05:07  --    web1        REVIEW            message for target_review
 target_review bogus | one project, verbose | 09:05:07  --    web1        REVIEW            message for target_review
 target_review bogus | several projects | 09:05:07  --    shop/web1   REVIEW            message for target_review
-target_down ssh | one project, plain | 09:05:07  ssh   web1        DOWN              message for target_down
+target_down ssh | one project, plain | 09:05:07  ssh   web1        DOWN
 target_down ssh | one project, verbose | 09:05:07  ssh   web1        DOWN              message for target_down
-target_down ssh | several projects | 09:05:07  ssh   shop/web1   DOWN              message for target_down
-target_down kube | one project, plain | 09:05:07  kube  web1        DOWN              message for target_down
+target_down ssh | several projects | 09:05:07  ssh   shop/web1   DOWN
+target_down kube | one project, plain | 09:05:07  kube  web1        DOWN
 target_down kube | one project, verbose | 09:05:07  kube  web1        DOWN              message for target_down
-target_down kube | several projects | 09:05:07  kube  shop/web1   DOWN              message for target_down
-target_down kubernetes | one project, plain | 09:05:07  kube  web1        DOWN              message for target_down
+target_down kube | several projects | 09:05:07  kube  shop/web1   DOWN
+target_down kubernetes | one project, plain | 09:05:07  kube  web1        DOWN
 target_down kubernetes | one project, verbose | 09:05:07  kube  web1        DOWN              message for target_down
-target_down kubernetes | several projects | 09:05:07  kube  shop/web1   DOWN              message for target_down
-target_down loc | one project, plain | 09:05:07  loc   web1        DOWN              message for target_down
+target_down kubernetes | several projects | 09:05:07  kube  shop/web1   DOWN
+target_down loc | one project, plain | 09:05:07  loc   web1        DOWN
 target_down loc | one project, verbose | 09:05:07  loc   web1        DOWN              message for target_down
-target_down loc | several projects | 09:05:07  loc   shop/web1   DOWN              message for target_down
-target_down local | one project, plain | 09:05:07  loc   web1        DOWN              message for target_down
+target_down loc | several projects | 09:05:07  loc   shop/web1   DOWN
+target_down local | one project, plain | 09:05:07  loc   web1        DOWN
 target_down local | one project, verbose | 09:05:07  loc   web1        DOWN              message for target_down
-target_down local | several projects | 09:05:07  loc   shop/web1   DOWN              message for target_down
-target_down no kind | one project, plain | 09:05:07  --    web1        DOWN              message for target_down
+target_down local | several projects | 09:05:07  loc   shop/web1   DOWN
+target_down no kind | one project, plain | 09:05:07  --    web1        DOWN
 target_down no kind | one project, verbose | 09:05:07  --    web1        DOWN              message for target_down
-target_down no kind | several projects | 09:05:07  --    shop/web1   DOWN              message for target_down
-target_down bogus | one project, plain | 09:05:07  --    web1        DOWN              message for target_down
+target_down no kind | several projects | 09:05:07  --    shop/web1   DOWN
+target_down bogus | one project, plain | 09:05:07  --    web1        DOWN
 target_down bogus | one project, verbose | 09:05:07  --    web1        DOWN              message for target_down
-target_down bogus | several projects | 09:05:07  --    shop/web1   DOWN              message for target_down
-target_recovered ssh | one project, plain | 09:05:07  ssh   web1        UP                message for target_recovered
+target_down bogus | several projects | 09:05:07  --    shop/web1   DOWN
+target_recovered ssh | one project, plain | 09:05:07  ssh   web1        UP
 target_recovered ssh | one project, verbose | 09:05:07  ssh   web1        UP                message for target_recovered
-target_recovered ssh | several projects | 09:05:07  ssh   shop/web1   UP                message for target_recovered
-target_recovered kube | one project, plain | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered ssh | several projects | 09:05:07  ssh   shop/web1   UP
+target_recovered kube | one project, plain | 09:05:07  kube  web1        UP
 target_recovered kube | one project, verbose | 09:05:07  kube  web1        UP                message for target_recovered
-target_recovered kube | several projects | 09:05:07  kube  shop/web1   UP                message for target_recovered
-target_recovered kubernetes | one project, plain | 09:05:07  kube  web1        UP                message for target_recovered
+target_recovered kube | several projects | 09:05:07  kube  shop/web1   UP
+target_recovered kubernetes | one project, plain | 09:05:07  kube  web1        UP
 target_recovered kubernetes | one project, verbose | 09:05:07  kube  web1        UP                message for target_recovered
-target_recovered kubernetes | several projects | 09:05:07  kube  shop/web1   UP                message for target_recovered
-target_recovered loc | one project, plain | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered kubernetes | several projects | 09:05:07  kube  shop/web1   UP
+target_recovered loc | one project, plain | 09:05:07  loc   web1        UP
 target_recovered loc | one project, verbose | 09:05:07  loc   web1        UP                message for target_recovered
-target_recovered loc | several projects | 09:05:07  loc   shop/web1   UP                message for target_recovered
-target_recovered local | one project, plain | 09:05:07  loc   web1        UP                message for target_recovered
+target_recovered loc | several projects | 09:05:07  loc   shop/web1   UP
+target_recovered local | one project, plain | 09:05:07  loc   web1        UP
 target_recovered local | one project, verbose | 09:05:07  loc   web1        UP                message for target_recovered
-target_recovered local | several projects | 09:05:07  loc   shop/web1   UP                message for target_recovered
-target_recovered no kind | one project, plain | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered local | several projects | 09:05:07  loc   shop/web1   UP
+target_recovered no kind | one project, plain | 09:05:07  --    web1        UP
 target_recovered no kind | one project, verbose | 09:05:07  --    web1        UP                message for target_recovered
-target_recovered no kind | several projects | 09:05:07  --    shop/web1   UP                message for target_recovered
-target_recovered bogus | one project, plain | 09:05:07  --    web1        UP                message for target_recovered
+target_recovered no kind | several projects | 09:05:07  --    shop/web1   UP
+target_recovered bogus | one project, plain | 09:05:07  --    web1        UP
 target_recovered bogus | one project, verbose | 09:05:07  --    web1        UP                message for target_recovered
-target_recovered bogus | several projects | 09:05:07  --    shop/web1   UP                message for target_recovered
+target_recovered bogus | several projects | 09:05:07  --    shop/web1   UP
 session_start ssh | one project, plain | 09:05:07  --    session     READY             message for session_start
 session_start ssh | one project, verbose | 09:05:07  --    session     READY             message for session_start
 session_start ssh | several projects | 09:05:07  --    shop        READY             message for session_start
@@ -400,9 +400,9 @@ target_reconnect | several projects | 09:05:07  ssh   shop/web1   REOPEN        
 lifecycle without a message | one project, plain | 09:05:07  ssh   web1        UP
 lifecycle without a message | one project, verbose | 09:05:07  ssh   web1        UP
 lifecycle without a message | several projects | 09:05:07  ssh   shop/web1   UP
-lifecycle with an unprintable message | one project, plain | 09:05:07  kube  lab         DOWN              a\u001bb
+lifecycle with an unprintable message | one project, plain | 09:05:07  kube  lab         DOWN
 lifecycle with an unprintable message | one project, verbose | 09:05:07  kube  lab         DOWN              a\u001bb
-lifecycle with an unprintable message | several projects | 09:05:07  kube  shop/lab    DOWN              a\u001bb
+lifecycle with an unprintable message | several projects | 09:05:07  kube  shop/lab    DOWN
 ruleAt allow | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
 ruleAt allow | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[1], out 5B, err 0B)
 ruleAt allow | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la

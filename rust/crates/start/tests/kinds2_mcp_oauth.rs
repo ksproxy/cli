@@ -608,8 +608,8 @@ async fn short_tokens(oauth: &Oauth) -> Running {
 }
 
 fn down_lines(err: &str) -> usize {
-    let want = format!("mcp cloudflare DOWN {ENDED}");
-    rows(err).iter().filter(|row| row.ends_with(&want)).count()
+    let want = "mcp cloudflare DOWN";
+    rows(err).iter().filter(|row| row.ends_with(want)).count()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1127,7 +1127,7 @@ async fn after_a_login_is_refused_nothing_is_renewed_asked_opened_or_read_throug
     assert!(has_row(&err, "mcp UP cloudflare 1 of 1 tool"), "{err}");
     let down = rows(&err)
         .iter()
-        .filter(|row| row.contains(" DOWN ") && row.contains("cloudflare"))
+        .filter(|row| row.ends_with(" DOWN") && row.contains("cloudflare"))
         .count();
     assert_eq!(down, 1, "{err}");
     stop(run).await;

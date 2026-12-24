@@ -40,7 +40,7 @@ An entry says where each credential comes from, never the value:
 - **One source per key.** ksproxy tries no other one.
 - **Only chosen targets.** Nothing is looked up or asked for a target you did not choose.
 - **No value, no target.** The target is skipped, with the reason; the other targets open.
-- **Hidden.** A value from a source is hidden in every answer, log and error. A plain `user` name is not a secret: do not count on it being hidden. The user name of a `postgres` or `mysql` target is not hidden.
+- **Hidden.** A value from a source is hidden in every answer, log and error. A plain `user` name is not a secret: do not count on it being hidden. The user name of a `postgres`, `mysql`, `oracle`, `cassandra` or `mssql` target is not hidden.
 - **Who reads no secret.** `ksproxy check`, `status`, `log`, `init` and `mcp` read none.
 - **Old fields** such as `passwordEnv` still work, with a warning: [The old fields](#the-old-fields).
 
@@ -209,7 +209,10 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | `kubernetes` | `kubeconfig` |
 | every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
+| `oracle` | `user`, `password` |
+| `mssql` | `user`, `password` |
 | `mongodb` | `uri` |
+| `cassandra` | `user`, `password` |
 | `elasticsearch` | `user`, `password`, `apiKey` |
 | `rabbitmq` | `user`, `password` |
 | `http` | `token` with optional `scheme` (`Bearer` when left out), or `user` with `password`; `headers` (a header name to a source) |
@@ -222,7 +225,7 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 The rules of each kind hold for these keys too: a `uri` refuses `host` and `port` beside it, a `user` with a `uri` needs a `password`, and one `secret` or `env` name, one `bash` line or one `file` path for two keys is refused.
 
 > [!WARNING]
-> **A `user` read from a name like a password is refused** on `postgres` and `mysql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` by such a name is stopped. `redis` takes any name.
+> **A `user` read from a name like a password is refused** on `postgres`, `mysql`, `oracle`, `cassandra` and `mssql`: a name with `PASS`, `PASSWORD`, `PWD`, `SECRET` or `TOKEN` as one of its parts between `_`, such as `SHOP_DB_PASSWORD`. So a password swapped into `user` by such a name is stopped. `redis` takes any name.
 > Only the names of `secret` and `env` sources are read for this, so a `user` from `bash` or `file` is not checked by name. The same `bash` line or `file` path as the password is refused; another line or file that gives the password is not noticed, and it is then sent as the user name, not hidden.
 
 ```json
@@ -331,7 +334,7 @@ passwordEnv is old; write "credentials": { "password": { "from": "secret", "key"
 | `kubeconfig`, `clientConfig` | `kubeconfig`, `clientConfig` (`{ "from": "file", "key": PATH }` is the same) |
 | `tunnel.passwordEnv`, `tunnel.identityFile` | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `uriEnv`, `userEnv`, `passwordEnv`, `apiKeyEnv` | `uri`, `user`, `password`, `apiKey` |
-| `user` (`postgres`, `mysql`) | `user` |
+| `user` (`postgres`, `mysql`, `oracle`, `cassandra`, `mssql`) | `user` |
 | `auth.bearerEnv`; `auth.scheme` with `auth.tokenEnv`; `auth.basicUserEnv` with `auth.basicPasswordEnv`; `auth.headerName` with `auth.headerEnv`; `secretHeaders` | `token` with `scheme`; `user` with `password`; `headers` |
 | `tokenEnv`, `userEnv`, `secretHeaders` (`mcp`) | `token`, `user`, `headers` |
 | `env.NAME.fromEnv` | a source object in `env.NAME` |
@@ -379,10 +382,10 @@ A reviewer's key is asked with its name: `GROQ_API_KEY for the reviewer groq (hi
 A typed value is tried before it is remembered in the three cases below only. There a refused value skips the target. It is not remembered, and it is asked again at the next `start`, unless another target that uses the same name opened with it in the same `start`.
 
 - a remote `mcp` target (one with a `url`): it logs in to its server when it opens;
-- a target with a `tunnel` or a `portforward` (see [TUNNELS.md](PORTFORWARDS.md#in-short)) of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` and `rabbitmq`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
+- a target with a `tunnel` or a `portforward` (see [TUNNELS.md](PORTFORWARDS.md#in-short)) of the kinds `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch`, `rabbitmq`, `oracle`, `cassandra` and `mssql`: before it opens, `start` checks the service through the tunnel with the value, as `ksproxy doctor` does;
 - a local `mcp` server that gets the value when it starts and does not list its tools: it ends, answers with an error or a wrong answer, or does not answer in time.
 
-What this does not catch: in every other case a wrong value is remembered at the first `start`, and it shows only when a call is refused. That is: every `http` target, also with a `tunnel` or a `portforward` (its check sends no credential); every `command` target; a local `mcp` server that lists its tools with the value; and a `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch` or `rabbitmq` target without a `tunnel` or a `portforward`. Some of them only look at the form: `http`, `elasticsearch` and `rabbitmq` refuse a value with a character that a header cannot hold, and `mongodb` one that is not a connection string. `postgres` and `mysql` with `tls` set to `verify` or `require` send the password when they open, but only a TLS failure stops the open, so a refused password is still remembered. A reviewer's key is not checked at start either, and a token can be replaced on the server later. To replace a remembered value, run `ksproxy secrets set NAME`.
+What this does not catch: in every other case a wrong value is remembered at the first `start`, and it shows only when a call is refused. That is: every `http` target, also with a `tunnel` or a `portforward` (its check sends no credential); every `command` target; a local `mcp` server that lists its tools with the value; and a `postgres`, `mysql`, `redis`, `mongodb`, `elasticsearch`, `rabbitmq`, `oracle`, `cassandra` or `mssql` target without a `tunnel` or a `portforward`. Some of them only look at the form: `http`, `elasticsearch` and `rabbitmq` refuse a value with a character that a header cannot hold, and `mongodb` one that is not a connection string. `postgres` and `mysql` with `tls` set to `verify` or `require` send the password when they open, but only a TLS failure stops the open, so a refused password is still remembered. A reviewer's key is not checked at start either, and a token can be replaced on the server later. To replace a remembered value, run `ksproxy secrets set NAME`.
 
 **What a stop of `start` does, in full.** A keychain program that was already running is left to end (it has a ten-second limit), and nothing is done with its answer. A target whose open had already begun is not kept. With several projects this holds for every project, also when one project ends on its own, such as after an error: the others are stopped as soon as it begins to end, before it closes its targets. With `--all-projects`, a project that opened no target is left out, and the others go on.
 

@@ -107,6 +107,7 @@ fn target_of(value: &Value) -> Target {
 fn item_of_value(value: &Value) -> Option<Item> {
     (!value.is_null()).then(|| Item {
         kind: value["kind"].as_str().unwrap_or_default().to_owned(),
+        base: None,
         target: value["target"].as_object().cloned(),
         raw: value["raw"].as_object().cloned(),
         forward: value["forward"].as_str().map(str::to_owned),
@@ -149,6 +150,7 @@ fn items(raw: &Value) -> Vec<(String, Item)> {
             let name = target["name"].as_str().expect("a name");
             let item = Item {
                 kind: key.to_owned(),
+                base: None,
                 target: target.as_object().cloned(),
                 raw: None,
                 forward: inventory.forward_of_target(key, name).map(str::to_owned),
@@ -207,6 +209,54 @@ fn the_rule_text_and_the_project() {
     let got = row_box(&acme, &ksp_kinds::all(), true, None);
     assert_eq!(got.title, title("acme/web1"));
     assert!(has(&got.lines, "rule: uptime"));
+}
+
+// The row as start writes it without -v: it ends after the word.
+fn state_box(entry: Value, word: &str) -> Vec<String> {
+    let mut all = object(json!({"ts": TS, "kind": "mcp", "target": "docs"}));
+    all.extend(object(entry));
+    let mut row = row(2, all.into());
+    row.text = format!("   {}  mcp   docs        {word}", local_time());
+    lines_of(&row)
+}
+
+#[test]
+fn the_row_of_a_down_or_up_line_has_the_reason_also_without_v() {
+    let at = local_time();
+    let first = |word: &str| format!("{at}  mcp   docs        {word}");
+    let down = json!({"event": "target_down", "message": "the MCP server did not answer server/discover"});
+    assert_eq!(
+        state_box(down, "DOWN"),
+        [
+            first("DOWN"),
+            "reason: the MCP server did not answer server/discover".into()
+        ]
+    );
+    let back = json!({"event": "target_recovered", "message": "the MCP server answers again"});
+    assert_eq!(
+        state_box(back, "UP"),
+        [first("UP"), "reason: the MCP server answers again".into()]
+    );
+    let up = json!({"event": "target_up", "description": "The docs server", "count": "2 of 3 tools"});
+    assert_eq!(
+        state_box(up, "UP"),
+        [first("UP"), "reason: The docs server, 2 of 3 tools".into()]
+    );
+    // A row that holds the reason, as start -v writes it, does not say it twice; a row that was cut in it does.
+    let gone = json!({"event": "target_down", "message": "no answer from the server"});
+    let whole = "DOWN              no answer from the server";
+    assert_eq!(state_box(gone.clone(), whole), [first(whole)]);
+    let cut = "DOWN              no answer fr…";
+    assert_eq!(
+        state_box(gone, cut),
+        [first(cut), "reason: no answer from the server".into()]
+    );
+    // Nothing behind the word, no line; a raw code never shows; any other state line has no such line.
+    assert_eq!(state_box(json!({"event": "target_up"}), "UP"), [first("UP")]);
+    let evil = json!({"event": "target_down", "message": EVIL});
+    assert_eq!(state_box(evil, "DOWN")[1], format!("reason: {EVIL_OUT}"));
+    let warn = json!({"event": "target_warn", "message": "slow"});
+    assert_eq!(state_box(warn, "WARN  slow").len(), 1);
 }
 
 #[test]
@@ -401,6 +451,7 @@ fn a_known_target_has_its_fields_and_rules() {
 fn a_target_that_is_not_valid_has_no_rules() {
     let item = Item {
         kind: "ssh".into(),
+        base: None,
         target: None,
         raw: Some(object(
             json!({"name": "web1", "host": "web1.example.com", "description": "x", "maxOutputKiB": "bad"}),
@@ -437,6 +488,7 @@ fn no_connection_of_a_target_is_shown() {
     );
     let secret = Item {
         kind: "http".into(),
+        base: None,
         target: http[0].1.target.clone(),
         raw: Some(object(
             json!({"name": "api", "url": "https://192.0.2.9:9200", "host": "db1.example.com",
@@ -498,7 +550,7 @@ fn the_boxes_on_the_screen_show_no_raw_code() {
     let base = screen_lines(&mut s, size);
     let got = boxed(s.row_of(1).expect("kept"));
     let lines: Vec<String> = got.lines.iter().flat_map(|line| wrap_text(line, 50)).collect();
-    let over = box_over(&base, &got.title, &lines, 0, size);
+    let over = box_over(&base, &got.title, &lines, 0, size, false);
     for line in &over {
         assert!(
             !line

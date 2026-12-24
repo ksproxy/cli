@@ -417,6 +417,7 @@ async fn here(
         max_bytes: run.max_bytes,
         stop: Some(run.stop),
         kill_at_limit: run.kill_at_limit,
+        files: &[],
         input: input.map(|input| input.as_bytes().to_vec()),
     })
     .await

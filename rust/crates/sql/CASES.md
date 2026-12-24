@@ -5,9 +5,11 @@
 The other tests:
 
 - `tests/answers_*.rs`: the recorded answers of the Node version, one file for each module of `src/`.
-- `tests/random_reader.rs`: the reader and the connection against Node on texts and targets made at random (`tests/random/reader.mjs`, `connection.mjs`): more than 500,000 statements for each of postgres, mysql and sqlite.
+- `tests/random_reader.rs`: the reader and the connection against Node on texts and targets made at random (`tests/random/reader.mjs`, `connection.mjs`): more than 500,000 statements for each of postgres, mysql and sqlite, more than 100,000 for each of cql, tsql and oracle, these with decisions of a target too.
+- `tests/dialects.rs`: `test/sql-dialects.test.js`, the dialects cql, tsql and oracle of the reader.
 - `tests/random_kinds.rs`: the kinds against Node on random entries, targets and statements (`tests/random/kinds.mjs`).
 - `tests/calls_*.rs`: `open`, `perform` and the doctor check with a stand-in client program.
+- `tests/choices.rs`: what a kind may choose, with a stand-in client.
 - `tests/contract.rs`: `test/kind-contract.js` and the fixed texts of each kind.
 - `tests/edges.rs`, `tests/reviewed.rs`: lines that no call reaches, and what a review found, each as Node answers.
 - `tests/edges.rs`, `tests/reviewed.rs`: lines that no call reaches, and what a review found, each as Node answers.
@@ -44,6 +46,38 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | sqlite: a rule with a star where a name stands never matches, as the reader refuses the quoted text there | `replay`, 10 |
 | sqlite: a star in the arguments of a virtual table gets its own warning, as the module reads them its own way | `replay`, 9 |
 | sqlite: a rule that holds a single-quoted text where sqlite reads a name gets a warning, as it can never match | `replay`, 4 |
+
+## test/sql-dialects.test.js
+
+The tests are those of `tests/dialects.rs`, where no other file is named.
+
+| Case | Covered by |
+| --- | --- |
+| cql, tsql, oracle: the texts of the fixture, 200 or more, give the words or the refusal written there | `tests/answers_sql.rs`: `the_reader_answers_as_node`; their places: `random_reader` |
+| the new dialects never throw anything but AllowError, and their words hold every character of the text but blanks | `random_reader`; `tests/answers_sql.rs` |
+| cql: the texts of its refusals, with their place | `cql_the_texts_of_its_refusals_with_their_place` |
+| cql, tsql and oracle: a statement is one line, inside a quoted text too | `a_statement_of_the_new_dialects_is_one_line_inside_a_quoted_text_too` |
+| cql: CQLSH_LINE_WORDS holds the words that cqlsh takes as its own command, and the reader gives them as words | `cql_the_words_that_cqlsh_takes_as_its_own_command` |
+| cql: a * takes one text, number, blob or uuid, never a name | `cql_a_star_takes_one_text_number_blob_or_uuid_never_a_name` |
+| cql: the warnings of a pattern know its quotes, $$ too, its uuids and its numbers | `cql_the_warnings_of_a_pattern_know_its_quotes_its_uuids_and_its_numbers` |
+| a backslash in a quoted text is a plain character in the new dialects, and refused outside one | `a_backslash_in_a_quoted_text_is_a_plain_character_in_the_new_dialects` |
+| tsql: the texts of its refusals, with their place | `tsql_the_texts_of_its_refusals_with_their_place` |
+| tsql: a * takes one text, N'...' too, or one number, never a name or a variable | `tsql_a_star_takes_one_text_or_one_number_never_a_name_or_a_variable` |
+| tsql: the warnings of a pattern know its quotes, ]] in a name too, and its numbers | `tsql_the_warnings_of_a_pattern_know_its_quotes_and_its_numbers` |
+| tsqlStatementsAt: every word that begins a statement, at any place outside quotes, as T-SQL needs no ; before it | `tsql_every_word_that_begins_a_statement_is_found_at_any_place_outside_quotes` |
+| cql: a batch that starts with BEGIN ends with APPLY BATCH, else cqlsh waits for the rest and runs nothing | `cql_a_batch_that_starts_with_begin_ends_with_apply_batch` |
+| tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as the reader gives them | `tsql_the_first_words_of_each_command_of_sqlcmd` |
+| oracle: the texts of its refusals, with their place | `oracle_the_texts_of_its_refusals_with_their_place` |
+| oracle: a PL/SQL block is refused, as sqlplus runs one only after a line of its own with "/" | `oracle_a_block_of_plsql_is_refused` |
+| oracle: a * takes one text, N'...' too, or one number, never a name | `oracle_a_star_takes_one_text_or_one_number_never_a_name` |
+| oracle: the warnings of a pattern know its quotes and its numbers | `oracle_the_warnings_of_a_pattern_know_its_quotes_and_its_numbers` |
+| oracle: ORACLE_SERVER_STARTS and ORACLE_LINE_BYTES, which the kind needs for sqlplus | `oracle_the_statements_that_sqlplus_sends_to_the_server_and_its_longest_line` |
+| forUpdateAt and inlineRoutineAt: a lock of rows, and a function or procedure written after WITH, at any place outside quotes | `oracle_a_lock_of_rows_an_inline_routine_and_a_step_of_a_sequence_are_found` |
+| tsqlStatementsAt: the FETCH of a page is no statement, the FETCH of a cursor is one | `tsql_the_fetch_of_a_page_is_no_statement_the_fetch_of_a_cursor_is_one`; the other texts: `answers_sql` |
+| tsqlStatementsAt: NEXT VALUE FOR moves a sequence, at any place outside quotes | `tsql_a_step_of_a_sequence_and_the_statements_of_two_words`; the other texts: `answers_sql` |
+| firstInBrackets: the first word that is no open bracket, for a kind that lets only some first words read | `the_first_word_that_is_no_open_bracket` |
+| sequenceNextAt: each NEXTVAL of a sequence of oracle, right after a ".", also in double quotes | `oracle_a_lock_of_rows_an_inline_routine_and_a_step_of_a_sequence_are_found`; the other texts: `answers_sql` |
+| tsqlStatementsAt: a statement that only two words show, as the first of them also stands in an expression or is a plain name | `tsql_a_step_of_a_sequence_and_the_statements_of_two_words`; the other texts: `answers_sql` |
 
 ## test/sql-block.test.js
 
@@ -117,6 +151,43 @@ No test is for Linux alone. They pass under `rust/mac-tmp.sh`, which has `/tmp` 
 | CREATE and ALTER: the empty brackets of a DEFINER = CURRENT_USER() do not end the part that names the kind of the object | `replay`, 3647 |
 | headWords: no other bracket is passed over, so every other statement keeps the words it had | `replay`, 44 |
 | a statement of the longest length is read in one pass, whatever its numbers | `replay`, 66 |
+
+## test/sql-service-choices.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a kind asks its own question at open and reads the server in the whole answer | `choices` `a_kind_asks_its_own_question_at_open_and_reads_the_whole_answer` |
+| without its own question a kind asks select version() and reads the second line | `choices` `without_its_own_question_a_kind_asks_select_version_and_reads_the_second_line` |
+| a kind names the field of the database and checks its value | `choices` `a_kind_names_the_field_of_the_database_and_checks_its_value` |
+| the field of the database is in the address of a user from a variable | `choices` `a_kind_names_the_field_of_the_database_and_checks_its_value` |
+| a name of the database that holds the word certificate is no TLS failure | `choices` `a_name_of_the_database_that_holds_the_word_certificate_is_no_tls_failure` |
+| a kind with no connection string takes no uriEnv | `choices` `a_kind_with_no_connection_string_takes_no_uri_env` |
+| a kind chooses the values of tls and the default with and without a caFile | `choices` `a_kind_chooses_the_values_of_tls_and_the_default_with_and_without_a_ca_file` |
+| a kind with no tunnelProblem takes verify through a tunnel, and its invocation has the real host | the trait default `tunnel_problem` is None; `the_statement_and_the_login_go_on_the_standard_input_and_private_files_are_in_the_folder_of_the_call` |
+| the statement and the login go on the standard input, and private files are in the folder of the call | `choices` `the_statement_and_the_login_go_on_the_standard_input_and_private_files_are_in_the_folder_of_the_call` |
+| the doctor check gets the same standard input and files as a call | `choices` `the_doctor_check_gets_the_same_input_and_files_and_asks_the_query_of_the_kind` |
+| the doctor check asks the query of the kind, and select 1 without one | `choices` `the_doctor_check_gets_the_same_input_and_files_and_asks_the_query_of_the_kind` |
+| the way out of a TLS failure names only the modes of the kind | `choices` `the_way_out_of_a_tls_failure_names_only_the_modes_of_the_kind` |
+| open and the doctor check give the way out with the modes of the kind | `choices` `open_and_the_doctor_check_give_the_way_out_with_the_modes_of_the_kind` |
+| a kind says whether a finished run passed, on what the client printed | `choices` `a_kind_says_whether_a_finished_run_passed_and_cleans_the_output` |
+| a kind cleans the output before it is shown | `choices` `a_kind_says_whether_a_finished_run_passed_and_cleans_the_output` |
+| a run that did not finish is not judged, and its output is cleaned all the same | `choices` `a_run_that_did_not_finish_is_not_judged_and_its_output_is_cleaned_all_the_same` |
+| the question at open and the doctor check get the verdict of the kind | `choices` `the_question_at_open_and_the_doctor_check_get_the_verdict_of_the_kind` |
+| the password as the script and the files write it is among the hidden forms | `choices` `the_password_as_the_script_and_the_files_write_it_is_among_the_hidden_forms` |
+| a kind gives the client variables that point into the folder of the program, also behind a link | `choices` `a_kind_gives_the_client_variables_that_point_into_the_folder_of_the_program_also_behind_a_link` |
+| a program that is gone leaves the folder of its path, and the call says it could not start | `choices` `a_run_that_did_not_finish_is_not_judged_and_its_output_is_cleaned_all_the_same` |
+| a kind whose server has no read-only setting does not say that the statement runs in a read-only transaction | `choices` `a_kind_whose_server_has_no_read_only_setting_does_not_name_a_read_only_transaction` |
+| cassandra, mssql and oracle take user and password in credentials, and no uri | `base` credentials (done by the trunk) |
+| cqlshBin, sqlcmdBin and sqlplusBin: the override for tests, else the client name | `base::paths` (done by the trunk) |
+| a kind may check the user name its own way, in the entry and in a variable; without the choice the check of today holds | `choices` `a_kind_may_check_the_user_name_its_own_way_in_the_entry_and_in_a_variable` |
+| a kind says which text of a failed run is its error, at open and in the doctor check | `choices` `a_kind_says_which_text_of_a_failed_run_is_its_error` |
+| a tls that an entry cannot write, off, names no TLS failure | `choices` `a_tls_that_an_entry_cannot_write_off_names_no_tls_failure` |
+| a kind says what writes on a read-only target, in the decision and in the warnings of its rules | `choices` `a_kind_says_what_writes_on_a_read_only_target` |
+| a kind gives the line of the agent notes about the text of a statement | `choices` `a_kind_gives_the_line_of_the_agent_notes_about_the_text_of_a_statement` |
+| a kind names a failure of its own, at open and in the doctor check, also with no TLS | `choices` `a_kind_names_a_failure_of_its_own_at_open_and_in_the_doctor_check_also_with_no_tls` |
+| a kind asks more at open and keeps the answer on the entry and its record, where decide finds it; a reconnect asks again | `choices` `a_kind_asks_more_at_open_and_keeps_the_answer_on_the_entry_and_its_record` |
+| what a kind asks at open gives a failed result when it cannot run, and nothing is asked for a skipped target | `choices` `what_a_kind_asks_at_open_cannot_run_and_nothing_is_asked_for_a_skipped_target` |
+| without the choice nothing is asked or kept | `choices` `a_kind_asks_more_at_open_and_keeps_the_answer_on_the_entry_and_its_record` |
 
 ## test/sql-kinds.test.js
 

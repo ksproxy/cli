@@ -167,7 +167,7 @@ function systemCas(tlsModule) {
   try {
     return tlsModule.getCACertificates('system');
   } catch (err) {
-    const text = `the system's CAs could not be read for the bundle of psql and mysql: ${err.message}`;
+    const text = `the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: ${err.message}`;
     const error = new TrustError(text, { cause: err });
     error.added = true;
     throw error;

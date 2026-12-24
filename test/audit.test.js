@@ -158,11 +158,11 @@ const EXAMPLE_ROWS = [
   ],
   [
     { event: 'target_down', kind: 'ssh', target: 'web2', message: 'connection lost' },
-    'ssh   web2        DOWN              connection lost',
+    'ssh   web2        DOWN',
   ],
   [
     { event: 'target_recovered', kind: 'ssh', target: 'web2', message: 'connection is back' },
-    'ssh   web2        UP                connection is back',
+    'ssh   web2        UP',
   ],
   [
     { event: 'session_closing', message: 'Ctrl-C' },
@@ -414,10 +414,10 @@ test('logOptionsFor follows the stream and the environment', () => {
   assert.deepEqual(logOptionsFor(undefined, {}), { width: 240, color: false });
 });
 
-test('an UP entry with a description and a count: the line shows both, the count alone without a description', () => {
+test('an UP entry with a description and a count: with -v the line shows both, the count alone without a description', () => {
   const up = (extra) => logLine({
     ts: TS, event: 'target_up', kind: 'mcp', target: 'jira', ...extra,
-  });
+  }, { verbose: true });
   assert.equal(up({ description: 'Jira', count: '10 of 63 tools' }), `${hms()}  mcp   jira        UP                Jira, 10 of 63 tools`);
   assert.equal(up({ count: '6 rules' }), `${hms()}  mcp   jira        UP                6 rules`);
   assert.equal(up({ description: '', count: 'no rules' }), `${hms()}  mcp   jira        UP                no rules`);

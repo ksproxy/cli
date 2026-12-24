@@ -4,7 +4,8 @@
 # its containers and waits until they are healthy, runs the driver in the runner, saves the logs to e2e/logs/GROUP when
 # anything fails (with the logs of the servers that record each call), and removes the containers, networks and volumes
 # of this compose project. The groups run one after the other because all the servers at once need more memory than a
-# small Docker machine has.
+# small Docker machine has. E2E_GROUPS=m (a list with spaces between) runs only those groups, and builds only their
+# images; without it every group runs.
 # Exits with 1 when anything fails. Needs Docker with the compose plugin; downloads happen only while the images are
 # built, and when an image that k3s runs is missing (see save_k3s_images).
 #
@@ -17,12 +18,17 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 logs="$root/e2e/logs"
-groups=(a b c)
+all_groups=(a b c d m)
+read -r -a groups <<<"${E2E_GROUPS:-${all_groups[*]}}"
 compose=(docker compose --project-name ksproxy-e2e --file "$root/e2e/compose.yaml")
 # Every profile, so that a command sees the containers of every group.
 every=()
-for group in "${groups[@]}"; do
+for group in "${all_groups[@]}"; do
   every+=(--profile "$group")
+done
+chosen=()
+for group in "${groups[@]}"; do
+  chosen+=(--profile "$group")
 done
 began=$(date +%s)
 
@@ -93,9 +99,11 @@ save_k3s_images() {
 rm -rf -- "$logs"
 
 status=0
-save_k3s_images || status=$?
+if [[ " ${groups[*]} " == *" c "* ]]; then
+  save_k3s_images || status=$?
+fi
 if [ "$status" -eq 0 ]; then
-  "${compose[@]}" "${every[@]}" build || status=$?
+  "${compose[@]}" "${chosen[@]}" build || status=$?
 fi
 failed=()
 if [ "$status" -eq 0 ]; then
@@ -107,7 +115,9 @@ if [ "$status" -eq 0 ]; then
     result=0
     "${compose[@]}" --profile "$group" up --detach --wait --wait-timeout 300 --no-build --pull never || result=$?
     if [ "$result" -eq 0 ]; then
-      "${compose[@]}" exec -T runner node /opt/ksproxy/e2e/driver/main.js "$group" || result=$?
+      driver=main.js
+      if [ "$group" = m ]; then driver=mssql.js; fi
+      "${compose[@]}" exec -T runner node "/opt/ksproxy/e2e/driver/$driver" "$group" || result=$?
     fi
     if [ "$result" -ne 0 ]; then
       save_logs "$group"

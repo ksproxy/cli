@@ -326,6 +326,7 @@ impl Mongosh<'_> {
             max_bytes: self.max_bytes,
             stop: Some(self.stop),
             kill_at_limit: self.kill_at_limit,
+            files: &[],
             input: None,
         })
         .await

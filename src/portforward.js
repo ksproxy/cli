@@ -40,7 +40,7 @@ const agentText = (key) => (key === 'proxyPort'
 
 // The kinds that take their host and port from "to", unless a connection string (uriEnv) names the server; every other
 // kind that takes a portforward keeps its address. An address of the target must be the one of "to".
-const ADDRESS_KINDS = ['postgres', 'mysql', 'redis'];
+const ADDRESS_KINDS = ['postgres', 'mysql', 'redis', 'oracle', 'cassandra', 'mssql'];
 
 // The host of the route through a cluster: no ssh host has a ":" (HOST_RE), so none is ever taken for one.
 export const CLUSTER_HOST = 'kubernetes:';

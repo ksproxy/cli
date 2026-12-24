@@ -314,7 +314,7 @@ fn name_in(target: &Object) -> &str {
 // kind, and each plain name added to the kind that holds the target of that name; with neither a kind flag nor a name
 // every target is chosen, and every port forward with a new server or cluster.
 async fn selection_of(host: &Host, inventory: &Inventory, args: &StartArgs) -> Result<Selection, String> {
-    let kinds = &host.kinds;
+    let kinds = &inventory.kinds(&host.kinds);
     let targets = |key: &str| {
         let targets = inventory.targets().get(key).and_then(Value::as_array);
         targets.into_iter().flatten().filter_map(Value::as_object)
@@ -354,7 +354,7 @@ async fn selection_of(host: &Host, inventory: &Inventory, args: &StartArgs) -> R
         kinds: named,
         ports: None,
     };
-    let mut chosen = choose_targets(kinds, inventory, args.all || !some, &picked, None).await?;
+    let mut chosen = choose_targets(&host.kinds, inventory, args.all || !some, &picked, None).await?;
     // No port of the owner is opened: only the new server or cluster of a port forward is tested. One that goes through
     // a target is tested with that target.
     let new = inventory.forwards().iter().filter(|forward| forward.target.is_none());
@@ -501,6 +501,8 @@ impl Run<'_> {
         context.secret_files_problem.clone_from(&project.files_problem);
         context.extra_ca_bundle.clone_from(&project.bundle);
         context.prepared = prepared;
+        // A kind may leave to its check what open would run, as the command kind its ping.
+        context.checking = true;
         // A kind that logs in through the browser gets the store and the terminal of the run, and no browser: doctor
         // uses a remembered login, renews it, and never makes a new one.
         context.login = Some(LoginCtx {
@@ -657,7 +659,7 @@ impl Run<'_> {
         for text in inventory.shared_old_field_warnings(&targets, &forwards_of(inventory, selection)) {
             self.lines.warn(Who::Project(name), &text, "inventory");
         }
-        if let Err(error) = prepare_targets(&kinds, selection, &bare) {
+        if let Err(error) = prepare_targets(&inventory.kinds(&kinds), selection, &bare) {
             self.lines.fail(name, "sockets", &error, &hidden());
         }
         let cluster = cluster_of(inventory, &ports);
@@ -748,7 +750,7 @@ impl Run<'_> {
         paths::ensure_dir(&paths::socket_dir(&project.env)?)?;
         paths::ensure_dir(&project.session)?;
         project.bundle = write_bundle(&project.session, trusted)?;
-        let prepared: Prepared = match prepare_targets(&kinds, selection, &project.env)
+        let prepared: Prepared = match prepare_targets(&inventory.kinds(&kinds), selection, &project.env)
             .and_then(|prepared| check_route_sockets(routes, masters).map(|()| prepared))
         {
             Ok(prepared) => prepared,

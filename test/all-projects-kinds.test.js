@@ -148,6 +148,13 @@ const SETUP = {
       assert.deepEqual([argv.at(-1), stdin], [w.databases[who], `select id from ${who}_orders`]);
     },
   },
+  oracle: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, service: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).input.includes(`@//${markOf(who)}.example:1521/${markOf(who)}:dedicated`), answer.text),
+  },
   mongodb: {
     entry: (who) => ({ uriEnv: `ALL_TEST_URI_${who.toUpperCase()}`, database: markOf(who), allow: [`find ${who}_orders`] }),
     call: (who) => ({ command: { find: `${who}_orders` } }),
@@ -162,10 +169,24 @@ const SETUP = {
     call: (who) => ({ command: `topics --describe --topic ${who}` }),
     reached: (who, answer) => assert.deepEqual(report(answer).argv.slice(0, 2), ['--bootstrap-server', `${markOf(who)}.example:9092`]),
   },
+  cassandra: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, keyspace: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).argv.includes(`${markOf(who)}.example`), answer.text),
+  },
   mcp: {
     entry: (who) => ({ command: [process.execPath, fixture('mcp-server.js'), `@${w.mcpOptions[who]}`], allow: [`get_${who}`] }),
     call: (who) => ({ tool: `get_${who}`, arguments: { id: who } }),
     reached: (who, answer) => assert.equal(answer.text, `exit code: 0\n--- stdout ---\n${markOf(who)}`),
+  },
+  mssql: {
+    entry: (who) => ({
+      host: `${markOf(who)}.example`, database: markOf(who), user: 'agent_ro', passwordEnv: 'ALL_TEST_PASSWORD', allow: [`select id from ${who}_orders`],
+    }),
+    call: (who) => ({ query: `select id from ${who}_orders` }),
+    reached: (who, answer) => assert.ok(report(answer).argv.includes(`tcp:${markOf(who)}.example,1433`), answer.text),
   },
 };
 
@@ -215,6 +236,9 @@ async function startEveryProject() {
   }
   w.env[key('PSQL')] = fixture('fake-psql.js');
   w.env[key('MYSQL')] = fixture('fake-mysql.js');
+  w.env[key('SQLPLUS')] = fixture('fake-sqlplus.js');
+  w.env[key('CQLSH')] = fixture('fake-cqlsh.js');
+  w.env[key('SQLCMD')] = fixture('fake-sqlcmd.js');
   w.databases = each((who) => write(under('data', `${who}.db`), 'made-up database bytes\n'));
   w.sqlite = steering(under('sqlite-ctl'));
   w.env[key('SQLITE3')] = writeWrapper(under('bin', 'sqlite3'), w.sqlite.ctl);

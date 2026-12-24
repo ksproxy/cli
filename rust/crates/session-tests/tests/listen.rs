@@ -176,9 +176,11 @@ async fn each_path_reaches_the_targets_of_its_project() {
         handle: Arc::new(move |handed| {
             let kinds = shared.clone();
             Box::pin(async move {
-                let load = |file: &str| {
+                let inventory_kinds = kinds.clone();
+                let load = move |file: &str| {
                     let text = std::fs::read_to_string(file).expect("the inventory");
-                    Ok(js::parse(&text).expect("JSON").as_object().expect("targets").clone())
+                    let targets = js::parse(&text).expect("JSON").as_object().expect("targets").clone();
+                    Ok(((*inventory_kinds).clone(), targets))
                 };
                 let backend = OneProject {
                     kinds: &kinds,
@@ -414,7 +416,8 @@ async fn the_close_ends_the_wait_for_a_running_brokered_call() {
         handle: Arc::new(move |handed| {
             let kinds = kinds.clone();
             Box::pin(async move {
-                let load = |_: &str| Ok(Object::new());
+                let inventory_kinds = kinds.clone();
+                let load = move |_: &str| Ok(((*inventory_kinds).clone(), Object::new()));
                 let backend = OneProject {
                     kinds: &kinds,
                     link: &Link,

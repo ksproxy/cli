@@ -86,7 +86,7 @@ async fn help_no_arguments_and_the_version_print_to_stdout() {
         version,
         Ran {
             code: 0,
-            out: "0.28.0\n".into(),
+            out: format!("{}\n", env!("CARGO_PKG_VERSION")),
             err: String::new()
         }
     );

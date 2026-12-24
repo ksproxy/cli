@@ -1,6 +1,7 @@
 //! src/audit.js: the audit log, its rotation, and the fields of a log line.
 
 use crate::js::{self, path, system_error};
+use crate::own;
 use crate::paths::PROJECT_DEFAULT;
 use crate::text::{clip, sanitize_for_terminal};
 use crate::time;
@@ -266,7 +267,7 @@ pub fn rule_shown(kinds: &Kinds, entry: &Object, rule_text: Option<&RuleText>) -
     let Some(rule_at) = entry.get("ruleAt").and_then(Value::as_str) else {
         return entry.get("rule").map(js::to_text);
     };
-    let key = call_kind(kinds, entry).map_or("ssh", |kind| kind.names().key);
+    let key = call_kind(kinds, entry).key;
     let part = |name: &str| entry.get(name).unwrap_or(&Value::Null);
     let text = rule_text.and_then(|find| find(key, part("target"), part("rulesVersion"), rule_at));
     Some(text.map_or_else(|| rule_at.to_owned(), |text| format!("{rule_at} {text}")))
@@ -419,21 +420,60 @@ fn names_kind(entry: &Object, kind: &dyn Kind) -> bool {
     named.is_some_and(|named| named == kind.names().label || named == kind.names().key)
 }
 
-// The kind of a call: by its tool or its `kind`, else ssh.
-fn call_kind<'a>(kinds: &'a Kinds, entry: &Object) -> Option<&'a dyn Kind> {
+// The kinds of ksproxy, whatever kinds of the owner the list holds: a line needs no inventory.
+fn of_ksproxy(kinds: &Kinds) -> impl Iterator<Item = &dyn Kind> {
+    kinds.iter().filter(|kind| kind.base_key() == kind.names().key)
+}
+
+// `kind` of an entry when it has the shape of the label of an own kind and is none of ksproxy's.
+fn own_label<'a>(kinds: &Kinds, entry: &'a Object) -> Option<&'a str> {
+    let label = entry.get("kind").and_then(Value::as_str)?;
+    (own::is_own_label_shape(label) && !own::is_kind_label(kinds, label)).then_some(label)
+}
+
+// The kind of a call, as far as a line shows it.
+struct CallKind<'a> {
+    key: &'a str,
+    label: String,
+    detail_key: &'static str,
+    /// None for an own kind.
+    kind: Option<&'a dyn Kind>,
+}
+
+// The line of an own kind says by its tool, NAME_exec, that it is one, before its label is looked at: the inventory can
+// have lost the kind since. Else the kind is found by the tool or the `kind` of the entry, else it is ssh.
+fn call_kind<'a>(kinds: &'a Kinds, entry: &'a Object) -> CallKind<'a> {
     let tool = entry.get("tool").and_then(Value::as_str);
-    let other = kinds
-        .0
-        .iter()
-        .map(|kind| &**kind)
+    if let Some(name) = tool.and_then(|tool| own::own_name_of_tool(kinds, tool)) {
+        let written = entry.get("kind").and_then(Value::as_str);
+        // A label of ksproxy, which ksproxy never writes on such a line, gives way to the first signs of the own name.
+        let label = if written.is_some_and(|label| own::is_kind_label(kinds, label)) {
+            own::default_label(name)
+        } else {
+            own_label(kinds, entry).unwrap_or("--").to_owned()
+        };
+        return CallKind {
+            key: name,
+            label,
+            detail_key: "command",
+            kind: None,
+        };
+    }
+    let other = of_ksproxy(kinds)
         .find(|kind| kind.names().key != "ssh" && (tool == Some(kind.tool().name) || names_kind(entry, *kind)));
-    other.or_else(|| kinds.by_key("ssh"))
+    let kind = other.or_else(|| kinds.by_key("ssh"));
+    CallKind {
+        key: kind.map_or("ssh", |kind| kind.names().key),
+        label: kind.map_or("ssh", |kind| kind.names().label).to_owned(),
+        detail_key: kind.map_or("command", |kind| kind.tool().detail_key),
+        kind,
+    }
 }
 
 // The command of a call; with `plain`, only that.
 fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Option<String> {
     let kind = call_kind(kinds, entry);
-    let raw = entry.get(kind.map_or("command", |kind| kind.tool().detail_key));
+    let raw = entry.get(kind.detail_key);
     let text = match raw {
         Some(Value::Array(words)) => {
             let one = |word: &Value| {
@@ -448,6 +488,7 @@ fn call_detail(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Option<
         Some(Value::String(text)) => text.clone(),
         None => String::new(),
         Some(Value::Object(object)) => kind
+            .kind
             .and_then(|kind| kind.detail_text(object))
             .unwrap_or_else(|| "(invalid)".into()),
         Some(_) => "(invalid)".into(),
@@ -571,9 +612,9 @@ fn entry_columns(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Optio
     let mut out = if event == "call" || event == "call_start" {
         // A call_start, written just before an allowed call runs, is STARTED and has no duration.
         let started = event == "call_start";
-        let kind = call_kind(kinds, entry).map_or("ssh", |kind| kind.names().label);
+        let kind = call_kind(kinds, entry).label;
         let status = if started { "STARTED".into() } else { call_status(entry)? };
-        let mut out = columns(kind, target("target")?, &status, call_detail(kinds, entry, options)?);
+        let mut out = columns(&kind, target("target")?, &status, call_detail(kinds, entry, options)?);
         if !started && entry.get("decision").and_then(Value::as_str) != Some("refused") {
             out.duration = entry.get("durationMs").map_or_else(String::new, format_duration);
         }
@@ -600,13 +641,17 @@ fn entry_columns(kinds: &Kinds, entry: &Object, options: &FieldOptions) -> Optio
             out.of_target = false;
             out
         } else {
-            let found = kinds
-                .0
-                .iter()
-                .find(|kind| names_kind(entry, &***kind))
+            let found = of_ksproxy(kinds)
+                .find(|kind| names_kind(entry, *kind))
                 .map(|kind| kind.names().label);
             let port = entry.get("kind").and_then(Value::as_str) == Some(PORT_KIND);
-            let kind = found.unwrap_or(if port { PORT_KIND } else { "--" });
+            let kind = found.unwrap_or_else(|| {
+                if port {
+                    PORT_KIND
+                } else {
+                    own_label(kinds, entry).unwrap_or("--")
+                }
+            });
             columns(kind, target("target")?, status, detail)
         }
     };
@@ -1170,6 +1215,126 @@ mod tests {
         );
         assert_eq!(rule_shown(&kinds(), &entry, None).as_deref(), Some("allow[0]"));
         assert_eq!(plain_ascii("a b\u{3000}é~!"), "a\\u0020b\\u3000\\u00e9~!");
+    }
+
+    // test/own-log.test.js: `kind  status  command` of the line of an entry, with the kinds of ksproxy alone.
+    fn shown(entry: Value) -> [String; 3] {
+        let got = line(entry, false).unwrap();
+        [got.kind, got.status, got.command]
+    }
+
+    #[test]
+    fn a_call_of_an_own_kind_shows_its_label_and_its_command() {
+        let call = |tool: &str, kind: &str| {
+            shown(json!({"event": "call", "tool": tool, "kind": kind, "command": "orders list", "exitCode": 0}))
+        };
+        assert_eq!(call("shop_exec", "shop"), ["shop", "ok", "orders list"]);
+        assert_eq!(call("warehouse_exec", "wh"), ["wh", "ok", "orders list"]);
+        let refused = json!({"tool": "shop_exec", "kind": "shop", "command": "orders list", "decision": "refused", "short": "not on allowlist"});
+        assert_eq!(shown(refused), ["shop", "DENIED", "orders list  [not on allowlist]"]);
+        let started = json!({"event": "call_start", "tool": "shop_exec", "kind": "shop", "command": "orders list"});
+        assert_eq!(shown(started), ["shop", "STARTED", "orders list"]);
+        // The tool decides before the label: http has its request as the text of a call, kube its args.
+        assert_eq!(call("httpie_exec", "http"), ["http", "ok", "orders list"]);
+        assert_eq!(call("kubectl_exec", "kube"), ["kube", "ok", "orders list"]);
+        // A label of ksproxy gives way to the first signs of the own name.
+        for kind in ["ssh", "loc", "fwd"] {
+            assert_eq!(call("shop_exec", kind)[0], "shop", "{kind}");
+        }
+        assert_eq!(call("warehouse_exec", "ssh")[0], "ware");
+        // The tool of a kind of ksproxy, or a name that no own kind can have, is no own call.
+        for tool in [
+            "ssh_exec",
+            "kafka_exec",
+            "kinds_exec",
+            "s_exec",
+            "Shop_exec",
+            "shop_run",
+            "_exec",
+        ] {
+            let own = shown(json!({"tool": tool, "kind": "wh"}));
+            assert_eq!(own[0], if tool == "kafka_exec" { "kfk" } else { "ssh" }, "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_label_of_an_own_call_without_the_shape_of_a_label_is_two_dashes() {
+        for kind in [
+            json!("shops"),
+            json!("Shop"),
+            json!("a b"),
+            json!("a\n"),
+            json!(""),
+            json!(7),
+            Value::Null,
+        ] {
+            let entry = json!({"tool": "shop_exec", "kind": kind, "command": "orders list", "exitCode": 0});
+            assert_eq!(shown(entry), ["--", "ok", "orders list"], "{kind}");
+        }
+        let entry = json!({"tool": "shop_exec", "command": "orders list", "exitCode": 0});
+        assert_eq!(shown(entry)[0], "--");
+        // What an own call holds as its command is a text or its words.
+        assert_eq!(
+            shown(json!({"tool": "shop_exec", "command": {"method": "GET", "path": "/"}}))[2],
+            "(invalid)"
+        );
+    }
+
+    #[test]
+    fn a_line_without_a_tool_shows_a_label_that_has_the_shape_of_one() {
+        for event in ["target_up", "target_down", "target_opening", "doctor_ok"] {
+            for (kind, label) in [
+                ("shop", "shop"),
+                ("wh", "wh"),
+                ("a-1", "a-1"),
+                ("bogus", "--"),
+                ("Shop", "--"),
+                ("1a", "--"),
+            ] {
+                assert_eq!(shown(json!({"event": event, "kind": kind}))[0], label, "{event} {kind}");
+            }
+        }
+        assert_eq!(shown(json!({"event": "target_up", "kind": ["shop"]}))[0], "--");
+    }
+
+    // Node looks at its own list alone: a caller with the kinds of a session or an inventory gets the same line.
+    #[test]
+    fn a_line_is_the_same_with_the_own_kinds_in_the_list() {
+        let session = json!({"kinds": [{"name": "warehouse", "label": "wh"}]});
+        let with_own = crate::own::kinds_of_session(&kinds(), &session);
+        assert!(with_own.by_key("warehouse").is_some());
+        for (entry, label) in [
+            (json!({"event": "target_up", "kind": "warehouse"}), "--"),
+            (json!({"event": "target_up", "kind": "wh"}), "wh"),
+            (json!({"event": "call", "kind": "warehouse", "command": "x"}), "ssh"),
+            (json!({"event": "call", "kind": "wh", "command": "x"}), "ssh"),
+            (
+                json!({"event": "call", "tool": "warehouse_exec", "kind": "wh", "command": "x"}),
+                "wh",
+            ),
+        ] {
+            for list in [&kinds(), &with_own] {
+                let got = log_fields(list, &object(&entry), FieldOptions::default()).unwrap();
+                assert_eq!(got.kind, label, "{entry}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_rule_of_an_own_call_is_asked_for_under_the_name_of_its_kind() {
+        let entry = object(&json!({
+            "tool": "shop_exec", "kind": "sh", "target": "t", "rulesVersion": "v", "ruleAt": "allow[0]",
+        }));
+        let asked = std::cell::RefCell::new(Vec::new());
+        let find = |kind: &str, target: &Value, version: &Value, at: &str| {
+            asked.borrow_mut().push(json!([kind, target, version, at]));
+            Some("orders list".to_owned())
+        };
+        assert_eq!(
+            rule_shown(&kinds(), &entry, Some(&find)).as_deref(),
+            Some("allow[0] orders list")
+        );
+        assert_eq!(asked.into_inner(), [json!(["shop", "t", "v", "allow[0]"])]);
     }
 
     #[test]

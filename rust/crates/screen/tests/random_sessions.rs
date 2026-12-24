@@ -1,4 +1,4 @@
-//! Whole random sessions of the program `ksproxy start -i` beside Node 0.28.0: each on a terminal of its own, with the
+//! Whole random sessions of the program `ksproxy start -i` beside Node 0.29.0: each on a terminal of its own, with the
 //! same keys, pastes, resizes and reconnects, and made-up agents that call through `ksproxy mcp`. The screens are
 //! compared after each quiet moment, and what the terminal holds after the end.
 //!

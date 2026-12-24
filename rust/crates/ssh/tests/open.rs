@@ -86,6 +86,7 @@ impl<'a> Ctx<'a> {
             extra_ca_bundle: None,
             verbose: false,
             in_screen: false,
+            checking: false,
         };
         SshKind.open(&object(target), ctx).soon().await
     }

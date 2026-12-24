@@ -317,3 +317,26 @@ The cases that need the program `start`; the list itself is `ksp-base` (CASES.md
 
 The command line, which `ksp-commands` has: its CASES.md, `## test/start-no-listen.test.js`, with all five cases.
 
+
+## 0.29.0: the timers, the kinds of the owner and the rule tester
+
+The timer cases of test/command-ping.test.js; the others of that file are those of the leaf `ping`, in `ksp-data`. The kind here is a stand-in with a ping that the test steers.
+
+| Case | Covered by |
+| --- | --- |
+| a ping on the timer logs DOWN once, then UP once; the UP line after a failed ping says that the ping passed | `start::probes::a_ping_on_its_timer_says_down_once_then_up_once` |
+| two pings of one target never run side by side; the ping is asked at pingEvery, not at the health round | `start::probes::a_ping_is_asked_at_its_own_time_one_at_a_time_and_holds_up_no_other_target` |
+| one ping of a target runs at a time, and a stop ends the ping that runs | `start::probes::a_stop_ends_the_ping_that_runs_and_its_program` |
+| reconnect runs the ping again and the timer goes on; a reconnect ends the ping of the old entry; after three reconnects one timer | `start::probes::a_reconnect_ends_the_ping_of_the_old_entry_and_one_timer_goes_on` |
+| a stop soon after a reconnect with a hung ping is quick | `start::probes::a_stop_soon_after_a_reconnect_with_a_hung_ping_is_quick_and_leaves_none` |
+| own-kinds-start: session.json names the own kinds of the selected targets, and none without one | `start::probes::the_session_file_names_the_own_kinds_of_the_selected_targets` |
+| own-kinds-start: the screen gets the base of each target; the health round asks the state of an own target | `own_kinds_start::a_target_of_an_own_kind_is_recorded_reviewed_called_and_stays_up` |
+| own-kinds-review, own-whole: session.json, AGENT.md, a call of the agent, and the reviewer of an own target | the same |
+| own-whole: the rule test of start decides a call of an own target | `kinds_page::a_rule_test_of_a_target_of_an_own_kind_is_decided_as_a_call` |
+| several projects that hold only an own kind are picked and opened | `own_kinds_start::projects_that_hold_only_an_own_kind_are_picked_and_opened_by_start_many` |
+| own-kinds-start: validate and check of an own kind | `ksp-commands` |
+| own-web: a test of a target of an own kind, and its examples | `rule_tester::tests::a_target_of_an_own_kind_is_tried_and_has_examples_as_a_command_target` |
+| own-web: a message names a kind of ksproxy or one with the shape of an own name | `rule_tester::tests::a_message_names_a_kind_of_ksproxy_or_one_with_the_shape_of_an_own_name` |
+| the samplers of cassandra, mssql and oracle | `rule_tester::tests::the_three_sql_kinds_of_029_have_the_samplers_of_their_dialects`; their examples wait for the leaf `sql-reader` |
+
+The cases of test/command-ping.test.js that launch `ksproxy start` are in `tests/command_ping_start.rs`, with the real command kind and a stand-in CLI.

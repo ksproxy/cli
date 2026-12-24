@@ -1,7 +1,7 @@
 {
  "report": {
   "agent-md.js agentMdText": {
-   "kept": 45,
+   "kept": 46,
    "dropped": 3,
    "notRecorded": []
   },
@@ -40,6 +40,11 @@
   "all-projects.js directName": {
    "kept": 64,
    "dropped": 0,
+   "notRecorded": []
+  },
+  "all-projects.js fixedTools": {
+   "kept": 0,
+   "dropped": 3,
    "notRecorded": []
   },
   "all-projects.js fullName": {
@@ -272,7 +277,7 @@
    "notRecorded": []
   },
   "audit.js logFields": {
-   "kept": 1604,
+   "kept": 1608,
    "dropped": 0,
    "notRecorded": []
   },
@@ -295,7 +300,7 @@
   },
   "audit.js readAuditEntries": {
    "kept": 1,
-   "dropped": 120,
+   "dropped": 126,
    "notRecorded": []
   },
   "audit.js rotateAudit": {
@@ -309,6 +314,13 @@
    "kept": 3,
    "dropped": 12,
    "notRecorded": []
+  },
+  "audit.js ruleShown": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
   },
   "audit.js statusColor": {
    "kept": 5,
@@ -565,6 +577,13 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "expose-cli.js exposeCommand": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
   "expose.js countText": {
    "kept": 0,
    "dropped": 0,
@@ -573,8 +592,8 @@
    ]
   },
   "expose.js exposeProblem": {
-   "kept": 8,
-   "dropped": 0,
+   "kept": 9,
+   "dropped": 3,
    "notRecorded": []
   },
   "expose.js exposedOf": {
@@ -585,8 +604,13 @@
    ]
   },
   "expose.js parseExpose": {
-   "kept": 42,
+   "kept": 50,
    "dropped": 0,
+   "notRecorded": []
+  },
+  "expose.js unknownKind": {
+   "kept": 1,
+   "dropped": 1,
    "notRecorded": []
   },
   "inventory-access.js checkAccess": {
@@ -665,17 +689,17 @@
   },
   "inventory.js credentialVariables": {
    "kept": 2,
-   "dropped": 27,
+   "dropped": 31,
    "notRecorded": []
   },
   "inventory.js loadInventory": {
    "kept": 2,
-   "dropped": 104,
+   "dropped": 125,
    "notRecorded": []
   },
   "inventory.js oldFieldWarnings": {
    "kept": 0,
-   "dropped": 35,
+   "dropped": 38,
    "notRecorded": []
   },
   "inventory.js referencesOf": {
@@ -685,7 +709,7 @@
   },
   "inventory.js routeKeyFiles": {
    "kept": 1,
-   "dropped": 24,
+   "dropped": 27,
    "notRecorded": []
   },
   "inventory.js sampleInventory": {
@@ -700,12 +724,12 @@
   },
   "inventory.js tunnelRoute": {
    "kept": 2,
-   "dropped": 200,
+   "dropped": 229,
    "notRecorded": []
   },
   "inventory.js validateInventory": {
-   "kept": 4859,
-   "dropped": 127,
+   "kept": 5175,
+   "dropped": 131,
    "notRecorded": [
     "args"
    ]
@@ -717,7 +741,7 @@
    "tooLong": 1
   },
   "json-place.js repeatedKey": {
-   "kept": 130,
+   "kept": 133,
    "dropped": 0,
    "notRecorded": [],
    "tooLong": 5
@@ -743,13 +767,91 @@
     "async"
    ]
   },
+  "kinds/cassandra/index.js default.agentSection": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.decide": {
+   "kept": 100,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.doctor": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/cassandra/index.js default.hiddenForms": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.open": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/cassandra/index.js default.openingMessage": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/cassandra/index.js default.perform": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/cassandra/index.js default.record": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.ruleWarnings": {
+   "kept": 29,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.secretFiles": {
+   "kept": 15,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.secrets": {
+   "kept": 32,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.shownSecrets": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.tunnelTo": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/cassandra/index.js default.validate": {
+   "kept": 69,
+   "dropped": 11,
+   "notRecorded": []
+  },
   "kinds/command/index.js default.agentSection": {
-   "kept": 51,
+   "kept": 53,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.decide": {
-   "kept": 6368,
+   "kept": 6385,
    "dropped": 32,
    "notRecorded": [],
    "overLimit": 1739
@@ -763,7 +865,7 @@
    "droppedElsewhere": 2
   },
   "kinds/command/index.js default.downMessage": {
-   "kept": 1,
+   "kept": 6,
    "dropped": 0,
    "notRecorded": []
   },
@@ -774,7 +876,7 @@
    "droppedElsewhere": 3
   },
   "kinds/command/index.js default.hiddenForms": {
-   "kept": 20,
+   "kept": 22,
    "dropped": 0,
    "notRecorded": []
   },
@@ -801,6 +903,18 @@
     "async"
    ]
   },
+  "kinds/command/index.js default.probe": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/command/index.js default.probeEvery": {
+   "kept": 42,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "kinds/command/index.js default.reapStale": {
    "kept": 0,
    "dropped": 0,
@@ -809,22 +923,27 @@
    ]
   },
   "kinds/command/index.js default.record": {
-   "kept": 47,
+   "kept": 49,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.ruleWarnings": {
-   "kept": 151,
+   "kept": 153,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.secrets": {
-   "kept": 124,
+   "kept": 138,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/command/index.js default.upMessage": {
+   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/command/index.js default.validate": {
-   "kept": 545,
+   "kept": 591,
    "dropped": 2,
    "notRecorded": []
   },
@@ -961,7 +1080,7 @@
    ]
   },
   "kinds/engines/command.js workRoot": {
-   "kept": 1,
+   "kept": 6,
    "dropped": 2,
    "notRecorded": []
   },
@@ -1276,6 +1395,14 @@
     "result"
    ]
   },
+  "kinds/engines/relay.js openRelay": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args",
+    "async"
+   ]
+  },
   "kinds/engines/resp.js encodeCommand": {
    "kept": 7,
    "dropped": 0,
@@ -1348,8 +1475,15 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/engines/sql-service.js sqlServiceKind": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
   "kinds/engines/sql-service.js tlsFailure": {
-   "kept": 56,
+   "kept": 64,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1368,6 +1502,16 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/engines/sql.js firstInBrackets": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js forUpdateAt": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "kinds/engines/sql.js headWords": {
    "kept": 19,
    "dropped": 0,
@@ -1375,6 +1519,11 @@
   },
   "kinds/engines/sql.js heldStart": {
    "kept": 165,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js inlineRoutineAt": {
+   "kept": 6,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1390,7 +1539,7 @@
    "overLimit": 4333740
   },
   "kinds/engines/sql.js matchStatementRule": {
-   "kept": 168,
+   "kept": 220,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1405,7 +1554,7 @@
    "notRecorded": []
   },
   "kinds/engines/sql.js namedStatementWords": {
-   "kept": 344,
+   "kept": 345,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1415,39 +1564,49 @@
    "notRecorded": []
   },
   "kinds/engines/sql.js patternCapitals": {
-   "kept": 57,
+   "kept": 88,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/engines/sql.js patternNumberName": {
-   "kept": 281,
+   "kept": 316,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/engines/sql.js plainName": {
-   "kept": 11,
+   "kept": 13,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/engines/sql.js readStatement": {
-   "kept": 12262,
+   "kept": 16707,
    "dropped": 0,
    "notRecorded": [],
-   "overLimit": 24615
+   "overLimit": 39204
   },
   "kinds/engines/sql.js ruleStatement": {
    "kept": 37,
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/engines/sql.js sequenceNextAt": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "kinds/engines/sql.js splitRule": {
-   "kept": 5253,
+   "kept": 9414,
    "dropped": 0,
    "notRecorded": [],
-   "overLimit": 14014
+   "overLimit": 27061
+  },
+  "kinds/engines/sql.js sqlBlockRuleWarnings": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
   },
   "kinds/engines/sql.js sqlRuleWarnings": {
-   "kept": 57,
+   "kept": 58,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1461,8 +1620,18 @@
    "dropped": 0,
    "notRecorded": []
   },
-  "kinds/engines/sql.js wordStarts": {
+  "kinds/engines/sql.js tsqlStatementsAt": {
+   "kept": 242,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js valueLength": {
    "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/engines/sql.js wordStarts": {
+   "kept": 426,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1588,7 +1757,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.secrets": {
-   "kept": 264,
+   "kept": 265,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1608,7 +1777,7 @@
    "notRecorded": []
   },
   "kinds/http/index.js default.validate": {
-   "kept": 663,
+   "kept": 664,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1656,30 +1825,33 @@
    ]
   },
   "kinds/index.js kindByCliName": {
-   "kept": 2,
+   "kept": 3,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "result"
    ]
   },
   "kinds/index.js kindByFlag": {
-   "kept": 4,
+   "kept": 5,
    "dropped": 0,
    "notRecorded": [
     "result"
    ]
   },
   "kinds/index.js kindByKey": {
-   "kept": 1,
+   "kept": 2,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "result"
    ]
   },
   "kinds/index.js kindByTool": {
-   "kept": 1,
+   "kept": 2,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "result"
    ]
   },
@@ -1763,7 +1935,7 @@
    "notRecorded": []
   },
   "kinds/kafka/index.js default.validate": {
-   "kept": 171,
+   "kept": 172,
    "dropped": 15,
    "notRecorded": []
   },
@@ -1970,7 +2142,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.prepare": {
-   "kept": 289,
+   "kept": 293,
    "dropped": 0,
    "notRecorded": []
   },
@@ -1994,7 +2166,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.scrubText": {
-   "kept": 611,
+   "kept": 627,
    "dropped": 0,
    "notRecorded": [],
    "tooLong": 655
@@ -2005,12 +2177,12 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.secrets": {
-   "kept": 134,
+   "kept": 135,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.sessionFiles": {
-   "kept": 180,
+   "kept": 184,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -2030,7 +2202,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.validate": {
-   "kept": 214,
+   "kept": 215,
    "dropped": 25,
    "notRecorded": []
   },
@@ -2209,7 +2381,7 @@
    "notRecorded": []
   },
   "kinds/local/index.js default.forCheck": {
-   "kept": 69,
+   "kept": 77,
    "dropped": 1,
    "notRecorded": []
   },
@@ -2256,7 +2428,7 @@
    ]
   },
   "kinds/local/index.js default.validate": {
-   "kept": 301,
+   "kept": 300,
    "dropped": 10,
    "notRecorded": []
   },
@@ -2510,12 +2682,12 @@
    "notRecorded": []
   },
   "kinds/mcp/index.js default.secrets": {
-   "kept": 194,
+   "kept": 195,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/mcp/index.js default.sessionFiles": {
-   "kept": 181,
+   "kept": 185,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -2532,7 +2704,7 @@
    "notRecorded": []
   },
   "kinds/mcp/index.js default.validate": {
-   "kept": 565,
+   "kept": 567,
    "dropped": 1,
    "notRecorded": []
   },
@@ -2822,6 +2994,139 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/mssql/index.js default.agentSection": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.decide": {
+   "kept": 316,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.doctor": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mssql/index.js default.forCheck": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.hiddenForms": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.open": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mssql/index.js default.openingMessage": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mssql/index.js default.perform": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/mssql/index.js default.record": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.ruleWarnings": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.secretFiles": {
+   "kept": 18,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.secrets": {
+   "kept": 96,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.shownSecrets": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.tunnelTo": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.validate": {
+   "kept": 104,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.valueProblem": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js default.wordPlaces": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js mssqlPrintedForms": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js mssqlServer": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js mssqlWriting": {
+   "kept": 56,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js sqlcmdFailure": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/index.js sqlcmdVersion": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/marker.js cleanStdout": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/mssql/marker.js newMarker": {
+   "kept": 0,
+   "dropped": 1,
+   "notRecorded": []
+  },
+  "kinds/mssql/marker.js passed": {
+   "kept": 3,
+   "dropped": 1,
+   "notRecorded": []
+  },
   "kinds/mysql/index.js batchForms": {
    "kept": 8,
    "dropped": 0,
@@ -2949,6 +3254,168 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "kinds/oracle/index.js default.agentSection": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.checkExtra": {
+   "kept": 5,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.decide": {
+   "kept": 101,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.doctor": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/oracle/index.js default.hiddenForms": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.open": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/oracle/index.js default.openingMessage": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/oracle/index.js default.perform": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/oracle/index.js default.record": {
+   "kept": 10,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.ruleWarnings": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.secretFiles": {
+   "kept": 16,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.secrets": {
+   "kept": 56,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.shownSecrets": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.tunnelTo": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js default.validate": {
+   "kept": 96,
+   "dropped": 4,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js oracleCleanStdout": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js oracleInvocation": {
+   "kept": 0,
+   "dropped": 5,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js oraclePassed": {
+   "kept": 11,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js oracleProgramEnv": {
+   "kept": 2,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/oracle/index.js oracleSecondHandshake": {
+   "kept": 18,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/own.js baseOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/own.js keepKinds": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "kinds/own.js kindsOf": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/own.js kindsOfSession": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/own.js ownKind": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/own.js ownNameOfTool": {
+   "kept": 20,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "kinds/own.js rawKinds": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "result"
+   ]
+  },
+  "kinds/own.js sessionKinds": {
+   "kept": 0,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
   "kinds/postgres/index.js default.agentSection": {
    "kept": 96,
    "dropped": 0,
@@ -3014,7 +3481,7 @@
    "notRecorded": []
   },
   "kinds/postgres/index.js default.secrets": {
-   "kept": 334,
+   "kept": 335,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3029,7 +3496,7 @@
    "notRecorded": []
   },
   "kinds/postgres/index.js default.validate": {
-   "kept": 485,
+   "kept": 486,
    "dropped": 22,
    "notRecorded": []
   },
@@ -3222,7 +3689,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.secrets": {
-   "kept": 114,
+   "kept": 116,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3232,7 +3699,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.validate": {
-   "kept": 177,
+   "kept": 179,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3357,6 +3824,7 @@
    "kept": 0,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "async"
    ]
   },
@@ -3532,7 +4000,7 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.prepare": {
-   "kept": 326,
+   "kept": 331,
    "dropped": 73,
    "notRecorded": []
   },
@@ -3544,7 +4012,7 @@
    ]
   },
   "kinds/ssh/index.js default.record": {
-   "kept": 157,
+   "kept": 159,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3564,7 +4032,7 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sessionFiles": {
-   "kept": 256,
+   "kept": 262,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3581,7 +4049,7 @@
    ]
   },
   "kinds/ssh/index.js default.validate": {
-   "kept": 430,
+   "kept": 433,
    "dropped": 5,
    "notRecorded": []
   },
@@ -3859,17 +4327,22 @@
    ]
   },
   "log-format.js parseLogFormat": {
-   "kept": 66,
-   "dropped": 0,
-   "notRecorded": []
-  },
-  "log-format.js placesOf": {
-   "kept": 1,
+   "kept": 67,
    "dropped": 0,
    "notRecorded": []
   },
   "log-read.js bare": {
    "kept": 120,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "log-read.js lineSubjects": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "log-read.js selectionOf": {
+   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
@@ -3906,8 +4379,8 @@
    ]
   },
   "mcp.js listedTools": {
-   "kept": 3,
-   "dropped": 7,
+   "kept": 4,
+   "dropped": 10,
    "notRecorded": [
     "args"
    ]
@@ -3978,7 +4451,7 @@
    "notRecorded": []
   },
   "paths.js auditLogPath": {
-   "kept": 19,
+   "kept": 20,
    "dropped": 1,
    "notRecorded": []
   },
@@ -3998,7 +4471,12 @@
    "notRecorded": []
   },
   "paths.js controlSocketPath": {
-   "kept": 32,
+   "kept": 33,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js cqlshBin": {
+   "kept": 3,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4018,7 +4496,7 @@
    "notRecorded": []
   },
   "paths.js inventoryPath": {
-   "kept": 41,
+   "kept": 42,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4088,7 +4566,7 @@
    "notRecorded": []
   },
   "paths.js sessionDir": {
-   "kept": 40,
+   "kept": 41,
    "dropped": 1,
    "notRecorded": []
   },
@@ -4102,7 +4580,17 @@
    "dropped": 1,
    "notRecorded": []
   },
+  "paths.js sqlcmdBin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "paths.js sqlite3Bin": {
+   "kept": 3,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "paths.js sqlplusBin": {
    "kept": 3,
    "dropped": 0,
    "notRecorded": []
@@ -4128,7 +4616,7 @@
    "notRecorded": []
   },
   "paths.js withProject": {
-   "kept": 101,
+   "kept": 103,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4178,7 +4666,7 @@
   },
   "portforward.js forwardOfTarget": {
    "kept": 1,
-   "dropped": 132,
+   "dropped": 160,
    "notRecorded": []
   },
   "portforward.js forwardWarnings": {
@@ -4188,7 +4676,7 @@
   },
   "portforward.js forwardsOf": {
    "kept": 1,
-   "dropped": 26,
+   "dropped": 29,
    "notRecorded": []
   },
   "portforward.js hideRoute": {
@@ -4213,7 +4701,7 @@
   },
   "projects.js everyCredential": {
    "kept": 0,
-   "dropped": 6,
+   "dropped": 7,
    "notRecorded": []
   },
   "projects.js everySecretFile": {
@@ -4235,7 +4723,7 @@
   },
   "projects.js otherInventories": {
    "kept": 2,
-   "dropped": 58,
+   "dropped": 59,
    "notRecorded": [
     "result"
    ]
@@ -4278,7 +4766,7 @@
    "notRecorded": []
   },
   "raw-inventory.js forwardItems": {
-   "kept": 84,
+   "kept": 102,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4290,14 +4778,14 @@
    ]
   },
   "raw-inventory.js rawItems": {
-   "kept": 244,
+   "kept": 262,
    "dropped": 0,
    "notRecorded": [
     "args"
    ]
   },
   "raw-inventory.js repeatedKeyProblem": {
-   "kept": 248,
+   "kept": 271,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4400,7 +4888,7 @@
    ]
   },
   "rule-tester.js readTestMessage": {
-   "kept": 32,
+   "kept": 36,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4437,8 +4925,8 @@
    "notRecorded": []
   },
   "rules-history.js recordRules": {
-   "kept": 0,
-   "dropped": 1,
+   "kept": 1,
+   "dropped": 2,
    "notRecorded": [
     "args"
    ]
@@ -4452,7 +4940,7 @@
   },
   "rules-history.js ruleTextAt": {
    "kept": 6,
-   "dropped": 14,
+   "dropped": 15,
    "notRecorded": []
   },
   "rules-history.js rulesAt": {
@@ -4461,7 +4949,7 @@
    "notRecorded": []
   },
   "rules-history.js rulesHistoryPath": {
-   "kept": 5,
+   "kept": 6,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4488,7 +4976,7 @@
    "notRecorded": []
   },
   "rules-id.js rulesId": {
-   "kept": 40,
+   "kept": 42,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4633,7 +5121,7 @@
    "notRecorded": []
   },
   "session.js bornOf": {
-   "kept": 0,
+   "kept": 2,
    "dropped": 5,
    "notRecorded": [
     "args"
@@ -4702,7 +5190,7 @@
    "notRecorded": []
   },
   "session.js writeSession": {
-   "kept": 167,
+   "kept": 171,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -4797,14 +5285,14 @@
    ]
   },
   "start-screen/boxes.js rowBox": {
-   "kept": 26,
+   "kept": 34,
    "dropped": 0,
    "notRecorded": [
     "args"
    ]
   },
   "start-screen/boxes.js targetBox": {
-   "kept": 30,
+   "kept": 35,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4853,7 +5341,7 @@
    "notRecorded": []
   },
   "start-screen/term.js fitRow": {
-   "kept": 16,
+   "kept": 17,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4865,7 +5353,7 @@
    ]
   },
   "start-screen/view.js boxOver": {
-   "kept": 16,
+   "kept": 47,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4875,7 +5363,7 @@
    "notRecorded": []
   },
   "start-screen/view.js placesIn": {
-   "kept": 69,
+   "kept": 91,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5162,7 +5650,7 @@
   },
   "token.js newToken": {
    "kept": 0,
-   "dropped": 31,
+   "dropped": 34,
    "notRecorded": [
     "args"
    ]
@@ -5264,9 +5752,11 @@
    "notRecorded": []
   },
   "tools.js reviewRoute": {
-   "kept": 523,
+   "kept": 524,
    "dropped": 1,
-   "notRecorded": []
+   "notRecorded": [
+    "args"
+   ]
   },
   "tools.js reviewWordsProblem": {
    "kept": 64,
@@ -5283,12 +5773,13 @@
    "kept": 0,
    "dropped": 0,
    "notRecorded": [
+    "args",
     "async"
    ]
   },
   "tools.js toolDefinitions": {
-   "kept": 16,
-   "dropped": 1,
+   "kept": 17,
+   "dropped": 2,
    "notRecorded": [
     "args"
    ]
@@ -5432,12 +5923,12 @@
   },
   "web/data.js readProjects": {
    "kept": 1,
-   "dropped": 127,
+   "dropped": 137,
    "notRecorded": []
   },
   "web/data.js sessionTargets": {
    "kept": 1,
-   "dropped": 1,
+   "dropped": 2,
    "notRecorded": []
   },
   "web/data.js sessionView": {
@@ -5449,21 +5940,21 @@
   },
   "web/data.js writtenOf": {
    "kept": 2,
-   "dropped": 24,
+   "dropped": 30,
    "notRecorded": []
   },
   "web/fields.js fieldsOf": {
-   "kept": 80,
+   "kept": 102,
    "dropped": 0,
    "notRecorded": []
   },
   "web/fields.js jsonOf": {
-   "kept": 62,
+   "kept": 75,
    "dropped": 0,
    "notRecorded": []
   },
   "web/fields.js rulesOf": {
-   "kept": 24,
+   "kept": 30,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5488,7 +5979,7 @@
    "notRecorded": []
   },
   "web/lines.js logLine": {
-   "kept": 1333,
+   "kept": 1334,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5498,7 +5989,7 @@
    "notRecorded": []
   },
   "web/lines.js projectLine": {
-   "kept": 5,
+   "kept": 6,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5523,7 +6014,7 @@
    "notRecorded": []
   },
   "web/lines.js targetLine": {
-   "kept": 15,
+   "kept": 19,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -5601,13 +6092,18 @@
    "notRecorded": []
   },
   "web/project-lines.js itemsOf": {
-   "kept": 5,
+   "kept": 7,
    "dropped": 0,
    "notRecorded": []
   },
   "web/project-lines.js secretsLineOf": {
-   "kept": 2,
+   "kept": 4,
    "dropped": 3,
+   "notRecorded": []
+  },
+  "web/project-lines.js targetLines": {
+   "kept": 1,
+   "dropped": 0,
    "notRecorded": []
   },
   "web/read.js entryAt": {

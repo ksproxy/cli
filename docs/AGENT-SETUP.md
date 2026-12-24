@@ -61,8 +61,8 @@ names a secret, under "credentials".
 When I ask for access to something:
 1. Propose ONE inventory entry as a JSON code block. Say which list of
    the inventory it goes in: ssh, kubernetes, local, http, command,
-   elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb,
-   kafka or mcp. Propose only what I asked for. Offer anything more
+   elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, oracle, mongodb,
+   kafka, cassandra, mcp or mssql. Propose only what I asked for. Offer anything more
    separately, and say what it adds. If a part of the entry can reach
    more than I asked (a search that takes any query, a tool whose
    other arguments are free), leave it out of the entry and offer it
@@ -91,7 +91,7 @@ When I ask for access to something:
 4. Give me `ksproxy check KIND NAME CALL` lines for two calls that
    must be allowed and two that must be refused, so that I can test
    the rules. KIND is one of: ssh, kube, local, http, command, es, mq,
-   redis, pg, mysql, sqlite, mongo, kafka, mcp. Quote for my shell a SQL
+   redis, pg, mysql, sqlite, oracle, mongo, kafka, cassandra, mcp, mssql. Quote for my shell a SQL
    statement, the JSON of an mcp call, and any word with one of
    * ? ( ) [ ] { } $ ; | & < > ` \ ~ ! #. Use single quotes. You may
    use double quotes around a statement that holds single quotes only
@@ -104,8 +104,8 @@ When I ask for access to something:
    target names as plain words. Use the flag of the kind and the target
    name. The flag of a kind is `--` followed by its KIND word from item 4, for example
    `ksproxy doctor --ssh web1`, `--kube` for kubernetes, `--pg` for
-   postgres; mcp has none, and sqlite has none. For an `mcp` or a
-   `sqlite` target: `ksproxy doctor NAME`,
+   postgres; mcp has none, sqlite has none, oracle has none, cassandra has none and
+   mssql has none. For an `mcp`, `sqlite`, `oracle`, `cassandra` or `mssql` target: `ksproxy doctor NAME`,
    then `ksproxy start` with no flag, which asks me which targets to
    open, or `ksproxy start --all` (which opens every target of the
    inventory). If a session already runs, tell me to stop it with
@@ -249,14 +249,17 @@ The prompt works for every kind. Each row of the table gives the list, the flag 
 | `postgres` | `"postgres"` | `--pg` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes | "Let me read the orders table." | [postgres](kinds/postgres.md#examples) |
 | `mysql` | `"mysql"` | `--mysql` | `credentials.password` (with `user` for the user name), or `credentials.uri` (the whole connection string); old: `passwordEnv`, `userEnv`, `uriEnv` | yes, without `"tls": "verify"` or `caFile` (see [TUNNELS.md](TUNNELS.md)) | "Let me read the customers of the crm database." | [mysql](kinds/mysql.md#examples) |
 | `sqlite` | `"sqlite"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | none | yes, read-only: `sqlite3` runs on the last server of the route | "Let me read the orders in the shop database file." | [sqlite](kinds/sqlite.md#examples) |
+| `oracle` | `"oracle"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the orders in the erp database." | [oracle](kinds/oracle.md#examples) |
 | `mongodb` | `"mongodb"` | `--mongo` | `credentials.uri` (the whole connection string); old: `uriEnv` | yes, for a `mongodb://` string with one host and none of the options that [TUNNELS.md](TUNNELS.md) names | "Let me read the orders of the shop database." | [mongodb](kinds/mongodb.md#examples) |
 | `kafka` | `"kafka"` | `--kafka` | none in the entry: `credentials.clientConfig`, a whole file ([Files as secrets](SECRETS.md#files-as-secrets)); old: `clientConfig` | no | "Let me see the lag of the consumer group billing." | [kafka](kinds/kafka.md#examples) |
+| `cassandra` | `"cassandra"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the clicks of a day." | [cassandra](kinds/cassandra.md#examples) |
 | `mcp` | `"mcp"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | a source object for each secret value in `env` for a local server (old: `fromEnv`); `credentials.token` (and `user`) with `login` for a remote one (old: `tokenEnv`, `userEnv`); or none with `"login": "oauth"`: a login in your browser, kept in the store | no | "Let me read the issues of the Jira project SHOP." | [mcp](kinds/mcp.md#examples) |
+| `mssql` | `"mssql"` | none: `ksproxy start` with no flag asks which targets to open, or use `--all` | `credentials.password` (with `user` for the user name); old: `passwordEnv`, `userEnv` | yes | "Let me read the customers in SQL Server." | [mssql](kinds/mssql.md#examples) |
 
 </details>
 
-- **A route written once.** A `postgres`, `mysql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
-- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp` or `sqlite`.
+- **A route written once.** A `postgres`, `mysql`, `oracle`, `cassandra`, `mssql` or `redis` target may name a `portforward` in place of its host and port, and an `http`, `elasticsearch`, `rabbitmq` or `mongodb` target beside its address, never with a `tunnel`: see [TUNNELS.md](PORTFORWARDS.md#in-short).
+- **The word for `ksproxy check`** is the flag without `--` (`kube`, `pg`, `mongo`, `es`, `mq`), or `mcp`, `sqlite`, `oracle`, `cassandra` or `mssql`.
 - **A secret that is a file** (a kubeconfig, a Kafka client file) is named in the entry, never written in it: as `{ "from": "secret", "key": NAME }` after your `ksproxy secrets set NAME --from-file PATH`, or as `{ "from": "file", "key": PATH }` for a file that you name ([Files as secrets](SECRETS.md#files-as-secrets)). Do not let the agent read the file.
 - **For `mcp`,** `ksproxy start` with no flag asks which targets to open (or use `ksproxy start --all`), and `ksproxy doctor` checks it by its name (`ksproxy doctor jira`) or with `--all`. `ksproxy doctor` does not print the names of the tools of an MCP server: it prints how many the server listed and how many the rules export, and it names any tool of the rules that the server does not list.
 
@@ -275,9 +278,9 @@ Look for these before you copy an entry into your inventory:
 - **A `.` in a `regex(`.** The pattern must match the whole call, its words joined by single spaces. A `.` matches any character, a space too, so write `\\.` in the file for a dot. A class such as `[a-z0-9./-]+` also matches a flag, and `a/../../etc/shadow`. For a name that changes, use `[a-z0-9][a-z0-9_-]*`: it starts with a letter or digit and holds no `.` or `/`. Write any fixed part after it, as in `[a-z0-9][a-z0-9_-]*\\.log`, and write a dot inside a name as a fixed `\\.` between two such classes.
 - **`review` on the target.** A call that no rule allows can be sent to a model, which may allow it (see [MODEL-REVIEW.md](MODEL-REVIEW.md)).
 - **More than you asked for.** A proposal for "the keys of a cache" that also allows `GET *` lets the agent read every value. Ask for less.
-- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
+- **Write words on a read target.** Look for `update`, `delete`, `insert`, `restart`, `apply`, `sudo` and the like, and for `"readOnly": false` (postgres, mysql, sqlite, oracle, cassandra, mssql), `"writes": true` (mongodb, kafka), `"joins": true` (mongodb: `$lookup` and the like read other collections), `manifestRoots` (kubernetes: allows `apply -f`), `fileRoots` (kubernetes: allows `create configmap --from-file`, which sends the files of those folders to the cluster, where the agent can read them back), and `programs` with `paths` on a local target.
 - **A login with more rights than the task needs.** The account behind the target is the real boundary. A rule only matches words.
-- **A connection string or a user name.** A proposal may name `credentials.uri` or `user` for a `postgres`, `mysql` or `redis` target. A source names where a value is, never the value. Only `user` may be a plain name. Look that no source stands in two keys, and that `user` and `password` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
+- **A connection string or a user name.** A proposal may name `credentials.uri` for a `postgres`, `mysql` or `redis` target, and `user` also for an `oracle`, `cassandra` or `mssql` one. A source names where a value is, never the value. Only `user` may be a plain name. Look that no source stands in two keys, and that `user` and `password` are not swapped: a password that goes to the client as the user name is shown on its command line and in its error.
 - **A password for an ssh server.** A proposal may name `credentials.password` for an `ssh` target, the `tunnel.credentials.password` of a service or `kubernetes` target, or an entry under `portforwards`. It names a source, never a value, and a key is the better way: ask whether the owner can install one. Look that `options` has no `StrictHostKeyChecking` other than `yes`, `true` or `ask` (ksproxy refuses it with a password), and that no `jumps` entry holds a password: a jump has no field for one.
 - **A `"from": "bash"` source.** It runs a command as you, at `start`, `doctor` and `portforward`. Read the line before you use it.
 - **A `"from": "file"` or `"env"` source.** It reads that file or variable and sends it to the target's server. Look that it is the one you meant, and that the address is yours.

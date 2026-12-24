@@ -395,6 +395,7 @@ impl SshConnections for Ssh {
             Err(OpenFailed {
                 error: "ssh exited with code 255".into(),
                 gave_secret: Some("P".into()),
+                late: false,
             })
         } else {
             Ok(Master {
@@ -831,6 +832,7 @@ fn context<'a>(world: &'a World, secrets: &'a Env, ssh: Arc<dyn SshConnections>)
         extra_ca_bundle: None,
         verbose: false,
         in_screen: false,
+        checking: false,
     }
 }
 

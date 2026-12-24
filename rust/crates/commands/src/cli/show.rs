@@ -6,6 +6,7 @@ use std::path::Path;
 use ksp_agent::tools::target_state;
 use ksp_base::audit::{log_options_for, rotated_logs};
 use ksp_base::mcp_names::REFUSED_REASONS;
+use ksp_base::own::kinds_of_session;
 use ksp_base::paths::PROJECT_DEFAULT;
 use ksp_base::projects::{LiveSession, live_sessions, project_file_names};
 use ksp_base::traits::{Kind, Kinds};
@@ -39,6 +40,8 @@ fn written(value: Option<&Value>) -> Option<String> {
 // selected target without a record is skipped: it has a line and does not change up.
 async fn session_lines(kinds: &Kinds, live: &LiveSession) -> Result<Option<(Vec<String>, bool)>, String> {
     let LiveSession { project, session, env } = live;
+    // With the kinds that the session file defines.
+    let kinds = &kinds_of_session(kinds, session);
     let Some(session) = session.as_object() else {
         return Ok(None);
     };
@@ -167,14 +170,17 @@ pub(super) fn list(host: &Host, taken: &Taken, env: &Env) -> Result<i32, String>
     if taken.rest.len() > 1 {
         return Ok(host.usage_error("list takes at most one kind"));
     }
-    // The key of a kind, or the word that check takes.
-    let only = match taken.rest.first() {
-        None => None,
-        Some(word) => match kinds.by_key(word).or_else(|| kinds.by_cli_name(word)) {
-            Some(kind) => Some(kind.names().key),
-            None => return Ok(host.usage_error(&format!("unknown kind: {word}"))),
-        },
+    // The key of a kind, or the word that check takes. A word that is no kind of ksproxy is looked up in each inventory
+    // that loads, which may define it.
+    let word = taken.rest.first();
+    let named = |kinds: &Kinds| {
+        let word = word?;
+        let kind = kinds.by_key(word).or_else(|| kinds.by_cli_name(word))?;
+        Some(kind.names().key.to_owned())
     };
+    let only = named(kinds);
+    let unknown = || host.usage_error(&format!("unknown kind: {}", word.map_or("", String::as_str)));
+    let mut found = word.is_none() || only.is_some();
     let (sources, problem) = if taken.named {
         (vec![taken.project().map(str::to_owned)], None)
     } else {
@@ -184,6 +190,9 @@ pub(super) fn list(host: &Host, taken: &Taken, env: &Env) -> Result<i32, String>
         (sources.collect(), found.problem)
     };
     if sources.is_empty() && problem.is_none() {
+        if !found {
+            return Ok(unknown());
+        }
         host.err(NO_INVENTORY);
         return Ok(1);
     }
@@ -197,7 +206,15 @@ pub(super) fn list(host: &Host, taken: &Taken, env: &Env) -> Result<i32, String>
         let name = project.as_deref().unwrap_or(PROJECT_DEFAULT);
         match load_inventory(&paths::inventory_path(&own)?, &paths::init_command(&own)?, kinds) {
             Ok(inventory) => {
-                let lines = project_lines(kinds, name, &inventory, only);
+                let kinds = &inventory.kinds(kinds);
+                // A kind of this inventory, when the word is none of ksproxy: a project that does not have it shows
+                // nothing.
+                let kind = only.clone().or_else(|| named(kinds));
+                if word.is_some() && kind.is_none() {
+                    continue;
+                }
+                found = true;
+                let lines = project_lines(kinds, name, &inventory, kind.as_deref());
                 shown |= !lines.is_empty();
                 for line in lines {
                     host.out(&line);
@@ -214,11 +231,14 @@ pub(super) fn list(host: &Host, taken: &Taken, env: &Env) -> Result<i32, String>
             }
         }
     }
-    if let Some(only) = only
+    if !found && !failed {
+        return Ok(unknown());
+    }
+    if let Some(word) = word
         && !shown
         && !failed
     {
-        host.out(&format!("no {only} targets"));
+        host.out(&format!("no {} targets", only.as_ref().unwrap_or(word)));
     }
     Ok(i32::from(failed))
 }

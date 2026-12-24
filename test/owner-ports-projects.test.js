@@ -110,9 +110,9 @@ test('the ports of every project are rows of the one table, which stays as it is
 
     // The health round: the port goes down, and comes back. Both are log lines after the table, which names the project.
     fs.writeFileSync(failOnce, 'bastion2');
-    const back = /^\d\d:\d\d:\d\d {2}fwd {3}shop\/admin-ui +UP +its route answers again$/m;
+    const back = /^\d\d:\d\d:\d\d {2}fwd {3}shop\/admin-ui +UP$/m;
     await waitFor(() => back.test(run.proc.stderr.text), 20000, 'the port to come back');
-    assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}fwd {3}shop\/admin-ui +DOWN +its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again$/m);
+    assert.match(run.proc.stderr.text, /^\d\d:\d\d:\d\d {2}fwd {3}shop\/admin-ui +DOWN$/m);
     assert.ok(run.proc.stderr.text.startsWith(opened), 'nothing of the table was written again');
     assert.deepEqual(rows(), before);
   } finally {

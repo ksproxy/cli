@@ -367,9 +367,17 @@ impl W {
         assert!(has_row(&err, "mcp UP cloudflare 1 of 1 tool"), "{err}");
         let old = self.end("default/cloudflare").await;
         assert!(self.call(&self.env).await.1);
-        let down = format!("cloudflare DOWN {ENDED}");
         let err = started.run.err.clone();
-        until("the DOWN line", || rows(&err.text()).iter().any(|r| r.ends_with(&down))).await;
+        let down = |row: &String| row.ends_with("cloudflare DOWN");
+        until("the DOWN line", || rows(&err.text()).iter().any(down)).await;
+        // The line ends after DOWN: the reason is in the log.
+        let logged = std::fs::read_to_string(self.world.state("logs/audit.log")).expect("the log");
+        assert!(
+            logged
+                .lines()
+                .any(|line| line.contains("\"target_down\"") && line.contains(ENDED)),
+            "{logged}"
+        );
         (started, old)
     }
 

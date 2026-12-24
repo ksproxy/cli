@@ -138,13 +138,16 @@ Targets are checked one after another. For each, doctor:
 | `kubernetes` | `GET /version` through the opened proxy. |
 | `local` | The folder checks. |
 | `http` | The host answers on its port (TLS for https). No request is sent. Through a `tunnel`: `OPTIONS *` on plain http, the TLS handshake on https. |
-| `command` | The program is found. Nothing is run. |
+| `command` | The program is found. With `ping`, the ping runs once ([Ping](kinds/command.md#ping)). Without it, nothing is run. |
 | `elasticsearch` | `GET /_cluster/health` |
 | `rabbitmq` | `GET /api/whoami` |
 | `redis` | `PING` |
 | `postgres`, `mysql` | `select 1`. Opening already asked `select version()`, which with `tls` `verify` or `require` is the TLS check. A TLS failure is `FAIL` with its reason. |
+| `mssql` | `sqlcmd --version`, then `select 1`. Opening already asked `select @@version`. |
 | `mongodb` | The `ping` command. |
 | `kafka` | List the topics. |
+| `cassandra` | `select release_version from system.local`, the question of opening. |
+| `oracle` | `select 1 from dual`. Opening already asked `select banner from v$version`. |
 | `mcp` | The server starts and its tools are listed. A local server is never called ([kinds/mcp.md](kinds/mcp.md#ksproxy-check-and-ksproxy-doctor)). |
 
 - **No check of its own:** `OK` once it has opened.
@@ -356,7 +359,7 @@ To look at a running session, use `ksproxy status`.
 > [!IMPORTANT]
 > Doctor writes nothing a session writes. It never writes `session.json`, the call socket or the agent files, so no agent can reach a target through it, and it writes nothing to the audit log.
 
-- **A folder of its own:** a temporary socket folder, removed at the end. With an extra CA file, the bundle of the extra CAs for a `postgres` or `mysql` target with `tls` `verify` and no `caFile` goes into it too.
+- **A folder of its own:** a temporary socket folder, removed at the end. With an extra CA file, the bundle of the extra CAs for a `postgres`, `mysql` or `mssql` target with `tls` `verify` and no `caFile` goes into it too.
 
 <details>
 <summary>If doctor is killed</summary>
@@ -366,7 +369,7 @@ If doctor is killed before it can remove the folder, the next `ksproxy doctor` o
 </details>
 
 - **Private files.** A key, kubeconfig or client file from a source other than `file` is written to a private file in doctor's temporary folder, and removed with it. A kubeconfig is checked first ([Files as secrets](SECRETS.md#files-as-secrets)). When a `start` that did not end left such files, doctor warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
-- **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres` or `mysql` with `tls` `verify` or `require`, also the TLS check of opening).
+- **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres`, `mysql`, `oracle`, `cassandra` or `mssql` with `tls` `verify` or `require`, also the TLS check of opening).
 - **After a kill:** if doctor is killed, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections it left and removes its folder.
 - **It does not run your `allow` rules** and repairs nothing.
 
