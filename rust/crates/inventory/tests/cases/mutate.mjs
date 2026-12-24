@@ -9,6 +9,10 @@ const full = {
     second: { baseUrl: 'http://127.0.0.1:8080', model: 'm', keyEnv: 'OLD_KEY' },
   },
   extraCaFiles: ['~/certs/a.pem', '/etc/ssl/b.pem'],
+  kinds: {
+    shop: { program: 'shopctl', label: 'sh', description: 'the shop', args: ['--region', 'eu'], ping: 'status', pingEvery: 60 },
+    dns: { program: '/usr/bin/dig' },
+  },
   portforwards: {
     ssh: [
       { name: 'via-web', target: 'web1', to: '192.0.2.30:6379' },
@@ -31,6 +35,10 @@ const full = {
     ],
   },
   targets: {
+    shop: [{ name: 'shop-eu', args: ['--json'], env: { SHOP_TOKEN: S('SHOP_TOKEN'), OLD: { fromEnv: 'SHOP_OLD' } }, allow: ['orders list'] }],
+    oracle: [{ name: 'erp', service: 'ERPPDB1', user: 'agent_ro', passwordEnv: 'ERP_PW', portforward: 'new-srv', allow: ['select 1 from dual'] }],
+    mssql: [{ name: 'sales', host: 'sales.example.com', database: 'sales', user: 'agent_ro', passwordEnv: 'SALES_PW', allow: ['select 1'] }],
+    cassandra: [{ name: 'events-db', keyspace: 'events', user: 'agent_ro', passwordEnv: 'EVENTS_PW', portforward: 'new-srv', allow: ['select * from t'] }],
     ssh: [
       { name: 'web1', host: 'deploy@web1.example.com', description: 'web', allow: ['uptime'], block: ['rm ...'], maxOutputKiB: 512 },
       { name: 'web2', host: 'web2', jumps: ['ssh -p 2222 ops@j1'], identityFile: '~/.ssh/w2', passwordEnv: 'WEB2_PW', allow: ['df -h'], fileRoots: ['/srv', '~/logs'] },
@@ -67,6 +75,7 @@ const VOCABULARY = [
   'local', 'http', 'command', 'redis', 'postgres', 'mongodb', 'sqlite', 'reviewers', 'secrets', 'extraCaFiles', 'to', 'localPort', 'target',
   'kubeconfig', 'uriEnv', 'userEnv', 'user', 'database', 'baseUrl', 'model', 'keyEnv', 'timeoutSeconds', 'maxCalls', 'from', 'key', 'args',
   'remote', 'uri', 'password', 'token', 'apiKey', 'headers', 'env', 'auth', 'clientConfig', 'cwd', 'url', 'tls',
+  'kinds', 'shop', 'dns', 'program', 'ping', 'pingEvery', 'label', 'oracle', 'cassandra', 'mssql', 'service', 'keyspace',
   '__proto__', 'constructor', 'toString', '1', '10', '', 'Name', 'na me', 'é', '\u{1F600}', 'x'.repeat(80),
 ];
 // JSON as it is written in the file.

@@ -32,7 +32,7 @@ const AGENT_KEYS: [&str; 8] = [
     "maxOutputKiB",
 ];
 /// The kinds that take their host and port from "to", unless a connection string names the server.
-const ADDRESS_KINDS: [&str; 3] = ["postgres", "mysql", "redis"];
+const ADDRESS_KINDS: [&str; 6] = ["postgres", "mysql", "redis", "oracle", "cassandra", "mssql"];
 /// The refusal of a "to" through a cluster.
 pub const BAD_CLUSTER_TO: &str =
     "through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT";
