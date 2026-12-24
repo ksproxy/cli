@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The list of targets in `start --interactive` scrolls:** it shows at most 10 targets. A list that does not fit has a scroll bar and `3-12 of 23` under it, and `PgUp`, `PgDn`, `Home` and `End` move the selection. See [a long list](docs/START-INTERACTIVE.md#a-long-list).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed

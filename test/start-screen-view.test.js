@@ -144,24 +144,93 @@ test('screenLines: the divider tells paused lines and the search; a hidden or em
   assert.ok(lines[4].endsWith(' following'));
 });
 
-test('screenLines: a table of many targets takes at most half of the rows, follows the selection and tells the rest', () => {
-  const names = ['web1', 'web2', 'web3', 'db1', 'db2', 'bastion1', 'bastion2', 'cache1'];
-  const api = build({ targets: names.map((target) => ({ target, kind: 'ssh', description: '' })), rows: ['one'] });
-  let lines = screenLines(api, { columns: 60, rows: 14 });
-  // room = 5: four targets and the line of the rest.
-  assert.equal(lines[1].trim().startsWith('KIND'), true);
-  assert.deepEqual(lines.slice(2, 6).map((line) => line.split(/\s+/).filter(Boolean).pop()), ['web1', 'web2', 'web3', 'db1']);
-  assert.equal(lines[6], '   … 4 more targets');
-  assert.equal(lines[7], '─'.repeat(60));
+const many = (count) => Array.from({ length: count }, (_, i) => ({ target: `web${i + 1}`, kind: 'ssh', description: '' }));
+const lastWord = (line) => plain(line).replace(/ [█░]$/, '').split(/\s+/).filter(Boolean).pop();
+// The rows of the targets: below the header of the table, up to the divider.
+const listRows = (lines) => lines.slice(2, lines.findIndex((line, i) => i > 1 && line.includes('───')));
+const listAt = (count, rows, { selected = 0, columns = 60, focus = 'table' } = {}) => {
+  const api = build({ targets: many(count), rows: ['one'] });
+  api.s.focus = focus;
+  api.s.tableSel = selected;
+  return screenLines(api, { columns, rows });
+};
+const countLine = (text, columns) => `${text}${'─'.repeat(columns - placesIn(text))}`;
+
+test('screenLines: more than 10 targets show 10 rows, with a bar in the last column and the count in the divider', () => {
+  const lines = listAt(23, 40, { selected: 11 });
+  const list = listRows(lines);
+  assert.deepEqual(list.map(lastWord), many(23).slice(2, 12).map((t) => t.target));
+  // The window of 3-12 of 23: the thumb is 4 rows, below the top and above the bottom.
+  assert.deepEqual(list.map((line) => line.at(-1)), [...'░████░░░░░']);
+  for (const line of list) assert.equal(widthOf(line), 60);
+  assert.equal(lines[12], countLine(' 3-12 of 23 ', 60));
+  assert.ok(!lines.some((line) => line.includes('more targets')));
+  assert.ok(!lines[1].includes('░') && !lines[1].includes('█'), 'no bar on the header');
+  // The bar stands outside the reverse video of the selected row, which is as long as without a bar.
+  assert.equal(list[9], `${REVERSE}>ssh             web12${RESET}${' '.repeat(60 - '>ssh             web12'.length - 1)}░`);
+});
+
+test('screenLines: the thumb of the list touches the top at the first row and the bottom at the last', () => {
+  const bar = (selected) => listRows(listAt(23, 40, { selected })).map((line) => line.at(-1)).join('');
+  assert.equal(bar(0), '████░░░░░░');
+  assert.equal(bar(22), '░░░░░░████');
+});
+
+test('screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and a plain divider', () => {
+  for (const count of [1, 8, 10]) {
+    const lines = listAt(count, 40);
+    assert.equal(listRows(lines).length, count);
+    assert.ok(!lines.join('').includes('░') && !lines.join('').includes('█'));
+    assert.equal(lines[2 + count], '─'.repeat(60));
+  }
+  assert.equal(listRows(listAt(11, 40)).length, 10);
+});
+
+test('screenLines: the list takes at most half of the rows, and scrolls with its bar when not all targets fit', () => {
+  // [rows of the window, rows of targets shown]
+  for (const [rows, shown] of [[5, 2], [14, 5], [20, 8], [23, 9], [24, 10], [60, 10]]) {
+    const lines = listAt(23, rows);
+    assert.equal(listRows(lines).length, Math.min(shown, rows - 2), `rows ${rows}`);
+    assert.equal(lines.length, rows);
+  }
+  // Fewer than 10 targets that do not fit have the bar too.
+  const lines = listAt(9, 20, { selected: 8 });
+  assert.deepEqual(listRows(lines).map(lastWord), many(9).slice(1).map((t) => t.target));
+  assert.equal(listRows(lines).at(-1).at(-1), '█');
+  assert.equal(lines[10], countLine(' 2-9 of 9 ', 60));
+});
+
+test('screenLines: a row is cut one place earlier so that the bar does not cover its text', () => {
+  const api = build({ targets: many(12).map((t) => ({ ...t, description: 'd'.repeat(40) })) });
+  const list = listRows(screenLines(api, { columns: 40, rows: 40 }));
+  for (const line of list) {
+    assert.equal(widthOf(line), 40);
+    assert.match(plain(line), /d… *[█░]$/);
+  }
+  for (const columns of [1, 2, 3]) {
+    for (const line of screenLines(api, { columns, rows: 40 })) assert.ok(widthOf(line) <= columns, `${columns}: ${line}`);
+  }
+});
+
+test('screenLines: with colour the bar is plain signs, and the status keeps its colour', () => {
+  const api = build({ targets: many(12) });
+  api.s.color = true;
+  api.applyEntry({ event: 'target_up', target: 'web1', count: '1 rule' }, null);
+  const [first] = listRows(screenLines(api, { columns: 60, rows: 40 }));
+  assert.match(first, /\u001b\[32mUP\u001b\[0m.* █$/);
+});
+
+test('screenLines: a list that grows while the screen runs keeps the selection in view', () => {
+  const api = build({ targets: many(10) });
   api.s.focus = 'table';
-  api.s.tableSel = 6;
-  lines = screenLines(api, { columns: 60, rows: 14 });
-  assert.deepEqual(lines.slice(2, 6).map((line) => plain(line).split(/\s+/).filter(Boolean).pop()), ['db1', 'db2', 'bastion1', 'bastion2']);
-  assert.ok(lines[5].startsWith(`${REVERSE}>`));
-  assert.equal(lines.length, 14);
-  // The log keeps a row at least.
-  assert.equal(screenLines(api, { columns: 60, rows: 5 }).length, 5);
-  assert.equal(screenLines(api, { columns: 60, rows: 1 }).length, 1);
+  api.s.tableSel = 9;
+  assert.equal(listRows(screenLines(api, { columns: 60, rows: 40 })).length, 10);
+  api.setTargets([{ target: 'db1', kind: 'pg', description: '' }]);
+  const lines = screenLines(api, { columns: 60, rows: 40 });
+  assert.ok(listRows(lines).at(-1).startsWith(`${REVERSE}>ssh`));
+  assert.equal(lines[12], countLine(' 1-10 of 11 ', 60));
+  // A smaller window: fewer rows, the selection still among them.
+  assert.ok(listRows(screenLines(api, { columns: 60, rows: 12 })).at(-1).startsWith(`${REVERSE}>ssh`));
 });
 
 test('screenLines: the log scrolls to keep the selected row, with its > and reverse video', () => {

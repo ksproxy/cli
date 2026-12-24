@@ -23,6 +23,8 @@ export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
 const MAX_DESCRIPTION = 40;
+// The most rows of targets that the list shows at once.
+const LIST_ROWS = 10;
 const STATUS_WIDTH = 8;
 
 export function placesIn(text) {
@@ -98,21 +100,28 @@ function highlight(text, needle) {
 }
 
 // The table: its header and one row per target. The columns are as wide as their longest text (the name and the description
-// at most 40), the last column is never padded.
-export function tableLines(targets, selected, columns, color = false) {
+// at most 40), the last column is never padded. With a bar (a sign for each target) the rows of the targets are cut one place
+// earlier and the sign stands in the last column, outside the reverse video of the selected row.
+export function tableLines(targets, selected, columns, color = false, bar = null) {
   const kind = Math.max(4, ...targets.map((t) => placesIn(t.kind)));
   const name = Math.min(MAX_NAME, Math.max(4, ...targets.map((t) => placesIn(t.name))));
   const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...targets.map((t) => placesIn(t.description))));
   const withDescription = targets.some((t) => t.description !== '');
   const line = (marker, k, status, n, d, last) => `${marker}${pad(k, kind)}${GAP}${pad(status, STATUS_WIDTH)}${GAP}${pad(fit(n, name), name)}${GAP}${withDescription ? `${pad(fit(d, description), description)}${GAP}` : ''}${last}`.trimEnd();
   const lines = [fit(line(' ', 'KIND', 'STATUS', 'NAME', 'DESCRIPTION', 'ALLOWED'), columns)];
+  const width = bar === null ? columns : columns - 1;
   targets.forEach((t, i) => {
-    const text = fit(line(i === selected ? '>' : ' ', t.kind, t.status ?? '', t.name, t.description, t.text !== '' ? t.text : t.count), columns);
+    const text = fit(line(i === selected ? '>' : ' ', t.kind, t.status ?? '', t.name, t.description, t.text !== '' ? t.text : t.count), width);
     const code = color && t.status !== undefined ? statusColor(t.status) : undefined;
-    lines.push(i === selected ? reverse(text) : paintWord(text, 1 + kind + GAP.length, (t.status ?? '').length, code));
+    const row = i === selected ? reverse(text) : paintWord(text, 1 + kind + GAP.length, (t.status ?? '').length, code);
+    lines.push(bar === null ? row : `${row}${' '.repeat(Math.max(0, width - placesIn(text)))}${bar[i]}`);
   });
   return lines;
 }
+
+// The rows of targets that the list shows on a screen of `rows` rows: at most LIST_ROWS, and never more than half of the
+// rows, so that the log keeps its place; at least two.
+export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, Math.floor((rows - 4) / 2)));
 
 // The whole screen as rows. What is not given (no terminal size) is the caller's concern: columns and rows are positive.
 // `bottom` is the text of the bottom line when a question or an input holds it, else null for the bar of keys.
@@ -121,16 +130,18 @@ export function screenLines(api, { columns, rows }) {
   const out = [];
   const states = summaryOf(s.targets);
   out.push(fit(` ksproxy  ${s.label}  running  ${states}`, columns));
-  const showTable = !s.hideTable && s.targets.length > 0;
-  if (showTable) {
-    // The table never takes more than half of the rows: the others are one line, and the window follows the selection.
-    const room = Math.max(2, Math.floor((rows - 4) / 2));
-    const size = s.targets.length > room ? room - 1 : s.targets.length;
-    const first = Math.max(0, Math.min(s.tableSel - size + 1, s.targets.length - size));
-    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color));
-    if (size < s.targets.length) out.push(fit(`   … ${s.targets.length - size} more targets`, columns));
+  // The line under the table: with a list that scrolls, the targets in view stand at its left.
+  let count = '';
+  if (!s.hideTable && s.targets.length > 0) {
+    const total = s.targets.length;
+    const size = listSize(total, rows);
+    // The window follows the selection.
+    const first = Math.max(0, Math.min(s.tableSel - size + 1, total - size));
+    const bar = size < total ? scrollBar(total, first, size) : null;
+    if (bar !== null) count = fit(` ${first + 1}-${first + size} of ${total} `, columns);
+    out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color, bar));
   }
-  out.push('─'.repeat(columns));
+  out.push(`${count}${'─'.repeat(columns - placesIn(count))}`);
   const height = Math.max(1, rows - out.length - 2);
   const { list, top, at } = api.windowFor(height);
   const needle = s.search.text;
@@ -181,7 +192,7 @@ export function boxKeys(total, size) {
   return keys.find((text) => placesIn(text) <= boxWidth(size.columns) - 5) ?? keys.at(-1);
 }
 
-// The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest, always at least one █. It touches
+// The bar in the right edge of a box or of the list: █ on the part in view, ░ on the rest, always at least one █. It touches
 // the bottom only when the last line is in view, and with three rows or more the top only when the first one is; a bar of
 // two rows shows the top until the end, and a bar of one row is █.
 function scrollBar(total, start, room) {

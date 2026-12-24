@@ -8,7 +8,7 @@ import { connectLines } from './connect.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
-  boxInner, boxKeys, boxOver, boxRoom, boxScroll, KEY, RESET, screenLines, wrapText,
+  boxInner, boxKeys, boxOver, boxRoom, boxScroll, KEY, listSize, RESET, screenLines, wrapText,
 } from './view.js';
 
 // The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
@@ -360,8 +360,12 @@ export function makeScreen({
 
   function inTable(key) {
     const target = state.selectedTarget();
-    if (key === 'up') state.moveTable(-1);
-    else if (key === 'down') state.moveTable(1);
+    // A page is the rows of targets that the list shows.
+    const page = listSize(s.targets.length, term.size.rows);
+    const moves = {
+      up: -1, down: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity,
+    };
+    if (Object.hasOwn(moves, key)) state.moveTable(moves[key]);
     else if (target === undefined) return;
     else if (key === 'v') openBox(() => targetBox(target, registered(target)?.item(target.name) ?? null));
     else if (key === 'r') {

@@ -17,7 +17,18 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 Start it like any `start`. It takes the other options of `start`, but not `--log-format`.
 
 ```
-ksproxy start --all --interactive
+ KIND   STATUS    NAME     DESCRIPTION   ALLOWED
+ ssh    UP        web3     shop front    12 rules                              ░
+ ssh    UP        web4     shop front    12 rules                              █
+ kube   UP        k8s-dev  dev cluster   3 rules                               █
+ pg     UP        db1      orders        2 rules                               █
+ pg     DOWN      db2      billing                                             █
+ mysql  UP        db3      stock         2 rules                               ░
+ redis  UP        cache1   sessions      4 rules                               ░
+ mongo  UP        docs1    catalogue     1 rule                                ░
+ http   UP        api1     payments      3 rules                               ░
+>kafka  UP        events1  click stream  2 rules                               ░
+ 3-12 of 23 ────────────────────────────────────────────────────────────────────
 ```
 
 `-i` is the short form: `ksproxy start --all -i`. Only `start` has it.
@@ -50,6 +61,7 @@ ksproxy start --all --interactive
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
+- **A long list.** It shows at most 10 targets, and never takes more than half of the window. See [a long list](#a-long-list).
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
@@ -69,6 +81,8 @@ ksproxy start --all --interactive
 | Key | What it does |
 |---|---|
 | `↑` `↓` | Select a target. |
+| `PgUp` `PgDn` | Move the selection by the targets that the list shows. |
+| `Home` `End` | Select the first or the last target. |
 | `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
 | `s` | Set the secret it was skipped for. |
 | `v` | Open a [box](#the-box) with the target, or close it. |
@@ -77,6 +91,32 @@ ksproxy start --all --interactive
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
+
+### A long list
+
+When the list cannot show every target, it scrolls, and the selection stays in view.
+
+> [!NOTE]
+> An example. Names and rules here are made up.
+
+```
+ KIND   STATUS    NAME     DESCRIPTION   ALLOWED
+ ssh    UP        web3     shop front    12                                    ░
+ ssh    UP        web4     shop front    12                                    █
+ kube   UP        k8s-dev  dev cluster   3                                     █
+ pg     UP        db1      orders        2                                     █
+ pg     DOWN      db2      billing                                             █
+ mysql  UP        db3      stock         2                                     ░
+ redis  UP        cache1   sessions      4                                     ░
+ mongo  UP        docs1    catalogue     1                                     ░
+ http   UP        api1     payments      3                                     ░
+>kafka  UP        events1  click stream  2                                     ░
+ 3-12 of 23 ────────────────────────────────────────────────────────────────────
+```
+
+- **The bar.** At the right of the targets: `█` for the part in view, `░` for the rest.
+- **The count.** The line under the list says which targets show, such as `3-12 of 23`.
+- **A list that fits** has no bar and no count.
 
 ## Keys in the log
 

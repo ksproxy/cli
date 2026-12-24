@@ -1245,3 +1245,47 @@ test('the box of the same target on 80 by 24 and on 40 by 12', () => {
     '╰─ ↑↓ scroll · v or Esc close ─────────╯',
   ]);
 });
+
+const MANY = Array.from({ length: 23 }, (_, i) => ({
+  project: null, target: `web${i + 1}`, kind: 'ssh', description: '',
+}));
+const chosen = (world) => /web\d+/.exec(selectedLine(world))[0];
+
+test('in the list PgUp and PgDn move by the rows it shows, Home and End to the first and the last target', () => {
+  const world = fixture({ rows: 40, targets: MANY });
+  world.open();
+  world.key('tab');
+  for (const [key, name] of [['pagedown', 'web11'], ['pagedown', 'web21'], ['pagedown', 'web23'], ['pageup', 'web13'],
+    ['end', 'web23'], ['home', 'web1'], ['pageup', 'web1'], ['down', 'web2']]) {
+    world.key(key);
+    assert.equal(chosen(world), name, key);
+  }
+  // A smaller window shows 8 rows, and a page is 8.
+  world.term.size = { columns: 80, rows: 20 };
+  world.term.handlers.onResize();
+  world.key('home', 'pagedown');
+  assert.equal(chosen(world), 'web9');
+});
+
+test('the list keys do nothing without a target, and in the log PgUp, Home and End still move the log', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.key('tab', 'pagedown', 'pageup', 'home', 'end');
+  assert.equal(world.screen.state.s.tableSel, 0);
+  const other = fixture({ rows: 40, targets: MANY });
+  other.open();
+  other.key('pagedown', 'end', 'home');
+  assert.equal(other.screen.state.s.tableSel, 0);
+});
+
+test('t hides a long list with its bar and shows it again with the selection, and v opens the box of the chosen target', () => {
+  const world = fixture({ rows: 40, targets: MANY });
+  world.open();
+  world.key('tab', 'end', 't');
+  assert.ok(!world.text().includes('░') && !world.text().includes(' of 23 '));
+  world.key('t', 'tab');
+  assert.equal(chosen(world), 'web23');
+  assert.ok(world.text().includes(' 14-23 of 23 '));
+  world.key('v');
+  assert.ok(world.text().includes('╭─ ssh  web23'));
+});
