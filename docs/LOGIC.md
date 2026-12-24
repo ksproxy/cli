@@ -9,7 +9,7 @@ How to read the diagrams:
 - Labels cannot contain double quotes, so a double quote inside a reason is drawn as a single quote: `REFUSE: contains '..'` stands for the short reason `contains ".."`. Words in capitals (NAME, PORT, FLAG, CWD) are placeholders for the actual value. Angle brackets, braces, pipes and the number sign are described in words.
 - When the code refers to a function in another module, the label names it; its own diagram is in that module's section.
 
-The program is the Rust one in `rust/`, which answers as the JavaScript does. The sections and diagrams name the JavaScript files and functions; an **In Rust** line names the crate and module that hold the same logic.
+The program is the Rust one in `rust/`, which answers as the JavaScript does, but for what [rust/DIFFERENCES.md](../rust/DIFFERENCES.md) lists (such as 400 ms for a `regex(...)` rule, where the diagrams say 100 ms). The sections and diagrams name the JavaScript files and functions; an **In Rust** line names the crate and module that hold the same logic.
 
 `test/logic-docs.test.js` keeps this document complete: it fails when a file under `src/` or `bin/` has no section here, when an exported name or any other top-level function is missing from its file's section, when a short refusal text (a plain `short: '...'` string in the code) or an event name (a plain `event: '...'` string) does not appear in it, when a section names a file that no longer exists, or when a diagram breaks the syntax rules these diagrams follow.
 

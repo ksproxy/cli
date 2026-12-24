@@ -92,3 +92,4 @@ The program is `rust/target/release/ksproxy`.
 | `has no program files for download` | the version is older than 0.25.0, or does not exist |
 | `does not match SHA256SUMS` | run the line again; nothing was changed |
 | `the program file for PLATFORM is missing` (npm) | run `npm install -g @ksproxy/cli` without `--omit=optional`, or use the install line |
+| `node: bad option: --disable-sigusr1` (npm) | Node.js is older than 22.14, or is 23.0 to 23.6: use a newer Node.js, or the install line |
