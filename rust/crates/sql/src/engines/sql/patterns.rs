@@ -456,7 +456,7 @@ pub fn pattern_number_name(source: &str, dialect: Dialect) -> bool {
                 continue;
             }
             let run = source.get(i..end).unwrap_or_default();
-            if touched_number(run, 0).is_some() {
+            if touched_number(run, 0, dialect).is_some() {
                 return true;
             }
             i = end;

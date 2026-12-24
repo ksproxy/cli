@@ -23,6 +23,13 @@ pub fn dialect(value: &Value) -> Dialect {
     Dialect::of(text(value)).expect("a dialect")
 }
 
+/// The dialect of a call that may leave it out; Node then reads the words as those of no dialect in particular.
+fn dialect_or_none(args: &[Value], at: usize) -> Dialect {
+    args.get(at)
+        .filter(|name| name.is_string())
+        .map_or(Dialect::Postgres, dialect)
+}
+
 fn answer<T: Into<Value>>(got: Result<T, AllowError>) -> Value {
     match got {
         Ok(value) => json!({ "r": value.into() }),
@@ -46,7 +53,21 @@ pub fn run(function: &str, a: &[Value]) -> Value {
                 .map_or(0, |n| usize::try_from(n).expect("a way"));
             answer(sql::named_statement_words(&texts(&a[0]), text(&a[1]), dialect(&a[2]), way).map(|n| json!(n)))
         }
-        "matchSqlWords" => json!({ "r": sql::match_sql_words(&texts(&a[0]), &texts(&a[1])) }),
+        "matchSqlWords" => {
+            json!({ "r": sql::match_sql_words(&texts(&a[0]), &texts(&a[1]), dialect_or_none(a, 2)) })
+        }
+        "valueLength" => {
+            let at = usize::try_from(a[1].as_u64().expect("a place")).expect("a place");
+            json!({ "r": sql::value_length(&texts(&a[0]), at, dialect_or_none(a, 2)) })
+        }
+        "tsqlStatementsAt" => json!({ "r": sql::tsql_statements_at(&texts(&a[0])) }),
+        "forUpdateAt" => json!({ "r": sql::for_update_at(&texts(&a[0])) }),
+        "sequenceNextAt" => json!({ "r": sql::sequence_next_at(&texts(&a[0])) }),
+        "inlineRoutineAt" => json!({ "r": sql::inline_routine_at(&texts(&a[0])) }),
+        "firstInBrackets" => match sql::first_in_brackets(&texts(&a[0])) {
+            Some(word) => json!({ "r": word }),
+            None => json!({}),
+        },
         "sqlRuleWarnings" => answer(sql::sql_rule_warnings(&texts(&a[0]), dialect(&a[1]))),
         "sqlBlockRuleWarnings" => answer(sql::sql_block_rule_warnings(&texts(&a[0]), dialect(&a[1]))),
         "widePattern" => json!({ "r": sql::wide_pattern(text(&a[0])) }),
