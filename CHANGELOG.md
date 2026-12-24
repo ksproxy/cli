@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`/#` goes to an id in `start --interactive`:** type `/`, then `#` and the first characters of the id. The key `g` is gone. The empty line of `/` says both ways. See [the keys in the log](docs/START-INTERACTIVE.md#keys-in-the-log).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed

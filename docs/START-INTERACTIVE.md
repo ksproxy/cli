@@ -45,14 +45,14 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit
+ ↑↓  v view  / search  f follow  c connect  tab switch  t table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
-- **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
+- **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The hint of an empty search line is dim. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
 - **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the box (`v`) of the DOWN row of the target gives the reason, as the row itself does with `-v`. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
 - **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it says the keys as the bottom line of the box does: `↑↓ PgUp PgDn scroll · v or Esc close`, or `v or Esc close` for a short text.
 
@@ -86,15 +86,14 @@ ksproxy start --all --interactive
 | `End` | Jump to the newest row and follow. |
 | `f` | Follow on or off. |
 | `v` | Open a [box](#the-box) with the selected row, or close it. |
-| `/` | Search. |
-| `g` | Go to the newest row whose id starts with the characters you type. |
+| `/` | Search. `/#` goes to a row by its id. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
-- **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
+- **Search.** `/ TEXT▌` shows on the bottom line. While it is empty it says `text to search, or #id to go to a call`. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
+- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. `backspace` over the `#` is a text search again. A text search cannot start with `#`.
 - **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.

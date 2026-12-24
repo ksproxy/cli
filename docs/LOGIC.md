@@ -13174,20 +13174,20 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; `boxText` cuts the text to the width of the box, again at each draw. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; `boxText` cuts the text to the width of the box, again at each draw. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `/` opens the line of a search. A `#` as its first character makes it an id to go to: `typeId` takes `0`-`9` and `a`-`f`, up to `ID_WIDTH`, and `backspace` over the `#` is a text search again. `enter` then calls `goToId`. An id takes no paste, and no paste starts a text search with `#`. While the line is empty it has the hint `SEARCH_HINT`. `c` shows the page to connect, see below. The helpers are private: `goToId`, `typeId`, `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
     K1["a key from the term"] --> K2{"ctrl-c?"}
     K2 -->|"yes"| K3["leave: the terminal given back, then SIGINT to the process"]
-    K2 -->|"no"| K4{"a mode holds the keys: prompt, confirm, page, box, search or id?"}
+    K2 -->|"no"| K4{"a mode holds the keys: prompt, confirm, page, box or search?"}
     K4 -->|"yes"| K5["the mode takes the key"]
     K4 -->|"no"| K6{"which key?"}
     K6 -->|"q"| K7["confirm: stop ksproxy and close every target? y/n"]
     K6 -->|"t, tab or c"| K8["hide the table, move the selection, or open the page to connect"]
     K6 -->|"other"| K9{"the focus?"}
     K9 -->|"table"| K10["up, down, v, r, s"]
-    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
+    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, esc"]
     K5 --> K13{"a box, and v or esc?"}
     K13 -->|"yes"| K14["the box is closed"]
     K13 -->|"no"| K12["redraw once for this turn of the loop"]
@@ -13196,6 +13196,18 @@ flowchart TD
     K8 --> K12
     K10 --> K12
     K11 --> K12
+```
+
+```mermaid
+flowchart TD
+    S1["a key in the line of slash"] --> S2{"enter or esc?"}
+    S2 -->|"enter"| S3["a text is kept; an id: goToId, none for a lone hash"]
+    S2 -->|"esc"| S4["the search is cleared"]
+    S2 -->|"no"| S5{"an id is being typed?"}
+    S5 -->|"yes"| S6["typeId: 0-9 and a-f, up to 8; backspace over the hash ends the id"]
+    S5 -->|"no"| S7{"a hash in an empty line?"}
+    S7 -->|"yes"| S8["an id starts, the log is not filtered"]
+    S7 -->|"no"| S9["the text of the search, which filters the log"]
 ```
 
 The page to connect holds the address of the web page, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen, with the key of the page after them. It shows no token.
@@ -13242,7 +13254,7 @@ flowchart TD
 
 ## src/start-screen/state.js
 
-What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `g`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
+What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `/#`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
 
 ```mermaid
 flowchart TD
@@ -13274,7 +13286,7 @@ flowchart TD
 
 `paintWord` writes the status word of a cut row or of a row of the table, or a key of the keys bar, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
-The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen, and `boxInner` (the places of its text), `boxRoom` (the rows of its text) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box. The helpers are private: `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, and of the box `boxWidth`, `boxFits` (whether the screen is large enough for a box), `scrollBar` (the `█` and `░` of the bar), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen, and `boxInner` (the places of its text), `boxRoom` (the rows of its text) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `hinted` (the bottom line of an input with its hint), `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, and of the box `boxWidth`, `boxFits` (whether the screen is large enough for a box), `scrollBar` (the `█` and `░` of the bar), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
 
 ```mermaid
 flowchart TD
@@ -13286,7 +13298,7 @@ flowchart TD
     L5 --> L6["the log window: the newest rows when following, else the selection in view, each fit to the width, the search highlighted"]
     L6 --> L7["the divider text at the right"]
     L7 --> L8{"a question, an input or a note for the bottom line?"}
-    L8 -->|"yes"| L9["that text, cut to the width, plain"]
+    L8 -->|"yes"| L9["that text, cut to the width, plain; the hint of an input behind it, dim with colour"]
     L8 -->|"no"| L10["the keys bar of the open box, else of the focus: its short form when the whole does not fit, cut to the width"]
     L10 --> L11{"colour?"}
     L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]

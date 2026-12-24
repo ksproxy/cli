@@ -159,7 +159,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit',
+    ' ↑↓  v view  / search  f follow  c connect  tab switch  t table  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 
@@ -303,43 +303,96 @@ test('search: only rows that contain the text, any case, over the whole row, wit
   assert.ok(world.text().includes('paused'));
 });
 
-test('g goes to the newest row whose id starts with the characters typed, and says when there is none', () => {
+test('/# goes to the newest row whose id starts with the characters typed, and says when there is none', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.screen.rows.text('stdout', 'a note nobody asked for\n', false);
   world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
   world.row(5, call({ callId: '3f9ab00000000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
   world.row(6, up('web1', 'ssh', '2 rules'), '14:20:02  ssh   web1    UP');
-  world.key('g');
-  assert.ok(world.text().includes(' id: ▌'));
-  // Only 0-9 and a-f, either case, up to the 8 characters of an id.
-  world.key('x', '9', 'F', 'g', 'backspace', 'backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
+  world.key('/', '#');
+  assert.equal(world.lines().at(-1), ' /# ▌');
+  // Only 0-9 and a-f, either case, up to the 8 characters of an id: nothing else is taken, and the log is not filtered.
+  world.key('x', '9', 'F', 'g', '#', 'space');
+  assert.equal(world.lines().at(-1), ' /# 9f▌');
+  assert.ok(world.text().includes('uptime'));
+  assert.ok(world.text().includes('following'));
+  world.key('backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
   assert.ok(world.text().includes('paused'));
   assert.match(selectedLine(world), /f9ab000 .*ls/, 'the newest row that starts with 3f9a');
-  world.key('g', '3', 'f', '9', 'a', '1', 'enter');
+  world.key('/', '#', '3', 'f', '9', 'a', '1', 'enter');
   assert.match(selectedLine(world), /f9a1c0b .*uptime/);
-  world.key('g', '4', 'enter');
+  world.key('/', '#', '4', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 4'));
-  world.key('g', '3', 'f', '9', 'a', '2', 'enter');
+  world.key('/', '#', '3', 'f', '9', 'a', '2', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 3f9a2'));
-  world.key('g', 'esc');
-  world.key('g', 'enter');
+  // Esc leaves, and Enter on # alone does nothing.
+  world.key('/', '#', '8', 'esc');
   assert.ok(world.text().includes('↑↓  v view'));
+  world.key('/', '#', 'enter');
+  assert.ok(world.text().includes('↑↓  v view'));
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
   // The most that an id shows: 8 characters; more are not taken.
-  world.key('g', ...'3f9ab000'.split(''), '7', 'enter');
+  world.key('/', '#', ...'3f9ab000'.split(''), '7', 'enter');
   assert.match(selectedLine(world), /f9ab000 .*ls/);
 });
 
-test('g with a search on: a row that the search hides is not found', () => {
+test('backspace over the # is a text search again', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
   world.row(3, call({ callId: '8e21d0f400000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
-  world.key('/', 'l', 's', 'enter');
-  world.key('g', '3', 'f', 'enter');
-  assert.ok(world.text().includes('no row with an id that starts with 3f'));
-  world.key('g', '8', 'e', 'enter');
-  assert.match(selectedLine(world), /e21d0f4 .*ls/);
+  world.key('/', '#', '3', 'backspace');
+  assert.equal(world.lines().at(-1), ' /# ▌');
+  world.key('backspace');
+  assert.ok(world.lines().at(-1).startsWith(' / ▌'));
+  world.key('l', 's');
+  assert.equal(world.lines().at(-1), ' / ls▌');
+  assert.ok(world.text().includes('search "ls": 1 of 2 lines'));
+});
+
+test('a # that is not first is text, also in a kept search opened again', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  grep a# x');
+  world.key('/', 'a', '#');
+  assert.equal(world.lines().at(-1), ' / a#▌');
+  world.key('enter', '/', '#');
+  assert.equal(world.lines().at(-1), ' / a##▌');
+});
+
+test('an id takes no paste, and a paste that starts with # does not start a text search', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.key('/', { paste: '#3f' });
+  assert.ok(world.lines().at(-1).startsWith(' / ▌'));
+  world.key('#', { paste: '3f' });
+  assert.equal(world.lines().at(-1), ' /# ▌');
+  // A # behind other text is text, pasted or typed.
+  world.key('esc', '/', 'a', { paste: '#b' });
+  assert.equal(world.lines().at(-1), ' / a#b▌');
+});
+
+test('the empty search line says the two ways, until the first character', () => {
+  const world = fixture({ columns: 80, targets: TARGETS });
+  ready(world);
+  world.key('/');
+  assert.equal(world.lines().at(-1), ' / ▌   text to search, or #id to go to a call');
+  world.key('d');
+  assert.equal(world.lines().at(-1), ' / d▌');
+  world.key('backspace');
+  assert.equal(world.lines().at(-1), ' / ▌   text to search, or #id to go to a call');
+});
+
+test('the key g does nothing', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  const before = world.text();
+  world.key('g');
+  assert.equal(world.text(), before);
+  world.key('/');
+  assert.ok(world.lines().at(-1).startsWith(' / ▌'), 'no id input took the keys');
 });
 
 test('the log keeps the last 5000 rows: the id of a row that is gone is not found', () => {
@@ -347,9 +400,9 @@ test('the log keeps the last 5000 rows: the id of a row that is gone is not foun
   world.open();
   const hex = (n) => `${n.toString(16).padStart(8, '0')}00000000`;
   for (let id = 1; id <= 5002; id += 1) world.row(id, call({ callId: hex(id) }), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
-  world.key('g', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
+  world.key('/', '#', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 00000001'));
-  world.key('g', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
+  world.key('/', '#', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
   assert.ok(world.text().includes('paused'));
 });
 
