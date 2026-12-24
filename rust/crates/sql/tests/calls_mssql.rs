@@ -572,3 +572,21 @@ async fn on_a_mac_the_way_out_of_a_demand_of_encryption_names_verify_alone() {
     let checked = Mssql.doctor_on(client.check_ctx(&secrets, &opened), "darwin").await;
     assert_eq!(checked.way_out.as_deref(), Some(way));
 }
+
+// The advice of the doctor check is shown as it is given, so the line itself hides every form that sqlcmd can print.
+#[test]
+fn the_doctor_line_hides_the_password_in_every_printed_form() {
+    let password = "a\tb\"c/d<&>";
+    let secrets = Env::from([("ORDERS_DB_PASSWORD".to_owned(), password.to_owned())]);
+    let forms = mssql::mssql_printed_forms(password);
+    assert_eq!(forms.len(), 4);
+    for form in forms.iter().map(String::as_str).chain([password]) {
+        let result = ksp_base::command::Output {
+            exit_code: Some(1),
+            stdout: format!("\nbad value {form} here\n"),
+            ..Default::default()
+        };
+        let line = mssql::failure_line(&Object::new(), &result, &secrets);
+        assert_eq!(line.as_deref(), Some("bad value [hidden] here"), "{form:?}");
+    }
+}
