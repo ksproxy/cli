@@ -2058,6 +2058,9 @@ async fn the_server_opens_and_closes_the_state_through_its_trait() {
     let page: &dyn crate::server::PageState = &state;
     page.open(Box::new(|_| {}));
     assert!(!page.picture().is_empty());
+    assert_eq!(page.projects(), ["shop"]);
+    assert_eq!(page.older("shop", "1:2:3"), None);
+    assert_eq!(page.record("shop", "1:2:3"), None);
     page.close();
     assert!(page.picture().is_empty());
 }

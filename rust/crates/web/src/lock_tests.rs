@@ -804,6 +804,8 @@ fn the_profile_of_macos_lets_the_page_walk_to_its_files_also_through_links() {
             "a/projects",
             "a/inventory.json",
             "a/s",
+            "up",
+            "up/back",
         ]
         .map(|one| dir.join(one)),
     );
