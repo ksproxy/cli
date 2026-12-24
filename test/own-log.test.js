@@ -42,6 +42,11 @@ test('a label of an own call that has not the shape of a label shows as --', () 
   }
 });
 
+test('a line of an own call never shows a label of ksproxy: it shows the first signs of its own name', () => {
+  for (const kind of ['ssh', 'loc', 'fwd']) assert.equal(call({ tool: 'shop_exec', kind }), 'shop  t           ok                orders list', kind);
+  assert.equal(call({ tool: 'warehouse_exec', kind: 'ssh' }), 'ware  t           ok                orders list');
+});
+
 test('a line with no tool shows its label when it has the shape of one, else --', () => {
   const up = (kind) => line({ event: 'target_up', kind, message: 'm' });
   assert.equal(up('shop'), 'shop  t           UP                m');

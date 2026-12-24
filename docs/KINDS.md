@@ -94,7 +94,7 @@ The lookups return the kind or `undefined`: `kindByKey(key)`, `kindByFlag(flag)`
 
 ## Kinds of the owner
 
-`"kinds"` of an inventory defines more kinds; each is a `command` kind under the owner's name ([kinds/own.md](kinds/own.md)). `commandKind({ key, flag, label, word, noun, countNoun, sample, tool, title, description })` of `src/kinds/command/index.js` makes the `command` kind and each of them. `KINDS` never changes at run time, so each reader takes its list from what it reads, with `src/kinds/own.js`:
+`"kinds"` of an inventory defines more kinds; each is a `command` kind under the owner's name ([kinds/own.md](kinds/own.md)). `commandKind({ key, flag, label, word, noun, countNoun, sample, tool, title, description, bullet })` of `src/kinds/command/index.js` makes the `command` kind and each of them. `KINDS` never changes at run time, so each reader takes its list from what it reads, with `src/kinds/own.js`:
 
 | Name | What it gives |
 |---|---|

@@ -2616,7 +2616,7 @@ flowchart TD
     F1["entryColumns of entry, verbose and plain"] --> F2["event is entry.event, or call when missing"]
     F2 --> F3{"event?"}
     F3 -->|"call or call_start"| C0{"callKind: ownNameOfTool of the tool field gives a name, NAME for NAME_exec of no kind of ksproxy?"}
-    C0 -->|"yes"| C3["an own kind: key NAME, detail field command, label ownLabel of the entry, the kind field when it has the shape of an own label, else two dashes"]
+    C0 -->|"yes"| C3["an own kind: key NAME, detail field command, label the first four signs of NAME when the kind field is a label of ksproxy (ofKsproxy),<br/>else ownLabel of the entry, the kind field when it has the shape of an own label and is none of ksproxy, else two dashes"]
     C0 -->|"no"| C1{"among the kinds other than the one named by DEFAULT_CALL_KIND, the first in list order whose tool name the entry carries or that namesKind finds by the entry kind field matching its label or key?"}
     C1 -->|"yes"| C2["callKind is that kind, kind column is its label"]
     C1 -->|"no"| C5["callKind is the kind named by DEFAULT_CALL_KIND, ssh, kind column is its label"]

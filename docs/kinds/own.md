@@ -115,7 +115,7 @@ As on the [command kind](command.md#how-commands-arrive). The program gets the `
 - **Network:** `ksproxy expose default/shop` or `default/shop/shop-eu` ([what to name](../NETWORK-ACCESS.md#what-to-name)). `default/command` does not hold your kinds.
 - **Web page:** the label of the kind stands beside its targets.
 - **Several projects:** each may define `shop` in its own way. `ksproxy mcp --all-projects` lists one `shop_exec`, with `PROJECT: text` for each when the texts differ.
-- **A change of the file** counts from the next `ksproxy start`.
+- **A change of the file:** The tool list follows the file at once; the targets and rules count from the next start.
 - **An older ksproxy** refuses the file: `inventory: unknown key "kinds"`.
 
 ## Block rules

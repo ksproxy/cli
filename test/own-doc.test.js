@@ -1,13 +1,17 @@
 // The page of kinds of the owner, docs/kinds/own.md: every inventory on it passes the real validation, every sample
 // call gets the decision the page says from ksproxy check, and each refusal text it shows is what the code says.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli.js';
 import { validateInventory } from '../src/inventory.js';
-import { fakeProcess } from './start-helpers.js';
+import { listedTools } from '../src/mcp.js';
+import { callTool } from '../src/tools.js';
+import {
+  cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
+} from './start-helpers.js';
 import { shellWords } from './shell-words.js';
 import { tempDir } from './temp.js';
 
@@ -55,4 +59,31 @@ test('each refusal text of the page is what the code says', () => {
     assert.throws(() => validateInventory({ kinds: { [name]: { program: 'shopctl', ...more } } }), (err) => PAGE.includes(`\`${err.message}\``), name);
   }
   assert.throws(() => validateInventory({ kinds: { shop: {} } }), (err) => err.message.startsWith('inventory: kinds: shop: program: '));
+});
+
+after(cleanupAll);
+
+test('the tool list follows the file at once; the targets and rules count from the next start', async () => {
+  assert.ok(PAGE.includes('The tool list follows the file at once; the targets and rules count from the next start.'));
+  const world = await makeWorld();
+  const program = path.join(world.base, 'shopctl');
+  fs.writeFileSync(program, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const file = path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json');
+  const write = (description, allow) => fs.writeFileSync(file, JSON.stringify({
+    ...(description === null ? {} : { kinds: { shop: { program, description } } }),
+    targets: description === null ? {} : { shop: [{ name: 'shop-eu', allow }] },
+  }), { mode: 0o600 });
+  const tool = () => listedTools(world.env).find(({ name }) => name === 'shop_exec')?.description;
+  write('Old text.', ['orders list']);
+  const session = launch(world, { all: true });
+  await ready(session);
+  const call = (command) => callTool('shop_exec', { target: 'shop-eu', command }, world.env);
+  write('New text.', ['orders show']);
+  assert.equal(tool(), 'New text.');
+  assert.equal((await call('orders list')).isError, false);
+  assert.equal((await call('orders show')).isError, true);
+  write(null);
+  assert.equal(tool(), undefined);
+  assert.equal((await call('orders list')).isError, false);
+  assert.equal(await stopWith(session), 0);
 });
