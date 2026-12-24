@@ -314,6 +314,16 @@ fn a_key_written_twice_in_any_object_is_refused() {
     }
 }
 
+// Node checks every file against the kinds of ksproxy, whatever was read before it.
+#[test]
+fn the_kinds_of_another_inventory_change_nothing() {
+    let raw = json!({"kinds": {"shop": {"program": "x"}}, "shop": [target()]});
+    let first = validate_inventory(&raw, &kinds()).unwrap();
+    let again = validate_inventory(&raw, &first.kinds(&kinds())).unwrap();
+    assert_eq!(again.targets(), first.targets());
+    assert_eq!(own_keys(&again.kinds(&first.kinds(&kinds()))), ["shop"]);
+}
+
 // src/portforward.js: ADDRESS_KINDS. The three kinds of 0.29.0 take their host and port from "to".
 #[test]
 fn the_kinds_of_0_29_0_take_their_address_from_a_portforward() {

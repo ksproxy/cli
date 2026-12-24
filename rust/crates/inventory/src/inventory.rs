@@ -70,10 +70,16 @@ fn route_files(route: &Object) -> impl Iterator<Item = String> {
     identity.into_iter().chain(known)
 }
 
+// The kinds of ksproxy among `kinds`, without those of any inventory.
+fn of_ksproxy(kinds: &Kinds) -> Kinds {
+    let own = |kind: &&Arc<dyn Kind>| kind.base_key() == kind.names().key;
+    Kinds(kinds.0.iter().filter(own).cloned().collect())
+}
+
 impl Inventory {
     /// `kindsOf`: the kinds of ksproxy, `kinds`, then those of this inventory.
     pub fn kinds(&self, kinds: &Kinds) -> Kinds {
-        kinds.with_own(&self.own)
+        of_ksproxy(kinds).with_own(&self.own)
     }
 
     /// The targets of each kind, then `reviewers`, `extraCaFiles` and `secrets`.
@@ -143,8 +149,7 @@ impl Inventory {
     /// Every variable that holds a credential, for the environment of the programs that ksproxy runs. `kinds` may be
     /// those of ksproxy or those of this inventory: its own kinds are read either way.
     pub fn credential_variables(&self, kinds: &Kinds) -> Vec<String> {
-        let of_ksproxy = kinds.0.iter().filter(|kind| kind.base_key() == kind.names().key);
-        let kinds = self.kinds(&Kinds(of_ksproxy.cloned().collect()));
+        let kinds = self.kinds(kinds);
         let clusters = cluster_ways(&self.forwards.clusters);
         let ways = self.routes.iter().map(|(_, route)| route).chain(&clusters);
         let named = named_secrets(&kinds, &self.targets, ways);
@@ -598,7 +603,8 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
     let Some(raw) = raw.as_object() else {
         return refused("inventory: top level must be an object".into());
     };
-    let own = check_kinds(raw.get("kinds"), kinds)?;
+    let kinds = of_ksproxy(kinds);
+    let own = check_kinds(raw.get("kinds"), &kinds)?;
     let kinds = kinds.with_own(&own);
     let keys: Vec<&'static str> = kinds.0.iter().map(|kind| kind.names().key).collect();
     let lists = kind_lists(raw, &keys)?;
