@@ -641,3 +641,11 @@ fn the_first_word_that_is_no_open_bracket() {
         assert_eq!(first_in_brackets(&words(text, Dialect::Tsql)), first, "{text}");
     }
 }
+
+#[test]
+fn each_dialect_is_found_by_its_name() {
+    for name in ["postgres", "mysql", "sqlite", "cql", "tsql", "oracle"] {
+        assert_eq!(Dialect::of(name).map(Dialect::name), Some(name));
+    }
+    assert_eq!(Dialect::of("mssql"), None);
+}
