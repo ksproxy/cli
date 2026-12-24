@@ -57,6 +57,38 @@ struct Search {
     piece: Vec<u8>,
 }
 
+// Where in the first `here` bytes of the piece the signs begin, each `step` bytes after the one before. Past the four of
+// a sign, a key has bytes of its own. The C library looks for the first sign: a debug build looks at each byte slowly.
+fn places<'a>(piece: &'a [u8], here: usize, step: usize, hidden: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    let length = (hidden.len() - 1) * step + 1;
+    let first = i32::from(hidden[0] ^ MASK);
+    let end = here.min((piece.len() + 1).saturating_sub(length));
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let rest = piece.get(from..end).filter(|rest| !rest.is_empty())?;
+        // SAFETY: memchr reads at most the bytes of the slice.
+        let found = unsafe { libc::memchr(rest.as_ptr().cast(), first, rest.len()) };
+        if found.is_null() {
+            return None;
+        }
+        let at = from + (found as usize - rest.as_ptr() as usize);
+        from = at + 1;
+        Some(at)
+    })
+    .filter(move |at| {
+        let window = &piece[*at..*at + length];
+        window
+            .iter()
+            .step_by(step)
+            .zip(hidden)
+            .all(|(byte, hidden)| byte ^ MASK == *hidden)
+            && window
+                .iter()
+                .enumerate()
+                .all(|(at, byte)| at % step == 0 || at % step >= 4 || *byte == 0)
+    })
+}
+
 // How often the end of the marker stands in the memory that this process can write. It builds no copy of it.
 fn copies(search: &mut Search) -> usize {
     spread(search).iter().sum()
@@ -96,24 +128,9 @@ fn spread(search: &mut Search) -> [usize; 3] {
             let last = at + (length as u64) >= to;
             let here = if last { length } else { length - TAIL * KEY };
             for (step, found) in [1, 4, KEY].into_iter().zip(&mut found) {
-                // Each sign of the text takes `step` bytes, the first of them the sign itself. Past the four of a sign, a key
-                // has bytes of its own.
                 let signs = if step == KEY { FEW } else { TAIL };
-                *found += piece
-                    .windows((signs - 1) * step + 1)
-                    .enumerate()
-                    .filter(|(from, _)| *from < here && !own.contains(&(at + *from as u64)))
-                    .filter(|(_, window)| {
-                        window
-                            .iter()
-                            .step_by(step)
-                            .zip(tail.iter().skip(TAIL - signs))
-                            .all(|(byte, hidden)| byte ^ MASK == *hidden)
-                            && window
-                                .iter()
-                                .enumerate()
-                                .all(|(at, byte)| at % step == 0 || at % step >= 4 || *byte == 0)
-                    })
+                *found += places(piece, here, step, &tail[TAIL - signs..])
+                    .filter(|from| !own.contains(&(at + *from as u64)))
                     .count();
             }
             if last {
