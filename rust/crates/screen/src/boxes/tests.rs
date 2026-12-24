@@ -209,6 +209,54 @@ fn the_rule_text_and_the_project() {
     assert!(has(&got.lines, "rule: uptime"));
 }
 
+// The row as start writes it without -v: it ends after the word.
+fn state_box(entry: Value, word: &str) -> Vec<String> {
+    let mut all = object(json!({"ts": TS, "kind": "mcp", "target": "docs"}));
+    all.extend(object(entry));
+    let mut row = row(2, all.into());
+    row.text = format!("   {}  mcp   docs        {word}", local_time());
+    lines_of(&row)
+}
+
+#[test]
+fn the_row_of_a_down_or_up_line_has_the_reason_also_without_v() {
+    let at = local_time();
+    let first = |word: &str| format!("{at}  mcp   docs        {word}");
+    let down = json!({"event": "target_down", "message": "the MCP server did not answer server/discover"});
+    assert_eq!(
+        state_box(down, "DOWN"),
+        [
+            first("DOWN"),
+            "reason: the MCP server did not answer server/discover".into()
+        ]
+    );
+    let back = json!({"event": "target_recovered", "message": "the MCP server answers again"});
+    assert_eq!(
+        state_box(back, "UP"),
+        [first("UP"), "reason: the MCP server answers again".into()]
+    );
+    let up = json!({"event": "target_up", "description": "The docs server", "count": "2 of 3 tools"});
+    assert_eq!(
+        state_box(up, "UP"),
+        [first("UP"), "reason: The docs server, 2 of 3 tools".into()]
+    );
+    // A row that holds the reason, as start -v writes it, does not say it twice; a row that was cut in it does.
+    let gone = json!({"event": "target_down", "message": "no answer from the server"});
+    let whole = "DOWN              no answer from the server";
+    assert_eq!(state_box(gone.clone(), whole), [first(whole)]);
+    let cut = "DOWN              no answer fr…";
+    assert_eq!(
+        state_box(gone, cut),
+        [first(cut), "reason: no answer from the server".into()]
+    );
+    // Nothing behind the word, no line; a raw code never shows; any other state line has no such line.
+    assert_eq!(state_box(json!({"event": "target_up"}), "UP"), [first("UP")]);
+    let evil = json!({"event": "target_down", "message": EVIL});
+    assert_eq!(state_box(evil, "DOWN")[1], format!("reason: {EVIL_OUT}"));
+    let warn = json!({"event": "target_warn", "message": "slow"});
+    assert_eq!(state_box(warn, "WARN  slow").len(), 1);
+}
+
 #[test]
 fn a_started_row_shows_what_it_has_so_far() {
     let got = boxed(&row(8, call(json!({"event": "call_start", "exitCode": 0}))));
