@@ -313,9 +313,16 @@ async fn a_refusal_writes_the_session_and_agent_md_again_and_not_the_files_of_th
         .err
         .text()
         .lines()
-        .filter(|l| l.contains(" a1 ") && l.contains("DOWN") && l.ends_with(REFUSED))
+        .filter(|l| l.contains(" a1 ") && l.ends_with(" DOWN"))
         .count();
     assert_eq!(down, 1);
+    let told: Vec<Value> = run
+        .audit()
+        .iter()
+        .filter(|entry| entry["event"] == "target_down" && entry["target"] == "a1")
+        .map(|entry| entry["message"].clone())
+        .collect();
+    assert_eq!(told, [json!(REFUSED)]);
     assert_eq!(run.stop().await.0, Ok(0));
 }
 
@@ -381,10 +388,7 @@ async fn reconnect_closes_and_opens_the_target_and_the_record_the_files_and_the_
         lines.len() == 2 && lines[0].contains("REOPEN") && lines[0].ends_with(C12),
         "{said}"
     );
-    assert!(
-        lines[1].contains(" UP ") && lines[1].ends_with("the a1 box, 1 rule"),
-        "{said}"
-    );
+    assert!(lines[1].ends_with(" UP"), "{said}");
     assert_eq!(run.session(), before);
     assert_eq!(
         run.inode("ssh_config"),
@@ -591,7 +595,7 @@ async fn the_health_check_leaves_a_reconnecting_target_alone_then_checks_its_new
         term.err
             .text()
             .lines()
-            .filter(|l| l.contains(" a1 ") && l.contains(" DOWN "))
+            .filter(|l| l.contains(" a1 ") && l.ends_with(" DOWN"))
             .map(str::to_owned)
             .collect()
     };
@@ -600,7 +604,14 @@ async fn the_health_check_leaves_a_reconnecting_target_alone_then_checks_its_new
     run.wait("two more rounds", || control.probes_of("a1", Some(&second)) >= more)
         .await;
     let said = downs(&run.term);
-    assert!(said.len() == 1 && said[0].ends_with("agn target is down"), "{said:?}");
+    assert_eq!(said.len(), 1, "{said:?}");
+    let told: Vec<Value> = run
+        .audit()
+        .iter()
+        .filter(|entry| entry["event"] == "target_down" && entry["target"] == "a1")
+        .map(|entry| entry["message"].clone())
+        .collect();
+    assert_eq!(told, [json!("agn target is down")]);
     run.control.get().probe_down = false;
     assert_eq!(run.stop().await.0, Ok(0));
 }
@@ -1450,7 +1461,7 @@ async fn a_reconnect_whose_command_left_before_the_end_still_completes() {
             term.err
                 .text()
                 .lines()
-                .any(|l| l.contains("  agn ") && l.ends_with("the a1 box, 1 rule"))
+                .any(|l| l.contains("  agn ") && l.ends_with(" UP"))
         })
         .await;
     assert_eq!(run.ask("a1").await, reached("a1", &second));

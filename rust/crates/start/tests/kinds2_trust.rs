@@ -339,7 +339,7 @@ async fn a_store_of_the_system_that_cannot_be_read_stops_start_after_the_lines_o
     let (code, out, err) = run(&ca, &[]).ended().await;
     assert_eq!(code, Ok(1), "{err}");
     let want = format!(
-        "{}\nthe system's CAs could not be read for the bundle of psql and mysql: ",
+        "{}\nthe system's CAs could not be read for the bundle of psql, mysql and sqlcmd: ",
         trust_line("Proxy Root CA", &root)
     );
     assert!(err.starts_with(&want) && err.lines().count() == 2, "{err}");

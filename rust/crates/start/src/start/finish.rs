@@ -57,10 +57,13 @@ impl Run {
         if let Some(control) = control {
             bounded(async move { control.close().await }, SERVER_CLOSE).await;
         }
-        // The health round: no new one, and the running one is waited for.
+        // The health round: no new one. Every timer and probe is ended, and the running ones are waited for.
         let health = lock(&self.health).take();
-        if let Some(mut health) = health {
+        if let Some(health) = &health {
             health.stop.send_replace(true);
+        }
+        self.end_probes(self.limits.health_wait).await;
+        if let Some(mut health) = health {
             let idle = health.busy.wait_for(|busy| !*busy);
             tokio::time::timeout(self.limits.health_wait, idle).await.ok();
         }

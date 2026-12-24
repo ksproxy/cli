@@ -169,6 +169,8 @@ pub async fn choose_targets(
     picker: Option<&dyn Picker>,
 ) -> Result<Selection, String> {
     let owners = owner_forwards(inventory);
+    // `kinds` are those of ksproxy; the inventory adds its own.
+    let kinds = &inventory.kinds(kinds);
     let shared = |kind: &dyn Kind| kinds.shared(kind.names().key);
     let mut selection = Selection::default();
     if all {

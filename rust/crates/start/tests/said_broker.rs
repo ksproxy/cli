@@ -1082,7 +1082,9 @@ async fn list_targets_shows_a_brokered_target_down_when_the_call_socket_is_gone(
 #[tokio::test(flavor = "multi_thread")]
 async fn the_health_round_asks_the_probe_with_the_secret_and_says_down_and_up() {
     let made = made();
-    let run = made.begin(only(&["v1"], false)).await;
+    let mut options = only(&["v1"], false);
+    options.verbose = true;
+    let run = made.begin(options).await;
     let probes = || lock(&made.control.probes).len();
     let before = probes();
     *lock(&made.control.probe) = "throw".into();

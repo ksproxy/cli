@@ -343,7 +343,7 @@ async fn a_hostile_server_never_stops_start_or_another_target_and_its_secret_rea
     // The lines of what the server wrote come after the row.
     until("the DOWN line and what the server wrote", || {
         let err = started.err.text();
-        has_row(&err, "mcp bad DOWN the MCP server stopped (exit 5)") && err.contains("stderr: [hidden]\n")
+        has_row(&err, "mcp bad DOWN") && err.contains("stderr: [hidden]\n")
     })
     .await;
     let err = started.err.text();
