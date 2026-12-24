@@ -346,14 +346,11 @@ It does not happen to a terminal that works. Node gets this as an error of the i
 ## A port of the owner with no free file descriptor
 
 A new connection to a port of the owner, when the process has no file descriptor left, waits and is served once one is free. Node closes it at once. Example: `ulimit -n 64` and every descriptor taken; a client connects to `127.0.0.1:15433`.
-Where the Node program ends on an error that nothing caught, it prints the message of the error. The Rust program prints `ksproxy: internal error` for a panic and never its message, which can hold a value.
 
 ## The web page and a file nested 128 levels deep
 
 The page of `start --view` reads `session.json` and the audit log with `js::parse`, so it takes a session file with 128 levels of arrays and objects, or more, as no session, and passes over such a line of the log; it shows less, never more. Node reads both. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
-## A resize, with standard output and standard error on two terminals
 
-`ksproxy start` rewrites a STARTED row in place only while the window was not resized since. Node learns of a resize for each stream. Rust has the one signal of the window, which makes the rows of both terminals final. Example: stdout and stderr on two windows, the one of stderr is resized; Node still rewrites a row of stdout, Rust prints the result as a new row with the same call id.
 ## The web page and a file that JavaScript reads and Rust does not
 
 The page of `start --view` reads `session.json`, the audit log and the inventory with `js::parse`. A file with 128 levels of arrays and objects or more, or with a number too large for a double such as `1e400`, is not read: a session file counts as no session, such a line of the log is passed over, and of such an inventory no target is listed. Node reads all of them: it shows the session and the line, and lists the targets of the inventory with every value `[hidden]`. The page shows less, never more. Example: a `session.json` whose `startedAt` is a list nested 200 deep: Node shows the session with no start time, Rust `stopped`.
@@ -375,7 +372,6 @@ The process of `start --view` that answers the browser locks itself before it re
 ## The time limits of a request to the web page
 
 A request to the page of `start --view` that does not arrive whole in 10 s is answered 400 and the connection is closed. Node names the same 10 s but looks only every 30 s, so it can wait up to 40 s. Example: a connection that is opened and says nothing.
-## A port of the owner with no free file descriptor
 
 ## A call that waits for its review at a stop
 
