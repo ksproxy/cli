@@ -84,6 +84,8 @@ export function targetLine(t) {
     t: 'target',
     project: text(t.project),
     kind: text(t.kind),
+    // Only for a target of an own kind: the label of the kind that the page treats it as.
+    ...(t.like === undefined ? {} : { like: text(t.like) }),
     name: text(t.name),
     description: text(t.description, RECORD_MAX),
     state: text(t.state),

@@ -138,7 +138,7 @@ A target names a port forward with its field `portforward`.
 
 | Kind | What `portforward` does |
 |---|---|
-| `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
+| `postgres`, `mysql`, `redis`, `oracle`, `cassandra`, `mssql` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
 | `postgres`, `mysql`, `redis` with `credentials.uri` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string). It must be the same as `to`, in any letter case. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | Refused. |
@@ -231,7 +231,7 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 - A port that cannot open: `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. The same `EADDRINUSE` text is said when `::1` is taken.
 - How the check works: before it listens, ksproxy binds `127.0.0.1` at that port for a moment. When that bind fails, the port is taken, and the program that holds it, such as another `start`, gets no connection. When the bind works, ksproxy tries a connection there. When something answers, as a program that listens on `0.0.0.0` does on macOS, the port is taken too.
 - A connection that fails with a reason: `fwd NAME WARN a connection failed: REASON`, for example `the service has no ready pod` through a cluster, or `the stream through ssh failed`. The same reason of the same port is not said again within 60 seconds.
-- Health: `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`.
+- Health: `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - Reconnect: `fwd NAME UP on 127.0.0.1:PORT`. Asked while its cluster reconnects, it ends with `SKIPPED its cluster k8s-dev is not open`.
 - Nothing opened: `nothing could be opened`.
 
@@ -337,7 +337,7 @@ A new server of the list `ssh` may have `credentials.password`, and the `tunnel`
 <details>
 <summary>Texts through ssh</summary>
 
-- The shared connection stops answering: the target is `DOWN` with `the route of portforward NAME does not answer: if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line.
+- The shared connection stops answering: the target is `DOWN` with `the route of portforward NAME does not answer: if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same credentials.identityFile, options and credentials.password, or none (they share one connection)`.
 - Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other credentials.identityFile, options or credentials.password than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
 - When one side wrote an old field, both texts name `identityFile`, `options` and `passwordEnv`. An old `passwordEnv: "P"` and a secret `P` for one server are refused too, and the text goes on: `. The old field with "P" and the secret "P" are not the same: the old field reads the variable first`.
@@ -446,7 +446,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 - A second proxy that cannot do its job at start: `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. In a stream: `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
 - Two port forwards with the same kubeconfig and another tunnel: `tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`.
 - A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`.
-- A cluster that does not answer: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again.
+- A cluster that does not answer: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - The proxy of a picked target is gone, or the login has ended: `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev`.
 - A `tunnel.localPort` that another project names: `SKIPPED the forwards of NAME: port PORT is also used by project NAME; give each project its own port`.
 - Doctor: `fwd orders OK connected`, `fwd reports OK server v1.31.2`, or `FAIL` and the reason without a host or a path. The last line counts them apart: `2 of 2 targets OK; 2 of 2 port forwards OK`. A port forward through a target is tested with that target.
@@ -465,7 +465,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>More about what is shown</summary>
 
-- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql and redis the `to` is the target's address.
+- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql, oracle, cassandra, mssql and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
 
 </details>

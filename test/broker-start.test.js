@@ -505,7 +505,7 @@ test('list_targets and status show a brokered target down when the call socket i
 
 test('the health loop asks the kind\'s probe with the secret, and reports DOWN and UP', async () => {
   const world = await vaultWorld();
-  const run = launch(world, { vault: ['v1'] });
+  const run = launch(world, { vault: ['v1'], verbose: true });
   await ready(run);
   const before = control.probes.length;
   control.probe = 'throw';

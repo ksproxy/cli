@@ -4,6 +4,7 @@ import {
 } from './audit.js';
 import { FORWARDS_FOLDER, makeDoctorFolder, reapDoctorFolders } from './doctor-folder.js';
 import { KINDS, flaggedKinds } from './kinds/index.js';
+import { kindsOf } from './kinds/own.js';
 import { sharedMasters } from './kinds/engines/tunnel.js';
 import {
   clusterForwards, placesThrough, routeMasters,
@@ -99,7 +100,7 @@ async function choosePorts(inventory, plan, pick, label) {
 }
 
 // The selection of start with only the port forwards.
-const selectionOf = (forwards) => ({ ...Object.fromEntries(KINDS.map((kind) => [kind.key, []])), [FORWARD_KEY]: forwards });
+const selectionOf = (forwards, kinds = KINDS) => ({ ...Object.fromEntries(kinds.map((kind) => [kind.key, []])), [FORWARD_KEY]: forwards });
 
 // The ports of one project, in a temporary state folder of its own: { project, routes, masters, owners, close }. Each
 // cluster is open for the port forwards only, as a kubernetes target that start did not pick: its proxy opens its ssh
@@ -122,7 +123,7 @@ function projectRun({ project, inventory, forwards }, env, {
   const openEnv = { ...bare, [STATE_FOLDER]: folder };
   ensureDir(socketDir(openEnv));
   ensureDir(sessionDir(openEnv));
-  const routes = routesOf(inventory, selectionOf(forwards));
+  const routes = routesOf(inventory, selectionOf(forwards, kindsOf(inventory)));
   const sources = secretSources({
     held: new Map(credentialVariables(inventory).map((name) => [name, own[name]])),
     commands: inventory.secrets,
@@ -187,7 +188,7 @@ function projectRun({ project, inventory, forwards }, env, {
   // The helper of the saved ssh passwords, only when a route or the tunnel of a cluster of this run has passwordEnv.
   const openHelper = async (open = openAskpass) => {
     helper = await open({
-      env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection: selectionOf(forwards), routes, clusters: clustersOf(inventory, routes),
+      env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection: selectionOf(forwards, kindsOf(inventory)), routes, clusters: clustersOf(inventory, routes),
     });
   };
   let closing = null;
@@ -322,8 +323,9 @@ export async function portforwardCommand(plan, env, host = {}) {
   const runs = [];
   let healthTimer = null;
   const names = chosen.flatMap(({ project, forwards }) => chosenNames(project, selectionOf(forwards)));
+  // portforward has no -v: with verbose its DOWN and UP lines keep their text, which is the only place that says why.
   const printers = new Map(chosen.map(({ project }) => {
-    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project, several });
+    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project, several, verbose: true });
     printer.setNames(names);
     return [project, printer];
   }));
@@ -391,7 +393,7 @@ export async function portforwardCommand(plan, env, host = {}) {
       await stopped;
     }
     // The lines of the end belong to the whole run, not to one project.
-    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project: null });
+    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project: null, verbose: true });
     printer.setNames(names);
     const shape = logOptionsFor(proc.stderr, env);
     say(printer.line({ ts: new Date().toISOString(), event: 'session_closing', message: closeReason }, shape));

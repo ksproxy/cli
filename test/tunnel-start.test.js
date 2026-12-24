@@ -350,7 +350,7 @@ test('a shared connection whose check fails once comes back: DOWN, then UP, and 
     assert.deepEqual(said(w, 'target_recovered'), [`b ${listenerKind.backMessage}`]);
     const lines = run.proc.stderr.text;
     assert.ok(lines.indexOf('DOWN') < lines.lastIndexOf('UP'), 'the DOWN line comes before the UP line');
-    assert.match(lines, /tvl +b +UP +/);
+    assert.match(lines, /tvl +b +UP$/m);
     // The gate of the listener opens again: a call goes through the loopback port.
     const answer = await callTool('tvl_read', { target: 'b', command: 'read k1' }, w.env);
     assert.equal(answer.isError, false);

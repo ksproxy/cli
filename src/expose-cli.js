@@ -2,9 +2,10 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { appendAudit } from './audit.js';
 import {
-  countText, exposeProblem, exposedOf, parseExpose,
+  countText, exposeProblem, exposedOf, parseExpose, unknownKind,
 } from './expose.js';
 import { KINDS, flaggedKinds } from './kinds/index.js';
+import { kindsOf } from './kinds/own.js';
 import {
   LISTEN, WARN_MS, checkListen, terminalLines,
 } from './listener-lines.js';
@@ -93,7 +94,7 @@ export function parseExposeArgs(args, count) {
   };
 }
 
-const hasTargets = (inventory) => KINDS.some((kind) => inventory[kind.key].length > 0);
+const hasTargets = (inventory) => kindsOf(inventory).some((kind) => inventory[kind.key].length > 0);
 
 // The entries that the flags stand for, those of a list that says the same: each whole project with --all, else the targets
 // that the kind flags name in the one project, found as start finds them. { entries } or { error }. With --all and several
@@ -115,7 +116,7 @@ async function flagEntries(projects, plan, inventories) {
 }
 
 // What expose serves: { entries, projects }, projects one of { project, inventory, only } for each project that has
-// something exposed, or { error }. choice is { entries } of a list, entries null for --all-projects --all, every project
+// something exposed, or { error }, with usage true for a word that is no kind of target, which the usage is shown for. choice is { entries } of a list, entries null for --all-projects --all, every project
 // that has an inventory but those without any target; or { projects } of the flags, which plan has.
 async function exposedProjects(choice, plan, env) {
   const found = projectNames(env);
@@ -143,6 +144,8 @@ async function exposedProjects(choice, plan, env) {
     if (made.error !== undefined) return made;
     entries = made.entries;
   }
+  const word = entries === null ? null : unknownKind(entries, inventories);
+  if (word !== null) return { error: sanitizeForTerminal(word), usage: true };
   const problem = entries === null ? null : exposeProblem(entries, inventories);
   if (problem !== null) return { error: sanitizeForTerminal(problem) };
   const projects = [...inventories]
@@ -153,7 +156,7 @@ async function exposedProjects(choice, plan, env) {
 
 // Runs ksproxy expose until a signal or a closed output, and gives the exit code. env is the root env, without a
 // project; choice is what exposedProjects takes; plan is that of parseExposeArgs. host.process is the real process,
-// host.now the clock of a test, and host.limits may name warnMs.
+// host.now the clock of a test, host.limits may name warnMs, and host.usage(message) prints the usage and gives 2.
 export async function exposeCommand(choice, plan, env, host) {
   const { process: proc } = host;
   const now = host.now ?? (() => new Date());
@@ -163,8 +166,12 @@ export async function exposeCommand(choice, plan, env, host) {
     complain(text);
     return 1;
   };
+  const usage = host.usage ?? ((message) => {
+    complain(message);
+    return 2;
+  });
   const chosen = await exposedProjects(choice, plan, env);
-  if (chosen.error !== undefined) return refuse(chosen.error);
+  if (chosen.error !== undefined) return chosen.usage === true ? usage(chosen.error) : refuse(chosen.error);
   const { entries, projects } = chosen;
   // Only a stdout that is a terminal shows a new token.
   const terminal = proc.stdout.isTTY === true;

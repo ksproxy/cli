@@ -51,6 +51,10 @@ const startedDir = (env) => path.join(env[STATE_KEY], 'started');
 const files = (env) => (fs.existsSync(startedDir(env)) ? fs.readdirSync(startedDir(env)).sort() : []);
 const listed = (env) => files(env).flatMap((name) => JSON.parse(fs.readFileSync(path.join(startedDir(env), name), 'utf8')).programs);
 const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+// Numbers for a program that a test only notes. No system gives them to a process (Linux stops at 4194304, macOS at
+// 99999), so the SIGKILL of endListed reaches nothing.
+const FIRST = 2 ** 30;
+const SECOND = FIRST + 1;
 
 // A program that waits. group: it leads a process group. ignore: SIGTERM does not end it. words: the end of its command
 // line. Gives its pid once it runs.
@@ -100,8 +104,8 @@ test('the list of this process: written only while a program is in it, the base 
   const proc = fakeProcess();
   openList(env, proc);
   assert.equal(fs.existsSync(env[STATE_KEY]), false, 'no file before the first program');
-  const one = noted(4100, { program: '/usr/local/bin/node', group: true, startedAt: 1000 });
-  const two = noted(4200, {
+  const one = noted(FIRST, { program: '/usr/local/bin/node', group: true, startedAt: 1000 });
+  const two = noted(SECOND, {
     program: 'ssh', group: false, startedAt: 2000, socket: '/tmp/x/s/ssh-web1',
   });
   const [name] = files(env);
@@ -113,15 +117,15 @@ test('the list of this process: written only while a program is in it, the base 
     processStartedAt: HAS_BORN ? null : processStartTime(process.pid),
     ...born(process.pid),
     programs: [
-      { pid: 4100, startedAt: 1000, program: 'node', group: true },
-      { pid: 4200, startedAt: 2000, program: 'ssh', group: false, socket: '/tmp/x/s/ssh-web1' },
+      { pid: FIRST, startedAt: 1000, ...born(FIRST), program: 'node', group: true },
+      { pid: SECOND, startedAt: 2000, ...born(SECOND), program: 'ssh', group: false, socket: '/tmp/x/s/ssh-web1' },
     ],
   });
   assert.equal(fs.statSync(startedDir(env)).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(startedDir(env), name)).mode & 0o777, 0o600);
   one();
   one();
-  assert.deepEqual(listed(env).map((p) => p.pid), [4200]);
+  assert.deepEqual(listed(env).map((p) => p.pid), [SECOND]);
   two();
   assert.deepEqual(files(env), []);
   // A spawn that failed has no pid, and is not listed.
@@ -133,7 +137,7 @@ test('a list that cannot be written never breaks the call', () => {
   const env = newEnv();
   fs.writeFileSync(env[STATE_KEY], 'a file where the folder should be');
   openList(env, fakeProcess());
-  const forget = noted(4100, { program: 'node', group: true });
+  const forget = noted(FIRST, { program: 'node', group: true });
   forget();
   endListed();
   assert.equal(fs.readFileSync(env[STATE_KEY], 'utf8'), 'a file where the folder should be');
@@ -792,10 +796,10 @@ test('the list listens for signals from its first program on, and goes on when i
   const proc = fakeProcess();
   openList(env, proc);
   assert.deepEqual(heardBy(proc), [0, 0, 0]);
-  const one = noted(4100, { program: 'node', group: true });
+  const one = noted(FIRST, { program: 'node', group: true });
   assert.deepEqual(heardBy(proc), [1, 1, 1]);
   one();
-  noted(4200, { program: 'node', group: true })();
+  noted(SECOND, { program: 'node', group: true })();
   assert.deepEqual(heardBy(proc), [1, 1, 1]);
 });
 
@@ -810,7 +814,7 @@ test('a signal after the last listed program ended takes the terminal out of raw
     modes.length = 0;
     const proc = fakeProcess({ stdin });
     openList(newEnv(), proc);
-    noted(4100, { program: 'node', group: true })();
+    noted(FIRST, { program: 'node', group: true })();
     assert.deepEqual(await signalsOf(() => proc.emit('SIGINT', 'SIGINT')), [[process.pid, 'SIGINT']]);
     assert.deepEqual(modes, expected);
     assert.deepEqual(heardBy(proc), [0, 0, 0]);
@@ -821,9 +825,9 @@ test('a signal that a part emits by hand, without its name, is not taken for one
   const env = newEnv();
   const proc = fakeProcess();
   openList(env, proc);
-  noted(4100, { program: 'node', group: true });
+  noted(FIRST, { program: 'node', group: true });
   assert.deepEqual(await signalsOf(() => proc.emit('SIGINT')), []);
-  assert.deepEqual(listed(env).map((p) => p.pid), [4100]);
+  assert.deepEqual(listed(env).map((p) => p.pid), [FIRST]);
   assert.deepEqual(heardBy(proc), [1, 1, 1]);
 });
 
@@ -831,7 +835,7 @@ test('a signal that is on its way when the last program ends is not lost: the pr
   const env = newEnv();
   const code = `import { noted, openList } from ${JSON.stringify(STARTED)};
 openList(process.env, process);
-const forget = noted(4100, { program: 'sleep', group: true });
+const forget = noted(${FIRST}, { program: 'sleep', group: true });
 setTimeout(() => { process.stdout.write('still here'); process.exit(0); }, 2000);
 setImmediate(() => { process.kill(process.pid, 'SIGINT'); forget(); });`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { env, stdio: ['ignore', 'pipe', 'inherit'] });

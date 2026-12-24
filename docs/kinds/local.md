@@ -106,7 +106,7 @@ The program is started directly, with an argument list and no shell. A named wor
 - **A clean environment.** The program gets only `PATH`, `HOME`, `LANG`, `LC_ALL` and `TMPDIR`. No `KSPROXY_*` variable reaches it.
 - **A clean `PATH`.** Relative and empty entries, and entries inside a folder of a local target, are dropped. A file named `git` in the folder is never the `git` that runs.
 - **Names in output.** The folder and the state folder show as `<folder>` and `<ksproxy>`. Output is cut at 256 KiB (or `maxOutputKiB`).
-- **Health.** If the folder disappears, the health check logs `DOWN` with `folder is gone`, then `UP` with `folder is back`.
+- **Health.** If the folder disappears, the health check logs `DOWN` with `folder is gone`, then `UP` with `folder is back`. Without `-v`, the terminal shows `DOWN` and `UP` alone ([the log](../COMMANDS.md#the-log)).
 
 <details>
 <summary>Every step in full, and the folders that cannot be a local target</summary>

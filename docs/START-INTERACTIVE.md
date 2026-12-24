@@ -7,6 +7,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The screen](#the-screen)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
+- [The box](#the-box)
 - [The page to connect](#the-page-to-connect)
 - [What it never shows](#what-it-never-shows)
 - [Ids and STARTED rows](#ids-and-started-rows)
@@ -39,7 +40,7 @@ ksproxy start --all --interactive
  mcp   DOWN     wiki    team wiki          5 of 9 tools
  ──────────────────────────────────────────────────────────────────────────────
   3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime
-            14:20:03  mcp   wiki    DOWN              the MCP server did not answer …
+            14:20:03  mcp   wiki    DOWN
   8e21d0f4  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
@@ -52,8 +53,8 @@ ksproxy start --all --interactive
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
-- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
-- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it shows the keys of the box: `↑↓ scroll  v hide  esc hide`.
+- **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the box (`v`) of the DOWN row of the target gives the reason, as the row itself does with `-v`. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
+- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it says the keys as the bottom line of the box does: `↑↓ PgUp PgDn scroll · v or Esc close`, or `v or Esc close` for a short text.
 
 | Key | What it does |
 |---|---|
@@ -70,14 +71,12 @@ ksproxy start --all --interactive
 | `↑` `↓` | Select a target. |
 | `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
 | `s` | Set the secret it was skipped for. |
-| `v` | Open a box with the target, or close it. |
+| `v` | Open a [box](#the-box) with the target, or close it. |
 
 - **`r` on a target that is not up** reconnects at once.
 - **`r` on an `UP` target** asks `NAME is up: reconnect? y/n` first.
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
-- **The box** opens in the middle of the screen.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
-- **Scroll the box** with `↑` `↓`. `v` or `esc` closes it.
 
 ## Keys in the log
 
@@ -86,19 +85,20 @@ ksproxy start --all --interactive
 | `↑` `↓`, `PgUp` `PgDn`, `Home` | Move the selection. Going up pauses the following. |
 | `End` | Jump to the newest row and follow. |
 | `f` | Follow on or off. |
-| `v` | Open a box with the selected row, or close it. |
+| `v` | Open a [box](#the-box) with the selected row, or close it. |
 | `/` | Search. |
 | `g` | Go to the newest row whose id starts with the characters you type. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
-- **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off.
+- **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
 - **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
-- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below. `↑` `↓` scroll it, and `v` or `esc` closes it.
+- **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
+- **The row of a `DOWN` or `UP` line** also shows `reason:`, the text that [`start -v`](COMMANDS.md#the-log) prints behind the word. With `-v` the row holds it already, so the box says it once.
 
 | Line of the box | What it holds |
 |---|---|
@@ -108,6 +108,40 @@ ksproxy start --all --interactive
 | `review` | The reason of a model review. |
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
+
+## The box
+
+`v` opens a box in the middle of the screen. The screen behind it is dimmed.
+
+> [!NOTE]
+> An example. Names and rules here are made up.
+
+```
+╭─ mcp  docs ──────────────────────── 1-8 of 23 ─╮
+│ status: DOWN                                  █│
+│ reason: the MCP server did not answer …       █│
+│ description: The docs server                  ░│
+│ allowed: 12 of 41 tools                       ░│
+│                                               ░│
+│ allow:                                        ░│
+│   search *                                    ░│
+│   read *                                      ░│
+╰─ ↑↓ PgUp PgDn scroll · v or Esc close ─────────╯
+```
+
+| Key | What it does |
+|---|---|
+| `↑` `↓`, the wheel | Move the text by a line. |
+| `PgUp` `PgDn` | Move the text by the lines that the box shows. |
+| `Home` `End` | Go to the first or the last line. |
+| `v`, `esc` | Close the box. |
+
+- **Only the box moves.** The keys scroll its text, never the table or the log behind it. The log goes on there.
+- **The bar.** A text longer than the box has a bar at the right: `█` for the part in view, `░` for the rest. The top line says `1-8 of 23`.
+- **A short text** has no bar and no count, and the bottom line says `v or Esc close`.
+- **Long lines** are wrapped to the width of the box. The box is at most 100 columns wide.
+- **A small terminal** makes the box smaller. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
+- **No colour.** With `NO_COLOR` or `TERM=dumb` nothing is dimmed.
 
 ## The page to connect
 
@@ -145,7 +179,7 @@ ksproxy start --all --interactive
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >
-> What a program or a server says, such as the reason of a `DOWN` row, shows as `start` shows it. It can name a host.
+> What a program or a server says, such as the reason of a `DOWN` target in its box, shows as `start -v` shows it. It can name a host.
 >
 > Nothing the agent sends can reach a key or a question: every text of the agent or of a server is cleaned as the lines of `start` are.
 

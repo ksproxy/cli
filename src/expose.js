@@ -4,12 +4,23 @@
 // the listener can see.
 import { NAME_RE } from './checks.js';
 import { KINDS } from './kinds/index.js';
+import { kindsOf, ownNameOfTool } from './kinds/own.js';
 import { PROJECT_DEFAULT, PROJECT_RE } from './paths.js';
 
 const FORM = 'write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME';
 
+const noKind = (text, word) => `${text}: ${word} is no kind of target`;
+
+// The key of the kind that a word names, by its key or its flag; a word that could be the name of an own kind is kept
+// as it is, since no file is read yet (unknownKind asks the project); else undefined.
+function keyOfWord(word) {
+  const kind = KINDS.find((k) => k.key === word || k.flag === word);
+  if (kind !== undefined) return kind.key;
+  return ownNameOfTool(`${word}_exec`) ?? undefined;
+}
+
 // The entry of one text, { text, project, kind, name }, or { error }. project is null for the default project, kind the
-// key of a kind or null, name the name of a target or null.
+// key of a kind, or of what may be one, or null, name the name of a target or null.
 function parseEntry(text) {
   const malformed = { error: `${text === '' ? '""' : text}: ${FORM}` };
   const parts = text.split('/');
@@ -19,10 +30,10 @@ function parseEntry(text) {
   const [project, word, name] = parts;
   if (!PROJECT_RE.test(project)) return malformed;
   if (parts.some((part, at) => at > 0 && !NAME_RE.test(part))) return malformed;
-  const kind = word === undefined ? undefined : KINDS.find((k) => k.key === word || k.flag === word);
-  if (word !== undefined && kind === undefined) return { error: `${text}: ${word} is no kind of target` };
+  const kind = word === undefined ? undefined : keyOfWord(word);
+  if (word !== undefined && kind === undefined) return { error: noKind(text, word) };
   return {
-    text, project: project === PROJECT_DEFAULT ? null : project, kind: kind?.key ?? null, name: name ?? null,
+    text, project: project === PROJECT_DEFAULT ? null : project, kind: kind ?? null, name: name ?? null,
   };
 }
 
@@ -43,7 +54,17 @@ export function parseExpose(words) {
 const names = (entry, kind, name) => (entry.kind === null || entry.kind === kind) && (entry.name === null || entry.name === name);
 
 // The targets of a loaded inventory, as { kind, name }, kind by its key.
-const targetsOf = (inventory) => KINDS.flatMap(({ key }) => (inventory[key] ?? []).map(({ name }) => ({ kind: key, name })));
+const targetsOf = (inventory) => kindsOf(inventory).flatMap(({ key }) => (inventory[key] ?? []).map(({ name }) => ({ kind: key, name })));
+
+// Whether the project of an entry has no kind of the word that the entry names; a project that is not there says nothing.
+const lacksKind = ({ project, kind }, inventories) => kind !== null && inventories.has(project)
+  && !kindsOf(inventories.get(project)).some(({ key }) => key === kind);
+
+// The text for the first entry whose word is no kind of target of its project, else null.
+export function unknownKind(entries, inventories) {
+  const entry = entries.find((one) => lacksKind(one, inventories));
+  return entry === undefined ? null : noKind(entry.text, entry.kind);
+}
 
 // The text for the first entry that matches no target, else null. inventories is a Map from a project, null for the
 // default, to its loaded inventory: a project that is not in it does not exist.
@@ -55,6 +76,7 @@ export function exposeProblem(entries, inventories) {
     const shown = project ?? PROJECT_DEFAULT;
     const inventory = inventories.get(project);
     if (inventory === undefined) return `${text}: there is no project ${shown}`;
+    if (lacksKind(entry, inventories)) return noKind(text, kind);
     if (targetsOf(inventory).some((target) => names(entry, target.kind, target.name))) continue;
     const what = [kind, 'target', name].filter((part) => part !== null).join(' ');
     return `${text}: the project ${shown} has no ${what}`;

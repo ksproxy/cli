@@ -9,6 +9,7 @@ Run one client program that you name, with the secrets it needs. The agent uses 
 - [The fields](#the-fields)
 - [How commands arrive](#how-commands-arrive)
 - [Block rules](#block-rules)
+- [Ping](#ping)
 - [Examples](#examples)
 
 ## In short
@@ -71,6 +72,8 @@ ALLOWED by rule: usage *
 | `env` | Optional. Up to 50 variables for the program. Each is a source object (`{ "from": ..., "key": ... }`, read as a secret) or a plain text. |
 | `block` | Optional. Rules that refuse a command whatever `allow` holds. [Block rules](#block-rules) |
 | `allow` | A list of rules. `"allow": "any"` is not supported on this kind. |
+| `ping` | Optional. The words of one command that says whether the target works. [Ping](#ping) |
+| `pingEvery` | Optional, only with `ping`. Seconds between two pings: a whole number from 5 to 3600, default 30. |
 
 - **Plain `env` values are not hidden.** A value that looks like a secret is refused: `env["NAME"]: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`. Names that make a program run other code are refused (`BASH_ENV`, `PYTHON*`, `GIT_*`, `*_EDITOR`, `*_CONFIG_FILE` and more). Other names, also ones that end in `_PROXY`, `_HOST` or `_ENDPOINT` or point at a certificate, are passed on as written.
 - **A target is skipped** when the program is not found, is not an executable file, or lies inside ksproxy's own state or configuration folders.
@@ -200,6 +203,38 @@ These forms are pinned by tests in `test/command-block.test.js`. In each, a rule
 - **What the words do not hold cannot be blocked.** The program, its fixed arguments, what it does by itself, and the files it reads are not in the words.
 
 </details>
+
+## Ping
+
+With `ping`, `ksproxy start` runs one command of your own to see that the target works. It can tell whether the CLI is still logged in.
+
+```json
+{
+  "name": "shop",
+  "program": "/usr/local/bin/shopctl",
+  "args": ["--region", "eu"],
+  "env": { "SHOP_TOKEN": { "from": "secret", "key": "SHOP_TOKEN" } },
+  "ping": "status --quick",
+  "pingEvery": 60
+}
+```
+
+Add the `allow` rules of the calls the agent may make, as on any target.
+
+> [!IMPORTANT]
+> **No secret in `ping`.** The web page shows the words of `ping` as written. A secret belongs in `env`, not in `ping`.
+
+- **The words.** Write `ping` as the agent writes a command. It takes at most 4096 bytes, split on spaces and tabs, with no control character. It may be any command of the program. Here the program gets `--region eu status --quick`.
+- **When the target opens** the ping runs once. Exit code 0 opens the target. Anything else skips it.
+- **The reason** is the first line that the program printed on standard error, else on standard output. An empty line is passed over.
+- **While `start` runs** the ping runs again every `pingEvery` seconds. A ping that fails logs `DOWN` with that line. The next one that passes logs `UP` with `the ping passed`. `start` shows these two texts with `-v`; the log file has them without it.
+- **It is your command.** It is not matched against `allow` or `block`, and it is never reviewed. It is not a call in the audit log. Calls of the agent are decided as without `ping`, also while the target is `DOWN`.
+- **It runs as a call runs.** The fixed `args` come first. It has the private folder, the environment and the secrets of a call. It has the output limit and a time limit of 30 seconds. A ping that prints more than the output limit fails.
+- **One at a time.** One ping of a target runs at a time.
+- **The line is shown** with every secret replaced by `[hidden]`. Colour codes and control characters are taken out. It is cut at 300 characters.
+- **A ping that was cut off** can end in a part of a secret. So after a time limit or the output limit, a last line without a line end is left out.
+- **`ksproxy doctor --command shop`** runs the ping once: `OK` with `ping passed`, or `FAIL` with the line. There the time limit is 29 seconds.
+- **`ksproxy reconnect shop`** ends a ping that still runs. It opens the target again, which runs the ping again.
 
 ## Examples
 

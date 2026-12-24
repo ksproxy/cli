@@ -13,7 +13,7 @@ import {
 import { DEFAULT_FORMAT, makeLogPrinter } from './log-format.js';
 import { leftSecretFiles, secretFiles } from './secret-file.js';
 import { secretSources } from './secret-sources.js';
-import { KINDS } from './kinds/index.js';
+import { kindsOf } from './kinds/own.js';
 import {
   STATE_FOLDER, ensureDir, inventoryPath, projectOf, sessionDir, socketDir, withProject,
 } from './paths.js';
@@ -75,17 +75,18 @@ const newForwards = (inventory) => forwardsOf(inventory).filter((f) => f.target 
 // name every target is chosen, and every port forward with a new server or cluster (newForwards) under FORWARD_KEY.
 // Gives { selection } or { error }.
 async function selectionOf(inventory, options, names, proc) {
-  const named = namesByKind(options);
+  const all = kindsOf(inventory);
+  const named = namesByKind(options, all);
   for (const name of names) {
-    const kinds = KINDS.filter((kind) => inventory[kind.key].some((t) => t.name === name));
+    const kinds = all.filter((kind) => inventory[kind.key].some((t) => t.name === name));
     if (kinds.length === 0) {
-      const known = [...new Set(KINDS.flatMap((kind) => inventory[kind.key].map((t) => t.name)))];
+      const known = [...new Set(all.flatMap((kind) => inventory[kind.key].map((t) => t.name)))];
       return { error: `unknown target "${name}"; known targets: ${known.join(', ') || 'none'}` };
     }
     for (const kind of kinds) named[kind.key] = [...(named[kind.key] ?? []), name];
   }
   const merged = { ...options, named };
-  const some = KINDS.some((kind) => named[kind.key]);
+  const some = all.some((kind) => named[kind.key]);
   const chosen = await chooseTargets(inventory, options.all || some ? merged : { ...merged, all: true }, proc, null);
   // No port of the owner is opened: only the new server or cluster of a port forward is tested.
   if (chosen.error !== undefined) return chosen;
@@ -289,7 +290,7 @@ export async function doctor(plan, env, host) {
       return;
     }
     const { selection } = picked;
-    const chosen = KINDS.flatMap((kind) => selection[kind.key].map((t) => ({ kind, t })));
+    const chosen = kindsOf(inventory).flatMap((kind) => selection[kind.key].map((t) => ({ kind, t })));
     const forwards = selection[FORWARD_KEY];
     if (chosen.length === 0 && forwards.length === 0) {
       report(project, false, { message: 'nothing selected' }, heldValues, 'targets');
@@ -319,7 +320,7 @@ export async function doctor(plan, env, host) {
       show(project, { event: 'target_warn', message: text }, [], 'inventory');
     }
     try {
-      prepareTargets(selection, bare);
+      prepareTargets(selection, bare, kindsOf(inventory));
     } catch (err) {
       report(project, false, { message: err.message }, heldValues, 'sockets');
     }
@@ -378,7 +379,7 @@ export async function doctor(plan, env, host) {
       const extraCaBundle = writeBundle(sessionDir(openEnv), extraCas);
       let prepared;
       try {
-        prepared = prepareTargets(selection, openEnv);
+        prepared = prepareTargets(selection, openEnv, kindsOf(inventory));
         checkRouteSockets(routes, masters);
       } catch (err) {
         report(project, false, { message: err.message }, heldValues, 'sockets');
@@ -411,6 +412,8 @@ export async function doctor(plan, env, host) {
           secretFiles: [...files, ...flagCas],
           secretFilesProblem,
           extraCaBundle,
+          // A kind may leave to its check what open would run, as the command kind its ping.
+          checking: true,
           prepared: prepared.get(kind.key).get(t.name),
           // ctx.login of a kind that logs in through the browser: the store and the terminal of the run, and no
           // browser: doctor uses a remembered login, renews it, and never makes a new one.
@@ -473,7 +476,7 @@ export async function doctor(plan, env, host) {
       ...skipped.map(({ project }) => ({ name: checkName(project, 'session') })),
       ...projects.flatMap((project, i) => [
         { name: checkName(project, 'inventory') },
-        ...(picks[i]?.selection === undefined ? [] : chosenNames(project, picks[i].selection)),
+        ...(picks[i]?.selection === undefined ? [] : chosenNames(project, picks[i].selection, kindsOf(loaded[i].inventory))),
       ]),
     ]);
     for (const { project, pid } of skipped) {

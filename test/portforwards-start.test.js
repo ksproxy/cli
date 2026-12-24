@@ -113,7 +113,7 @@ test('a new cluster: what a killed run left of it is closed by the next start; i
   // A killed run left the proxy of the forwards of the new cluster.
   const left = await openForwardProxy({ name: 'reports', kubeconfig: w.reports }, [{ namespace: 'reports', service: 'reports' }], { sessionDir: w.base }, w.env);
   assert.equal(left.ok, true);
-  const run = launch(w, { portforward: ['reports'] });
+  const run = launch(w, { portforward: ['reports'], verbose: true });
   await ready(run);
   try {
     assert.match(run.proc.stdout.text + run.proc.stderr.text, /closed 1 proxy process\(es\) left by an earlier run/);
@@ -159,7 +159,7 @@ test('a redis target through a new cluster opens it for the port forwards only; 
   fs.writeFileSync(w.file, JSON.stringify(w.raw));
   w.agentEnv = { ...w.env };
   delete w.agentEnv[PASSWORD_VAR];
-  const run = launch(w, { redis: ['cache'] });
+  const run = launch(w, { redis: ['cache'], verbose: true });
   await ready(run);
   try {
     const err = () => run.proc.stderr.text;
@@ -260,7 +260,7 @@ test('a reconnect of a port reads the ports of the other projects again: one tha
 
 test('a reconnect of a port through a new cluster: one that answers keeps its tunnel; one whose proxy is gone reads the ports again, and a tunnel port that another file names since the start is SKIPPED', async () => {
   const w = await world();
-  const run = launch(w, { portforward: ['reports'] });
+  const run = launch(w, { portforward: ['reports'], verbose: true });
   await ready(run);
   try {
     assert.match(run.proc.stderr.text, rowRe('fwd', 'UP', 'reports', '.*'));

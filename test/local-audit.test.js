@@ -36,6 +36,6 @@ test('local lifecycle events use the loc kind', () => {
   assert.equal(body(fmt({ event: 'target_opening', kind: 'loc', target: 'infra', message: '/srv/infra' })), 'loc   infra       OPENING           /srv/infra');
   assert.equal(body(fmt({ event: 'target_up', kind: 'loc', target: 'infra' })), 'loc   infra       UP');
   assert.equal(body(fmt({ event: 'target_skipped', kind: 'loc', target: 'infra', message: 'folder not found: /x' })), 'loc   infra       SKIPPED           folder not found: /x');
-  assert.equal(body(fmt({ event: 'target_down', kind: 'local', target: 'infra', message: 'folder is gone' })), 'loc   infra       DOWN              folder is gone');
-  assert.equal(body(fmt({ event: 'target_recovered', kind: 'loc', target: 'infra', message: 'folder is back' })), 'loc   infra       UP                folder is back');
+  assert.equal(body(fmt({ event: 'target_down', kind: 'local', target: 'infra', message: 'folder is gone' })), 'loc   infra       DOWN');
+  assert.equal(body(fmt({ event: 'target_recovered', kind: 'loc', target: 'infra', message: 'folder is back' })), 'loc   infra       UP');
 });

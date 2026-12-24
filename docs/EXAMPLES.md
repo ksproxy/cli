@@ -6,7 +6,7 @@ How to read the examples:
 
 - **One entry per block.** Put it in the array of its kind under `targets` in `inventory.json`, for example `"postgres": [ { ... } ]`. The two entries of a kind have different names, so you can keep both.
 - **Everything else is refused.** A call runs when a rule, a listed program or the reviewer allows it, and no fixed refusal applies. An entry without `allow` refuses every call.
-- **Sample calls** are written as `ksproxy check` takes them, with the answer it gives: allowed (exit 0) or refused (exit 1). The word after `check` is the flag of the kind (`kube`, `pg`, `mongo` and so on), or `mcp`. `ksproxy check` opens nothing and contacts nothing; for a `local`, `command` or `kafka` target it first looks for the folder, the program, or the client programs and the client file. The tests of ksproxy run every sample of these pages.
+- **Sample calls** are written as `ksproxy check` takes them, with the answer it gives: allowed (exit 0) or refused (exit 1). The word after `check` is the flag of the kind (`kube`, `pg`, `mongo` and so on). For a kind without a flag it is the name: `sqlite`, `oracle`, `cassandra`, `mcp`, `mssql` or a kind of your own. `ksproxy check` opens nothing and contacts nothing; for a `local`, `command` or `kafka` target it first looks for the folder, the program, or the client programs and the client file. The tests of ksproxy run every sample of these pages.
 - **Quotes are for your shell.** A SQL statement, a JSON document or a word with `*` is quoted, so that the shell passes it unchanged.
 - **No secret in the inventory.** A secret is always named, never written: `credentials` (or `env`) says where it comes from, such as `{ "from": "secret", "key": "SHOP_DB_PASSWORD" }`. Only a `user` may be a plain name. A kubeconfig or a Kafka client file takes any source too ([Files as secrets](SECRETS.md#files-as-secrets)). See [SECRETS.md](SECRETS.md).
 - **Made-up values.** Hosts end in `example.com`, and names such as `web1`, `shop` and `orders` are examples.
@@ -27,9 +27,12 @@ How to read the examples:
 | [postgres](kinds/postgres.md#examples) | read orders | also set the status of one order |
 | [mysql](kinds/mysql.md#examples) | read customers | also assign and close tickets |
 | [sqlite](kinds/sqlite.md#examples) | read orders from a file | also mark notes done |
+| [oracle](kinds/oracle.md#examples) | read orders | also assign tickets |
 | [mongodb](kinds/mongodb.md#examples) | read orders | also update orders and add notes |
 | [kafka](kinds/kafka.md#examples) | describe topics and groups | also create one topic and reset one group |
+| [cassandra](kinds/cassandra.md#examples) | read the clicks of a day | also mark one seen |
 | [mcp](kinds/mcp.md#examples) | read Jira issues | also comment on issues of one project |
+| [mssql](kinds/mssql.md#examples) | read customers | also assign tickets |
 
 ## A service behind a server and a service in a cluster
 

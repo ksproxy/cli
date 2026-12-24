@@ -284,7 +284,7 @@ async function endedInRun(w, options = {}) {
   assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'cloudflare', '1 of 1 tool'));
   const old = await w.end();
   assert.equal((await call(w)).isError, true);
-  await waitFor(() => new RegExp(`mcp +cloudflare +DOWN +${ENDED}`).test(run.proc.stderr.text), 20000, 'the DOWN line');
+  await waitFor(() => /mcp +cloudflare +DOWN$/m.test(run.proc.stderr.text), 20000, 'the DOWN line');
   return { run, old };
 }
 

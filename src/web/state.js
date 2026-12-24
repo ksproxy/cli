@@ -2,6 +2,7 @@ import path from 'node:path';
 import { logFields, ruleShown } from '../audit.js';
 import { isObject } from '../checks.js';
 import { KINDS } from '../kinds/index.js';
+import { ownNameOfTool } from '../kinds/own.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
 } from './data.js';
@@ -40,6 +41,7 @@ import {
 //   older(project, at)   the OLDER_LINES log lines before a place, or null.
 //   record(project, at)  the record line of the entry at a place, or null.
 //   testLine(project, at)  the call of the entry at a place for a line test of the rule test, or null.
+//   kindOfLabel(project, label, name)  the kind key of the target name with that label of a project, or undefined.
 // Only the lines below leave the process, each built field by field in src/web/lines.js. A project is its name, default
 // for the default one; a kind is the label that the log uses (ssh, kube, pg, fwd); a time is a text as the files have it,
 // ms a number of ms since 1970.
@@ -48,7 +50,8 @@ import {
 //   {t:'project', project, word, own, error, startedAt, calls, lastCall, more, targets:[{kind,name}], forwards:[name]}
 //       word one of WORDS of src/web/data.js or null while not known; own: this start runs it; error null,
 //       'cannot read the inventory' or 'not valid'; calls and lastCall of this session; more: targets not listed
-//   {t:'target', project, kind, name, description, state, since, otherRules, running, fields:[{name,value}],
+//   {t:'target', project, kind, like, name, description, state, since, otherRules, running, fields:[{name,value}],
+//       like only for a target of an own kind: the label that the page treats its kind as (cmd)
 //       rules:{allow,block}|null, json}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf;
 //       json as jsonOf: the entry as written, a tree of keys with their texts, numbers and booleans, every value that is not
 //       shown the text [hidden], or null
@@ -278,7 +281,7 @@ export function makeState(env, {
   }
 
   // The targets of a View or of sessionTargets, by key.
-  const liveOf = (targets) => new Map(targets.map((t) => [keyOf(labelOf(t.kind), t.name), t]));
+  const liveOf = (targets) => new Map(targets.map((t) => [keyOf(labelOf(t), t.name), t]));
 
   // Begins to watch a project: its tallies and counts, a first read of its log into a ring of its own, then a follower
   // from where it ended. The targets of a running session are read first, so that the first read counts the calls of
@@ -464,7 +467,9 @@ export function makeState(env, {
   function testLine(project, at) {
     const entry = entryAt(fileOf(project), at);
     if (entry === null || !(isCall(entry) || entry.event === 'call_start')) return null;
-    const kind = KINDS.find((one) => one.label === entry.kind);
+    // The line of an own kind says by its tool that it is one, whatever its label.
+    const own = ownNameOfTool(entry.tool);
+    const kind = own === null ? KINDS.find((one) => one.label === entry.kind) : { key: own, tool: { detailKey: 'command' } };
     const input = kind === undefined ? undefined : entry[kind.tool.detailKey];
     if (input === undefined || typeof entry.target !== 'string') return null;
     const text = (value) => (typeof value === 'string' ? value : null);
@@ -489,10 +494,18 @@ export function makeState(env, {
     });
   }
 
+  // A target name is used once in an inventory file, so the label and the name give the kind.
+  function kindOfLabel(project, label, name) {
+    const watched = run?.watched.get(project === PROJECT_DEFAULT ? null : project);
+    const key = keyOf(label, name);
+    return (watched?.items.get(key) ?? watched?.live.get(key))?.kind;
+  }
+
   return {
     open,
     close,
     told: hear,
+    kindOfLabel,
     picture,
     projects: () => [...new Set([...names, ...[...told.own].map(outName)])],
     older,
