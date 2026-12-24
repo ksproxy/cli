@@ -95,7 +95,25 @@ test('tls: left out is plain, require, and verify by default with a caFile; no o
   }
   assert.throws(() => validate({ database: 'x' }), /unknown key "database"/);
   assert.throws(() => validate({ uriEnv: 'EVENTS_URI' }), /unknown key "uriEnv"/);
-  assert.equal(cassandra.openingMessage(validate()), 'agent_ro@db1.example.com:9042/events, read-only, TLS off');
+});
+
+test('the opening line names TLS only where the target has it', () => {
+  assert.equal(cassandra.openingMessage(validate()), 'agent_ro@db1.example.com:9042/events, read-only');
+  assert.equal(cassandra.openingMessage(validate({ tls: 'require', readOnly: false })), 'agent_ro@db1.example.com:9042/events, read-write, TLS require');
+  assert.equal(cassandra.openingMessage(validate({ caFile: '/etc/ca.pem' })), 'agent_ro@db1.example.com:9042/events, read-only, TLS verify with caFile');
+});
+
+test('keyspace is optional: without it cqlsh gets no -k, and the address names none', async () => {
+  const target = validate({ keyspace: undefined });
+  assert.equal(target.keyspace, null);
+  assert.equal(cassandra.openingMessage(target), 'agent_ro@db1.example.com:9042, read-only');
+  assert.equal(cassandra.openingMessage(validate({ keyspace: undefined, user: undefined, userEnv: 'CASS_USER', tls: 'require' })), 'user from CASS_USER at db1.example.com:9042, read-only, TLS require');
+  const seen = await call(target, 'select * from events.clicks');
+  assert.equal(seen.argv.includes('-k'), false);
+  assert.deepEqual(seen.argv.slice(-2), ['db1.example.com', '9042']);
+  assert.throws(() => validate({ keyspace: '-x' }), { message: 'entry "events-db": keyspace: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"' });
+  assert.throws(() => validate({ keyspace: null }), /keyspace: must be/);
+  assert.equal((await cassandra.open(target, ctxOf(world()))).ok, true);
 });
 
 test('a call starts cqlsh with fixed options, the statement on one line of standard input and the password in a private file', async () => {

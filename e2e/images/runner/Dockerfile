@@ -1,7 +1,7 @@
 # The image of the runner, which runs ksproxy and the driver, and of the one-shot service make-secrets, the second
 # client (peer) and the remote MCP server. Built from the repository root (see compose.yaml). Downloads happen here, at
 # build: postgresql-client-17 from apt.postgresql.org, @modelcontextprotocol/server-everything with its dependencies,
-# and mariadb-client, openjdk-17-jre-headless and sqlite3 from Debian. mongosh is copied from the image mongo:7, the
+# mariadb-client, openjdk-17-jre-headless, python3-venv and sqlite3 from Debian, and cqlsh from PyPI. mongosh is copied from the image mongo:7, the
 # Kafka command-line clients from the image apache/kafka, and kubectl from the image rancher/k3s.
 
 # The signing key of apt.postgresql.org, as the postgres image already holds it.
@@ -54,6 +54,17 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends mariadb-client; \
     rm -rf /var/lib/apt/lists/*
 COPY --from=mongo:7 /usr/bin/mongosh /usr/local/bin/mongosh
+
+# The client of the cassandra kind: cqlsh of Apache Cassandra from PyPI, in a venv of its own, on the Python of Debian.
+RUN --mount=type=secret,id=build_ca \
+    set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3-venv; \
+    rm -rf /var/lib/apt/lists/*; \
+    python3 -m venv /opt/cqlsh; \
+    if [ -s /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi; \
+    /opt/cqlsh/bin/pip install --no-cache-dir cqlsh==6.2.2; \
+    ln -s /opt/cqlsh/bin/cqlsh /usr/local/bin/cqlsh
 
 # The clients of the kafka kind, in /opt/kafka/bin as in the examples, and the Java runtime of Debian that they run on.
 # ksproxy passes them no JAVA_HOME, so java must be on the PATH, as Debian puts it. ~/secrets is the folder of the

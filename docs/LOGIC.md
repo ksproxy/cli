@@ -17565,7 +17565,7 @@ flowchart TD
 
 ## src/kinds/cassandra/index.js
 
-The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace`, `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide`.
+The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace` (`checkDatabase` takes none, and the target then has `keyspace` null), `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide` and `openingMessage`, which leaves out `TLS off` and a keyspace that is null.
 
 ### cqlshInvocation and checkCqlsh
 
@@ -17574,7 +17574,7 @@ flowchart TD
     I1["cqlshInvocation of target, statement, password, timeoutMs, tunnel and relay"] --> I2{"relay given?"}
     I2 -->|"yes"| I3["to the relay"]
     I2 -->|"no"| I4["to the tunnel, else the host and port of the target"]
-    I3 & I4 --> I5["cqlsh --cqlshrc cqlshrc --credentials credentials --no-color --disable-history<br/>--connect-timeout 5 --request-timeout SECONDS -k KEYSPACE HOST PORT"]
+    I3 & I4 --> I5["cqlsh --cqlshrc cqlshrc --credentials credentials --no-color --disable-history<br/>--connect-timeout 5 --request-timeout SECONDS, -k KEYSPACE unless it is null, HOST PORT"]
     I5 --> I6["HOME is the folder of the call; files: an empty cqlshrc and credentials with user and password"]
     I6 --> I7["standard input: the statement, a ; unless it ends with one, a line break"]
     C1["checkCqlsh of target, program and ctx"] --> C2{"password holds CR or LF, or starts or ends with a space of Python?"}
@@ -17588,6 +17588,10 @@ flowchart TD
 ### cqlshForms
 
 `cqlshForms` gives the password as `cqlsh` prints it where that is not the password itself, of the password and of its `jsonForms`: a backslash doubled; with and without each `'` doubled, as inside a collection; each control character (`x00` to `x1f`, `x7f` to `xa0`) as `shown` writes it, `\t`, `\n`, `\r` or `\xNN`.
+
+### openingMessage
+
+`openingMessage` is the line of the SQL kinds without `, TLS off` at its end, and without `/null` for a target with no keyspace.
 
 ### ownRefusal and decide
 

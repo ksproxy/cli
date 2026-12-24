@@ -62,7 +62,7 @@ Run one CQL statement at a time on a Cassandra or ScyllaDB cluster, through Cass
 |---|---|
 | `host` | Letters, digits, `.` and `-`; at most 253 characters; may not start with `-`. |
 | `port` | 1 to 65535. Default 9042. |
-| `keyspace` | 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. |
+| `keyspace` | Optional: 1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`. Without it a statement names a table as `keyspace.table`, in its rules too. |
 | `credentials` | `user` and `password`: the login. |
 | `readOnly` | On unless you write `false`. |
 | `tls`, `caFile` | [TLS](#tls). |
@@ -126,6 +126,7 @@ The order of the decisions, the words of a statement and what one `*` matches ar
 
 ## What you take on
 
+- **On ScyllaDB `DESCRIBE` does not run.** Tried with ScyllaDB 2026.4 and `cqlsh` 6.2.2: the call ends with a warning of `cqlsh` in place of an answer. `SELECT`, `LIST ROLES`, TLS and a refused write work there.
 - **A role that may only read** can still change its own password, and `DESCRIBE` shows the schema to every login.
 - **No row limit.** `cqlsh` prints every page of a result, up to the output limit. Use `LIMIT`.
 - **A statement may go on at the server** after the client is stopped.

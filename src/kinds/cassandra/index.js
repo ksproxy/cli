@@ -2,7 +2,9 @@ import { decideNamed, withAt } from '../../allowlist.js';
 import { cqlshBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
-import { READ_ONLY_NEEDS, blockedStatement, sqlServiceKind } from '../engines/sql-service.js';
+import {
+  READ_ONLY_NEEDS, blockedStatement, checkDbName, sqlServiceKind,
+} from '../engines/sql-service.js';
 import { readStatement } from '../engines/sql.js';
 
 // The first words that pass on a read-only target; the server has no read-only setting.
@@ -31,7 +33,7 @@ export function cqlshInvocation(target, statement, {
   return {
     fixedArgs: [
       '--cqlshrc', 'cqlshrc', '--credentials', 'credentials', '--no-color', '--disable-history', '--connect-timeout', '5',
-      '--request-timeout', String(Math.ceil(timeoutMs / 1000)), '-k', target.keyspace, to.host, String(to.port),
+      '--request-timeout', String(Math.ceil(timeoutMs / 1000)), ...(target.keyspace === null ? [] : ['-k', target.keyspace]), to.host, String(to.port),
     ],
     words: [],
     childEnv: {},
@@ -92,6 +94,7 @@ const kind = sqlServiceKind({
   versionQuery: 'select release_version from system.local',
   doctorQuery: 'select release_version from system.local',
   databaseKey: 'keyspace',
+  checkDatabase: (value, at) => (value === undefined ? null : checkDbName(value, at)),
   tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
   relay: (target) => target.tls !== 'off',
   readOnlySetting: false,
@@ -145,4 +148,11 @@ function decide(target, input) {
   return { ...decideNamed(words, target.allow, () => withAt(refusal, [0])), argv: words };
 }
 
-export default { ...kind, decide };
+// The opening line of the SQL kinds, without a keyspace that the entry does not name, and without "TLS off": a plain
+// connection names no TLS.
+function openingMessage(target, ctx) {
+  const line = kind.openingMessage(target, ctx).replace(/, TLS off$/, '');
+  return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
+}
+
+export default { ...kind, decide, openingMessage };
