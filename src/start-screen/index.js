@@ -8,7 +8,7 @@ import { connectLines } from './connect.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
-  boxInner, boxKeys, boxOver, boxRoom, boxScroll, KEY, listSize, RESET, screenLines, wrapText,
+  boxInner, boxKeys, boxOver, boxRoom, boxScroll, fit, listSize, popupWidth, screenLines, wrapText,
 } from './view.js';
 
 // The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
@@ -64,7 +64,7 @@ export function makeScreen({
   const registry = new Map();
   const calls = new Map();
   const buffers = { stdout: '', stderr: '' };
-  // What the page of the key c shows: see connectLines.
+  // What the box of the key a shows: see connectLines.
   const connection = { web: null, local: null, serves };
   let seen = null;
   let opened = false;
@@ -82,10 +82,15 @@ export function makeScreen({
   const registered = (target) => registry.get(JSON.stringify(target.project ?? null));
   state.canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
 
-  // The text of a box, cut to the width of a box of this screen.
+  // The text of a box, cut to the width of a box of this screen: wrapped, or for a box of whole lines (wide), which is as
+  // wide as they need, cut with an ellipsis.
   function boxText(mode, size) {
     const { title, lines } = mode.make();
-    return { title, lines: lines.flatMap((line) => wrapText(line, boxInner(size.columns))) };
+    if (!mode.wide) return { title, lines: lines.flatMap((line) => wrapText(line, boxInner(size.columns))) };
+    const width = popupWidth(lines, size.columns);
+    return {
+      title, lines: lines.map((line) => fit(line, width - 4)), width, close: mode.close,
+    };
   }
 
   // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end.
@@ -104,7 +109,7 @@ export function makeScreen({
     const size = term.size;
     s.mode?.refresh?.();
     const box = s.mode?.type === 'box' ? boxText(s.mode, size) : null;
-    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size)}`;
+    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size, box.close, box.width)}`;
     let lines = screenLines(state, size);
     if (box !== null) {
       s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows);
@@ -199,23 +204,9 @@ export function makeScreen({
 
   real = makeTerminal?.(rows) ?? null;
 
-  // The page of the key c: plain lines on the normal screen, to copy them whole.
-  function openConnect() {
-    s.mode = { type: 'page' };
-    const enter = s.color ? `${KEY}enter${RESET}` : 'enter';
-    term.page(['', ...connectLines(connection), '', ` ${enter}  back to the screen`]);
-  }
-  function closeConnect() {
-    s.mode = null;
-    term.back();
-  }
-
-  // The question on the bottom line, typed hidden: { value } or { cancelled: true }. It ends the page of the key c.
+  // The question on the bottom line, typed hidden: { value } or { cancelled: true }. A box that was open shows again after it.
   function askBottom(prompt, stop) {
     if (stop?.aborted) return Promise.resolve({ cancelled: true });
-    if (s.mode?.type === 'page') closeConnect();
-    // The way back can end the screen: then no question can be shown.
-    if (closed) return Promise.resolve({ cancelled: true });
     return new Promise((resolve) => {
       const previous = s.mode;
       const finish = (result) => {
@@ -310,9 +301,13 @@ export function makeScreen({
     proc.emit('SIGINT');
   }
 
-  function openBox(make) {
-    s.mode = { type: 'box', make, scroll: 0 };
+  function openBox(make, options) {
+    s.mode = {
+      type: 'box', make, scroll: 0, close: 'v', ...options,
+    };
   }
+
+  const boxOfConnect = () => ({ title: 'Connect an agent', lines: connectLines(connection) });
 
   const boxOfRow = (id) => () => {
     const row = state.rowOf(id);
@@ -426,17 +421,13 @@ export function makeScreen({
       mode.key(key);
       return;
     }
-    if (mode.type === 'page') {
-      if (key === 'enter' || key === 'esc' || key === 'c') closeConnect();
-      return;
-    }
     if (mode.type === 'confirm') {
       s.mode = null;
       if (key === 'y') mode.yes();
       return;
     }
     if (mode.type === 'box') {
-      if (key === 'esc' || key === 'v') s.mode = null;
+      if (key === 'esc' || key === mode.close) s.mode = null;
       else scrollBox(mode, key);
       return;
     }
@@ -471,7 +462,7 @@ export function makeScreen({
     if (typeof key !== 'string') s.mode?.paste?.(key.paste);
     else if (s.mode !== null) inMode(s.mode, key);
     else if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
-    else if (key === 'c') openConnect();
+    else if (key === 'a') openBox(boxOfConnect, { close: 'a', wide: true });
     else if (key === 't') state.toggleTable();
     else if (key === 'tab') state.focusNext();
     else if (s.focus === 'table') inTable(key);
@@ -510,9 +501,10 @@ export function makeScreen({
     register(info) {
       registry.set(JSON.stringify(info.project ?? null), info);
     },
-    // A part of what the page of the key c shows: web or local, as connectLines takes them.
+    // A part of what the box of the key a shows: web or local, as connectLines takes them.
     connect(part) {
       Object.assign(connection, part);
+      redraw();
     },
     // A line that a program wrote on its own (the ssh of a connection): a row of the log while the screen shows, else a line
     // on the normal screen, cleaned either way.

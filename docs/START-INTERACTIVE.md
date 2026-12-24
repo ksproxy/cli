@@ -8,7 +8,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
 - [The box](#the-box)
-- [The page to connect](#the-page-to-connect)
+- [The box to connect](#the-box-to-connect)
 - [What it never shows](#what-it-never-shows)
 - [Ids and STARTED rows](#ids-and-started-rows)
 
@@ -45,7 +45,7 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit
+ ↑↓  v view  / search  g id  f follow  a agent  tab switch  t table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
@@ -61,7 +61,7 @@ ksproxy start --all --interactive
 |---|---|
 | `tab` | Move the selection between the table and the log. |
 | `t` | Hide or show the table. |
-| `c` | Show the [page to connect](#the-page-to-connect): the address of the web page and the lines for an agent. |
+| `a` | Open the [box to connect](#the-box-to-connect): the address of the web page and the lines for an agent. |
 | `q` | Ask `stop ksproxy and close every target? y/n`. `y` stops, any other key cancels. |
 | Ctrl-C | Stop at once, without asking. |
 
@@ -172,39 +172,47 @@ When the list cannot show every target, it scrolls, and the selection stays in v
 - **A small terminal** makes the box smaller. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
 - **No colour.** With `NO_COLOR` or `TERM=dumb` nothing is dimmed.
 
-## The page to connect
+## The box to connect
 
-`c` leaves the screen for a page of plain text on the normal screen. So you can select a long line with the mouse and copy it whole.
+`a` opens a box over the screen, which looks like [the box of `v`](#the-box).
 
 > [!NOTE]
 > An example. The port and the key here are made up.
 
 ```
- Web page:       http://127.0.0.1:52144/#k=4fa9...
- This machine:   ksproxy mcp-template claude
- Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal
-
- enter  back to the screen
+╭─ Connect an agent ───────────────────────────────────────────────────╮
+│ Web page:                                                            │
+│   http://127.0.0.1:52144/#k=4fa9...                                  │
+│                                                                      │
+│ This machine:                                                        │
+│   ksproxy mcp-template claude                                        │
+│                                                                      │
+│ Other machines:                                                      │
+│   ksproxy expose --all --listen HOST:PORT                            │
+│   in a second terminal                                               │
+╰─ a or Esc close ─────────────────────────────────────────────────────╯
 ```
 
-| Line | What it is for |
+| Part | What it is for |
 |---|---|
 | `Web page` | The page of [`--view`](WEB-PAGE.md), for a browser on this machine. |
 | `This machine` | The command that prints the line for an agent on this machine. |
 | `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
 
 - **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
-- **Without `--view`** its line says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
-- **No token is on this page.** `ksproxy expose` shows the token in its own terminal.
-- **`enter`, `esc` or `c`** goes back. The log goes on meanwhile, and a question brings the screen back by itself.
+- **Without `--view`** the web page says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
+- **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
+- **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
+- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the box of `v`, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
+- **A small terminal** is as for the box of `v`: a longer text scrolls with the same keys, and below 20 columns or 5 rows no box shows.
 
 > [!WARNING]
-> The page stays in the scrollback of your terminal, with the key of the web page. Do not press `c` while you share your screen.
+> The box shows the address of the web page with its key. Do not press `a` while you share your screen. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 
 ## What it never shows
 
 > [!IMPORTANT]
-> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. Only the [page to connect](#the-page-to-connect) shows the address of the web page, and only when you press `c`.
+> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. On the full screen, only the [box to connect](#the-box-to-connect) shows the address of the web page, with its key, and only while it is open. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >

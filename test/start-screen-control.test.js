@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { makeScreen, secretVarOf } from '../src/start-screen/index.js';
 import { idOf } from '../src/log-format.js';
+import { placesIn } from '../src/start-screen/view.js';
 import { fakeProcess } from './start-helpers.js';
 
 // The controller of the screen of start --interactive, driven through the rows that start gives it (rows.record and
@@ -37,14 +38,6 @@ function fakeTerm(columns, rows) {
       this.state = 'full';
     },
     draw(lines) { this.lines = lines; },
-    // The plain lines of the page of the key c, each call as one text; back leaves the page.
-    pages: [],
-    paged: false,
-    page(lines) {
-      this.paged = true;
-      this.pages.push(lines.join('\n'));
-    },
-    back() { this.paged = false; },
     close() { this.state = 'closed'; },
   };
 }
@@ -159,7 +152,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit',
+    ' ↑↓  v view  / search  g id  f follow  a agent  tab switch  t table  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 
@@ -178,7 +171,7 @@ test('tab moves the selection between the table and the log, each with its bar; 
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.key('tab');
-  assert.ok(world.text().includes('↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit'));
+  assert.ok(world.text().includes('↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit'));
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>ssh`)));
   world.key('down');
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
@@ -941,92 +934,127 @@ test('colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=
   for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }]) assert.ok(!bottom(env).includes('\u001b'));
 });
 
-const FOOTER = ' enter  back to the screen';
-
-test('c opens the page of what an agent and a browser need, in the table and in the log; enter, esc and c go back', () => {
-  const world = fixture({ targets: TARGETS });
+const boxRows = (world) => world.lines().slice(world.lines().findIndex((line) => line.includes('╭')), world.lines().findIndex((line) => line.includes('╰')) + 1);
+// The text of the rows of the box, without its edges.
+const boxBody = (world) => boxRows(world).slice(1, -1).map((line) => line.slice(line.indexOf('│') + 2, line.lastIndexOf('│') - 1).trimEnd());
+const CONNECT = { web: 'http://127.0.0.1:52144/#k=4fa9', local: 'ksproxy mcp-template claude' };
+const connectWorld = (options = {}, parts = CONNECT) => {
+  const world = fixture({ targets: TARGETS, ...options });
   ready(world);
-  world.screen.connect({ web: 'http://127.0.0.1:52144/#k=4fa9' });
-  world.screen.connect({ local: 'ksproxy mcp-template claude' });
-  for (const [i, key] of ['enter', 'esc', 'c'].entries()) {
-    world.key('c');
-    assert.equal(world.term.paged, true);
-    assert.equal(world.term.pages[i], [
+  world.screen.connect(parts);
+  return world;
+};
+
+test('a opens the box of what an agent and a browser need, in the table and in the log; a and Esc close it', () => {
+  const world = connectWorld({ rows: 24 });
+  for (const key of ['a', 'esc']) {
+    world.key('a');
+    assert.ok(boxRows(world)[0].includes('╭─ Connect an agent ─'), boxRows(world)[0]);
+    assert.deepEqual(boxBody(world), [
+      'Web page:',
+      '  http://127.0.0.1:52144/#k=4fa9',
       '',
-      ' Web page:       http://127.0.0.1:52144/#k=4fa9',
-      ' This machine:   ksproxy mcp-template claude',
-      ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal',
+      'This machine:',
+      '  ksproxy mcp-template claude',
       '',
-      FOOTER,
-    ].join('\n'));
-    // Every other key is nothing, n and y too, and a paste.
-    world.key('n', 'y', 'x', 'q', 'tab', { paste: 'cqy' });
-    assert.equal(world.term.pages.length, i + 1);
-    assert.equal(world.term.paged, true);
+      'Other machines:',
+      '  ksproxy expose --all --listen HOST:PORT',
+      '  in a second terminal',
+    ]);
+    assert.ok(boxRows(world).at(-1).includes('╰─ a or Esc close ─'));
+    assert.equal(world.lines().at(-1), ' a or Esc close');
+    assert.ok(world.lines()[0].startsWith(' ksproxy'), 'the screen stays behind');
+    // Every other key is nothing, Enter, c, v and q too, and a paste.
+    world.key('enter', 'c', 'v', 'q', 'n', 'y', 'tab', { paste: 'aqy' });
+    assert.equal(boxRows(world).length, 11);
     world.key(key);
-    assert.equal(world.term.paged, false);
+    assert.ok(!world.text().includes('╭'), key);
     world.key('tab');
   }
-  assert.ok(!world.text().includes('52144'), 'the address is on the page only');
+  assert.ok(!world.text().includes('52144'), 'the address is in the box only');
 });
 
-test('c: the key of the page is painted as those of the bar', () => {
-  const world = fixture({ env: {} });
-  ready(world);
-  world.screen.connect({ local: 'x' });
+test('c does nothing on the screen', () => {
+  const world = connectWorld();
+  const before = world.text();
   world.key('c');
-  assert.ok(world.term.pages[0].endsWith(' \u001b[1;36menter\u001b[0m  back to the screen'));
+  assert.equal(world.text(), before);
 });
 
-test('c is a letter where text is typed, and nothing in a box or a question', () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
+test('a is a letter where text is typed, and nothing in a box of v or a question', () => {
+  const world = connectWorld();
   world.row(1, call(), 'row one');
-  world.key('/', 'c');
-  assert.ok(world.text().includes(' / c▌'));
-  world.key('esc', 'v', 'c');
-  assert.deepEqual(world.term.pages, []);
-  world.key('esc', 'q', 'c');
-  assert.deepEqual(world.term.pages, []);
+  world.key('/', 'a');
+  assert.ok(world.text().includes(' / a▌'));
+  world.key('esc', 'v', 'a');
+  assert.ok(!world.text().includes('Connect an agent'));
+  world.key('esc', 'q', 'a');
+  assert.ok(!world.text().includes('Connect an agent'));
 });
 
-test('the page of c: rows that come meanwhile are on the screen after it, a question ends it, and Ctrl-C stops', async () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
-  world.screen.connect({ local: 'x' });
-  world.key('c');
+test('the box of a: the page that ends while it is open says ended there', () => {
+  const world = connectWorld();
+  world.key('a');
+  world.screen.connect({ web: 'ended' });
+  world.clock.flush();
+  assert.equal(boxBody(world)[1], '  ended');
+});
+
+test('the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped', () => {
+  const local = `ksproxy mcp-template claude --project ${'p'.repeat(90)}`;
+  const world = connectWorld({ columns: 140, rows: 24 }, { local });
+  world.key('a');
+  assert.equal(boxBody(world)[4], `  ${local}`);
+  assert.equal(placesIn(boxRows(world)[0].trim()), placesIn(local) + 6);
+  world.term.size = { columns: 80, rows: 24 };
+  world.term.handlers.onResize(world.term.size);
+  world.clock.flush();
+  assert.equal(placesIn(boxRows(world)[0]), 80);
+  assert.equal(boxBody(world)[4], `  ${local}`.slice(0, 75) + '…');
+  assert.equal(boxBody(world).length, 9);
+});
+
+test('the box of a: longer than the window it scrolls as the box of v does, and a window too small for a box shows none', () => {
+  const world = connectWorld({ rows: 10 });
+  world.key('a');
+  assert.ok(boxRows(world)[0].includes(' 1-6 of 9 '));
+  assert.equal(world.lines().at(-1), ' ↑↓ PgUp PgDn scroll · a or Esc close');
+  world.key('end');
+  assert.ok(boxRows(world)[0].includes(' 4-9 of 9 '));
+  world.key('home', 'down');
+  assert.ok(boxRows(world)[0].includes(' 2-7 of 9 '));
+  world.term.size = { columns: 19, rows: 10 };
+  world.term.handlers.onResize(world.term.size);
+  world.clock.flush();
+  assert.ok(!world.text().includes('╭'));
+  world.key('q');
+  assert.ok(!world.text().includes('stop ksproxy'), 'the box still takes the keys, as that of v');
+  world.key('a', 'q');
+  assert.ok(world.lines().at(-1).startsWith(' stop ksproxy'));
+});
+
+test('the box of a: rows that come meanwhile are on the screen after it, a question takes its place until the answer, and Ctrl-C stops', async () => {
+  const world = connectWorld({ rows: 24 });
+  world.key('a');
   world.row(1, call(), 'a row of that time');
-  world.key('enter');
+  world.key('esc');
   assert.ok(world.text().includes('a row of that time'));
-  world.key('c');
+  world.key('a');
   const answer = world.screen.terminal.ask('Passphrase: ');
-  assert.equal(world.term.paged, false, 'the question is on the full screen');
   world.clock.flush();
   assert.equal(world.lines().at(-1), ' Passphrase: ');
+  assert.ok(!world.text().includes('╭'), 'the question is on the screen');
   world.key('s', 'enter');
   assert.deepEqual(await answer, { value: 's' });
-  assert.ok(world.lines().at(-1).includes('q quit'), 'the screen, not the page, follows the question');
-  // The keys are those of the screen again, not those of the page that the question ended.
-  world.key('q');
-  assert.ok(world.lines().at(-1).includes('stop ksproxy'), world.lines().at(-1));
+  world.clock.flush();
+  assert.ok(boxRows(world)[0].includes('Connect an agent'), 'the box is back after the answer, as that of v');
+  assert.equal(world.lines().at(-1), ' a or Esc close');
   world.key('esc');
   let stopped = 0;
   world.proc.on('SIGINT', () => { stopped += 1; });
-  world.key('c', 'ctrl-c');
+  world.key('a', 'ctrl-c');
   assert.equal(stopped, 1);
   assert.equal(world.term.state, 'closed');
-});
-
-test('the page of c: when the way back ends the screen, the question that ended the page is cancelled', async () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
-  world.screen.connect({ local: 'x' });
-  world.key('c');
-  world.term.back = () => world.term.handlers.onEnd(new Error('gone'));
-  let settled = null;
-  world.screen.terminal.ask('Passphrase: ').then((result) => { settled = result; });
-  await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual(settled, { cancelled: true });
 });
 
 // A target whose rules are longer than the box of a screen of 24 rows.
@@ -1046,7 +1074,6 @@ function longBox(options = {}) {
   world.key('tab', 'v');
   return world;
 }
-const boxRows = (world) => world.lines().slice(world.lines().findIndex((line) => line.includes('╭')), world.lines().findIndex((line) => line.includes('╰')) + 1);
 const countOf = (world) => / (\d+-\d+ of \d+) /.exec(boxRows(world)[0])?.[1];
 
 test('a box scrolls by a row, by the rows in view, to the end and back; the list and the log behind stay where they are', () => {
