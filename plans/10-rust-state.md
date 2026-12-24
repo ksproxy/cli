@@ -1,6 +1,10 @@
 # 10. ksproxy in Rust: the state at the pause of 2026-12-24
 
-**Going on again since 2026-12-24, about 11:00 UTC (the owner: "continue rust").** It was paused earlier that day ("let handoff rust and pause"). Three sessions work on "What the next session does first" below: a trunk and join session (Sonnet), an Opus review of the `rust-musl` mends and of `rust-cases`, and an Opus session for the rest of review 2. Step 5 still needs his yes for each part. His order of work now: the features of plans 14 and 13 first, in the Node version of today.
+**Going on again since 2026-12-24, about 11:00 UTC (the owner: "continue rust").** It was paused earlier that day ("let handoff rust and pause"). Three sessions work on "What the next session does first" below: a trunk and join session (Sonnet), an Opus review of the `rust-musl` mends and of `rust-cases`, and an Opus session for the rest of review 2. Step 5 still needs his yes for each part.
+
+**No Mac job for now (the owner, 2026-12-24: "let dont run te test on mac right now, before release only").** `rust.yml` runs Linux only on a push to `rust`; the macOS job is started by hand before a release. The Mac copy (`rust/mac-tmp.sh`) stays in the local gate. Not proven on a real Mac until then: the `file_limits` mend (a11fb739), the key of the web page under the macOS sandbox, the ssh question helper test.
+
+**Where Node 24 and Node 26 differ, Rust matches Node 26.15.1,** the Node inside the released program (the main session's choice, told to the owner on 2026-12-24; he has not objected). His order of work now: the features of plans 14 and 13 first, in the Node version of today.
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 
