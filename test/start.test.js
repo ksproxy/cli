@@ -537,9 +537,9 @@ test('one session prints the standard lines, reports DOWN and UP, and closes wit
     assert.ok(!/\u001b/.test(run.out.stdout + run.out.stderr), 'no colour when not a terminal');
 
     fs.rmSync(s.sockets[0]);
-    await waitFor(() => /ssh {3}web1 {8}DOWN {14}connection lost$/m.test(run.out.stderr), 10000, 'the DOWN line');
+    await waitFor(() => /ssh {3}web1 {8}DOWN$/m.test(run.out.stderr), 10000, 'the DOWN line');
     fs.writeFileSync(s.sockets[0], '');
-    await waitFor(() => /ssh {3}web1 {8}UP {16}connection is back$/m.test(run.out.stderr), 10000, 'the UP line');
+    await waitFor(() => /ssh {3}web1 {8}UP$/m.test(run.out.stderr), 10000, 'the UP line');
     assert.equal((run.out.stderr.match(/DOWN/g) ?? []).length, 1, 'one DOWN only');
 
     run.child.kill('SIGINT');

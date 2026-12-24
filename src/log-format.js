@@ -194,6 +194,10 @@ function jsonLine(owner, entry) {
   return sanitizeForTerminal(JSON.stringify({ project: owner, ...rest }));
 }
 
+// The events of a target whose line says UP or DOWN. Without verbose the default line ends after that word; the text
+// stays in the log file, and every other format gives it.
+const BARE_EVENTS = new Set(['target_up', 'target_recovered', 'target_down']);
+
 // A printer of log lines for one project (null for the default), of a run with several projects or one. setNames gives
 // the widths of project, target and name; before it is called they are the smallest ones. maxName is the widest that
 // the name column gets, which a caller can lift. line builds the line of an entry, or null for an event that has no
@@ -201,7 +205,8 @@ function jsonLine(owner, entry) {
 // instead of the one built from the entry. said builds the line that a target says, never coloured and never cut but at
 // the width that it gets, in the default format when the pattern has no command. With json each line is one JSON object, never cut and never
 // coloured: the entry as the file holds it, cut by clipEntry, or { ts, event said, kind, target, message } for a said
-// line. ruleText, for verbose, finds the text of the rule of a newer call line (ruleShown of src/audit.js).
+// line. ruleText, for verbose, finds the text of the rule of a newer call line (ruleShown of src/audit.js). Without
+// verbose, a default line of a target ends after UP or DOWN (BARE_EVENTS).
 export function makeLogPrinter({
   format, project = null, several = false, verbose = false, maxName = MAX_NAME, ruleText,
 }) {
@@ -220,6 +225,7 @@ export function makeLogPrinter({
       const fields = logFields(entry, { ...options, id: idOf(entry) });
       if (fields === null) return null;
       if (format.json) return jsonLine(owner, clipEntry(entry));
+      if (!verbose && format.parts === DEFAULT_FORMAT.parts && BARE_EVENTS.has(entry.event)) fields.command = '';
       const max = Number.isInteger(width) && width >= 2 ? width : DEFAULT_WIDTH;
       const given = name === undefined || name === null ? undefined : sanitizeForTerminal(name);
       return render(piecesOf(partsFor(format.parts, showId), fields, widths, given), max, color);

@@ -323,7 +323,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 - **The words of the command line** are only words of ksproxy and of you: `sqlite3`, its fixed flags and the file come from the kind and the inventory. `file` is already limited to plain characters, so each shell on the way reads it as it is written.
 - **The trial** runs before anything of this machine is reached. The audit log entry `target_opening` ends with `, through web1`.
-- **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again.
+- **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - **Run limits.** With jumps each run is a full ssh login on every hop after the first server. The time limit and the output limit are those of every kind: the output limit stops the `ssh` of the run. `at most 6 runs may be open at once for one target` and `at most 8 runs and connections with jumps may be open at once over one shared connection`.
 - **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there ended with code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after Ns` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
 - **Trial: program not found.** `sqlite3 was not found on the server` (exit code 127 and a first line of error that names `sqlite3` and says `not found`). Any other code 127, such as `ssh` missing on a jump server or a `sqlite3` that cannot load its libraries, gives its first line.
@@ -384,7 +384,7 @@ restrict,command="ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o ConnectTime
 
 The health check asks the shared connection of a target first, on every round. While that check fails:
 
-- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target.
+- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - **A new call is refused** with `the connection to this target is down`, and new connections to its loopback port are closed at once. A running call fails with its client's own error.
 
 > [!IMPORTANT]

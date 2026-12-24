@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A `DOWN` or `UP` line of `start` ends after the word.** The reason, and any text behind `UP`, shows with `-v`. It stays in the log file, in `ksproxy log`, on the web page and in the box of the target of `start --interactive`. See [the log](docs/COMMANDS.md#the-log).
+
 ## [0.28.0] - 2026-12-23
 
 ### Changed

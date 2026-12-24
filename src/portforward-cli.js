@@ -322,8 +322,9 @@ export async function portforwardCommand(plan, env, host = {}) {
   const runs = [];
   let healthTimer = null;
   const names = chosen.flatMap(({ project, forwards }) => chosenNames(project, selectionOf(forwards)));
+  // portforward has no -v: with verbose its DOWN and UP lines keep their text, which is the only place that says why.
   const printers = new Map(chosen.map(({ project }) => {
-    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project, several });
+    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project, several, verbose: true });
     printer.setNames(names);
     return [project, printer];
   }));
@@ -391,7 +392,7 @@ export async function portforwardCommand(plan, env, host = {}) {
       await stopped;
     }
     // The lines of the end belong to the whole run, not to one project.
-    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project: null });
+    const printer = makeLogPrinter({ format: DEFAULT_FORMAT, project: null, verbose: true });
     printer.setNames(names);
     const shape = logOptionsFor(proc.stderr, env);
     say(printer.line({ ts: new Date().toISOString(), event: 'session_closing', message: closeReason }, shape));

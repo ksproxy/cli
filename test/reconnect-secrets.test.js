@@ -718,7 +718,7 @@ test('a reconnect whose new value is short: the command prints UP on stdout alon
   ]);
   // The terminal of start says UP, and no warning.
   const lines = run.proc.stderr.text.slice(offset).split('\n').filter(Boolean).map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
-  assert.equal(lines.at(-1), 'agn a1 UP the a1 box, 1 rule');
+  assert.equal(lines.at(-1), 'agn a1 UP');
   assert.deepEqual(lengthsOf('a1'), ['bad-value'.length, SHORT.length]);
   // The next reconnect with a value that is not short sends nothing more than its result.
   fs.writeFileSync(valueFile, 'good-value');

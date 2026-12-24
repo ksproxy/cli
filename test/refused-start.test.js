@@ -158,7 +158,7 @@ test('one DOWN line with a fixed reason: the call that meets the refusal, then h
   state.refusing = true;
   assert.deepEqual(await call(w, 'cloudflare'), metRefusal('cloudflare'));
   // The line is there when the answer comes, not at the next health round.
-  const line = /mcp +cloudflare +DOWN +the server refused the token$/;
+  const line = /mcp +cloudflare +DOWN$/;
   assert.equal(lineCount(run.proc.stderr.text, line), 1);
   assert.deepEqual(downs(w, 'cloudflare').map((entry) => [entry.kind, entry.message]), [['mcp', TOKEN_REFUSED]]);
   await rounds(other.server, 3);
@@ -249,7 +249,7 @@ test('a ping that meets the refusal: one DOWN line, also when the target was alr
   assert.equal(server.requests().length, sent, 'no ping after the refusal');
   assert.equal(downs(w, 'cloudflare').length, 2);
   assert.deepEqual(backs(w, 'cloudflare'), []);
-  assert.equal(lineCount(run.proc.stderr.text, /mcp +cloudflare +DOWN +the server refused the token$/), 1);
+  assert.equal(lineCount(run.proc.stderr.text, /mcp +cloudflare +DOWN$/), 2, 'the failed ping, then the refusal');
   assert.deepEqual(await call(w, 'cloudflare'), refusedAtOnce('cloudflare'));
   assert.equal(sessionOf(w).targets[0].reason, TOKEN_REFUSED);
   run.proc.emit('SIGINT');
@@ -415,7 +415,7 @@ test('the core: a refusal while the session is written, before or after session.
     assert.deepEqual(downs(w, name).map((entry) => entry.message), [TOKEN_REFUSED]);
     const downAt = audit.findIndex((entry) => entry.event === 'target_down' && entry.target === name);
     assert.ok(downAt > started, 'the DOWN line comes after session_start');
-    assert.equal(lineCount(run.proc.stderr.text, new RegExp(`rfs +${name} +DOWN +the server refused the token$`)), 1);
+    assert.equal(lineCount(run.proc.stderr.text, new RegExp(`rfs +${name} +DOWN$`)), 1);
     assert.deepEqual(await callTool('rfs_call', { target: name, command: 'ping' }, w.env), refusedAtOnce(name, 'rfs'));
   }
   // The health loop passes over both items: three rounds probe plain only, and no UP comes.

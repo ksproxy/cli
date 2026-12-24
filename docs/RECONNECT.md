@@ -34,7 +34,7 @@ ksproxy reconnect [--project NAME] TARGET
 
 Nothing to set up: `ksproxy start` must run, and the command works from any other terminal.
 
-1. Look at the terminal of `start`. A target that fails shows `DOWN` with a reason.
+1. Look at the terminal of `start`. A target that fails shows `DOWN`. `ksproxy log` shows the reason, and so does the line of `start -v` ([the log](COMMANDS.md#the-log)).
 2. Fix the cause. For a token that the store keeps, run `ksproxy secrets set NAME`.
 3. Connect the target again:
 
@@ -45,7 +45,7 @@ Nothing to set up: `ksproxy start` must run, and the command works from any othe
 4. Read the result line: `ssh web1 UP` (exit 0), a `WARN` line such as `mcp cloudflare WARN review is off: the review service is not running` (also exit 0, as the target is open), or a `SKIPPED` line (exit 1).
 
 ```
-19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start)
+19:02:41  mcp   cloudflare  DOWN              the server refused the token   (terminal of start -v)
 
 $ ksproxy secrets set CLOUDFLARE_API_TOKEN                                (another terminal)
 remembered CLOUDFLARE_API_TOKEN, ab***z
@@ -166,7 +166,7 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 > [!IMPORTANT]
 > `OPENING` shows the description and never the connection. When a step fails inside `start`, the error itself is not shown.
 
-The terminal of `start` shows the same lines as at `start`, after its table:
+The terminal of `start` shows the same lines as at `start`, after its table. This is `start -v`: without it the `UP` line ends after `UP`.
 
 ```text
 19:03:10  mcp   cloudflare  REOPEN            the owner asked to connect this target again

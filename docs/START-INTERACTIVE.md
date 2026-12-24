@@ -39,7 +39,7 @@ ksproxy start --all --interactive
  mcp   DOWN     wiki    team wiki          5 of 9 tools
  ──────────────────────────────────────────────────────────────────────────────
   3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime
-            14:20:03  mcp   wiki    DOWN              the MCP server did not answer …
+            14:20:03  mcp   wiki    DOWN
   8e21d0f4  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
@@ -145,7 +145,7 @@ ksproxy start --all --interactive
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >
-> What a program or a server says, such as the reason of a `DOWN` row, shows as `start` shows it. It can name a host.
+> What a program or a server says, such as the reason of a `DOWN` target in its box, shows as `start -v` shows it. It can name a host.
 >
 > Nothing the agent sends can reach a key or a question: every text of the agent or of a server is cleaned as the lines of `start` are.
 

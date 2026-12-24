@@ -468,7 +468,7 @@ test('a hostile server never stops start or another target, and its secret reach
   assert.deepEqual(await call(world, 'bad', 'get_issue', { issue_key: 'A-1' }), {
     text: 'exit code: 1\n--- stderr ---\nthe MCP server stopped (exit 5)', isError: true,
   });
-  await waitFor(() => /mcp +bad +DOWN +the MCP server stopped \(exit 5\)\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+  await waitFor(() => /mcp +bad +DOWN\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
   assert.match(run.proc.stderr.text, /mcp +bad {27}the MCP server stopped \(exit 5\); the target is down\n/);
   assert.match(run.proc.stderr.text, /mcp +bad {27}stderr: noise noise .*\n/);
   assert.match(run.proc.stderr.text, /stderr: \[hidden\]\n/);

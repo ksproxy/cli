@@ -167,7 +167,7 @@ const linesFrom = (run, offset) => run.proc.stderr.text.slice(offset).split('\n'
   .map((line) => line.replace(/^\d\d:\d\d:\d\d +/, '').replace(/ +/g, ' '));
 // The lines of one reconnect of name in the terminal of start: REOPEN, the result UP with the description and the count
 // (no OPENING: agn is not slow, and the connection is only in the audit log), then what follows it.
-const reopened = (name, ...rest) => [`agn ${name} REOPEN ${C12}`, `agn ${name} UP the ${name} box, 1 rule`, ...rest];
+const reopened = (name, ...rest) => [`agn ${name} REOPEN ${C12}`, `agn ${name} UP`, ...rest];
 const nonceOf = (name) => againControl.opened.filter((o) => o.name === name).at(-1).nonce;
 const reached = (name) => ({ text: `exit code: 0\n--- stdout ---\n${name} reached ${nonceOf(name)}`, isError: false });
 // The key never leaves start: not in a line, an audit entry or a file of the session folder.

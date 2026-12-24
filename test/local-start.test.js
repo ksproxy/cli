@@ -322,7 +322,7 @@ test('the health check reports a folder that disappears and one that comes back'
   inventory.local[0].cwd = folder;
   fs.writeFileSync(inventoryFile, JSON.stringify(inventory));
 
-  const run = launch(world, { local: ['infra'] });
+  const run = launch(world, { local: ['infra'], verbose: true });
   await ready(run);
   fs.rmSync(folder, { recursive: true });
   await waitFor(() => /loc {3}infra +DOWN +folder is gone\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');

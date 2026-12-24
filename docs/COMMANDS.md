@@ -99,7 +99,24 @@ pg    shop-db     OK        user: plain; password: bash, not run (start and doct
 
 On a terminal, `start` and `ksproxy log` put the id of the call before each row, and `start` shows a call at once ([ids and STARTED rows](#ids-and-started-rows)). The lines above are what a pipe or a file gets.
 
-`start -v` adds to those lines:
+**`DOWN` and `UP` lines.** Without `-v`, `start` ends such a line after the word:
+
+```text
+14:02:10  mcp   docs     DOWN
+```
+
+With `start -v` the line has the reason behind it:
+
+```text
+14:02:10  mcp   docs     DOWN              the MCP server did not answer server/discover
+```
+
+- **Every kind.** That holds for every target and every port for yourself of `start`, and for the text behind `UP` too: the description and the count, or what came back.
+- **Other lines keep their text** without `-v`: `SKIPPED`, `WARN`, `REVIEW`, `REOPEN` and the rest. The table of `start` is as it is.
+- **Where the reason stays without `-v`.** The log file, `ksproxy log`, the [web page](WEB-PAGE.md) and, on the [screen](START-INTERACTIVE.md), the box of the target (`v` in the table).
+- **Not changed:** `ksproxy log`, which always shows the text, a `--log-format` pattern, `json` and `ksproxy portforward`.
+
+`start -v` also adds:
 
 - **A call line** ends with the rule that allowed it and the bytes of its output.
 - **A line for each request to an MCP server** of an open `mcp` target: the step, the HTTP status, the milliseconds and the outcome. It shows in the `start` terminal only. See [the requests of an `mcp` target](kinds/mcp.md#see-the-requests--v).
@@ -119,7 +136,7 @@ On a terminal, `start` and `ksproxy log` show the id of each call in the first c
 3f9a1c0b  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
 9d04e7a2  14:20:09  ssh   web1    STARTED           tail -n 200 /var/log/nginx/error.log
 c51b8f3e  14:20:11  ssh   web1    DENIED            reboot  [not on allowlist]
-          14:20:30  mcp   github  DOWN              the MCP server did not answer server/discover
+          14:20:30  mcp   github  DOWN
 ```
 
 The `STARTED` row of `9d04e7a2` then becomes, in place:
