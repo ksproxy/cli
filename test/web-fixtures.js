@@ -171,6 +171,9 @@ export const FULL = {
     block: ['select * from secrets'],
     review: review(51),
   }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', port: 1522, service: 'ERPPDB1', userEnv: 'ORA_USER', passwordEnv: 'ORA_PASS', readOnly: false, description: 'erp database',
+  }],
   mongodb: [{
     name: 'mongo',
     uriEnv: 'MONGO_URI',
@@ -236,6 +239,9 @@ export const MINIMAL = {
     name: 'my', host: '192.0.2.24', database: 'billing', user: 'reader', passwordEnv: 'MY_PASS',
   }],
   sqlite: [{ name: 'lite', file: '/srv/data/app.db' }],
+  oracle: [{
+    name: 'ora', host: '192.0.2.26', service: 'ERPPDB1', user: 'reader', passwordEnv: 'ORA_PASS',
+  }],
   mongodb: [{ name: 'mongo', uriEnv: 'MONGO_URI', database: 'shop' }],
   kafka: [{ name: 'events', bootstrap: '192.0.2.25:9092' }],
   mcp: [{ name: 'jira', command: ['/usr/local/bin/jira-mcp'] }, { name: 'remote', url: 'https://web1.example.com/mcp' }],

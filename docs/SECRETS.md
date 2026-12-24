@@ -209,6 +209,7 @@ cmd   report      FAIL              REPORT_TOKEN: the command failed (exit code 
 | `kubernetes` | `kubeconfig` |
 | every `tunnel` (`kubernetes`, the service kinds, `portforwards`) | `tunnel.credentials.password`, `tunnel.credentials.identityFile` |
 | `postgres`, `mysql`, `redis` | `uri`, `user`, `password` |
+| `oracle` | `user`, `password` |
 | `mongodb` | `uri` |
 | `elasticsearch` | `user`, `password`, `apiKey` |
 | `rabbitmq` | `user`, `password` |

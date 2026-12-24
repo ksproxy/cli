@@ -1,6 +1,6 @@
 # The SQL kinds
 
-What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [sqlite](kinds/sqlite.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
+What `postgres`, `mysql`, `oracle` and `sqlite` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
 
 **Contents**
 
@@ -19,15 +19,15 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 - **One statement per call.** ksproxy cuts it into words, matches them against `allow`, and refuses what no rule allows.
 - **Rules match words, not meaning.** The rights of the database user are the real boundary.
 - **Fixed refusals come first.** Some statements need a rule that names them. A reviewer never lifts them.
-- **Same rules, three dialects.** Only the quotes, the client and the lists of fixed refusals differ.
+- **Same rules, four dialects.** Only the quotes, the client and the lists of fixed refusals differ.
 
-| | `postgres` | `mysql` | `sqlite` |
-|---|---|---|---|
-| Word for `ksproxy check` | `pg` | `mysql` | `sqlite` |
-| Tool | `postgres_query` | `mysql_query` | `sqlite_query` |
-| Client | `psql` | `mysql` or `mariadb` | `sqlite3` |
-| A string | `'...'` | `'...'` and `"..."` | `'...'` |
-| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."`, `` `...` `` or `[...]` |
+| | `postgres` | `mysql` | `oracle` | `sqlite` |
+|---|---|---|---|---|
+| Word for `ksproxy check` | `pg` | `mysql` | `oracle` | `sqlite` |
+| Tool | `postgres_query` | `mysql_query` | `oracle_query` | `sqlite_query` |
+| Client | `psql` | `mysql` or `mariadb` | `sqlplus` | `sqlite3` |
+| A string | `'...'` | `'...'` and `"..."` | `'...'` and `N'...'` | `'...'` |
+| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."` | `"..."`, `` `...` `` or `[...]` |
 
 > [!WARNING]
 > A rule opens what its words say, and no more. Give the database user only the rights the agent needs. A rule is the second guard, not the first.
@@ -100,7 +100,7 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 ## Dialects that no kind uses yet
 
-The reader also knows the dialects below. No target can use them yet.
+The reader also knows the dialects below. Of these, a target can use only `oracle`, the dialect of the [oracle kind](kinds/oracle.md).
 
 | | `cql` | `tsql` | `oracle` |
 |---|---|---|---|

@@ -432,6 +432,8 @@ const naming = (of) => ({
   mysql: [{
     name: 'crm-db', host: 'crm.example.com', database: 'crm', user: 'agent_ro', passwordEnv: 'CRM_DB_PASSWORD', tls: 'verify', caFile: of('my-ca'),
   }],
+  // An oracle target names no file.
+  oracle: [],
   kafka: [{ name: 'events', bootstrap: 'kafka1.example.com:9093', clientConfig: of('client') }],
   portforwards: {
     ssh: [{

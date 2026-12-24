@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A new kind `oracle`:** one SQL statement at a time on an Oracle database, through `sqlplus` of Oracle Instant Client (`KSPROXY_SQLPLUS`). Read-only by default. No TLS yet; a `tunnel` encrypts the way. See [docs/kinds/oracle.md](docs/kinds/oracle.md).
+
 ## [0.28.0] - 2026-12-23
 
 ### Changed

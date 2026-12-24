@@ -1,0 +1,216 @@
+import { randomBytes } from 'node:crypto';
+import { AllowError, markedWith, readerTrace } from '../../allowlist.js';
+import { InventoryError } from '../../checks.js';
+import { sqlplusBin } from '../../paths.js';
+import { jsonForms } from '../shared.js';
+import {
+  blockRuleWarnings, blockedStatement, decideStatement, sqlServiceKind, statementFieldWarnings, writesData,
+} from '../engines/sql-service.js';
+import {
+  ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, readStatement, sqlRuleWarnings,
+} from '../engines/sql.js';
+
+// Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
+// nor the statement is on a command line. The connection is plain: the listener of a TCPS server asks for a second TLS
+// handshake on the same connection, which a relay that only passes bytes cannot make.
+
+const DIALECT = 'oracle';
+const SERVICE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const MAX_PASSWORD_BYTES = 1024;
+const BAD_PASSWORD = /["\r\n\0]/;
+const NO_TLS = 'oracle targets have no TLS in this version; leave out';
+// The settings of a call, sent before CONNECT and again after it: glogin.sql of the program's folder runs after each
+// CONNECT and can change any of them.
+const SETTINGS = [
+  'SET DEFINE OFF', 'SET CMDSEP OFF', 'SET SQLTERMINATOR ";"', 'SET MARKUP CSV ON QUOTE ON', 'SET NUMWIDTH 50', 'SET NUMFORMAT TM9', 'SET LONG 32000',
+  'SET LONGCHUNKSIZE 32000', 'SET TAB OFF', 'SET PAGESIZE 0', 'SET TRIMOUT ON', 'SET FEEDBACK 6',
+];
+// Without the feedback, so that no "Transaction set." stands before the rows.
+const READ_ONLY = ['SET FEEDBACK OFF', 'SET TRANSACTION READ ONLY;', 'SET FEEDBACK 6'];
+// Read in place of the sqlnet.ora of any installation: names as host:port/service only, and no trace files.
+const SQLNET = 'NAMES.DIRECTORY_PATH=(EZCONNECT)\nDIAG_ADR_ENABLED=OFF\n';
+const MARK = 'ksproxy-done-';
+const MARK_LINE = /^ksproxy-done-[0-9a-f]{32}$/;
+const MARK_AT_END = /(^|\n)ksproxy-done-[0-9a-f]{32}\r?\n?\s*$/;
+const SERVER_CODE = /ORA-\d{5}/;
+
+// The statement as sqlplus gets it: one line that ends with one ";".
+const statementLine = (statement) => `${statement.trim().replace(/;$/, '').trimEnd()};`;
+
+const startsOnServer = (words) => ORACLE_SERVER_STARTS.some((start) => start.every((word, i) => words[i] === word));
+
+// The word by which a statement writes or locks, for a read-only target, or undefined: any first word but SELECT and
+// WITH, then FOR UPDATE, a function or procedure written after WITH, and what writesData finds. A statement that
+// sqlplus keeps for itself is refused before, on every target.
+function oracleWriting(words) {
+  if (!startsOnServer(words)) return undefined;
+  if (words[0] !== 'select' && words[0] !== 'with') return words[0];
+  if (forUpdateAt(words).length > 0) return 'for update';
+  const [routine] = inlineRoutineAt(words);
+  if (routine !== undefined) return `with ${words[routine[1]]}`;
+  return writesData(words) ? words[0] : undefined;
+}
+
+const rules = { findings: () => [], writing: oracleWriting, dialect: DIALECT };
+
+// What sqlplus would not run as it is read, on every target and whatever the rules say: a first word of its own, and a
+// line that is too long for it, which it drops or cuts. Gives an AllowError, or null.
+function sqlplusRefusal(words, statement) {
+  if (!startsOnServer(words)) {
+    return new AllowError(`"${words[0]}" does not start a statement that sqlplus sends to the database`, 'client command');
+  }
+  const bytes = Buffer.byteLength(statementLine(statement));
+  if (bytes <= ORACLE_LINE_BYTES) return null;
+  return new AllowError(`an oracle statement is at most ${ORACLE_LINE_BYTES} bytes with its ";", and this one is ${bytes}: sqlplus cannot read a longer line`, 'statement too long');
+}
+
+// The variable that lets sqlplus of the Instant Client find its libraries, which stand in the folder of the program.
+export function oracleProgramEnv(folder, platform = process.platform) {
+  return { [platform === 'darwin' ? 'DYLD_LIBRARY_PATH' : 'LD_LIBRARY_PATH']: folder };
+}
+
+// The whole run on the standard input. A failed statement or a failed CONNECT ends sqlplus at once, so that no later
+// line is read as something else (after an expired password it would read them as a new one). The mark, new for each
+// run, is printed only when sqlplus got as far as the statement (oraclePassed). HOME, TMPDIR and TNS_ADMIN are the
+// private folder of the call, which holds only sqlnet.ora. Through a tunnel sqlplus connects to its loopback address;
+// ":dedicated" keeps the server from sending the client to another address.
+export function oracleInvocation(target, statement, { password, tunnel }) {
+  const { host, port } = tunnel ?? target;
+  const readOnly = target.readOnly !== false;
+  const input = [
+    'WHENEVER SQLERROR EXIT FAILURE ROLLBACK',
+    'WHENEVER OSERROR EXIT FAILURE ROLLBACK',
+    ...SETTINGS,
+    `CONNECT ${target.user}/"${password}"@//${host}:${port}/${target.service}:dedicated`,
+    ...SETTINGS,
+    ...(readOnly ? READ_ONLY : []),
+    statementLine(statement),
+    `PROMPT ${MARK}${randomBytes(16).toString('hex')}`,
+    readOnly ? 'EXIT ROLLBACK' : 'EXIT COMMIT',
+    '',
+  ].join('\n');
+  return {
+    fixedArgs: ['-S', '-L', '-R', '3', '/nolog'],
+    words: [],
+    childEnv: { NLS_LANG: 'AMERICAN_AMERICA.AL32UTF8' },
+    folderPaths: { HOME: '.', TMPDIR: '.', TNS_ADMIN: '.' },
+    input,
+    files: { 'sqlnet.ora': SQLNET },
+  };
+}
+
+// A run passed when sqlplus ended with 0, the mark is the last line and no line outside a quoted value starts with
+// SP2-: an error of sqlplus itself ends with exit code 0. The output is CSV, where every value is in double quotes, a
+// quote in one is doubled, and a value may run over several lines.
+export function oraclePassed({ exitCode, stdout }) {
+  if (exitCode !== 0) return false;
+  let quoted = false;
+  let last = '';
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!quoted && line.startsWith('SP2-')) return false;
+    if (!quoted && line !== '') last = line;
+    else if (quoted) last = '';
+    if (line.split('"').length % 2 === 0) quoted = !quoted;
+  }
+  return !quoted && MARK_LINE.test(last);
+}
+
+// The output without the mark at its end and without the empty lines at its start.
+export function oracleCleanStdout(stdout) {
+  return stdout.replace(MARK_AT_END, '$1').replace(/^\n+/, '');
+}
+
+// Refuses, when the target opens, a password that the CONNECT line cannot hold.
+function passwordProblem(target, program, { secrets }) {
+  const password = secrets[target.passwordEnv];
+  if (!BAD_PASSWORD.test(password) && Buffer.byteLength(password) <= MAX_PASSWORD_BYTES) return {};
+  return {
+    error: 'sqlplus cannot take this password',
+    wayOut: `change the password of the user: sqlplus takes none with a double quote, a line end or a NUL, or over ${MAX_PASSWORD_BYTES} bytes`,
+  };
+}
+
+// The ORA- code of a failed check, which sqlplus prints on its standard output, where the verdict does not look.
+const serverCode = (target, program, result) => (result.exitCode === 0 ? null : SERVER_CODE.exec(result.stdout)?.[0] ?? null);
+
+function checkService(value, at) {
+  if (typeof value !== 'string' || !SERVICE.test(value)) {
+    throw new InventoryError(`${at}: must be 1 to 128 letters, digits, "_", "-" and ".", starting with a letter or a digit`);
+  }
+  return value;
+}
+
+const base = sqlServiceKind({
+  key: 'oracle',
+  label: 'ora',
+  word: 'oracle',
+  noun: 'oracle target',
+  countNoun: 'oracle target(s)',
+  title: 'Oracle',
+  dialect: DIALECT,
+  defaultPort: 1521,
+  sample: [{
+    name: 'erp-db',
+    host: 'erp-db.internal',
+    port: 1521,
+    service: 'ERPPDB1',
+    user: 'agent_ro',
+    passwordEnv: 'ERP_DB_PASSWORD',
+    description: 'erp database, read-only',
+    allow: ['select \\* from orders where order_id = *', 'select status from orders where order_id = *'],
+  }],
+  extraKeys: [],
+  extra: () => ({}),
+  databaseKey: 'service',
+  checkDatabase: checkService,
+  tls: { modes: [], byDefault: 'off', withCaFile: 'off' },
+  findings: rules.findings,
+  program: (target, env) => sqlplusBin(env),
+  programEnv: oracleProgramEnv,
+  invocation: oracleInvocation,
+  versionQuery: 'select banner from v$version',
+  serverIn: (stdout) => (/^"Oracle /m.test(stdout) ? 'oracle' : undefined),
+  doctorQuery: 'select 1 from dual',
+  doctorAdvice: serverCode,
+  clientFamily: passwordProblem,
+  passed: oraclePassed,
+  cleanStdout: oracleCleanStdout,
+  notHolding: [],
+  printedForms: (password) => jsonForms([password]),
+  notes: [
+    `- Oracle: write the statement on one line, at most ${ORACLE_LINE_BYTES} bytes with its \`;\`. \`$\` and \`#\` may stand inside a name (\`v$session\`). Only a statement that sqlplus sends to the database runs: no PL/SQL block and no command of sqlplus such as DESCRIBE. A read-only target takes SELECT and WITH only, without FOR UPDATE.`,
+    '- The result is CSV with a line of column names; a value may run over several lines.',
+  ],
+  tool: { name: 'oracle_query' },
+});
+
+export default {
+  ...base,
+  // The connection is plain, so an entry that asks for TLS is refused rather than opened without it.
+  validate(entry, where, ctx) {
+    for (const key of ['tls', 'caFile']) {
+      if (entry[key] === undefined) continue;
+      const tunnel = key === 'tls' ? ' (a "tunnel" encrypts the way to the server)' : '';
+      throw new InventoryError(`${where}: ${key}: ${NO_TLS} "${key}"${tunnel}`);
+    }
+    return base.validate(entry, where, ctx);
+  },
+  ruleWarnings(target) {
+    return [...sqlRuleWarnings(target.allow, DIALECT), ...statementFieldWarnings(target, rules), ...blockRuleWarnings(target, DIALECT)];
+  },
+  // As the shared kind decides, with the refusals of sqlplus and what oracle counts as writing on a read-only target.
+  decide(target, input) {
+    let words;
+    try {
+      words = readStatement(input, DIALECT);
+    } catch {
+      return base.decide(target, input);
+    }
+    const blocked = blockedStatement(words, target, DIALECT);
+    if (blocked !== null) return blocked;
+    const refusal = sqlplusRefusal(words, input);
+    if (refusal !== null) return markedWith({ allowed: false, reason: refusal.message, short: refusal.short }, () => readerTrace(refusal));
+    const { decision } = decideStatement(words, target, { ...rules, found: [] });
+    return { ...decision, argv: words };
+  },
+};

@@ -122,6 +122,7 @@ const KIND_FORMATS = {
   postgres: SQL,
   mysql: SQL,
   sqlite: { readOnly: asText },
+  oracle: { userEnv: asText, passwordEnv: asText, readOnly: asText },
   mongodb: { uriEnv: asText, writes: asText },
   kafka: { writes: asText },
   mcp: {
@@ -140,6 +141,7 @@ const DEFAULTS = {
   redis: { tls: false },
   postgres: { readOnly: true, tls: sqlTls },
   mysql: { readOnly: true, tls: sqlTls },
+  oracle: { readOnly: true },
   sqlite: { readOnly: true },
   mongodb: { writes: false },
   kafka: { writes: false },

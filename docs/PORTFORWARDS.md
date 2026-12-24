@@ -138,7 +138,7 @@ A target names a port forward with its field `portforward`.
 
 | Kind | What `portforward` does |
 |---|---|
-| `postgres`, `mysql`, `redis` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
+| `postgres`, `mysql`, `redis`, `oracle` | The target takes its host and port from `to`. `host` or `port` beside `portforward` is refused. |
 | `postgres`, `mysql`, `redis` with `credentials.uri` | The connection string names the server, and it must be the one of `to`, in any letter case. A string without a port has the usual port of the kind. |
 | `http`, `elasticsearch`, `rabbitmq`, `mongodb` | The target keeps its own address (the URL, or the host of the connection string). It must be the same as `to`, in any letter case. |
 | every other kind (`ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka`, `mcp`) | Refused. |

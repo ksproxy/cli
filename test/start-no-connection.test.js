@@ -453,6 +453,16 @@ const CASES = [
     opening: ['mys', 'myu'],
   },
   {
+    kind: 'oracle',
+    env: { NC_PASSWORD: SECRET, NC_USER: USER, [key('SQLPLUS')]: fixture('fake-sqlplus.js') },
+    targets: () => [{
+      name: 'ora', host: HOST, port: PORT, service: DB, user: USER, passwordEnv: 'NC_PASSWORD', ...SQL_RULES, tunnel: route(),
+    }, {
+      name: 'orau', host: HOST, port: PORT, service: DB, userEnv: 'NC_USER', passwordEnv: 'NC_PASSWORD', readOnly: false, allow: ['select ...', 'delete from x'],
+    }],
+    opening: ['ora', 'orau'],
+  },
+  {
     kind: 'redis',
     env: { NC_URI: `redis://${USER}:${SECRET}@${HOST}:${PORT}/3?connect_timeout=5` },
     port: () => stand.redis.port,
