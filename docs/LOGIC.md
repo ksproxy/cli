@@ -17565,7 +17565,7 @@ flowchart TD
 
 ## src/kinds/cassandra/index.js
 
-The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace` (`checkDatabase` takes none, and the target then has `keyspace` null), `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide`, `agentSection` and `openingMessage`, which leaves out `TLS off` and a keyspace that is null.
+The `cassandra` kind, for Cassandra and ScyllaDB: key `cassandra`, no flag, label `cass`, tool `cassandra_query`, built by `sqlServiceKind` with the dialect `cql`, the port 9042, `databaseKey` `keyspace` (`checkDatabase` takes none, and the target then has `keyspace` null), `program` from `cqlshBin`, `versionQuery` and `doctorQuery` `select release_version from system.local`, `tls` `require` or `verify` (`off` when left out, `verify` with a `caFile`), `relay` for every target whose `tls` is not `off`, `readOnlySetting` false, `writing` (the first word, unless it is `select`, `list`, `describe` or `desc`), `textLine` (the line of CQL, and for a target with no keyspace `- This target has no keyspace: write a table as keyspace.table.`), `cleanStdout` (drops the first line `WARNING: cqlsh was built against ...`), `clientFamily` (`checkCqlsh`), `printedForms` (`cqlshForms`) and no findings. The exported kind is that object with its own `decide` and `openingMessage`, which leaves out `TLS off` and a keyspace that is null.
 
 ### cqlshInvocation and checkCqlsh
 
@@ -17593,11 +17593,9 @@ flowchart TD
 
 `openingMessage` is the line of the SQL kinds without `, TLS off` at its end, and without `/null` for a target with no keyspace.
 
-### agentSection
-
-`agentSection` is the notes of the SQL kinds; for a target with no keyspace it adds `- This target has no keyspace: write a table as keyspace.table.` before the line about the output.
-
 ### ownRefusal and decide
+
+The read-only refusal is that of the SQL kinds, through `writing`.
 
 ```mermaid
 flowchart TD
@@ -17608,11 +17606,8 @@ flowchart TD
     O1 -->|"yes"| O2["a command of cqlsh, not CQL"]
     O1 -->|"no"| O3{"first word only the letters a to z?"}
     O3 -->|"no"| O4["a cql statement must start with a word of letters"]
-    O3 -->|"yes"| O5{"readOnly false, or select, list, describe or desc?"}
-    O5 -->|"no"| O6["can change data or the schema, needs readOnly false"]
-    O5 -->|"yes"| O7["none"]
-    O7 --> D3
-    O2 & O4 & O6 --> D5{"blockedStatement blocks it?"}
+    O3 -->|"yes"| D3
+    O2 & O4 --> D5{"blockedStatement blocks it?"}
     D5 -->|"yes"| D3
     D5 -->|"no"| D6["decideNamed with a check that always gives the refusal, with argv: never reviewed"]
 ```
@@ -17623,7 +17618,6 @@ Short reasons in the log:
 |---|---|
 | `client command` | a first word of `CQLSH_COMMANDS` |
 | `invalid statement` | a first word that is not only letters |
-| `read-only target` | a read-only target and a first word other than `select`, `list`, `describe` and `desc` |
 
 ## src/kinds/engines/sql.js
 

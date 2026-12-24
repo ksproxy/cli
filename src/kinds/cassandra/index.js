@@ -2,9 +2,7 @@ import { decideNamed, withAt } from '../../allowlist.js';
 import { cqlshBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
-import {
-  READ_ONLY_NEEDS, blockedStatement, checkDbName, sqlServiceKind,
-} from '../engines/sql-service.js';
+import { blockedStatement, checkDbName, sqlServiceKind } from '../engines/sql-service.js';
 import { readStatement } from '../engines/sql.js';
 
 // The first words that pass on a read-only target; the server has no read-only setting.
@@ -22,6 +20,8 @@ const UNWRITABLE = new RegExp(`^${PYTHON_SPACE}|${PYTHON_SPACE}$|[\\r\\n]`);
 const VERSION_WARNING = /^WARNING: cqlsh was built against [^\n]*\n/;
 const HELP_MS = 10000;
 const HELP_MAX_BYTES = 65536;
+const TEXT_LINE = '- One statement of CQL: a `;` only at the very end, no comments. Quote a string with single quotes and double a quote inside it, or write it between `$$`.';
+const NO_KEYSPACE = '- This target has no keyspace: write a table as keyspace.table.';
 
 // cqlsh with fixed options, the statement as one line of standard input with its ";", and the login in a private file
 // of the folder of the call. HOME is that folder, so cqlsh reads and moves no file of the real home. With tls ksproxy
@@ -98,6 +98,8 @@ const kind = sqlServiceKind({
   tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
   relay: (target) => target.tls !== 'off',
   readOnlySetting: false,
+  writing: (words) => (READ_WORDS.includes(words[0]) ? undefined : words[0]),
+  textLine: (target) => (target.keyspace === null ? `${TEXT_LINE}\n${NO_KEYSPACE}` : TEXT_LINE),
   cleanStdout: (stdout) => stdout.replace(VERSION_WARNING, ''),
   serverOf: () => undefined,
   clientFamily: checkCqlsh,
@@ -124,15 +126,11 @@ export function cqlshForms(value) {
   return [...new Set(printed)].filter((form) => form !== value);
 }
 
-// The refusal that the kind adds to those of the SQL kinds for the words of a statement, or null: a first word that is
-// not a word of letters or is a command of cqlsh, refused on every target, and on a read-only target a first word that
-// is not one of READ_WORDS.
-function ownRefusal(words, target) {
-  const [first] = words;
+// The refusal that the kind adds to those of the SQL kinds, on every target, for the words of a statement, or null: a
+// first word that is a command of cqlsh or not a word of letters.
+function ownRefusal([first]) {
   if (CQLSH_COMMANDS.includes(first)) return { reason: `"${first}" is a command of cqlsh, not CQL`, short: 'client command' };
-  if (!LETTERS.test(first)) return { reason: 'a cql statement must start with a word of letters', short: 'invalid statement' };
-  if (target.readOnly === false || READ_WORDS.includes(first)) return null;
-  return { reason: `"${first}" can change data or the schema, and this target is read-only`, short: 'read-only target', needs: READ_ONLY_NEEDS };
+  return LETTERS.test(first) ? null : { reason: 'a cql statement must start with a word of letters', short: 'invalid statement' };
 }
 
 // The decision of the SQL kinds, with ownRefusal before the rules and after the reader and the block list.
@@ -143,7 +141,7 @@ function decide(target, input) {
   } catch {
     return kind.decide(target, input);
   }
-  const refusal = ownRefusal(words, target);
+  const refusal = ownRefusal(words);
   if (refusal === null || blockedStatement(words, target, 'cql') !== null) return kind.decide(target, input);
   return { ...decideNamed(words, target.allow, () => withAt(refusal, [0])), argv: words };
 }
@@ -155,13 +153,4 @@ function openingMessage(target, ctx) {
   return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
 }
 
-const NO_KEYSPACE = '- This target has no keyspace: write a table as keyspace.table.';
-// The notes of the SQL kinds; for a target without a keyspace, how to write a table, before the last note.
-function agentSection(target) {
-  const notes = kind.agentSection(target);
-  return target.keyspace === null ? notes.replace('\n- The output stops', `\n${NO_KEYSPACE}\n- The output stops`) : notes;
-}
-
-export default {
-  ...kind, decide, openingMessage, agentSection,
-};
+export default { ...kind, decide, openingMessage };

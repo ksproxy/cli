@@ -256,6 +256,20 @@ test('the notes for the agent say how to write a table of a target without keysp
   assert.equal(cassandra.agentSection(validate()).includes(line), false);
 });
 
+test('the line of the agent notes about the statement is that of CQL, which allows $$', () => {
+  const text = cassandra.agentSection(validate());
+  assert.ok(text.includes('\n- One statement of CQL: a `;` only at the very end, no comments. Quote a string with single quotes and double a quote inside it, or write it between `$$`.\n'), text);
+  assert.doesNotMatch(text, /plain SQL/);
+  assert.equal(cassandra.decide(validate(), 'select * from t where a = $$x$$').allowed, true);
+});
+
+test('a rule that a read-only target refuses gets the warning of the SQL kinds', () => {
+  const warned = (rule, extra = {}) => cassandra.ruleWarnings(validate({ allow: [rule], ...extra }));
+  assert.equal(warned('begin batch ...').length, 1);
+  assert.deepEqual(warned('begin batch ...', { readOnly: false }), []);
+  for (const rule of ['select ...', 'list roles', 'describe tables', 'desc keyspaces']) assert.deepEqual(warned(rule), [], rule);
+});
+
 // A TLS server that answers one line with pong; its port and its CA file.
 async function server(t, dnsName) {
   const { cert, key } = selfSigned(dnsName);
