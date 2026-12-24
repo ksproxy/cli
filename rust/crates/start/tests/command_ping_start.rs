@@ -263,11 +263,12 @@ async fn the_ping_is_asked_at_ping_every_not_at_the_health_round() {
     let mut shop = shop(json!({}));
     shop.world.env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
     // Every 5 seconds of 400 ms: due after 2 s.
+    let began = Instant::now();
     let running = shop.launch(400);
     running.ready().await;
-    wait(1200).await;
-    assert_eq!(shop.runs().len(), 1);
     until("the ping of the timer", || shop.runs().len() >= 2).await;
+    // At the round it would have come after 200 ms. A slow machine makes it later, never earlier.
+    assert!(began.elapsed() >= Duration::from_millis(1800), "{:?}", began.elapsed());
     assert_eq!(running.stop().await.0, Ok(0));
 }
 
@@ -316,11 +317,18 @@ async fn after_three_reconnects_one_timer_pings_the_target() {
     for _ in 0..3 {
         assert!(shop.reconnect().await.0);
     }
+    let began = Instant::now();
     shop.clear();
-    // One timer of 500 ms gives at most 5 pings in 2.4 seconds; four timers would give about 16.
+    // One timer of 500 ms gives a ping in each 500 ms that went by, and one more; four timers would give four times as
+    // many. A busy machine takes longer than asked, so the time that went by is measured.
     wait(2400).await;
+    until("a ping", || !shop.runs().is_empty()).await;
     let count = shop.runs().len();
-    assert!((1..=6).contains(&count), "{count} pings");
+    let most = began.elapsed().as_millis() / 500 + 2;
+    assert!(
+        u128::try_from(count).expect("a count") <= most,
+        "{count} pings, at most {most}"
+    );
     assert_eq!(running.stop().await.0, Ok(0));
 }
 

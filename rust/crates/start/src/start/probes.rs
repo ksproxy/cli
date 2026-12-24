@@ -434,10 +434,17 @@ async fn a_reconnect_ends_the_ping_of_the_old_entry_and_one_timer_goes_on() {
     session.reconnect("shop").await;
     session.reconnect("shop").await;
     until("the old pings to end", || board.with("shop", |told| told.running) == 0).await;
+    let began = Instant::now();
     let before = board.asked("shop");
     wait(1000).await;
-    let in_a_second = board.asked("shop") - before;
-    assert!((1..=11).contains(&in_a_second), "one timer, not four: {in_a_second}");
+    until("a ping", || board.asked("shop") > before).await;
+    // One for each 100 ms that went by, which on a busy machine is more than the second asked for.
+    let count = board.asked("shop") - before;
+    let most = began.elapsed().as_millis() / 100 + 1;
+    assert!(
+        u128::try_from(count).expect("a count") <= most,
+        "one timer, not four: {count}, at most {most}"
+    );
     assert_eq!(board.with("shop", |told| told.most), 1);
     // The result of the ping that was ended is of the old entry: it says nothing.
     assert!(session.lines("shop", "DOWN").is_empty(), "{}", session.text());
