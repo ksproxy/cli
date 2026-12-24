@@ -123,7 +123,7 @@ test('a target with only what it needs shows its needed fields: every default is
       port: 3306, readOnly: true, tls: 'prefer', client: 'mysql',
     },
     sqlite: { readOnly: true },
-    mssql: { port: 1433, readOnly: true, tls: 'verify' },
+    mssql: { port: 1433, readOnly: true },
     mongodb: { writes: false, joins: false },
     kafka: { writes: false },
     command: { args: [], env: {} },

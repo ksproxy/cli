@@ -19,6 +19,8 @@ const WRONG_PROGRAM = 'this sqlcmd is not Microsoft\'s Go sqlcmd 1.10.0 or newer
 const WRONG_PROGRAM_WAY = 'install Microsoft\'s sqlcmd (the Go version) 1.10.0 or newer, or name it in KSPROXY_SQLCMD';
 const FILE = 'query.sql';
 const READ_STARTS = ['select', 'with'];
+// The options of sqlcmd for each tls: -N true encrypts and checks the certificate unless -C is there.
+const TLS_ARGS = { off: ['-N', 'disable'], require: ['-N', 'true', '-C'], verify: ['-N', 'true'] };
 
 // Whether the answer to --version is that of a Go sqlcmd of LEAST_VERSION or newer. The ODBC sqlcmd has no --version.
 export function sqlcmdVersion(text) {
@@ -45,7 +47,7 @@ export function mssqlServer(value) {
 
 // sqlcmd with fixed options. The statement stands alone on the first line of a private file, so that nothing of it is on
 // a command line; the file then ends the batch and prints a marker (marker.js). -x turns the variables of sqlcmd off.
-// -N true encrypts, and checks the certificate unless -C is there. HOME is the working folder, so that no saved
+// TLS_ARGS gives the encryption of the tls of the target. HOME is the working folder, so that no saved
 // settings of sqlcmd are read, which would replace the password. Through a tunnel sqlcmd dials the tunnel and logs in
 // and checks the certificate under the real name (--server-name). SSL_CERT_FILE names the CA file of the target, else
 // the bundle of the extra CAs.
@@ -55,7 +57,7 @@ export function sqlcmdInvocation(target, statement, { password, tunnel, caBundle
   return {
     fixedArgs: [
       '-S', `tcp:${host},${port}`, '-U', target.user, '-d', target.database, '-x', '-b', '-l', '5',
-      '-N', 'true', ...(target.tls === 'require' ? ['-C'] : []), ...(tunnel === undefined ? [] : ['--server-name', target.host]),
+      ...TLS_ARGS[target.tls], ...(tunnel === undefined ? [] : ['--server-name', target.host]),
       '-k', '1', '-s', '0x1F', '-y', '0', '-i', FILE,
     ],
     words: [],
@@ -123,7 +125,8 @@ const kind = sqlServiceKind({
   invocation: sqlcmdInvocation,
   versionQuery: 'select @@version',
   serverIn: mssqlServer,
-  tls: { modes: ['verify', 'require'], byDefault: 'verify', withCaFile: 'verify' },
+  // "off" is what an entry without tls and caFile gets; it is no value that an entry can write.
+  tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
   readOnlySetting: false,
   passed,
   cleanStdout,

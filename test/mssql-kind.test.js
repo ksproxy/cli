@@ -62,12 +62,13 @@ test('mssql is a brokered kind without a flag and meets the contract', () => {
   assert.deepEqual([mssql.label, mssql.word, mssql.brokered], ['ms', 'mssql', true]);
 });
 
-test('an entry has port 1433, read-only and TLS verify when it names none', () => {
+test('an entry has port 1433, read-only and no TLS when it names none', () => {
   assert.deepEqual(one({}), {
-    kind: 'mssql', name: 'orders', host: 'db1.example.com', port: 1433, database: 'orders', user: 'agent_ro', passwordEnv: 'ORDERS_DB_PASSWORD', readOnly: true, tls: 'verify', caFile: null, description: '', allow: ['select ...'], block: [],
+    kind: 'mssql', name: 'orders', host: 'db1.example.com', port: 1433, database: 'orders', user: 'agent_ro', passwordEnv: 'ORDERS_DB_PASSWORD', readOnly: true, tls: 'off', caFile: null, description: '', allow: ['select ...'], block: [],
   });
   assert.equal(one({ caFile: '/etc/ca.pem' }).tls, 'verify');
   assert.equal(one({ tls: 'require' }).tls, 'require');
+  assert.equal(one({ tls: 'verify' }).tls, 'verify');
 });
 
 test('an entry takes verify and require only, and a host is one name or address', () => {
@@ -76,7 +77,8 @@ test('an entry takes verify and require only, and a host is one name or address'
     assert.equal(err.message, message);
     return true;
   });
-  refused({ tls: 'prefer' }, 'mssql "orders": tls: must be "verify" or "require"');
+  for (const tls of ['prefer', 'off', 'disable']) refused({ tls }, 'mssql "orders": tls: must be "verify" or "require"');
+  refused({ tls: 'require', caFile: '/etc/ca.pem' }, 'mssql "orders": caFile: is used only with "tls": "verify"; this target has "tls": "require"');
   const host = 'mssql "orders": host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"';
   refused({ host: 'db1\\SQLEXPRESS' }, host);
   refused({ host: 'db1,1433' }, host);
@@ -87,7 +89,7 @@ test('the run of a call: the arguments, the file and the environment', async () 
   const env = { ...world(), SQLCMDSERVER: 'other.example.com', SQLCMDINI: '/x', LANG: 'C' };
   const got = await seen(one({}), 'select name from dbo.t;', { env });
   assert.deepEqual(got.argv, [
-    '-S', 'tcp:db1.example.com,1433', '-U', 'agent_ro', '-d', 'orders', '-x', '-b', '-l', '5', '-N', 'true',
+    '-S', 'tcp:db1.example.com,1433', '-U', 'agent_ro', '-d', 'orders', '-x', '-b', '-l', '5', '-N', 'disable',
     '-k', '1', '-s', '0x1F', '-y', '0', '-i', 'query.sql',
   ]);
   const lines = got.text.split('\n');
@@ -112,17 +114,29 @@ test('each call has a marker of its own', async () => {
   assert.notEqual(markers[0], markers[1]);
 });
 
+test('each tls gives sqlcmd its own options: none disables encryption, require skips the check, verify checks', async () => {
+  const options = async (extra) => {
+    const got = await seen(one(extra), 'select 1', { opened: { caBundle: '/tmp/bundle.pem' } });
+    return [got.argv.slice(got.argv.indexOf('-N'), got.argv.indexOf('-k')), got.env.SSL_CERT_FILE];
+  };
+  assert.deepEqual(await options({}), [['-N', 'disable'], undefined]);
+  assert.deepEqual(await options({ tls: 'require' }), [['-N', 'true', '-C'], undefined]);
+  assert.deepEqual(await options({ tls: 'verify' }), [['-N', 'true'], '/tmp/bundle.pem']);
+  assert.deepEqual(await options({ caFile: '/etc/ca.pem' }), [['-N', 'true'], '/etc/ca.pem']);
+  assert.equal(mssql.openingMessage(one({})), 'agent_ro@db1.example.com:1433/orders, read-only, TLS off');
+});
+
 test('require adds -C, a tunnel dials the loopback address under the real name, a CA file goes in SSL_CERT_FILE', async () => {
   const required = await seen(one({ tls: 'require', port: 1500 }), 'select 1');
   assert.deepEqual(required.argv.slice(1, 2), ['tcp:db1.example.com,1500']);
   assert.deepEqual(required.argv.slice(10, 13), ['-N', 'true', '-C']);
-  const tunnelled = await seen(one({}), 'select 1', { opened: { tunnel: { host: '127.0.0.1', port: 40001 } } });
+  const tunnelled = await seen(one({ tls: 'verify' }), 'select 1', { opened: { tunnel: { host: '127.0.0.1', port: 40001 } } });
   assert.equal(tunnelled.argv[1], 'tcp:127.0.0.1,40001');
   assert.deepEqual(tunnelled.argv.slice(12, 14), ['--server-name', 'db1.example.com']);
   assert.equal(mssql.tunnelProblem, undefined);
   const named = await seen(one({ caFile: '/etc/ca.pem' }), 'select 1');
   assert.equal(named.env.SSL_CERT_FILE, '/etc/ca.pem');
-  const bundled = await seen(one({}), 'select 1', { opened: { caBundle: '/tmp/bundle.pem' } });
+  const bundled = await seen(one({ tls: 'verify' }), 'select 1', { opened: { caBundle: '/tmp/bundle.pem' } });
   assert.equal(bundled.env.SSL_CERT_FILE, '/tmp/bundle.pem');
 });
 

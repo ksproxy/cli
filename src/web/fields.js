@@ -144,7 +144,7 @@ const DEFAULTS = {
   postgres: { readOnly: true, tls: sqlTls },
   mysql: { readOnly: true, tls: sqlTls },
   sqlite: { readOnly: true },
-  mssql: { readOnly: true, tls: 'verify' },
+  mssql: { readOnly: true, tls: (target) => (target.caFile === null ? 'off' : 'verify') },
   mongodb: { writes: false },
   kafka: { writes: false },
   mcp: { timeoutSeconds: 60 },

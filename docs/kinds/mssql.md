@@ -95,15 +95,18 @@ Run one statement at a time on SQL Server or Azure SQL, through Microsoft's `sql
 
 ## TLS
 
-`tls` is `verify` or `require`. Default `verify`. There is nothing weaker: a server without TLS is not offered.
+TLS is your choice. Write `tls` or `caFile` to have it.
 
-| `tls` | `sqlcmd` gets | Checks |
+| The entry has | `sqlcmd` gets | The connection |
 |---|---|---|
-| `verify` | `-N true` | the CA and the host name |
-| `require` | `-N true -C` | nothing: the connection is encrypted only |
+| no `tls`, no `caFile` | `-N disable` | no TLS |
+| `"tls": "require"` | `-N true -C` | encrypted, certificate not checked |
+| `"tls": "verify"`, or a `caFile` | `-N true` | encrypted, CA and host name checked |
 
-- **`caFile`** names the CA. `sqlcmd` gets it as `SSL_CERT_FILE`, which it reads on Linux.
-- **Without `caFile`,** `sqlcmd` uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
+- **No other value.** There is no `prefer`.
+- **Without TLS** the password and the rows are not encrypted on the way.
+- **`caFile`** names the CA, and makes `verify` the default. `sqlcmd` gets it as `SSL_CERT_FILE`, which it reads on Linux.
+- **`verify` without `caFile`** uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 - **Through a tunnel,** `verify` checks the name in `host`, not `127.0.0.1`.
 
 ## How a statement arrives
@@ -233,6 +236,7 @@ A SQL Server database, through `sqlcmd`.
   "host": "db2.example.com",
   "database": "crm",
   "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
+  "tls": "verify",
   "tunnel": { "host": "bastion1" },
   "description": "crm database through bastion1, read only",
   "allow": ["select \\* from dbo.customers where id = *"]

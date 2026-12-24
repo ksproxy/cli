@@ -19073,7 +19073,7 @@ flowchart TD
 
 ## src/kinds/mssql/index.js
 
-The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require` with `verify` as both defaults, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, and `mssqlPrintedForms`. Its fixed list is `NO_FINDINGS`, which finds nothing. Its own `decide`, `ruleWarnings` and `agentSection` replace those of the shared kind.
+The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, and `mssqlPrintedForms`. Its fixed list is `NO_FINDINGS`, which finds nothing. Its own `decide`, `ruleWarnings` and `agentSection` replace those of the shared kind.
 
 ### checkProgram and sqlcmdVersion
 
@@ -19091,11 +19091,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    I1["sqlcmdInvocation of the target and the statement"] --> I2["-S tcp of the host and port, or of the tunnel; -U, -d, -x, -b, -l 5, -N true"]
-    I2 --> I3{"tls require?"}
-    I3 -->|"yes"| I4["-C: no check of the certificate"]
-    I3 -->|"no"| I5{"tunnel?"}
-    I4 --> I5
+    I1["sqlcmdInvocation of the target and the statement"] --> I2["-S tcp of the host and port, or of the tunnel; -U, -d, -x, -b, -l 5"]
+    I2 --> I3{"TLS_ARGS of tls"}
+    I3 -->|"off"| I4["-N disable: no TLS"]
+    I3 -->|"require"| I10["-N true -C: no check of the certificate"]
+    I3 -->|"verify"| I11["-N true"]
+    I4 --> I5{"tunnel?"}
+    I10 --> I5
+    I11 --> I5
     I5 -->|"yes"| I6["--server-name, the real host"]
     I5 -->|"no"| I7["-k 1, -s 0x1F, -y 0, -i query.sql"]
     I6 --> I7
