@@ -44,9 +44,9 @@ export function shownRows(rows, ui, scope = null) {
 
 // The kind of a line: its icon and its short label, with the full name of the kind as the tooltip and the name for a screen
 // reader (role img: a name on a plain span is not read, on an image it is). The label -- (no target) has no icon.
-export function kindTag(label, className = 'kindtag') {
+export function kindTag(label, className = 'kindtag', like = undefined) {
   if (label === '--') return label;
-  const { icon: name, name: full } = kindOf(label);
+  const { icon: name, name: full } = kindOf(label, like);
   return ['span', { class: className, title: full, role: 'img', 'aria-label': full }, icon(name), ['span', {}, label]];
 }
 

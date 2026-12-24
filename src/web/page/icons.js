@@ -55,7 +55,7 @@ const SHAPES = Object.freeze({
 });
 
 // The full name of the kind that each label of the log stands for (the labels are those of src/kinds, and fwd is that of a
-// port forward). A label that is not here gets the icon k-other and is its own name.
+// port forward). A label that is not here gets the icon k-other, or that of the label like, and is its own name.
 export const KIND_NAMES = Object.freeze({
   ssh: 'ssh', kube: 'kubernetes', loc: 'local', http: 'http', cmd: 'command', es: 'elasticsearch', mq: 'rabbitmq', rds: 'redis',
   pg: 'postgres', my: 'mysql', sqlt: 'sqlite', mgo: 'mongodb', kfk: 'kafka', mcp: 'mcp', fwd: 'port forward',
@@ -64,7 +64,10 @@ export const KIND_NAMES = Object.freeze({
 // The icon and the full name of a kind label.
 // (The icon of http is k-web: the name of an icon never holds the letters of an address.)
 const ICON_OF = Object.freeze({ http: 'web' });
-export const kindOf = (label) => (Object.hasOwn(KIND_NAMES, label) ? { icon: `k-${ICON_OF[label] ?? label}`, name: KIND_NAMES[label] } : { icon: 'k-other', name: label });
+export const kindOf = (label, like) => {
+  if (Object.hasOwn(KIND_NAMES, label)) return { icon: `k-${ICON_OF[label] ?? label}`, name: KIND_NAMES[label] };
+  return { icon: like === undefined ? 'k-other' : kindOf(like).icon, name: label };
+};
 
 export const ICON_NAMES = Object.freeze(Object.keys(SHAPES));
 

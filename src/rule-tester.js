@@ -2,6 +2,7 @@ import { marked, ruleSample, isRegexRule } from './allowlist.js';
 import { sanitizeForTerminal } from './audit.js';
 import { isObject } from './checks.js';
 import { kindByKey } from './kinds/index.js';
+import { baseOf, ownNameOfTool } from './kinds/own.js';
 import { ruleStatement, splitRule as splitSqlRule } from './kinds/engines/sql.js';
 import { describeRule } from './kinds/mcp/rules.js';
 import { rulesAt, ruleTextAt } from './rules-history.js';
@@ -87,7 +88,9 @@ function isLogged(value) {
 }
 
 // The test of one line from the page, or null for anything else: exactly {test: {...}} with the seven fields, each of
-// its type: id a whole number from 0, mode one of TEST_MODES, project and name short texts, kind the key of a kind,
+// its type: id a whole number from 0, mode one of TEST_MODES, project and name short texts, kind the key of a kind of
+// ksproxy or what has the shape of the name of an own kind (the project is not known yet; answerTest says whether it
+// has such a kind),
 // input null for examples and not null to try, logged the logged part for line and null else.
 export function readTestMessage(line) {
   if (!isObject(line) || !hasKeys(line, ['test']) || !isObject(line.test) || !hasKeys(line.test, MESSAGE_KEYS)) return null;
@@ -95,7 +98,7 @@ export function readTestMessage(line) {
     id, mode, project, kind, name, input, logged,
   } = line.test;
   const fits = Number.isSafeInteger(id) && id >= 0 && TEST_MODES.includes(mode) && isName(project) && typeof kind === 'string'
-    && kindByKey(kind) !== undefined && isName(name)
+    && (kindByKey(kind) !== undefined || ownNameOfTool(`${kind}_exec`) !== null) && isName(name)
     && (mode === 'examples' ? input === null : mode === 'line' || input !== null)
     && (mode === 'line' ? isLogged(logged) : logged === null);
   return fits ? {
@@ -239,7 +242,7 @@ function decideNow(kind, target, input, env) {
 // reviewer of a target with review on), or refused with the note of reviewRoute, when it gives one.
 function verdictOf(kind, target, decision) {
   if (decision.allowed === true) return { verdict: 'allowed', note: null };
-  const route = reviewRoute(kind.key, decision, target.review === true);
+  const route = reviewRoute(kind, decision, target.review === true);
   if (route?.argv !== undefined) return { verdict: 'reviewer', note: null };
   return { verdict: 'refused', note: route?.note ?? null };
 }
@@ -426,7 +429,7 @@ export const SAMPLERS = Object.freeze({
 // when it goes to the reviewer). At most MAX_CANDIDATES decisions for each list, none after EXAMPLES_BUDGET_MS; an
 // input over MAX_INPUT is passed over.
 function examplesAnswer(kind, target, env, now) {
-  const sampler = SAMPLERS[kind.key];
+  const sampler = SAMPLERS[baseOf(kind)];
   if (sampler === undefined || typeof kind.wordPlaces !== 'function') return failure('unsupported');
   const listOf = (rules) => (Array.isArray(rules) ? rules : []);
   const samplesOf = (rules) => listOf(rules).map(sampler.sample).filter((input) => input !== null);
@@ -468,6 +471,7 @@ export function answerTest(request, {
   env, targetOf, kindOf = kindByKey, now = Date.now,
 }) {
   const kind = kindOf(request.kind);
+  if (kind === undefined) return failure('unknown_target');
   if (request.mode === 'line') return lineAnswer(kind, request, env, targetOf);
   const found = targetOf(kind.key, request.name);
   if (found === null) return failure('unknown_target');

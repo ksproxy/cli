@@ -16,7 +16,8 @@ const VERDICTS = ['allowed', 'refused', 'reviewer'];
 // port forward have no test: the page offers none for them. A test keeps this list as the server has it (the kinds whose tool takes
 // no object, and http).
 export const TESTABLE_KINDS = Object.freeze(['ssh', 'kube', 'loc', 'http', 'cmd', 'rds', 'pg', 'my', 'sqlt', 'kfk']);
-export const testable = (kind) => TESTABLE_KINDS.includes(kind);
+// like: the label that the target line of an own kind says it is like, else undefined.
+export const testable = (kind, like) => TESTABLE_KINDS.includes(like ?? kind);
 
 // The label of the field of a kind: a statement is a Query, a call of http a Request, the rest a Command.
 const QUERY_KINDS = new Set(['pg', 'my', 'sqlt']);

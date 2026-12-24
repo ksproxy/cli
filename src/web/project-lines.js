@@ -28,7 +28,8 @@ const CANNOT_READ_RE = /^(cannot read inventory |inventory not found)/;
 export const SECRET_STATES = Object.freeze({ set: 'set', missing: 'missing', notUsed: 'not used' });
 
 export const outName = (name) => name ?? PROJECT_DEFAULT;
-export const labelOf = (key) => kindByKey(key).label;
+// The label of the kind of a Target or a TargetView: that of an own kind is on it.
+export const labelOf = (item) => item.label ?? kindByKey(item.kind).label;
 export const keyOf = (kind, name) => `${kind}:${name}`;
 
 // What fieldsOf, rulesOf and jsonOf give for a Target of readProjects, made once for each. jsonOf gets the entry as the
@@ -47,7 +48,7 @@ export function errorText(error) {
 
 // The Targets of the inventory of a watched project, by KIND LABEL:NAME; a raw entry without a name is left out.
 export function itemsOf(project) {
-  return new Map(project.targets.filter((t) => typeof t.name === 'string').map((t) => [keyOf(labelOf(t.kind), t.name), t]));
+  return new Map(project.targets.filter((t) => typeof t.name === 'string').map((t) => [keyOf(labelOf(t), t.name), t]));
 }
 
 // How the state of a target is known: from session.json while the session runs, from the lines of the log while it
@@ -74,7 +75,7 @@ function stateOf(w, key, fromFile, src) {
 // The target lines of a watched project: each target of its inventory, then each of the session that the file has not.
 export function targetLines(w) {
   const src = sourcesOf(w);
-  const live = new Map(src.view.targets.map((t) => [keyOf(labelOf(t.kind), t.name), t]));
+  const live = new Map(src.view.targets.map((t) => [keyOf(labelOf(t), t.name), t]));
   const running = new Map();
   if (src.running) {
     for (const call of w.tally.running.values()) running.set(call.key, (running.get(call.key) ?? 0) + 1);
@@ -83,8 +84,10 @@ export function targetLines(w) {
     const shown = live.get(key);
     const { fields, rules, json } = item === null ? { fields: [], rules: null, json: null } : settingsOf(item);
     const description = item?.target === null ? null : fields.find((row) => row.name === 'description')?.value ?? null;
+    const base = (item ?? shown).base;
     return targetLine({
       project: outName(w.name),
+      ...(base === undefined ? {} : { like: kindByKey(base).label }),
       kind,
       name,
       description,
@@ -96,9 +99,9 @@ export function targetLines(w) {
       json,
     });
   };
-  const lines = [...w.items].map(([key, item]) => lineOf(key, labelOf(item.kind), item.name, item));
+  const lines = [...w.items].map(([key, item]) => lineOf(key, labelOf(item), item.name, item));
   for (const [key, t] of live) {
-    if (!w.items.has(key)) lines.push(lineOf(key, labelOf(t.kind), t.name, null));
+    if (!w.items.has(key)) lines.push(lineOf(key, labelOf(t), t.name, null));
   }
   return lines;
 }
@@ -151,7 +154,7 @@ function routePasswords(inventory, items) {
       });
     }
   };
-  for (const item of items) take(tunnelRoute(inventory, item.kind, item.name), labelOf(item.kind), item.name);
+  for (const item of items) take(tunnelRoute(inventory, item.kind, item.name), labelOf(item), item.name);
   const entries = forwardsOf(inventory);
   for (const entry of entries) take(tunnelRoute(inventory, FORWARD_KEY, entry.name), PORT_KIND, entry.name);
   for (const cluster of newClusters(inventory)) {
@@ -181,7 +184,7 @@ export function secretsLineOf(w, own, told) {
   };
   for (const item of w.items.values()) {
     if (item.target === null) continue;
-    const kind = kindByKey(item.kind);
+    const kind = kindByKey(item.base ?? item.kind);
     const own = kind.secrets === undefined ? { env: [] } : kind.secrets(item.target);
     // A user-name variable holds no secret: start leaves it out of the pipe, so it is no secret here.
     for (const ref of own.env.filter((one) => !(own.users ?? []).includes(one))) {
@@ -189,7 +192,7 @@ export function secretsLineOf(w, own, told) {
       const name = typeof ref === 'string' ? secretNameOf(ref) : null;
       const { target } = item;
       const whole = [target.identityFile, target.kubeconfig, target.clientConfig, target.tunnel?.identityFile].includes(ref);
-      if (name !== null) itemOf(name, ref, whole).usedBy.push({ kind: labelOf(item.kind), name: item.name });
+      if (name !== null) itemOf(name, ref, whole).usedBy.push({ kind: labelOf(item), name: item.name });
     }
   }
   const inventory = inventoryOf(w.project);
