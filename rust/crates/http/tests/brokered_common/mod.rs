@@ -56,6 +56,19 @@ pub async fn answer_opened(
     input: &Value,
     state: &State,
 ) -> String {
+    answer_within(30, kind, target, opened, secrets, input, state).await
+}
+
+/// The same with the time limit of the call, in seconds.
+pub async fn answer_within(
+    seconds: u64,
+    kind: Arc<dyn Kind>,
+    target: &Value,
+    opened: ksp_base::Object,
+    secrets: &Env,
+    input: &Value,
+    state: &State,
+) -> String {
     let key = kind.names().key;
     let record = target.as_object().expect("a target").clone();
     let open = Arc::new(OpenTarget {
@@ -90,7 +103,7 @@ pub async fn answer_opened(
         platform: ksp_base::paths::PLATFORM,
         key_file: &key_file,
     };
-    let request = json!({ "kind": key, "name": name, "input": input, "timeoutSeconds": 30 });
+    let request = json!({ "kind": key, "name": name, "input": input, "timeoutSeconds": seconds });
     let request = js::parse(&js::stringify(&request)).expect("JSON");
     answer_call(&request, |_| Some(OpenState::Open(open.clone())), &ctx)
         .await

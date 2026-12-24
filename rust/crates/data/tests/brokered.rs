@@ -3,10 +3,11 @@
 
 #[path = "../../http/tests/brokered_common/mod.rs"]
 mod brokered_common;
-use brokered_common::{State, answer};
+use brokered_common::{State, answer, answer_within};
 
 use ksp_base::resp::escape_text;
 use ksp_base::{Env, js};
+use ksp_data::command::CommandKind;
 use ksp_data::mongodb::MongodbKind;
 use ksp_data::redis::RedisKind;
 use serde_json::{Value, json};
@@ -226,4 +227,39 @@ async fn the_decoded_mongodb_password_past_a_limit_is_never_shown_in_part() {
     }
     assert_no_piece(&state.audit(), DECODED, "the audit log");
     std::fs::remove_dir_all(&folder).expect("removed");
+}
+
+// In Node the timer that kills is made before the one that sends SIGTERM, so it always comes first: a program that
+// answers SIGTERM with an exit code of its own never gets to. Many calls at once, as the two timers race.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_call_that_runs_into_its_time_limit_is_killed() {
+    const CALLS: usize = 200;
+    let target = json!({
+        "kind": "command", "name": "slow", "description": "", "program": "/bin/sh",
+        "args": ["-c", "trap 'exit 5' TERM; sleep 30 & wait"], "env": {}, "allow": ["go"],
+    });
+    let state = Arc::new(State::new("command-limit"));
+    let mut calls = tokio::task::JoinSet::new();
+    for _ in 0..CALLS {
+        let (state, target) = (state.clone(), target.clone());
+        calls.spawn(async move {
+            let entry = target.as_object().expect("a target").clone();
+            let kind = Arc::new(CommandKind);
+            answer_within(1, kind, &target, entry, &Env::new(), &json!("go"), &state).await
+        });
+    }
+    let answers = calls.join_all().await;
+    let audit = state.audit();
+    let ends: Vec<&str> = audit.lines().filter(|line| line.contains("\"timedOut\"")).collect();
+    assert_eq!(ends.len(), CALLS, "{}", answers[0]);
+    let other: Vec<&&str> = ends
+        .iter()
+        .filter(|line| !line.contains("\"exitCode\":null") || !line.contains("\"timedOut\":true"))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "{} of {CALLS} ended otherwise, as {}",
+        other.len(),
+        other[0]
+    );
 }

@@ -251,6 +251,7 @@ async fn client_family(check: ClientCheck<'_>) -> Result<Option<String>, Failure
         timeout: VERSION_TIME,
         max_bytes: VERSION_MAX_BYTES,
         stop: Some(check.stop),
+        kill_at_limit: false,
         input: None,
     })
     .await;

@@ -59,6 +59,7 @@ struct Call<'a> {
     timeout_ms: u64,
     max_bytes: usize,
     stop: Option<watch::Receiver<bool>>,
+    kill_at_limit: bool,
     input: Option<Vec<u8>>,
 }
 
@@ -73,6 +74,7 @@ fn call(script: &str) -> Call<'_> {
         timeout_ms: 10_000,
         max_bytes: 262_144,
         stop: None,
+        kill_at_limit: false,
         input: None,
     }
 }
@@ -91,6 +93,7 @@ impl Call<'_> {
             timeout: Duration::from_millis(self.timeout_ms),
             max_bytes: self.max_bytes,
             stop: self.stop,
+            kill_at_limit: self.kill_at_limit,
             input: self.input,
         })
         .await
@@ -398,4 +401,18 @@ async fn a_folder_that_cannot_be_read_is_removed_with_the_working_folder() {
     assert_eq!(world.left(), 0);
     // A link is not followed.
     assert_eq!(std::fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o500);
+}
+
+#[tokio::test]
+async fn a_program_that_is_killed_at_the_limit_gets_no_sigterm_before() {
+    let world = World::new("killed");
+    let run = |kill_at_limit| {
+        let mut c = call("trap 'exit 5' TERM; sleep 30 & wait");
+        c.timeout_ms = 500;
+        c.kill_at_limit = kill_at_limit;
+        c.run(&world)
+    };
+    let (asked, killed) = (run(false).await, run(true).await);
+    assert_eq!((asked.exit_code, asked.timed_out), (Some(5), true));
+    assert_eq!((killed.exit_code, killed.timed_out), (None, true));
 }

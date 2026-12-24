@@ -407,6 +407,7 @@ async fn here(
         timeout: run.time_limit,
         max_bytes: run.max_bytes,
         stop: Some(run.stop),
+        kill_at_limit: true,
         input: input.map(|input| input.as_bytes().to_vec()),
     })
     .await

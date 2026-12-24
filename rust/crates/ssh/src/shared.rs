@@ -794,6 +794,8 @@ impl Runner {
                 home_in_work_folder: false,
                 timeout: options.timeout,
                 max_bytes: options.max_bytes,
+                // A run with a stop is a call or a check.
+                kill_at_limit: options.stop.is_some(),
                 stop: options.stop,
                 input: options.input,
             };

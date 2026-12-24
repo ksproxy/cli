@@ -323,6 +323,7 @@ impl Mongosh<'_> {
             timeout: self.time_limit,
             max_bytes: self.max_bytes,
             stop: Some(self.stop),
+            kill_at_limit: true,
             input: None,
         })
         .await
