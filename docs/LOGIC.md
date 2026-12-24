@@ -3483,7 +3483,7 @@ flowchart TD
     MQ -->|"yes"| MR["secretsCommand with the words after it and the terminal and the store of the host,<br/>else makeTerminal on stdin, stderr and the process, and vaultAccess of withProject of the environment and null<br/>without everyCredential of it, every valid inventory file, and the name after set when it is a secret name, nameOfSet, see src/secrets-cli.js"]
     MQ -->|"no"| P1["takeProject of the arguments and the environment, for check only before the kind, for start, doctor and portforward with a list and with allProjects, for list and reconnect with named, for mcp and mcp-template with allProjects"]
     P1 --> P2{"error?"}
-    P2 -->|"yes"| U1["usageError: message and usage on stderr, 2"]
+    P2 -->|"yes"| U1["usageError: message and usage on stderr, 2.<br/>reconnect and expose get it as usageFor, to use once their files are read"]
     P2 -->|"no"| P3["withProject of the environment and the project: a copy without any inherited project, then the flag value when given"]
     P3 --> M6{"command?"}
     M6 -->|"init, status or check"| M7["init, status or check with the project environment"]
