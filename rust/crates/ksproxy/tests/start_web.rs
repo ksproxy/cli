@@ -1,5 +1,7 @@
 //! test/start-web.test.js at the program: the page of `start --view` is the real page process.
 
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
 mod web;
 
 use std::io::{Read, Write};
@@ -199,5 +201,162 @@ fn an_open_tab_is_told_that_start_stops() {
         start.stop();
         let told = tab.join().unwrap();
         assert_eq!(told.matches("\"stopping\":true").count(), 1, "{several}: {told}");
+    }
+}
+
+// test/start-web-secrets.test.js: an ssh login with a saved password, its name and source and never the password, also
+// after a reconnect.
+#[test]
+fn the_page_hears_the_name_of_a_saved_ssh_password_and_never_the_password() {
+    let mut world = World::new(
+        r#"{"ssh":[{"name":"web1","host":"web1.example.com","passwordEnv":"WEB1_PASSWORD","allow":["uptime"]}]}"#,
+    );
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures");
+    let path = std::env::var("PATH").unwrap();
+    for (name, value) in [
+        ("PATH", path),
+        ("KSPROXY_SSH", format!("{fixtures}/fake-ssh.js")),
+        ("WEB1_PASSWORD", "zzmarker-password".to_owned()),
+        ("KSPROXY_FAKE_SSH_ASK", "password".to_owned()),
+        ("KSPROXY_FAKE_SSH_ASK_PASSWORD", "zzmarker-password".to_owned()),
+    ] {
+        world.env.insert(name.into(), value);
+    }
+    let mut start = Start::new(&world, &["start", "--all", "--view"]);
+    let (port, key) = start.page();
+    until(&start, "1 target: 1 up");
+    let picture = get(port, "/api/stream", &key, "WEB1_PASSWORD");
+    assert!(picture.contains("\"env\""), "{picture}");
+    assert!(!picture.contains("zzmarker"), "{picture}");
+    let mut again = exec::command(env!("CARGO_BIN_EXE_ksproxy"), &world.env);
+    again.args(["reconnect", "web1"]).stdin(std::process::Stdio::null());
+    let done = again.output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    let picture = get(port, "/api/stream", &key, "WEB1_PASSWORD");
+    assert!(!picture.contains("zzmarker"), "{picture}");
+    start.stop();
+}
+
+// Each project of a start of several tells the names of its secrets.
+#[test]
+fn the_page_hears_the_secrets_of_every_project() {
+    let of = |variable: &str| {
+        format!(
+            r#"{{"command":[{{"name":"tool","program":"/bin/echo","allow":["hello"],"env":{{"TOKEN":{{"from":"env","key":"{variable}"}}}}}}]}}"#
+        )
+    };
+    let mut world = World::new(&of("ZZ_OWN"));
+    std::fs::create_dir_all(format!("{}/c/projects", world.folder)).unwrap();
+    std::fs::write(format!("{}/c/projects/shop.json", world.folder), of("ZZ_SHOP")).unwrap();
+    for name in ["ZZ_OWN", "ZZ_SHOP"] {
+        world.env.insert(name.into(), "zzmarker-value".into());
+    }
+    let mut start = Start::new(&world, &["start", "--all", "--view", "--all-projects"]);
+    let (port, key) = start.page();
+    until(&start, "2 targets: 2 up");
+    let picture = get(port, "/api/stream", &key, "ZZ_SHOP");
+    let picture = if picture.contains("ZZ_OWN") {
+        picture
+    } else {
+        get(port, "/api/stream", &key, "ZZ_OWN")
+    };
+    assert!(!picture.contains("zzmarker"), "{picture}");
+    start.stop();
+}
+
+// The line of the page is for the owner: with a log format it stays on standard error.
+#[test]
+fn with_a_log_format_the_line_of_the_page_stays_on_standard_error() {
+    let world = World::new(TOOL);
+    let mut start = Start::new(&world, &["start", "--all", "--view", "--log-format", "json"]);
+    let _ = start.page();
+    start.stop();
+    let said = start.said();
+    assert_eq!(said.matches("Web page: ").count(), 1, "{said}");
+}
+
+// The keychain stand-in is that of Linux.
+#[cfg(target_os = "linux")]
+mod with_the_store {
+    use std::sync::Arc;
+
+    use ksp_base::exec;
+    use ksp_base::opening_line::Exclusive;
+    use ksp_base::traits::{Boxed, OwnerTerminal, Stop, Turn};
+    use ksp_secrets::vault_access::VaultAccess;
+
+    use super::web::{Start, World, get};
+    use super::{pick, until};
+
+    // The store under a keychain asks nothing.
+    struct NoQuestions;
+
+    impl Exclusive for NoQuestions {
+        fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+            Box::pin(async move { work(false) })
+        }
+    }
+
+    impl OwnerTerminal for NoQuestions {
+        fn can_ask(&self) -> bool {
+            false
+        }
+        fn exclusive(&self, _: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+            unreachable!("no question")
+        }
+        fn note(&self, _: &str) {}
+        fn ctrl_c_cancels<'a>(
+            &'a self,
+            _: Option<Stop>,
+            _: Option<Arc<dyn Fn() + Send + Sync>>,
+            work: Boxed<'a, ()>,
+        ) -> Boxed<'a, ()> {
+            work
+        }
+        fn stop(&self) {}
+        fn stopped(&self) -> bool {
+            false
+        }
+    }
+
+    // A port of the owner with a saved password: its reconnect tells the page where the password came from. The name is in
+    // no source at the start and in the store at the reconnect.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_port_of_the_owner_tells_the_source_of_its_password_at_a_reconnect() {
+        let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = service.local_addr().unwrap().port();
+        let local = pick::free_port();
+        let mut world = World::new(&format!(
+            r#"{{"command":[{{"name":"tool","program":"/bin/echo","allow":["hello"]}}],"portforwards":{{"ssh":[{{"name":"admin-ui","to":"db1.example.com:5433","host":"bastion1","localPort":{local},"passwordEnv":"PF_PASSWORD"}}]}}}}"#
+        ));
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures");
+        for (name, value) in [
+            ("PATH", std::env::var("PATH").unwrap()),
+            ("KSPROXY_SSH", format!("{fixtures}/fake-ssh.js")),
+            ("KSPROXY_FAKE_SSH_STREAM_PORT", to.to_string()),
+            ("KSPROXY_FAKE_SSH_ASK", "password".to_owned()),
+            ("KSPROXY_FAKE_SSH_ASK_PASSWORD", "zzmarker-password".to_owned()),
+            ("KSPROXY_HEALTH_MS", "600000".to_owned()),
+            ("KSPROXY_SECRET_TOOL", format!("{fixtures}/fake-secret-tool.js")),
+            ("FAKE_KEYCHAIN_FILE", format!("{}/keychain.json", world.folder)),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned()),
+        ] {
+            world.env.insert(name.into(), value);
+        }
+        let mut start = Start::new(&world, &["start", "--all", "--view"]);
+        let (port, key) = start.page();
+        until(&start, "1 port: 1 skipped");
+        let picture = get(port, "/api/stream", &key, "\"secrets\"");
+        assert!(!picture.contains("\"store\""), "{picture}");
+        let store = VaultAccess::new(world.env.clone(), Arc::new(NoQuestions)).unwrap();
+        let value = serde_json::json!("zzmarker-password");
+        store.write("secret", "PF_PASSWORD", &value).await.unwrap();
+        let mut again = exec::command(env!("CARGO_BIN_EXE_ksproxy"), &world.env);
+        again.args(["reconnect", "admin-ui"]).stdin(std::process::Stdio::null());
+        let done = again.output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        let picture = get(port, "/api/stream", &key, "\"source\":\"store\"");
+        assert!(!picture.contains("zzmarker"), "{picture}");
+        start.stop();
     }
 }
