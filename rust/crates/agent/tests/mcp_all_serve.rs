@@ -21,7 +21,7 @@ use common::{Late, Link, World, diff_kinds};
 
 const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
-fn load(_: &str) -> Result<Object, InventoryError> {
+fn load(_: &str) -> Result<(Kinds, Object), InventoryError> {
     Err(InventoryError("not read".to_owned()))
 }
 
@@ -550,13 +550,13 @@ async fn the_first_look_of_every_project_comes_one_poll_after_the_start() {
     let (kinds, link) = (diff_kinds(), Link::default());
     let changed = Arc::new(AtomicBool::new(false));
     let seen = changed.clone();
-    let load = move |_: &str| -> Result<Object, InventoryError> {
+    let load = move |_: &str| -> Result<(Kinds, Object), InventoryError> {
         let text = if seen.load(Ordering::SeqCst) {
             r#"{"fakeb":[{}]}"#
         } else {
             "{}"
         };
-        Ok(js::parse(text).unwrap().as_object().cloned().unwrap())
+        Ok((diff_kinds(), js::parse(text).unwrap().as_object().cloned().unwrap()))
     };
     let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let (mut mine, input) = tokio::io::duplex(1 << 16);

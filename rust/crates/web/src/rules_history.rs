@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ksp_base::checks::address_hidden;
 use ksp_base::js::{path, system_error};
+use ksp_base::own::is_own_name_shape;
 use ksp_base::rules_id::{block_list, is_rules_id, rule_at_place, rules_id};
 use ksp_base::time::{iso_string, now_ms};
 use ksp_base::traits::Kinds;
@@ -175,9 +176,16 @@ fn history_records(file: &str) -> Arc<Vec<Record>> {
     records
 }
 
+// A kind of ksproxy, or one with the shape of the name of an own kind: the file of a project can have lost it since.
+fn is_known(kinds: &Kinds, kind: &str) -> bool {
+    kinds.by_key(kind).is_some() || is_own_name_shape(kind)
+}
+
 // The records of the history of `env` that a reader of the kind sees.
 fn records_of(kinds: &Kinds, env: &Env, kind: &str) -> Option<Arc<Vec<Record>>> {
-    kinds.by_key(kind)?;
+    if !is_known(kinds, kind) {
+        return None;
+    }
     Some(history_records(&history_path(env).ok()?))
 }
 
@@ -354,7 +362,7 @@ fn record_with(
     let mut records = Vec::new();
     if there {
         records = parse_records(&read_tail(&file).map_err(failed("read"))?);
-        records.retain(|record| kinds.by_key(&record.kind).is_some());
+        records.retain(|record| is_known(kinds, &record.kind));
         if std::fs::metadata(&file).map_err(failed("stat"))?.len() > limit {
             let named = named_versions(&path::dirname(&file));
             let text: String = compacted(&records, &named).into_iter().map(Record::line).collect();
@@ -407,7 +415,8 @@ fn record_with(
 
 /// `recordRules`: once at a start; the number of records written. An error is the one WARN of start.
 pub fn record_rules(kinds: &Kinds, env: &Env, inventory: &Inventory, version: &str) -> Result<usize, String> {
-    record_with(kinds, env, inventory.targets(), version, now_ms(), COMPACT_BYTES)
+    let kinds = inventory.kinds(kinds);
+    record_with(&kinds, env, inventory.targets(), version, now_ms(), COMPACT_BYTES)
 }
 
 #[cfg(test)]

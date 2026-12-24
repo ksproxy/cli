@@ -26,6 +26,18 @@ impl Kind for Recorded {
     fn tool(&self) -> &'static Tool {
         self.inner.tool()
     }
+    fn base_key(&self) -> &'static str {
+        self.inner.base_key()
+    }
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        self.inner.own_kind(name, label, description, definition)
+    }
     fn definition(&self) -> Value {
         self.written["definition"].clone()
     }

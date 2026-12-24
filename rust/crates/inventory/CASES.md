@@ -91,7 +91,7 @@ Tests named alone are in `src/select/tests.rs`; `terminal::` is `tests/terminal.
 
 `replay` is `tests/replay.rs`: each inventory that the JavaScript tests give (`tests/cases/record.sh`, written down with the name of the test), with what Node answers for every function of the inventory and of its port forwards, text for text; the kinds are stand-ins that give back what the kinds of Node answered, and a call that is not written down fails. So a rule that a kind has is checked here only as far as the inventory hands the entry to it; the rule itself is a test of the kind (the node rust-node-kinds). A reviewer's address is checked by `ksp_base::checks::check_service_url`, as in every run of the program.
 
-The recorded answers of `validateInventory` (4,896 calls) need the kinds, so they are in `replay::the_recorded_answers_of_validate` and not in `tests/answers.rs`: `tests/cases/make.mjs answers` writes down what the kinds answer on each call, and the test compares what Rust gives with rust/answers/ itself. 4,797 are compared; 99 have an input that JSON cannot hold (`undefined` and the like), which no inventory file can give.
+The recorded answers of `validateInventory` (5,175 calls) need the kinds, so they are in `replay::the_recorded_answers_of_validate` and not in `tests/answers.rs`: `tests/cases/make.mjs answers` writes down what the kinds answer on each call, and the test compares what Rust gives with rust/answers/ itself. 5,070 are compared; 105 have an input that JSON cannot hold (`undefined` and the like), which no inventory file can give.
 
 Beside the tests: 240,000 inventories with one random change, one case in eight with random addresses in every field that takes one (`tests/cases/mutate.mjs`), of which 1,200 are kept and run.
 
@@ -152,7 +152,7 @@ Beside the tests: 240,000 inventories with one random change, one case in eight 
 | test/inventory-targets.test.js | a file with several mistakes is refused for the first of them in a fixed order | `replay` (17 inventories) |
 | test/inventory-targets.test.js | odd JSON: rawItems gives the items of its places and never throws, and validateInventory refuses it clearly | `replay` (30 inventories) |
 | test/inventory-targets.test.js | for a valid file both ways of rawItems give the same items: every way those of the targets, and the first those of the port forwards too | `replay` (6 inventories) |
-| test/inventory-targets.test.js | a file with a key twice at the top level or in "targets" is refused with the key and its place, in both forms | `replay` (65 inventories) |
+| test/inventory-targets.test.js | a file with a key written twice is refused with the key and its place, in both forms | `replay` (65 inventories) |
 | test/inventory-targets.test.js | the samples and the examples of the pages have no key twice | `replay` (33 inventories) |
 | test/inventory-targets.test.js | every file that another project names is kept from local targets: older form, new form, and a file that mixes them | `replay` (4 inventories) |
 | test/inventory-targets.test.js | ksproxy check refuses a local folder that holds one file that another project names, each file alone, in each form | `replay` (45 inventories) |
@@ -360,6 +360,32 @@ What only reads the folders is `ksp_base::projects`. `worlds` is `tests/worlds.r
 | review | two clean-ups on threads of one process take each folder once | `doctor_folder::tests::clean_ups_on_several_threads_take_each_folder_once` |
 | review | a record that only Node can read, and a young folder without a record, are left | `doctor_folder::tests::a_record_that_only_node_can_read_and_a_young_folder_are_left` |
 | new | a removal that fails leaves the record (as an ordinary user; as root only the refusal of `remove`) | `doctor_folder::tests::a_removal_that_fails_leaves_the_record_and_what_comes_after` |
+
+## 0.29.0: the kinds of the owner, a key written twice
+
+`own::` is `tests/own.rs`.
+
+| JavaScript | Test | Rust |
+| --- | --- | --- |
+| test/own-kinds-inventory.test.js | an inventory with a kind of its own loads, with its targets under "targets" or at the top level | `own::an_inventory_with_a_kind_of_its_own_loads_in_both_forms`, `replay` |
+| test/own-kinds-inventory.test.js | "kinds" and each of its entries must be objects | `own::kinds_and_each_entry_must_be_objects_and_a_mistake_names_the_kind` |
+| test/own-kinds-inventory.test.js | a mistake in a definition names the kind, also when it has no target | `own::kinds_and_each_entry_…`, `replay`; the texts are those of `base::own::checked_kind` |
+| test/own-kinds-inventory.test.js | a name that ksproxy uses, or of another form, is no name of a kind | `base::own` (the trunk), `replay` |
+| test/own-kinds-inventory.test.js | a label of ksproxy is refused, written or by default | `base::own` (the trunk), `replay` |
+| test/own-kinds-inventory.test.js | "kinds" in "targets", a list without its kind, a kind at both places and a name used twice are refused | `own::kinds_in_targets_a_list_without_its_kind_and_a_name_twice_are_refused` |
+| test/own-kinds-inventory.test.js | a key written twice in "kinds" is refused | `own::a_key_written_twice_in_any_object_is_refused` |
+| test/own-kinds-inventory.test.js | a target of an own kind takes no tunnel and no portforward | `own::a_target_of_an_own_kind_takes_no_tunnel_and_no_portforward` |
+| test/own-kinds-inventory.test.js | every source of env works on an own kind, and its variables are those of the credentials | `own::every_source_of_env_gives_the_variables_of_an_own_kind`, `replay`; the sources of env are read by the command kind |
+| test/own-kinds-inventory.test.js | the picker shows a group for an own kind, --all takes it, and there is no flag for it | of the part start |
+| test/own-kinds-inventory.test.js | check, list, validate and doctor work with the own kind of the inventory | of the part commands |
+| test/own-kinds-inventory.test.js | list of an own kind leaves out a project without it, and says when a project has none of its targets | of the part commands |
+| test/own-kinds-inventory.test.js | check with no inventory file, or one that does not load, keeps to the usage or says why | of the part commands |
+| test/own-kinds-inventory.test.js | start of another target runs in a project with own kinds, and portforward opens its ports there | of the parts start and commands |
+| test/inventory-repeated-key.test.js | a key written twice in any object of the file is refused with the key and the place of the second | `own::a_key_written_twice_in_any_object_is_refused`, `replay` |
+| test/inventory-repeated-key.test.js | the same key in two objects, and in a list of objects, is no key written twice | `base::json_place::repeated_key_looks_at_every_object`, `replay` |
+| test/inventory-repeated-key.test.js | the commands say so, for the file of their project and for that of another one | `worlds` for the file of another project; the commands are of the part commands |
+| test/inventory-terminal.test.js | An inventory error is cleaned for the terminal before it is printed | `own::an_inventory_error_is_cleaned_for_the_terminal`; the commands are of the part commands |
+| src/portforward.js | oracle, cassandra and mssql take host and port from "to" | `own::the_kinds_of_0_29_0_take_their_address_from_a_portforward` |
 
 ## Lines without a test
 

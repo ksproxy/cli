@@ -22,3 +22,5 @@ mod diff_kinds;
 pub use diff_kinds::{BOOM, Counted, Learned, diff_kinds, named_kinds, routed_kinds};
 mod call_world;
 pub use call_world::{Late, Link, World, approved, refused};
+mod own_fake;
+pub use own_fake::{TOOL_TEXT, making_own};

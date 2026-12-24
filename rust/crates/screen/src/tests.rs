@@ -760,6 +760,7 @@ async fn v_on_a_target_opens_its_box_with_no_connection() {
         item: Arc::new(|_| {
             Some(Item {
                 kind: "ssh".into(),
+                base: None,
                 target: Some(object(
                     json!({"name": "web1", "kind": "ssh", "host": "web1.example.com",
                     "allow": ["uptime"], "block": ["rm *"], "description": "web servers"}),
@@ -1304,6 +1305,7 @@ async fn nothing_of_a_connection_or_an_escape_code_is_shown() {
         item: Arc::new(|_| {
             Some(Item {
                 kind: "mcp".into(),
+                base: None,
                 target: Some(object(json!({"name": "wiki", "kind": "mcp",
                     "url": "https://wiki.example.com/mcp?token=SECRET-TOKEN", "tokenEnv": "WIKI_TOKEN",
                     "allow": ["any"], "block": [], "env": {"TOKEN": "SECRET-TOKEN"}}))),
@@ -2262,6 +2264,7 @@ const RULES: [&str; 20] = [
 fn long_target() -> Item {
     Item {
         kind: "ssh".into(),
+        base: None,
         target: Some(object(
             json!({"name": "web1", "kind": "ssh", "host": "web1.example.com",
             "allow": RULES, "block": ["rm *", "reboot"], "description": "web servers"}),

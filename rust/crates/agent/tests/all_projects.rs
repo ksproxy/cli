@@ -43,7 +43,7 @@ fn direct_name_answers_as_node() {
     assert!(count >= 60, "{count}");
 }
 
-fn load(_: &str) -> Result<Object, InventoryError> {
+fn load(_: &str) -> Result<(Kinds, Object), InventoryError> {
     Err(InventoryError("not read".to_owned()))
 }
 
@@ -198,8 +198,9 @@ async fn the_tool_list_names_the_targets_as_project_and_target() {
     let world = World::new("all-list");
     let (kinds, link) = (recorded_kinds(), Link::default());
     world.dir.write("cfg/inventory.json", "{}");
-    let empty = |_: &str| -> Result<Object, InventoryError> {
-        Ok(js::parse(r#"{"redis":[{}]}"#).unwrap().as_object().cloned().unwrap())
+    let empty = |_: &str| -> Result<(Kinds, Object), InventoryError> {
+        let inventory = js::parse(r#"{"redis":[{}]}"#).unwrap();
+        Ok((recorded_kinds(), inventory.as_object().cloned().unwrap()))
     };
     let all = AllProjects::new(&kinds, &link, &world.env, &empty, &|_| {}, &NO_KEY);
     let tools = all.tools().unwrap();

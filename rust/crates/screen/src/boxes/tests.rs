@@ -107,6 +107,7 @@ fn target_of(value: &Value) -> Target {
 fn item_of_value(value: &Value) -> Option<Item> {
     (!value.is_null()).then(|| Item {
         kind: value["kind"].as_str().unwrap_or_default().to_owned(),
+        base: None,
         target: value["target"].as_object().cloned(),
         raw: value["raw"].as_object().cloned(),
         forward: value["forward"].as_str().map(str::to_owned),
@@ -149,6 +150,7 @@ fn items(raw: &Value) -> Vec<(String, Item)> {
             let name = target["name"].as_str().expect("a name");
             let item = Item {
                 kind: key.to_owned(),
+                base: None,
                 target: target.as_object().cloned(),
                 raw: None,
                 forward: inventory.forward_of_target(key, name).map(str::to_owned),
@@ -449,6 +451,7 @@ fn a_known_target_has_its_fields_and_rules() {
 fn a_target_that_is_not_valid_has_no_rules() {
     let item = Item {
         kind: "ssh".into(),
+        base: None,
         target: None,
         raw: Some(object(
             json!({"name": "web1", "host": "web1.example.com", "description": "x", "maxOutputKiB": "bad"}),
@@ -485,6 +488,7 @@ fn no_connection_of_a_target_is_shown() {
     );
     let secret = Item {
         kind: "http".into(),
+        base: None,
         target: http[0].1.target.clone(),
         raw: Some(object(
             json!({"name": "api", "url": "https://192.0.2.9:9200", "host": "db1.example.com",

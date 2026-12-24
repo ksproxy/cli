@@ -2,7 +2,7 @@
 //! key stands twice. The only reader of a raw inventory: nothing here fails, whatever the JSON holds.
 
 use ksp_base::json_place::repeated_key;
-use ksp_base::text::clip;
+use ksp_base::text::{clip, sanitize_for_terminal};
 use serde_json::Value;
 
 // The most characters of a key in a message.
@@ -69,17 +69,18 @@ pub fn forward_items<'a>(raw: &'a Value, key: &str) -> Vec<&'a Value> {
     items(forward_places(raw), key)
 }
 
-/// What is wrong with the text of an inventory file, valid JSON, in which a key stands twice at the top level or directly
-/// in "targets" or "portforwards", or None. JSON keeps the last of two equal keys and says nothing, so what the first
-/// held would be gone without a message. The text names the key and the place of the second, and no value.
+/// What is wrong with the text of an inventory file, valid JSON, in which a key is written twice in one object, at any
+/// depth, or None. The text names the key and the place of the second, and no value. At the top level and directly in
+/// "targets", "portforwards" or "kinds" it asks to put both into one, anywhere else to keep one.
 pub fn repeated_key_problem(text: &str) -> Option<String> {
-    let found = repeated_key(text, &["targets", "portforwards"])?;
+    let found = repeated_key(text, &["targets", "portforwards", "kinds"])?;
     let within = found
         .parent
         .map_or_else(String::new, |parent| format!(" in \"{parent}\""));
+    let action = if found.deep { "keep one" } else { "put both into one" };
     Some(format!(
-        "\"{}\" is written twice{within}, again at line {}, column {}: put both into one",
-        clip(&found.key, MAX_KEY),
+        "\"{}\" is written twice{within}, again at line {}, column {}: {action}",
+        sanitize_for_terminal(&clip(&found.key, MAX_KEY)),
         found.place.line,
         found.place.column
     ))

@@ -14,6 +14,8 @@ use ksp_base::checks::{
 };
 use ksp_base::credentials::{CredentialRefs, Reference};
 use ksp_base::json_place::json_error_place;
+use ksp_base::own::checked_kind;
+use ksp_base::text::sanitize_for_terminal;
 use ksp_base::traits::{Kind, Kinds, TunnelWay, ValidateCtx};
 use ksp_base::trust::{MAX_FILE_BYTES, ReadError, read_limited_file};
 use ksp_base::{Object, js, refs};
@@ -31,7 +33,7 @@ const SAMPLE_KEYS: [(&str, &str); 5] = [
 ];
 const REVIEWER_KEYS: [&str; 5] = ["baseUrl", "model", "keyEnv", "timeoutSeconds", "maxCalls"];
 // The keys that hold a setting of the whole file.
-const SETTINGS: [&str; 3] = ["reviewers", "extraCaFiles", "secrets"];
+const SETTINGS: [&str; 4] = ["reviewers", "extraCaFiles", "secrets", "kinds"];
 
 fn refused<T>(text: String) -> Checked<T> {
     Err(InventoryError(text))
@@ -68,10 +70,16 @@ fn route_files(route: &Object) -> impl Iterator<Item = String> {
     identity.into_iter().chain(known)
 }
 
+// The kinds of ksproxy among `kinds`, without those of any inventory.
+fn of_ksproxy(kinds: &Kinds) -> Kinds {
+    let own = |kind: &&Arc<dyn Kind>| kind.base_key() == kind.names().key;
+    Kinds(kinds.0.iter().filter(own).cloned().collect())
+}
+
 impl Inventory {
     /// `kindsOf`: the kinds of ksproxy, `kinds`, then those of this inventory.
     pub fn kinds(&self, kinds: &Kinds) -> Kinds {
-        kinds.with_own(&self.own)
+        of_ksproxy(kinds).with_own(&self.own)
     }
 
     /// The targets of each kind, then `reviewers`, `extraCaFiles` and `secrets`.
@@ -138,11 +146,13 @@ impl Inventory {
         options.flat_map(known_hosts_files).collect()
     }
 
-    /// Every variable that holds a credential, for the environment of the programs that ksproxy runs.
+    /// Every variable that holds a credential, for the environment of the programs that ksproxy runs. `kinds` may be
+    /// those of ksproxy or those of this inventory: its own kinds are read either way.
     pub fn credential_variables(&self, kinds: &Kinds) -> Vec<String> {
+        let kinds = self.kinds(kinds);
         let clusters = cluster_ways(&self.forwards.clusters);
         let ways = self.routes.iter().map(|(_, route)| route).chain(&clusters);
-        let named = named_secrets(kinds, &self.targets, ways);
+        let named = named_secrets(&kinds, &self.targets, ways);
         let names = named.iter().filter_map(|name| refs::secret_name_of(name));
         names.map(str::to_owned).collect()
     }
@@ -454,6 +464,20 @@ fn left_text(left: &[&str], targets: &Object) -> String {
     [inside, outside].into_iter().flatten().collect::<Vec<_>>().join("; ")
 }
 
+// The kinds that the file defines, the key `kinds`: none when left out. Each is checked, also one without a target.
+fn check_kinds(raw: Option<&Value>, kinds: &Kinds) -> Checked<Vec<Arc<dyn Kind>>> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(raw) = raw.as_object() else {
+        return refused("inventory: kinds: must be an object".into());
+    };
+    let checked = raw
+        .iter()
+        .map(|(name, definition)| checked_kind(kinds, name, definition));
+    checked.collect()
+}
+
 // The object of a file that holds the list of each kind: the file itself, or its "targets".
 fn kind_lists<'a>(raw: &'a Object, kinds: &[&'static str]) -> Checked<&'a Object> {
     let known = [&["targets"][..], kinds, &SETTINGS, &[SECTION_KEY]].concat();
@@ -525,7 +549,7 @@ impl Checking<'_> {
         )?;
         let roots = check_file_roots(written_roots.as_ref(), &place)?;
         let name = rest.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let taken = self.credentials.take(key, &rest, &place, &name)?;
+        let taken = self.credentials.take(kind.base_key(), &rest, &place, &name)?;
         self.credentials.keep(&format!("{key}:{name}"), taken.warnings.clone());
         let id = format!("{key}:{name}");
         let checked = (|| {
@@ -579,6 +603,9 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
     let Some(raw) = raw.as_object() else {
         return refused("inventory: top level must be an object".into());
     };
+    let kinds = of_ksproxy(kinds);
+    let own = check_kinds(raw.get("kinds"), &kinds)?;
+    let kinds = kinds.with_own(&own);
     let keys: Vec<&'static str> = kinds.0.iter().map(|kind| kind.names().key).collect();
     let lists = kind_lists(raw, &keys)?;
     let commands = raw.get("secrets").and_then(Value::as_object);
@@ -635,7 +662,7 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
     // names a source, such as "secret NAME", holds a space, which no key of secrets does.
     let clusters = cluster_ways(&forwards.clusters);
     let ways = checking.routes.iter().map(|(_, route)| route).chain(&clusters);
-    let used = named_secrets(kinds, &targets, ways);
+    let used = named_secrets(&kinds, &targets, ways);
     let secrets = check_secrets(raw.get("secrets"), &used)?;
     targets.insert("extraCaFiles".into(), extra_ca_files.into());
     targets.insert("secrets".into(), secrets.into());
@@ -646,7 +673,7 @@ pub fn validate_inventory(raw: &Value, kinds: &Kinds) -> Checked<Inventory> {
         files: checking.credentials.files,
         warnings: checking.credentials.warnings,
         forwards,
-        own: Vec::new(),
+        own,
     })
 }
 
@@ -682,7 +709,8 @@ pub fn load_inventory(file: &str, init_hint: &str, kinds: &Kinds) -> Checked<Inv
     if let Some(problem) = repeated_key_problem(&text) {
         return refused(format!("inventory {file}: {problem}"));
     }
-    validate_inventory(&raw, kinds)
+    // The text can hold a key of the file, and every command prints it.
+    validate_inventory(&raw, kinds).map_err(|error| InventoryError(sanitize_for_terminal(&error.0)))
 }
 
 #[cfg(test)]

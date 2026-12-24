@@ -11,6 +11,8 @@ use serde_json::Value;
 pub struct Item {
     /// The key of the kind.
     pub kind: String,
+    /// The kind whose fields it has, for a target of an own kind: command.
+    pub base: Option<String>,
     /// The validated target; None for an entry of a file that is not valid.
     pub target: Option<Object>,
     /// The entry as the file has it, when `target` is None.
@@ -71,12 +73,24 @@ const SQL: &[(&str, Format)] = &[
     ("tls", Format::Text),
 ];
 
+// The fields of cassandra, mssql and oracle.
+const CHECKED_SQL: &[(&str, Format)] = &[
+    ("userEnv", Format::Text),
+    ("passwordEnv", Format::Text),
+    ("readOnly", Format::Text),
+    ("tls", Format::Text),
+];
+
 // The fields of each kind, by the names of the validated target. `url` of elasticsearch and rabbitmq is what an entry of
 // a file that is not valid has; validate makes it baseUrl.
 fn kind_formats(kind: &str) -> &'static [(&'static str, Format)] {
     match kind {
         "http" => &[("baseUrl", Format::Scheme), ("auth", Format::Auth)],
-        "command" => &[("env", Format::CommandEnv)],
+        "command" => &[
+            ("env", Format::CommandEnv),
+            ("ping", Format::Text),
+            ("pingEvery", Format::Text),
+        ],
         "elasticsearch" | "rabbitmq" => &[
             ("baseUrl", Format::Scheme),
             ("url", Format::Scheme),
@@ -89,6 +103,7 @@ fn kind_formats(kind: &str) -> &'static [(&'static str, Format)] {
             ("passwordEnv", Format::Text),
         ],
         "postgres" | "mysql" => SQL,
+        "cassandra" | "mssql" | "oracle" => CHECKED_SQL,
         "sqlite" => &[("readOnly", Format::Text)],
         "mongodb" => &[("uriEnv", Format::Text), ("writes", Format::Text)],
         "kafka" => &[("writes", Format::Text)],
@@ -281,10 +296,17 @@ fn json_value(format: Format, value: &Value, room: &mut usize, depth: usize) -> 
 fn default_of(kind: &str, name: &str, target: &Object) -> Option<Value> {
     Some(match (kind, name) {
         (_, "maxOutputKiB") => DEFAULT_OUTPUT_KIB.into(),
+        ("command", "pingEvery") => 30.into(),
         ("redis", "tls") => false.into(),
-        ("postgres" | "mysql" | "sqlite", "readOnly") => true.into(),
+        ("postgres" | "mysql" | "sqlite" | "cassandra" | "mssql" | "oracle", "readOnly") => true.into(),
         ("postgres" | "mysql", "tls") => if target.get("caFile") == Some(&Value::Null) {
             "prefer"
+        } else {
+            "verify"
+        }
+        .into(),
+        ("cassandra" | "mssql" | "oracle", "tls") => if target.get("caFile") == Some(&Value::Null) {
+            "off"
         } else {
             "verify"
         }
@@ -311,12 +333,17 @@ fn names_tls_beside_string(name: &str, target: &Object) -> bool {
     name == TLS && target.contains_key("uriEnv") && target.get("tlsNamed") == Some(&Value::Bool(true))
 }
 
+// The kind whose fields a target has (`baseOfItem`).
+fn base_of(item: &Item) -> &str {
+    item.base.as_deref().unwrap_or(&item.kind)
+}
+
 /// `fieldsOf`: the fields of the lists that a target has, in its order, then its portforward. An entry of a file that is
 /// not valid gives each field of the lists that it has as `set`.
 pub fn fields_of(item: &Item) -> Vec<Field> {
     let Some(target) = &item.target else {
         let names = item.raw.iter().flat_map(Object::keys);
-        let shown = names.filter_map(|name| Some((name, format_of(&item.kind, name)?)));
+        let shown = names.filter_map(|name| Some((name, format_of(base_of(item), name)?)));
         return shown
             .map(|(name, format)| row(if matches!(format, Format::Scheme) { TLS } else { name }, None))
             .collect();
@@ -329,10 +356,10 @@ pub fn fields_of(item: &Item) -> Vec<Field> {
     }
     let mut out = Vec::new();
     for (name, value) in &entries {
-        let Some(format) = format_of(&item.kind, name) else {
+        let Some(format) = format_of(base_of(item), name) else {
             continue;
         };
-        if names_tls_beside_string(name, target) || !is_default(value, default_of(&item.kind, name, target)) {
+        if names_tls_beside_string(name, target) || !is_default(value, default_of(base_of(item), name, target)) {
             rows_of(format, name, value, &mut out);
         }
     }
@@ -385,7 +412,7 @@ pub(crate) fn json_of(item: &Item, written: Option<&Value>) -> Value {
         ("allow", _, Some(rules)) => rules.allow.clone().into(),
         ("block", _, Some(rules)) => rules.block.clone().into(),
         ("credentials", Some(_), _) => sources(value, room, 1),
-        (_, Some(_), _) => match written_format(&item.kind, key) {
+        (_, Some(_), _) => match written_format(base_of(item), key) {
             Some(format) => json_value(format, value, room, 1),
             None => hide(value, room, 1),
         },

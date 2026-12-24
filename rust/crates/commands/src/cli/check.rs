@@ -1,5 +1,7 @@
 //! `ksproxy check`.
 
+use std::path::Path;
+
 use ksp_agent::tools::{ReviewRoute, review_route};
 use ksp_base::allowlist::Decision;
 use ksp_base::checks::target_warnings;
@@ -12,30 +14,36 @@ use serde_json::Value;
 use super::{Host, PROJECT_USAGE, check_kinds};
 
 pub(super) fn check(host: &Host, args: &[String], env: &Env) -> Result<i32, String> {
-    let kinds = &host.kinds;
-    // The flag of a kind, or the key of a kind without a flag.
-    let (Some((kind_word, after)), Some(kind)) = (
-        args.split_first(),
-        args.first().and_then(|word| kinds.by_cli_name(word)),
-    ) else {
-        return Ok(host.usage_error(&usage_of_check(host)));
+    // The flag of a kind, or the key of a kind without a flag. A word that is no kind of ksproxy is looked up in the
+    // inventory, which may define it.
+    let wrong_kind = || Ok(host.usage_error(&usage_of_check(host)));
+    let Some((kind_word, after)) = args.split_first() else {
+        return wrong_kind();
     };
     let Some((name, rest)) = after.split_first().filter(|(_, rest)| !rest.is_empty()) else {
-        return Ok(host.usage_error(&usage_of_check(host)));
+        return wrong_kind();
     };
+    // With no inventory file, no word but a kind of ksproxy can be one.
+    if host.kinds.by_cli_name(kind_word).is_none() && !Path::new(&paths::inventory_path(env)?).exists() {
+        return wrong_kind();
+    }
     // A target name never starts with a dash: the flag was written after the kind.
     if name.starts_with("--project") {
         return Ok(host.usage_error(
             "--project must come before the kind: ksproxy check --project NAME <kind> <name> <command...>",
         ));
     }
-    let loaded = load_inventory(&paths::inventory_path(env)?, &paths::init_command(env)?, kinds);
+    let loaded = load_inventory(&paths::inventory_path(env)?, &paths::init_command(env)?, &host.kinds);
     let inventory = match loaded {
         Ok(inventory) => inventory,
         Err(error) => {
             host.err(&error.0);
             return Ok(2);
         }
+    };
+    let own = inventory.kinds(&host.kinds);
+    let Some(kind) = own.by_cli_name(kind_word) else {
+        return wrong_kind();
     };
     let key = kind.names().key;
     let list: Vec<_> = inventory
@@ -64,7 +72,7 @@ pub(super) fn check(host: &Host, args: &[String], env: &Env) -> Result<i32, Stri
         host.err(&format!("WARNING: {warning}"));
     }
     // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
-    let secret = every_secret_file(&inventory, &other_inventories(env)?, kinds)?;
+    let secret = every_secret_file(&inventory, &other_inventories(env)?, &host.kinds)?;
     let context = ForCheckCtx {
         env,
         secret_files: &secret.files,

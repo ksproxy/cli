@@ -15,7 +15,7 @@ use ksp_start::signals::{ProcessSignals, Signal};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinSet;
 
-use crate::common::{World, host};
+use crate::common::{RECORDED, World, host};
 use crate::expose_more::{Out, post, words};
 use crate::ports::free_port;
 
@@ -212,12 +212,26 @@ async fn replay(world: &World, case: &Value, port: u16) -> Value {
 // run beside each other.
 static DONE_WITH: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
+// The recorded version, where it stands as that of ksproxy, is that of the package.
+fn this_version(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            let form = |version: &str| format!(r#""version":"{version}""#);
+            *text = text.replace(&form(RECORDED), &form(env!("CARGO_PKG_VERSION")));
+        }
+        Value::Array(items) => items.iter_mut().for_each(this_version),
+        Value::Object(object) => object.values_mut().for_each(this_version),
+        _ => {}
+    }
+}
+
 // The difference of one case, or None. A port that was free a moment ago can be taken by a case beside it: once more.
 async fn checked(number: usize, world_files: Arc<Value>, case: Value) -> Option<String> {
-    let want = json!({
+    let mut want = json!({
         "code": case["code"], "out": case["out"], "err": case["err"],
         "changed": case["changed"], "sent": case["sent"],
     });
+    this_version(&mut want);
     let index = usize::try_from(case["world"].as_u64().unwrap()).unwrap();
     let mut got = Value::Null;
     for _ in 0..2 {

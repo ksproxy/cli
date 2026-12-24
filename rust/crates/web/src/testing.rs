@@ -23,6 +23,7 @@ pub fn items_of(raw: &Value) -> Vec<(String, Item)> {
             let name = target["name"].as_str().unwrap();
             let item = Item {
                 kind: key.into(),
+                base: None,
                 target: target.as_object().cloned(),
                 raw: None,
                 forward: inventory.forward_of_target(key, name).map(str::to_owned),
