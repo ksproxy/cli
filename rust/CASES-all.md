@@ -324,7 +324,7 @@ port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs
 | tools-extra | 18 | agent, ssh |  |
 | tools | 42 | agent, ssh |  |
 | trust-cli | 5 | commands |  |
-| trust-doctor | 7 | base, commands | not written: the second run of the expired case (a CA that only expires soon is OK), as doctor has no clock that a test can set; base holds the text |
+| trust-doctor | 7 | base, commands |  |
 | trust-inventory | 6 | inventory |  |
 | trust-sql | 9 | base, commands, sql, start |  |
 | trust-start | 12 | start |  |

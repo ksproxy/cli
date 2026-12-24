@@ -528,7 +528,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | doctor trusts the files of every project and of the flag once, says so in one line, then checks the targets | `the_extra_cas_of_every_project_and_of_the_flag_are_said_in_one_line` |
 | a system store that cannot be read is the FAIL line of the extra CAs, and then no target is checked | part base (`trust.rs`): a system store cannot be made to fail from here |
 | a bad extra CA file is a FAIL line of doctor, and then no target is checked | `a_bad_extra_ca_file_fails_its_line_and_no_target_is_checked` |
-| an expired extra CA makes the extra CAs line FAIL, still named expired, while the CAs are set and every target is still checked | `an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked` |
+| an expired extra CA makes the extra CAs line FAIL, still named expired, while the CAs are set and every target is still checked | `an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked`; its second run, a CA that only expires soon: `a_ca_that_only_expires_within_30_days_is_ok_with_its_warning` |
 | doctor protects a file of --extra-ca-file from local targets, as start does | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
 | without the key and the flag, doctor prints no extra CAs line and never touches the tls module | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
 | doctor with the real tls module adds the certificates to the default CAs of the process | part base: adding the CAs to the TLS of the process (`http/tls`) |

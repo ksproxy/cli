@@ -1394,20 +1394,83 @@ async fn an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked() 
         return;
     }
     let w = local_only();
-    let [old, shared] = ["old", "shared"].map(|name| certificate(&w, name));
-    let r = w.doctor(&["--extra-ca-file", &old, "--extra-ca-file", &shared]).await;
+    let old = certificate(&w, "old");
+    let (soon, soon_text) = soon_certificate(&w);
+    let r = w.doctor(&["--extra-ca-file", &old, "--extra-ca-file", &soon]).await;
     assert_eq!(r.code, 1, "{}", r.out);
+    let lines = brief(&r.out);
     assert_eq!(
-        brief(&r.out)[2..],
+        lines[2..],
         [
             format!(
                 "-- extra CAs FAIL extra CA: Old Root CA, until 2025-12-01 (from {old}), expired; {}",
-                trust_text("shared CA", &shared)
+                soon_text(&r.out)
             ),
             "loc infra OK folder checks passed".to_owned(),
             "1 of 1 targets OK".to_owned(),
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ca_that_only_expires_within_30_days_is_ok_with_its_warning() {
+    if alone("a_ca_that_only_expires_within_30_days_is_ok_with_its_warning") {
+        return;
+    }
+    let w = local_only();
+    let (soon, soon_text) = soon_certificate(&w);
+    let r = w.doctor(&["--extra-ca-file", &soon]).await;
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert_eq!(
+        brief(&r.out)[2..],
+        [
+            format!("-- extra CAs OK {}", soon_text(&r.out)),
+            "loc infra OK folder checks passed".to_owned(),
+            "1 of 1 targets OK".to_owned(),
+        ]
+    );
+}
+
+// A made-up CA that ends 10 days from now, made by openssl as there is no clock of doctor to set, and its text in the
+// line of the extra CAs. The day is that of before or after openssl ran, whichever the line has.
+fn soon_certificate(w: &World) -> (String, impl Fn(&str) -> String + use<>) {
+    const DAYS: i64 = 10;
+    w.put("certs/soon.pem", "");
+    let file = w.at("certs/soon.pem");
+    let day = || {
+        let at = ksp_base::time::iso_string(ksp_base::time::now_ms() + DAYS * 24 * 60 * 60 * 1000);
+        at[..10].to_owned()
+    };
+    let before = day();
+    let mut command = ksp_base::exec::command("openssl", &Env::from_process());
+    command
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+        ])
+        .args(["-keyout", "/dev/null", "-out", &file, "-subj", "/CN=Soon Root CA"])
+        .args(["-days", &DAYS.to_string()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+    let ran = child.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let after = day();
+    let written = file.clone();
+    let text = move |out: &str| {
+        let day = if out.contains(&format!("until {after} (from {written})")) {
+            &after
+        } else {
+            &before
+        };
+        format!("extra CA: Soon Root CA, until {day} (from {written}), expires within 30 days")
+    };
+    (file, text)
 }
 
 #[tokio::test(flavor = "multi_thread")]
