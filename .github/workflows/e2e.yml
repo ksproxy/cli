@@ -7,6 +7,10 @@ on:
         description: Run with the Linux program file in place of node bin/ksproxy.js
         type: boolean
         default: false
+      rust:
+        description: Run with the static Linux program of rust/ in place of node bin/ksproxy.js
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,9 +39,19 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node scripts/build-binary.mjs
+      - name: Build the Rust program
+        if: inputs.rust
+        working-directory: rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p ksproxy
+          strip target/x86_64-unknown-linux-musl/release/ksproxy
       - name: Run the end-to-end tests in Docker
         env:
-          E2E_PROGRAM: ${{ inputs.program && 'dist/ksproxy-linux-x64' || '' }}
+          E2E_PROGRAM: ${{ inputs.rust && 'rust/target/x86_64-unknown-linux-musl/release/ksproxy' || inputs.program && 'dist/ksproxy-linux-x64' || '' }}
         run: scripts/e2e.sh
       - name: Show the saved logs
         if: failure()
