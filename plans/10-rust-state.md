@@ -8,7 +8,28 @@
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 
-## State of 2026-12-24, 15:30 UTC (newer than the tables below)
+## State of 2026-12-24, 23:00 UTC (newest; holds over everything below)
+
+**Rust holds 0.29.0.** Node 0.29.0 (main `0a1b2738`, tag `v0.29.0`) is npm's `latest`. The port of 0.29.0 was made in 13 leaves (`rust-029-NAME`), each with an Opus review, joined on `rust-trunk-029` (plan: `rust/PORT-029.md` there).
+
+| Branch | Head | State |
+|---|---|---|
+| `rust` | `0d2a0f14` | All of 0.29.0. Gate green four ways (root, other user with `CI=true`, Mac copy, `TZ=Etc/GMT-14`): 4532 pass, 0 fail. On GitHub: `rust` on Linux green, e2e with the Rust program green. macOS job skipped by the owner's word |
+| `rust-trunk-029` | `d312db2c` | `rust` plus the merge of `rust-release` `1567a0bf` (npm launcher, four platform packages, scripts, `release-rust.yml`, `install.sh`, `RELEASING.md`). Reviewed by Opus. Not yet on `rust`. No workflow started, nothing published |
+| `rust-tests-certain` | `ef380c5d` | Tests made certain, and one product mend `9d294275` (wire control: the "wait" line of a reconnect at a stop). Opus: product yes; open: the workspace must pass with `ulimit -n 256` and 16 test threads (a Mac's default limit), three Minor, `timeout` in `sql/tests/relay_oracle.rs`. In work |
+| `rust-docs` | from `dec24469` | Being updated for 0.29.0 and the release facts; then an Opus review. `site/preview-rust.html` goes before any merge to main |
+
+**Next, in order:** (1) join `rust-tests-certain` after its mends and a confirmation, (2) `rust-docs` review, (3) full gate, check the commits, fast-forward `rust`, Linux CI and e2e, (4) once, with the owner's yes: the Mac run (`git push origin rust:rust-mac-check`), his own test, then step 5.
+
+**For the owner at the end (told as they came up, nothing decided):**
+- The differences list (`rust/DIFFERENCES.md`). New with 0.29.0: Rust's TLS refuses forms Node takes (TLS 1.2 with CBC or RSA key exchange, P-521, a host only in the CN, a version 1 certificate with `verify`); this touches cassandra and oracle with their own certificates. With tls `require`, an RSA key under 2048 bits with RSA-PSS fails in Rust (no hand-written RSA-PSS: left as a difference).
+- Step 5 choices: platforms that lose support, LICENSE-third-party of about 1.2 MB, musl against glibc; by hand on npm: a first publish of the four platform package names and the trusted publisher on each.
+- Not checked anywhere: a real Mac, real cqlsh, sqlcmd, sqlplus and their servers, IPv6, the release workflow (never ran), the arm64 build.
+- Two points that hold for released Node 0.29.0 too were told to him in the session and stay out of GitHub until he decides.
+
+**How the work is run:** the main session only orchestrates. Work in nested cloud sessions on Sonnet, reviews on Opus, never Fable or Haiku. A leaf owns its files; the trunk session merges. The session limit: archive finished sessions before starting new ones.
+
+## State of 2026-12-24, 15:30 UTC (older)
 
 - `rust` = ca7adf81: `rust-musl`, `rust-e2e` and `rust-cases-more` (which holds `rust-cases`) are joined. Gate before the push: 4,236 pass, 0 fail, 45 ignored, as root, as another user with `CI=true`, in the Mac copy and with `TZ=Etc/GMT-14`. On GitHub: `rust` on Linux green (run 51608830980), `e2e` with the Rust program green (run 51608874394).
 - Opus review 2 is complete (calls at once and edited rules; the rules version in the log; the bytes to the client programs, twice): no Critical, no Important. Every commit of today was reviewed by Opus: yes.
