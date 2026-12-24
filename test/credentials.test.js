@@ -727,3 +727,33 @@ test('an old field and credentials that name one variable for the two keys of on
   assert.equal(load({ rabbitmq: [service('t', { userEnv: 'A', credentials: { password: secret('B') } })] }).rabbitmq.length, 1);
   assert.equal(load({ rabbitmq: [service('t', { userEnv: 'X', passwordEnv: 'X' })] }).rabbitmq.length, 1);
 });
+
+test('the web page lists the secrets of targets with and without a login; a key file from a secret is a whole file', () => {
+  const root = tempDir('ks-cred-web-whole-');
+  const configDir = path.join(root, 'cfg');
+  fs.mkdirSync(configDir, { mode: 0o700 });
+  fs.writeFileSync(path.join(configDir, 'inventory.json'), JSON.stringify({
+    targets: {
+      kubernetes: [kube('lab', { kubeconfig: '/keys/kube', tunnel: { host: 'bastion1', localPort: 16443, remote: '127.0.0.1:6443', credentials: { identityFile: secret('JUMP_KEY') } } })],
+      ssh: [{ name: 'web1', host: 'web1', allow: ['ls'], credentials: { identityFile: secret('WEB_KEY') } }],
+      redis: [{ name: 'open', host: 'db1', allow: ['get'] }, { name: 'string', allow: ['get'], credentials: { uri: secret('REDIS_URI') } }],
+      postgres: [{ name: 'pg', allow: ['select'], credentials: { uri: secret('PG_URI') } }],
+      http: [http('none', {})],
+      command: [{ name: 'c', program: 'echo', allow: ['a'], env: { A: 'plain' } }],
+      mcp: [{ name: 'local', command: ['/usr/local/bin/jira-mcp'], env: { A: 'plain' } }, { name: 'remote', url: 'https://web1.example.com/mcp' }],
+      kafka: [{ name: 'events', bootstrap: '192.0.2.25:9092' }],
+    },
+  }));
+  const { projects } = readProjects({ KSPROXY_CONFIG_DIR: configDir, KSPROXY_STATE_DIR: path.join(root, 'st') });
+  assert.equal(projects[0].error, null);
+  const watched = {
+    name: null, project: projects[0], items: itemsOf(projects[0]), tally: newTally(),
+  };
+  // What secrets() of a kind names is always the text of a reference.
+  for (const item of watched.items.values()) {
+    const refs = kindByKey(item.base ?? item.kind).secrets?.(item.target).env ?? [];
+    assert.ok(refs.every((ref) => typeof ref === 'string'), `${item.kind} ${item.name}`);
+  }
+  const line = secretsLineOf(watched, false, undefined);
+  assert.deepEqual(line.items.map((item) => [item.name, item.file === true]), [['JUMP_KEY', true], ['PG_URI', false], ['REDIS_URI', false], ['WEB_KEY', true]]);
+});

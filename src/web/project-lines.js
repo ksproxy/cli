@@ -189,7 +189,7 @@ export function secretsLineOf(w, own, told) {
     // A user-name variable holds no secret: start leaves it out of the pipe, so it is no secret here.
     for (const ref of own.env.filter((one) => !(own.users ?? []).includes(one))) {
       // A source of credentials that names no variable (a file, a command of bash) is no secret by name.
-      const name = typeof ref === 'string' ? secretNameOf(ref) : null;
+      const name = secretNameOf(ref);
       const { target } = item;
       const whole = [target.identityFile, target.kubeconfig, target.clientConfig, target.tunnel?.identityFile].includes(ref);
       if (name !== null) itemOf(name, ref, whole).usedBy.push({ kind: labelOf(item), name: item.name });
