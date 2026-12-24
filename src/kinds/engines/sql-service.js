@@ -188,6 +188,12 @@ function certificateWayOut(target, caBundle, forward, modes) {
   return `the certificate was checked against the system's CAs and ${host}; name the CA that signed it in "caFile"${skip === null ? '' : `, or ${skip}`}`;
 }
 
+// The failure of a server that offers no TLS, in the form of tlsFailure.
+function noTlsFailure(target, modes) {
+  const without = modes.includes('prefer') ? '; set "tls" to "prefer" to connect without it' : '';
+  return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS${without}` };
+}
+
 // Why a failed TLS check skips the target, from the client's standard error: { error, wayOut }, or null when the
 // failure is not about TLS. error is the short reason of the SKIPPED line; wayOut names the fields that fix it, and
 // the extra CAs when the client got their bundle, caBundle; forward is the name of the portforward entry of the target,
@@ -202,10 +208,7 @@ export function tlsFailure(text, target, caBundle = null, forward = undefined, {
   if (OLD_LIBPQ.test(text)) {
     return { error: 'this psql cannot use the system\'s CAs', wayOut: 'using the system\'s CAs needs libpq 16 or later; name the CA that signed the server\'s certificate in "caFile"' };
   }
-  if (NO_TLS.test(text)) {
-    const without = modes.includes('prefer') ? '; set "tls" to "prefer" to connect without it' : '';
-    return { error: 'the server does not offer TLS', wayOut: `"tls" is "${target.tls}", which needs TLS${without}` };
-  }
+  if (NO_TLS.test(text)) return noTlsFailure(target, modes);
   if (target.tls !== 'verify' || !BAD_CERT.test(withoutNames(text, target, databaseKey))) return null;
   return { error: 'the server\'s TLS certificate did not verify', wayOut: certificateWayOut(target, caBundle, forward, modes) };
 }
@@ -235,7 +238,7 @@ async function runMade(spec, target, program, invoke, {
     timeoutMs,
     signal,
   }) : null;
-  if (relay !== null && relay.port === undefined) return relayFailure(relay);
+  if (relay !== null && relay.port === undefined) return relayFailure(relay, target, spec.tls.modes);
   try {
     const {
       fixedArgs, words, childEnv, folderPaths, input, files,
@@ -258,11 +261,20 @@ async function runMade(spec, target, program, invoke, {
   }
 }
 
-// The result of a run whose relay could not be opened: the reason as the error output, or the time limit.
-function relayFailure({ error = '' }) {
+// The result of a run whose relay could not be opened: the reason as the error output, or the time limit. For a server
+// that offers no TLS (noTls of the relay) the reason is that of noTlsFailure with its way out, and noTls says so.
+function relayFailure({ error = '', noTls = false }, target, modes) {
+  const failure = noTls ? noTlsFailure(target, modes) : null;
   return {
-    exitCode: error === '' ? null : 1, stdout: '', stderr: error, timedOut: error === '', truncated: false,
+    exitCode: error === '' ? null : 1, stdout: '', stderr: failure === null ? error : `${failure.error}; ${failure.wayOut}`, timedOut: error === '', truncated: false, noTls,
   };
+}
+
+// Why a failed run of the question at open or of the doctor check is a failure of TLS, or null: a relay that found no
+// TLS says so itself; else tlsFailure reads the error text of the kind, for a target whose TLS is checked.
+function failedTls(spec, result, target, caBundle, forward) {
+  if (result.noTls === true) return noTlsFailure(target, spec.tls.modes);
+  return UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, forward, namedBy(spec));
 }
 
 // The result of a run as the kind reads it. A run that finished (the client ended on its own, not at the time limit, a
@@ -326,8 +338,7 @@ async function askServer(spec, target, program, {
 
 // Why a failed run skips the target: the failure that the kind names (openFailure), else that of TLS, or null.
 function failureOf(spec, result, target, caBundle, tunnel) {
-  return spec.openFailure(result, target)
-    ?? (UNCHECKED_TLS.includes(target.tls) ? null : tlsFailure(spec.errorText(result), target, caBundle, tunnel?.forward, namedBy(spec)));
+  return spec.openFailure(result, target) ?? failedTls(spec, result, target, caBundle, tunnel?.forward);
 }
 
 // What tlsFailure takes of the kind.
