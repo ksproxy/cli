@@ -476,7 +476,7 @@ async fn the_session_file_names_the_own_kinds_of_the_selected_targets() {
     let read = |session: &Session| {
         let file = session.folder.join("s/session/session.json");
         let text = std::fs::read_to_string(file).expect("a session file");
-        serde_json::from_str::<Value>(&text).expect("json")
+        js::parse(&text).expect("json")
     };
     let targets =
         json!({ "echo": [target("web1", "never".into())], "shop": [{ "name": "shop-eu", "allow": ["orders list"] }] });
