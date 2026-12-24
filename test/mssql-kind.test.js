@@ -13,6 +13,7 @@ import { answerTest } from '../src/rule-tester.js';
 import { fieldOf, testable } from '../src/web/page/test-parts.js';
 import { prettyOf } from '../src/web/page/pretty.js';
 import { WORDS } from '../src/web/page/words.js';
+import { fieldsOf } from '../src/web/fields.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-sqlcmd.js', import.meta.url));
@@ -231,6 +232,7 @@ test('a read-only target takes texts that start with SELECT or WITH and hold no 
   }
   assert.equal(reason('(select 1) drop table t'), '"drop" can change data or the schema, and this target is read-only');
   assert.equal(reason('(delete from t)'), '"delete" can change data or the schema, and this target is read-only');
+  assert.equal(reason('('), '"(" can change data or the schema, and this target is read-only');
   assert.equal(reason('( )'), '")" can change data or the schema, and this target is read-only');
   assert.equal(allowed('select id from t order by id offset 10 rows fetch next 5 rows only').allowed, true);
   assert.equal(reason('select next value for dbo.seq'), '"next" can change data or the schema, and this target is read-only');
@@ -296,4 +298,11 @@ test('the web page reads an mssql command as SQL and names its test field Query'
   assert.equal(testable('ms'), true);
   assert.equal(fieldOf('ms'), WORDS.inputs.query);
   assert.equal(prettyOf('select a from t where b = 1', 'ms').changed, true);
+});
+
+test('the web page leaves out the tls that is the default of the entry', () => {
+  const shown = (extra) => fieldsOf({ kind: 'mssql', target: one(extra) }).map((field) => field.name);
+  assert.deepEqual(shown({}), ['passwordEnv']);
+  assert.deepEqual(shown({ caFile: '/etc/ca.pem' }), ['passwordEnv']);
+  assert.deepEqual(shown({ tls: 'verify' }), ['passwordEnv', 'tls']);
 });
