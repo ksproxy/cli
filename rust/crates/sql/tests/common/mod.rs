@@ -121,7 +121,9 @@ pub fn run(function: &str, a: &[Value]) -> Value {
                 }
             }
         }
-        "namedAddress" => json!({ "r": sql_connection::named_address(a[0].as_object().expect("a target")) }),
+        "namedAddress" => {
+            json!({ "r": sql_connection::named_address(a[0].as_object().expect("a target"), a.get(1).and_then(Value::as_str).unwrap_or("database")) })
+        }
         other => panic!("unknown function {other}"),
     }
 }

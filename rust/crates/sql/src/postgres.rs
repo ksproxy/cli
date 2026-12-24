@@ -366,6 +366,7 @@ pub fn psql_invocation(target: &Object, statement: &str, run: &Run<'_>) -> Invoc
         words: vec![statement.to_owned()],
         child_env: env,
         folder_paths: &[],
+        ..Invocation::default()
     }
 }
 

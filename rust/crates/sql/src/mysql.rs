@@ -436,6 +436,7 @@ pub fn mysql_invocation(target: &Object, statement: &str, run: &Run<'_>) -> Invo
         words: vec![format!("--execute={statement}")],
         child_env: env,
         folder_paths: &[("MYSQL_TEST_LOGIN_FILE", "no-login-file.cnf")],
+        ..Invocation::default()
     }
 }
 

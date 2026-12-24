@@ -192,6 +192,7 @@ fn a_bundle_is_one_private_file_replaced_whole_and_removed_without_a_word() {
 // test/trust.test.js: the text of a store that cannot be read. The store is named by the environment of a process, so
 // the test runs itself once more in one with a store that is not there.
 #[test]
+#[allow(clippy::disallowed_methods)] // the child inherits this environment, with a store that is not there
 fn a_store_of_the_system_that_cannot_be_read_is_named_for_every_client_that_takes_the_bundle() {
     const CHILD: &str = "KSP_TEST_NO_SYSTEM_STORE";
     if std::env::var_os(CHILD).is_some() {

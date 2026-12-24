@@ -1,11 +1,12 @@
 //! The kind that postgres and mysql are (`sqlServiceKind`, wrapped by `withConnection`): what differs per server is a
 //! `SqlKind`.
 
-use super::client::{Failure, ServerAsked, tls_failure};
+use super::client::{Failure, ServerAsked, no_tls_failure, one_of, tls_failure};
 use super::decide::{
     block_rule_warnings, blocked_line, blocked_statement, check_read_only, check_sql_allow, check_sql_block,
     decide_statement, first_writing, statement_field_warnings, thrown,
 };
+use super::relay::{self, Choice};
 use super::{check_db_host, check_db_name};
 use crate::engines::sql::{Dialect, Finding, read_statement, sql_rule_warnings, statement_not_text, word_starts};
 use crate::engines::sql_connection as connection;
@@ -40,11 +41,39 @@ const BASE_KEYS: [&str; 13] = [
     "block",
     "review",
 ];
-const TLS_MODES: [&str; 3] = ["verify", "require", "prefer"];
 /// The time limit of the question at open; one that ends at it opens the target.
 const TLS_CHECK: Duration = Duration::from_secs(5);
-/// The question at open: every server here answers it, with its name in the text.
-const VERSION_QUERY: &str = "select version()";
+/// The line of the agent notes about the text of a statement, for a kind that gives none.
+pub const TEXT_LINE: &str = "- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E'...'`. Quote a string with single quotes and double a quote inside it.";
+/// The values of tls with which no TLS failure is looked for: prefer checks nothing, and off, which a kind may give an
+/// entry that names none, uses no TLS.
+const UNCHECKED_TLS: [&str; 2] = ["prefer", "off"];
+
+/// The values of tls a kind takes, and the mode of an entry that names none, or names a caFile.
+#[derive(Debug, Clone, Copy)]
+pub struct Tls {
+    pub modes: &'static [&'static str],
+    pub by_default: &'static str,
+    pub with_ca_file: &'static str,
+}
+
+/// Those of postgres and mysql.
+pub const TLS: Tls = Tls {
+    modes: &["verify", "require", "prefer"],
+    by_default: "prefer",
+    with_ca_file: "verify",
+};
+
+/// Asks the database one statement as the question at open is asked, for `SqlKind::at_open`. A run that could not be
+/// made gives a result without an exit code.
+pub trait Ask: Sync {
+    fn ask<'a>(&'a self, statement: &'a str, time: Duration) -> Boxed<'a, Output>;
+}
+
+/// The server's line of the answer to the question at open: the second one, after the name of the column.
+pub fn second_line(stdout: &str) -> Option<&str> {
+    stdout.split('\n').nth(1).map(js::trim)
+}
 /// The warning for a read-only target on a server that takes the read-only setting and writes all the same.
 pub const NOT_HELD: &str = "this server does not hold read-only: use an account that may only read";
 const CUT_HINT: &str = "fewer columns, a WHERE and a LIMIT, or count(*) first";
@@ -62,14 +91,21 @@ pub struct Run<'a> {
     /// The question at open.
     pub probe: bool,
     pub startup_options: bool,
+    /// The host and port of the relay of this run, where the client connects without TLS.
+    pub relay: Option<(&'a str, u16)>,
 }
 
 /// How the client is called for one statement.
+#[derive(Default)]
 pub struct Invocation {
     pub fixed_args: Vec<String>,
     pub words: Vec<String>,
     pub child_env: Env,
     pub folder_paths: &'static [(&'static str, &'static str)],
+    /// The text of the standard input of the client; without it standard input is empty.
+    pub input: Option<Vec<u8>>,
+    /// Private files of the folder of the call, `(name, text)`.
+    pub files: Vec<(&'static str, String)>,
 }
 
 /// What a server says about the client program, at open and for the doctor check.
@@ -79,9 +115,11 @@ pub struct ClientCheck<'a> {
     pub env: &'a Env,
     pub stop: watch::Receiver<bool>,
     pub tunnelled: bool,
+    pub secrets: &'a Env,
 }
 
-/// What differs between postgres and mysql.
+/// What differs between the kinds on this one. A method with a body is one that a kind may choose; its body is what
+/// postgres and mysql take.
 pub trait SqlKind: Send + Sync + 'static {
     fn names(&self) -> &'static Names;
     fn tool(&self) -> &'static Tool;
@@ -100,8 +138,86 @@ pub trait SqlKind: Send + Sync + 'static {
     fn findings(&self, words: &[String]) -> Vec<Finding>;
     fn program(&self, target: &Object, env: &Env) -> String;
     fn invocation(&self, target: &Object, statement: &str, run: &Run<'_>) -> Invocation;
-    /// The server that the answer to `select version()` names.
-    fn server_of(&self, value: &str) -> Option<&'static str>;
+    /// The server that the second line of the answer to the question at open names.
+    fn server_of(&self, _value: &str) -> Option<&'static str> {
+        None
+    }
+    /// The server that the whole answer names.
+    fn server_in(&self, stdout: &str) -> Option<&'static str> {
+        self.server_of(second_line(stdout).unwrap_or_default())
+    }
+    /// The question at open.
+    fn version_query(&self) -> &'static str {
+        "select version()"
+    }
+    /// The statement of the doctor check.
+    fn doctor_query(&self) -> &'static str {
+        "select 1"
+    }
+    /// The field that holds the database.
+    fn database_key(&self) -> &'static str {
+        "database"
+    }
+    /// The value of that field; `Value::Null` for a kind whose entry may leave it out.
+    fn check_database(&self, value: Option<&Value>, at: &str) -> Checked<Value> {
+        check_db_name(value, at).map(Value::from)
+    }
+    /// The user name, of the entry and of userEnv.
+    fn check_user(&self, value: Option<&Value>, at: &str) -> Checked<String> {
+        check_db_name(value, at)
+    }
+    fn tls(&self) -> Tls {
+        TLS
+    }
+    /// False for a server that has no read-only setting at all.
+    fn read_only_setting(&self) -> bool {
+        true
+    }
+    /// The text of a failed run that says why, for the TLS failures and the doctor check.
+    fn error_text<'a>(&self, result: &'a Output) -> &'a str {
+        &result.stderr
+    }
+    /// The word that writes, which a read-only target refuses.
+    fn writing(&self, words: &[String]) -> Option<String> {
+        first_writing(words, self.dialect())
+    }
+    /// The line of the agent notes about the text of a statement.
+    fn text_line(&self, _target: &Object) -> String {
+        TEXT_LINE.to_owned()
+    }
+    /// A failed run whose reason the kind knows; it goes before the TLS failures.
+    fn open_failure(&self, _result: &Output, _target: &Object) -> Option<Failure> {
+        None
+    }
+    /// What the kind asks the database, after the question at open, of a target that opens. What it gives is kept on the
+    /// opened entry and its record as `kept`, where `decide` finds it. A reconnect asks again.
+    fn at_open<'a>(&'a self, _ask: &'a dyn Ask, _target: &'a Object) -> Boxed<'a, Option<Value>> {
+        Box::pin(async { None })
+    }
+    /// Whether a finished run passed, from what the client printed; None for a kind that goes by the exit code.
+    fn passed(&self, _exit_code: i32, _stdout: &str, _stderr: &str) -> Option<bool> {
+        None
+    }
+    /// The output that is shown, of every run.
+    fn clean_stdout(&self, stdout: String) -> String {
+        stdout
+    }
+    /// The password as a script or a file of the client writes it, hidden as the password is.
+    fn written_forms(&self, _password: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// The client of this target cannot check a certificate: its run gets a relay (`Run::relay`).
+    fn relay(&self, _target: &Object) -> bool {
+        false
+    }
+    /// For a server that asks the relay for a second TLS handshake: what it does with the first bytes of a session.
+    fn second_handshake(&self) -> Option<fn(&[u8]) -> Choice> {
+        None
+    }
+    /// Variables of the client that point into the folder of the program; the invocation's own win.
+    fn program_env(&self, _folder: &str) -> Env {
+        Env::new()
+    }
     /// What a call that passed these findings needs at its run.
     fn run_of(&self, _passed: &[Finding]) -> Object {
         Object::new()
@@ -117,7 +233,9 @@ pub trait SqlKind: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
     /// A fixed text that the doctor check adds for the owner.
-    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, result: &'a Output) -> Boxed<'a, Option<&'static str>>;
+    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<&'static str>> {
+        Box::pin(async { None })
+    }
     /// The password as a reply of this client can show it, where that is not the password as it is.
     fn printed_forms(&self, password: &str) -> Vec<String>;
     fn notes(&self) -> Vec<String>;
@@ -160,19 +278,20 @@ fn refuse<T>(message: String) -> Checked<T> {
     Err(InventoryError(message))
 }
 
-/// TLS is the owner's choice, never required: left out, it is prefer, and verify when the entry names a caFile.
-fn check_tls(entry: &Object, place: &str) -> Checked<String> {
+/// TLS is the owner's choice, never required: left out, it is the default of the kind, and another default when the
+/// entry names a caFile.
+fn check_tls(entry: &Object, place: &str, choice: Tls) -> Checked<String> {
     let Some(tls) = entry.get("tls") else {
         let tls = if entry.contains_key("caFile") {
-            "verify"
+            choice.with_ca_file
         } else {
-            "prefer"
+            choice.by_default
         };
         return Ok(tls.to_owned());
     };
-    match tls.as_str().filter(|tls| TLS_MODES.contains(tls)) {
+    match tls.as_str().filter(|tls| choice.modes.contains(tls)) {
         Some(tls) => Ok(tls.to_owned()),
-        None => refuse(format!("{place}: tls: must be \"verify\", \"require\" or \"prefer\"")),
+        None => refuse(format!("{place}: tls: must be {}", one_of(choice.modes))),
     }
 }
 
@@ -228,14 +347,14 @@ fn tls_text(target: &Object, ca_bundle: Option<&str>) -> String {
     }
 }
 
-fn address(target: &Object) -> String {
-    connection::named_address(target).unwrap_or_else(|| {
+fn address(target: &Object, database_key: &str) -> String {
+    connection::named_address(target, database_key).unwrap_or_else(|| {
         format!(
             "{}@{}:{}/{}",
             shown(target, "user"),
             shown(target, "host"),
             shown(target, "port"),
-            shown(target, "database")
+            shown(target, database_key)
         )
     })
 }
@@ -257,37 +376,31 @@ fn through(tunnel: Option<&std::sync::Arc<dyn ksp_base::traits::Tunnel>>) -> Opt
 }
 
 /// One run of the client for a statement, with the limits of a question of ksproxy itself or of a call.
-struct Ask<'a> {
+struct RunOf<'a> {
+    target: &'a Object,
     program: &'a str,
     env: &'a Env,
-    invocation: Invocation,
-    timeout: Duration,
+    tunnel: Option<&'a Through>,
+    time: Duration,
     max_bytes: usize,
     stop: watch::Receiver<bool>,
     kill_at_limit: bool,
 }
 
-async fn ask(ask: Ask<'_>) -> std::io::Result<Output> {
-    run_client(Client {
-        program: ask.program,
-        fixed_args: &ask.invocation.fixed_args,
-        words: &ask.invocation.words,
-        env: ask.env,
-        child_env: &ask.invocation.child_env,
-        folder_paths: ask.invocation.folder_paths,
-        home_in_work_folder: false,
-        timeout: ask.timeout,
-        max_bytes: ask.max_bytes,
-        stop: Some(ask.stop),
-        kill_at_limit: ask.kill_at_limit,
-        files: &[],
-        input: None,
-    })
-    .await
+/// What a run gave. `no_tls`: the relay found that the server offers no TLS, so nothing was started.
+struct Ran {
+    output: Output,
+    no_tls: bool,
 }
 
 fn millis(time: Duration) -> u64 {
     u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The folder of a program, behind its links; of its path as it is when it cannot be found.
+fn folder_of(program: &str) -> String {
+    let real = std::fs::canonicalize(program).map(|real| real.to_string_lossy().into_owned());
+    js::path::dirname(real.as_deref().unwrap_or(program))
 }
 
 /// What the question at open is asked with.
@@ -301,9 +414,142 @@ struct AskServer<'a> {
     ca_bundle: Option<&'a str>,
 }
 
+/// The questions of `at_open`, asked as the question at open is.
+struct Asker<'a, K> {
+    service: &'a SqlService<K>,
+    asked: AskServer<'a>,
+    startup_options: bool,
+}
+
+impl<K: SqlKind> Ask for Asker<'_, K> {
+    fn ask<'a>(&'a self, statement: &'a str, time: Duration) -> Boxed<'a, Output> {
+        Box::pin(async move {
+            let ran = self
+                .service
+                .question(&self.asked, statement, self.startup_options, true, time)
+                .await;
+            ran.map(|ran| ran.output).unwrap_or_default()
+        })
+    }
+}
+
 impl<K: SqlKind> SqlService<K> {
+    /// The password as a reply can show it, and as the script or a file of the client holds it.
+    fn forms(&self, password: &str) -> Vec<String> {
+        let mut forms = self.0.printed_forms(password);
+        forms.extend(self.0.written_forms(password));
+        forms
+    }
+
     fn startup_refused(&self, result: &Output) -> bool {
         result.exit_code != Some(0) && !result.timed_out && self.0.startup_refused(&result.stderr)
+    }
+
+    /// One run as the invocation of the kind makes it, with its input, its files and the variables of the folder of the
+    /// program. A target for which the kind says so gets a relay of the run, which counts in the time limit and is closed
+    /// with it; a relay that fails gives the result of a client that failed, and nothing starts. The result is the one of
+    /// the run as the kind reads it (`as_read`).
+    async fn run_made(
+        &self,
+        run: RunOf<'_>,
+        invoke: impl FnOnce(Option<(&str, u16)>) -> Invocation,
+    ) -> std::io::Result<Ran> {
+        let began = std::time::Instant::now();
+        let relayed = if self.0.relay(run.target) {
+            let port = run.target.get("port").and_then(Value::as_u64);
+            let port = port.and_then(|port| u16::try_from(port).ok()).unwrap_or_default();
+            let host = shown(run.target, "host");
+            let (address, port) = run.tunnel.map_or((host.as_str(), port), |t| (t.host.as_str(), t.port));
+            let ca_file = text(run.target, "caFile");
+            let server = relay::Server {
+                address,
+                port,
+                name: &host,
+                checked: text(run.target, "tls") != Some("require"),
+                ca_file,
+                second_handshake: self.0.second_handshake(),
+                time: run.time,
+                stop: run.stop.clone(),
+            };
+            match relay::open(server).await {
+                Ok(open) => Some(open),
+                Err(failed) => return Ok(self.relay_failure(&failed, run.target)),
+            }
+        } else {
+            None
+        };
+        let invocation = invoke(relayed.as_ref().map(|open| (relay::HOST, open.port())));
+        let mut child_env = self.0.program_env(&folder_of(run.program));
+        child_env.extend(invocation.child_env);
+        let files: Vec<(&str, &str)> = invocation.files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+        let time = match relayed {
+            None => run.time,
+            Some(_) => run.time.saturating_sub(began.elapsed()).max(Duration::from_millis(1)),
+        };
+        let output = run_client(Client {
+            program: run.program,
+            fixed_args: &invocation.fixed_args,
+            words: &invocation.words,
+            env: run.env,
+            child_env: &child_env,
+            folder_paths: invocation.folder_paths,
+            home_in_work_folder: false,
+            timeout: time,
+            max_bytes: run.max_bytes,
+            stop: Some(run.stop),
+            kill_at_limit: run.kill_at_limit,
+            files: &files,
+            input: invocation.input,
+        })
+        .await?;
+        Ok(Ran {
+            output: self.as_read(output),
+            no_tls: false,
+        })
+    }
+
+    /// The result of a run whose relay could not be opened: the reason as the error output, or the time limit.
+    fn relay_failure(&self, failed: &relay::Failed, target: &Object) -> Ran {
+        let (error, no_tls) = match failed {
+            relay::Failed::TimedOut => (String::new(), false),
+            relay::Failed::Refused { error, no_tls } => (error.clone(), *no_tls),
+        };
+        let stderr = if no_tls {
+            let failure = no_tls_failure(target, self.0.tls().modes);
+            format!("{}; {}", failure.error, failure.way_out)
+        } else {
+            error.clone()
+        };
+        Ran {
+            output: Output {
+                exit_code: (!error.is_empty()).then_some(1),
+                stderr,
+                timed_out: error.is_empty(),
+                ..Output::default()
+            },
+            no_tls,
+        }
+    }
+
+    /// A run that finished (the client ended on its own, not at the time limit, a stop or the output limit) gets the
+    /// verdict of `passed`: the exit code is then 0 for one that passed, else the client's own, or 1 where that was 0.
+    /// Then `clean_stdout` gives the output that is shown, of every run.
+    fn as_read(&self, mut output: Output) -> Output {
+        if let Some(code) = output.exit_code
+            && !output.timed_out
+            && !output.truncated
+            && let Some(passed) = self.0.passed(code, &output.stdout, &output.stderr)
+        {
+            output.exit_code = Some(if passed {
+                0
+            } else if code == 0 {
+                1
+            } else {
+                code
+            });
+        }
+        output.stdout = self.0.clean_stdout(std::mem::take(&mut output.stdout));
+        output
     }
 
     /// One run with the fixed settings of a question of ksproxy itself.
@@ -314,49 +560,74 @@ impl<K: SqlKind> SqlService<K> {
         startup_options: bool,
         probe: bool,
         time: Duration,
-    ) -> std::io::Result<Output> {
+    ) -> std::io::Result<Ran> {
         let empty = Object::new();
-        let run = Run {
-            password: password_of(asked.target, asked.secrets),
-            timeout_ms: Some(millis(time)),
-            tunnel: asked.tunnel.as_ref().map(|t| (t.host.as_str(), t.port)),
-            ca_bundle: asked.ca_bundle,
-            decided: &empty,
-            probe,
-            startup_options,
-        };
-        ask(Ask {
+        let run = RunOf {
+            target: asked.target,
             program: asked.program,
             env: asked.env,
-            invocation: self.0.invocation(asked.target, statement, &run),
-            timeout: time,
+            tunnel: asked.tunnel.as_ref(),
+            time,
             max_bytes: DOCTOR_MAX_BYTES,
             stop: asked.stop.clone(),
             // Not at open: no timer of Node kills these first.
             kill_at_limit: !probe,
+        };
+        self.run_made(run, |relay| {
+            let run = Run {
+                password: password_of(asked.target, asked.secrets),
+                timeout_ms: Some(millis(time)),
+                tunnel: asked.tunnel.as_ref().map(|t| (t.host.as_str(), t.port)),
+                ca_bundle: asked.ca_bundle,
+                decided: &empty,
+                probe,
+                startup_options,
+                relay,
+            };
+            self.0.invocation(asked.target, statement, &run)
         })
         .await
+    }
+
+    /// Why a failed run skips the target: the failure that the kind names, else that of TLS, or None.
+    fn failure_of(
+        &self,
+        ran: &Ran,
+        target: &Object,
+        ca_bundle: Option<&str>,
+        forward: Option<&str>,
+    ) -> Option<Failure> {
+        self.0.open_failure(&ran.output, target).or_else(|| {
+            let modes = self.0.tls().modes;
+            if ran.no_tls {
+                return Some(no_tls_failure(target, modes));
+            }
+            if UNCHECKED_TLS.contains(&text(target, "tls").unwrap_or_default()) {
+                return None;
+            }
+            let error = self.0.error_text(&ran.output);
+            tls_failure(error, target, ca_bundle, forward, self.0.database_key(), modes)
+        })
     }
 
     /// The question at open, asked once for every tls mode; once more without the startup options when a pooler refuses
     /// them. A failure that is not about TLS, a client that could not run, the time limit and a stop give neither failure
     /// nor server, so the target opens as before.
-    async fn ask_server(&self, asked: AskServer<'_>) -> ServerAsked {
+    async fn ask_server(&self, asked: &AskServer<'_>) -> ServerAsked {
         let mut out = ServerAsked::default();
-        let mut result = self.question(&asked, VERSION_QUERY, true, true, TLS_CHECK).await;
-        if result.as_ref().is_ok_and(|result| self.startup_refused(result)) {
+        let query = self.0.version_query();
+        let mut ran = self.question(asked, query, true, true, TLS_CHECK).await;
+        if ran.as_ref().is_ok_and(|ran| self.startup_refused(&ran.output)) {
             out.no_startup_options = true;
-            result = self.question(&asked, VERSION_QUERY, false, true, TLS_CHECK).await;
+            ran = self.question(asked, query, false, true, TLS_CHECK).await;
         }
-        let Ok(result) = result else { return out };
-        if result.timed_out {
-        } else if result.exit_code == Some(0) {
-            out.server = self
-                .0
-                .server_of(js::trim(result.stdout.split('\n').nth(1).unwrap_or_default()));
-        } else if text(asked.target, "tls") != Some("prefer") {
+        let Ok(ran) = ran else { return out };
+        if ran.output.timed_out {
+        } else if ran.output.exit_code == Some(0) {
+            out.server = self.0.server_in(&ran.output.stdout);
+        } else {
             let forward = asked.tunnel.as_ref().and_then(|t| t.forward.as_deref());
-            out.failure = tls_failure(&result.stderr, asked.target, asked.ca_bundle, forward);
+            out.failure = self.failure_of(&ran, asked.target, asked.ca_bundle, forward);
         }
         out
     }
@@ -381,6 +652,7 @@ impl<K: SqlKind> SqlService<K> {
                 env: ctx.env,
                 stop: ctx.stop.clone(),
                 tunnelled: ctx.tunnel.is_some(),
+                secrets,
             })
             .await;
         let mut filled = target.clone();
@@ -389,7 +661,7 @@ impl<K: SqlKind> SqlService<K> {
                 if let Some(family) = family {
                     filled.insert("family".to_owned(), family.clone().into());
                 }
-                self.ask_server(AskServer {
+                let asked = AskServer {
                     target: &filled,
                     program: &program,
                     env: ctx.env,
@@ -397,8 +669,8 @@ impl<K: SqlKind> SqlService<K> {
                     stop: ctx.stop.clone(),
                     tunnel: through(ctx.tunnel.as_ref()),
                     ca_bundle,
-                })
-                .await
+                };
+                self.ask_server(&asked).await
             }
             Err(failure) => ServerAsked {
                 failure: Some(failure.clone()),
@@ -409,8 +681,22 @@ impl<K: SqlKind> SqlService<K> {
             (ctx.say)(&failure.way_out, false);
             return Err(failure.error.into());
         }
+        let asker = Asker {
+            service: self,
+            asked: AskServer {
+                target: &filled,
+                program: &program,
+                env: ctx.env,
+                secrets,
+                stop: ctx.stop.clone(),
+                tunnel: through(ctx.tunnel.as_ref()),
+                ca_bundle,
+            },
+            startup_options: !asked.no_startup_options,
+        };
+        let kept = self.0.at_open(&asker, &filled).await;
         let mut extras = Object::new();
-        extras.insert("program".to_owned(), program.into());
+        extras.insert("program".to_owned(), program.clone().into());
         if let Some(bundle) = ca_bundle {
             extras.insert("caBundle".to_owned(), bundle.into());
         }
@@ -422,6 +708,9 @@ impl<K: SqlKind> SqlService<K> {
         }
         if asked.no_startup_options {
             extras.insert("startupOptions".to_owned(), false.into());
+        }
+        if let Some(kept) = kept {
+            extras.insert("kept".to_owned(), kept);
         }
         let warned = read_only(target)
             && asked
@@ -446,6 +735,7 @@ impl<K: SqlKind> SqlService<K> {
             ctx.secrets,
             |password| self.0.printed_forms(password),
             ctx.opened.tunnel.is_some(),
+            |value, at| self.0.check_user(value, at),
         ) {
             Ok(inner) => inner,
             Err(error) => return not_ok(error, None),
@@ -466,8 +756,10 @@ impl<K: SqlKind> SqlService<K> {
         };
         // What open learned, or for the entry of the trial, which open has not seen, the family now.
         let mut target = inner.target.clone().into_owned();
-        if let Some(server) = opened.get("server") {
-            target.insert("server".to_owned(), server.clone());
+        for key in ["server", "kept"] {
+            if let Some(value) = opened.get(key) {
+                target.insert(key.to_owned(), value.clone());
+            }
         }
         let family = match opened.get("family") {
             Some(family) => Some(family.clone()),
@@ -478,6 +770,7 @@ impl<K: SqlKind> SqlService<K> {
                     env: ctx.env,
                     stop: ctx.stop.clone(),
                     tunnelled: ctx.opened.tunnel.is_some(),
+                    secrets: &inner.secrets,
                 };
                 match self.0.client_family(check).await {
                     Ok(family) => family.map(Value::from),
@@ -499,44 +792,43 @@ impl<K: SqlKind> SqlService<K> {
             ca_bundle,
         };
         let startup_options = opened.get("startupOptions") != Some(&Value::Bool(false));
-        let mut result = self
-            .question(&asked, "select 1", startup_options, false, ctx.time_limit)
+        let query = self.0.doctor_query();
+        let mut ran = self
+            .question(&asked, query, startup_options, false, ctx.time_limit)
             .await;
-        if startup_options && result.as_ref().is_ok_and(|result| self.startup_refused(result)) {
-            result = self.question(&asked, "select 1", false, false, ctx.time_limit).await;
+        if startup_options && ran.as_ref().is_ok_and(|ran| self.startup_refused(&ran.output)) {
+            ran = self.question(&asked, query, false, false, ctx.time_limit).await;
         }
-        let result = match result {
-            Ok(result) => result,
+        let ran = match ran {
+            Ok(ran) => ran,
             Err(error) => return not_ok(js::system_error(&error, "spawn", &[&program]), None),
         };
-        let failed = result.exit_code != Some(0) && !result.timed_out && text(&target, "tls") != Some("prefer");
+        let failed = ran.output.exit_code != Some(0) && !ran.output.timed_out;
         let forward = asked.tunnel.as_ref().and_then(|t| t.forward.as_deref());
         if let Some(failure) = failed
-            .then(|| tls_failure(&result.stderr, &target, ca_bundle, forward))
+            .then(|| self.failure_of(&ran, &target, ca_bundle, forward))
             .flatten()
         {
             return not_ok(failure.error, Some(failure.way_out));
         }
+        let result = ran.output;
         // Without the password the JavaScript throws here, which ksproxy doctor reports with this text.
         let Some(password) = password_of(&target, &inner.secrets) else {
             return not_ok("the check failed".to_owned(), None);
         };
-        let hidden = doctor::hidden_of(
-            inner.secrets.values().map(String::as_str),
-            &self.0.printed_forms(password),
-        );
+        let hidden = doctor::hidden_of(inner.secrets.values().map(String::as_str), &self.forms(password));
         let stopped = *ctx.stop.borrow();
         let checked = doctor::Checked {
             exit_code: result.exit_code,
             stdout: &result.stdout,
-            stderr: &result.stderr,
+            stderr: self.0.error_text(&result),
             timed_out: result.timed_out,
             reason: None,
         };
         let verdict = client_verdict(
             &checked,
             self.0.names().word,
-            &|_| Some("select 1 answered".to_owned()),
+            &|_| Some(format!("{query} answered")),
             &hidden,
             stopped,
         );
@@ -549,6 +841,7 @@ impl<K: SqlKind> SqlService<K> {
                 env: ctx.env,
                 stop: ctx.stop.clone(),
                 tunnelled: ctx.opened.tunnel.is_some(),
+                secrets: &inner.secrets,
             };
             self.0.doctor_advice(check, &result).await
         };
@@ -563,7 +856,11 @@ impl<K: SqlKind> SqlService<K> {
     }
 
     fn check_entry(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
-        let keys: Vec<&str> = BASE_KEYS.iter().chain(self.0.extra_keys()).copied().collect();
+        let database_key = self.0.database_key();
+        let base = BASE_KEYS
+            .iter()
+            .map(|&key| if key == "database" { database_key } else { key });
+        let keys: Vec<&str> = base.chain(self.0.extra_keys().iter().copied()).collect();
         check_keys(entry, &keys, place)?;
         let host = check_db_host(entry.get("host"), place)?;
         let port = check_integer(
@@ -573,15 +870,17 @@ impl<K: SqlKind> SqlService<K> {
             65535,
             &format!("{place}: port"),
         )?;
-        let database = check_db_name(entry.get("database"), &format!("{place}: database"))?;
-        let user = check_db_name(entry.get("user"), &format!("{place}: user"))?;
+        let database = self
+            .0
+            .check_database(entry.get(database_key), &format!("{place}: {database_key}"))?;
+        let user = self.0.check_user(entry.get("user"), &format!("{place}: user"))?;
         let password_env = check_secret_variable(
             entry.get("passwordEnv").unwrap_or(&Value::Null),
             &format!("{place}: passwordEnv"),
             "the password",
         )?;
         let read_only = check_read_only(entry.get("readOnly"), place)?;
-        let tls = check_tls(entry, place)?;
+        let tls = check_tls(entry, place, self.0.tls())?;
         let ca_file = check_ca_file(entry, &tls, place)?;
         let allow = check_sql_allow(entry, place, self.0.names().noun, self.0.dialect())?;
         let block = check_sql_block(entry, place, self.0.dialect())?;
@@ -596,7 +895,7 @@ impl<K: SqlKind> SqlService<K> {
         }
         put("host", host.into());
         put("port", port);
-        put("database", database.into());
+        put(database_key, database);
         put("user", user.into());
         put("passwordEnv", password_env.into());
         put("readOnly", read_only.into());
@@ -633,7 +932,7 @@ impl<K: SqlKind> SqlService<K> {
         if let Some(blocked) = blocked_statement(&words, target, dialect) {
             return Decided::from(blocked);
         }
-        let writing = |words: &[String]| first_writing(words, dialect);
+        let writing = |words: &[String]| self.0.writing(words);
         let judged = decide_statement(&words, target, &self.0.findings(&words), writing, dialect);
         Decided {
             run: self.0.run_of(&judged.passed),
@@ -681,7 +980,8 @@ impl<K: SqlKind> Kind for SqlService<K> {
     }
 
     fn validate(&self, entry: &Object, place: &str, ctx: &mut ValidateCtx<'_>) -> Checked<Object> {
-        connection::validate(entry, place, |entry| self.check_entry(entry, place, ctx))
+        let reads = (self.0.names().key, self.0.database_key());
+        connection::validate(entry, place, reads, |entry| self.check_entry(entry, place, ctx))
     }
 
     /// The CA files, which no local target may reach, so that no agent can replace one.
@@ -692,14 +992,19 @@ impl<K: SqlKind> Kind for SqlService<K> {
 
     fn opening_message(&self, target: &Object, extra_ca_bundle: Option<&str>) -> String {
         let access = if read_only(target) { "read-only" } else { "read-write" };
-        let tls = tls_text(target, bundle_of(target, extra_ca_bundle));
-        format!("{}, {access}, {tls}", address(target))
+        // Nothing of TLS for a target that uses none.
+        let tls = match text(target, "tls") {
+            Some("off") => String::new(),
+            _ => format!(", {}", tls_text(target, bundle_of(target, extra_ca_bundle))),
+        };
+        format!("{}, {access}{tls}", address(target, self.0.database_key()))
     }
 
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         Box::pin(async move {
             let printed = |password: &str| self.0.printed_forms(password);
-            let inner = connection::inner_of(target, ctx.secrets, printed, ctx.tunnel.is_some())?;
+            let user = |value: Option<&Value>, at: &str| self.0.check_user(value, at);
+            let inner = connection::inner_of(target, ctx.secrets, printed, ctx.tunnel.is_some(), user)?;
             let mut opened = self
                 .open_target(&inner.target, target.clone(), &inner.secrets, &ctx)
                 .await?;
@@ -721,7 +1026,7 @@ impl<K: SqlKind> Kind for SqlService<K> {
         if let Some(block) = block.filter(listed) {
             record.insert("block".to_owned(), block);
         }
-        for key in ["program", "family", "server"] {
+        for key in ["program", "family", "server", "kept"] {
             if let Some(value) = opened.extras.get(key) {
                 record.insert(key.to_owned(), value.clone());
             }
@@ -762,7 +1067,7 @@ impl<K: SqlKind> Kind for SqlService<K> {
         warnings.extend(statement_field_warnings(
             target,
             |words| self.0.findings(words),
-            |words| first_writing(words, dialect),
+            |words| self.0.writing(words),
             dialect,
         ));
         warnings.extend(block_rule_warnings(target, dialect));
@@ -793,10 +1098,15 @@ impl<K: SqlKind> Kind for SqlService<K> {
             ),
         ];
         lines.extend(blocked_line(session_target));
-        lines.push("- One statement of plain SQL: a `;` only at the very end, no comments, no backslash, no `$`, no prefixed strings such as `E'...'`. Quote a string with single quotes and double a quote inside it.".to_owned());
+        lines.push(self.0.text_line(session_target));
         lines.push("- In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name, a keyword such as `null`, or anything in brackets. `\\*` is the SQL star and `...` is the rest. Keywords and names are compared in lower case; a quoted string or name must match as written.".to_owned());
         lines.push(if read_only(session_target) {
-            "- Read-only: the statement runs in a read-only transaction, and a statement that changes data or the schema is refused.".to_owned()
+            let setting = if self.0.read_only_setting() {
+                "the statement runs in a read-only transaction, and "
+            } else {
+                ""
+            };
+            format!("- Read-only: {setting}a statement that changes data or the schema is refused.")
         } else {
             "- The user allowed changes on this target.".to_owned()
         });
@@ -827,33 +1137,41 @@ impl<K: SqlKind> Kind for SqlService<K> {
         Box::pin(async move {
             let printed = |password: &str| self.0.printed_forms(password);
             let tunnel = ctx.opened.tunnel.as_ref();
-            let inner = connection::inner_of(target, ctx.secrets, printed, tunnel.is_some())
+            let user = |value: Option<&Value>, at: &str| self.0.check_user(value, at);
+            let inner = connection::inner_of(target, ctx.secrets, printed, tunnel.is_some(), user)
                 .map_err(|_| connection::NO_CONNECTION.to_owned())?;
             let target: &Object = &inner.target;
             let through = through(tunnel);
             let statement = ctx.input.as_str().ok_or_else(|| statement_not_text().message)?;
             let opened = &ctx.opened.extras;
-            let run = Run {
-                password: password_of(target, &inner.secrets),
-                timeout_ms: Some(millis(ctx.time_limit)),
-                tunnel: through.as_ref().map(|t| (t.host.as_str(), t.port)),
-                ca_bundle: text(opened, "caBundle"),
-                decided: &decided.run,
-                probe: false,
-                startup_options: opened.get("startupOptions") != Some(&Value::Bool(false)),
-            };
             let program = shown(target, "program");
-            let output = ask(Ask {
+            let run = RunOf {
+                target,
                 program: &program,
                 env: ctx.env,
-                invocation: self.0.invocation(target, statement, &run),
-                timeout: ctx.time_limit,
+                tunnel: through.as_ref(),
+                time: ctx.time_limit,
                 max_bytes: ctx.max_bytes,
                 stop: ctx.stop.clone(),
                 kill_at_limit: true,
-            })
-            .await
-            .map_err(|error| js::system_error(&error, "spawn", &[&program]))?;
+            };
+            let ran = self
+                .run_made(run, |relay| {
+                    let run = Run {
+                        password: password_of(target, &inner.secrets),
+                        timeout_ms: Some(millis(ctx.time_limit)),
+                        tunnel: through.as_ref().map(|t| (t.host.as_str(), t.port)),
+                        ca_bundle: text(opened, "caBundle"),
+                        decided: &decided.run,
+                        probe: false,
+                        startup_options: opened.get("startupOptions") != Some(&Value::Bool(false)),
+                        relay,
+                    };
+                    self.0.invocation(target, statement, &run)
+                })
+                .await
+                .map_err(|error| js::system_error(&error, "spawn", &[&program]))?;
+            let output = ran.output;
             Ok(Performed {
                 exit_code: output.exit_code,
                 stdout: output.stdout,
@@ -879,7 +1197,9 @@ impl<K: SqlKind> Kind for SqlService<K> {
     fn hidden_forms(&self, target: &Object, secrets: &Env) -> Vec<String> {
         let printed = |password: &str| self.0.printed_forms(password);
         connection::hidden_forms(target, secrets, printed, || {
-            password_of(target, secrets).map(printed).unwrap_or_default()
+            password_of(target, secrets)
+                .map(|password| self.forms(password))
+                .unwrap_or_default()
         })
     }
 
@@ -891,7 +1211,8 @@ impl<K: SqlKind> Kind for SqlService<K> {
         if !connection::from_secrets(target) {
             return None;
         }
-        connection::connection_of(target, secrets, tunnelled).err()
+        let user = |value: Option<&Value>, at: &str| self.0.check_user(value, at);
+        connection::connection_with(target, secrets, tunnelled, user).err()
     }
 
     // The client is a program, so a tunnel is a loopback listener; the service is the target's own host and port.
@@ -902,7 +1223,8 @@ impl<K: SqlKind> Kind for SqlService<K> {
     fn tunnel_to(&self, target: &Object, secrets: &Env) -> Result<String, String> {
         let filled;
         let target = if target.contains_key("uriEnv") {
-            filled = connection::connection_of(target, secrets, true)?.target;
+            let user = |value: Option<&Value>, at: &str| self.0.check_user(value, at);
+            filled = connection::connection_with(target, secrets, true, user)?.target;
             &filled
         } else {
             target
