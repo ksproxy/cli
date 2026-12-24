@@ -264,6 +264,14 @@ async fn with_no_selection_every_target_is_checked_and_nothing_of_a_session_is_w
     assert_eq!(last[..4], ["-S", control, "-O", "exit"]);
 }
 
+// A kind may leave to its check what open would run, as the command kind its ping: doctor says that it is checking.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_open_of_doctor_is_told_that_it_is_checking() {
+    let w = Bench::new();
+    assert_eq!(w.doctor(&["--project", "shop", "--vault", "v1"]).await.code, 0);
+    assert_eq!(*lock(&w.drill.checking), [true]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn every_argument_form_of_start_selects_the_targets_that_start_opens() {
     let w = Bench::new();

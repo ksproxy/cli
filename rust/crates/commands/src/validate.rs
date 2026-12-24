@@ -468,12 +468,12 @@ impl Run<'_> {
             )
             .await;
         }
-        for kind in kinds.iter() {
+        for kind in inventory.kinds(&kinds).iter() {
             let key = kind.names().key;
             for target in targets_of(inventory, key) {
                 let name = text_of(target, "name").unwrap_or_default();
                 let route = inventory.route(key, name);
-                let mut items = items_of(key, target);
+                let mut items = items_of(kind.base_key(), target);
                 // The login of a port forward is checked at the forward.
                 if let Some(route) = route.filter(|route| !route.contains_key("forward")) {
                     items.extend(login_items(route, "tunnel."));
@@ -533,8 +533,8 @@ impl Run<'_> {
             let text = refusal_text(&named.problems, "a file that the inventory names");
             return self.line(None, &check, "FAIL", &text);
         }
-        let kinds = &self.host.kinds;
-        let targets = kinds
+        let targets = inventory
+            .kinds(&self.host.kinds)
             .iter()
             .map(|kind| targets_of(inventory, kind.names().key).count())
             .sum();
@@ -582,7 +582,7 @@ fn names_of(run: &Run<'_>, projects: &[Option<String>], loaded: &[Result<Invento
                 .flatten()
                 .map(|(name, _)| format!("{prefix}reviewer {name}")),
         );
-        for kind in run.host.kinds.iter() {
+        for kind in inventory.kinds(&run.host.kinds).iter() {
             let targets = targets_of(inventory, kind.names().key);
             names.extend(targets.map(|target| format!("{prefix}{}", text_of(target, "name").unwrap_or_default())));
         }

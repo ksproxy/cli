@@ -5,7 +5,7 @@ use crate::common::{Ran, World};
 use ksp_base::local_folder::FOLDER_HOLDS_PROTECTED;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>\nUsage: ksproxy <command>\n";
+const USAGE: &str = "usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>\nUsage: ksproxy <command>\n";
 
 fn inventory() -> Value {
     json!({
