@@ -379,8 +379,9 @@ async fn the_guard_addresses_are_held_and_one_that_the_machine_has_not_is_passed
     refused(TcpStream::connect((guard, port)).await);
 
     // A guard address whose port another program holds: refused, and nothing stays open.
-    let squatter = TcpListener::bind((guard, 0)).await.unwrap();
-    let other = squatter.local_addr().unwrap().port();
+    // The port is one of this test on 127.0.0.1 too, so that nothing else answers there.
+    let other = free_port().await;
+    let _squatter = TcpListener::bind((guard, other)).await.unwrap();
     let taken = listen_owner(other, 2, echoes(), ended, &[guard]).await;
     assert_eq!(taken.err().as_deref(), Some("EADDRINUSE"));
     refused(TcpStream::connect(("127.0.0.1", other)).await);
