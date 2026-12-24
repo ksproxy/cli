@@ -521,14 +521,20 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | doctor never cuts a line to the terminal, and colours the status of every line with several projects, on a terminal | `no_line_is_cut_to_the_terminal_and_the_status_has_its_colour` |
 | the secrets of a project are hidden in each of its lines, with several projects too | `the_secrets_of_a_project_are_hidden_in_each_of_its_lines_with_several_projects` |
 
+## test/ssh-password-start.test.js, the helper of doctor
+
+| Case | Covered by |
+| --- | --- |
+| doctor: a helper that cannot start is a FAIL line of that project, not the end of the run | `a_helper_that_cannot_start_is_a_fail_line_of_its_project_and_the_next_is_checked` |
+
 ## test/trust-doctor.test.js
 
 | Case | Covered by |
 | --- | --- |
 | doctor trusts the files of every project and of the flag once, says so in one line, then checks the targets | `the_extra_cas_of_every_project_and_of_the_flag_are_said_in_one_line` |
-| a system store that cannot be read is the FAIL line of the extra CAs, and then no target is checked | part base (`trust.rs`): a system store cannot be made to fail from here |
+| a system store that cannot be read is the FAIL line of the extra CAs, and then no target is checked | `a_store_of_the_system_that_cannot_be_read_fails_the_line_of_the_extra_cas_and_nothing_is_checked`; the text: part base (`trust.rs`) |
 | a bad extra CA file is a FAIL line of doctor, and then no target is checked | `a_bad_extra_ca_file_fails_its_line_and_no_target_is_checked` |
-| an expired extra CA makes the extra CAs line FAIL, still named expired, while the CAs are set and every target is still checked | `an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked` |
+| an expired extra CA makes the extra CAs line FAIL, still named expired, while the CAs are set and every target is still checked | `an_expired_extra_ca_fails_its_line_and_every_target_is_still_checked`; its second run, a CA that only expires soon: `a_ca_that_only_expires_within_30_days_is_ok_with_its_warning` |
 | doctor protects a file of --extra-ca-file from local targets, as start does | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
 | without the key and the flag, doctor prints no extra CAs line and never touches the tls module | `a_file_of_the_flag_is_protected_from_local_targets_and_without_files_there_is_no_line` |
 | doctor with the real tls module adds the certificates to the default CAs of the process | part base: adding the CAs to the TLS of the process (`http/tls`) |
@@ -540,7 +546,7 @@ Each `test('...')` of the JavaScript files, and the Rust test that covers it. Th
 | --extra-ca-file without a path, or with one that is neither absolute nor after ~/, is a usage error of start and doctor | `the_usage_errors_are_those_of_start_with_the_name_of_doctor`; start: part start: the run of `ksproxy start` |
 | log and check still refuse --extra-ca-file, as any flag they do not know | `log_and_check_refuse_extra_ca_file_as_any_flag_they_do_not_know` |
 | the usage names --extra-ca-file on the start lines, which doctor and the listener take as start ... | `the_usage_and_the_usage_errors` |
-| start takes --extra-ca-file once, many times and in the = form, ~/ included, after the files of the inventory | part start |
+| start takes --extra-ca-file once, many times and in the = form, ~/ included, after the files of the inventory | `start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once`, `start_takes_the_flag_alone_once`, `start_sets_the_cas_of_the_flag_after_those_of_the_inventory_in_the_order_named` |
 | without the key and the flag, start never touches the tls module and says nothing of it | part start |
 
 ## test/identity-file-protect.test.js

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 #[path = "common/client.rs"]
 mod client;
+#[path = "common/ways.rs"]
+mod ways;
 use client::{Client, Listening, SOON, dropped, entry, stopped, target};
 
 const VERSION: &str = "version\nPostgreSQL 17.4 on x86_64\n(1 row)\n";
@@ -540,4 +542,128 @@ async fn the_client_of_a_call_and_of_the_check_is_killed_and_that_of_open_is_ask
 
     kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
     assert_eq!(client.signals(), "start\nTERM\n", "open");
+}
+
+// The CA file of a run of the stand-in, by the variable that libpq reads.
+fn root_of(client: &Client) -> Option<String> {
+    client.runs().pop().expect("a run").1.get("PGSSLROOTCERT").cloned()
+}
+
+// test/trust-sql.test.js, "open: only a verify target without a caFile checks TLS with the bundle and keeps it".
+#[tokio::test]
+async fn only_a_verify_target_without_a_ca_file_opens_with_the_bundle_and_keeps_it() {
+    let (client, kind, secrets) = setup();
+    let ca = format!("{}/db-ca.pem", client.dir);
+    client.put("db-ca.pem", "a made-up CA\n");
+    let bundle = "/nowhere/extra-ca-bundle.pem";
+    let rows = [
+        (json!({"tls": "verify"}), Some(bundle), Some(bundle), Some(bundle)),
+        (json!({"caFile": ca}), Some(bundle), None, Some(ca.as_str())),
+        (json!({"tls": "require"}), Some(bundle), None, None),
+        (json!({}), Some(bundle), None, None),
+        (json!({"tls": "verify"}), None, None, Some("system")),
+    ];
+    for (more, given, kept, root) in rows {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        let opened = kind.open(&target, ctx).await.expect("open");
+        let mut all = json!({"program": client.program, "server": "postgres"});
+        if let Some(kept) = kept {
+            all["caBundle"] = kept.into();
+        }
+        assert_eq!(Value::Object(opened.extras), all, "{more}");
+        assert_eq!(root_of(&client).as_deref(), root, "{more}");
+    }
+    // A certificate that does not verify: the way out says what it was checked against.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "2");
+    for (more, given, way) in [
+        (json!({"tls": "verify"}), Some(bundle), ways::BUNDLE),
+        (json!({"caFile": ca}), Some(bundle), ways::CA_FILE),
+        (json!({"tls": "verify"}), None, ways::SYSTEM),
+    ] {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        client.said.lock().expect("the lines").clear();
+        let failed = kind.open(&target, ctx).await.expect_err("a bad certificate");
+        assert_eq!(failed.error, "the server's TLS certificate did not verify", "{more}");
+        assert_eq!(*client.said.lock().expect("the lines"), [way], "{more}");
+    }
+}
+
+// test/trust-sql.test.js, "perform and doctor: the bundle that open kept, or for the trial before open the bundle of
+// the context".
+#[tokio::test]
+async fn a_call_and_the_check_use_the_bundle_that_open_kept_and_the_trial_that_of_the_context() {
+    let (client, kind, secrets) = setup();
+    let bundle = "/nowhere/extra-ca-bundle.pem";
+    let verify = target(&kind, entry(json!({"tls": "verify"})));
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.extra_ca_bundle = Some(bundle);
+    let kept = kind.open(&verify, ctx).await.expect("open");
+    let without = kind.open(&verify, client.open_ctx(&secrets)).await.expect("open");
+    client.runs();
+    let decided = kind.decide(&verify, &json!("select 1"), &client.env);
+    for (opened, root) in [(&kept, bundle), (&without, "system")] {
+        let input = json!("select 1");
+        let mut record = opened.target.clone();
+        record.insert("program".to_owned(), opened.extras["program"].clone());
+        let done = kind
+            .perform(&record, &decided, client.call_ctx(&secrets, &input, opened))
+            .await
+            .expect("a kind of calls");
+        assert_eq!(done.exit_code, Some(0), "{}", done.stderr);
+        assert_eq!(root_of(&client).as_deref(), Some(root));
+    }
+    // An entry that open made without the bundle keeps checking as it did, whatever the context holds.
+    let ca = format!("{}/db-ca.pem", client.dir);
+    client.put("db-ca.pem", "a made-up CA\n");
+    let own = target(&kind, entry(json!({"caFile": ca})));
+    let own = kind.open(&own, client.open_ctx(&secrets)).await.expect("open");
+    client.runs();
+    let mut ctx = client.check_ctx(&secrets, &own);
+    ctx.extra_ca_bundle = Some(bundle);
+    assert!(kind.doctor(ctx).await.ok);
+    assert_eq!(root_of(&client).as_deref(), Some(ca.as_str()));
+    // The trial before open: the entry has no program and no bundle.
+    for (tls, given, root) in [
+        ("verify", Some(bundle), Some(bundle)),
+        ("require", Some(bundle), None),
+        ("verify", None, Some("system")),
+    ] {
+        let trial = Opened {
+            target: target(&kind, entry(json!({"tls": tls}))),
+            ..Opened::default()
+        };
+        let mut ctx = client.check_ctx(&secrets, &trial);
+        ctx.extra_ca_bundle = given;
+        assert!(kind.doctor(ctx).await.ok, "{tls}");
+        assert_eq!(root_of(&client).as_deref(), root, "{tls} {given:?}");
+    }
+    // A certificate that does not verify against the bundle, on the trial and after open: the way out of open.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "2");
+    let trial = Opened {
+        target: verify.clone(),
+        ..Opened::default()
+    };
+    for (opened, given) in [(&trial, Some(bundle)), (&kept, None)] {
+        let mut ctx = client.check_ctx(&secrets, opened);
+        ctx.extra_ca_bundle = given;
+        let check = kind.doctor(ctx).await;
+        assert_eq!(
+            (check.ok, check.detail.as_str()),
+            (false, "the server's TLS certificate did not verify")
+        );
+        assert!(
+            check
+                .way_out
+                .as_ref()
+                .is_some_and(|way| way.contains(", the extra CAs and ")),
+            "{:?}",
+            check.way_out
+        );
+    }
 }

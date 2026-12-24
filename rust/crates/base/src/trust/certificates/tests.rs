@@ -143,3 +143,48 @@ fn the_bundle_holds_each_certificate_once_and_answers_as_node() {
         })
     });
 }
+
+// test/trust-sql.test.js, "writeBundle writes the CAs of before, the system ones, then the extra ones, mode 0600".
+#[test]
+fn a_bundle_is_one_private_file_replaced_whole_and_removed_without_a_word() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("ksp-bundle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let dir = dir.to_string_lossy().into_owned();
+    let names = || -> Vec<String> {
+        let entries = std::fs::read_dir(&dir).expect("the folder");
+        entries
+            .map(|e| e.expect("a file").file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let trusted = |before: &[&str], system: &[&str]| Trusted {
+        before: before.iter().map(|&text| text.to_owned()).collect(),
+        system: system.iter().map(|&text| text.to_owned()).collect(),
+        certificates: vec!["-----extra-----\n".to_owned()],
+    };
+    assert_eq!(write_bundle(&dir, None), Ok(None));
+    assert!(names().is_empty());
+    let full = trusted(&["-----one-----\n"], &["-----system-----\n"]);
+    let file = write_bundle(&dir, Some(&full)).expect("written").expect("a file");
+    assert_eq!(BUNDLE_FILE, "extra-ca-bundle.pem");
+    assert_eq!(file, format!("{dir}/{BUNDLE_FILE}"));
+    let text = std::fs::read_to_string(&file).expect("text");
+    assert_eq!(text, "-----one-----\n-----system-----\n-----extra-----\n");
+    assert_eq!(text, bundle_text(&full));
+    assert_eq!(
+        std::fs::metadata(&file).expect("there").permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(write_bundle(&dir, Some(&trusted(&[], &[]))), Ok(Some(file.clone())));
+    assert_eq!(std::fs::read_to_string(&file).expect("text"), "-----extra-----\n");
+    assert_eq!(names(), [BUNDLE_FILE]);
+    remove_bundle(&dir);
+    assert!(names().is_empty());
+    remove_bundle(&dir);
+    remove_bundle(&format!("{dir}/gone"));
+    // A folder in its place is left.
+    std::fs::create_dir_all(format!("{file}/inside")).expect("folders");
+    remove_bundle(&dir);
+    assert!(std::fs::metadata(&file).expect("there").is_dir());
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -412,6 +412,11 @@ async fn a_new_passphrase_that_is_not_given_locks() {
         assert_eq!(vault.write("secret", NAME, &"v1".into()).await, no(LOCKED));
         assert_eq!(terminal.notes(), notes);
         assert!(!vault.exists());
+        // A first question, and the same again, for each try.
+        let pairs = [ASK_NEW_PASSPHRASE, ASK_AGAIN].into_iter().cycle();
+        if notes.first() == Some(&PASSPHRASES_DIFFER) {
+            assert_eq!(terminal.asked(), pairs.take(answers.len()).collect::<Vec<_>>());
+        }
         // The failure is kept, and without a store a read is still missing.
         assert_eq!(vault.write("secret", NAME, &"v1".into()).await, no(LOCKED));
         assert_eq!(vault.read("secret", NAME).await, StoreRead::Missing);
@@ -463,6 +468,7 @@ async fn two_reads_at_once_ask_once() {
     let (a, b) = tokio::join!(vault.read("secret", NAME), vault.read("secret", NAME));
     assert_eq!((a, b), (value("v1"), value("v1")));
     assert_eq!((terminal.asked().len(), terminal.held.load(Ordering::SeqCst)), (1, 1));
+    assert_eq!(terminal.asked(), [ASK_PASSPHRASE]);
 }
 
 #[tokio::test]
@@ -622,6 +628,8 @@ async fn the_functions_on_a_store() {
         since: since.clone(),
     };
     assert_eq!(vault.names_if_open(), Some(vec![secret(NAME), secret("JIRA_TOKEN")]));
+    assert!(listed.items.iter().all(|item| item.written == NOW_TEXT));
+    assert!(listed.damaged.is_empty());
     let file = vault.item_path("secret", NAME).await.unwrap();
     assert!(file.starts_with(&vault_folder(&env)) && fs::exists(&file).unwrap());
     assert_eq!(vault.remove("secret", "JIRA_TOKEN").await, Ok(true));
@@ -641,7 +649,17 @@ async fn the_functions_on_a_store() {
     assert_eq!(vault.read("login", "shop/jira").await, told);
     let told = "shop/jira: the remembered value cannot be read";
     assert_eq!(vault.read("other", "shop/jira").await, failed(told));
-    assert_eq!(vault.list().await.unwrap().damaged.len(), 2);
+    let listed = vault.list().await.unwrap();
+    assert!(listed.items.is_empty());
+    let mut damaged = listed.damaged.clone();
+    damaged.sort();
+    let mut files = Vec::new();
+    for (kind, name) in [("secret", NAME), ("login", "shop/jira")] {
+        let file = vault.item_path(kind, name).await.unwrap();
+        files.push(file.rsplit_once('/').unwrap().1.to_owned());
+    }
+    files.sort();
+    assert_eq!(damaged, files);
     // An unknown type, and a folder at the place of an entry.
     for (kind, told) in [
         ("other", "an unknown type of entry"),
@@ -663,7 +681,9 @@ async fn the_file_of_an_entry_makes_the_store() {
     let env = env(&temp, &[]);
     let vault = access(&env, "darwin", types(&[]));
     let file = vault.item_path("secret", NAME).await.unwrap();
-    assert!(vault.exists() && file.starts_with(&vault_folder(&env)) && !fs::exists(&file).unwrap());
+    assert!(vault.exists() && !fs::exists(&file).unwrap());
+    let parent = std::path::Path::new(&file).parent().unwrap();
+    assert_eq!(parent, std::path::Path::new(&vault_folder(&env)));
 }
 
 #[tokio::test]
@@ -791,6 +811,7 @@ async fn a_store_that_cannot_be_made() {
             ..FakeTerminal::default()
         });
         let vault = access(&env, "linux", terminal.clone());
+        assert!(!vault.exists());
         for _ in 0..2 {
             assert_eq!(vault.write("secret", NAME, &"v1".into()).await, no(STORE_NOT_MADE));
         }
@@ -805,6 +826,7 @@ async fn a_store_that_cannot_be_made() {
     fs::create_dir(&parent).unwrap();
     chmod(&parent, 0o500);
     let vault = access(&env, "darwin", types(&[]));
+    assert!(!vault.exists());
     let told = (
         vault.write("secret", NAME, &"v1".into()).await,
         vault.item_path("secret", NAME).await,
@@ -937,6 +959,9 @@ async fn whether_a_read_would_ask() {
     let (_temp, env) = passphrase_store("v1").await;
     let terminal = types(&["pw"]);
     let vault = access(&env, "linux", terminal.clone());
+    assert_eq!(vault.names_if_open(), None, "not opened yet");
+    // On an object that was never used, forget_lock does nothing.
+    vault.forget_lock();
     assert!(vault.needs_passphrase() && vault.needs_passphrase() && terminal.asked().is_empty());
     assert_eq!(vault.read("secret", NAME).await, value("v1"));
     assert!(!vault.needs_passphrase(), "the key is held");
@@ -947,6 +972,7 @@ async fn whether_a_read_would_ask() {
     assert!(silent.needs_passphrase());
     assert_eq!(silent.read("secret", NAME).await, failed(LOCKED_NO_TERMINAL));
     assert!(!silent.needs_passphrase());
+    assert_eq!(silent.names_if_open(), None, "no key was made");
     for (platform, _) in PLATFORMS {
         let (temp, env) = keychain_store(platform).await;
         let before = log(&temp).len();
@@ -1009,6 +1035,7 @@ async fn a_forgotten_lock_is_asked_again() {
         let terminal = types(&[first, &["pw"]].concat());
         let vault = access(&env, "linux", terminal.clone());
         assert_eq!(vault.read("secret", NAME).await, failed(LOCKED));
+        assert!(!vault.needs_passphrase(), "a failure is kept");
         vault.forget_lock();
         assert!(vault.needs_passphrase());
         assert_eq!(vault.read("secret", NAME).await, value("v1"));
@@ -1072,7 +1099,12 @@ async fn the_defaults() {
         panic!("no value");
     };
     assert!(ksp_base::time::date_ms(&written.into()).unwrap() >= before);
-    assert_eq!(read_key(&env)["scrypt"]["N"], 131_072);
+    let written = read_key(&env);
+    let numbers = &written["scrypt"];
+    assert_eq!(
+        (&numbers["N"], &numbers["r"], &numbers["p"]),
+        (&json!(131_072), &json!(8), &json!(1))
+    );
 }
 
 // As the browser login and a reconnect hold it.
@@ -1089,4 +1121,154 @@ async fn through_the_trait_of_ksp_base() {
     let file = vault.item_path("login", "shop/jira").await.unwrap();
     assert!(fs::exists(file).unwrap());
     assert_eq!(vault.item_path("other", "a").await, no("an unknown type of entry"));
+}
+
+// The texts are those of Node, letter for letter: the other tests compare with the constants.
+#[test]
+fn the_texts_are_those_of_node() {
+    for (text, node) in [
+        (LOCKED, "the store is locked"),
+        (
+            LOCKED_NO_TERMINAL,
+            "the store is locked: no terminal to ask for the passphrase",
+        ),
+        (
+            LOCKED_UNREACHABLE,
+            "the store is locked: the keychain cannot be reached here",
+        ),
+        (LOCKED_NO_KEY, "the store is locked: the keychain does not hold its key"),
+        (LOCKED_BAD_FILE, "the store is locked: vault/key.json cannot be read"),
+        (ASK_PASSPHRASE, "passphrase of the ksproxy store (hidden): "),
+        (WRONG_PASSPHRASE, "wrong passphrase"),
+        (ASK_NEW_PASSPHRASE, "new passphrase for the ksproxy store (hidden): "),
+        (ASK_AGAIN, "the same passphrase again (hidden): "),
+        (PASSPHRASES_DIFFER, "the two passphrases differ"),
+        (NEEDS_PASSPHRASE, "the store needs a passphrase"),
+        (
+            STORE_NOT_MADE,
+            "the store cannot be made: vault/key.json cannot be written",
+        ),
+        (STORE_NOT_WRITTEN, "the store cannot be written"),
+        (STORE_NOT_READ, "the store cannot be read"),
+    ] {
+        assert_eq!(text, node);
+    }
+}
+
+// The cases of the list of a key.json that cannot be read, one by one (the recording holds others like them), and a
+// check that is a sealed file of another kind. Nothing is asked: the terminal here has no answer to give.
+#[tokio::test]
+async fn each_key_file_that_cannot_be_read_is_locked_with_its_own_text_and_asks_nothing() {
+    let (_temp, env) = passphrase_store("v1").await;
+    let good = read_key(&env);
+    let mut bad: Vec<String> = ["not json", "null", "7", "[]"].map(str::to_owned).to_vec();
+    let mut change = |field: &str, inner: Option<&str>, value: Value| {
+        let mut record = good.clone();
+        match inner {
+            Some(inner) => record[field][inner] = value,
+            None => record[field] = value,
+        }
+        bad.push(js::stringify(&record));
+    };
+    change("version", None, json!(2));
+    change("unlock", None, json!("other"));
+    change("scrypt", None, Value::Null);
+    change("scrypt", None, json!("fast"));
+    for n in [3 * 1024, 3, 512, 1 << 21, 1 << 19] {
+        change("scrypt", Some("N"), json!(n));
+    }
+    change("scrypt", Some("N"), json!(1024.5));
+    for r in [9, 0, 17] {
+        change("scrypt", Some("r"), json!(r));
+    }
+    for p in [3, 0, 5] {
+        change("scrypt", Some("p"), json!(p));
+    }
+    for salt in [json!(js::base64_encode(&[0; 8])), json!("not base64!"), json!(16)] {
+        change("scrypt", Some("salt"), salt);
+    }
+    change("key", None, Value::Null);
+    change("key", None, json!("sealed"));
+    change("key", Some("file"), json!("check"));
+    change("key", Some("format"), json!(2));
+    change("key", Some("tag"), json!(7));
+    let mut large = good.clone();
+    for (name, value) in [("N", 1 << 20), ("r", 16), ("p", 4)] {
+        large["scrypt"][name] = json!(value);
+    }
+    bad.push(js::stringify(&large));
+    let mut check = good["key"].clone();
+    check["file"] = json!("check");
+    for (program, account, check) in [
+        ("other", json!("store-0123456789abcdef"), &good["key"]),
+        ("security", json!("store-0123"), &check),
+        ("security", json!(7), &check),
+        // A check that is a sealed file of another kind.
+        ("security", json!("store-0123456789abcdef"), &good["key"]),
+    ] {
+        bad.push(js::stringify(
+            &json!({"version": 1, "unlock": "keychain", "program": program, "account": account, "check": check}),
+        ));
+    }
+    for text in bad {
+        write_key(&env, &text);
+        let terminal = types(&[]);
+        let vault = access(&env, "linux", terminal.clone());
+        assert_eq!(vault.read("secret", NAME).await, failed(LOCKED_BAD_FILE), "{text}");
+        assert!(terminal.asked().is_empty(), "{text}");
+    }
+}
+
+// The numbers at the upper borders pass the check: without a terminal nothing is derived, and the text is that of it.
+#[tokio::test]
+async fn the_numbers_at_the_upper_borders_are_taken() {
+    let (_temp, env) = passphrase_store("v1").await;
+    let good = read_key(&env);
+    for numbers in [
+        &[("N", 1 << 18)][..],
+        &[("r", 8)],
+        &[("p", 2)],
+        &[("N", 1 << 18), ("r", 8), ("p", 2)],
+    ] {
+        let mut record = good.clone();
+        for (name, value) in numbers {
+            record["scrypt"][*name] = json!(value);
+        }
+        write_key(&env, &js::stringify(&record));
+        let vault = access(&env, "linux", no_terminal());
+        assert_eq!(
+            vault.read("secret", NAME).await,
+            failed(LOCKED_NO_TERMINAL),
+            "{numbers:?}"
+        );
+    }
+}
+
+// The other maker writes key.json while this one saves its key in the keychain, so this one loses at the link: it
+// unlocks the store of the other, and its own key stays in the keychain, unused.
+#[tokio::test]
+async fn a_key_file_made_by_another_maker_first_is_unlocked_with_its_key() {
+    let (other, made) = keychain_store("darwin").await;
+    let temp = Temp::new();
+    let env = env(&temp, &[]);
+    let script = temp.join("late-security");
+    let text = format!(
+        "#!/bin/sh\nif [ \"$1\" = -i ] && [ ! -e '{key}' ]; then\n  mkdir -p '{folder}' '{items}'\n  cp '{from_items}'/* '{items}'/\n  cp '{from_folder}'/* '{folder}'/\nfi\nexec /bin/sh '{fake}' \"$@\"\n",
+        key = key_file(&env),
+        folder = vault_folder(&env),
+        items = temp.join("items"),
+        from_items = other.join("items"),
+        from_folder = vault_folder(&made),
+        fake = env["KSPROXY_SECURITY"],
+    );
+    ksp_base::started::spawn_alone(|| {
+        fs::write(&script, text).unwrap();
+        chmod(&script, 0o755);
+    });
+    let late = access(&plus(&env, "KSPROXY_SECURITY", &script), "darwin", types(&[]));
+    assert_eq!(late.write("secret", "JIRA_TOKEN", &"v2".into()).await, Ok(()));
+    assert_eq!(items(&temp).len(), 2, "the loser saved a key that stays unused");
+    assert_eq!(late.read("secret", NAME).await, value("v1"));
+    let second = access(&env, "darwin", types(&[]));
+    assert_eq!(second.read("secret", "JIRA_TOKEN").await, value("v2"));
 }

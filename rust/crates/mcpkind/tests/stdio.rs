@@ -1307,3 +1307,56 @@ async fn a_report_that_panics_leaves_the_server_heard() {
     assert_eq!(first_text(&client, "tool_2", json!({})).await, "called tool_2 with {}");
     client.close().await;
 }
+
+/// A ksproxy of its own with a list of its programs (`started::open_list`), which this test program is when the test
+/// below starts it. Nothing without its variable.
+#[tokio::test]
+async fn a_ksproxy_with_a_stdio_server() {
+    let Ok(folder) = std::env::var("KSP_TEST_LIST") else {
+        return;
+    };
+    let mut own = ksp_base::Env::from_process();
+    own.insert("KSPROXY_STATE_DIR".into(), folder.clone());
+    let _list = ksp_base::started::open_list(&own).expect("a list");
+    let listed = || -> Vec<(String, bool, i64)> {
+        let files = std::fs::read_dir(format!("{folder}/started"))
+            .into_iter()
+            .flatten()
+            .flatten();
+        files
+            .flat_map(|file| {
+                let kept = ksp_base::js::parse(&std::fs::read_to_string(file.path()).expect("the list")).expect("JSON");
+                kept["programs"].as_array().cloned().unwrap_or_default()
+            })
+            .map(|one| {
+                let program = one["program"].as_str().expect("a program").to_owned();
+                (program, one["group"] == true, one["pid"].as_i64().expect("a pid"))
+            })
+            .collect()
+    };
+    let (server, client) = open(json!({})).await;
+    let name = std::path::Path::new(&server.argv[0])
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let pid = i64::from(server.pid().expect("it started"));
+    assert_eq!(listed(), [(name, true, pid)]);
+    client.close().await;
+    assert_eq!(listed(), []);
+    println!("listed and forgotten");
+}
+
+// test/started.test.js, the MCP half of "a stream of a service tunnel and a stdio MCP server are listed while they run".
+#[tokio::test]
+async fn a_stdio_server_is_in_the_list_of_programs_while_it_runs() {
+    let folder = Folder::new();
+    let mut env = ksp_base::Env::from_process();
+    env.insert("KSP_TEST_LIST".into(), folder.path().to_owned());
+    let own = std::env::current_exe().expect("this program");
+    let words = ["--exact", "a_ksproxy_with_a_stdio_server", "--nocapture"];
+    let ran = ksp_base::exec::run(own.to_str().expect("UTF-8"), &words, ksp_base::exec::Options::new(&env)).await;
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert_eq!(ran.exit_code, Some(0), "{said}");
+    assert!(said.contains("listed and forgotten"), "{said}");
+}

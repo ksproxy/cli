@@ -321,6 +321,38 @@ fn the_doctor_detail_holds_no_control_character() {
     );
 }
 
+// test/doctor-hooks-core.test.js: command doctor: the program is found by name on the PATH, or by path; nothing runs
+#[test]
+fn the_doctor_finds_a_program_by_name_and_by_path() {
+    let world = world("command-found");
+    let env: Env = [
+        ("PATH".to_owned(), world.scratch.path.clone()),
+        ("KSPROXY_STATE_DIR".to_owned(), world.scratch.at("st")),
+    ]
+    .into_iter()
+    .collect();
+    for program in ["report", world.program.as_str()] {
+        let opened = Opened {
+            target: object(&json!({ "program": program })),
+            ..Opened::default()
+        };
+        let (_send, stop) = watch::channel(false);
+        let checkup = now(CommandKind.doctor(ksp_base::traits::CheckCtx {
+            env: &env,
+            secrets: &Env::new(),
+            time_limit: Duration::from_secs(1),
+            stop,
+            opened: &opened,
+            extra_ca_bundle: None,
+        }));
+        assert_eq!(
+            (checkup.ok, checkup.detail.as_str()),
+            (true, "program found"),
+            "{program}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_call_that_is_dropped_half_way_ends_its_program_and_removes_its_folder() {
     let world = world("command-dropped");

@@ -1,5 +1,6 @@
 //! The port forward cases of test/private-files-start.test.js as whole runs of `ksproxy portforward`: the key of a new
 //! server and the kubeconfig of a port forward, from a source, are private files for their ssh and proxy and go at the end.
+//! And the case of `doctor` of that file, which the same stand-ins serve.
 
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -19,10 +20,18 @@ use crate::vault::lock;
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/ssh-master.sh");
 const KEY: &str = "made-up-key-line-one\nmade-up-key-line-two";
 
-/// Not a test: the made-up kubectl of this file, the proxy of the forwards on its socket. Nothing without its variable.
+/// Not a test: the made-up kubectl of this file, the proxy of the forwards on its socket or that of a cluster on its
+/// port. Nothing without its variable.
 #[test]
 fn fake_kubectl() {
     if std::env::var_os("KSP_EXE").is_none() {
+        return;
+    }
+    if let Some(port) = std::env::args().find_map(|word| word.strip_prefix("--port=")?.parse::<u16>().ok()) {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port");
+        for stream in listener.incoming() {
+            answer(stream.expect("a connection"));
+        }
         return;
     }
     let socket = std::env::args()
@@ -30,16 +39,19 @@ fn fake_kubectl() {
         .expect("a socket");
     let listener = std::os::unix::net::UnixListener::bind(socket).expect("the socket");
     for stream in listener.incoming() {
-        let mut stream = stream.expect("a connection");
-        let _ = stream.read(&mut [0; 4096]);
-        let body =
-            r#"{"major":"1","minor":"31","gitVersion":"v1.31.2","kind":"Service","spec":{"ports":[{"port":80}]}}"#;
-        let _ = write!(
-            stream,
-            "HTTP/1.1 200 x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        );
+        answer(stream.expect("a connection"));
     }
+}
+
+// One answer for a version and for a service alike.
+fn answer(mut stream: impl Read + Write) {
+    let _ = stream.read(&mut [0; 4096]);
+    let body = r#"{"major":"1","minor":"31","gitVersion":"v1.31.2","kind":"Service","spec":{"ports":[{"port":80}]}}"#;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
 }
 
 fn script(world: &World, name: &str, text: &str) -> String {
@@ -89,28 +101,34 @@ fn kubeconfig() -> String {
     }))
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_key_and_a_kubeconfig_from_a_source_are_private_files_of_their_ssh_and_proxy_and_go_at_the_end() {
-    let mut world = World::new();
-    let (keys, configs) = (world.at("keys"), world.at("configs"));
+// An ssh and a kubectl that keep the private file of each run that is given one.
+fn recording(world: &World, keys: &str, configs: &str) -> (String, String) {
     let ssh = script(
-        &world,
+        world,
         "recording-ssh",
         &format!(
             "#!/bin/sh\nbefore=\nfor word in \"$@\"; do\n  if [ \"$before\" = -i ]; then file=$word; {}; fi\n  before=$word\ndone\nexec /bin/sh '{SSH}' \"$@\"\n",
-            record(&keys)
+            record(keys)
         ),
     );
     let own = std::env::current_exe().expect("this program");
     let own = own.to_str().expect("UTF-8");
     let kubectl = script(
-        &world,
+        world,
         "recording-kubectl",
         &format!(
             "#!/bin/sh\nfile= before=\nfor word in \"$@\"; do\n  [ \"$before\" = --kubeconfig ] && file=$word\n  case \"$word\" in --kubeconfig=*) file=${{word#--kubeconfig=}} ;; esac\n  before=$word\ndone\n[ \"$1 $2\" != 'config view' ] || exec cat \"$file\"\n{}\nKSP_EXE='{own}' exec '{own}' --quiet --exact portforward_private::fake_kubectl --nocapture -- \"$@\"\n",
-            record(&configs)
+            record(configs)
         ),
     );
+    (ssh, kubectl)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_and_a_kubeconfig_from_a_source_are_private_files_of_their_ssh_and_proxy_and_go_at_the_end() {
+    let mut world = World::new();
+    let (keys, configs) = (world.at("keys"), world.at("configs"));
+    let (ssh, kubectl) = recording(&world, &keys, &configs);
     let ports: Vec<u16> = {
         let held: Vec<std::net::TcpListener> = (0..2)
             .map(|_| std::net::TcpListener::bind("127.0.0.1:0").expect("a port"))
@@ -229,4 +247,69 @@ async fn a_source_without_a_value_skips_its_port_without_a_path_and_leaves_no_fi
             .count()
             == 0
     );
+}
+
+// "doctor: writes its private files in its own folder, removes them, and says when a start left some"
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_writes_its_private_files_in_a_folder_of_its_own_removes_them_and_says_what_a_start_left() {
+    let mut world = World::new();
+    let (keys, configs) = (world.at("keys"), world.at("configs"));
+    let (ssh, kubectl) = recording(&world, &keys, &configs);
+    let port = {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        held.local_addr().expect("a port").port()
+    };
+    let env = |key: &str| json!({ "identityFile": { "from": "env", "key": key } });
+    world.inventory(json!({ "targets": {
+        "ssh": [{ "name": "web1", "host": "web1.example.com", "allow": ["uptime"], "credentials": env("SHOP_KEY") }],
+        "kubernetes": [{ "name": "lab", "proxyPort": port, "allow": ["get ..."],
+            "credentials": { "kubeconfig": { "from": "env", "key": "LAB_KUBECONFIG" } } }],
+    } }));
+    for (name, value) in [
+        ("KSPROXY_SSH", ssh.as_str()),
+        ("KSPROXY_KUBECTL", kubectl.as_str()),
+        ("SHOP_KEY", KEY),
+        ("LAB_KUBECONFIG", &kubeconfig()),
+        ("NO_COLOR", "1"),
+    ] {
+        world.env.insert(name.to_owned(), value.to_owned());
+    }
+    world.put("st/session/private/web1.identityFile", "left");
+
+    let (out, err) = (Arc::new(Keep::default()), Arc::new(Keep::default()));
+    let mut made = host(out.clone(), err.clone());
+    made.read_store = Some(Arc::new(StandInStore::default()));
+    let code = run_with(vec!["doctor".to_owned()], world.env.clone(), made).await;
+    let said = format!("{}{}", lock(&out.text), lock(&err.text));
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("private files of an earlier ksproxy start are left in its session folder"),
+        "{said}"
+    );
+    let (key, config) = (given(&keys), given(&configs));
+    assert!(!key.is_empty() && !config.is_empty(), "{said}");
+    assert_eq!(
+        (key[0].mode.as_str(), key[0].content.as_str()),
+        ("-rw-------", format!("{KEY}\n").as_str())
+    );
+    assert_eq!(config[0].mode, "-rw-------");
+    for file in [&key[0].file, &config[0].file] {
+        // Under the state folder, and not where a session keeps its own.
+        assert!(
+            file.starts_with(&world.at("st/d-")) && file.contains("/private/"),
+            "{file}"
+        );
+        assert!(!std::path::Path::new(file).exists(), "{file}");
+        assert!(!said.contains(file.as_str()), "{file} in {said}");
+    }
+    assert!(
+        !said.contains("made-up-key") && !said.contains("made-up-kube-token"),
+        "{said}"
+    );
+    // What was left stays for the next start.
+    let left = std::fs::read_dir(world.at("st/session/private")).expect("the folder");
+    let left: Vec<String> = left
+        .map(|e| e.expect("a file").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["web1.identityFile"]);
 }

@@ -495,3 +495,68 @@ async fn the_key_from_a_variable_of_a_cluster_for_a_port_only_is_there_again_at_
     assert!(!has(&run.err.text(), "made-up-tunnel-key"));
     assert_eq!(run.stop().await.0, Ok(0));
 }
+
+// test/private-files-start.test.js, "reconnect of a cluster opens its forwards again with a kubeconfig from a source":
+// the values that the reconnect looked up reach the forwards too, not only the cluster.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reconnect_of_a_cluster_opens_its_forwards_again_with_a_kubeconfig_from_a_source() {
+    const CONFIG: &str = "LAB_KUBECONFIG";
+    let mut made = Made::new(|inventory, _, _| {
+        let cluster = inventory["kubernetes"][0].as_object_mut().expect("the cluster");
+        cluster.shift_remove("kubeconfig");
+        cluster.insert(
+            "credentials".to_owned(),
+            json!({"kubeconfig": {"from": "env", "key": CONFIG}}),
+        );
+    });
+    let kubeconfig = js::stringify(&json!({
+        "current-context": "lab",
+        "contexts": [{"name": "lab", "context": {"cluster": "lab", "user": "lab"}}],
+        "clusters": [{"name": "lab", "cluster": {"server": "https://192.0.2.1:6443"}}],
+        "users": [{"name": "lab", "user": {"token": "made-up-kube-token"}}],
+    }));
+    made.world.env.insert(CONFIG.to_owned(), kubeconfig.clone());
+    made.world
+        .env
+        .insert("KSPROXY_FAKE_KUBECTL_VIEW".to_owned(), "1".to_owned());
+    made.env.insert(CONFIG.to_owned(), kubeconfig);
+    made.env.insert("KSPROXY_FAKE_KUBECTL_VIEW".to_owned(), "1".to_owned());
+    let private = made.world.state("session/private");
+    let names = || -> Vec<String> {
+        let entries = std::fs::read_dir(&private).into_iter().flatten().flatten();
+        let mut names: Vec<String> = entries.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let run = made.both();
+    run.begun().await;
+    let opened = names();
+    assert!(
+        opened.iter().any(|name| name.starts_with("forward_k8s-dev")),
+        "{opened:?}"
+    );
+    let before = forward_pid(&made.env, "k8s-dev");
+    let (code, out, err) = reconnect(&made.env, "k8s-dev").await;
+    assert_eq!(code, 0, "{out}{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("k8s-dev UP"), "{said}");
+    assert!(!said.contains("was not looked up"), "{said}");
+    run.until("the target behind the forwards to come back", |t| {
+        let text = t.err.text();
+        let after = text.rsplit("DOWN").next().unwrap_or_default();
+        after.lines().any(|l| {
+            let words: Vec<&str> = l.split(' ').filter(|w| !w.is_empty()).collect();
+            words.len() > 3 && words[1..4] == ["rds", "cache", "UP"]
+        })
+    })
+    .await;
+    assert_ne!(forward_pid(&made.env, "k8s-dev"), before);
+    assert_eq!(names(), opened);
+    let (text, is_error) = made.call("k1").await;
+    assert!(!is_error, "{text}");
+    assert_eq!(run.stop().await.0, Ok(0));
+    assert!(!std::path::Path::new(&private).exists());
+    for part in ["made-up-kube-token", "session/private"] {
+        assert!(!said.contains(part) && !text.contains(part), "{part}");
+    }
+}

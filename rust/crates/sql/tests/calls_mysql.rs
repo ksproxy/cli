@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 #[path = "common/client.rs"]
 mod client;
+#[path = "common/ways.rs"]
+mod ways;
 use client::{Client, Listening, dropped, entry, target};
 
 fn setup(version: &str, server: &str) -> (Client, SqlService<Mysql>, Env) {
@@ -227,4 +229,69 @@ async fn a_read_write_target_gets_no_advice_about_read_only() {
     client.put("code", "1");
     let check = kind.doctor(client.check_ctx(&secrets, &opened)).await;
     assert!(!check.ok && !check.detail.contains("TiDB takes"), "{}", check.detail);
+}
+
+// The CA file of a run of the stand-in, by the word that the client reads.
+fn ca_of(client: &Client) -> Option<String> {
+    let (args, _) = client.runs().pop().expect("a run");
+    args.iter()
+        .find_map(|word| word.strip_prefix("--ssl-ca=").map(str::to_owned))
+}
+
+// test/trust-sql.test.js, the mysql halves of "open" and of "perform and doctor".
+#[tokio::test]
+async fn mysql_opens_a_verify_target_with_the_bundle_keeps_it_and_the_trial_takes_that_of_the_context() {
+    let (client, kind, secrets) = setup(MYSQL, "8.4.6");
+    let ca = format!("{}/db-ca.pem", client.dir);
+    client.put("db-ca.pem", "a made-up CA\n");
+    let bundle = "/nowhere/extra-ca-bundle.pem";
+    let rows = [
+        (json!({"tls": "verify"}), Some(bundle), Some(bundle), Some(bundle)),
+        (json!({"caFile": ca}), Some(bundle), None, Some(ca.as_str())),
+        (json!({"tls": "require"}), Some(bundle), None, None),
+        (json!({"tls": "verify"}), None, None, None),
+    ];
+    let mut kept = None;
+    for (more, given, keeps, root) in rows {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        let opened = kind.open(&target, ctx).await.expect("open");
+        let mut all = json!({"program": client.program, "family": "mysql", "server": "mysql"});
+        if let Some(keeps) = keeps {
+            all["caBundle"] = keeps.into();
+        }
+        assert_eq!(Value::Object(opened.extras.clone()), all, "{more}");
+        assert_eq!(ca_of(&client).as_deref(), root, "{more}");
+        if keeps.is_some() {
+            kept = Some(opened);
+        }
+    }
+    let kept = kept.expect("an open with the bundle");
+    assert!(kind.doctor(client.check_ctx(&secrets, &kept)).await.ok);
+    assert_eq!(ca_of(&client).as_deref(), Some(bundle));
+    let trial = Opened {
+        target: target(&kind, entry(json!({"tls": "verify"}))),
+        ..Opened::default()
+    };
+    let mut ctx = client.check_ctx(&secrets, &trial);
+    ctx.extra_ca_bundle = Some(bundle);
+    assert!(kind.doctor(ctx).await.ok);
+    assert_eq!(ca_of(&client).as_deref(), Some(bundle));
+    // A certificate that does not verify: the way out says what it was checked against.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "1");
+    for (more, given, way) in [
+        (json!({"tls": "verify"}), Some(bundle), ways::BUNDLE),
+        (json!({"caFile": ca}), Some(bundle), ways::CA_FILE),
+        (json!({"tls": "verify"}), None, ways::SYSTEM),
+    ] {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        client.said.lock().expect("the lines").clear();
+        let failed = kind.open(&target, ctx).await.expect_err("a bad certificate");
+        assert_eq!(failed.error, "the server's TLS certificate did not verify", "{more}");
+        assert_eq!(*client.said.lock().expect("the lines"), [way], "{more}");
+    }
 }

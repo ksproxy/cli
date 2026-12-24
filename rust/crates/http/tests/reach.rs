@@ -200,6 +200,11 @@ async fn a_tunnel_with_no_answer_in_time_no_stream_or_a_stop_before_it() {
     let failed = "no connection from port 80 through the tunnel (error)";
     assert_eq!(ok(&checkup), (false, failed));
 
+    // Without a port in the URL, https is port 443.
+    let checkup = check("https://web1.example.com/", LONG, Some(&Tunneled::failing())).await;
+    let failed = "no connection from port 443 through the tunnel (error)";
+    assert_eq!(ok(&checkup), (false, failed));
+
     let unused = Tunneled::to(port);
     let (send, stopped) = stop();
     send.send(true).expect("a receiver");

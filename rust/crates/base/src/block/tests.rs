@@ -75,6 +75,16 @@ fn a_slow_rule_counts_as_matching_and_the_text_says_why() {
             &long[..63]
         )
     );
+    // The slow rule is noted by the base too, whatever the matcher of a kind.
+    let never = |_: &[String], _: &str| false;
+    let none = |_: &[String], _: &str| None;
+    let refusal = block_refusal_with(&slow_args(), &list(&[SLOW]), never, none).unwrap();
+    assert!(
+        refusal.to_json()["reason"]
+            .as_str()
+            .unwrap()
+            .contains(" took longer than ")
+    );
     assert_eq!(refusal_text(&words("get ax"), &[SLOW]), by_rule(0, SLOW));
     assert_eq!(refusal_text(&words("get a"), &[SLOW]), None);
     // Never tried after a rule that matches.
@@ -191,7 +201,15 @@ fn the_matcher_of_a_kind_gets_only_word_rules() {
     assert_eq!(seen.take(), ["delete ...", "get *"]);
     // A kind that matches its words in capitals.
     let upper = |args: &[String], rule: &str| match_rule(&args.iter().map(|w| js::upper(w)).collect::<Vec<_>>(), rule);
-    assert!(block_refusal_with(&words("flushall"), &list(&["GET *", "FLUSHALL"]), upper, none).is_some());
+    let refusal = block_refusal_with(&words("flushall"), &list(&["GET *", "FLUSHALL"]), upper, none).unwrap();
+    assert_eq!(refusal.to_json()["reason"], by_rule(1, "FLUSHALL").unwrap());
+    assert_eq!(
+        block_refusal_with(&words("get k"), &list(&["FLUSHALL"]), upper, none),
+        None
+    );
+    let second = |_: &[String], rule: &str| rule == "b";
+    let refusal = block_refusal_with(&words("x"), &list(&["a", "b"]), second, none).unwrap();
+    assert_eq!(refusal.to_json()["reason"], by_rule(1, "b").unwrap());
 }
 
 #[test]
@@ -328,6 +346,12 @@ fn warnings_with_the_tokens_of_a_kind() {
     );
     // Two rules with the same text cover, also when the kind does not judge them.
     assert_eq!(warned("get pods", "get pods", &|_: &str| None), 1);
+    let dead = "allow[0]: this rule never allows anything: block[0] blocks every command it matches";
+    let said = |allow: &str, block: &str, tokens: &dyn Fn(&str) -> Option<Vec<String>>| {
+        block_warnings_with(&Allow::Rules(list(&[allow])), &list(&[block]), tokens)
+    };
+    assert_eq!(said("get pods", "get pods", &|_: &str| None), [dead]);
+    assert_eq!(said("GET key", "get *", &lower), [dead]);
     assert_eq!(warned("regex(get .*)", " regex(get .*) ", &word_tokens), 1);
     assert_eq!(warned("regex(-x)", "*", &word_tokens), 0);
     // Not with a negative look-around: a dot reads more in a block rule, so that it matches less there.

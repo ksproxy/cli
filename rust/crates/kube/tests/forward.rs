@@ -733,6 +733,10 @@ async fn a_kubeconfig_and_a_key_from_a_source_are_written_under_the_name_of_the_
         access: None,
         name: String::new(),
     });
+    let opened = open_with(&world, &target, own.clone(), Arc::default()).await;
+    assert_eq!(opened.error, "LAB was not looked up for this connection");
+    // Nor without private files at all.
+    own.keys = None;
     let opened = open_with(&world, &target, own, Arc::default()).await;
     assert_eq!(opened.error, "LAB was not looked up for this connection");
 }

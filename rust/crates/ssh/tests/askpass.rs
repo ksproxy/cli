@@ -795,6 +795,7 @@ async fn a_question_in_the_terminal_gives_what_was_typed() {
         Typed::Text("jump-secret".into()),
         Typed::Cancelled,
         Typed::TooLong,
+        Typed::Text(String::new()),
     ]));
     let questions = TerminalQuestions(Some(terminal.clone()));
     let ask = |text: &'static str, jump| {
@@ -810,6 +811,7 @@ async fn a_question_in_the_terminal_gives_what_was_typed() {
     assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Text(text) if text == "jump-secret"));
     assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Nothing));
     assert!(matches!(ask(Q_JUMP, true).soon().await, Answered::Nothing));
+    assert!(matches!(ask(Q_HOST_KEY, false).soon().await, Answered::Text(text) if text.is_empty()));
     let shown = terminal.said();
     assert_eq!(shown[0], question_text("web1", Q_HOST_KEY, false));
     assert_eq!(shown[1], question_text("web1", Q_JUMP, true));
@@ -1022,4 +1024,113 @@ impl Questions for Faulty {
     fn ask<'a>(&'a self, _: Question<'a>) -> Boxed<'a, Answered> {
         panic!("a planted fault before a question")
     }
+}
+
+// test/ssh-askpass-server.test.js: the texts, letter for letter; the other tests compare with the constants.
+#[test]
+fn the_texts_of_a_login_that_ends_are_those_of_node() {
+    for (text, node) in [
+        (NOT_ANSWERED, "the question of ssh was not answered"),
+        (CANNOT_SHOW, "ssh asked a question that ksproxy cannot show"),
+        (HELPER_NO_ANSWER, "the ssh helper gave no answer"),
+        (RECONNECT_CANNOT, "ssh asked a question that a reconnect cannot answer"),
+        (NO_TERMINAL, "ssh asked a question, and ksproxy start has no terminal"),
+    ] {
+        assert_eq!(text, node);
+    }
+}
+
+// "given only once the value was handed to the helper: a write that fails after it was queued is no answer". The
+// client takes nothing from its end before it asks, so that the write of the value fails.
+#[tokio::test]
+async fn a_value_that_cannot_be_written_to_the_helper_was_not_given() {
+    use std::io::Write;
+    let w = World::new();
+    for _ in 0..5 {
+        let login = w.login(None);
+        login.started(10);
+        // The question and at once the end of the client, before the server, on this thread too, reads the line: its
+        // write then finds no reader, on macOS as on Linux.
+        let mut client = std::os::unix::net::UnixStream::connect(socket(&*login)).expect("the socket");
+        client
+            .write_all(asks(&*login, 10, Q_PASSWORD).as_bytes())
+            .expect("the line");
+        drop(client);
+        let stop = login.stop();
+        until("the end of the login", || is_aborted(&stop)).await;
+        assert_eq!(result(&*login), (true, false, why(HELPER_NO_ANSWER)));
+    }
+}
+
+/// A terminal whose question waits until its stop fires, and then is cancelled.
+#[derive(Default)]
+struct Waiting {
+    inner: StandInTerminal,
+    stopped: Arc<Mutex<Option<bool>>>,
+}
+
+struct WaitingTurn(Arc<Mutex<Option<bool>>>);
+
+impl Turn for WaitingTurn {
+    fn ask<'a>(&'a mut self, _: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed> {
+        Box::pin(async move {
+            *self.0.lock().expect("the flag") = Some(false);
+            let mut stop = stop.expect("the stop of the login");
+            stop.wait_for(|on| *on).await.ok();
+            *self.0.lock().expect("the flag") = Some(true);
+            Typed::Cancelled
+        })
+    }
+
+    fn note(&mut self, _: &str) {}
+
+    fn ended(&self) -> bool {
+        false
+    }
+}
+
+impl Exclusive for Waiting {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        self.inner.run(work)
+    }
+}
+
+impl OwnerTerminal for Waiting {
+    fn can_ask(&self) -> bool {
+        true
+    }
+    fn exclusive(&self, _hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        let flag = self.stopped.clone();
+        Box::pin(async move { Box::new(WaitingTurn(flag)) as Box<dyn Turn + '_> })
+    }
+    fn note(&self, _: &str) {}
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        _: Option<Stop>,
+        _: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        work
+    }
+    fn stop(&self) {}
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+// "terminalQuestion: ... stopped ... is no answer": the end of the login reaches the question in the terminal.
+#[tokio::test]
+async fn the_end_of_a_login_stops_its_question_in_the_terminal() {
+    let w = World::new();
+    let terminal = Arc::new(Waiting::default());
+    let flag = terminal.stopped.clone();
+    let login = w.login(Some(Arc::new(TerminalQuestions(Some(terminal)))));
+    login.started(10);
+    let path = socket(&*login).to_owned();
+    let line = asks(&*login, 10, Q_HOST_KEY);
+    let asking = tokio::spawn(async move { raw(&path, &line).await });
+    until("the question", || flag.lock().expect("the flag").is_some()).await;
+    login.end();
+    until("its stop", || *flag.lock().expect("the flag") == Some(true)).await;
+    assert_eq!(asking.soon().await.expect("the helper"), "");
 }
