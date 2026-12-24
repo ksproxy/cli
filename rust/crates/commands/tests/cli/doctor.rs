@@ -2194,3 +2194,53 @@ async fn start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and
         (1, "", want.concat().as_str())
     );
 }
+
+// test/trust-cli.test.js, the same case: "The flag alone, once."
+#[tokio::test(flavor = "multi_thread")]
+async fn start_takes_the_flag_alone_once() {
+    if alone("start_takes_the_flag_alone_once") {
+        return;
+    }
+    let w = Bench::with(&[]);
+    w.inventory(json!({}));
+    let flag = certificate(&w, "flag");
+    let r = w.run(&["start", "--all", &format!("--extra-ca-file={flag}")]).await;
+    let want = format!("[trust] {}\nnothing selected\n", trust_text("flag CA", &flag));
+    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (1, "", want.as_str()));
+}
+
+// test/trust-cli.test.js, the same case: the CAs are set in the order named, which the bundle of psql shows, after the
+// default ones.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_sets_the_cas_of_the_flag_after_those_of_the_inventory_in_the_order_named() {
+    if alone("start_sets_the_cas_of_the_flag_after_those_of_the_inventory_in_the_order_named") {
+        return;
+    }
+    let mut w = Bench::with(&[]);
+    let psql = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/psql-keeps-ca.sh");
+    w.world.env.insert("KSPROXY_PSQL".into(), psql.into());
+    w.world.env.insert(VAULT_VAR.into(), VAULT_VALUE.into());
+    let [inventory, flag, home] = ["shared", "flag", "shop"].map(|name| certificate(&w, name));
+    w.inventory(json!({"extraCaFiles": [inventory], "postgres": [{
+        "name": "db", "host": "db1.example.com", "database": "shop", "user": "agent_ro", "passwordEnv": VAULT_VAR,
+        "tls": "verify", "allow": ["select 1"],
+    }]}));
+    let r = w
+        .run(&[
+            "start",
+            "--all",
+            "--extra-ca-file",
+            &home,
+            "--extra-ca-file",
+            &flag,
+            "--extra-ca-file",
+            &home,
+        ])
+        .await;
+    assert_eq!(r.code, 1, "{}", r.err);
+    let bundle = w.read("st/bundle.seen");
+    let named: String = [&inventory, &home, &flag]
+        .map(|file| std::fs::read_to_string(file).unwrap())
+        .concat();
+    assert!(bundle.ends_with(&named) && bundle.len() > named.len(), "{}", r.err);
+}
