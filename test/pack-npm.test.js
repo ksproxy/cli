@@ -65,7 +65,7 @@ test('@ksproxy/cli holds the launcher, the documents, and the four packages at i
   assert.deepEqual(main.manifest.optionalDependencies, Object.fromEntries(TARGETS.map((target) => [`@ksproxy/cli-${target}`, root.version])));
   assert.deepEqual(main.manifest.bin, { ksproxy: 'bin/ksproxy.js' });
   assert.deepEqual(main.manifest.os, root.os);
-  assert.deepEqual(main.manifest.engines, root.engines);
+  assert.deepEqual(main.manifest.engines, { node: '^22.14.0 || >=23.7.0' });
   assert.deepEqual(main.modes, { 'CHANGELOG.md': '644', LICENSE: '644', 'README.md': '644', 'bin/ksproxy.js': '755', 'package.json': '644' });
 });
 

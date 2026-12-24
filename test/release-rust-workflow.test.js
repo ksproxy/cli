@@ -92,7 +92,10 @@ test('each of the four runners builds its own file, tries it as packed, and trie
     assert.ok(job('try').includes(runners[target]), target);
   }
   assert.match(job('build'), /node scripts\/build-rust\.mjs[\s\S]*test-binary\.mjs unpacked\/ksproxy[\s\S]*test-install\.mjs dist[\s\S]*upload-artifact/);
-  assert.match(job('try'), /node scripts\/test-npm\.mjs packed\n/);
+  assert.match(job('try'), /node scripts\/test-npm\.mjs packed\n[\s\S]*node-version: 22\.14\.0\n[\s\S]*node scripts\/test-npm\.mjs packed\n/);
+  const { engines } = JSON.parse(fs.readFileSync(path.join(ROOT, 'npm', 'main', 'package.json'), 'utf8'));
+  assert.equal(engines.node, '^22.14.0 || >=23.7.0');
+  assert.match(job('build'), /vtool -show-build unpacked\/ksproxy/);
 });
 
 test('the tag must be v plus the version of package.json and of Cargo.toml', () => {

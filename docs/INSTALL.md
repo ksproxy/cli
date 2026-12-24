@@ -74,6 +74,8 @@ npm install -g @ksproxy/cli@alpha
 - **You need:** Node.js 24 or later, on macOS or Linux, x86_64 or arm64. npm also installs the package that holds the program for your system.
 - **Your agent:** the line it has, with `bin/ksproxy.js`, goes on working. Node only starts the program, then ksproxy runs without it.
 - **Without Node.js:** give `install.sh` the version, as above: `KSPROXY_VERSION=X.Y.Z-alpha.N`.
+- **The program file of the alpha** is built for macOS 11.0 (Apple silicon) and 10.12 (Intel) or later, and for Linux as a static program, which needs no system library and is meant to run on Alpine too. These older systems were not tried.
+- **Linux before 5.13:** `ksproxy start --view` has no web page. The rest works.
 - **Back to the Node version:** `npm install -g @ksproxy/cli@latest`. If you connected an agent again during the alpha, connect it once more.
 
 | Text | What to do |

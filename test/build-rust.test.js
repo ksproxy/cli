@@ -43,6 +43,9 @@ test('the build never takes an AWS-LC of the machine and never aborts on a panic
   assert.equal(buildEnv('linux-arm64', {}).CC_aarch64_unknown_linux_musl, 'musl-gcc');
   assert.equal(buildEnv('linux-arm64', {}).CFLAGS_aarch64_unknown_linux_musl, '-mno-outline-atomics');
   assert.equal(buildEnv('darwin-arm64', {}).CC_aarch64_apple_darwin, undefined);
+  assert.equal(buildEnv('darwin-arm64', { MACOSX_DEPLOYMENT_TARGET: '15.0' }).MACOSX_DEPLOYMENT_TARGET, '11.0');
+  assert.equal(buildEnv('darwin-x64', {}).MACOSX_DEPLOYMENT_TARGET, '10.12');
+  assert.equal(buildEnv('linux-x64', {}).MACOSX_DEPLOYMENT_TARGET, undefined);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'rust', 'Cargo.toml'), 'utf8'), /^\s*panic\s*=/m);
 });
 

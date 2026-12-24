@@ -94,6 +94,9 @@ jobs:
           test -f unpacked/LICENSE-third-party
           node scripts/test-binary.mjs unpacked/ksproxy
           node scripts/test-install.mjs dist
+      - name: Say which macOS the file is for
+        if: runner.os == 'macOS'
+        run: vtool -show-build unpacked/ksproxy
       - name: Try install.sh against a made-up release
         run: node --import ./test/guard.js --test test/install-script.test.js
       - name: Keep the packed file
@@ -156,6 +159,12 @@ jobs:
           name: npm-packages
           path: packed
       - name: Install them in every way and run them
+        run: node scripts/test-npm.mjs packed
+      - name: Set up the oldest Node.js of the launcher
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22.14.0
+      - name: Install them again and run them
         run: node scripts/test-npm.mjs packed
 
   publish:

@@ -6,7 +6,7 @@
   },
   "files": ["bin/ksproxy.js", "README.md", "LICENSE", "CHANGELOG.md"],
   "engines": {
-    "node": ">=24"
+    "node": "^22.14.0 || >=23.7.0"
   },
   "os": ["darwin", "linux"]
 }

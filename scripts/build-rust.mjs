@@ -23,6 +23,9 @@ export const TRIPLES = {
   'linux-arm64': 'aarch64-unknown-linux-musl',
 };
 
+// The oldest macOS that the program is for: the lowest that Rust builds for.
+const MACOS = { 'darwin-arm64': '11.0', 'darwin-x64': '10.12' };
+
 export const cargoWords = (triple) => ['build', '--release', '--locked', '--target', triple, '-p', 'ksproxy'];
 
 export function buildEnv(target, base = process.env) {
@@ -34,6 +37,7 @@ export function buildEnv(target, base = process.env) {
     CARGO_PROFILE_RELEASE_PANIC: 'unwind',
     CARGO_PROFILE_RELEASE_STRIP: 'symbols',
   };
+  if (target.startsWith('darwin')) env.MACOSX_DEPLOYMENT_TARGET = MACOS[target];
   if (target.startsWith('linux')) {
     const name = TRIPLES[target].replaceAll('-', '_');
     env[`CC_${name}`] = 'musl-gcc';
