@@ -328,16 +328,20 @@ fn the_kinds_of_another_inventory_change_nothing() {
 #[test]
 fn the_kinds_of_0_29_0_take_their_address_from_a_portforward() {
     for key in ["oracle", "cassandra", "mssql"] {
-        let base: Arc<dyn Kind> = stand_ins::kinds().shared("postgres").unwrap();
-        let names = Box::leak(Box::new(Names { key, ..*base.names() }));
-        let mut all = kinds().0;
-        all.push(Arc::new(Command {
-            base,
-            names,
-            own: false,
-            definition: Object::new(),
-        }));
-        let all = Kinds(all);
+        let all = kinds().0.into_iter().map(|base| {
+            if base.names().key != key {
+                return base;
+            }
+            let names = base.names();
+            let brokered: Arc<dyn Kind> = Arc::new(Command {
+                base,
+                names,
+                own: false,
+                definition: Object::new(),
+            });
+            brokered
+        });
+        let all = Kinds(all.collect());
         let mut raw = json!({
             "portforwards": {"ssh": [{"name": "p", "to": "db1.example.com:1521", "host": "bastion1"}]},
             key: [{"name": "erp-db", "portforward": "p"}],

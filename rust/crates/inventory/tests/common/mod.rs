@@ -243,29 +243,15 @@ impl Kind for StandIn {
     }
 }
 
-/// The kinds of the recording, in its order, with the answers of the kinds of Node. One that `stand_ins` does not have
-/// takes the rest from the postgres stand-in, under its own name.
+/// The kinds of the recording, in its order, with the answers of the kinds of Node.
 pub fn kinds(attrs: &Value, recorded: &Arc<Recorded>) -> Kinds {
     let stand_ins = stand_ins::kinds();
     let wrapped = attrs.as_object().expect("the kinds").iter().map(|(key, attrs)| {
-        let base = stand_ins.shared(key);
-        let names = match &base {
-            Some(base) => base.names(),
-            None => {
-                let postgres = stand_ins.by_key("postgres").expect("postgres").names();
-                let key = ksp_base::own::intern(key);
-                Box::leak(Box::new(Names {
-                    key,
-                    flag: Some(key),
-                    label: key,
-                    ..*postgres
-                }))
-            }
-        };
+        let base = stand_ins.shared(key).unwrap_or_else(|| panic!("no stand-in for {key}"));
         let kind: Arc<dyn Kind> = Arc::new(StandIn {
-            names,
+            names: base.names(),
             own: false,
-            base: base.unwrap_or_else(|| stand_ins.shared("postgres").expect("postgres")),
+            base,
             attrs: attrs.clone(),
             recorded: recorded.clone(),
         });
