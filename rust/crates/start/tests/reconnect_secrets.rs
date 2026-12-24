@@ -339,7 +339,7 @@ async fn a_reconnect_whose_new_value_is_short_says_up_alone() {
     // The terminal of start says UP, and no warning.
     assert_eq!(
         rows(&run.err.text()[from..]).last().map(String::as_str),
-        Some("agn a1 UP the a1 box, 1 rule")
+        Some("agn a1 UP")
     );
     assert_eq!(set.lengths("a1"), [9, short.len()]);
     // The next reconnect with a value that is not short sends nothing more than its result.

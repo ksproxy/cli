@@ -382,7 +382,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
     // The kinds of the inventory, those of ksproxy and its own, once it is loaded: the same objects for the whole run.
     let all_kinds = Arc::new(inventory.kinds(&kinds));
     // The credentials are read once, here, and the run goes on with an environment that no longer holds them.
-    let credentials = inventory.credential_variables(&all_kinds);
+    let credentials = inventory.credential_variables(&kinds);
     let mut held = Env::new();
     for name in &credentials {
         if let Some(value) = env.get(name) {

@@ -283,6 +283,7 @@ impl Session {
         host.limits.ping_second = second;
         let options = StartOptions {
             all: true,
+            verbose: true,
             ..StartOptions::default()
         };
         let running = tokio::spawn(start(options, env, host));

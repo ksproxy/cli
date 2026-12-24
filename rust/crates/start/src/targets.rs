@@ -367,7 +367,7 @@ pub fn served_envs(
 ) -> HashMap<Option<String>, Env> {
     let credentials: Vec<String> = inventories
         .iter()
-        .flat_map(|inventory| inventory.credential_variables(&inventory.kinds(kinds)))
+        .flat_map(|inventory| inventory.credential_variables(kinds))
         .collect();
     let bare = without_variables(env, &credentials);
     projects

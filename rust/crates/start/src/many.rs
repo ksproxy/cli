@@ -761,11 +761,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     // One terminal and one store for every project: one question at a time, and the passphrase of the store asked once.
     // A command and a keychain program get no credential variable of any valid inventory file.
     let all_credentials: Vec<String> = loaded
-        .flat_map(|entry| {
-            entry
-                .inventory
-                .credential_variables(&entry.inventory.kinds(&host.kinds))
-        })
+        .flat_map(|entry| entry.inventory.credential_variables(&host.kinds))
         .collect();
     let terminal: Arc<dyn OwnerTerminal> = host
         .terminal

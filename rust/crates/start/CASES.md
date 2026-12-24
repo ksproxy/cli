@@ -336,4 +336,4 @@ The timer cases of test/command-ping.test.js; the others of that file are those 
 | own-web: a message names a kind of ksproxy or one with the shape of an own name | `rule_tester::tests::a_message_names_a_kind_of_ksproxy_or_one_with_the_shape_of_an_own_name` |
 | the samplers of cassandra, mssql and oracle | `rule_tester::tests::the_three_sql_kinds_of_029_have_the_samplers_of_their_dialects`; their examples wait for the leaf `sql-reader` |
 
-The cases of test/command-ping.test.js that launch `ksproxy start` are in `tests/command_ping_start.rs`, with the real command kind and a stand-in CLI. All but `a_target_without_ping_runs_nothing` wait for the leaf `ping`. `a_stop_while_the_ping_of_open_runs_ends_it_with_no_skipped_line` also waits for `OpenFailed` to say that an open ended at a stop, as `late` of Node does (`src/open.rs`, leaf `commands`, and `ksp-base`).
+The cases of test/command-ping.test.js that launch `ksproxy start` are in `tests/command_ping_start.rs`, with the real command kind and a stand-in CLI.

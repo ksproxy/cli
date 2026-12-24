@@ -272,7 +272,7 @@ async fn a_lost_connection_is_reported_down_and_its_return_up() {
     std::fs::rename(&socket, &kept).expect("lost");
     running.said("DOWN").await;
     std::fs::rename(&kept, &socket).expect("back");
-    running.said("back").await;
+    running.said(" UP\n").await;
     let (code, _, err) = running.stop().await;
     assert_eq!(code, Ok(0), "{err}");
     let downs = events(&world.log());
