@@ -872,3 +872,43 @@ fn a_value_in_extended_json_other_than_a_number_is_no_name() {
         ["find", "orders"]
     );
 }
+
+// Node kills the client of a call and of the doctor check at the limit; the question of open gets SIGTERM.
+#[tokio::test]
+async fn the_client_of_a_call_and_of_the_check_is_killed_and_that_of_open_is_asked_to_end() {
+    let mut world = world("mongo-signals", "");
+    let program = world.scratch.file("endless", common::ENDLESS, 0o755);
+    world.env.insert("KSPROXY_MONGOSH".to_owned(), program.clone());
+    world.program = program.clone();
+    let target = target(&world, json!({}));
+    let limit = Duration::from_secs(2);
+
+    let call = json!({ "command": { "ping": 1 } });
+    let decided = decide(&target, &call);
+    let how_long = How {
+        time_limit: limit,
+        ..how()
+    };
+    let got = perform(&world, &target, call, &decided, how_long).await.unwrap();
+    assert!(got.timed_out);
+    assert_eq!(common::signals_of(&program), "start\n", "a call");
+
+    let secrets = secrets(URI);
+    let opened = Opened {
+        target: target.clone(),
+        ..Opened::default()
+    };
+    let ctx = CheckCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: limit,
+        stop: watch::channel(false).1,
+        opened: &opened,
+        extra_ca_bundle: None,
+    };
+    assert!(!MongodbKind.doctor(ctx).await.ok);
+    assert_eq!(common::signals_of(&program), "start\n", "the check");
+
+    open(&world, &target, URI, watch::channel(false).1).await.unwrap();
+    assert_eq!(common::signals_of(&program), "start\nTERM\n", "open");
+}

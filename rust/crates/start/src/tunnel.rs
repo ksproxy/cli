@@ -312,6 +312,7 @@ impl Tunnel for Ran {
         time_limit: Duration,
         max_bytes: usize,
         stop: Stop,
+        kill_at_limit: bool,
     ) -> Boxed<'a, Result<Performed, String>> {
         Box::pin(async move {
             // The stop of the call, or of the end of the tunnel.
@@ -324,6 +325,7 @@ impl Tunnel for Ran {
                     timeout: time_limit,
                     max_bytes,
                     stop: Some(stops),
+                    kill_at_limit,
                 },
             );
             let started = match started {

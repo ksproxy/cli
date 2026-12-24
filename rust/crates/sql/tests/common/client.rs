@@ -271,3 +271,21 @@ pub async fn stopped<T>(client: &Client, call: impl std::future::Future<Output =
     let (done, ()) = tokio::join!(call, stop);
     (done, began.elapsed() < SOON)
 }
+
+impl Client {
+    /// From here on the stand-in never ends by itself. Beside itself it writes `start`, and `TERM` when it gets
+    /// SIGTERM.
+    pub fn endless(&self) {
+        let script =
+            "#!/bin/sh\ntrap 'echo TERM >> \"$0.log\"; exit 0' TERM\necho start >> \"$0.log\"\nsleep 60 & wait\n";
+        fs::write(&self.program, script).expect("the stand-in");
+    }
+
+    /// What its runs wrote since the last look.
+    pub fn signals(&self) -> String {
+        let log = format!("{}.log", self.program);
+        let text = fs::read_to_string(&log).unwrap_or_default();
+        fs::remove_file(&log).ok();
+        text
+    }
+}

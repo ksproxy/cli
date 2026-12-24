@@ -146,7 +146,7 @@ async fn the_stop_of_a_call_ends_its_run() {
     let tunnel = opened.opened().tunnel.clone().expect("the tunnel");
     let (end, ended) = watch::channel(false);
     let words = ["client".to_owned()];
-    let run = tunnel.run(&words, b"x", Duration::from_secs(600), 65536, ended);
+    let run = tunnel.run(&words, b"x", Duration::from_secs(600), 65536, ended, true);
     let stops = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
         end.send_replace(true);
