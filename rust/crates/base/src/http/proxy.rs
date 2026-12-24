@@ -399,7 +399,12 @@ impl Proxies {
             let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
             return Err(why);
         }
-        Proxy::of(&url).map(Some).map_err(|_| None)
+        let mut proxy = Proxy::of(&url).map_err(|_| None)?;
+        // `fetch` of Node leaves a login without a user name out.
+        if url.username().is_empty() {
+            proxy.authorization = None;
+        }
+        Ok(Some(proxy))
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is

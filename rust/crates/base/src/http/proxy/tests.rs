@@ -275,3 +275,33 @@ fn a_proxy_address_that_stops_node_at_its_start_stops_here_with_its_words() {
         .collect();
     assert_eq!(stops_at_start(&off), None);
 }
+
+// The login that `fetch` of Node 26.15.1, the Node of the released program, sends to a proxy: one with a user name.
+// The agents of `http` send a password alone too.
+#[test]
+fn fetch_sends_a_proxy_login_only_when_it_has_a_user_name() {
+    for (login, fetch, http) in [
+        ("", None, None),
+        ("u@", Some("u:"), Some("u:")),
+        ("u:@", Some("u:"), Some("u:")),
+        (":pw@", None, Some(":pw")),
+        ("u:pw@", Some("u:pw"), Some("u:pw")),
+        ("@", None, None),
+        (":@", None, None),
+        ("us%40er@", Some("us@er:"), Some("us@er:")),
+        (":p%40@", None, Some(":p@")),
+    ] {
+        let env: crate::Env = [
+            ("NODE_USE_ENV_PROXY".to_owned(), "1".to_owned()),
+            ("HTTP_PROXY".to_owned(), format!("http://{login}proxy:3128")),
+        ]
+        .into_iter()
+        .collect();
+        let proxies = Proxies::from_env(&env);
+        let sent = |login: &str| format!("Basic {}", crate::js::base64_encode(login.as_bytes()));
+        let got = proxies.choose_for_fetch(false, "web1", 80).ok().flatten().unwrap();
+        assert_eq!(got.authorization, fetch.map(sent), "fetch {login:?}");
+        let got = proxies.choose(false, "web1", 80).ok().flatten().unwrap();
+        assert_eq!(got.authorization, http.map(sent), "http {login:?}");
+    }
+}
