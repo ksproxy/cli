@@ -1621,10 +1621,11 @@ export async function start(options, startEnv = process.env, host = {}) {
       slot.timer = setInterval(() => {
         if (running || stopping) return;
         running = true;
-        const current = checkSlot(slot).catch(() => {}).finally(() => {
+        const done = () => {
           running = false;
           ownRuns.delete(current);
-        });
+        };
+        const current = checkSlot(slot).then(done, done);
         ownRuns.add(current);
       }, slot.item.every * limits.pingSecondMs);
       slot.timer.unref();
