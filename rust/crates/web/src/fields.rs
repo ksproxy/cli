@@ -9,7 +9,7 @@ use serde_json::Value;
 /// A target as `fields_of` reads it: the `item` of src/web/data.js, without what these two do not read.
 #[derive(Clone)]
 pub struct Item {
-    /// The key of the kind.
+    /// The key of the kind whose fields the target has: command for one of an own kind (`baseOfItem`).
     pub kind: String,
     /// The validated target; None for an entry of a file that is not valid.
     pub target: Option<Object>,
@@ -71,12 +71,24 @@ const SQL: &[(&str, Format)] = &[
     ("tls", Format::Text),
 ];
 
+// The fields of cassandra, mssql and oracle.
+const CHECKED_SQL: &[(&str, Format)] = &[
+    ("userEnv", Format::Text),
+    ("passwordEnv", Format::Text),
+    ("readOnly", Format::Text),
+    ("tls", Format::Text),
+];
+
 // The fields of each kind, by the names of the validated target. `url` of elasticsearch and rabbitmq is what an entry of
 // a file that is not valid has; validate makes it baseUrl.
 fn kind_formats(kind: &str) -> &'static [(&'static str, Format)] {
     match kind {
         "http" => &[("baseUrl", Format::Scheme), ("auth", Format::Auth)],
-        "command" => &[("env", Format::CommandEnv)],
+        "command" => &[
+            ("env", Format::CommandEnv),
+            ("ping", Format::Text),
+            ("pingEvery", Format::Text),
+        ],
         "elasticsearch" | "rabbitmq" => &[
             ("baseUrl", Format::Scheme),
             ("url", Format::Scheme),
@@ -89,6 +101,7 @@ fn kind_formats(kind: &str) -> &'static [(&'static str, Format)] {
             ("passwordEnv", Format::Text),
         ],
         "postgres" | "mysql" => SQL,
+        "cassandra" | "mssql" | "oracle" => CHECKED_SQL,
         "sqlite" => &[("readOnly", Format::Text)],
         "mongodb" => &[("uriEnv", Format::Text), ("writes", Format::Text)],
         "kafka" => &[("writes", Format::Text)],
@@ -281,10 +294,17 @@ fn json_value(format: Format, value: &Value, room: &mut usize, depth: usize) -> 
 fn default_of(kind: &str, name: &str, target: &Object) -> Option<Value> {
     Some(match (kind, name) {
         (_, "maxOutputKiB") => DEFAULT_OUTPUT_KIB.into(),
+        ("command", "pingEvery") => 30.into(),
         ("redis", "tls") => false.into(),
-        ("postgres" | "mysql" | "sqlite", "readOnly") => true.into(),
+        ("postgres" | "mysql" | "sqlite" | "cassandra" | "mssql" | "oracle", "readOnly") => true.into(),
         ("postgres" | "mysql", "tls") => if target.get("caFile") == Some(&Value::Null) {
             "prefer"
+        } else {
+            "verify"
+        }
+        .into(),
+        ("cassandra" | "mssql" | "oracle", "tls") => if target.get("caFile") == Some(&Value::Null) {
+            "off"
         } else {
             "verify"
         }
