@@ -121,14 +121,17 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 ```
   a1b2c3d4  2026-12-22 18:40:12  ssh   web1  ok          1.2s  uptime
   9f8e7d6c  2026-12-22 18:41:03  pg    db1   DENIED            drop table t  [not on allowlist]
+            2026-12-22 18:45:10  pg    db1   DOWN
 >── earlier runs above · this run below ─────────────────────────────────────
             09:15:01  ssh   web1    UP
   5e6f7a8b  09:16:20  ssh   web1    ok          0.8s  df -h
 ```
 
-- **What they are.** The last 500 rows of the log file from before this `start`, of every project that it runs. Several projects are merged by time.
+- **What they are.** The last 500 rows of the log files from before this `start`, of every project that it runs. Several projects are merged by time.
 - **How they read.** As the rows of this run, with the date before the time.
-- **No connection.** An `OPENING` row ends after the word, unlike in `ksproxy log`.
+- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it.
+- **No server name.** The reason of a refused call never names the first server of a tunnel.
+- **Not shown.** The ports of `ksproxy portforward`, and a line with a field of a wrong type.
 - **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `g` pass it by. A search keeps it and does not count it.
 - **The other keys** work on an earlier row as on any row. Its box shows what the log file holds, with the date in the title.
 - **New rows** of this run still arrive below, and `f` follows them.

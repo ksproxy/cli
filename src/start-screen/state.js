@@ -135,16 +135,27 @@ export function makeState({ label, color = false }) {
     // Puts earlier rows above the rows, apart from them, so that they push none of this run out; the selection goes to the
     // marker line between the two.
     showHistory(rows) {
-      s.history = { rows: rows.map(ownRow), sel: s.sel, follow: s.follow };
+      s.history = {
+        rows: rows.map(ownRow), sel: s.sel, follow: s.follow, top: s.top,
+      };
       s.sel = MARKER.id;
       s.follow = false;
       s.center = true;
     },
-    // Takes them away. A selection on one of them, or on the marker, goes back to what it was before; any other stays.
+    // Takes them away. A selection on one of them, or on the marker, goes back to what it was before, with the window; any
+    // other stays where it is in the window, which loses the rows that went.
     hideHistory() {
-      const { rows, sel, follow } = s.history;
+      const {
+        rows, sel, follow, top,
+      } = s.history;
+      const shown = visible().length;
       s.history = null;
-      if (s.sel !== MARKER.id && !rows.some((row) => row.id === s.sel)) return;
+      s.center = false;
+      if (s.sel !== MARKER.id && !rows.some((row) => row.id === s.sel)) {
+        s.top = Math.max(0, s.top - (shown - visible().length));
+        return;
+      }
+      s.top = top;
       s.sel = sel;
       s.follow = follow;
       if (follow) s.fresh = 0;

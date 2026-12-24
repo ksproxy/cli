@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bare } from '../src/log-read.js';
 import { auditLogPath, logDir, withProject } from '../src/paths.js';
 import { makeScreen } from '../src/start-screen/index.js';
 import { KEPT_ROWS } from '../src/start-screen/state.js';
@@ -314,23 +315,21 @@ test('several projects: the rows of each, merged by time, named PROJECT/TARGET',
   ]);
 });
 
-test('an earlier row is written as start writes it: a bare DOWN without -v, the reason and the rule with -v', () => {
-  const down = {
-    ts: at(22, 10, 0, 0), event: 'target_down', kind: 'ssh', target: 'web1', message: 'connection lost',
-  };
+test('an earlier row is written as start writes it: the rule of a call with -v, with its text', () => {
   const ruled = call(at(22, 10, 0, 1), { ruleAt: 'allow[0]' });
   const plain = world();
-  plain.log([down, ruled]);
+  plain.log([ruled]);
   plain.open();
   plain.key('h');
-  assert.ok(plain.logRows()[0].endsWith('web1        DOWN'), plain.logRows()[0]);
-  assert.ok(plain.logRows()[1].endsWith('uptime'));
+  assert.ok(plain.logRows()[0].endsWith('uptime'));
   const verbose = world({ verbose: true });
-  verbose.log([down, ruled]);
+  verbose.screen.register({ project: null, ruleText: () => 'uptime *' });
+  verbose.log([ruled]);
   verbose.open();
-  verbose.key('h');
-  assert.ok(verbose.logRows()[0].endsWith('connection lost'));
-  assert.ok(verbose.logRows()[1].endsWith('(rule: allow[0])'));
+  verbose.key('h', 'up');
+  assert.ok(verbose.selected().endsWith('(rule: allow[0] uptime *)'), verbose.selected());
+  verbose.key('v');
+  assert.ok(verbose.plain().join('\n').includes('rule: allow[0] uptime *'));
 });
 
 test('an earlier row has its status in colour, as a row of this run', () => {
@@ -354,4 +353,201 @@ test('an earlier OPENING row never says where the target leads: not in the row, 
   assert.ok(!w.plain().join('\n').includes('192.0.2.7'), w.plain().join('\n'));
   w.key('esc', '/', '1', '9', '2', 'enter');
   assert.ok(w.divider().endsWith(' search "192": 0 of 1 lines'));
+});
+
+// What a log line of a target or of CLOSING can hold: texts of ksproxy, of ssh and of a server, which can name a host.
+const HOST = 'bastion1.example.com';
+const NAMING = [
+  ['target_skipped', `the route failed: the shared connection to deploy@${HOST} does not answer`],
+  ['target_down', `the shared connection to ${HOST} does not answer: if it stays down, run ksproxy reconnect db1 or ksproxy start again`],
+  ['target_warn', `tls: anyone on the way to ${HOST} can read them`],
+  ['target_review', `reviewer on ${HOST}`],
+  ['target_recovered', `${HOST} answers again`],
+  ['target_up', `UP through ${HOST}`],
+  ['target_reconnect', `connecting to ${HOST}`],
+  ['doctor_fail', `ssh: connect to host ${HOST} port 22: Connection refused`],
+  ['session_closing', `error: listen EADDRINUSE ${HOST}:5432`],
+];
+
+for (const verbose of [false, true]) {
+  test(`an earlier row of a target or of CLOSING has no text, so it names no host: row, box and search${verbose ? ', with -v' : ''}`, () => {
+    for (const [event, message] of NAMING) {
+      const w = world({ verbose, columns: 200 });
+      w.log([{
+        ts: at(22, 10, 0, 0), event, kind: 'pg', target: 'db1', message,
+      }]);
+      w.open();
+      w.key('h', 'up');
+      assert.ok(w.selected().includes('2026-12-22 10:00:00'), event);
+      assert.ok(!w.plain().join('\n').includes('example.com'), `${event}: ${w.selected()}`);
+      w.key('v');
+      assert.ok(!w.plain().join('\n').includes('example.com'), `${event}: the box`);
+      w.key('esc', '/', ...'example', 'enter');
+      assert.ok(w.divider().endsWith(' search "example": 0 of 1 lines'), `${event}: ${w.divider()}`);
+    }
+  });
+}
+
+test('an earlier row keeps the text of READY, CLOSED, EXPOSED and the count of an UP row', () => {
+  const w = world();
+  const entry = (event, message, more = {}) => ({
+    ts: at(22, 10, 0, 0), event, kind: 'mcp', target: 'docs', message, ...more,
+  });
+  w.log([entry('session_start', '2 targets, pid 7'), entry('session_end', '1 calls: 1 ok'), entry('session_exposed', '1 target on 192.0.2.1:8080'), entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
+  w.open();
+  w.key('h');
+  const rows = w.logRows().join('\n');
+  for (const text of ['2 targets, pid 7', '1 calls: 1 ok', '1 target on 192.0.2.1:8080']) assert.ok(rows.includes(text), rows);
+});
+
+test('a call that names a server in its reason is shown without the name', () => {
+  const w = world({ columns: 200 });
+  w.log([call(at(22, 10, 0, 0), { decision: 'refused', reason: `the shared connection to ${HOST} does not answer` })]);
+  w.open();
+  w.key('h', 'up', 'v');
+  assert.ok(!w.plain().join('\n').includes(HOST), w.plain().join('\n'));
+  assert.ok(w.plain().join('\n').includes('reason: the shared connection of its tunnel does not answer'));
+});
+
+test('bare: a server that a line of the log names is left out of its message and its reason', () => {
+  const cases = [
+    [`the shared connection to ${HOST} is gone: the target stays down until ksproxy start is run again`, 'the shared connection of its tunnel is gone: the target stays down until ksproxy start is run again'],
+    [`the shared connection to ${HOST} does not answer: run ksproxy start again if it stays down`, 'the shared connection of its tunnel does not answer: run ksproxy start again if it stays down'],
+    [`the route failed: the shared connection to deploy@${HOST} does not answer`, 'the route failed: the shared connection of its tunnel does not answer'],
+    [`the first server ${HOST} failed: no answer`, 'its first server failed: no answer'],
+    [`the shared connections to ${HOST} and web1 would use the same socket; write one of them in another form`, 'the shared connections of two tunnels would use the same socket; write one of them in another form'],
+    [`url: plain http: anyone on the way to ${HOST} can read them; use https`, 'url: plain http: anyone on the way to the server can read them; use https'],
+    [`the browser login: anyone on the way to ${HOST} and web1.example.com can read them`, 'the browser login: anyone on the way to the server can read them'],
+    [`the certificate was checked against the CA in "caFile" and the host name ${HOST}; check it`, 'the certificate was checked against the CA in "caFile" and the host name of the server; check it'],
+    ['the host name was not found', 'the host name was not found'],
+  ];
+  for (const [message, shown] of cases) {
+    assert.deepEqual(bare({ event: 'target_down', message, reason: message }), { event: 'target_down', message: shown, reason: shown });
+  }
+  const odd = { event: 'call', reason: { toString: 1 } };
+  assert.deepEqual(bare(odd), odd);
+});
+
+for (const [name, extra] of [
+  ['rule', { rule: { toString: 1 } }],
+  ['reason', { decision: 'refused', short: 'no', reason: { toString: 1 } }],
+  ['exit code', { timedOut: true, exitCode: { toString: 1 } }],
+  ['time', { ts: { toString: 1 } }],
+]) {
+  test(`an earlier row whose ${name} has a wrong type is left out: never an exception`, () => {
+    for (const verbose of [false, true]) {
+      const w = world({ verbose });
+      w.log([call(at(22, 9, 0, 0), { command: 'good' }), call(at(22, 10, 0, 0), { command: 'odd', ...extra })]);
+      w.open();
+      w.key('h', 'up', 'v');
+      const text = w.plain().join('\n');
+      assert.ok(text.includes('command: good'), text);
+      assert.ok(!text.includes('odd'));
+    }
+  });
+}
+
+// A log longer than the window: 300 earlier rows and 200 of this run, in a window of 20 rows of the log.
+function long() {
+  const w = world({ rows: 27 });
+  w.log(Array.from({ length: 300 }, (_, i) => call(at(22, 10, 0, i), { command: `old ${i}` })));
+  w.open();
+  for (let i = 1; i <= 200; i += 1) w.row(i, `${String(i).padStart(8, '0')}  09:15:00  ssh   web1    ok  run ${i}`);
+  return w;
+}
+const times = (key, n) => Array.from({ length: n }, () => key);
+
+test('h twice gives the same screen in a log longer than the window', () => {
+  for (const between of [[], ['pageup'], times('up', 25)]) {
+    const w = long();
+    w.key(...times('up', 30));
+    w.key(...times('down', 5));
+    const before = w.lines();
+    w.key('h');
+    w.key(...between);
+    w.key('h');
+    assert.deepEqual(w.lines(), before, between.join(' '));
+  }
+});
+
+test('h again with a row of this run selected keeps the window on it, also with a search', () => {
+  for (const search of [[], ['/', ...'run', 'enter'], ['/', ...'o', 'enter']]) {
+    const w = long();
+    w.key(...search);
+    w.key('h');
+    w.key(...times('down', 60));
+    w.key(...times('up', 8));
+    const selected = w.selected();
+    const row = w.plain().indexOf(selected);
+    w.key('h');
+    assert.equal(w.selected(), selected, search.join(''));
+    assert.equal(w.plain().indexOf(selected), row, search.join(''));
+  }
+});
+
+test('h twice with no draw between gives the same screen', () => {
+  const w = long();
+  w.key(...times('up', 30));
+  w.key(...times('down', 5));
+  const before = w.lines();
+  w.term.handlers.onKey('h');
+  w.key('h');
+  assert.deepEqual(w.lines(), before);
+});
+
+test('after h the window moves only as the selection needs', () => {
+  const w = long();
+  w.key('h');
+  const mark = () => w.plain().findIndex((line) => line.includes('earlier runs above'));
+  const line = mark();
+  w.key('up', 'up');
+  assert.equal(mark(), line);
+});
+
+test('h back to following counts no old new lines at the next pause', () => {
+  const w = two();
+  w.key('h');
+  w.row(2, '00000002  09:16:01  ssh   web1    ok          0.8s  ls');
+  assert.ok(w.divider().endsWith(' paused, 1 new line'));
+  w.key('h', 'up');
+  assert.ok(w.divider().endsWith(' paused, 0 new lines'), w.divider());
+});
+
+test('the last 500 earlier rows of all projects together', () => {
+  const w = world({ several: true, projects: [null, 'shop'] });
+  const many = (hour, name) => Array.from({ length: 300 }, (_, i) => call(at(22, hour, 0, i), { command: `${name}${i}` }));
+  w.log(many(10, 'a'));
+  w.log(many(11, 'b'), 'shop');
+  w.open();
+  w.key('h', 'home');
+  assert.equal(w.screen.state.visible().filter((row) => !row.marker).length, 500);
+  assert.ok(w.selected().endsWith('a100'), w.selected());
+});
+
+test('only 500 rows that show are made: an end entry and its start are one row, a line that shows nothing is none', () => {
+  const w = world();
+  const id = (i) => String(i).padStart(16, '0');
+  const pair = (i) => [call(at(22, 10, 0, i), { event: 'call_start', callId: id(i), command: `n${i}` }), call(at(22, 10, 0, i), { callId: id(i), command: `n${i}` })];
+  w.log(Array.from({ length: 510 }, (_, i) => [...pair(i), { ts: at(22, 10, 0, i), event: 'no such event' }]).flat());
+  w.open();
+  w.key('h', 'home');
+  assert.ok(w.selected().endsWith('n10'), w.selected());
+});
+
+test('search and the box see a command past the width of a plain line', () => {
+  const w = world();
+  w.log([call(at(22, 10, 0, 0), { command: `echo ${'x'.repeat(400)} tailword` })]);
+  w.open();
+  w.key('h', '/', ...'tailword', 'enter');
+  assert.ok(w.divider().endsWith(' search "tailword": 1 of 1 lines'), w.divider());
+  w.key('up', 'v');
+  assert.ok(w.plain().join('\n').includes('tailword'));
+});
+
+test('a port that ksproxy portforward opened or closed is no earlier row, as it is no row of this run', () => {
+  const w = world();
+  w.log([...OLD, { ts: at(22, 19, 0, 0), event: 'portforward_open', port: 'billing', pid: 7 }, { ts: at(22, 19, 0, 1), event: 'portforward_close', port: 'billing', pid: 7 }]);
+  w.open();
+  w.key('h');
+  assert.deepEqual(w.logRows(), [...OLD_ROWS, `>${MARK(110).slice(1)}`]);
 });

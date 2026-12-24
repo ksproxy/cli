@@ -2909,7 +2909,7 @@ flowchart TD
 
 ## src/log-read.js
 
-The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `rowsBefore` (the newest rows written before a time, from the current file and the older ones, for the key `h` of the screen), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) shows it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), so that no screen shows a connection and no search finds one; every other entry as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
+The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `lastRows` (the newest entries that a test takes, walked from the end of the current file and then of the older ones, for the key `h` of the screen), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) and the earlier rows of the screen show it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), and in `message`, `reason` and `short` no name of a server (`UNNAMED`). Every other part as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
 
 ### logRows and isCall
 
@@ -13275,13 +13275,13 @@ flowchart TD
 
 ## src/start-screen/history.js
 
-`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It reads and writes them as `ksproxy log` does, with `rowsBefore` of `src/log-read.js`, in the layout `DATED_FORMAT`. An `OPENING` entry goes through `bare`, so no row and no box says where a target leads. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
+`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It writes them as `ksproxy log` does, in the layout `DATED_FORMAT`, from the entries that `lastRows` of `src/log-read.js` gives. Each entry goes through `shownEntry`: first `bare`, and one of a target or of `CLOSING` then loses its text, so no row and no box says where a target leads. The rows of `ksproxy portforward` are left out, and so is an entry whose line or box cannot be made. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
 
 ```mermaid
 flowchart TD
     H1["h: toggleHistory, the focus to the log"] --> H2{"the history shows?"}
     H2 -->|"yes"| H3["hideHistory: a selection on an earlier row or on the marker goes back to what it was"]
-    H2 -->|"no"| H4["earlierRows: for each project rowsBefore, then merged by time, the newest 500"]
+    H2 -->|"no"| H4["earlierRows: for each project lastRows, then merged by time, the newest 500"]
     H4 --> H5{"any row?"}
     H5 -->|"no"| H6["note: no earlier rows in the log"]
     H5 -->|"yes"| H7["showHistory: above the marker line, which is selected in the middle of the log"]
@@ -13316,7 +13316,7 @@ flowchart TD
 
 ## src/start-screen/boxes.js
 
-The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
 
 ```mermaid
 flowchart TD
