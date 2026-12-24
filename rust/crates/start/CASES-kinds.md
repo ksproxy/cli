@@ -79,7 +79,8 @@ server.
 | private-files-start: a kafka client file from env; the passwords of one given as a path | `a_kafka_client_file_from_a_variable_and_the_passwords_of_one_given_as_a_path_are_hidden` |
 | credentials-start: sources of a command; users; missing values; old fields | `a_command_takes_env_file_and_bash_sources_which_are_hidden_also_at_a_reconnect`, `each_http_target_logs_in_with_the_user_of_its_own_credentials`, `a_source_without_a_value_skips_the_target_with_its_key_and_source`, `old_fields_are_warned_about_once_also_of_a_reviewer_and_of_a_port_forward` |
 
-Not yet here: the port forward cases of private-files-start.
+The port forward cases of private-files-start are whole runs of `ksproxy portforward`, in
+`crates/commands/tests/cli/portforward_private.rs`: a key and a kubeconfig from a source, and a source without a value.
 
 ## tests/kinds_ssh_password.rs
 
@@ -181,3 +182,41 @@ local-cli: the command line and `check`, which are not in this crate.
 | kube-group: a Ctrl-C at the terminal while the proxy is probed | `a_ctrl_c_that_ends_the_proxy_while_it_is_probed_closes_without_a_line_of_the_cluster` |
 | (what open keeps: the warn state, the protected files) | `what_open_keeps_of_a_cluster_is_warned_about_and_recorded` |
 | (the CA bundle that open keeps, `tests/kinds_sql.rs`) | `the_bundle_of_the_extra_cas_that_open_keeps_reaches_every_call` |
+
+## Lines of the crate that no test reaches
+
+Measured with rustc's coverage over the tests of ksp-start, ksp-commands and ksproxy, the program that the tests of
+ksproxy start included: rust-start 558c4444, rust-start-rows2 300db89 and this branch. Test files and
+`src/start/locks.rs`, which holds stand-ins of tests only, are not counted. 183 lines were not reached. The tests below
+reach 11 of them; each was seen to fail with its line changed. About 172 are left (by subtraction, not measured again).
+
+| Case | Test |
+| --- | --- |
+| an inventory, or a file that it names, that others can write opens nothing | `tests/kinds_private.rs`, `an_inventory_or_a_named_file_that_others_can_write_opens_nothing` |
+| an extra CA file that cannot be read opens nothing | `tests/kinds_private.rs`, `an_extra_ca_file_that_cannot_be_read_opens_nothing` |
+| a program that a killed start left is ended, with its line | `tests/kinds_private.rs`, `a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told` |
+| the key from a variable of a cluster that is not picked, at a reconnect of its port | `tests/rows_forward_cluster.rs`, `the_key_from_a_variable_of_a_cluster_for_a_port_only_is_there_again_at_a_reconnect` |
+
+Added after that:
+
+| Case | Test |
+| --- | --- |
+| a proxy that a killed doctor left is closed, with a line, and its folder goes | `tests/kinds_private.rs`, `a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes` |
+
+A person could meet these, and they have no test yet:
+
+- `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
+  page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
+- `start/again.rs`: a line that the way through a jump host says during a reconnect.
+- `tunnel.rs`: no temporary folder for a run through a tunnel; no loopback port for a tunnel.
+- `start/output.rs`: a terminal that closes while the row of a running call is open.
+- `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
+  round.
+- `input.rs`: the reader of a terminal that cannot be opened again by its name.
+
+Reached only by tests: `open.rs`, `NoFiles`, for an open without private files; `start`, `doctor` and `portforward`
+all have them.
+
+The other lines are branches for what does not happen: the run or a slot is gone while its own task runs, a value that
+is set once is not set or set twice, a signal channel that lags or closes, an error that the check of the inventory
+refuses earlier, and a failed write of a file of the session.
