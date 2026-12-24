@@ -1913,3 +1913,17 @@ fn a_session_shows_its_own_targets_with_the_label_of_the_session() {
         ]
     );
 }
+
+// The log reads the own kinds from the object it is given, as lineSubjects of Node does: without them the selection of a
+// session that names an own target is thrown away.
+#[test]
+fn the_object_that_line_subjects_is_given_holds_the_kinds_of_the_session() {
+    let own = json!([{"name": "shop", "label": "sh"}]);
+    let selected = json!([{"kind": "shop", "name": "shop-eu"}]);
+    let session = json!({"kinds": own, "selected": selected, "targets": [], "pid": 1});
+    assert_eq!(
+        Value::Object(listed(&session, Vec::new())),
+        json!({"selected": selected, "kinds": own, "targets": []})
+    );
+    assert_eq!(Value::Object(listed(&json!({}), Vec::new())), json!({"targets": []}));
+}

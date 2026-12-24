@@ -558,17 +558,26 @@ fn subject_of(kinds: &Kinds, subject: &Subject) -> Option<Subjected> {
     })
 }
 
+// What line_subjects is given of a session file: its selection, its own kinds and the records that can be shown.
+fn listed(session: &Value, records: Vec<Value>) -> Object {
+    let mut good = Object::new();
+    if let Some(selected) = session.get("selected") {
+        good.insert("selected".into(), selected.clone());
+    }
+    if let Some(kinds) = session.get("kinds") {
+        good.insert("kinds".into(), kinds.clone());
+    }
+    good.insert("targets".into(), records.into());
+    good
+}
+
 // The targets of a session file in the order of status, given only the records that can be shown: at most MAX_TARGETS,
 // and the number of the others.
 fn subjects_of(kinds: &Kinds, session: &Value) -> (Vec<Subjected>, usize) {
     let kinds = &kinds_of_session(kinds, session);
     let records = session.get("targets").and_then(Value::as_array).into_iter().flatten();
     let records: Vec<Value> = records.filter(|record| good_record(kinds, record)).cloned().collect();
-    let mut good = Object::new();
-    if let Some(selected) = session.get("selected") {
-        good.insert("selected".into(), selected.clone());
-    }
-    good.insert("targets".into(), records.into());
+    let good = listed(session, records);
     // It is None only for a record without a kind and a name, and each has both.
     let all = line_subjects(kinds, &good).unwrap_or_default();
     let list = all
