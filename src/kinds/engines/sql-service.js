@@ -65,7 +65,8 @@ const HEADS = [...READ_HEADS, ...WRITE_WORDS, ...NESTED_WRITES, 'set', 'do', 'ca
 // What a kind may choose, each with the value that postgres and mysql take. versionQuery: the question at open.
 // doctorQuery: the statement of the doctor check.
 // serverIn(stdout): the server's name in its answer, or undefined; without it, spec.serverOf of the second line.
-// databaseKey: the field that holds the database, checked by checkDatabase(value, at). tls: the modes it takes, and
+// databaseKey: the field that holds the database, checked by checkDatabase(value, at). checkUser(value, at): the check
+// of the user name, of the entry and of userEnv. tls: the modes it takes, and
 // the mode of an entry that names none, byDefault, or withCaFile when it names a caFile. readOnlySetting: false for a
 // server that has no read-only setting at all.
 const CHOICES = {
@@ -73,6 +74,7 @@ const CHOICES = {
   doctorQuery: 'select 1',
   databaseKey: 'database',
   checkDatabase: (value, at) => checkDbName(value, at),
+  checkUser: (value, at) => checkDbName(value, at),
   tls: { modes: ['verify', 'require', 'prefer'], byDefault: 'prefer', withCaFile: 'verify' },
   readOnlySetting: true,
 };
@@ -548,7 +550,7 @@ export function sqlServiceKind(given) {
       const host = checkDbHost(entry.host, where);
       const port = checkInteger(entry.port, spec.defaultPort, 1, 65535, `${where}: port`);
       const database = spec.checkDatabase(entry[databaseKey], `${where}: ${databaseKey}`);
-      const user = checkDbName(entry.user, `${where}: user`);
+      const user = spec.checkUser(entry.user, `${where}: user`);
       const passwordEnv = checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
       const readOnly = checkReadOnly(entry.readOnly, where);
       const tls = checkTls(entry, where, spec.tls);

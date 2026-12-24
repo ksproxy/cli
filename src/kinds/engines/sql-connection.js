@@ -169,10 +169,10 @@ function uriPart(target, secrets, { tunnel = false }) {
 }
 
 // The user from userEnv, checked as a written user: { parts } or { error }, whose text names the variable, never its value.
-function userPart(target, secrets) {
+function userPart(target, secrets, { checkUser = checkDbName }) {
   if (target.userEnv === undefined) return { parts: {} };
   try {
-    return { parts: { user: checkDbName(secrets[target.userEnv], `${target.userEnv}: user`) } };
+    return { parts: { user: checkUser(secrets[target.userEnv], `${target.userEnv}: user`) } };
   } catch (err) {
     return { error: err.message };
   }
@@ -184,8 +184,8 @@ const PARTS = [uriPart, userPart];
 
 // The target that a connection uses, with the parts filled from the secrets, and the password: { target, password },
 // with notes (texts for the owner, such as the options of a string that are not used) when there are some, or
-// { error }. context.tunnel: the target has a tunnel, which changes only a text. A target with nothing from the secrets
-// is the same object. Nothing of it is kept.
+// { error }. context.tunnel: the target has a tunnel, which changes only a text. context.checkUser: the kind's check of a user name
+// from userEnv. A target with nothing from the secrets is the same object. Nothing of it is kept.
 export function connectionOf(target, secrets, context = {}) {
   let filled = target;
   let password;
@@ -305,29 +305,29 @@ export function withConnection(kind, spec) {
     // gives its text, so the target is skipped before any tunnel is made.
     tunnelTo(target, secrets) {
       if (target.uriEnv === undefined) return kind.tunnelTo(target);
-      const made = connectionOf(target, secrets, { tunnel: true });
+      const made = connectionOf(target, secrets, { tunnel: true, checkUser: spec.checkUser });
       return made.error === undefined ? kind.tunnelTo(made.target) : { error: made.error };
     },
     // What open would refuse in these values, before it connects anywhere, as its text, which names the source and never a
     // value: for ksproxy validate.
     valueProblem(target, secrets, { tunnel }) {
       if (target.uriEnv === undefined && target.userEnv === undefined) return null;
-      return connectionOf(target, secrets, { tunnel }).error ?? null;
+      return connectionOf(target, secrets, { tunnel, checkUser: spec.checkUser }).error ?? null;
     },
     // The connection is made first, so that a target whose secrets do not make one is skipped and never remembered.
     // Its notes go after those of the kind.
     async open(target, ctx) {
-      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.tunnel !== undefined });
+      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.tunnel !== undefined, checkUser: spec.checkUser });
       if (inner.error !== undefined) return { ok: false, error: inner.error };
       return withNotes(await kind.open(inner.target, { ...ctx, secrets: inner.secrets }), inner.notes);
     },
     perform(target, decision, ctx) {
-      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.opened?.tunnel !== undefined });
+      const inner = innerOf(target, ctx.secrets, spec.printedForms, { tunnel: ctx.opened?.tunnel !== undefined, checkUser: spec.checkUser });
       if (inner.error !== undefined) throw new Error(NO_CONNECTION);
       return kind.perform(inner.target, decision, { ...ctx, secrets: inner.secrets });
     },
     async doctor(opened, ctx) {
-      const inner = innerOf(opened.target, ctx.secrets, spec.printedForms, { tunnel: opened.tunnel !== undefined });
+      const inner = innerOf(opened.target, ctx.secrets, spec.printedForms, { tunnel: opened.tunnel !== undefined, checkUser: spec.checkUser });
       if (inner.error !== undefined) return { ok: false, detail: inner.error };
       return kind.doctor(withTarget(opened, inner.target), { ...ctx, secrets: inner.secrets });
     },

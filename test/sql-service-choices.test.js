@@ -351,3 +351,20 @@ test('cqlshBin, sqlcmdBin and sqlplusBin: the override for tests, else the clien
     assert.equal(typeof bin(), 'string');
   }
 });
+
+test('a kind may check the user name its own way, in the entry and in a variable; without the choice the check of today holds', async () => {
+  const checkUser = (value, at) => {
+    if (typeof value !== 'string' || !/^[A-Za-z"#]+$/.test(value)) throw new InventoryError(`${at}: must be letters, "#" and quotes`);
+    return value;
+  };
+  const own = sqlServiceKind({ ...PLAIN, checkUser });
+  assert.equal(check(own, entry({ database: 'shop', user: 'C##x' })).user, 'C##x');
+  assert.throws(() => check(own, entry({ database: 'shop', user: 'agent_ro' })), { message: 'entry "shop": user: must be letters, "#" and quotes' });
+  assert.throws(() => plainTarget({ user: 'C##x' }), /user: must be 1 to 63 letters/);
+  // The user name of a variable is checked by the same choice, when the target is used.
+  const fromVariable = check(own, entry({ database: 'shop', user: undefined, userEnv: 'SHOP_DB_USER' }));
+  const env = world();
+  const run = (value) => own.open(fromVariable, { ...ctxOf(env), secrets: { ...secrets, SHOP_DB_USER: value } });
+  assert.equal((await run('C##x')).ok, true);
+  assert.deepEqual(await run('a_b'), { ok: false, error: 'SHOP_DB_USER: user: must be letters, "#" and quotes' });
+});
