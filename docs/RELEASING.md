@@ -63,7 +63,7 @@ The `release` workflow first builds and tries the program files of the four plat
 
 ## An alpha or beta of the Rust version
 
-A version with `-`, such as `0.29.0-alpha.1`, releases the program of `rust/`. npm's `latest` and `install.sh` stay the Node version.
+A version with `-`, such as `0.30.0-alpha.1`, releases the program of `rust/`. npm's `latest` and `install.sh` stay the Node version. Take a version above the one that is `latest`: `0.29.0-alpha.1` is lower than `0.29.0`.
 
 **Once, before the first one** (the owner):
 
@@ -161,6 +161,7 @@ The release of the Rust version, called by `release.yml`. It is a file of its ow
 - `try`: on all four systems, `scripts/test-npm.mjs` installs the packages from a registry of its own on `127.0.0.1` with `npm install -g` and `npx`, also with an empty cache and `--ignore-scripts`. It does so with Node 24 and again with 22.14.0, the oldest that `engines` of the package names: the launcher needs the flag `--disable-sigusr1`, which Node has from 22.14.0 and 23.7.0. `process.execve` came later, with 22.15.0 and 23.11.0, so that second run tries the other way of the launcher: the program as its child. Nothing is published before all four passed.
 - `publish`: the four platform packages first, then it waits until all four can be downloaded (at most 20 minutes each), then `@ksproxy/cli`. npm may take minutes to give out a new version, and `npm install` leaves out an optional package that it cannot find without a word; with `npx` that install then stays broken in the cache.
 - The npm tag is the word after `-` (`alpha` or `beta`), also on the platform packages, so that no `latest` moves. The GitHub release is a prerelease, so `releases/latest`, which `install.sh` reads, stays the Node version.
+- The job takes `npm@latest`, with no major pinned, as the job `publish` of `release.yml` does: Trusted Publishing needs a recent npm.
 - A package that is on npm already is not published again, so "Re-run failed jobs" goes on where a run stopped. Do not use "Re-run all jobs" after a publish: the new build gives other bytes than the packages on npm.
 
 ### pages.yml
