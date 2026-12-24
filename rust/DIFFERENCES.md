@@ -51,10 +51,10 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **SOCKS proxies.** With a `socks://` or `socks5://` proxy variable, the `http` kinds go direct in both. For MCP servers, logins and reviewers Node speaks SOCKS with the proxy; Rust refuses the request and says why.
 
 - **The Linux program is built with musl**, where Node uses the C library of the system:
-  - With two name servers, of which the first knows a name and the second says that it does not exist (split DNS, a VPN), the name is not found here.
-  - Of a name with very many addresses fewer can be given: 48 of 60 in one trial.
-  - `TZ=EST5EDT` is one hour off in winter. Other zone names are the same.
-  - A user from a directory service (LDAP, SSSD) with `HOME` unset may have no home folder here, as musl reads only `/etc/passwd`. Not tried.
+  - With two name servers that disagree (split DNS, a VPN), the C library of the system takes the answer of the first one listed, musl the fastest answer. So each can find a name that the other misses.
+  - Of a name with very many addresses fewer are given: 48 of 60.
+  - `TZ=EST5EDT`, `CST6CDT`, `MST7MDT` and `PST8PDT` are one hour ahead in winter. 22 other values that were tried are the same.
+  - A user known only to a directory service (LDAP, SSSD) gets no home folder here when `HOME` is unset, as musl reads only `/etc/passwd`.
 
 ### SQL clients
 
@@ -80,7 +80,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 
 - **Text with half a surrogate pair** (such as `"\ud800"`), numbers too large for a double (`1e400`) and 128 or more levels of arrays and objects are not read here; Node reads them.
   - As input it is refused as not valid. Example: `{"command":"echo \ud800"}`; `{"a":"\ud800","a":1}`, of which Node keeps only the second value.
-  - An inventory file is refused: `list`, `validate` and `doctor` say `is not valid JSON`, without line and column. Node accepts it or refuses it with another text. Example: a field nested 200 deep, where Node says `unknown key "x"`.
+  - An inventory file is refused: `list` and `doctor` say `is not valid JSON`, without line and column, and `validate` too for half a surrogate pair. Node accepts it or refuses it with another text. Example: a field nested 200 deep, where Node says `unknown key "x"`.
   - Such a file of another project counts as unreadable: no local target opens and no port of a kind or port forward until it is put right. With 128 levels or such a number (this project's file too) ksproxy cannot name its credential variables: it runs no credential command, `validate` ends without a row and `doctor` before its targets, with `ksproxy: the credential variables of every inventory cannot be named: ...`. A `session.json` of another project that cannot be read so counts as unreadable for the ports.
   - Where ksproxy cuts a text inside such a pair, or an MCP server does, the half shows as U+FFFD. Example: an unknown server name of 40 emoji, cut in the log line. A tool of a server whose schema then holds U+FFFD outside a description or title is left out, also one that really has that character there.
 - **A home folder that is set but empty** (`HOME=`): Node takes it, so `~/.config/ksproxy` is a folder under the working one. Rust takes the home folder of your user in the system. Example: `HOME= ksproxy init`.
