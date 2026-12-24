@@ -205,11 +205,13 @@ Added after that:
 | the folder of a run through a tunnel cannot be made at a call | `tests/kinds_tunnel_run.rs`, `a_call_whose_work_folder_cannot_be_made_fails_without_a_path_and_the_next_one_runs` |
 | stdout closes while a call runs | `tests/rows_ids.rs`, `a_start_whose_stdout_closes_while_a_call_runs_stops_at_its_result` |
 | the fallback reader of a terminal that cannot be opened again | `tests/input.rs`, `a_terminal_that_cannot_be_opened_again_is_read_and_emptied_all_the_same` |
+| a Ctrl-C while the page starts | `tests/kinds_page.rs`, `a_ctrl_c_while_the_page_starts_ends_the_run_with_nothing_selected` |
+| a rule test from the page of a target that is not open yet | `tests/kinds_page.rs`, `a_rule_test_of_a_target_that_is_not_open_yet_says_how_far_it_is` |
+| the time of a value of the store, as the page is told it | `tests/kinds_page.rs`, `the_page_is_told_when_a_value_of_the_store_was_written` |
 
 A person could meet these, and they have no test yet:
 
-- `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
-  page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
+- `start/opens.rs`: a page that ends during `--view`, as the full screen of `-i` is told it.
 - `start/again.rs`: a line that the way through a jump host says during a reconnect.
 - `tunnel.rs`: no loopback port for a tunnel (only a process out of file descriptors; there is no seam for it).
 - `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health

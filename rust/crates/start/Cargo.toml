@@ -37,3 +37,8 @@ harness = false
 [[test]]
 name = "kinds_ssh_tunnels"
 harness = false
+
+# Its `main` also plays the page process of `--view`.
+[[test]]
+name = "kinds_page"
+harness = false
