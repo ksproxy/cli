@@ -47,6 +47,35 @@ The tests are in `tests/expose.rs`, with recorded answers (`the_recorded_answers
 | exposedOf with entries null, for --all-projects --all, gives everything | the same |
 | countText counts the exposed targets of an inventory and names them | the_exposed_targets_are_counted_and_named |
 
+## test/own-expose.test.js
+
+| Case | Covered by |
+| --- | --- |
+| a word that could be the name of an own kind is kept until the project is loaded | `expose.rs`: a_word_that_could_be_the_name_of_an_own_kind_is_kept |
+| an own kind and its targets are exposed as any other, and command does not hold them | `expose.rs`: an_own_kind_and_its_targets_are_exposed |
+| a word that is no kind of the project is named once the project is loaded | `expose.rs`: a_word_that_is_no_kind_of_the_project_is_named |
+| expose gives such a word to the usage, and without one says it and gives 2 | the part commands, with `unknown_kind` |
+
+## test/own-tools.test.js
+
+The tests are in `own_kinds.rs`, with a stand-in `command` kind that makes own kinds.
+
+| Case | Covered by |
+| --- | --- |
+| the tool of an own kind is listed when the inventory has a target of it, with the owner's text | the_tool_of_an_own_kind_is_listed; with the file: the_list_of_ksproxy_mcp_takes_the_own_kinds |
+| a caller of expose gets the tool of an own kind only for a target that it may see | the_tool_of_an_own_kind_is_listed |
+| a file that cannot be read lists every tool, and the own kinds of the session that runs | a_file_that_cannot_be_read_lists_every_tool |
+| a call of an own kind goes to the session that runs it, and is logged with its label | a_call_of_an_own_kind_goes_to_the_session |
+| a call of a target that is being connected again is refused | a_call_of_a_target_that_is_being_connected_again |
+| a session without the kind knows no tool of it, and no session says how to start one | a_session_without_the_kind_knows_no_tool |
+| a caller of expose that sees no target of an own kind gets an unknown tool, and the log says so | a_caller_of_expose_that_sees_no_target |
+| an own target has its recorded state while start answers, and its kinds come from the session | an_own_target_has_its_recorded_state |
+| start runs and refuses a call of an own kind with the kinds that it holds | `answer_call` takes `BrokerContext.kinds`, as for every brokered kind: `tools_broker` |
+| a reviewer is asked about a call of an own kind, under the name of the kind | the same |
+| AGENT.md has the section, the tool line and the cut hint of an own kind | agent_md_has_the_section |
+| the server of every project lists one tool for a name, with each text when two projects differ | the_server_of_every_project_lists_one_tool_for_a_name |
+| the server of every project takes the own kinds of a session whose file cannot be read, and routes by the name | the_server_of_every_project_takes_the_own_kinds_of_a_session |
+
 ## test/expose-filter.test.js
 
 The tests are in `tests/expose_filter.rs`. Random calls with `only` against Node: `tools_diff`.
