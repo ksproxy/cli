@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use crate::common::{Screen, World, run_on};
+use crate::common::{RECORDED, Screen, World, run_on};
 use ksp_base::js;
 use serde_json::Value;
 
@@ -167,7 +167,11 @@ async fn command_lines_made_at_random_answer_as_node() {
         );
         let want = (
             i32::try_from(case["code"].as_i64().unwrap()).unwrap(),
-            case["out"].as_str().unwrap().to_owned(),
+            // What --version printed is the version of the package.
+            match case["out"].as_str().unwrap() {
+                out if out == format!("{RECORDED}\n") => format!("{}\n", env!("CARGO_PKG_VERSION")),
+                out => out.to_owned(),
+            },
             case["err"].as_str().unwrap().to_owned(),
             case["changed"].clone(),
         );

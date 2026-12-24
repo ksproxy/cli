@@ -382,3 +382,32 @@ async fn when_the_test_with_start_times_out_the_next_one_goes() {
     assert_eq!(first.await, failed("timeout"));
     assert_eq!(sent.lock().unwrap().len(), 2);
 }
+
+// A state that knows one target of an own kind.
+struct OwnShop;
+
+impl TestState for OwnShop {
+    fn projects(&self) -> Vec<String> {
+        vec!["default".into()]
+    }
+
+    fn test_line(&self, _: &str, _: &str) -> Option<Value> {
+        None
+    }
+
+    fn kind_of_label(&self, project: &str, label: &str, name: &str) -> Option<String> {
+        (project == "default" && label == "shop" && name == "shop-eu").then(|| "shop".into())
+    }
+}
+
+#[test]
+fn the_kind_of_a_label_of_an_own_kind_comes_from_the_state_of_the_page() {
+    let kinds = kinds();
+    let message = |name: &str, label: &str| {
+        let body = json!({"mode": "try", "project": "default", "kind": label, "name": name, "input": "orders list"});
+        message_of(&kinds, &body, &OwnShop, 1000)
+    };
+    assert_eq!(message("shop-eu", "shop").unwrap()["kind"], "shop");
+    assert_eq!(message("x", "shop"), Err("bad_request"));
+    assert_eq!(message("shop-eu", "nope"), Err("bad_request"));
+}

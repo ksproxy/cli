@@ -75,11 +75,14 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines: a row whose lower case has another length is shown without highlight | view::tests::a_row_whose_lower_case_has_another_length_is_not_highlighted |
 | screenLines: no row is wider than the columns, whatever the size, wide signs and long texts | view::tests::no_row_is_wider_than_the_columns |
 | screenLines: a text with escape codes shows no raw code; the only codes are reverse and reset | view::tests::a_text_with_escape_codes_shows_no_raw_code |
-| boxOver: a framed box in the middle of the screen, with the title, the lines and the bottom | view::tests::a_box_is_framed_in_the_middle |
+| boxOver: rounded corners, the title in the top line, the keys in the bottom line; a text that fits has no bar and no count | view::tests::a_box_has_rounded_corners_the_title_on_top_and_the_keys_below |
+| boxOver: a text longer than the box has a bar in the right edge and the place in the top line | view::tests::a_text_longer_than_the_box_has_a_bar_and_the_place_on_top |
+| boxOver: the bar is as long as the part in view, and touches an end only when the text is there | view::tests::the_bar_is_as_long_as_the_part_in_view_and_touches_an_end_only_there |
+| boxOver: a narrow box has fewer words in its bottom line, a count that does not fit is left out, a long title is cut | view::tests::a_narrow_box_has_fewer_words_and_leaves_out_a_count_that_does_not_fit |
+| boxOver: the smallest screen is 20 columns by 5 rows; a smaller one shows the screen as it is | view::tests::the_smallest_screen_of_a_box_is_20_by_5 |
 | boxOver: as many rows above the box as below it, one more below when they are odd | view::tests::a_box_has_as_many_rows_above_as_below |
-| boxOver: at most 100 wide and centred, the room is the rows, lines scroll, a long title and a wide line are cut | view::tests::a_box_is_at_most_100_wide_and_scrolls |
-| boxOver: an empty box has no line; a box taller than the screen is cut to it; a title that is empty | view::tests::an_empty_box_and_a_box_taller_than_the_screen |
-| boxOver: a text with a wide sign is cut by places, not by signs; the frame signs take one place each | view::tests::a_wide_sign_in_a_box_is_cut_by_places |
+| boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 100 wide | view::tests::with_colour_the_screen_behind_a_box_is_dimmed |
+| boxOver: wide signs keep the edges of the box in their places, in the text and behind the box | view::tests::wide_signs_keep_the_edges_of_a_box_in_their_places |
 | the keys bars: v view and c connect in all three, and the box has its own keys | view::tests::the_keys_bars |
 | a window too narrow for a keys bar gets its short form, so that every key fits in 80 places | view::tests::a_narrow_window_gets_the_short_bar |
 | screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text | view::tests::every_key_of_a_bar_is_painted |
@@ -126,6 +129,7 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 
 | Case | Rust test |
 | --- | --- |
+| rowBox: the row of a DOWN or UP line has the reason, the text that -v would print, also without it | boxes::tests::the_row_of_a_down_or_up_line_has_the_reason_also_without_v |
 | rowBox: a finished call, with its status, exit code, duration, command, rule, review and sizes | boxes::tests::a_finished_call |
 | rowBox: the rule text comes from ruleText; a rule without ruleAt shows as it is; the project shows with several | boxes::tests::the_rule_text_and_the_project |
 | rowBox: a STARTED row shows what it has so far: no exit, no duration, no sizes | boxes::tests::a_started_row_shows_what_it_has_so_far |
@@ -198,6 +202,16 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | c is a letter where text is typed, and nothing in a box or a question | tests::c_is_a_letter_where_text_is_typed |
 | the page of c: rows that come meanwhile are on the screen after it, a question ends it, and Ctrl-C stops | tests::rows_and_questions_end_the_page |
 | the page of c: when the way back ends the screen, the question that ended the page is cancelled | tests::a_way_back_that_ends_the_screen_cancels_the_question |
+| a box scrolls by a row, by the rows in view, to the end and back; the list and the log behind stay where they are | tests::a_box_scrolls_by_a_row_by_the_rows_in_view_and_to_its_ends |
+| PgUp and PgDn move a box by the rows it shows, so that no line is passed over | tests::pgup_and_pgdn_move_a_box_by_the_rows_it_shows |
+| a resize with a box open cuts its text anew and keeps the place; a screen too small for it shows no box, and v closes it | tests::a_resize_cuts_the_text_of_a_box_anew_and_a_small_screen_shows_none |
+| the keys bar under a box words the keys as the bottom line of the box does | tests::the_keys_bar_under_a_box_words_the_keys_as_the_box_does |
+| a log that grows behind an open box leaves its text where it is | tests::a_log_that_grows_behind_a_box_leaves_its_text_where_it_is |
+| after a box, a scroll to the top of the log and f still selects the newest row | tests::after_a_box_f_still_selects_the_newest_row |
+| a box dims the screen behind it with colour, and not with NO_COLOR or TERM=dumb | tests::a_box_dims_the_screen_behind_it_with_colour_only |
+| the box of a target with a long rule list, scrolled to the middle, on 80 by 24 | tests::the_box_of_a_target_with_a_long_rule_list_scrolled_to_the_middle |
+| the box of a row of the log, short, with no bar | tests::the_box_of_a_row_of_the_log_short_with_no_bar |
+| the box of the same target on 80 by 24 and on 40 by 12 | tests::the_box_of_the_same_target_on_80_by_24_and_on_40_by_12 |
 
 ## start-screen.test.js (the controller with a real `start`)
 
@@ -247,7 +261,7 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | SIGTERM at the passphrase question on the bottom line: the same | login::a_sigterm_at_the_passphrase_question_on_the_bottom_line_says_no_up |
 | a SIGTERM alone ends no question of the screen's terminal before it opens: the stop of start does | a_sigterm_alone_ends_no_question_of_the_screens_terminal |
 
-## Beside Node 0.28.0 (`tests/beside_node.rs`)
+## Beside Node 0.29.0 (`tests/beside_node.rs`)
 
 Each version on a real terminal of its own, with the same keys; the screens are compared cell by cell with their colours, and at the end the normal screen, the modes and settings of the terminal and the exit code. Times and process ids are masked. Nothing is compared without Node 24 or without `src/`.
 

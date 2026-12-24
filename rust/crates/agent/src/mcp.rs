@@ -7,7 +7,7 @@ use crate::tools::{self, CallContext, KeyFile, Stderr};
 use ksp_base::broker::Answer;
 use ksp_base::checks::InventoryError;
 use ksp_base::traits::{Boxed, Kinds, SessionLink, Stop};
-use ksp_base::{Env, Object, js, paths};
+use ksp_base::{Env, Object, js, paths, session};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -37,8 +37,9 @@ pub(crate) fn write_wait<W: AsyncWrite + Unpin>(out: &Output<W>) -> Duration {
     WRITE_WAIT.saturating_sub(out.unflushed_for())
 }
 
-/// `loadInventory(file)` of the part inventory, which the program hands over.
-pub type LoadInventory = dyn Fn(&str) -> Result<Object, InventoryError> + Send + Sync;
+/// `loadInventory(file)` of the part inventory, which the program hands over: the kinds of the inventory
+/// (`Inventory::kinds`) and its targets, of one read.
+pub type LoadInventory = dyn Fn(&str) -> Result<(Kinds, Object), InventoryError> + Send + Sync;
 
 /// The instructions of `initialize`.
 pub fn instructions_for(env: &Env) -> Result<String, String> {
@@ -48,15 +49,30 @@ pub fn instructions_for(env: &Env) -> Result<String, String> {
     ))
 }
 
-/// The inventory as the tool listing needs it. No file holds no target; a file that cannot be read or is not a valid
-/// inventory gives None, and then every tool is listed.
-pub fn inventory_for_tools(env: &Env, load: &LoadInventory) -> Result<Option<Object>, String> {
+/// The inventory as the tool listing needs it, with its kinds. No file holds no target; a file that cannot be read or is
+/// not a valid inventory gives None, and then every tool is listed.
+pub fn inventory_for_tools(kinds: &Kinds, env: &Env, load: &LoadInventory) -> Result<Option<(Kinds, Object)>, String> {
     let file = paths::inventory_path(env)?;
     if !std::path::Path::new(&file).exists() {
-        return Ok(Some(Object::new()));
+        return Ok(Some((kinds.clone(), Object::new())));
     }
     // The load asks the kinds about every target: a panic there is an inventory that cannot be read, as a throw in Node.
     Ok(tools::contain(|| load(&file).ok()).flatten())
+}
+
+/// The kinds and the targets to list the tools of what `inventory_for_tools` gave. Without an inventory, the kinds are
+/// `kinds`, those of ksproxy, then the own ones of the session that runs.
+pub(crate) fn listed_kinds(
+    kinds: &Kinds,
+    env: &Env,
+    loaded: Option<(Kinds, Object)>,
+) -> Result<(Kinds, Option<Object>), String> {
+    if let Some((kinds, inventory)) = loaded {
+        return Ok((kinds, Some(inventory)));
+    }
+    let dir = paths::session_dir(env)?;
+    let session = session::live_session(&dir, session::is_live);
+    Ok((tools::kinds_of_session(kinds, &session.unwrap_or_default()), None))
 }
 
 /// Whether the inventory may give the agent tools of a live session.
@@ -67,14 +83,15 @@ pub fn may_have_mcp(inventory: Option<&Object>) -> bool {
 /// The tool list of `tools/list`: the fixed tools for the inventory, then the tools of the live session.
 /// `only`: the targets that the caller sees.
 pub fn listed_tools(kinds: &Kinds, env: &Env, load: &LoadInventory, only: Option<&Only>) -> Result<Vec<Value>, String> {
-    let inventory = inventory_for_tools(env, load)?;
-    let direct = if may_have_mcp(inventory.as_ref()) {
+    let loaded = inventory_for_tools(kinds, env, load)?;
+    let direct = if may_have_mcp(loaded.as_ref().map(|(_, inventory)| inventory)) {
         tools::direct_tools(kinds, env, only)
     } else {
         Vec::new()
     };
+    let (kinds, inventory) = listed_kinds(kinds, env, loaded)?;
     let inventory = inventory.map(Value::Object);
-    Ok(tools::tool_definitions(kinds, inventory.as_ref(), &direct, only))
+    Ok(tools::tool_definitions(&kinds, inventory.as_ref(), &direct, only))
 }
 
 /// What a `tools/call` is made with.
@@ -297,7 +314,8 @@ pub struct OneList<'a> {
 
 impl ListSource for OneList<'_> {
     fn watches(&mut self) -> bool {
-        inventory_for_tools(self.env, self.load_inventory).is_ok_and(|i| may_have_mcp(i.as_ref()))
+        inventory_for_tools(self.kinds, self.env, self.load_inventory)
+            .is_ok_and(|loaded| may_have_mcp(loaded.as_ref().map(|(_, inventory)| inventory)))
     }
 
     fn stamp(&mut self) -> Result<String, String> {

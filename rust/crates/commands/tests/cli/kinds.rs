@@ -570,7 +570,7 @@ async fn check_takes_the_kind_word_mcp_a_tool_and_its_arguments_and_starts_no_se
     let got = check(&world, &["mcp", "nope", "get_issue"]).await;
     assert_eq!(got.2, "unknown mcp target \"nope\"; known: jira\n");
     let got = check(&world, &["mcp", "jira"]).await;
-    let usage = "usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|mongo|kafka|mcp> <name> <command...>\n";
+    let usage = "usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>\n";
     assert!(got.0 == 2 && got.2.starts_with(usage), "{got:?}");
     assert!(!world.exists("started"), "check starts no server");
 }
@@ -657,8 +657,8 @@ async fn the_usage_shows_no_flag_for_a_kind_without_one_and_no_argument_reads_as
         "{}",
         help.out
     );
-    assert!(help.out.contains("|mongo|kafka|mcp|live>"), "{}", help.out);
-    assert_eq!(help.out.replace("|mcp|live>", "|mcp>"), without.out);
+    assert!(help.out.contains("|cassandra|mcp|mssql|live>"), "{}", help.out);
+    assert_eq!(help.out.replace("|mssql|live>", "|mssql>"), without.out);
     for (words, message) in [
         (
             &["start", "--undefined", "l1"][..],
@@ -1401,8 +1401,9 @@ async fn the_list_of_tools_ends_with_that_of_echo() {
     let world = World::new();
     let kinds = with_echo();
     let loaded = kinds.clone();
-    let load =
-        move |file: &str| load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone());
+    let load = move |file: &str| {
+        load_inventory(file, "ksproxy init", &loaded).map(|i| (i.kinds(&loaded), i.targets().clone()))
+    };
     let project = OneProject {
         kinds: &kinds,
         link: &Link,

@@ -104,7 +104,7 @@ async fn reach(method: &str, on: On, number: usize) -> (String, Vec<(String, Str
                 .text
         }
         On::Tools => {
-            let load = |_: &str| -> Result<Object, InventoryError> { Err(InventoryError(String::new())) };
+            let load = |_: &str| -> Result<(Kinds, Object), InventoryError> { Err(InventoryError(String::new())) };
             world.dir.write("cfg/inventory.json", "{}");
             let backend = OneProject {
                 kinds: &kinds,
@@ -133,7 +133,7 @@ const AS_UNREADABLE: &str = "as with an inventory that cannot be read";
 
 // Both servers, with a loader in which the method panics: they answer as with a loader that gives an error.
 async fn loaded(world: &World, link: &Link, kinds: &Kinds, method: &str) -> String {
-    let load = |_: &str| -> Result<Object, InventoryError> {
+    let load = |_: &str| -> Result<(Kinds, Object), InventoryError> {
         let hit = *BOOM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         assert!(hit.is_empty(), "panic-with-S3cr3t in {hit}");
         Err(InventoryError(String::new()))
@@ -228,7 +228,7 @@ async fn a_panic_of_a_kind_ends_no_server_and_its_text_is_written_nowhere() {
         .write("st/p/shop/session/session.json", ksp_base::js::stringify(&session));
     std::fs::create_dir_all(world.dir.at("st/p/shop/logs")).unwrap();
     let (kinds, link) = (diff_kinds(), Link::default());
-    let load = |_: &str| -> Result<Object, InventoryError> { Err(InventoryError(String::new())) };
+    let load = |_: &str| -> Result<(Kinds, Object), InventoryError> { Err(InventoryError(String::new())) };
     let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     for method in ["state", "list_fields"] {
         *BOOM.lock().unwrap() = kept(method);

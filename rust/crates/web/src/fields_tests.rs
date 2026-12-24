@@ -33,6 +33,7 @@ fn object(value: &Value) -> Option<Object> {
 fn item(kind: &str, target: Value, raw: Value) -> Item {
     Item {
         kind: kind.into(),
+        base: None,
         target: object(&target),
         raw: object(&raw),
         forward: None,
@@ -71,6 +72,7 @@ fn recorded(value: &Value) -> Item {
     let value = plain(value);
     Item {
         kind: value["kind"].as_str().unwrap_or_default().into(),
+        base: value["base"].as_str().map(str::to_owned),
         target: object(&value["target"]),
         raw: object(&value["raw"]),
         forward: value["forward"].as_str().map(str::to_owned),
@@ -110,7 +112,7 @@ fn answers_as_node() {
     });
 }
 
-const FULL_ROWS: [(&str, &[&str]); 22] = [
+const FULL_ROWS: [(&str, &[&str]); 27] = [
     ("ssh web1", &["description=web box", "maxOutputKiB=2048"]),
     ("kubernetes kube1", &["description=lab cluster"]),
     ("local infra", &["description=infra folder"]),
@@ -120,7 +122,12 @@ const FULL_ROWS: [(&str, &[&str]); 22] = [
     ),
     (
         "command report",
-        &["env.CHILD_TOKEN=REPORT_TOKEN", "description=reports"],
+        &[
+            "env.CHILD_TOKEN=REPORT_TOKEN",
+            "description=reports",
+            "ping=status --quick",
+            "pingEvery=60",
+        ],
     ),
     (
         "elasticsearch es1",
@@ -173,10 +180,29 @@ const FULL_ROWS: [(&str, &[&str]); 22] = [
     ),
     ("sqlite lite", &["readOnly=false", "description=app db"]),
     (
+        "oracle ora",
+        &[
+            "passwordEnv=ORA_PASS",
+            "readOnly=false",
+            "description=erp database",
+            "userEnv=ORA_USER",
+        ],
+    ),
+    (
         "mongodb mongo",
         &["uriEnv=MONGO_URI", "writes=true", "description=docs"],
     ),
     ("kafka events", &["writes=true", "description=events"]),
+    (
+        "cassandra cass",
+        &[
+            "passwordEnv=CASS_PASS",
+            "readOnly=false",
+            "tls=require",
+            "description=events db",
+        ],
+    ),
+    ("cassandra cass2", &["passwordEnv=CASS_PASS", "userEnv=CASS_USER"]),
     (
         "mcp jira",
         &[
@@ -196,6 +222,16 @@ const FULL_ROWS: [(&str, &[&str]); 22] = [
         ],
     ),
     ("mcp oauth1", &["tls=http"]),
+    (
+        "mssql ms",
+        &[
+            "passwordEnv=MS_PASS",
+            "readOnly=false",
+            "tls=require",
+            "description=order db",
+        ],
+    ),
+    ("mssql ms2", &["passwordEnv=MS_PASS", "userEnv=MS_USER"]),
 ];
 
 #[test]
@@ -223,16 +259,19 @@ fn the_list_of_fields() {
         ("kubernetes", ""),
         ("local", ""),
         ("http", "baseUrl auth"),
-        ("command", "env"),
+        ("command", "env ping pingEvery"),
         ("elasticsearch", "baseUrl url auth"),
         ("rabbitmq", "baseUrl url auth"),
         ("redis", "tls uriEnv userEnv passwordEnv"),
         ("postgres", sql),
         ("mysql", sql),
         ("sqlite", "readOnly"),
+        ("oracle", "userEnv passwordEnv readOnly tls"),
         ("mongodb", "uriEnv writes"),
         ("kafka", "writes"),
+        ("cassandra", "userEnv passwordEnv readOnly tls"),
         ("mcp", "url env tokenEnv userEnv timeoutSeconds pingTimeoutSeconds"),
+        ("mssql", "userEnv passwordEnv readOnly tls"),
     ];
     for (kind, list) in wanted {
         assert_eq!(names(kind_formats(kind)).join(" "), list, "{kind}");
@@ -282,7 +321,8 @@ fn every_default_is_left_out() {
         "ssh": [[]], "kubernetes": [[]], "local": [[]], "http": [["tls=https"]], "command": [[]],
         "elasticsearch": [["tls=https"]], "rabbitmq": [["tls=http"]], "redis": [[]],
         "postgres": [["passwordEnv=PG_PASS"]], "mysql": [["passwordEnv=MY_PASS"]], "sqlite": [[]],
-        "mongodb": [["uriEnv=MONGO_URI"]], "kafka": [[]], "mcp": [[], ["tls=https"]],
+        "oracle": [["passwordEnv=ORA_PASS"]], "mongodb": [["uriEnv=MONGO_URI"]], "kafka": [[]],
+        "cassandra": [["passwordEnv=CASS_PASS"]], "mcp": [[], ["tls=https"]], "mssql": [["passwordEnv=MS_PASS"]],
     });
     let given = json!({"description": "", "maxOutputKiB": 256, "fileRoots": [], "block": []});
     let defaults = json!({
@@ -291,6 +331,9 @@ fn every_default_is_left_out() {
         "postgres": {"port": 5432, "readOnly": true, "tls": "prefer"},
         "mysql": {"port": 3306, "readOnly": true, "tls": "prefer", "client": "mysql"},
         "sqlite": {"readOnly": true},
+        "oracle": {"port": 1521, "readOnly": true},
+        "cassandra": {"port": 9042, "readOnly": true},
+        "mssql": {"port": 1433, "readOnly": true},
         "mongodb": {"writes": false, "joins": false},
         "kafka": {"writes": false},
         "command": {"args": [], "env": {}},
@@ -345,6 +388,20 @@ fn every_default_is_left_out() {
     assert_eq!(
         json!(shown(&named)),
         json!([["tls=true", "uriEnv=SHOP_URI"], ["tls=verify", "uriEnv=SHOP_URI"]])
+    );
+    // cassandra: a plain connection, or verify with a caFile, is the default; oracle: the same two defaults.
+    let with_ca = |kind: &str, more: Value| rows(&first(json!({kind: [with(&minimal(kind)[0], more)]})));
+    assert_eq!(
+        with_ca("cassandra", json!({"caFile": "/etc/ssl/events-ca.pem"})),
+        ["passwordEnv=CASS_PASS"]
+    );
+    assert_eq!(
+        with_ca("cassandra", json!({"tls": "require"})),
+        ["passwordEnv=CASS_PASS", "tls=require"]
+    );
+    assert_eq!(
+        with_ca("oracle", json!({"caFile": "/etc/ssl/erp-ca.pem"})),
+        ["passwordEnv=ORA_PASS"]
     );
     let verify = first(json!({"postgres": [with(&minimal("postgres")[0], json!({"tls": "verify"}))]}));
     assert_eq!(rows(&verify).last().unwrap(), "tls=verify");
@@ -763,4 +820,33 @@ fn a_variable_that_is_an_empty_object_has_no_row() {
     let rows = rows(&command);
     assert!(rows.iter().any(|row| row.contains("env.B")), "{rows:?}");
     assert!(!rows.iter().any(|row| row.contains("env.A")), "{rows:?}");
+}
+
+#[test]
+fn the_defaults_of_the_three_kinds_and_of_ping_are_left_out() {
+    let shown = |kind: &str, target: Value| rows(&item(kind, target, Value::Null));
+    for kind in ["cassandra", "oracle", "mssql"] {
+        let off = json!({"readOnly": true, "tls": "off", "caFile": null});
+        assert!(shown(kind, off).is_empty(), "{kind}");
+        let checked = json!({"readOnly": true, "tls": "verify", "caFile": "/srv/ca.pem"});
+        assert!(shown(kind, checked).is_empty(), "{kind}");
+        let other = json!({"readOnly": false, "tls": "verify", "caFile": null});
+        assert_eq!(shown(kind, other), ["readOnly=false", "tls=verify"], "{kind}");
+    }
+    assert!(shown("command", json!({"ping": null, "pingEvery": 30})).is_empty());
+    assert_eq!(
+        shown("command", json!({"ping": "status", "pingEvery": 60})),
+        ["ping=status", "pingEvery=60"]
+    );
+}
+
+#[test]
+fn the_fields_rules_and_json_of_an_own_target_are_those_of_a_command_target() {
+    let target = json!({"name": "shop-eu", "program": "shopctl", "args": [], "env": {"SHOP_TOKEN": "SHOP_TOKEN_EU"},
+        "description": "eu", "allow": ["orders list", "orders show *"], "block": []});
+    let mut own = item("shop", target, Value::Null);
+    own.base = Some("command".into());
+    assert_eq!(rows(&own), ["env.SHOP_TOKEN=SHOP_TOKEN_EU", "description=eu"]);
+    assert_eq!(rules_of(&own).unwrap().allow, ["orders list", "orders show *"]);
+    assert_eq!(json_of(&own, None)["program"], "[hidden]");
 }

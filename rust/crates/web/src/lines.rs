@@ -190,7 +190,7 @@ fn json_tree(tree: &Value) -> Value {
 }
 
 pub(crate) fn target_line(t: &Value) -> Value {
-    object([
+    let mut line = object([
         ("t", "target".into()),
         ("project", name(get(t, "project"))),
         ("kind", name(get(t, "kind"))),
@@ -203,7 +203,16 @@ pub(crate) fn target_line(t: &Value) -> Value {
         ("fields", mapped(get(t, "fields"), field_row)),
         ("rules", rule_rows(get(t, "rules"))),
         ("json", json_tree(get(t, "json"))),
-    ])
+    ]);
+    // Only for a target of an own kind: the label of the kind that the page treats it as. It stands after kind.
+    if let (Some(like), Value::Object(line)) = (t.get("like"), &mut line) {
+        let at = line
+            .keys()
+            .position(|key| key == "kind")
+            .map_or(line.len(), |at| at + 1);
+        line.shift_insert(at, "like".into(), text(like, NAME_MAX));
+    }
+    line
 }
 
 pub(crate) fn forward_line(f: &Value) -> Value {

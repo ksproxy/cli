@@ -15,7 +15,7 @@ use ksp_inventory::inventory::Inventory;
 use ksp_inventory::portforward::FORWARD_KEY;
 use serde_json::{Value, json};
 
-use crate::data::{Project, Target, TargetView, View, words};
+use crate::data::{Own, Project, Target, TargetView, View, words};
 use crate::fields::{fields_of, json_of, rules_of};
 use crate::lines::{forward_line, project_line, secrets_line, target_line};
 use crate::read::Forwards;
@@ -85,6 +85,11 @@ pub(crate) fn label_of<'a>(kinds: &'a Kinds, key: &'a str) -> &'a str {
     kinds.by_key(key).map_or(key, |kind| kind.names().label)
 }
 
+/// The label of the kind of a target or a view of one (`labelOf`): that of an own kind is on it.
+pub(crate) fn labelled<'a>(kinds: &'a Kinds, key: &'a str, own: Option<&'a Own>) -> &'a str {
+    own.map_or_else(|| label_of(kinds, key), |own| own.label.as_str())
+}
+
 /// The text of the error of a project: the error itself can name a path or a value of the file.
 pub(crate) fn error_text(error: Option<&str>) -> Option<&'static str> {
     let error = error?;
@@ -111,7 +116,7 @@ pub(crate) fn items_of(kinds: &Kinds, project: &Project) -> Vec<WatchedItem> {
             rules: rules_of(&target.item),
             json: json_of(&target.item, written.as_ref()),
         };
-        let key = format!("{}:{name}", label_of(kinds, &target.item.kind));
+        let key = format!("{}:{name}", labelled(kinds, &target.item.kind, target.own.as_ref()));
         match items.iter_mut().find(|item| item.key == key) {
             Some(item) => *item = WatchedItem { key, at, settings },
             None => items.push(WatchedItem { key, at, settings }),
@@ -164,7 +169,7 @@ pub(crate) fn target_lines(kinds: &Kinds, w: &Watched) -> Vec<Value> {
     let src = sources_of(w);
     let mut live: Vec<(String, &TargetView)> = Vec::new();
     for view in src.view.iter().flat_map(|view| &view.targets) {
-        let key = format!("{}:{}", label_of(kinds, &view.kind), view.name);
+        let key = format!("{}:{}", labelled(kinds, &view.kind, view.own.as_ref()), view.name);
         match live.iter_mut().find(|(known, _)| *known == key) {
             Some(kept) => kept.1 = view,
             None => live.push((key, view)),
@@ -191,7 +196,12 @@ pub(crate) fn target_lines(kinds: &Kinds, w: &Watched) -> Vec<Value> {
                 .next()
         });
         let rules = item.and_then(|(item, _)| item.settings.rules.as_ref());
-        target_line(&json!({
+        // As Node: the base of the target of the file, else that of the session.
+        let own = match item {
+            Some((_, target)) => target.own.as_ref(),
+            None => shown.and_then(|view| view.own.as_ref()),
+        };
+        let mut line = json!({
             "project": project,
             "kind": kind,
             "name": name,
@@ -203,7 +213,11 @@ pub(crate) fn target_lines(kinds: &Kinds, w: &Watched) -> Vec<Value> {
             "fields": fields,
             "rules": rules.map(|rules| json!({"allow": rules.allow, "block": rules.block})),
             "json": item.map(|(item, _)| &item.settings.json),
-        }))
+        });
+        if let Some(own) = own {
+            line["like"] = label_of(kinds, &own.base).into();
+        }
+        target_line(&line)
     };
     let mut lines = Vec::new();
     for item in &w.items {
@@ -213,14 +227,15 @@ pub(crate) fn target_lines(kinds: &Kinds, w: &Watched) -> Vec<Value> {
         let name = target.name.as_deref().unwrap_or_default();
         lines.push(line_of(
             &item.key,
-            label_of(kinds, &target.item.kind),
+            labelled(kinds, &target.item.kind, target.own.as_ref()),
             name,
             Some((item, target)),
         ));
     }
     for (key, view) in &live {
         if !w.items.iter().any(|item| item.key == *key) {
-            lines.push(line_of(key, label_of(kinds, &view.kind), &view.name, None));
+            let label = labelled(kinds, &view.kind, view.own.as_ref());
+            lines.push(line_of(key, label, &view.name, None));
         }
     }
     lines
@@ -311,7 +326,7 @@ fn route_passwords(kinds: &Kinds, inventory: &Inventory, w: &Watched) -> Vec<Rou
         let name = target.name.as_deref().unwrap_or_default();
         take(
             inventory.route(&target.item.kind, name),
-            label_of(kinds, &target.item.kind),
+            labelled(kinds, &target.item.kind, target.own.as_ref()),
             name,
         );
     }
@@ -383,7 +398,7 @@ pub(crate) fn secrets_line_of(kinds: &Kinds, w: &Watched, own: bool, told: Optio
         else {
             continue;
         };
-        let Some(kind) = kinds.by_key(&target.item.kind) else {
+        let Some(kind) = kinds.by_key(target.item.base.as_deref().unwrap_or(&target.item.kind)) else {
             continue;
         };
         let used = kind.secrets(fields);
@@ -401,7 +416,7 @@ pub(crate) fn secrets_line_of(kinds: &Kinds, w: &Watched, own: bool, told: Optio
             let whole = files.chain(tunnel).any(|file| file == reference.as_str());
             if let Some(item) = secret(&mut secrets, secret_name, Some(reference), whole) {
                 item.used_by
-                    .push(json!({"kind": label_of(kinds, &target.item.kind), "name": name}));
+                    .push(json!({"kind": labelled(kinds, &target.item.kind, target.own.as_ref()), "name": name}));
             }
         }
     }

@@ -24,6 +24,13 @@ fn dialect(value: &Value) -> Dialect {
     Dialect::of(text(value)).expect("a dialect")
 }
 
+/// The dialect of a call that may leave it out; Node then reads the words as those of no dialect in particular.
+fn dialect_or_none(args: &[Value], at: usize) -> Dialect {
+    args.get(at)
+        .filter(|name| name.is_string())
+        .map_or(Dialect::Postgres, dialect)
+}
+
 fn check(function: &str, mut port: impl FnMut(&[Value]) -> Result<Value, Thrown>) {
     answers::check(MODULE, function, |a| port(a));
 }
@@ -57,7 +64,12 @@ fn the_reader_answers_as_node() {
 #[test]
 fn the_matching_answers_as_node() {
     check("matchSqlWords", |a| {
-        Ok(json!(sql::match_sql_words(&texts(&a[0]), &texts(&a[1]))))
+        let dialect = dialect_or_none(a, 2);
+        Ok(json!(sql::match_sql_words(&texts(&a[0]), &texts(&a[1]), dialect)))
+    });
+    check("valueLength", |a| {
+        let at = usize::try_from(a[1].as_u64().expect("a place")).expect("a place");
+        Ok(json!(sql::value_length(&texts(&a[0]), at, dialect_or_none(a, 2))))
     });
     check("namedStatementWords", |a| {
         let way = a
@@ -79,6 +91,11 @@ fn the_matching_answers_as_node() {
 fn the_warnings_answer_as_node() {
     check("sqlRuleWarnings", |a| {
         sql::sql_rule_warnings(&texts(&a[0]), dialect(&a[1]))
+            .map(|warnings| json!(warnings))
+            .map_err(thrown)
+    });
+    check("sqlBlockRuleWarnings", |a| {
+        sql::sql_block_rule_warnings(&texts(&a[0]), dialect(&a[1]))
             .map(|warnings| json!(warnings))
             .map_err(thrown)
     });
@@ -143,6 +160,19 @@ fn the_words_of_the_kinds_answer_as_node() {
     check("calledFunction", |a| {
         let got = sql::called_function(&texts(&a[0]), &refs(&texts(&a[1])), &refs(&texts(&a[2])));
         Ok(got.map_or_else(answers::undefined, Value::from))
+    });
+}
+
+#[test]
+fn the_words_that_the_new_kinds_look_for_answer_as_node() {
+    check("tsqlStatementsAt", |a| {
+        Ok(json!(sql::tsql_statements_at(&texts(&a[0]))))
+    });
+    check("forUpdateAt", |a| Ok(json!(sql::for_update_at(&texts(&a[0])))));
+    check("sequenceNextAt", |a| Ok(json!(sql::sequence_next_at(&texts(&a[0])))));
+    check("inlineRoutineAt", |a| Ok(json!(sql::inline_routine_at(&texts(&a[0])))));
+    check("firstInBrackets", |a| {
+        Ok(sql::first_in_brackets(&texts(&a[0])).map_or_else(answers::undefined, Value::from))
     });
 }
 

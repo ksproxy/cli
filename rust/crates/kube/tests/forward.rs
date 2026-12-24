@@ -244,6 +244,7 @@ impl SshConnections for Ssh {
             Err(OpenFailed {
                 error: self.says.unwrap_or("ssh exited with code 255").into(),
                 gave_secret: value.map(|_| "P".into()),
+                late: false,
             })
         } else {
             Ok(Master::default())

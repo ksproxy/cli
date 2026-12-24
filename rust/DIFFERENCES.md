@@ -103,6 +103,8 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A request that does not arrive whole** is answered 400 after 10 s; Node can wait up to 40 s.
 - **A browser that closes its sending side** after a rule test still gets the answer; from Node it gets nothing. A tab that reads gets a burst of changes of 12 MB whole, where Node can cut it.
 - **A page process that stops reading** is ended a little earlier than by Node.
+- **The heap of the page process** may hold 256 MiB here and 64 MiB in Node, which counts its heap another way. A page that needs more ends.
+- **The page process can signal no other process.** On Linux its lock refuses every signal to another process but signal 0, which asks whether it lives. On macOS its sandbox profile allows signals to the process itself only, so signal 0 to another is refused too, and the page reads that refusal as a process that lives (read in the code, not run on macOS). Node's permission switch does not limit signals.
 
 ### The commands
 

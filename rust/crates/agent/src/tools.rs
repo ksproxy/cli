@@ -4,7 +4,7 @@
 use crate::expose::Only;
 use crate::session_tools::{SessionTool, read_session_tools};
 use ksp_base::traits::{Kind, Kinds};
-use ksp_base::{Env, Object, audit, js, paths, session};
+use ksp_base::{Env, Object, audit, js, own, paths, session};
 use serde_json::{Value, json};
 
 mod brokered;
@@ -34,6 +34,13 @@ const ROUTED_TOOL: &str = "mcp_call";
 
 /// Where a line that `ksproxy mcp` writes for the owner goes (its standard error).
 pub type Stderr<'a> = dyn Fn(&str) + Send + Sync + 'a;
+
+/// `kindsOfSession`: the kinds of ksproxy among `kinds`, then the own ones that the session file names. They are for
+/// names, texts and rules only. `kinds` may hold own ones already, as those of `ksproxy start` do.
+pub(crate) fn kinds_of_session(kinds: &Kinds, session: &Value) -> Kinds {
+    let of_ksproxy = kinds.0.iter().filter(|kind| kind.base_key() == kind.names().key);
+    own::kinds_of_session(&Kinds(of_ksproxy.cloned().collect()), session)
+}
 
 /// The answer of every tool while the session of this project is not live.
 pub fn no_session_text(env: &Env) -> Result<String, String> {

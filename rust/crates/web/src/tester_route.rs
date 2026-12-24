@@ -43,6 +43,12 @@ impl Default for Limits {
 pub(crate) trait TestState: Send + Sync {
     fn projects(&self) -> Vec<String>;
     fn test_line(&self, project: &str, at: &str) -> Option<Value>;
+
+    /// `kindOfLabel`: the kind key of the target `name` with that label of a project.
+    fn kind_of_label(&self, project: &str, label: &str, name: &str) -> Option<String> {
+        let _ = (project, label, name);
+        None
+    }
 }
 
 /// The time in ms, and a wait until a time.
@@ -152,10 +158,16 @@ pub(crate) fn message_of(
             "logged": part("logged"),
         }));
     }
-    // The kind key of the label that the page shows (ssh, kube, pg ...).
-    let label = body.get("kind").and_then(Value::as_str).ok_or(BAD)?;
-    let kind = kinds.iter().find(|kind| kind.names().label == label).ok_or(BAD)?;
     let name = name_of(body.get("name")).ok_or(BAD)?;
+    // The kind key of the label that the page shows (ssh, kube, pg ...), or of a target of an own kind.
+    let label = body.get("kind").ok_or(BAD)?;
+    let known = kinds
+        .iter()
+        .find(|kind| label.as_str() == Some(kind.names().label))
+        .map(|kind| kind.names().key.to_owned());
+    let kind = known
+        .or_else(|| state.kind_of_label(project, &js::try_to_text(label)?, name))
+        .ok_or(BAD)?;
     let input = if mode == "try" {
         let input = body.get("input").ok_or(BAD)?;
         if size_of(input).ok_or(BAD)? > input_chars {
@@ -166,7 +178,7 @@ pub(crate) fn message_of(
         Value::Null
     };
     Ok(json!({
-        "mode": mode, "project": project, "kind": kind.names().key, "name": name, "input": input, "logged": null,
+        "mode": mode, "project": project, "kind": kind, "name": name, "input": input, "logged": null,
     }))
 }
 
@@ -375,6 +387,10 @@ impl TestState for State {
 
     fn test_line(&self, project: &str, at: &str) -> Option<Value> {
         State::test_line(self, project, at)
+    }
+
+    fn kind_of_label(&self, project: &str, label: &str, name: &str) -> Option<String> {
+        State::kind_of_label(self, project, label, name)
     }
 }
 

@@ -556,8 +556,8 @@ pub async fn open_target(request: OpenRequest<'_>) -> OpenResult {
         }
         Err(failed) => {
             shut(made_tunnel).await;
-            // At a reconnect, an open that failed once the stop fired ended at the stop.
-            if reconnect && *context.stop.borrow() {
+            // An open that says that a stop ended it, and at a reconnect any open that failed once the stop fired.
+            if failed.late || (reconnect && *context.stop.borrow()) {
                 return OpenResult::Late;
             }
             // A secret that the open gave to the server: the way out to replace it, said as one line of its own.

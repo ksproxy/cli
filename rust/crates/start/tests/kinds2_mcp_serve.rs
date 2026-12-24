@@ -53,8 +53,9 @@ fn serve_mcp(env: &Env, all: bool) -> Agent {
     let served = tokio::spawn(async move {
         let kinds: Arc<Kinds> = kinds_with(Vec::new());
         let loaded = kinds.clone();
-        let load = move |file: &str| -> Result<Object, InventoryError> {
-            load_inventory(file, "ksproxy init", &loaded).map(|inventory| inventory.targets().clone())
+        let load = move |file: &str| -> Result<(Kinds, Object), InventoryError> {
+            load_inventory(file, "ksproxy init", &loaded)
+                .map(|inventory| (inventory.kinds(&loaded), inventory.targets().clone()))
         };
         let link = ksp_wire::broker::Link;
         let say = |_: &str| {};

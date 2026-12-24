@@ -89,6 +89,8 @@ pub enum Mode {
     Box {
         of: BoxOf,
         scroll: usize,
+        /// The words for the keys of the box, as the keys bar says them; None until it was drawn once.
+        keys: Option<String>,
     },
     /// A hidden question; the controller keeps what was typed, under this number.
     Prompt {

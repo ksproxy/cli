@@ -13,6 +13,8 @@ struct Fake {
     hint: Option<&'static str>,
     brokered: bool,
     sections: Arc<Value>,
+    // What `ownKind` of the JavaScript gave for the own kinds of the recorded sessions.
+    own: Arc<Value>,
 }
 
 fn kept(text: &str) -> &'static str {
@@ -25,6 +27,27 @@ impl Kind for Fake {
     }
     fn tool(&self) -> &'static Tool {
         self.inner.tool()
+    }
+    fn base_key(&self) -> &'static str {
+        self.inner.base_key()
+    }
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        let inner = self.inner.own_kind(name, label, description, definition)?;
+        let written = self.own.get(name)?;
+        Some(Arc::new(Fake {
+            inner,
+            bullet: kept(written["bullet"].as_str().expect("a bullet")),
+            hint: written["hint"].as_str().map(kept),
+            brokered: true,
+            sections: self.sections.clone(),
+            own: self.own.clone(),
+        }))
     }
     fn definition(&self) -> Value {
         self.inner.definition()
@@ -72,6 +95,7 @@ impl Kind for Fake {
 pub fn agent_md_kinds() -> (Kinds, Arc<Value>) {
     let data = js::parse(&unpack(include_bytes!("../agent_md/kinds.json.gz"))).expect("JSON");
     let sections = Arc::new(data["sections"].clone());
+    let own = Arc::new(data["own"].clone());
     let stand_ins = ksp_base::stand_ins::kinds();
     let kinds = stand_ins
         .0
@@ -89,6 +113,7 @@ pub fn agent_md_kinds() -> (Kinds, Arc<Value>) {
                 hint: written["hint"].as_str().map(kept),
                 brokered: written["brokered"] == true,
                 sections: sections.clone(),
+                own: own.clone(),
             }) as Arc<dyn Kind>
         })
         .collect();
