@@ -1,6 +1,6 @@
 # The SQL kinds
 
-What `postgres`, `mysql`, `oracle`, `sqlite` and `mssql` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md), [mssql](kinds/mssql.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
+What `postgres`, `mysql`, `oracle`, `sqlite`, `cassandra` and `mssql` share: how a statement is read, what a rule can say, and what no rule can open. The kinds: [postgres](kinds/postgres.md), [mysql](kinds/mysql.md), [oracle](kinds/oracle.md), [sqlite](kinds/sqlite.md), [cassandra](kinds/cassandra.md), [mssql](kinds/mssql.md). Rule tokens of every kind: [RULES.md](RULES.md#rule-tokens).
 
 **Contents**
 
@@ -19,20 +19,20 @@ What `postgres`, `mysql`, `oracle`, `sqlite` and `mssql` share: how a statement 
 - **One statement per call.** ksproxy cuts it into words, matches them against `allow`, and refuses what no rule allows.
 - **Rules match words, not meaning.** The rights of the database user are the real boundary.
 - **Fixed refusals come first.** Some statements need a rule that names them. A reviewer never lifts them.
-- **Same rules, four dialects.** Only the quotes, the client and the lists of fixed refusals differ.
+- **Same rules, six dialects.** Only the quotes, the client and the lists of fixed refusals differ.
 
-| | `postgres` | `mysql` | `oracle` | `sqlite` |
-|---|---|---|---|---|
-| Word for `ksproxy check` | `pg` | `mysql` | `oracle` | `sqlite` |
-| Tool | `postgres_query` | `mysql_query` | `oracle_query` | `sqlite_query` |
-| Client | `psql` | `mysql` or `mariadb` | `sqlplus` | `sqlite3` |
-| A string | `'...'` | `'...'` and `"..."` | `'...'` and `N'...'` | `'...'` |
-| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."` | `"..."`, `` `...` `` or `[...]` |
+| | `postgres` | `mysql` | `oracle` | `sqlite` | `cassandra` | `mssql` |
+|---|---|---|---|---|---|---|
+| Word for `ksproxy check` | `pg` | `mysql` | `oracle` | `sqlite` | `cassandra` | `mssql` |
+| Tool | `postgres_query` | `mysql_query` | `oracle_query` | `sqlite_query` | `cassandra_query` | `mssql_query` |
+| Client | `psql` | `mysql` or `mariadb` | `sqlplus` | `sqlite3` | `cqlsh` | Go `sqlcmd` |
+| A string | `'...'` | `'...'` and `"..."` | `'...'` and `N'...'` | `'...'` | `'...'` and `$$...$$` | `'...'` and `N'...'` |
+| A quoted name | `"..."` | `` `...` `` (`"..."` with `ANSI_QUOTES`) | `"..."` | `"..."`, `` `...` `` or `[...]` | `"..."` | `[...]` or `"..."` |
 
 > [!WARNING]
 > A rule opens what its words say, and no more. Give the database user only the rights the agent needs. A rule is the second guard, not the first.
 
-[cassandra](kinds/cassandra.md) shares the reader, the rules and the block rules, with the dialect of CQL; what differs, such as the read-only refusal and the one line, is on its page. Everything below holds for the three kinds, unless a row or a bullet names a kind. What belongs to one kind is on its page.
+[oracle](kinds/oracle.md), [cassandra](kinds/cassandra.md) and [mssql](kinds/mssql.md) share the reader, the rules and the block rules, each with its own dialect; what differs, such as the read-only refusal and the one line, is on their pages. Everything below holds for `postgres`, `mysql` and `sqlite` ("the three kinds"), unless a row or a bullet names a kind. What belongs to one kind is on its page.
 
 ## How a statement becomes words
 
