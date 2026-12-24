@@ -259,3 +259,15 @@ pub fn hold_if_asked() {
     std::fs::write(marker, "").expect("the marker");
     std::thread::sleep(std::time::Duration::from_secs(3));
 }
+
+/// A stand-in client that never ends by itself. Beside itself it writes `start`, and `TERM` when it gets SIGTERM.
+pub const ENDLESS: &str =
+    "#!/bin/sh\ntrap 'echo TERM >> \"$0.log\"; exit 0' TERM\necho start >> \"$0.log\"\nsleep 60 & wait\n";
+
+/// What the runs of the stand-in wrote since the last look.
+pub fn signals_of(program: &str) -> String {
+    let log = format!("{program}.log");
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    std::fs::remove_file(&log).ok();
+    text
+}

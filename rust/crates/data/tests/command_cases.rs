@@ -435,3 +435,20 @@ fn a_lookaround_inside_a_class_is_none() {
     assert!(entry("regex([x(?=a)])").is_ok() && entry(r"regex(x\(?=a)").is_ok());
     assert!(entry("regex([a]x(?=a))").unwrap_err().contains("lookaround"));
 }
+
+// Node kills the program of a call at the limit.
+#[tokio::test]
+async fn the_program_of_a_call_is_killed_at_the_limit() {
+    let world = world("command-signals");
+    let program = world.scratch.file("endless", common::ENDLESS, 0o755);
+    let mut target = record(&world);
+    target.insert("program".into(), program.clone().into());
+    target.insert("args".into(), json!([]));
+    let how = How {
+        time_limit: Duration::from_secs(2),
+        ..how()
+    };
+    let got = perform(&world, &target, &["x"], how).await.unwrap();
+    assert!(got.timed_out, "{}", got.stderr);
+    assert_eq!(common::signals_of(&program), "start\n");
+}

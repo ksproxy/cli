@@ -58,8 +58,6 @@ fn an_http_date_is_read_as_node_reads_it() {
         ("Fri, 01 Jan 2100 00:00:00 GMT", Some(4_102_444_800)),
         ("Sun, 06 Nov 1994 08:49:37 GMT", Some(784_111_777)),
         ("Sunday, 06-Nov-94 08:49:37 GMT", Some(784_111_777)),
-        // Read as GMT, as HTTP says; Node reads this form as local time (DIFFERENCES.md).
-        ("Sun Nov  6 08:49:37 1994", Some(784_111_777)),
         ("Thu, 29 Feb 2024 23:59:59 GMT", Some(1_709_251_199)),
         ("Wed, 31 Dec 1969 23:59:59 GMT", Some(-1)),
         ("Tue, 01 Mar 2000 00:00:00 GMT", Some(951_868_800)),
@@ -75,6 +73,33 @@ fn an_http_date_is_read_as_node_reads_it() {
     ] {
         assert_eq!(super::http::http_date(text), expected, "{text}");
     }
+}
+
+/// Run by the test below, fourteen hours ahead of UTC.
+#[test]
+fn helper_with_a_date_without_a_zone() {
+    if std::env::var_os("KSP_DATE_HELPER").is_some() {
+        println!("read {:?}", super::http::http_date("Sun Nov  6 08:49:37 1994"));
+    }
+}
+
+// The one form of an HTTP date that names no zone: `Date.parse` reads it as local time.
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn an_http_date_without_a_zone_is_local_time_as_in_node() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "client::tests::helper_with_a_date_without_a_zone",
+            "--exact",
+            "--nocapture",
+        ])
+        .env("KSP_DATE_HELPER", "1")
+        .env("TZ", "Etc/GMT-14")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let want = format!("read Some({})", 784_111_777 - 14 * 3600);
+    assert!(text.contains(&want), "{text}");
 }
 
 /// What is on the way to the writer.

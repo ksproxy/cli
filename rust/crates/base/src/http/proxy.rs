@@ -114,6 +114,111 @@ fn node_options(all: &str) -> Vec<String> {
     options
 }
 
+/// What ends Node before any line of ksproxy runs, with `NODE_USE_ENV_PROXY`: the message of its error. Node reads the
+/// addresses three times: for the agent of `http`, for the dispatcher of `fetch`, and for the agent of `https`.
+pub fn stops_at_start(env: &Env) -> Option<String> {
+    if !switched_on(env) {
+        return None;
+    }
+    let set = |name: &str| env.get(name).map(String::as_str);
+    let filled = |name: &str| set(name).filter(|value| !value.is_empty());
+    let agent = |lower: &str, upper: &str| filled(lower).or_else(|| filled(upper)).and_then(agent_refuses);
+    let fetch = |lower: &str, upper: &str| {
+        let address = set(lower).or_else(|| set(upper));
+        address.filter(|value| !value.is_empty()).and_then(fetch_refuses)
+    };
+    // `fetch` is set up only when one of the four names an address.
+    let any = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"]
+        .iter()
+        .any(|name| filled(name).is_some());
+    agent("http_proxy", "HTTP_PROXY")
+        .or_else(|| any.then(|| fetch("http_proxy", "HTTP_PROXY")).flatten())
+        .or_else(|| any.then(|| fetch("https_proxy", "HTTPS_PROXY")).flatten())
+        .or_else(|| agent("https_proxy", "HTTPS_PROXY"))
+}
+
+/// What the agent of `http` or `https` says to an address.
+fn agent_refuses(address: &str) -> Option<String> {
+    let unreadable = || Some(format!("Invalid proxy URL: {}", redacted(address)));
+    if address.contains(['\r', '\n']) {
+        return unreadable();
+    }
+    // Every other scheme is left alone.
+    if !address.starts_with("http://") && !address.starts_with("https://") {
+        return None;
+    }
+    let Some(url) = url::parse(address) else {
+        return unreadable();
+    };
+    let (user, password) = (url.username(), url.password());
+    let login = !user.is_empty() || !password.is_empty();
+    (login && !decodes(&user, &password)).then(|| URI_MALFORMED.to_owned())
+}
+
+/// What the dispatcher of `fetch` says to an address.
+fn fetch_refuses(address: &str) -> Option<String> {
+    let Some(url) = url::parse(address) else {
+        return Some("Invalid URL".to_owned());
+    };
+    let (user, password) = (url.username(), url.password());
+    // Without a user name `fetch` makes no login, and decodes nothing.
+    if !user.is_empty() && !decodes(&user, &password) {
+        return Some(URI_MALFORMED.to_owned());
+    }
+    match url.protocol().as_str() {
+        "socks5:" | "socks:" => None,
+        "http:" | "https:" => {
+            let more = url.pathname() != "/" || !url.search().is_empty() || !url.hash().is_empty();
+            more.then(|| "invalid url".to_owned())
+        }
+        _ => Some("Invalid URL protocol: the URL must start with `http:` or `https:`.".to_owned()),
+    }
+}
+
+const URI_MALFORMED: &str = "URI malformed";
+
+fn decodes(user: &str, password: &str) -> bool {
+    try_decoded(user).is_some() && try_decoded(password).is_some()
+}
+
+/// `redactProxyUrl` of Node: an address as its message shows it, without the login.
+fn redacted(address: &str) -> String {
+    let mut shown = address.to_owned();
+    if let Some(url) = url::parse(address)
+        && !(url.username().is_empty() && url.password().is_empty())
+    {
+        // In a written address the login has no "@" of its own.
+        shown = url.href();
+        if let (Some(from), Some(to)) = (shown.find("//"), shown.find('@')) {
+            shown.replace_range(from + 2..=to, "");
+        }
+    }
+    let Some(last) = shown.rfind('@') else {
+        return shown;
+    };
+    // What is left before an "@" may be a login that was not read as one: all of it goes, but the scheme and the slashes.
+    let scheme = ["https:", "http:"].into_iter().find(|scheme| {
+        let start = shown.get(..scheme.len());
+        start.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    });
+    let after = &shown[scheme.map_or(0, str::len)..];
+    let rest = after.trim_start_matches(|c: char| c == '/' || c == '\\' || js::is_space(c));
+    let kept = &shown[..shown.len() - rest.len()];
+    format!("{kept}[redacted]@{}", &shown[last + 1..])
+}
+
+/// Whether Node was told to use the proxy variables: the option counts before the variable, and of the two options the
+/// last one.
+fn switched_on(env: &Env) -> bool {
+    let options = env.get("NODE_OPTIONS").map_or_else(Vec::new, |all| node_options(all));
+    let switched = options.iter().rev().find_map(|one| match one.as_str() {
+        "--use-env-proxy" => Some(true),
+        "--no-use-env-proxy" => Some(false),
+        _ => None,
+    });
+    switched.unwrap_or_else(|| env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1"))
+}
+
 /// A proxy to send through. It holds the login, so it derives no `Debug`.
 pub(crate) struct Proxy {
     /// The connection to the proxy is TLS.
@@ -144,9 +249,10 @@ fn counted<'a>(lower: &'a Option<String>, upper: &'a Option<String>) -> Option<&
 }
 
 impl Proxy {
-    /// The proxy that an address names. A login that does not decode makes Node fail.
-    fn of(url: &url::Url) -> Result<Proxy, Unusable> {
-        let authorization = if url.username().is_empty() && url.password().is_empty() {
+    /// The proxy that an address names, with its login or, without `login`, with none. A login that does not decode
+    /// makes Node fail.
+    fn of(url: &url::Url, login: bool) -> Result<Proxy, Unusable> {
+        let authorization = if !login || url.username().is_empty() && url.password().is_empty() {
             None
         } else {
             let user = try_decoded(&url.username()).ok_or(Unusable)?;
@@ -221,15 +327,7 @@ fn fetch_goes_direct(no_proxy: &str, hostname: &str, port: u16) -> bool {
 
 impl Proxies {
     pub fn from_env(env: &Env) -> Proxies {
-        // The option counts before the variable, and of the two options the last one.
-        let options = env.get("NODE_OPTIONS").map_or_else(Vec::new, |all| node_options(all));
-        let switched = options.iter().rev().find_map(|one| match one.as_str() {
-            "--use-env-proxy" => Some(true),
-            "--no-use-env-proxy" => Some(false),
-            _ => None,
-        });
-        let on = switched.unwrap_or_else(|| env.get("NODE_USE_ENV_PROXY").is_some_and(|value| value == "1"));
-        if !on {
+        if !switched_on(env) {
             return Proxies::default();
         }
         let read = |name: &str| env.get(name).cloned();
@@ -264,7 +362,7 @@ impl Proxies {
             return Ok(None);
         }
         let url = url::parse(address).ok_or(Unusable)?;
-        let proxy = Proxy::of(&url)?;
+        let proxy = Proxy::of(&url, true)?;
         let no_proxy = counted(&self.no_lower, &self.no_upper).map(widen_no_proxy);
         if no_proxy.is_some_and(|list| !list.is_empty() && bypasses(&list, host, port)) {
             return Ok(None);
@@ -303,7 +401,9 @@ impl Proxies {
             let why = socks.then_some("the proxy is a SOCKS proxy, which ksproxy cannot use");
             return Err(why);
         }
-        Proxy::of(&url).map(Some).map_err(|_| None)
+        // `fetch` of Node leaves a login without a user name out, and reads nothing of it.
+        let login = !url.username().is_empty();
+        Proxy::of(&url, login).map(Some).map_err(|_| None)
     }
 
     /// The forms of the logins of every proxy variable that a reply may show: the base64 of user and password that is

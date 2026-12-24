@@ -126,6 +126,8 @@ pub struct Client<'a> {
     pub max_bytes: usize,
     /// True ends the program.
     pub stop: Option<watch::Receiver<bool>>,
+    /// The program is killed at the time limit, as `exec::Options::kill_at_limit` says: a call and a doctor check.
+    pub kill_at_limit: bool,
     /// Text the child reads on its standard input (a statement that must not reach a command line); without it standard
     /// input is /dev/null.
     pub input: Option<Vec<u8>>,
@@ -169,6 +171,7 @@ pub async fn run_client(client: Client<'_>) -> io::Result<Output> {
             timeout: client.timeout,
             max_bytes: client.max_bytes,
             stop: client.stop,
+            kill_at_limit: client.kill_at_limit,
             stop_at_limit: true,
             input: client.input,
             ..exec::Options::new(&env)

@@ -774,6 +774,7 @@ case "$last" in
   *hold) while :; do sleep 0.05; done ;;
   *fail) echo 'it failed' >&2; exit 3 ;;
   *flood) exec yes ;;
+  *endless) trap 'echo TERM; exit 0' TERM; echo start; sleep 60 & wait; exit 0 ;;
 esac
 printf '%s' "$input""#;
 
@@ -787,6 +788,7 @@ fn limits(input: Option<&str>) -> RunOptions {
         timeout: Duration::from_secs(10),
         max_bytes: 65536,
         stop: None,
+        kill_at_limit: false,
     }
 }
 
@@ -1684,4 +1686,22 @@ async fn a_password_that_a_reconnect_looks_up_is_asked_inside_the_scope_of_the_r
     assert_eq!(*asks.answered.lock().unwrap(), ["cancelled"]);
     // The Ctrl-C cancelled the question and nothing else.
     assert_eq!(console.interrupts.load(Ordering::SeqCst), 0);
+}
+
+// The runner kills the client at the limit when its caller says so, and asks it to end first when not.
+#[tokio::test]
+async fn a_run_is_killed_at_the_limit_or_asked_to_end_as_its_caller_says() {
+    let w = runs(&[]).soon().await;
+    for (kill_at_limit, said) in [(true, "start\n"), (false, "start\nTERM\n")] {
+        let (_stop, stops) = watch::channel(false);
+        let options = RunOptions {
+            timeout: Duration::from_secs(2),
+            stop: Some(stops),
+            kill_at_limit,
+            ..limits(None)
+        };
+        let got = run(&runner(&w, &[]), "endless", options).soon().await;
+        assert!(got.result.timed_out, "{got:?}");
+        assert_eq!(got.result.stdout, said, "killed at the limit: {kill_at_limit}");
+    }
 }

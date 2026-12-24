@@ -127,13 +127,15 @@ impl LimitsChecker {
         let resolve = |p: &str| path::resolve(&[p]).map_err(|error| system_error(&error, "uv_cwd", &[]));
         let root = paths::root_state_dir(env)?;
         let written = resolve(&root)?;
-        let mut state: Vec<String> = local_folder::realish(&root, platform).into_iter().collect();
-        state.push(written);
-        // A Mac also has the files of its users' folders behind this one.
-        if platform == "darwin" {
-            let behind: Vec<String> = state.iter().map(|dir| format!("{}{dir}", paths::DATA_VOLUME)).collect();
-            state.extend(behind);
-        }
+        // A Mac also has the files of its users' folders behind the data volume. Each second path stands right after its
+        // first: of two names of one folder, the one that comes first in this list is the one that is known.
+        let names = local_folder::realish(&root, platform).into_iter().chain([written]);
+        let state: Vec<String> = names
+            .flat_map(|dir| {
+                let behind = (platform == "darwin").then(|| format!("{}{dir}", paths::DATA_VOLUME));
+                std::iter::once(dir).chain(behind)
+            })
+            .collect();
         let mut known = HashMap::new();
         let named = state.iter().map(String::as_str).chain(SYSTEM_ROOTS);
         for path in named.filter(|_| platform == "darwin") {
@@ -247,11 +249,11 @@ impl LimitsChecker {
                 match (self.look)(&next) {
                     Some(seen) => {
                         // A link that cannot be read is taken as a name that is not there.
-                        let unread = matches!(seen.link, Some(None));
-                        next = self.known_name(next, &seen);
-                        link = seen.link.flatten();
-                        if unread {
+                        if matches!(seen.link, Some(None)) {
                             self.gone.insert(next.clone());
+                        } else {
+                            next = self.known_name(next, &seen);
+                            link = seen.link.flatten();
                         }
                     }
                     // Not there: the name as written.
@@ -1050,6 +1052,43 @@ mod tests {
         let real = format!("{}/real/st", w.base);
         let id = look_at(&real).unwrap().id;
         assert_eq!(checker.known.get(&id), Some(&real));
+    }
+
+    // Of two names of one folder the one that the JavaScript sees first is kept: the second path of the real state folder
+    // comes before the name as it is written.
+    #[test]
+    fn the_second_path_of_the_real_state_folder_names_a_folder_before_the_written_name() {
+        let w = world("second-name", "real/st");
+        let link = format!("{}/link", w.base);
+        symlink(format!("{}/real", w.base), &link).unwrap();
+        let mut env = w.env.clone();
+        env.insert("KSPROXY_STATE_DIR".into(), format!("{link}/st"));
+        let proj = format!("{}/proj", w.base);
+        let id = look_at(&link).unwrap().id;
+        // The stand-in: the data volume is the folder that the written name has as "link".
+        let look: Look = Box::new(move |path: &str| look_at(if path == paths::DATA_VOLUME { &link } else { path }));
+        let checker = LimitsChecker::on_platform("darwin", look, &proj, &env, false, false).unwrap();
+        assert_eq!(checker.known.get(&id).map(String::as_str), Some(paths::DATA_VOLUME));
+    }
+
+    // A link that cannot be read ends the look in the JavaScript before the name is compared: it keeps the name as
+    // written, also when what it is has a known name.
+    #[test]
+    fn a_link_that_cannot_be_read_keeps_its_name_as_written() {
+        let w = world("unread-name", "st");
+        let proj = format!("{}/proj", w.base);
+        let state = w.env["KSPROXY_STATE_DIR"].clone();
+        let named = format!("{proj}/odd");
+        let id = look_at(&state).unwrap().id;
+        let look: Look = Box::new(move |path: &str| {
+            if path == named {
+                Some(Found { id, link: Some(None) })
+            } else {
+                look_at(path)
+            }
+        });
+        let mut checker = LimitsChecker::on_platform("darwin", look, &proj, &w.env, false, false).unwrap();
+        assert_eq!(checker.check(&format!("{proj}/odd")), None);
     }
 
     // Nothing is there yet to be known by what it is, so the second path is told by its letters.

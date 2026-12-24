@@ -393,6 +393,7 @@ async fn psql_advice(check: ClientCheck<'_>) -> Option<&'static str> {
         timeout: VERSION_TIME,
         max_bytes: VERSION_MAX_BYTES,
         stop: Some(check.stop),
+        kill_at_limit: false,
         input: None,
     })
     .await

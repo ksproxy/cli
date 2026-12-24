@@ -373,13 +373,22 @@ struct Run<'a> {
     time_limit: Duration,
     max_bytes: usize,
     stop: watch::Receiver<bool>,
+    /// As `Client::kill_at_limit`: a call and the doctor check, not open and not the probe.
+    kill_at_limit: bool,
 }
 
 /// A run of words on the server: a run that the time limit or the signal stopped gets an empty stderr, which is then the
 /// fixed text of a failed route.
 async fn on_server(tunnel: &Arc<dyn Tunnel>, words: &[String], input: &str, run: Run<'_>) -> Result<Output, String> {
     let done = tunnel
-        .run(words, input.as_bytes(), run.time_limit, run.max_bytes, run.stop)
+        .run(
+            words,
+            input.as_bytes(),
+            run.time_limit,
+            run.max_bytes,
+            run.stop,
+            run.kill_at_limit,
+        )
         .await?;
     let mut output = output_of(done);
     if output.timed_out {
@@ -407,6 +416,7 @@ async fn here(
         timeout: run.time_limit,
         max_bytes: run.max_bytes,
         stop: Some(run.stop),
+        kill_at_limit: run.kill_at_limit,
         input: input.map(|input| input.as_bytes().to_vec()),
     })
     .await
@@ -480,6 +490,7 @@ impl Sqlite {
             time_limit: VERSION_TIME,
             max_bytes: VERSION_MAX_BYTES,
             stop: ctx.stop.clone(),
+            kill_at_limit: false,
         };
         let version = here(&program, &[], &words, None, run).await?;
         if let Some(problem) = version_problem(&version, false, *ctx.stop.borrow()) {
@@ -500,12 +511,13 @@ impl Sqlite {
             time_limit: ctx.time_limit,
             max_bytes: DOCTOR_MAX_BYTES,
             stop: ctx.stop.clone(),
+            kill_at_limit: true,
         };
         if let Some(tunnel) = &ctx.opened.tunnel {
             let mut words = vec![REMOTE_PROGRAM.to_owned()];
             words.extend(VERSION_ARGS.iter().map(|w| (*w).to_owned()));
             let version = match tunnel
-                .run(&words, &[], ctx.time_limit, DOCTOR_MAX_BYTES, ctx.stop.clone())
+                .run(&words, &[], ctx.time_limit, DOCTOR_MAX_BYTES, ctx.stop.clone(), true)
                 .await
             {
                 Ok(done) => output_of(done),
@@ -808,6 +820,7 @@ impl Kind for Sqlite {
                 time_limit: ctx.time_limit,
                 max_bytes: ctx.max_bytes,
                 stop: ctx.stop.clone(),
+                kill_at_limit: true,
             };
             let output = run_sqlite(target, ctx.opened, statement, &decided.run, run).await?;
             let (stdout, stderr) = (output.stdout.clone(), output.stderr.clone());
@@ -828,6 +841,7 @@ impl Kind for Sqlite {
                 time_limit: PROBE_TIME,
                 max_bytes: DOCTOR_MAX_BYTES,
                 stop: ctx.stop.clone(),
+                kill_at_limit: false,
             };
             let result = run_sqlite(target, ctx.opened, CHECK, &Object::new(), run).await;
             let up = result.is_ok_and(|result| result.exit_code == Some(0));

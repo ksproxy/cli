@@ -236,6 +236,8 @@ struct Server {
     ran: Mutex<Vec<(Vec<String>, String)>>,
     /// The limits and the stop of each run.
     given: Mutex<Vec<(Duration, usize, Stop)>>,
+    /// Whether each run was to be killed at its limit.
+    killed: Mutex<Vec<bool>>,
     /// The next runs write more than the limit lets through.
     truncated: std::sync::atomic::AtomicBool,
     answers: Mutex<Vec<Answer>>,
@@ -249,7 +251,9 @@ impl Tunnel for Server {
         time_limit: Duration,
         max_bytes: usize,
         stop: Stop,
+        kill_at_limit: bool,
     ) -> Boxed<'a, Result<Performed, String>> {
+        self.killed.lock().expect("the flags").push(kill_at_limit);
         self.ran
             .lock()
             .expect("the runs")
@@ -600,4 +604,72 @@ async fn a_cut_answer_of_a_server_is_told_as_cut() {
         .await
         .expect("run");
     assert!(done.truncated && done.cut_off);
+}
+
+// Node kills sqlite3 of a call and of the doctor check at the limit; `--version` of open and the probe of a running
+// start get SIGTERM, as they have no timer of their own in Node.
+#[tokio::test]
+async fn sqlite3_of_a_call_and_of_the_check_is_killed_and_that_of_open_and_of_the_probe_is_asked_to_end() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let opened = Sqlite.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let record = record(&client, &opened);
+    client.endless();
+    let limit = Duration::from_secs(2);
+
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record, &input, &client.env);
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    ctx.time_limit = limit;
+    let got = Sqlite.perform(&record, &decided, ctx).await.expect("a result");
+    assert!(got.timed_out, "{}", got.stderr);
+    assert_eq!(client.signals(), "start\n", "a call");
+
+    let mut ctx = client.check_ctx(&secrets, &opened);
+    ctx.time_limit = limit;
+    assert!(!Sqlite.doctor(ctx).await.ok);
+    assert_eq!(client.signals(), "start\n", "the check");
+
+    // Both have a time of their own, of some seconds.
+    Sqlite.probe(&record, client.check_ctx(&secrets, &opened)).await;
+    assert_eq!(client.signals(), "start\nTERM\n", "the probe");
+    Sqlite
+        .open(&target, client.open_ctx(&secrets))
+        .await
+        .expect_err("no answer");
+    assert_eq!(client.signals(), "start\nTERM\n", "open");
+}
+
+// On a server the run is told: a call and the doctor check are killed at the limit, the probe is not.
+#[tokio::test]
+async fn a_run_on_a_server_is_told_whether_it_is_killed_at_the_limit() {
+    let Setup { client, target, .. } = setup(json!({}));
+    let secrets = Env::new();
+    let server = Arc::new(Server::default());
+    let tunnel: Arc<dyn Tunnel> = server.clone();
+    let mut ctx = client.open_ctx(&secrets);
+    ctx.tunnel = Some(tunnel.clone());
+    let mut opened = Sqlite.open(&target, ctx).await.expect("open");
+    opened.tunnel = Some(tunnel);
+    let record = record(&client, &opened);
+    let input = Value::from("select 1");
+    let decided = Sqlite.decide(&record, &input, &client.env);
+    let told = || std::mem::take(&mut *server.killed.lock().expect("the flags"));
+    let answers = |count| {
+        let one = || Ok((0, VERSION, "", false));
+        *server.answers.lock().expect("the answers") = std::iter::repeat_with(one).take(count).collect();
+    };
+
+    answers(1);
+    Sqlite
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("run");
+    assert_eq!(told(), [true], "a call");
+    answers(2);
+    Sqlite.doctor(client.check_ctx(&secrets, &opened)).await;
+    assert_eq!(told(), [true, true], "the check: the version, then the question");
+    answers(1);
+    Sqlite.probe(&record, client.check_ctx(&secrets, &opened)).await;
+    assert_eq!(told(), [false], "the probe");
 }

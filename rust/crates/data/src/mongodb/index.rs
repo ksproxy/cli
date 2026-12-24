@@ -285,6 +285,8 @@ struct Mongosh<'a> {
     time_limit: Duration,
     max_bytes: usize,
     stop: Stop,
+    /// As `Client::kill_at_limit`: a call and the doctor check, not the question of open.
+    kill_at_limit: bool,
 }
 
 impl Mongosh<'_> {
@@ -323,6 +325,7 @@ impl Mongosh<'_> {
             timeout: self.time_limit,
             max_bytes: self.max_bytes,
             stop: Some(self.stop),
+            kill_at_limit: self.kill_at_limit,
             input: None,
         })
         .await
@@ -398,6 +401,7 @@ async fn run_call(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Resul
         time_limit: ctx.time_limit,
         max_bytes: ctx.max_bytes,
         stop: ctx.stop,
+        kill_at_limit: true,
     }
     .run()
     .await?;
@@ -454,6 +458,7 @@ async fn ferret_notes(target: &Object, program: &str, ctx: &OpenCtx<'_>) -> Vec<
         time_limit: ASK,
         max_bytes: DOCTOR_MAX_BYTES,
         stop: ctx.stop.clone(),
+        kill_at_limit: false,
     }
     .run()
     .await;
@@ -496,6 +501,7 @@ async fn check(ctx: CheckCtx<'_>) -> Checkup {
         time_limit: ctx.time_limit,
         max_bytes: DOCTOR_MAX_BYTES,
         stop: ctx.stop,
+        kill_at_limit: true,
     }
     .run()
     .await;

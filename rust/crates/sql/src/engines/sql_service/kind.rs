@@ -264,6 +264,7 @@ struct Ask<'a> {
     timeout: Duration,
     max_bytes: usize,
     stop: watch::Receiver<bool>,
+    kill_at_limit: bool,
 }
 
 async fn ask(ask: Ask<'_>) -> std::io::Result<Output> {
@@ -278,6 +279,7 @@ async fn ask(ask: Ask<'_>) -> std::io::Result<Output> {
         timeout: ask.timeout,
         max_bytes: ask.max_bytes,
         stop: Some(ask.stop),
+        kill_at_limit: ask.kill_at_limit,
         input: None,
     })
     .await
@@ -329,6 +331,8 @@ impl<K: SqlKind> SqlService<K> {
             timeout: time,
             max_bytes: DOCTOR_MAX_BYTES,
             stop: asked.stop.clone(),
+            // Not at open: no timer of Node kills these first.
+            kill_at_limit: !probe,
         })
         .await
     }
@@ -845,6 +849,7 @@ impl<K: SqlKind> Kind for SqlService<K> {
                 timeout: ctx.time_limit,
                 max_bytes: ctx.max_bytes,
                 stop: ctx.stop.clone(),
+                kill_at_limit: true,
             })
             .await
             .map_err(|error| js::system_error(&error, "spawn", &[&program]))?;

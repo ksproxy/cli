@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ksp_base::http::proxy::stops_at_start;
 use ksp_base::self_part::{Part, take_part};
 use ksp_base::{Env, exec, started};
 
@@ -24,6 +25,11 @@ fn main() -> ExitCode {
     as_node::at_start();
     let code = guarded(|| {
         let mut env = Env::from_process();
+        // Node ends on such an address before it runs any part of ksproxy.
+        if let Some(why) = stops_at_start(&env) {
+            complain(&why);
+            return 1;
+        }
         let args: Vec<String> = std::env::args_os()
             .skip(1)
             .map(|word| word.to_string_lossy().into_owned())

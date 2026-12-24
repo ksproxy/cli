@@ -744,6 +744,8 @@ pub struct RunOptions {
     pub timeout: Duration,
     pub max_bytes: usize,
     pub stop: Option<Stop>,
+    /// As `Client::kill_at_limit`.
+    pub kill_at_limit: bool,
 }
 
 /// Runs the client of one target on the last server of its route.
@@ -794,6 +796,7 @@ impl Runner {
                 home_in_work_folder: false,
                 timeout: options.timeout,
                 max_bytes: options.max_bytes,
+                kill_at_limit: options.kill_at_limit,
                 stop: options.stop,
                 input: options.input,
             };

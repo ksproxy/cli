@@ -793,6 +793,7 @@ impl KafkaKind {
             timeout: ctx.time_limit,
             max_bytes: ctx.max_bytes,
             stop: Some(ctx.stop),
+            kill_at_limit: true,
             input: None,
         })
         .await
@@ -842,6 +843,7 @@ async fn check(ctx: CheckCtx<'_>) -> Checkup {
         timeout: ctx.time_limit,
         max_bytes: DOCTOR_MAX_BYTES,
         stop: Some(ctx.stop),
+        kill_at_limit: true,
         input: None,
     })
     .await;

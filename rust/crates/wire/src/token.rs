@@ -254,7 +254,7 @@ fn write_record(env: &Env, record: &Record, keep: impl FnOnce() -> bool) -> Resu
 /// Makes a new token, which replaces the one before at once, and gives it back. Only its digest is written. `now` is in
 /// milliseconds since 1970, here and below.
 pub fn new_token(env: &Env, now: i64) -> Result<Token, String> {
-    let random = paths::random_bytes(TOKEN_BYTES).map_err(|error| js::system_error(&error, "getentropy", &[]))?;
+    let random = paths::random_bytes(TOKEN_BYTES).map_err(|error| js::system_error(&error, "getrandom", &[]))?;
     // base64url
     let random = js::base64_encode(&random).replace('+', "-").replace('/', "_");
     let token = Token(format!("{TOKEN_PREFIX}{}", random.trim_end_matches('=')));

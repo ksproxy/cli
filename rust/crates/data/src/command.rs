@@ -585,6 +585,7 @@ async fn run(target: &Object, decided: &Decided, ctx: CallCtx<'_>) -> Result<Per
         timeout: ctx.time_limit,
         max_bytes: ctx.max_bytes,
         stop: Some(ctx.stop),
+        kill_at_limit: true,
         input: None,
     })
     .await

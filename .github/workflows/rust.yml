@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - rust
+      - rust-mac-check
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: Run the checks on macOS too
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,6 +50,7 @@ jobs:
         run: cargo deny check
   macos:
     name: rust on macOS
+    if: github.ref == 'refs/heads/rust-mac-check' || (github.event_name == 'workflow_dispatch' && inputs.mac)
     runs-on: macos-15-intel
     timeout-minutes: 90
     defaults:

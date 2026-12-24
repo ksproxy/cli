@@ -333,7 +333,7 @@ impl Kind for Tunnelled {
             let ok = if self.way == TunnelWay::Runs {
                 let words = RUN_WORDS.map(str::to_owned);
                 let ran = tunnel
-                    .run(&words, b"PING", ctx.time_limit, 65536, ctx.stop.clone())
+                    .run(&words, b"PING", ctx.time_limit, 65536, ctx.stop.clone(), true)
                     .await;
                 match ran {
                     Ok(ran) if ran.stdout.contains("\"stdin\":\"PING\"") => true,

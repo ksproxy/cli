@@ -508,3 +508,36 @@ async fn a_run_that_cannot_start_or_a_ca_file_that_is_no_path_is_not_ok() {
     let check = kind.doctor(client.check_ctx(&secrets, &plain)).await;
     assert!(!check.ok && !check.detail.is_empty(), "{}", check.detail);
 }
+
+// Node kills the client of a call and of the doctor check at the limit; the question of open gets SIGTERM.
+#[tokio::test]
+async fn the_client_of_a_call_and_of_the_check_is_killed_and_that_of_open_is_asked_to_end() {
+    let (client, kind, secrets) = setup();
+    let target = target(&kind, entry(json!({})));
+    let opened = kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    let ctx = ksp_base::traits::RecordCtx {
+        env: &client.env,
+        selected: &[],
+        secret_files: &[],
+        reviewed: false,
+    };
+    let record = kind.record(&opened, &ctx);
+    client.endless();
+    let limit = Duration::from_secs(2);
+
+    let input = Value::from("select 1");
+    let decided = kind.decide(&record, &input, &client.env);
+    let mut ctx = client.call_ctx(&secrets, &input, &opened);
+    ctx.time_limit = limit;
+    let got = kind.perform(&record, &decided, ctx).await.expect("a result");
+    assert!(got.timed_out, "{}", got.stderr);
+    assert_eq!(client.signals(), "start\n", "a call");
+
+    let mut ctx = client.check_ctx(&secrets, &opened);
+    ctx.time_limit = limit;
+    assert!(!kind.doctor(ctx).await.ok);
+    assert_eq!(client.signals(), "start\n", "the check");
+
+    kind.open(&target, client.open_ctx(&secrets)).await.expect("open");
+    assert_eq!(client.signals(), "start\nTERM\n", "open");
+}

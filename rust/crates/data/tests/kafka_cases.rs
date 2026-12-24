@@ -611,3 +611,50 @@ async fn open_takes_its_own_private_path_and_gives_the_stop_to_place() {
     assert_eq!(opened.extras["privatePaths"], json!(["/private/logs.clientConfig"]));
     assert_eq!(*files.stops.lock().unwrap(), [true]);
 }
+
+// Node kills the client of a call and of the doctor check at the limit.
+#[tokio::test]
+async fn the_client_of_a_call_and_of_the_check_is_killed_at_the_limit() {
+    let world = world("kafka-signals");
+    let record = record(&world);
+    let topics = world.programs["topics"].as_str().unwrap().to_owned();
+    std::fs::write(&topics, common::ENDLESS).unwrap();
+    let limit = Duration::from_secs(2);
+
+    let mut decided: Decided = Decision::Allowed {
+        rule: "r".into(),
+        trace: None,
+    }
+    .into();
+    decided.argv = Some(vec!["topics".to_owned(), "--list".to_owned()]);
+    let secrets = Env::new();
+    let opened = Opened {
+        target: record.clone(),
+        extras: object(&json!({ "programs": world.programs })),
+        ..Opened::default()
+    };
+    let input = Value::Null;
+    let ctx = CallCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: limit,
+        max_bytes: 262_144,
+        stop: watch::channel(false).1,
+        input: &input,
+        opened: &opened,
+    };
+    let got = KafkaKind::default().perform(&record, &decided, ctx).await.unwrap();
+    assert!(got.timed_out, "{}", got.stderr);
+    assert_eq!(common::signals_of(&topics), "start\n", "a call");
+
+    let ctx = CheckCtx {
+        env: &world.env,
+        secrets: &secrets,
+        time_limit: limit,
+        stop: watch::channel(false).1,
+        opened: &opened,
+        extra_ca_bundle: None,
+    };
+    assert!(!KafkaKind::default().doctor(ctx).await.ok);
+    assert_eq!(common::signals_of(&topics), "start\n", "the check");
+}

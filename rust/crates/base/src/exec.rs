@@ -252,6 +252,9 @@ pub struct Options<'a> {
     pub grace: Duration,
     /// Kills the program at once when it becomes true.
     pub stop: Option<watch::Receiver<bool>>,
+    /// At the time limit the program is killed at once, with no SIGTERM before it: where Node has a timer of the caller
+    /// that kills it, made before the timer of `run` and so always first.
+    pub kill_at_limit: bool,
     /// Kills the program as soon as a stream passes `max_bytes`.
     pub stop_at_limit: bool,
     /// Keeps the last bytes of each stream too, whatever `max_bytes` kept.
@@ -283,6 +286,7 @@ impl<'a> Options<'a> {
             max_bytes: 262_144,
             grace: Duration::from_millis(500),
             stop: None,
+            kill_at_limit: false,
             stop_at_limit: false,
             tail_bytes: 0,
             input: None,
@@ -766,8 +770,12 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
             () = at(time_limit) => {
                 time_limit = None;
                 ran.timed_out = true;
-                refused = ending.target.signal(libc::SIGTERM).await;
-                kill_at = Instant::now().checked_add(Duration::from_secs(2));
+                if options.kill_at_limit {
+                    refused = ending.target.signal(libc::SIGKILL).await;
+                } else {
+                    refused = ending.target.signal(libc::SIGTERM).await;
+                    kill_at = Instant::now().checked_add(Duration::from_secs(2));
+                }
             }
             () = at(kill_at) => {
                 kill_at = None;

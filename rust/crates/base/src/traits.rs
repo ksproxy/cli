@@ -1221,7 +1221,8 @@ pub trait Tunnel: Send + Sync {
         Box::pin(async { Err("this tunnel gives no streams".to_owned()) })
     }
 
-    /// Runs: `words` on the last server, with `input` on its standard input.
+    /// Runs: `words` on the last server, with `input` on its standard input. `kill_at_limit` as
+    /// `command::Client::kill_at_limit`.
     fn run<'a>(
         &'a self,
         words: &'a [String],
@@ -1229,8 +1230,9 @@ pub trait Tunnel: Send + Sync {
         time_limit: Duration,
         max_bytes: usize,
         stop: Stop,
+        kill_at_limit: bool,
     ) -> Boxed<'a, Result<Performed, String>> {
-        let _ = (words, input, time_limit, max_bytes, stop);
+        let _ = (words, input, time_limit, max_bytes, stop, kill_at_limit);
         Box::pin(async { Err("this tunnel runs no client".to_owned()) })
     }
 }
@@ -1597,7 +1599,7 @@ mod tests {
         impl Tunnel for NoTunnel {}
         assert!(NoTunnel.address().is_none() && NoTunnel.hold().is_none());
         assert!(NoTunnel.connect().await.is_err());
-        assert!(NoTunnel.run(&[], &[], Duration::ZERO, 0, stop).await.is_err());
+        assert!(NoTunnel.run(&[], &[], Duration::ZERO, 0, stop, false).await.is_err());
 
         assert_eq!(OpenFailed::from("x".to_owned()).gave_secret, None);
         let say: Say = Arc::new(|_, _| {});

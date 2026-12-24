@@ -625,7 +625,7 @@ async fn a_runs_kind_gets_run_the_trial_runs_through_it_and_its_result_has_no_re
     let words = tunnelled::RUN_WORDS.map(str::to_owned);
     let (_stop, stop) = watch::channel(false);
     let ran = tunnel
-        .run(&words, b"GET x", Duration::from_secs(30), 65536, stop)
+        .run(&words, b"GET x", Duration::from_secs(30), 65536, stop, true)
         .await
         .expect("ran");
     assert_eq!(ran.exit_code, Some(0));
@@ -645,7 +645,8 @@ async fn the_close_of_a_runs_tunnel_stops_every_run_and_waits_for_its_ssh() {
     let going = tokio::spawn(async move {
         let words = ["read-forever".to_owned()];
         let (_stop, stop) = watch::channel(false);
-        held.run(&words, b"x", Duration::from_secs(600), 65536, stop).await
+        held.run(&words, b"x", Duration::from_secs(600), 65536, stop, true)
+            .await
     });
     let started = std::time::Instant::now();
     while world.folder.pids().len() == before {
@@ -879,7 +880,9 @@ async fn the_stop_of_a_call_ends_its_run() {
     let before = world.folder.pids().len();
     let going = tokio::spawn(async move {
         let words = tunnelled::RUN_WORDS.map(str::to_owned);
-        tunnel.run(&words, b"x", Duration::from_secs(600), 65536, stopped).await
+        tunnel
+            .run(&words, b"x", Duration::from_secs(600), 65536, stopped, true)
+            .await
     });
     let started = std::time::Instant::now();
     while world.folder.pids().len() == before {
