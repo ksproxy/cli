@@ -3,7 +3,8 @@ import {
 } from '../../allowlist.js';
 
 // The SQL reader: one statement of plain SQL turned into words, or an AllowError for what it cannot judge.
-// dialect is 'postgres', 'mysql' or 'sqlite'; it decides the quotes, the comments and the client words.
+// dialect is 'postgres', 'mysql', 'sqlite', 'cql' (Cassandra, through cqlsh), 'tsql' (SQL Server, through sqlcmd) or
+// 'oracle' (through sqlplus); it decides the quotes, the comments, the signs of a name and the client words.
 
 export const MAX_STATEMENT_BYTES = 16384;
 export const STAR_WARNING = '"*" matches one value here (a number or a quoted string); write \\* for the SQL star';
@@ -19,12 +20,22 @@ export const LITERAL_STAR = '\\*';
 export const REST = '...';
 
 const WORD_CHAR = /[A-Za-z0-9_]/;
+const WORD_FIRST = /[A-Za-z0-9_]/y;
+// The signs of a name in the dialects that have more of them: first what a word may start with, then what it may hold.
+// In tsql @a is a variable, #a a temporary table and $action a column of its own. In oracle $ and # stand only inside a
+// name (v$session, serial#).
+const NAME_SIGNS = {
+  tsql: { first: /[a-z0-9_@#]|\$(?=[a-z_])/iy, sign: /[A-Za-z0-9_@#$]/ },
+  oracle: { first: WORD_FIRST, sign: /[A-Za-z0-9_$#]/ },
+};
 const DIGIT = /[0-9]/;
 const SPACES = [' ', '\t', '\n', '\r'];
 const PUNCTUATION = [...'(),.=<>+-*/%!|&^~:;[]{}?@#'];
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 const DOLLAR_QUOTE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
-const QUOTES = { postgres: ["'", '"'], mysql: ["'", '"', '`'], sqlite: ["'", '"', '`', '['] };
+const QUOTES = { postgres: ["'", '"'], mysql: ["'", '"', '`'], sqlite: ["'", '"', '`', '['], cql: ["'", '"'], tsql: ["'", '"', '['], oracle: ["'", '"'] };
+// The mark around a text of cql in which a quote is a character like any other.
+const DOLLARS = '$$';
 const NAME_QUOTES = ['"', '`'];
 // A number at its longest, as any server of these dialects reads one: in hexadecimal, binary or octal, or digits with
 // a "." and an exponent, with "_" between the digits. A "." with no digit after it belongs to the number (1.), but to
@@ -41,6 +52,31 @@ const NUMBER = new RegExp(
 // and nothing after it, as no keyword has one letter (sample by 1h), unless it starts a U&'..' of postgres.
 const AFTER_NUMBER = /(?![a-z0-9])|[a-z](?![a-z0-9_]|&['"])/iy;
 const WORD_AT = /[a-z0-9_]*/iy;
+// The numbers of a dialect whose server is known to read exactly these, and what may come right after one: nothing that
+// can stand in a name. word is the rest of the word that touches it. cql: a blob, a duration (1h30m) or a number. tsql: a
+// blob or a number. oracle: a number, with an f or a d after it for its type.
+const OWN_NUMBERS = {
+  cql: {
+    number: /0x[0-9a-f]*|(?:[0-9]+(?:mo|ms|us|ns|[ywdhms]))+|(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:e[+-]?[0-9]+)?/iy,
+    after: /(?![a-z0-9_])/iy,
+    word: WORD_AT,
+  },
+  tsql: {
+    number: /0x[0-9a-f]*|(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:e[+-]?[0-9]+)?/iy,
+    after: /(?![a-z0-9_@#$])/iy,
+    word: /[a-z0-9_@#$]*/iy,
+  },
+  oracle: {
+    number: /(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:e[+-]?[0-9]+)?(?:[fd](?![a-z0-9_$#]))?/iy,
+    after: /(?![a-z0-9_$#])/iy,
+    word: /[a-z0-9_$#]*/iy,
+  },
+};
+// A uuid of cql, one word though it stands without quotes.
+const UUID = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const UUID_AT = new RegExp(UUID, 'iy');
+const UUID_WORD = new RegExp(`^${UUID}$`);
+const BLOB_WORD = /^0x[0-9a-f]*$/;
 // A "." right after a name, quoted or not: it joins the two names and is no part of the second one (shop.2fa).
 const NAME_DOT = /(?<=[a-z0-9_"`\]])\./iy;
 const SHOWN_PART = 20;
@@ -50,6 +86,12 @@ const SQLITE_PARAMETER_MARKS = ['@', ':', '#'];
 const SQLITE_END_LINE = /^[ \t\r]*(?:go|\/)[ \t\r]*$/i;
 // The ends of a line, for the client commands of mysql and sqlite: LF, and CR, taken as one too.
 export const LINE_ENDS = /[\r\n]/;
+// The dialects whose statement is one line, with the name of such a statement, and the ends of a line there: the line and
+// paragraph separators of Unicode too. Their client programs read line by line, also inside a quoted text, and may take
+// a later line as a command of their own: cqlsh ends such a command at the line break, sqlcmd takes GO and its commands
+// at the start of every line, and sqlplus ends a statement at a blank line, at "/" and after a ";".
+const ONE_LINE = { cql: 'a cql statement', tsql: 'a tsql statement', oracle: 'an oracle statement' };
+const ALL_LINE_ENDS = /[\r\n\u2028\u2029]/;
 // Words the mysql client, or that of MariaDB, takes as its own command at the start of a line when no statement is
 // pending; it reads the rest of the line as their arguments.
 export const MYSQL_CLIENT_WORDS = [
@@ -57,6 +99,26 @@ export const MYSQL_CLIENT_WORDS = [
   'nowarning', 'prompt', 'rehash', 'status', 'help', 'quit', 'exit', 'go', 'ego', 'print', 'resetconnection',
   'query_attributes', 'ssl_session_data_print', 'clear', 'costs', 'sandbox', '?',
 ];
+// The words that cqlsh takes as its own command at the start of a statement, and ends at a line break. For the kind.
+export const CQLSH_LINE_WORDS = [
+  'help', '?', 'consistency', 'serial', 'describe', 'desc', 'show', 'source', 'capture', 'login', 'debug', 'tracing', 'expand', 'paging', 'exit',
+  'quit', 'clear', 'cls', 'history',
+];
+// The words that each command of sqlcmd starts with, at the start of a line, blanks before them or not: the first words of
+// the reader. Later on the line they are SQL. The list is for the kind; the reader refuses none of them.
+export const SQLCMD_COMMANDS = [[':'], ['!', '!'], ['exit'], ['quit'], ['go'], ['reset'], ['ed'], ['on', 'error']];
+// The words that a statement starts with which sqlplus sends to the server, as the reader gives them; sqlplus takes many
+// other first words as its own commands. For the kind.
+export const ORACLE_SERVER_STARTS = [
+  ['select'], ['with'], ['insert'], ['update'], ['delete'], ['merge'], ['create'], ['alter'], ['drop'], ['truncate'], ['grant'], ['revoke'],
+  ['commit'], ['rollback'], ['savepoint'], ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'], ['set', 'constraints'], ['explain'], ['lock'], ['comment'],
+  ['analyze'], ['rename'], ['audit'], ['noaudit'], ['associate'], ['disassociate'], ['flashback'], ['purge'], ['call'], ['validate'], ['('],
+];
+// The most bytes of the line that sqlplus gets, the statement with its ";": it drops a line of 4999 bytes or more with
+// exit code 0, and cuts one over 14999 bytes and reads the rest as a new line. For the kind, which checks it.
+export const ORACLE_LINE_BYTES = 4000;
+// A block of PL/SQL, by its first words: sqlplus reads it up to a line with only "/".
+const PLSQL_START = /^(?:begin|declare|with (?:function|procedure)|create (?:or replace )?(?:(?:(?:non)?editionable )?(?:procedure|function|type|trigger|package|library)|(?:and (?:resolve|compile) )?(?:noforce )?java))(?: |$)/;
 // A later line that starts with delimiter in any letter case, also inside a quoted text or as the start of a longer
 // name: the mysql client reads such a line in its own way. A blank or a CR alone before the word makes it no such line.
 // The first line too when another one follows it, with or without a blank before the word.
@@ -68,13 +130,17 @@ function describeChar(ch) {
   return `"${ch}"`;
 }
 
+// Why a backslash inside a quoted text is refused. In a dialect that is not here the server and its client read it as a
+// plain character, and so does the reader. T-SQL joins two lines at a backslash, but its statements are one line.
 const BACKSLASH_WHY = {
   postgres: 'postgres reads it as an escape when standard_conforming_strings is off',
   mysql: 'mysql reads it as an escape',
   sqlite: 'sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant',
 };
 
-// The end of the quoted text that starts at i: a doubled quote is the only escape; a backslash inside is refused.
+// The end of the quoted text that starts at i: a doubled quote is the only escape, in tsql also a doubled "]" in a name in
+// square brackets; a backslash inside is refused by BACKSLASH_WHY. A name of oracle has no escape either, so a doubled
+// quote there is refused.
 // A sqlite name in square brackets ends at the first "]" and has no escape, so a "]]" there is refused.
 function quotedEnd(text, i, dialect) {
   const quote = text[i];
@@ -83,12 +149,15 @@ function quotedEnd(text, i, dialect) {
   while (j < text.length) {
     if (text[j] === close) {
       if (text[j + 1] !== close) return j + 1;
-      if (quote === '[') {
+      if (dialect === 'sqlite' && quote === '[') {
         throw new AllowError('a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"', 'bracket in name');
+      }
+      if (dialect === 'oracle' && quote === '"') {
+        throw new AllowError('a \'""\' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name', 'quote in name');
       }
       j += 2;
     } else {
-      if (text[j] === '\\') {
+      if (text[j] === '\\' && BACKSLASH_WHY[dialect] !== undefined) {
         throw new AllowError(`a backslash inside a quoted text is not allowed: ${BACKSLASH_WHY[dialect]}`, 'backslash');
       }
       j += 1;
@@ -97,11 +166,23 @@ function quotedEnd(text, i, dialect) {
   throw new AllowError(`the quote ${quote} is not closed`, 'unterminated quote');
 }
 
+// The end of the text of cql that starts at i with $$: the next $$ ends it, and nothing in it is an escape.
+function dollarEnd(text, i) {
+  const close = text.indexOf(DOLLARS, i + DOLLARS.length);
+  if (close === -1) throw new AllowError(`the quote ${DOLLARS} is not closed`, 'unterminated quote');
+  return close + DOLLARS.length;
+}
+
 // A word that touches a quote is a prefixed string: E'..', U&'..', B'..', X'..', N'..', _utf8'..'. In sqlite, x and a
-// single quote start a blob literal, one word with the quoted text. The end of the word, which starts before j.
+// single quote start a blob literal, one word with the quoted text, and so does N'..' in tsql and oracle, a plain text of
+// Unicode. The end of the word, which starts before j.
 function checkPrefix(text, word, j, dialect) {
   const next = text[j];
   if (dialect === 'sqlite' && word === 'x' && next === "'") return quotedEnd(text, j, dialect);
+  if (dialect === 'cql' && text.startsWith(DOLLARS, j)) {
+    throw new AllowError(`a prefixed string (${word}${DOLLARS}...) is not allowed: write a plain quoted string`, 'prefixed string');
+  }
+  if (['tsql', 'oracle'].includes(dialect) && word === 'n' && next === "'") return quotedEnd(text, j, dialect);
   if (QUOTES[dialect].includes(next)) {
     if (dialect === 'postgres' && word === 'e' && next === "'") {
       throw new AllowError('an escape string (E\'...\') is not allowed: write a plain quoted string', 'escape string');
@@ -114,7 +195,7 @@ function checkPrefix(text, word, j, dialect) {
   return j;
 }
 
-const QUOTE_A_NAME = { postgres: '"..."', mysql: 'backticks', sqlite: '"...", backticks or [...]' };
+const QUOTE_A_NAME = { postgres: '"..."', mysql: 'backticks', sqlite: '"...", backticks or [...]', cql: '"..."', tsql: '[...] or "..."', oracle: '"..."' };
 
 // The text that a sticky pattern matches at i, or undefined.
 function matchAt(pattern, text, i) {
@@ -126,30 +207,48 @@ function matchAt(pattern, text, i) {
 // none does. A server ends a number where its form ends, and reads the letters after it as a word of their own, which
 // the run of letters and digits that the reader takes would hide. An e after a "." that starts no exponent (1.e, 1.5e+)
 // counts too: MySQL, and older MariaDB servers, drop such a number and read on, so that a name before it touches what
-// comes after it.
-function touchedNumber(text, i) {
-  const number = matchAt(NUMBER, text, i);
+// comes after it. A dialect of OWN_NUMBERS has its own forms.
+function touchedNumber(text, i, dialect) {
+  const forms = OWN_NUMBERS[dialect] ?? { number: NUMBER, after: AFTER_NUMBER, word: WORD_AT };
+  const number = matchAt(forms.number, text, i);
   const end = i + number.length;
-  const after = matchAt(AFTER_NUMBER, text, end);
+  const after = matchAt(forms.after, text, end);
   if (after !== undefined && !(number.includes('.') && after.toLowerCase() === 'e')) return undefined;
-  return { number, word: matchAt(WORD_AT, text, end) };
+  return { number, word: matchAt(forms.word, text, end) };
 }
 
 // Refuses a statement in which the number at i touches a word. The text shows the end of a long number and the start of
 // a long word, so the place where they touch is always seen.
 function checkNumber(text, i, dialect) {
-  const found = touchedNumber(text, i);
+  const found = touchedNumber(text, i, dialect);
   if (found === undefined) return;
+  refuseTouching(text, i, found, dialect);
+}
+
+function refuseTouching(text, i, found, dialect) {
   const number = found.number.slice(matchAt(NAME_DOT, text, i) === undefined ? 0 : 1);
   const shown = number.slice(-SHOWN_PART) + found.word.slice(0, SHOWN_PART);
   throw new AllowError(`a number that touches a word is not allowed (${shown}): write a space after the number, or, when it is a name, quote it with ${QUOTE_A_NAME[dialect]}`, 'number touches a word');
+}
+
+// The uuid of cql that starts at i, or undefined. Right after a "-" the server may read the sign and the first digits as
+// one number, and the rest as other words, so there it is refused, as is one that touches a word.
+function uuidAt(text, i, dialect) {
+  const uuid = dialect === 'cql' ? matchAt(UUID_AT, text, i) : undefined;
+  if (uuid === undefined) return undefined;
+  if (text[i - 1] === '-') {
+    throw new AllowError('a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them', 'sign touches a uuid');
+  }
+  const word = matchAt(WORD_AT, text, i + uuid.length);
+  if (word !== '') refuseTouching(text, i, { number: uuid, word }, dialect);
+  return uuid;
 }
 
 function refuseComment(dialect, versioned) {
   if (versioned) {
     throw new AllowError('a comment is not allowed; mysql runs the text of a /*! comment as SQL', 'comment');
   }
-  throw new AllowError(`a comment is not allowed in a ${dialect} statement`, 'comment');
+  throw new AllowError(`a comment is not allowed in ${ONE_LINE[dialect] ?? `a ${dialect} statement`}`, 'comment');
 }
 
 // The words of text. rule is true for a rule of the allow list, where \* and ... are rule words. starts, when given,
@@ -167,21 +266,23 @@ function scan(text, dialect, rule, starts = []) {
 // The words of text, for scan.
 function scanWords(text, dialect, rule, starts) {
   const words = [];
+  const signs = NAME_SIGNS[dialect] ?? { first: WORD_FIRST, sign: WORD_CHAR };
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
     const next = text[i + 1];
     if (!SPACES.includes(ch)) starts[words.length] = i;
-    if (DIGIT.test(ch) || (ch === '.' && DIGIT.test(next))) checkNumber(text, i, dialect);
+    const uuid = uuidAt(text, i, dialect);
+    if (uuid === undefined && (DIGIT.test(ch) || (ch === '.' && DIGIT.test(next)))) checkNumber(text, i, dialect);
     if (SPACES.includes(ch)) {
       i += 1;
     } else if (QUOTES[dialect].includes(ch)) {
       const end = quotedEnd(text, i, dialect);
       words.push(text.slice(i, end));
       i = end;
-    } else if (WORD_CHAR.test(ch)) {
-      let j = i;
-      while (j < text.length && WORD_CHAR.test(text[j])) j += 1;
+    } else if (matchAt(signs.first, text, i) !== undefined) {
+      let j = i + (uuid?.length ?? 0);
+      while (j < text.length && signs.sign.test(text[j])) j += 1;
       const word = text.slice(i, j).toLowerCase();
       const end = checkPrefix(text, word, j, dialect);
       words.push(word + text.slice(j, end));
@@ -192,12 +293,22 @@ function scanWords(text, dialect, rule, starts) {
       }
       words.push(LITERAL_STAR);
       i += 2;
+    } else if (dialect === 'cql' && text.startsWith(DOLLARS, i)) {
+      const end = dollarEnd(text, i);
+      words.push(text.slice(i, end));
+      i = end;
+    } else if (ch === '$' && dialect === 'tsql') {
+      // The mark of money ($5), or the start of a variable of sqlcmd, $(NAME): a word that a rule can see.
+      words.push(ch);
+      i += 1;
+    } else if (dialect === 'oracle' && (ch === '$' || ch === '#')) {
+      throw new AllowError(`"${ch}" is allowed only inside a name or a quoted text`, 'sign outside a name');
     } else if (ch === '$') {
       if (dialect === 'postgres' && DOLLAR_QUOTE.test(text.slice(i))) {
         throw new AllowError('dollar-quoted text is not allowed: write a plain quoted string', 'dollar quote');
       }
       throw new AllowError('"$" is not allowed outside a quoted string', 'dollar sign');
-    } else if ((ch === '-' && next === '-') || (ch === '/' && next === '*') || (ch === '#' && dialect === 'mysql')) {
+    } else if ((ch === '-' && next === '-') || (ch === '/' && next === '*') || (ch === '#' && dialect === 'mysql') || (ch === '/' && next === '/' && dialect === 'cql')) {
       refuseComment(dialect, ch === '/' && dialect === 'mysql' && text[i + 2] === '!');
     } else if (rule && text.startsWith(REST, i)) {
       words.push(REST);
@@ -231,13 +342,32 @@ function readWords(text, dialect, rule) {
   return words;
 }
 
+// Refuses what a client program of ONE_LINE would cut in another way than the reader, or would never run: a line break
+// anywhere; a batch of cql that does not end with APPLY BATCH, for which cqlsh waits; and for sqlplus a "-" at the end,
+// which joins the next line, and a block of PL/SQL.
+function checkOneLine(text, words, dialect) {
+  if (ALL_LINE_ENDS.test(text)) {
+    throw new AllowError(`${ONE_LINE[dialect]} is one line: write it without a line break`, 'line break', text.search(ALL_LINE_ENDS));
+  }
+  if (dialect === 'cql' && words[0] === 'begin' && words.slice(-2).join(' ') !== 'apply batch') {
+    throw new AllowError('a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing', 'unfinished batch');
+  }
+  if (dialect === 'oracle' && words.at(-1) === '-') {
+    throw new AllowError('an oracle statement may not end with "-": sqlplus reads such a line as one that goes on', 'line continuation');
+  }
+  if (dialect === 'oracle' && PLSQL_START.test(words.slice(0, 7).join(' '))) {
+    throw new AllowError('a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run', 'plsql block');
+  }
+}
+
 // The words of one statement: unquoted words lower-cased, a quoted string or name one word as written, each
 // punctuation mark one word. Throws AllowError for what the reader refuses. A command of the mysql client is one line,
 // and the client reads the rest of the line as its arguments: a mysql statement whose first word is a client word may
 // hold no line break, whatever the rules say, so that a rule that names the word (use ...) covers no second line. On
 // one line the fixed list of the mysql kind judges the word, and a rule that names it passes it. A client word at the
 // start of a later line of another statement is judged as before: the client reads it there as part of the pending
-// statement. Only a line that starts with delimiter is refused (DELIMITER_LINE).
+// statement. Only a line that starts with delimiter is refused (DELIMITER_LINE). The other checks of a client program are
+// those of checkOneLine.
 export function readStatement(text, dialect) {
   const words = readWords(text, dialect, false);
   if (dialect === 'mysql' && MYSQL_CLIENT_WORDS.includes(words[0]) && LINE_ENDS.test(text)) {
@@ -246,6 +376,7 @@ export function readStatement(text, dialect) {
   if (dialect === 'mysql' && DELIMITER_LINE.test(text)) {
     throw new AllowError('a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it', 'client command line', text.search(DELIMITER_LINE) + DELIMITER_LINE.exec(text)[0].search(/d/i));
   }
+  if (Object.hasOwn(ONE_LINE, dialect)) checkOneLine(text, words, dialect);
   if (dialect === 'sqlite' && text.split('\n').some((line) => SQLITE_END_LINE.test(line))) {
     throw new AllowError('only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"', 'more than one statement');
   }
@@ -450,13 +581,15 @@ function signStarts(words, at) {
   return before === undefined || (PUNCTUATION.includes(before) && !CLOSERS.includes(before));
 }
 
-// How many words of the statement one value takes from at: a single-quoted string or a sqlite blob x'..' is 1; a
+// How many words of the statement one value takes from at: a single-quoted string, a sqlite blob x'..', a text of cql in
+// $$, a uuid, an N'..' of tsql and oracle or, with the dialect cql, a blob 0x.. is 1 (no other dialect gives such a word); a
 // number is an optional sign (see signStarts), digits, and an optional "." with digits, 1 to 4 words, the longest that
 // fits. 0 when no value starts there: a name, a keyword, a quoted name, a punctuation mark, a word such as 1e5 or 0x1f.
-export function valueLength(words, at) {
+export function valueLength(words, at, dialect) {
   const word = words[at];
   if (word === undefined) return 0;
-  if (word.startsWith("'") || word.startsWith("x'")) return 1;
+  if (["'", "x'", "n'", DOLLARS].some((mark) => word.startsWith(mark)) || UUID_WORD.test(word)) return 1;
+  if (dialect === 'cql' && BLOB_WORD.test(word)) return 1;
   let next = at;
   if (SIGNS.includes(word)) {
     if (!signStarts(words, at)) return 0;
@@ -472,14 +605,14 @@ export function valueLength(words, at) {
 // tried shorter), \* the SQL star, any other rule word that word; ... at the end takes the rest, and without it
 // nothing may be left over. null when the rule does not match, else for each word whether a rule word other than * and
 // ... took it: such a word is named by the rule.
-export function matchSqlWords(words, ruleWords) {
+export function matchSqlWords(words, ruleWords, dialect) {
   const open = ruleWords[ruleWords.length - 1] === REST;
   const fixed = open ? ruleWords.slice(0, -1) : ruleWords;
   const named = words.map(() => false);
   let at = 0;
   for (const ruleWord of fixed) {
     if (ruleWord === '*') {
-      const size = valueLength(words, at);
+      const size = valueLength(words, at, dialect);
       if (size === 0) return null;
       at += size;
     } else {
@@ -497,13 +630,13 @@ export function matchSqlWords(words, ruleWords) {
 // * is one value, and has only way 0.
 export function namedStatementWords(words, rule, dialect, way = 0) {
   if (isRegexRule(rule)) return matchNamed(words, rule, way);
-  return way === 0 ? matchSqlWords(words, splitRule(rule, dialect)) : null;
+  return way === 0 ? matchSqlWords(words, splitRule(rule, dialect), dialect) : null;
 }
 
 // A word rule against the words of a statement, as namedStatementWords matches it, without the naming: true when it
 // matches. The plain matcher of a block rule, which names nothing; blockRefusal never gives it a regex rule.
 export function matchStatementRule(words, rule, dialect) {
-  return matchSqlWords(words, splitRule(rule, dialect)) !== null;
+  return matchSqlWords(words, splitRule(rule, dialect), dialect) !== null;
 }
 
 // What a * of a rule is in the test of cover (ruleCovers of src/block.js): one value, which no word of the reader is,
@@ -706,19 +839,39 @@ function classCapitals(body, named) {
 }
 
 // The marks that open a quoted text of a statement in a pattern, with the mark that closes it: the quotes of the
-// dialect, and in sqlite an escaped "[" that ends at "]".
+// dialect, and in sqlite and tsql an escaped "[" that ends at "]". PAIR_MARK stands for the $$ of cql, or for the "]]"
+// inside a name of tsql, which ends nothing (patternMarks).
+const PAIR_MARK = '\uE000';
 const PATTERN_QUOTES = {
   postgres: { "'": "'", '"': '"' },
   mysql: { "'": "'", '"': '"', '`': '`' },
   sqlite: { "'": "'", '"': '"', '`': '`', '[': ']' },
+  cql: { "'": "'", '"': '"', [PAIR_MARK]: PAIR_MARK },
+  tsql: { "'": "'", '"': '"', '[': ']' },
+  oracle: { "'": "'", '"': '"' },
 };
+
+// A character class of a pattern.
+const CLASS = /\[(?:\\.|[^\]\\])*\]/.source;
+// The two characters of a pattern that are one mark in a dialect, among the parts that a pattern has.
+const PATTERN_PAIRS = {
+  cql: new RegExp(`(\\\\\\$\\\\\\$)|${CLASS}|\\\\.`, 'gs'),
+  tsql: new RegExp(`(\\\\?\\]\\\\?\\])|${CLASS}|\\\\.`, 'gs'),
+};
+
+// The source of a pattern with one character, PAIR_MARK, for each mark of two characters of the dialect.
+function patternMarks(source, dialect) {
+  const pairs = PATTERN_PAIRS[dialect];
+  return pairs === undefined ? source : source.replace(pairs, (part, pair) => (pair === undefined ? part : PAIR_MARK));
+}
 
 // Whether a regex rule's pattern writes a capital letter that only a quoted text can match: the reader makes every word
 // outside quotes lower case, and a pattern is matched with the letter case it writes. A capital counts outside a quoted
 // part that the pattern writes (from a quote mark of the dialect to the next one; "|" ends it), outside a group that
 // turns on the flag i, such as "(?i:", and outside a negated class "[^...]"; a class counts when it holds a capital and
 // not its small letter. An escape that stands for a class or a place, such as \S, \W, \D or \B, is no letter.
-export function patternCapitals(source, dialect) {
+export function patternCapitals(pattern, dialect) {
+  const source = patternMarks(pattern, dialect);
   const named = /\(\?<[^=!]/.test(source);
   const quotes = PATTERN_QUOTES[dialect];
   const folded = [false];
@@ -767,8 +920,6 @@ export function patternCapitals(source, dialect) {
   return false;
 }
 
-// A character class of a pattern.
-const CLASS = /\[(?:\\.|[^\]\\])*\]/.source;
 // A quoted part that a pattern writes, with the mark that opens it and the one that closes it, each escaped or not; "|"
 // ends it. An open "[" is always escaped, or it opens a class.
 const quotedPart = ([open, close]) => `\\\\${open === '[' ? '' : '?'}\\${open}(?:${CLASS}|\\\\(?!\\${close}).|[^\\${close}|\\\\])*(?:\\\\?\\${close})?`;
@@ -777,6 +928,7 @@ const quotedPart = ([open, close]) => `\\\\${open === '[' ? '' : '?'}\\${open}(?
 // run that starts with a digit, without a last character that may be left out.
 const NUMBER_NAME_PARTS = Object.fromEntries(Object.entries(PATTERN_QUOTES).map(([dialect, quotes]) => [dialect, new RegExp([
   ...Object.entries(quotes).map(quotedPart),
+  ...(dialect === 'cql' ? [`${UUID}(?![0-9a-z_])`] : []),
   `(?:${CLASS}|\\\\[^\\Wbfnrstv]|[A-Za-z_])(?:[\\w*+?)]|\\{[0-9,]*\\})*`,
   '\\\\.',
   '\\{[0-9,]*\\}',
@@ -788,13 +940,14 @@ const NUMBER_NAME_PARTS = Object.fromEntries(Object.entries(PATTERN_QUOTES).map(
 // letter, a digit, a class or an escape such as \S right before them, they are the rest of a longer name, or a quote
 // may stand there. A "." is no such sign, so regex(.*2fa_codes.*) counts, though it matches the quoted name too.
 export function patternNumberName(source, dialect) {
-  return [...source.matchAll(NUMBER_NAME_PARTS[dialect])].some(([, run]) => run !== undefined && touchedNumber(run, 0) !== undefined);
+  return [...patternMarks(source, dialect).matchAll(NUMBER_NAME_PARTS[dialect])]
+    .some(([, run]) => run !== undefined && touchedNumber(run, 0, dialect) !== undefined);
 }
 
-// The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A sqlite name
-// in square brackets has no escape; a lone "[" is the postgres mark, not a name.
+// The name a word stands for: a quoted name without its quotes, a doubled quote made single, lower case. A tsql name in
+// square brackets has "]]" for "]"; a sqlite one has no escape and never holds it. A lone "[" is a mark, not a name.
 export function plainName(word) {
-  if (word[0] === '[' && word.length > 1) return word.slice(1, -1).toLowerCase();
+  if (word[0] === '[' && word.length > 1) return word.slice(1, -1).replaceAll(']]', ']').toLowerCase();
   if (!NAME_QUOTES.includes(word[0])) return word;
   return word.slice(1, -1).replaceAll(word[0] + word[0], word[0]).toLowerCase();
 }
@@ -841,6 +994,32 @@ export function heldStart(words) {
 // The indexes [i, i + 1] of each word of firsts that a word of seconds directly follows.
 export function pairsAt(words, firsts, seconds) {
   return words.flatMap((word, i) => (firsts.includes(word) && seconds.includes(words[i + 1]) ? [[i, i + 1]] : []));
+}
+
+// The words that begin a statement of T-SQL which is not a plain read, or that run or open something inside one.
+export const TSQL_STATEMENT_WORDS = [
+  'insert', 'update', 'delete', 'merge', 'into', 'exec', 'execute', 'drop', 'create', 'alter', 'truncate', 'use', 'set', 'declare', 'begin', 'commit',
+  'rollback', 'save', 'shutdown', 'kill', 'dbcc', 'backup', 'restore', 'deny', 'grant', 'revoke', 'waitfor', 'enable', 'disable', 'throw', 'raiserror',
+  'print', 'if', 'while', 'goto', 'return', 'open', 'close', 'fetch', 'bulk', 'reconfigure', 'checkpoint', 'openrowset', 'openquery', 'opendatasource',
+  'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load',
+];
+
+// The indexes [i] of each word of a tsql statement that may begin a statement, at any place outside quotes, as T-SQL
+// needs no ";" between two statements. A word that is only a part of its statement (the SET of UPDATE, the FETCH of
+// OFFSET) or a column counts too, also after a ".": in "select 1. kill 5" the "." belongs to the number.
+export function tsqlStatementsAt(words) {
+  return words.flatMap((word, i) => (TSQL_STATEMENT_WORDS.includes(word) ? [[i]] : []));
+}
+
+// The indexes [i, i + 1] of each FOR UPDATE of an oracle statement, which locks the rows that it reads.
+export function forUpdateAt(words) {
+  return pairsAt(words, ['for'], ['update']);
+}
+
+// The indexes [i, i + 1] of each WITH FUNCTION or WITH PROCEDURE of an oracle statement, PL/SQL code that the statement
+// brings with it. At its start the reader refuses it (PLSQL_START); this finds it anywhere, as in a query in brackets.
+export function inlineRoutineAt(words) {
+  return pairsAt(words, ['with'], ['function', 'procedure']);
 }
 
 // Each function called (a word followed by "(") whose plain name, alone or after its schema and a dot, is one of names
