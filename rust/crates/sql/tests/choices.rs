@@ -12,6 +12,8 @@ use std::time::Duration;
 
 #[path = "common/client.rs"]
 mod client;
+#[path = "choices/relay.rs"]
+mod relay;
 use client::{Client, target};
 
 const PASSWORD: &str = "pa\"ss word";

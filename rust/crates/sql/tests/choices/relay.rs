@@ -1,4 +1,3 @@
-//! NOT COMPILED YET: it needs the dev-dependencies rustls and tokio-rustls, then `mod relay;` in choices.rs.
 //! test/sql-service-relay.test.js: the local relay of a kind whose client cannot check a certificate, with a TLS server
 //! of the certificates of `ksp-base`.
 
@@ -36,7 +35,10 @@ fn certificates() -> Value {
 }
 
 fn pem(name: &str, part: &str) -> String {
-    certificates()["certificates"][name][part].as_str().expect("a PEM").to_owned()
+    certificates()["certificates"][name][part]
+        .as_str()
+        .expect("a PEM")
+        .to_owned()
 }
 
 /// A TLS server with the certificate `name` that answers the first bytes with "pong " and them, and closes.
@@ -58,7 +60,9 @@ async fn server(name: &str) -> u16 {
             let (socket, _) = listener.accept().await.unwrap();
             let acceptor = acceptor.clone();
             tokio::spawn(async move {
-                let Ok(mut tls) = acceptor.accept(socket).await else { return };
+                let Ok(mut tls) = acceptor.accept(socket).await else {
+                    return;
+                };
                 let mut said = [0; 4];
                 if tls.read_exact(&mut said).await.is_ok() {
                     tls.write_all(&[b"pong ", &said[..]].concat()).await.ok();
@@ -142,10 +146,7 @@ impl World {
         let decided = kind(RELAYED).decide(&with.target, &json!("select 1"), &Env::new());
         let mut ctx = self.client.call_ctx(&self.secrets, &input, &with);
         ctx.time_limit = time;
-        kind(RELAYED)
-            .perform(&with.target, &decided, ctx)
-            .await
-            .expect("a run")
+        kind(RELAYED).perform(&with.target, &decided, ctx).await.expect("a run")
     }
 
     async fn call(&self, target: &Object, input: &str) -> ksp_base::traits::Performed {
@@ -153,7 +154,10 @@ impl World {
     }
 
     /// Open, its lines, and the doctor check.
-    async fn open_and_doctor(&self, target: &Object) -> (Result<Opened, String>, Vec<String>, ksp_base::traits::Checkup) {
+    async fn open_and_doctor(
+        &self,
+        target: &Object,
+    ) -> (Result<Opened, String>, Vec<String>, ksp_base::traits::Checkup) {
         self.client.said.lock().unwrap().clear();
         let open = kind(RELAYED)
             .open(target, self.client.open_ctx(&self.secrets))
@@ -161,9 +165,7 @@ impl World {
             .map_err(|e| e.error);
         let said = self.client.said.lock().unwrap().clone();
         let entry = opened(&self.client, target, json!({"program": self.client.program}));
-        let check = kind(RELAYED)
-            .doctor(self.client.check_ctx(&self.secrets, &entry))
-            .await;
+        let check = kind(RELAYED).doctor(self.client.check_ctx(&self.secrets, &entry)).await;
         (open, said, check)
     }
 
@@ -192,7 +194,12 @@ async fn the_client_talks_to_a_loopback_port_of_the_call_which_closes_with_it() 
     let world = World::new();
     let port = server("address").await;
     let done = world.call(&world.target("127.0.0.1", port, json!({})), "ping 2").await;
-    assert_eq!((done.exit_code, done.stdout.as_str()), (Some(0), "pong ping\npong ping\n"), "{}", done.stderr);
+    assert_eq!(
+        (done.exit_code, done.stdout.as_str()),
+        (Some(0), "pong ping\npong ping\n"),
+        "{}",
+        done.stderr
+    );
     let relay = relay_port(&world);
     assert!(relay != port);
     assert!(TcpStream::connect(("127.0.0.1", relay)).await.is_err());
@@ -207,8 +214,14 @@ async fn a_certificate_that_does_not_verify_stops_the_call_before_the_client_sta
     assert_eq!((done.exit_code, done.stdout.as_str()), (Some(1), ""));
     assert!(done.stderr.contains("certificate"), "{}", done.stderr);
     let (open, said, check) = world.open_and_doctor(&target).await;
-    assert_eq!(open.map(drop), Err("the server's TLS certificate did not verify".to_owned()));
-    assert!(said[0].starts_with("the certificate was checked against the system's CAs"), "{said:?}");
+    assert_eq!(
+        open.map(drop),
+        Err("the server's TLS certificate did not verify".to_owned())
+    );
+    assert!(
+        said[0].starts_with("the certificate was checked against the system's CAs"),
+        "{said:?}"
+    );
     assert_eq!(check.detail, "the server's TLS certificate did not verify");
     assert_eq!(world.starts(), 0);
 }
@@ -218,13 +231,24 @@ async fn the_certificate_must_name_the_host_of_the_target_which_the_tunnel_does_
     let world = World::new();
     let port = server("direct").await;
     let named = world.target("web1.example.com", 1, json!({}));
-    let done = world.perform(&named, "ping 1", Some(port), Duration::from_secs(20)).await;
+    let done = world
+        .perform(&named, "ping 1", Some(port), Duration::from_secs(20))
+        .await;
     assert_eq!(done.stdout, "pong ping\n", "{}", done.stderr);
-    for (host, said) in [("db1.example.com", "Host: db1.example.com"), ("192.0.2.10", "IP: 192.0.2.10")] {
+    for (host, said) in [
+        ("db1.example.com", "Host: db1.example.com"),
+        ("192.0.2.10", "IP: 192.0.2.10"),
+    ] {
         let other = world.target(host, 1, json!({}));
-        let done = world.perform(&other, "ping 1", Some(port), Duration::from_secs(20)).await;
+        let done = world
+            .perform(&other, "ping 1", Some(port), Duration::from_secs(20))
+            .await;
         assert_eq!(done.exit_code, Some(1));
-        assert!(done.stderr.contains("certificate") && done.stderr.contains(said), "{}", done.stderr);
+        assert!(
+            done.stderr.contains("certificate") && done.stderr.contains(said),
+            "{}",
+            done.stderr
+        );
     }
     assert_eq!(world.starts(), 1);
 }
@@ -277,7 +301,10 @@ async fn a_ca_file_that_is_gone_fails_the_call() {
     let world = World::new();
     let port = server("address").await;
     let done = world
-        .call(&world.target("127.0.0.1", port, json!({"caFile": "/no/such/ca.pem"})), "ping 1")
+        .call(
+            &world.target("127.0.0.1", port, json!({"caFile": "/no/such/ca.pem"})),
+            "ping 1",
+        )
         .await;
     assert_eq!(done.exit_code, Some(1));
     assert!(done.stderr.contains("/no/such/ca.pem"), "{}", done.stderr);
@@ -308,7 +335,10 @@ async fn a_server_without_tls_is_named_by_open_the_doctor_check_and_a_call_with_
             (false, "the server does not offer TLS", Some(way.clone()))
         );
         let done = world.call(&target, "ping 1").await;
-        assert_eq!((done.exit_code, done.stderr), (Some(1), format!("the server does not offer TLS; {way}")));
+        assert_eq!(
+            (done.exit_code, done.stderr),
+            (Some(1), format!("the server does not offer TLS; {way}"))
+        );
     }
     assert_eq!(world.starts(), 0);
 }
@@ -318,13 +348,20 @@ async fn a_server_without_tls_has_no_way_out_to_prefer_where_the_kind_has_no_suc
     let world = World::new();
     let port = plain_server().await;
     let strict = Test {
-        tls: Some(Tls { modes: &["verify", "require"], by_default: "require", with_ca_file: "verify" }),
+        tls: Some(Tls {
+            modes: &["verify", "require"],
+            by_default: "require",
+            with_ca_file: "verify",
+        }),
         ..RELAYED
     };
     let target = plain_target(strict.clone(), json!({"host": "127.0.0.1", "port": port}));
     let open = kind(strict).open(&target, world.client.open_ctx(&world.secrets)).await;
     assert!(open.is_err());
-    assert_eq!(*world.client.said.lock().unwrap(), ["\"tls\" is \"require\", which needs TLS"]);
+    assert_eq!(
+        *world.client.said.lock().unwrap(),
+        ["\"tls\" is \"require\", which needs TLS"]
+    );
 }
 
 #[tokio::test]
