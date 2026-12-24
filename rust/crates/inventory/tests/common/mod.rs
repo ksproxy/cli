@@ -57,6 +57,9 @@ impl Recorded {
 }
 
 struct StandIn {
+    names: &'static Names,
+    // A kind of the owner: its base is the command kind.
+    own: bool,
     base: Arc<dyn Kind>,
     attrs: Value,
     recorded: Arc<Recorded>,
@@ -68,7 +71,7 @@ impl StandIn {
     }
 
     fn ask(&self, function: &str, arguments: Value) -> Option<Value> {
-        self.recorded.answer(self.base.names().key, function, &arguments)
+        self.recorded.answer(self.names.key, function, &arguments)
     }
 }
 
@@ -98,7 +101,29 @@ fn values(objects: &[Object]) -> Value {
 
 impl Kind for StandIn {
     fn names(&self) -> &'static Names {
-        self.base.names()
+        self.names
+    }
+    fn base_key(&self) -> &'static str {
+        if self.own { "command" } else { self.names.key }
+    }
+    fn own_kind(&self, name: &str, label: Option<&str>, _: Option<&str>, _: &Object) -> Option<Arc<dyn Kind>> {
+        let key = ksp_base::own::intern(name);
+        let label = label.map_or_else(|| ksp_base::own::default_label(name), str::to_owned);
+        let names = Names {
+            key,
+            flag: None,
+            label: ksp_base::own::intern(&label),
+            word: key,
+            noun: key,
+            count_noun: key,
+        };
+        Some(Arc::new(StandIn {
+            names: Box::leak(Box::new(names)),
+            own: true,
+            base: self.base.clone(),
+            attrs: self.attrs.clone(),
+            recorded: self.recorded.clone(),
+        }))
     }
     fn tool(&self) -> &'static Tool {
         self.base.tool()
@@ -218,14 +243,30 @@ impl Kind for StandIn {
     }
 }
 
-/// The kinds of `stand_ins` with the answers of the kinds of Node.
+/// The kinds of the recording, in its order, with the answers of the kinds of Node. One that `stand_ins` does not have
+/// takes the rest from the postgres stand-in, under its own name.
 pub fn kinds(attrs: &Value, recorded: &Arc<Recorded>) -> Kinds {
-    let wrapped = stand_ins::kinds().0.into_iter().map(|base| {
-        let attrs = attrs[base.names().key].clone();
-        assert!(!attrs.is_null(), "no kind {} in the recording", base.names().key);
+    let stand_ins = stand_ins::kinds();
+    let wrapped = attrs.as_object().expect("the kinds").iter().map(|(key, attrs)| {
+        let base = stand_ins.shared(key);
+        let names = match &base {
+            Some(base) => base.names(),
+            None => {
+                let postgres = stand_ins.by_key("postgres").expect("postgres").names();
+                let key = ksp_base::own::intern(key);
+                Box::leak(Box::new(Names {
+                    key,
+                    flag: Some(key),
+                    label: key,
+                    ..*postgres
+                }))
+            }
+        };
         let kind: Arc<dyn Kind> = Arc::new(StandIn {
-            base,
-            attrs,
+            names,
+            own: false,
+            base: base.unwrap_or_else(|| stand_ins.shared("postgres").expect("postgres")),
+            attrs: attrs.clone(),
             recorded: recorded.clone(),
         });
         kind
@@ -258,6 +299,7 @@ fn route_list(inventory: &Inventory, ids: &[(String, String)]) -> Value {
 
 /// Everything that can be asked of a checked inventory, in the order and the words of `outcomeOf` of make.mjs.
 pub fn outcome(inventory: &Inventory, kinds: &Kinds) -> Value {
+    let kinds = &inventory.kinds(kinds);
     let targets: Vec<(String, &Value)> = kinds
         .0
         .iter()
