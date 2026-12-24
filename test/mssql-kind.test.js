@@ -124,7 +124,7 @@ test('each tls gives sqlcmd its own options: none disables encryption, require s
   assert.deepEqual(await options({ tls: 'require' }), [['-N', 'true', '-C'], undefined]);
   assert.deepEqual(await options({ tls: 'verify' }), [['-N', 'true'], '/tmp/bundle.pem']);
   assert.deepEqual(await options({ caFile: '/etc/ca.pem' }), [['-N', 'true'], '/etc/ca.pem']);
-  assert.equal(mssql.openingMessage(one({})), 'agent_ro@db1.example.com:1433/orders, read-only, TLS off');
+  assert.equal(mssql.openingMessage(one({})), 'agent_ro@db1.example.com:1433/orders, read-only');
 });
 
 test('require adds -C, a tunnel dials the loopback address under the real name, a CA file goes in SSL_CERT_FILE', async () => {
