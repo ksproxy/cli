@@ -19187,7 +19187,7 @@ flowchart TD
 
 ## src/kinds/mssql/statements.js
 
-T-SQL needs no `;` between two statements, so a word that can begin one, found after the first word, passes only when a rule writes it out, unless it belongs to the first statement. `statementsAt` is `tsqlStatementsAt` without the words of an option hint (`hintUse`).
+T-SQL needs no `;` between two statements, so a word that can begin one, found after the first word, passes only when a rule writes it out, unless it belongs to the first statement. `statementsAt` is `tsqlStatementsAt` without the words of a hint: USE HINT and USE PLAN (`hintUse`), and MERGE right before JOIN.
 
 ### secondStatements and headOf
 
@@ -19199,14 +19199,15 @@ flowchart TD
     S4 --> S5["without ownWords of the head"]
 ```
 
-### ownWords, writeWords and definitionWords
+### ownWords, writeWords, definitionWords, databaseWords, roleWords, alterTableWords and dropWords
 
 ```mermaid
 flowchart TD
     O1{"ownWords: the head?"} -->|"insert, update, delete, merge"| W1["writeWords: the INTO of the output list, unless selectBetween"]
-    W1 --> W2["update: the first set; insert and merge: the INTO after it, or after top; merge: the words after the THEN of a WHEN clause"]
+    W1 --> W2["update: the first set, none of update statistics; insert and merge: an INTO after it or after top; merge: the words after the THEN of a WHEN clause"]
     O1 -->|"select or bracket"| O2["the first INTO, unless selectBetween"]
-    O1 -->|"create, alter"| D1["definitionWords: delete and update after on and their set; after alter table NAME the next action;<br/>the first set of alter database"]
+    O1 -->|"create, alter"| D1["definitionWords: the alter of create or alter; databaseWords; roleWords;<br/>for a table delete and update after on and their set, and alterTableWords"]
+    O1 -->|"drop"| P1["dropWords: the if of if exists after the kind of object"]
     O1 -->|"grant, revoke, deny"| O3["the names of PERMISSIONS before on, to or from"]
     O1 -->|"else"| O4["none"]
 ```

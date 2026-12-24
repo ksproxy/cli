@@ -141,22 +141,26 @@ Here `crm-db-rw` allows `update ...`. Its `SET` belongs to the `UPDATE`, so the 
 - **A column named like such a word** is written in brackets: `update dbo.shops set [open] = 1`.
 - **A second `SELECT` passes,** since it cannot be told from a subquery. So `select * from dbo.a ...` also allows `select * from dbo.a select * from dbo.b`.
 - **The words are those** of the [list below](#what-a-read-only-target-refuses), without `NEXT VALUE FOR`.
-- **Option hints pass:** `option (use hint (...))` and `option (use plan ...)`.
+- **Hints pass:** `option (use hint (...))`, `option (use plan ...)` and `merge join`.
+- **The body** of a new procedure, function or trigger is written out in the rule, as is `backup ... to disk`.
 
 <details>
 <summary>The words that belong to a first statement</summary>
 
 | The statement | These words pass with it |
 |---|---|
-| `update` | the first `set`; the `into` of its `output` list |
+| `update` | the first `set`, but none of `update statistics`; the `into` of its `output` list |
 | `insert` | the first `into`; the `into` of its `output` list |
 | `delete` | the `into` of its `output` list |
 | `merge` | `into`; `update`, `insert` and `delete` right after the `then` of a `when` clause; the `set` of that `update` |
 | `select` | `into`, before any other `select` |
 | `with` | the `insert`, `update`, `delete` or `merge` after the list, and its words |
 | `create table`, `alter table` | `delete` and `update` after `on`, and the `set` after them |
-| `alter table` | the `add`, `drop`, `alter`, `enable` or `disable` right after the name |
-| `alter database` | the first `set` |
+| `alter table` | the `add`, `drop`, `alter`, `enable` or `disable` right after the name; `set (...)`; `if` in `drop column if exists` and `drop constraint if exists`; `add` or `drop` of a column property, such as `persisted` |
+| `alter database` | the `set` right after the name, or after `scoped configuration` (`for secondary`) |
+| `alter role`, `alter server role` | `add` or `drop` before `member` |
+| `create or alter` | `alter`, before `view`, `procedure`, `function` or `trigger` |
+| `drop` | `if`, in `if exists` right after the kind of object |
 | `grant`, `revoke`, `deny` | the permissions before `on`, `to` or `from` |
 
 `exec` is a word of no statement: a rule writes it out, also after `insert into`. A rule that allows `exec` or `sp_executesql` with `...` lets the text inside run as SQL, whatever it holds.

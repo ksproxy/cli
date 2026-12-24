@@ -488,3 +488,71 @@ test('a server without encryption skips a target with tls require or verify', as
   }
   assert.equal((await mssql.open(one({ host: 'plain.example.com' }), ctxOf(world()))).ok, true);
 });
+
+test('IF EXISTS right after DROP and its object, or after DROP COLUMN or CONSTRAINT, is part of that statement', () => {
+  runs('drop ...', 'drop table if exists t', 'drop view if exists dbo.v', 'drop procedure if exists p', 'drop external table if exists t', 'drop index if exists ix on t');
+  runs('alter ...', 'alter table t drop column if exists c', 'alter table t drop constraint if exists k');
+  refusedFor('drop ...', 'drop', 'drop table if exists t drop table u');
+  refusedFor('drop ...', 'if', 'drop table t if exists (select 1) select 2', 'drop table if exists t if exists (select 1) select 2', 'drop table t if 1 = 1 select 1');
+  refusedFor('alter ...', 'if', 'alter table t add c int if exists (select 1) select 2', 'alter table t drop column c if exists (select 1) select 2');
+  refusedFor('select ...', 'if', 'select 1 if exists (select 1) select 2');
+});
+
+test('a second SET is not that of UPDATE STATISTICS or of ALTER DATABASE', () => {
+  refusedFor('update ...', 'set', 'update statistics dbo.u set context_info 0x99', 'update statistics dbo.u with fullscan set context_info 0x99');
+  runs('update ...', 'update statistics dbo.u');
+  runs('alter database ...', 'alter database d set recovery simple', 'alter database current set recovery simple', 'alter database scoped configuration set maxdop = 1', 'alter database scoped configuration for secondary set maxdop = 1', 'alter database scoped configuration clear procedure_cache');
+  refusedFor('alter database ...', 'set', 'alter database scoped configuration clear procedure_cache set context_info 0x99', 'alter database d collate latin1_general_bin set context_info 0x99');
+});
+
+test('only INTO is exempt right after INSERT or MERGE', () => {
+  refusedFor('insert ...', 'openquery', "insert openquery (srv, 'select a from t') values (1)", "insert top (1) openquery (srv, 'q') values (1)");
+  refusedFor('insert ...', 'openrowset', "insert openrowset ('p', 's', 'q') values (1)");
+});
+
+test('MERGE right before JOIN is a join hint, on a read-only target too', () => {
+  for (const statement of ['select * from a inner merge join b on a.x = b.x', 'select * from a left merge join b on a.x = b.x', 'select * from a join b on a.x = b.x option (merge join)']) {
+    runs('select ...', statement);
+    assert.equal(allowed(statement).allowed, true, statement);
+  }
+  refusedFor('select ...', 'merge', 'select * from a inner merge join b on a.x = b.x merge into c using d on 1 = 1 when matched then delete;');
+  refusedFor('select ...', 'drop', 'select * from a option (merge join) drop table t');
+});
+
+test('more words that belong to an ALTER or CREATE, each with a second statement behind it that is refused', () => {
+  for (const [rule, statement] of [
+    ['alter ...', 'alter role r add member u'],
+    ['alter ...', 'alter role r drop member u'],
+    ['alter ...', 'alter server role r add member u'],
+    ['alter ...', 'alter table shop..t add c int'],
+    ['alter ...', 'alter table t set (system_versioning = off)'],
+    ['alter ...', 'alter table t alter column a add persisted'],
+    ['alter ...', 'alter table t alter column a drop persisted'],
+    ['alter ...', 'alter table t alter column a add rowguidcol'],
+    ['alter ...', 'alter table t alter column a drop not for replication'],
+    ['alter ...', 'alter table t alter column a add sparse'],
+    ['alter ...', "alter table t alter column a add masked with (function = 'default()')"],
+    ['alter ...', 'alter table t alter column a drop hidden'],
+    ['create ...', 'create or alter view v as select 1 as a'],
+    ['create ...', 'create or alter procedure p as select 1'],
+    ['create ...', 'create or alter function f () returns int as return 1'],
+    ['create ...', 'create or alter trigger tr on t after update as select 1'],
+  ]) {
+    // A RETURN in a body and the UPDATE of AFTER UPDATE are words of the module, which a rule writes out (below).
+    if (statement.includes(' as return ') || statement.includes('after update')) continue;
+    runs(rule, statement);
+    refusedFor(rule, 'drop', `${statement} drop table u`);
+  }
+  // The body of a trigger or a procedure, and a backup, are written out by the rule.
+  refusedFor('create ...', 'insert', 'create trigger tr on t after insert as select 1');
+  refusedFor('create ...', 'set', 'create procedure p as set nocount on');
+  refusedFor('create ...', 'return', 'create or alter function f () returns int as return 1');
+  refusedFor('create ...', 'update', 'create or alter trigger tr on t after update as select 1');
+  refusedFor('alter ...', 'set', 'alter table t rebuild set context_info 0x99', 'alter table t set context_info 0x99');
+  refusedFor('alter ...', 'add', 'alter role r rename to s add member u', 'alter table t alter column a int add persisted');
+});
+
+test('a DELETE or a SET away from its place is refused', () => {
+  refusedFor('create ...', 'delete', 'create table n (a int) delete from t');
+  refusedFor('merge ...', 'set', 'merge into t using u on t.a = u.a when matched then delete set context_info 0x99');
+});
