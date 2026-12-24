@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
+
 const KEY: &str = "abababababababababababababababababababababababababababababababab";
 const AT: &str = "1:2:3";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
@@ -860,13 +863,13 @@ async fn a_dropped_server_ends_the_open_tabs_and_closes_the_state_once() {
     let mut a = Tab::open(&server).await;
     let mut b = Tab::open(&server).await;
     until(|| server.tabs() == 2).await;
-    let port = server.port();
+    let listened = ports::Listening::at(server.port());
     drop(server);
     a.end().await;
     b.end().await;
     until(|| state.closed.load(Ordering::SeqCst) == 1).await;
-    // Nothing listens there any more.
-    while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+    // Nothing of the server listens any more.
+    while !listened.is_shut() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(state.closed.load(Ordering::SeqCst), 1);

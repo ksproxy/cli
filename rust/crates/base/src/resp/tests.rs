@@ -7,6 +7,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
+// One copy for each test file that asks for a port: the locks keep them apart.
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../start/tests/support/ports.rs"]
+mod ports;
+
 fn bytes_of(value: &Value) -> Vec<u8> {
     answers::bytes(value).expect("bytes")
 }
@@ -708,9 +713,7 @@ async fn a_refused_auth_or_select_ends_the_call_with_a_fixed_text() {
 
 #[tokio::test]
 async fn a_server_that_cannot_be_reached_closes_early_or_resets_fails_with_a_fixed_text() {
-    let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed_port = probe.local_addr().unwrap().port();
-    drop(probe);
+    let closed_port = ports::free_port();
     let unreachable = failed("the server could not be reached\n");
     assert_eq!(call(closed_port).run().await, unreachable);
     let refuse: Connect<'_> = Box::new(|| Box::pin(async { Err(std::io::Error::other("bad")) }));

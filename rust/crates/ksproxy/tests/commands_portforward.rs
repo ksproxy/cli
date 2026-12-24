@@ -17,6 +17,11 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::free_port;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FAKE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ssh/tests/common/fake-ssh.sh");
 
@@ -101,11 +106,6 @@ fn ping(port: u16) -> String {
     let mut answer = [0_u8; 5];
     stream.read_exact(&mut answer).unwrap();
     String::from_utf8_lossy(&answer).into_owned()
-}
-
-fn free_port() -> u16 {
-    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    taken.local_addr().unwrap().port()
 }
 
 // The ports reports and reports-api of one new cluster behind a new ssh server.

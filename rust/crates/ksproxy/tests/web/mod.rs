@@ -181,6 +181,28 @@ pub fn wait<T>(mut check: impl FnMut() -> Option<T>) -> Option<T> {
 const ANSWER: Duration = Duration::from_secs(20);
 
 // What a request to the page gets, read until it holds `enough`.
+/// Waits until the page with this key answers at its port no more. Not until nothing does: the system chose the port and
+/// can give it to another test at once, and no other server answers to this key with the headers of the page.
+pub fn gone(port: u16, key: &str) -> bool {
+    wait(|| (!answers(port, key)).then_some(())).is_some()
+}
+
+fn answers(port: u16, key: &str) -> bool {
+    let Ok(mut socket) = TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    socket.set_read_timeout(Some(ANSWER)).unwrap();
+    let text =
+        format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\nConnection: close\r\n\r\n");
+    let mut answer = Vec::new();
+    // What breaks off is no answer; what came before it still counts.
+    if socket.write_all(text.as_bytes()).is_ok() {
+        let _ = socket.read_to_end(&mut answer);
+    }
+    let answer = String::from_utf8_lossy(&answer);
+    answer.starts_with("HTTP/1.1 200") && answer.contains("require-trusted-types-for")
+}
+
 pub fn get(port: u16, path: &str, key: &str, enough: &str) -> String {
     let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
     socket.set_read_timeout(Some(Duration::from_millis(500))).unwrap();

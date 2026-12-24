@@ -5,11 +5,10 @@
 mod web;
 
 use std::io::{BufRead, BufReader};
-use std::net::TcpStream;
 use std::process::Stdio;
 
 use ksp_base::{exec, js, started};
-use web::{Start, World, get, wait};
+use web::{Start, World, get, gone, wait};
 
 #[test]
 #[ignore = "Root: needs all four parts of wave 2"]
@@ -45,6 +44,5 @@ fn start_killed_takes_the_real_page_with_it() {
     // kill -9: start can do nothing for its page.
     start.child.kill().unwrap();
     start.child.wait().unwrap();
-    let gone = wait(|| TcpStream::connect(("127.0.0.1", port)).is_err().then_some(()));
-    assert!(gone.is_some(), "the page outlived start");
+    assert!(gone(port, &key), "the page outlived start");
 }

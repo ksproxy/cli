@@ -129,14 +129,7 @@ async fn a_key_and_a_kubeconfig_from_a_source_are_private_files_of_their_ssh_and
     let mut world = World::new();
     let (keys, configs) = (world.at("keys"), world.at("configs"));
     let (ssh, kubectl) = recording(&world, &keys, &configs);
-    let ports: Vec<u16> = {
-        let held: Vec<std::net::TcpListener> = (0..2)
-            .map(|_| std::net::TcpListener::bind("127.0.0.1:0").expect("a port"))
-            .collect();
-        held.iter()
-            .map(|one| one.local_addr().expect("a port").port())
-            .collect()
-    };
+    let ports = crate::ports::ports(2);
     world.inventory(json!({ "portforwards": {
         "ssh": [{ "name": "orders", "host": "bastion1.example.com", "to": "db1.example.com:5432", "localPort": ports[0],
             "credentials": { "identityFile": { "from": "env", "key": "HOP_KEY" } } }],
@@ -216,10 +209,7 @@ async fn a_key_and_a_kubeconfig_from_a_source_are_private_files_of_their_ssh_and
 #[tokio::test(flavor = "multi_thread")]
 async fn a_source_without_a_value_skips_its_port_without_a_path_and_leaves_no_file() {
     let mut world = World::new();
-    let ports = {
-        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-        held.local_addr().expect("a port").port()
-    };
+    let ports = crate::ports::free_port();
     world.inventory(
         json!({ "portforwards": { "ssh": [{ "name": "orders", "host": "bastion1.example.com",
         "to": "db1.example.com:5432", "localPort": ports,
@@ -255,10 +245,7 @@ async fn doctor_writes_its_private_files_in_a_folder_of_its_own_removes_them_and
     let mut world = World::new();
     let (keys, configs) = (world.at("keys"), world.at("configs"));
     let (ssh, kubectl) = recording(&world, &keys, &configs);
-    let port = {
-        let held = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-        held.local_addr().expect("a port").port()
-    };
+    let port = crate::ports::free_port();
     let env = |key: &str| json!({ "identityFile": { "from": "env", "key": key } });
     world.inventory(json!({ "targets": {
         "ssh": [{ "name": "web1", "host": "web1.example.com", "allow": ["uptime"], "credentials": env("SHOP_KEY") }],

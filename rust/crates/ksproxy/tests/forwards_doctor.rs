@@ -12,6 +12,11 @@ use std::time::{Duration, Instant};
 use ksp_base::{Env, exec, js};
 use serde_json::{Value, json};
 
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::ports;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures");
 const VAR: &str = "PF_CLUSTER_REDIS_PASSWORD";
@@ -155,15 +160,6 @@ fn pong() -> u16 {
         let _ = socket.write_all(b"PONG\n");
         while matches!(socket.read(&mut [0; 256]), Ok(1..)) {}
     })
-}
-
-fn ports(count: usize) -> Vec<u16> {
-    let held: Vec<TcpListener> = (0..count)
-        .map(|_| TcpListener::bind("127.0.0.1:0").expect("a port"))
-        .collect();
-    held.iter()
-        .map(|l| l.local_addr().expect("an address").port())
-        .collect()
 }
 
 fn service_of(api: &mut Value, ns: &str, name: &str, port: u16) {

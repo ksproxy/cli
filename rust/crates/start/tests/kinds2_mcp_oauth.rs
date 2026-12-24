@@ -17,6 +17,8 @@ mod mcp_http;
 #[path = "../../mcpkind/tests/common/owner.rs"]
 #[allow(dead_code)]
 mod owner;
+#[path = "support/ports.rs"]
+mod ports;
 #[path = "said_support/mod.rs"]
 mod said_support;
 #[path = "support/session.rs"]
@@ -548,6 +550,7 @@ async fn a_stop_while_the_login_waits_for_the_browser_ends_the_start_and_nothing
     let redirect = redirect.expect("a redirect").replace("%3A", ":").replace("%2F", "/");
     let port = redirect.rsplit(':').next().and_then(|rest| rest.split('/').next());
     let port: u16 = port.and_then(|port| port.parse().ok()).expect("a port");
+    let listener = ports::Listening::at(port);
     let stopped = Instant::now();
     run.signals.send(Signal::Interrupt);
     let (code, _, err) = run.ended().await;
@@ -560,8 +563,8 @@ async fn a_stop_while_the_login_waits_for_the_browser_ends_the_start_and_nothing
         .filter(|file| file.ends_with(".lock"))
         .collect();
     assert!(locks.is_empty(), "{locks:?}");
-    // The port of the answer of the browser is free again.
-    drop(std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port"));
+    // The listener for the answer of the browser is closed. Its port, which the system chose, can be another test's now.
+    assert!(listener.is_shut(), "{port}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

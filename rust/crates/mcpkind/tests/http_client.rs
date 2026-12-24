@@ -4,6 +4,8 @@ mod common {
     pub mod http;
     pub mod mcp;
 }
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
 
 use common::mcp::*;
 use ksp_base::http::NodeFetch;
@@ -1760,10 +1762,7 @@ async fn a_server_out_of_reach_gives_a_reason_from_the_fixed_list() {
         });
         url
     };
-    let closed = {
-        let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
-        format!("http://{}/mcp", probe.local_addr().expect("an address"))
-    };
+    let closed = format!("http://127.0.0.1:{}/mcp", ports::free_port());
     assert_eq!(reason_of(closed).await, ": the connection was refused");
     assert_eq!(
         reason_of("http://nonexistent.invalid/mcp".to_owned()).await,
