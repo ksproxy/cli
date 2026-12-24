@@ -66,7 +66,7 @@ fn run(world: &World, list: &str) -> Running {
         .args(["--exact", "expose_process::the_process", "--nocapture", "--quiet"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(std::fs::File::create(world.at("expose.err")).unwrap());
     let mut child = started::spawn_alone(|| command.spawn()).unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap());
     let mut said = String::new();
@@ -99,6 +99,51 @@ impl Running {
         }
         panic!("it does not end");
     }
+}
+
+// All that tells why an expose still runs: how far its end came, who holds its pipes, and where it waits.
+fn state_of(pid: u32, world: &World) -> String {
+    let file = |at: &str| std::fs::read_to_string(world.at(at)).unwrap_or_else(|error| error.to_string());
+    let ran = |program: &str, args: &[&str]| {
+        let mut command = exec::command(program, &world.env);
+        command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let out = started::spawn_alone(|| command.spawn()).and_then(Child::wait_with_output);
+        out.map_or_else(
+            |error| format!("{error}\n"),
+            |out| String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let id = pid.to_string();
+    let own = ran("lsof", &["-nP", "-p", &id]);
+    // The pipe of standard output: a Mac names both ends by two addresses, Linux by one number.
+    let columns = |line: &str| {
+        let words = line.split(' ').filter(|word| !word.is_empty());
+        words.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let mut lines = own.lines().map(columns);
+    let output = lines.find(|words| words.get(3).is_some_and(|fd| fd.starts_with('1')));
+    let ends: Vec<String> = output
+        .into_iter()
+        .flatten()
+        .filter_map(|word| match word.strip_prefix("->") {
+            Some(peer) => Some(peer.to_owned()),
+            None => word.starts_with("0x").then_some(word),
+        })
+        .collect();
+    let holders: Vec<String> = ran("lsof", &["-nP"])
+        .lines()
+        .filter(|line| ends.iter().any(|end| line.contains(end.as_str())))
+        .map(str::to_owned)
+        .collect();
+    format!(
+        "listen.json there: {}\nstderr: {}\nlog: {}\nits files:\n{own}holders of its standard output:\n{}\n{}{}",
+        world.exists("st/listen/listen.json"),
+        file("expose.err"),
+        file("st/logs/audit.log"),
+        holders.join("\n"),
+        ran("ps", &["-A", "-o", "pid,ppid,stat,command"]),
+        ran("sample", &[&id, "1"]),
+    )
 }
 
 fn gone(pid: i32) -> bool {
@@ -163,8 +208,21 @@ async fn a_pipe_that_is_closed_ends_it_with_1() {
     // copy of the reading end, and a write would still succeed.
     started::spawn_alone(|| running.out = None);
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
-    post(running.port, "/mcp", &running.token, &message).await;
-    assert_eq!(running.code().await, Some(1));
+    let answered = post(running.port, "/mcp", &running.token, &message).await;
+    assert_eq!(answered.map(|(status, _)| status), Some(200));
+    for _ in 0..2000 {
+        if running.child.try_wait().unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let ended = running.child.try_wait().unwrap();
+    assert!(
+        ended.is_some(),
+        "it does not end\n{}",
+        state_of(running.child.id(), &world)
+    );
+    assert_eq!(ended.and_then(|status| status.code()), Some(1));
     assert!(!world.exists("st/listen/listen.json"));
     assert_eq!(unexposed_rows(&world), 1);
 }

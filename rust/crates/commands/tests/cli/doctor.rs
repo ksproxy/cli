@@ -1290,10 +1290,14 @@ fn alone(name: &str) -> bool {
     let mut env = Env::from_process();
     env.insert(MARK.into(), name.into());
     let program = std::env::current_exe().unwrap();
-    let ran = ksp_base::exec::command(program.to_str().unwrap(), &env)
+    let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
+    command
         .args(["--exact", &format!("doctor::{name}"), "--nocapture"])
-        .output()
-        .unwrap();
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    // Under the lock of every spawn: forked beside one, it would hold its pipes until it runs.
+    let child = ksp_base::started::spawn_alone(|| command.spawn()).unwrap();
+    let ran = child.wait_with_output().unwrap();
     let out = String::from_utf8_lossy(&ran.stdout);
     assert!(
         ran.status.success() && out.contains("1 passed"),
