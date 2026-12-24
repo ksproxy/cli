@@ -466,6 +466,25 @@ async fn a_start_whose_stdout_fails_at_a_started_row_stops_with_output_closed() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_stdout_closes_while_a_call_runs_stops_at_its_result() {
+    let run = begin(Shape::default()).await;
+    let call = id16();
+    run.feed(&[start_of(&call, 1, "uptime")]);
+    run.term.shows("STARTED").await;
+    run.term.out.closed.store(true, Ordering::SeqCst);
+    run.feed(&[end_of(&call, 2, "uptime")]);
+    let (code, out, err) = run.term.ended().await;
+    assert_eq!(code, Ok(0));
+    assert!(
+        err.lines()
+            .any(|l| l.contains("CLOSING") && l.ends_with("output closed")),
+        "{err}"
+    );
+    assert!(!out.contains(" ok "), "nothing is written after the failure");
+    drop(run.world);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_call_without_a_call_id_is_a_row_with_a_blank_id() {
     let run = begin(Shape::default()).await;
     let mark = run.mark();
