@@ -463,3 +463,35 @@ async fn a_cluster_that_does_not_open_skips_its_targets_and_a_failed_reopen_of_t
     assert!(leftovers(&made.env).is_empty());
     assert_eq!(live.stop().await.0, Ok(0));
 }
+
+// Node has no such case: the values of the variables are held no longer once everything is open, so the key of the
+// tunnel of a cluster that is not picked, which no selected target lists, has to be kept for a reconnect of its port.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_key_from_a_variable_of_a_cluster_for_a_port_only_is_there_again_at_a_reconnect() {
+    let pod = json!([{"metadata": {"name": "cache-0"},
+        "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}}]);
+    let pods = pod.clone();
+    let mut made = Made::new(|inventory, api, ports| {
+        owner_port(inventory, "cache-ui", "cache.billing.svc:6379", ports[1]);
+        inventory["kubernetes"][0]["tunnel"] = json!({"host": "tunhost", "localPort": ports[2],
+            "remote": "127.0.0.1:6443", "credentials": {"identityFile": {"from": "env", "key": "TUNNEL_KEY"}}});
+        api["objects"][format!("{NS}/pods?labelSelector=app%3Dcache")] = json!([200, {"items": pods}]);
+    });
+    let keys = made.world.folder.at("keys");
+    made.env.insert("TUNNEL_KEY".into(), "made-up-tunnel-key".into());
+    made.env.insert("KSPROXY_FAKE_SSH_KEY_LOG".into(), keys.clone());
+    let run = made.start(&[], &["cache-ui"], |_| {});
+    run.begun().await;
+    let cache_port = made.ports[1];
+    assert_eq!(ask(cache_port, RESP_PING).expect("an answer"), "+PONG\r\n");
+    kill(forward_pid(&made.env, "k8s-dev"));
+    run.until("the DOWN line", |t| has(&t.err.text(), "its cluster does not answer"))
+        .await;
+    std::fs::remove_file(&keys).expect("the keys so far");
+    let (code, out, err) = reconnect(&made.env, "cache-ui").await;
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let given = std::fs::read_to_string(&keys).unwrap_or_default();
+    assert!(given.contains("made-up-tunnel-key"), "{given}");
+    assert!(!has(&run.err.text(), "made-up-tunnel-key"));
+    assert_eq!(run.stop().await.0, Ok(0));
+}

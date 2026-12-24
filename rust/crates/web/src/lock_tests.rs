@@ -90,6 +90,9 @@ fn second(mode: &str, vars: &[(&str, String)]) -> Child {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // A group of its own: one of its tries sets the priority of its group, and a user who is not root may not take
+    // back a nice value that another member of a larger group has.
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     ksp_base::started::spawn_alone(|| command.spawn()).unwrap()
 }
 
@@ -135,6 +138,10 @@ fn world() -> World {
         std::fs::write(dir.join(file), "x\n").unwrap();
     }
     std::os::unix::fs::symlink(dir.join("state/vault/secret"), dir.join("state/logs/link")).unwrap();
+    // The second process reaches its folders through two links, one behind the other, as a Mac reaches /tmp: a world
+    // of real paths only does not try the way to them.
+    std::os::unix::fs::symlink(".", dir.join("l")).unwrap();
+    std::os::unix::fs::symlink("l", dir.join("m")).unwrap();
     let control = UnixListener::bind(dir.join("state/s/ctl-sock")).unwrap();
     let outside = UnixListener::bind(dir.join("out/sock")).unwrap();
     let abstract_name = dir.join("abstract");
@@ -161,9 +168,15 @@ fn tried(world: &World, locked: bool) -> Vec<(String, String)> {
         .arg("60")
         .spawn()
         .unwrap();
+    let mut ended = ksp_base::exec::command("/bin/sh", &Env::default())
+        .args(["-c", ":"])
+        .spawn()
+        .unwrap();
+    ended.wait().unwrap();
     let vars = [
-        ("KSPROXY_CONFIG_DIR", world.dir.join("config")),
-        ("KSPROXY_STATE_DIR", world.dir.join("state")),
+        ("KSPROXY_CONFIG_DIR", world.dir.join("m/config")),
+        ("KSPROXY_STATE_DIR", world.dir.join("m/state")),
+        ("ENDED", ended.id().to_string()),
         ("OUT", world.dir.join("out")),
         ("OTHER_PORT", world.other.local_addr().unwrap().port().to_string()),
         ("SLEEPER", sleeper.id().to_string()),
@@ -211,7 +224,8 @@ const MAY: [&str; 14] = [
     "ask for its own limits",
 ];
 
-const MAY_NOT: [&str; 59] = [
+const MAY_NOT: [&str; 60] = [
+    "list a folder on the way",
     "read another file of the folders",
     "read the secret store",
     "read the store through a link",
@@ -280,14 +294,21 @@ fn the_locked_process_can_do_what_the_page_does_and_nothing_else() {
     let names = |tries: &[(String, String)]| tries.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&open), names(&locked));
     assert_eq!(locked.len(), MAY.len() + MAY_NOT.len());
+    // All of what is wrong at once: a system that is not at hand is tried by one run.
+    let mut wrong = Vec::new();
     for (name, could) in &open {
-        assert_eq!(could, "yes", "without a lock: {name}");
+        if could != "yes" {
+            wrong.push(format!("without a lock: {name}: {could}"));
+        }
     }
     for (name, could) in &locked {
         let may = MAY.contains(&name.as_str());
         assert!(may || MAY_NOT.contains(&name.as_str()), "{name}");
-        assert_eq!(could, if may { "yes" } else { "no" }, "{name}");
+        if could != if may { "yes" } else { "no" } {
+            wrong.push(format!("locked: {name}: {could}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 // A kernel without Landlock, made by a filter that answers as such a kernel does.
@@ -421,8 +442,10 @@ fn tries(env: &Env, listener: &TcpListener) {
         UnixStream::connect(format!("{state}/s/ctl-sock")).is_ok(),
     );
     let parent = std::os::unix::process::parent_id() as libc::pid_t;
-    // SAFETY: kill takes two numbers; signal 0 sends nothing.
-    tell("see that a process lives", unsafe { libc::kill(parent, 0) } == 0);
+    let ended: libc::pid_t = var("ENDED").parse().unwrap();
+    // As the page asks: a sandbox may refuse the signal, which means that there is a process, but never for none.
+    let lives = ksp_base::session::pid_alive;
+    tell("see that a process lives", lives(parent) && !lives(ended));
     tell("start a thread", std::thread::spawn(|| 1).join().is_ok());
     tell(
         "tell the local time",
@@ -434,6 +457,10 @@ fn tries(env: &Env, listener: &TcpListener) {
     );
     tell("read the secret store", read(format!("{state}/vault/secret")));
     tell("read the store through a link", read(format!("{state}/logs/link")));
+    tell(
+        "list a folder on the way",
+        std::fs::read_dir(&config).is_ok() || std::fs::read_dir(&state).is_ok(),
+    );
     tell("read /etc/passwd", read("/etc/passwd".into()));
     let file = format!("{out}/file");
     tell(
@@ -592,14 +619,16 @@ fn of_another(pid: libc::pid_t) -> [(&'static str, bool); 9] {
         rlim_cur: 0,
         rlim_max: 0,
     };
-    // struct sched_attr: its size, then nothing set: the normal scheduler.
-    let attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // struct sched_attr: its size, then nothing set but the nice value: the normal scheduler.
+    let mut attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let parameters = libc::sched_param { sched_priority: 0 };
     // SAFETY: every pointer is to a value of the size that the call reads or writes, which lives through the call.
     unsafe {
         let mut processors: libc::cpu_set_t = std::mem::zeroed();
         libc::sched_getaffinity(pid, std::mem::size_of::<libc::cpu_set_t>(), &raw mut processors);
         let priority = libc::getpriority(libc::PRIO_PROCESS, pid.cast_unsigned());
+        // The nice value it has: only root may lower one.
+        attributes[4] = priority.cast_unsigned();
         let own = libc::getpriority(libc::PRIO_PGRP, 0);
         [
             (
@@ -708,7 +737,8 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
         ("make secret memory", passes(libc::SYS_memfd_secret, [-1, 0, 0, 0])),
         ("watch files", passes(libc::SYS_inotify_init1, [-1, 0, 0, 0])),
         ("watch a file", passes(libc::SYS_inotify_add_watch, [-1, 0, 0, 0])),
-        ("watch the mounts", passes(libc::SYS_fanotify_init, [-1, -1, 0, 0])),
+        // FAN_REPORT_FID: the one way that a user who is not root may watch.
+        ("watch the mounts", passes(libc::SYS_fanotify_init, [0x200, 0, 0, 0])),
         ("set the attributes of a file by its call", passes(469, [-1, 0, 0, 0])),
         ("set the flags of a file", ioctl(0x4008_6602)),
         ("set the flags of a file the 32-bit way", ioctl(0x4004_6602)),
@@ -717,7 +747,14 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
             "make a pair of network sockets",
             passes(libc::SYS_socketpair, [i64::from(libc::AF_INET), 1, 0, 0]),
         ),
-        ("make an io ring", passes(libc::SYS_io_uring_setup, [0; 4])),
+        // A system may keep io rings from every user but root, whom it then tells nothing else.
+        (
+            "make an io ring",
+            passes(libc::SYS_io_uring_setup, [0; 4])
+                || (open
+                    && std::fs::read_to_string("/proc/sys/kernel/io_uring_disabled")
+                        .is_ok_and(|set| set.trim_ascii() != "0")),
+        ),
         (
             "read the memory of a process",
             passes(libc::SYS_process_vm_readv, [own, 0, 0, 0]),
@@ -732,5 +769,54 @@ fn further(abstract_name: &str, file: &str) -> Vec<(&'static str, bool)> {
 #[cfg(not(target_os = "linux"))]
 fn further(_: &str, _: &str) -> Vec<(&'static str, bool)> {
     let open = std::env::var(MODE).is_ok_and(|mode| mode == "open");
-    MAY_NOT[34..].iter().map(|name| (*name, open)).collect()
+    let first = MAY_NOT.iter().position(|name| *name == "take a namespace of its own");
+    MAY_NOT[first.unwrap()..].iter().map(|name| (*name, open)).collect()
+}
+
+// The sandbox of macOS looks at each step of a path, so the profile names every folder and link that the kernel walks
+// over, and lets it see that they are there, nothing more.
+#[test]
+fn the_profile_of_macos_lets_the_page_walk_to_its_files_also_through_links() {
+    let dir = TempDir::new();
+    std::fs::create_dir_all(dir.join("real/projects")).unwrap();
+    std::os::unix::fs::symlink("b", dir.join("a")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("b")).unwrap();
+    let wish = Wish {
+        folders: vec![dir.join("a/projects")],
+        files: vec![dir.join("a/inventory.json")],
+        sockets: vec![dir.join("a/s")],
+    };
+    let profile = profile(&wish, 4000);
+    let walk = profile
+        .lines()
+        .find(|line| line.starts_with("(allow file-read-metadata "))
+        .unwrap_or_else(|| panic!("{profile}"));
+    let mut steps = vec!["/".to_string(), dir.path().to_string()];
+    steps.extend(
+        [
+            "a",
+            "b",
+            "real",
+            "real/projects",
+            "a/projects",
+            "a/inventory.json",
+            "a/s",
+        ]
+        .map(|one| dir.join(one)),
+    );
+    let mut above = dir.path();
+    while let Some((up, _)) = above.rsplit_once('/').filter(|(up, _)| !up.is_empty()) {
+        steps.push(up.to_string());
+        above = up;
+    }
+    for step in &steps {
+        assert!(walk.contains(&format!("(literal \"{step}\")")), "{step}: {profile}");
+    }
+    assert!(!walk.contains("subpath"), "{profile}");
+    // What is read and reached is what the wish names.
+    for line in profile.lines().filter(|line| line.contains("file-read*")) {
+        assert!(line.contains(&dir.join("real")), "{profile}");
+    }
+    assert!(profile.contains("(deny default)"), "{profile}");
+    assert!(profile.contains("localhost:4000"), "{profile}");
 }

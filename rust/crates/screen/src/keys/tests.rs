@@ -4,6 +4,17 @@ use serde_json::{Value, json};
 
 use Key::*;
 
+// The keys as a list of the test's own, to compare them.
+fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
+    let (keys, state) = super::read_keys(text, state);
+    (keys.to_vec(), state)
+}
+
+fn flush_keys(state: &State) -> (Vec<Key>, State) {
+    let (keys, state) = super::flush_keys(state);
+    (keys.to_vec(), state)
+}
+
 fn name(key: &Key) -> Value {
     let text = match key {
         Up => "up",
@@ -22,14 +33,14 @@ fn name(key: &Key) -> Value {
         Space => "space",
         CtrlC => "ctrl-c",
         Sign(sign) => return sign.to_string().into(),
-        Paste(text) => return json!({ "paste": text }),
+        Paste(text) => return json!({ "paste": &**text }),
     };
     text.into()
 }
 
 fn answer(keys: Vec<Key>, state: State) -> Value {
     let keys: Vec<Value> = keys.iter().map(name).collect();
-    json!({"keys": keys, "state": {"pending": state.pending, "paste": state.paste, "text": state.text}})
+    json!({"keys": keys, "state": {"pending": &*state.pending, "paste": state.paste, "text": &*state.text}})
 }
 
 fn state_of(value: &Value) -> State {
@@ -37,9 +48,9 @@ fn state_of(value: &Value) -> State {
         return State::default();
     }
     State {
-        pending: value["pending"].as_str().unwrap_or_default().to_owned(),
+        pending: value["pending"].as_str().unwrap_or_default().into(),
         paste: value["paste"] == true,
-        text: value["text"].as_str().unwrap_or_default().to_owned(),
+        text: value["text"].as_str().unwrap_or_default().into(),
     }
 }
 
@@ -80,7 +91,7 @@ fn sign(text: &str) -> Vec<Key> {
 }
 
 fn paste(text: &str) -> Key {
-    Paste(text.to_owned())
+    Paste(text.into())
 }
 
 fn open(text: &str) -> State {
@@ -224,9 +235,9 @@ fn a_paste_is_one_key_with_its_text() {
             == (
                 vec![],
                 State {
-                    pending: String::new(),
+                    pending: "".into(),
                     paste: true,
-                    text: "abc".to_owned()
+                    text: "abc".into()
                 }
             )
     );
@@ -238,7 +249,7 @@ fn a_ctrl_c_alone_ends_a_paste() {
     assert!(read_keys("\u{3}", &paste_open) == (vec![CtrlC], State::default()));
     let waiting = open("\u{1b}[200~abc\u{1b}[2");
     assert_eq!(
-        (waiting.pending.as_str(), waiting.paste, waiting.text.as_str()),
+        (&*waiting.pending, waiting.paste, &*waiting.text),
         ("\u{1b}[2", true, "abc")
     );
     assert!(read_keys("\u{3}", &waiting) == (vec![CtrlC], State::default()));

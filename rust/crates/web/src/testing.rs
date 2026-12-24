@@ -33,13 +33,14 @@ pub fn items_of(raw: &Value) -> Vec<(String, Item)> {
     out
 }
 
-/// A folder of its own under the temporary folder, removed when it is dropped.
+/// A folder of its own under /tmp, removed when it is dropped. Its real path, and a short one: the temporary folder of
+/// a Mac leaves too little of the limit of a socket's path.
 pub struct TempDir(PathBuf);
 
 impl TempDir {
     pub fn new() -> TempDir {
-        let name = format!("ksp-web-{}", ksp_base::paths::random_hex(8).unwrap());
-        let dir = std::env::temp_dir().join(name);
+        let name = format!("kw-{}", ksp_base::paths::random_hex(6).unwrap());
+        let dir = std::path::Path::new("/tmp").join(name);
         std::fs::create_dir(&dir).unwrap();
         TempDir(dir.canonicalize().unwrap())
     }

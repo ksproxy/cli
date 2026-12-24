@@ -158,7 +158,7 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | a target with an empty allowlist is announced with a warning before it opens | `start_cli::an_ssh_target_with_an_empty_allow_list_warns_before_it_opens`, `start_cli::a_cluster_that_is_not_up_is_a_warn_line_and_its_empty_allow_list_too` |
 | a stop requested right after a target came up skips the targets that were still to open | `start_inproc::a_stop_right_after_a_target_came_up_leaves_the_ones_still_to_open` |
 | a stop requested while an ssh target is opening closes that connection again | `start::a_stop_while_a_target_opens_closes_it_again_and_opens_no_other` |
-| a stop requested while a cluster is opening closes the proxy again, even when closing is slow; a close past the limit kills its proxy | `open::a_close_past_its_limit_runs_on_and_the_kind_is_told`, `ksp-kube`; a whole session with a slow proxy: not written |
+| a stop requested while a cluster is opening closes the proxy again, even when closing is slow; a close past the limit kills its proxy | `open::a_close_past_its_limit_runs_on_and_the_kind_is_told`, `ksp-kube`, `start/finish.rs: a_bounded_step_ends_with_its_work_or_at_the_limit_and_the_work_goes_on`; no whole session with a slow proxy: `start` adds nothing to the close of the kind but that limit |
 | an uncaught exception closes everything, reports the error, and a second one is ignored; an unhandled rejection | `start/locks.rs: a_panic_while_a_target_opens_closes_everything_and_says_the_error`, `a_panic_inside_a_reconnect_skips_the_target_and_the_next_reconnect_opens_it`, `a_panic_in_one_health_round_leaves_the_later_rounds` |
 | a crash while the picker is open prints CLOSING and CLOSED through the printer, with the smallest widths, cleans up and exits 1 | `start_inproc::a_crash_while_the_picker_is_open_prints_closing_and_closed_and_exits_1` |
 | one project: each log line is cut at the width of its stream, read again for each line | `start_inproc::the_lines_of_a_call_are_cut_at_the_width_of_the_stream_read_again_for_each` |
@@ -196,23 +196,26 @@ The cases of routesOf, routeText, checkRouteSockets and openFirstServers are und
 | the real page: the line of a real address on standard error, and the page ends with start | `ksproxy/tests/start_web.rs: the_line_of_the_page_comes_before_the_first_target_and_the_page_ends_with_start` |
 | the page of start is made once: a start that is given one by startMany does not open its own | `start_many`: rows |
 | the command line: --view needs a terminal on standard error, and is an unknown option anywhere else | `ksp-commands` (tests/cli/start.rs) |
-| through main: --view with one project, and with a log format of json, the line stays on standard error | `ksproxy/tests/start_web.rs: the_line_of_the_page_...` (one project); the log format: not written |
+| through main: --view with one project, and with a log format of json, the line stays on standard error | `ksproxy/tests/start_web.rs: the_line_of_the_page_...` (one project), `...: with_a_log_format_the_line_of_the_page_stays_on_standard_error` |
 | the six cases of --view with several projects, --all-projects and startMany | `start_many`: rows |
 
 ## start: test/start-web-secrets.test.js
 
+`told` is `src/start/told.rs`, `start` with a stand-in page; `web` is `ksproxy/tests/start_web.rs`, the program with its real page. The cases with the store are those of Linux: its stand-in is `secret-tool`.
+
 | Case | Covered by |
 | --- | --- |
-| names, sources and dates: a variable, a command, a remembered value, a typed one and the key of a reviewer | `ksproxy/tests/start_web.rs: the_page_hears_the_names_and_the_sources_of_the_secrets` (a variable); the other sources: not written |
-| a user name variable and a key file stay off the pipe, and so does every value of every source | `ksproxy/tests/start_web.rs: the_page_hears_...` (no value); the rest: not written |
-| a marker value in every source never stands on the pipe, with a reconnect too | not written but for a variable |
-| a locked store gives null; no store at all gives an empty list; the names of an open store | not written |
-| after a reconnect the new source shows | not written |
-| an ssh login with a saved password: its name and source, never the password | not written |
-| without --view nothing is computed | `start/page.rs`: nothing is told without a page; no test |
-| --all-projects: each project tells its secrets, the one store is told once | `start_many`: rows |
-| a port of the owner with a saved password: its reconnect tells the line again | not written |
-| a page whose send throws changes nothing | in Rust a send to the page returns nothing that can fail |
+| names, sources and dates: a variable, a command, a remembered value, a typed one and the key of a reviewer | `told::names_sources_and_dates_of_every_source_and_no_value_at_the_start_and_after_reconnects`; `web: the_page_hears_the_names_and_the_sources_of_the_secrets` |
+| a user name variable and a key file stay off the pipe, and so does every value of every source | `told::a_user_name_and_a_key_file_stay_off_the_page_and_no_store_is_an_empty_list` |
+| a marker value in every source never stands on the pipe, with a reconnect too | `told::names_sources_and_dates_...` |
+| a locked store gives null, asks nothing | `told::a_locked_store_gives_null_and_asks_nothing` |
+| no store at all gives an empty list, and the names of an open store come without a question | `told::a_user_name_and_...`, `told::names_sources_and_dates_...` |
+| after a reconnect the new source shows | `told::after_a_reconnect_the_new_source_shows` |
+| an ssh login with a saved password: its name and source, never the password | `web: the_page_hears_the_name_of_a_saved_ssh_password_and_never_the_password` |
+| without --view nothing is computed | `web: without_view_nothing_is_said_of_a_page`; `start` asks the store for its names only where it has a page (`start/opens.rs`): no test sees a call that is not made |
+| --all-projects: each project tells its secrets, the one store is told once | `web: the_page_hears_the_secrets_of_every_project`; the store once: `start_many`, rows |
+| a port of the owner with a saved password: its reconnect tells the line again | `web: with_the_store::a_port_of_the_owner_tells_the_source_of_its_password_at_a_reconnect` |
+| a page whose send throws changes nothing (two cases) | in Rust a send to the page returns nothing that can fail |
 
 ## start: whole sessions
 
@@ -251,7 +254,7 @@ The tables of the JavaScript files of `start` are being written; the cases below
 
 | Case | Covered by |
 | --- | --- |
-| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection::no_line_of_the_screen_holds_a_host_a_user_or_a_port` (ssh, a jump, http); the other kinds: their own texts are tried in their crates, and no kind of them in a whole start here |
+| the screen of start shows no host, user, database or port of any kind; the audit log keeps them | `no_connection`: one test for each case of Node, all 14 kinds, through `start` with the stand-ins of the JavaScript tests (`ssh`, `kubernetes_*`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis*`, `postgres*`, `mysql*`, `a_target_and_the_ports_of_the_owner_through_port_forwards`, `sqlite`, `mongodb`, `kafka`, `mcp_server*`); `every_kind_has_a_case`. Not reached, as in Node: what the ssh that opens a shared connection writes on its own standard error |
 
 ## start: test/stale-order.test.js
 
@@ -271,12 +274,46 @@ The tables of the JavaScript files of `start` are being written; the cases below
 | --- | --- |
 | a start killed with SIGKILL leaves its program; the next start, of another project, ends it and says so; the ssh of a shared connection | `ksproxy/tests/e2e_processes.rs: a_killed_start_leaves_its_ssh_and_the_next_start_of_another_project_ends_it_and_says_so` |
 | Ctrl-C leaves no program and no file | `ksproxy/tests/e2e_processes.rs: a_ctrl_c_leaves_no_program` |
-| doctor, portforward and start of several projects end what was left | `ksp-commands`, rows |
-| the browser of a kubectl login lives on | `ksp-kube`; in a whole start: not written |
+| start of several projects ends what was left once | `ksproxy/tests/e2e_processes.rs: a_start_of_several_projects_ends_what_was_left_and_says_it_once` |
+| doctor and portforward end what was left | `ksp-commands` |
+| the browser of a kubectl login lives on | `ksp-kube`: the browser is in no list of started programs; `start` adds no end of its own |
 
 ## start: test/started.test.js, test/free-ports.test.js (Root)
 
+The cases that need the program `start`; the list itself is `ksp-base` (CASES.md there).
+
 | Case | Covered by |
 | --- | --- |
-| the lists of the programs that run | `ksp-base` (CASES.md there) |
-| freePorts | a helper of the JavaScript tests: the Rust tests ask the system for a free port |
+| a start killed with SIGKILL leaves its program; the next start, of another project, ends it and says so; the ssh that opens a shared connection is listed while it runs | `ksproxy/tests/e2e_processes.rs: a_killed_start_leaves_its_ssh_and_the_next_start_of_another_project_ends_it_and_says_so` (with an ssh; the case of Node with an MCP server takes the same list) |
+| Ctrl-C leaves no program and no file | `ksproxy/tests/e2e_processes.rs: a_ctrl_c_leaves_no_program` |
+| start of several projects ends what was left once | `ksproxy/tests/e2e_processes.rs: a_start_of_several_projects_ends_what_was_left_and_says_it_once` |
+| doctor says what it ended and warns of a helper; portforward ends what was left | `ksp-commands` |
+| a local target cannot reach the folder of the lists | `ksp-base`, `ksp-local` |
+| a stream of a tunnel, an MCP server, the proxies of a cluster and of the forwards are listed while they run; the browser of a login is not | the crates that start those programs |
+| a file that cannot be taken over; a helper that ps cannot list; when ps cannot tell | `ksp-base`: they need a folder without write rights (the tests run as root) or another PATH for the whole process |
+| freePorts | a helper of the JavaScript tests; here `tests/support/ports.rs` |
+
+## start: test/start-units.test.js
+
+| Case | Covered by |
+| --- | --- |
+| bounded resolves when the promise settles, whichever way; gives up after the limit | `start/finish.rs: a_bounded_step_ends_with_its_work_or_at_the_limit_and_the_work_goes_on` |
+| bounded survives a timeout handler that throws | `bounded` of Rust has no handler; the handler of a kind: `start/locks.rs` (`on_close_timeout` that panics) |
+| emptyDirectory removes everything except the kept names and tolerates a missing folder | `start/finish.rs: a_folder_is_emptied_of_everything_and_a_missing_one_is_left`; no call of `start` keeps a name |
+| emptyDirectory goes on past an entry it cannot remove | not for root, as the tests run; each entry is removed on its own and its error dropped (`start/finish.rs: empty_directory`) |
+| fileSize is the size of a file and 0 for a missing one | one line in `start/opens.rs`; the follow from that place: `start_inproc` |
+| closeStaleSockets closes every leftover socket except pid files and tolerates a missing folder | `ksp-ssh`: `tests/master.rs: stale_sockets_are_closed_and_other_files_are_left` |
+| the follower: complete lines only; the start over after a truncation or a new file; a read that fails | `ksp-wire`: `random_logs_are_followed_as_node_follows_them`, `a_line_that_is_too_long_is_dropped_whole` |
+| the follower waits for a file that does not exist yet | `follower::a_log_that_is_not_there_yet_is_read_from_its_start` |
+| the follower reads a file that it could not open once it can | `follower::a_log_that_cannot_be_opened_is_read_once_it_can` (not as root, as in Node) |
+| the follower rotates a log over the limit; an entry between the last read and the rename; a new file longer than the old offset | `ksp-wire`: `a_log_over_the_limit_is_renamed_after_it_was_read`, `the_rest_of_a_renamed_file_is_read_before_the_new_one` |
+| the tail is delivered when the renamed file is pruned at once | `follower::the_tail_of_a_renamed_file_that_is_removed_at_once_is_delivered` |
+| stop reads what is left and never rotates | `ksp-wire`: `a_stop_reads_a_last_time_and_renames_nothing` |
+| a second process appending as fast as it can | `follower::a_writer_that_appends_as_fast_as_it_can_loses_and_repeats_nothing_across_rotations` (a writer in this process) |
+| a renamed file that cannot be read again is let go; read for a while, closed at stop or after the grace period | `ksp-wire`: `a_renamed_file_that_cannot_be_read_is_left`, `a_stop_closes_the_renamed_files`, `a_log_over_the_limit_is_renamed_after_it_was_read` |
+| keptValues keeps only a value that is not empty, for the names of the secrets given | `start/state.rs: only_a_value_that_is_not_empty_is_kept_for_a_name_that_a_secret_of_a_target_or_a_route_has` |
+
+## start: test/start-no-listen.test.js
+
+The command line, which `ksp-commands` has: its CASES.md, `## test/start-no-listen.test.js`, with all five cases.
+

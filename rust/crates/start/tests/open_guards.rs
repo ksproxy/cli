@@ -389,7 +389,7 @@ fn the_review_and_the_call_socket_are_checked_before_anything_opens() {
     let mut selection = Selection::default();
     selection.targets.push((
         kinds.shared("command").expect("a kind"),
-        object(json!({ "name": "report", "program": "/bin/true", "allow": [] })),
+        object(json!({ "name": "report", "program": "/usr/bin/true", "allow": [] })),
     ));
     let error = prepare_targets(&kinds, &selection, &env).expect_err("the call socket");
     assert!(error.contains("socket path"), "{error}");

@@ -1652,3 +1652,173 @@ fn a_file_with_a_key_twice_is_refused_and_shows_what_is_left() {
     let (_, names) = read(js::stringify(&json!({"target": {"ssh": list(&["web1"])}})));
     assert!(names.is_empty());
 }
+
+// A log renamed away before the next line was written: the older files are all there is, and each is read.
+#[tokio::test]
+async fn without_a_current_log_the_older_ones_are_read() {
+    let w = world();
+    w.append(
+        &w.older_log("shop", "20261214-090000"),
+        &[ready(ago(9000)), call(ago(8000))],
+    );
+    w.append(&w.older_log("shop", "20261215-090000"), &[call(ago(7000))]);
+    assert_eq!(w.view("shop").await.calls, 2);
+}
+
+#[tokio::test]
+async fn the_log_is_read_back_to_the_session_start_also_over_a_file_of_other_lines() {
+    let w = world();
+    w.append(
+        &w.older_log("shop", "20261215-090000"),
+        &[ready(ago(9000)), call(ago(8000))],
+    );
+    w.say("shop", &[line("target_up", "web1", ago(7500)), call(ago(7000))]);
+    assert_eq!(w.view("shop").await.calls, 2);
+}
+
+// The part that is read starts inside a line; what is left of that line is dropped, though it reads as an entry.
+#[tokio::test]
+async fn the_cut_off_first_line_of_the_part_read_is_no_entry() {
+    let w = world();
+    let left = format!("{}\n", js::stringify(&call(ago(8000))));
+    let after = [call(ago(6000))];
+    let after: String = after
+        .iter()
+        .map(|entry| format!("{}\n", js::stringify(entry)))
+        .collect();
+    let most = usize::try_from(MAX_READ_BYTES).unwrap();
+    let filler = format!("{}\n", "x".repeat(most - 1 - left.len() - after.len() - 1));
+    // The last MAX_READ_BYTES start one byte before the "{" of `left`.
+    w.say("shop", &[json!(format!("yy{left}{after}{filler}"))]);
+    assert_eq!(w.view("shop").await.calls, 1);
+}
+
+#[tokio::test]
+async fn a_start_is_opening_only_while_a_target_of_its_last_attempt_may_still_open() {
+    let w = world();
+    w.say(
+        "shop",
+        &[
+            opening(ago(900), "web1"),
+            line("target_skipped", "web1", ago(800)),
+            opening(ago(700), "db1"),
+            opening(ago(600), "app1"),
+            line("target_skipped", "app1", ago(500)),
+        ],
+    );
+    assert_eq!(w.view("shop").await.word, STOPPED);
+}
+
+#[tokio::test]
+async fn a_port_of_the_owner_among_the_attempts_ends_the_wait_for_a_tunnel() {
+    let through = with(db1(), json!({"tunnel": {"host": "bastion1", "localPort": 16000}}));
+    let w = world_in(
+        &[("shop", json!({"ssh": [web1()], "http": [with(api(), through)]}))],
+        "state",
+    );
+    let port = |event: &str, ts: String| json!({"ts": ts, "event": event, "kind": "fwd", "target": "admin-ui"});
+    w.say(
+        "shop",
+        &[
+            opening(ago(900), "web1"),
+            line("target_skipped", "web1", ago(800)),
+            port("target_opening", ago(700)),
+            port("target_skipped", ago(600)),
+        ],
+    );
+    assert_eq!(w.view("shop").await.word, STOPPED);
+}
+
+#[tokio::test]
+async fn closing_after_a_ready_without_a_pid_is_stopped() {
+    let w = world();
+    let ready = json!({"ts": ago(900), "event": "session_start", "targets": [], "message": "0 targets"});
+    w.say("shop", &[ready, closing(ago(800))]);
+    assert_eq!(w.view("shop").await.word, STOPPED);
+}
+
+#[tokio::test]
+async fn a_session_file_of_a_process_that_is_gone_is_stopped_whatever_the_log_says() {
+    let w = world();
+    w.say("shop", &[opening(ago(900), "web1")]);
+    w.session(
+        Some("shop"),
+        &with(live(json!([record("web1")])), json!({"pid": dead_pid()})),
+    );
+    assert_eq!(w.view("shop").await.word, STOPPED);
+}
+
+#[tokio::test]
+async fn what_the_control_socket_answered_is_forgotten_with_its_session_file() {
+    let w = world();
+    w.say("shop", &[ready(ago(60000))]);
+    let file = w.session(Some("shop"), &live(json!([record("web1")])));
+    let socket = w.socket("shop");
+    server(&socket, true);
+    let once = |last| ViewOptions {
+        ask_once: true,
+        last,
+        ..ViewOptions::default()
+    };
+    let project = w.project("shop");
+    let first = w.view_of(&project, once(None)).await;
+    assert_eq!(first.word, ELSEWHERE);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_file(&socket).unwrap();
+    let second = w.view_of(&project, once(Some(&first))).await;
+    w.session(Some("shop"), &live(json!([record("web1")])));
+    assert_eq!(w.view_of(&project, once(Some(&second))).await.word, NO_REQUESTS);
+}
+
+#[test]
+fn a_session_file_without_a_pid_has_no_targets() {
+    let w = world();
+    let mut session = live(json!([record("web1")]));
+    session.as_object_mut().unwrap().shift_remove("pid");
+    w.session(Some("shop"), &session);
+    assert!(session_targets(&kinds(), &w.env, &w.project("shop")).is_empty());
+}
+
+#[tokio::test]
+async fn a_file_as_old_as_the_reconnect_does_not_count_yet() {
+    let w = world();
+    let at = time::now_ms() - 60000;
+    w.say(
+        "shop",
+        &[
+            ready(ago(120_000)),
+            said("target_reconnect", "web1", time::iso_string(at), "asked"),
+        ],
+    );
+    let file = w.session(Some("shop"), &live(json!([record("web1")])));
+    let when = std::time::UNIX_EPOCH + Duration::from_millis(u64::try_from(at).unwrap());
+    let open = std::fs::File::options().write(true).open(file).unwrap();
+    open.set_modified(when).unwrap();
+    assert_eq!(states(&w.view("shop").await), [("web1", "connecting")]);
+}
+
+#[tokio::test]
+async fn a_record_without_a_kind_is_not_shown_and_a_block_that_is_no_list_is_none() {
+    let w = world();
+    let unnamed = json!({"name": "db1", "allow": ["uptime"], "state": "up"});
+    let odd = with(record("web1"), json!({"block": "x"}));
+    w.session(Some("shop"), &live(json!([unnamed, odd])));
+    let view = w.view("shop").await;
+    assert_eq!(rules(&view), [("web1", false)]);
+}
+
+#[test]
+fn a_broken_inventory_shows_at_most_max_targets_of_all_its_kinds() {
+    let entries = |kind: &str| -> Vec<Value> {
+        (0..600)
+            .map(|i| json!({"name": format!("{kind}{i}"), "host": 1}))
+            .collect()
+    };
+    let w = world_in(
+        &[("shop", json!({"ssh": entries("web"), "http": entries("api")}))],
+        "state",
+    );
+    let project = w.project("shop");
+    assert!(project.error.is_some());
+    assert_eq!(project.targets.len(), MAX_TARGETS);
+}

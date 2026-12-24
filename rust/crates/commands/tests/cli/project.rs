@@ -541,7 +541,8 @@ async fn secrets_and_reconnect_refuse_an_inventory_that_others_can_write() {
     let one = json!({"ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}]});
     world.inventory(one.clone());
     world.project("shop", one);
-    world.chmod("cfg/projects/shop.json", 0o666);
+    // By others only: the group of a Mac user has members, so a write bit of the group would be said too.
+    world.chmod("cfg/projects/shop.json", 0o602);
     for args in [&["secrets", "list"][..], &["reconnect", "--project", "shop", "web1"]] {
         let ran = world.run(args).await;
         assert_eq!((ran.code, ran.out.as_str()), (1, ""), "{ran:?}");

@@ -91,6 +91,8 @@ struct Prying {
     stubborn: AtomicBool,
     /// The private file that the open of such a target made.
     placed: Arc<Mutex<Option<String>>>,
+    /// Each open takes a moment.
+    slow: bool,
     /// A Ctrl-C that comes before the panic of an open.
     stop_first: Mutex<Option<ProcessSignals>>,
 }
@@ -151,6 +153,9 @@ impl Kind for Prying {
             lock(&self.refuse).insert(name.to_owned(), refuse);
         }
         Box::pin(async move {
+            if self.slow {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
             if self.stubborn.load(Ordering::SeqCst) {
                 let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
                 let secrets: Env = [("made-up-key-file".to_owned(), "made up".to_owned())]
@@ -249,6 +254,8 @@ impl Kind for Prying {
 struct Screen {
     looks: Arc<Looks>,
     panics: AtomicBool,
+    /// How long the first `close` takes, the one that gives the terminal back.
+    takes: Mutex<Duration>,
     /// Turns true when the work of the screen fails.
     broken: tokio::sync::watch::Sender<bool>,
     registered: Mutex<Option<Registered>>,
@@ -271,6 +278,8 @@ impl ScreenHost for Screen {
     }
     fn close(&self) {
         self.looks.at("screen.close", true);
+        let takes = std::mem::take(&mut *lock(&self.takes));
+        std::thread::sleep(takes);
         assert!(!self.panics.load(Ordering::SeqCst), "made to fail in close");
     }
     fn failed(&self) -> Boxed<'static, String> {
@@ -395,11 +404,19 @@ impl Session {
             refused_in_files: Mutex::default(),
             stubborn: AtomicBool::new(boom.is_some_and(|(at, _)| at == "on_close_timeout")),
             placed: Arc::default(),
+            slow: boom.is_some_and(|(at, _)| at == "slow_close"),
         });
         let screen = Arc::new(Screen {
             looks: looks.clone(),
             broken: Default::default(),
             panics: Default::default(),
+            takes: Mutex::new(Duration::from_millis(boom.map_or(0, |(at, of)| {
+                if at == "slow_close" {
+                    of.parse().expect("milliseconds")
+                } else {
+                    0
+                }
+            }))),
             registered: Mutex::default(),
         });
         let stream = || {
@@ -770,4 +787,54 @@ async fn a_panic_in_the_clean_up_of_one_project_gives_1_after_closed() {
     let text = lock(&err.text).clone();
     assert!(text.contains("CLOSED"), "{text}");
     assert!(!left.exists());
+}
+
+// The page passes the word of a stop on before it goes, also when the stop is still being told while the clean-up runs:
+// here the screen takes long to give the terminal back, and the open of a target notices the stop meanwhile. Once with a
+// close that ends while the clean-up runs, once with one that outlasts it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_page_has_its_time_after_a_stop_that_is_told_while_the_clean_up_runs() {
+    for (test, close) in [("slow-close", "60"), ("slower-close", "900")] {
+        let session = Session::begin(
+            test,
+            &["say1", "say2", "say3", "say4", "say5", "say6"],
+            Some(("slow_close", close)),
+        );
+        let looks = session.looks.clone();
+        until("the run", || looks.run.get().is_some()).await;
+        let run = looks.run.get().and_then(Weak::upgrade).expect("the run");
+        let told: Arc<OnceLock<std::time::Instant>> = Arc::default();
+        let heard = told.clone();
+        let _ = run.page.set(Arc::new(move |line: &Value| {
+            if line.get("stopping") == Some(&Value::Bool(true)) {
+                let _ = heard.set(std::time::Instant::now());
+            }
+        }));
+        until("an open", || looks.called("kind.open")).await;
+        // On a thread of its own: a signal would be taken on a thread that the opens need.
+        let stopping = std::thread::spawn(move || run.request_stop(Some("Ctrl-C"), false));
+        session.ended().await.expect("an end");
+        stopping.join().expect("no panic");
+        let told = told.get().expect("the page is told before start ends");
+        assert!(told.elapsed() >= super::page::LAST_WORD, "{test}: {:?}", told.elapsed());
+    }
+}
+
+// A lookup that saw a stop gives its answer only once the stop is complete: the open that asked reads the stop value of
+// the run, which another thread may still be on its way to send, here while the screen gives the terminal back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lookup_that_saw_a_stop_waits_until_the_stop_is_complete() {
+    let session = Session::begin("half-stop", &["say1"], Some(("slow_close", "300")));
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    let stopping = {
+        let run = run.clone();
+        std::thread::spawn(move || run.request_stop(Some("Ctrl-C"), false))
+    };
+    until("the stop to begin", || run.is_stopping()).await;
+    super::opens::heard(&Arc::downgrade(&run), ()).await;
+    assert!(*run.stopped().borrow(), "the value that an open reads");
+    stopping.join().expect("no panic");
+    drop(run);
+    session.ended().await.expect("an end");
 }

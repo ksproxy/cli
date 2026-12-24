@@ -979,6 +979,29 @@ mod tests {
                 assert_eq!(reach(&given), Some(Reach::System), "{given}");
             }
         }
+        // A folder of the second path leaves to the parent of the first.
+        // A Mac links only some folders of the two paths, /usr/local among them, which is not above the state folder.
+        // It is two folders deep, so two ".." leave it.
+        let other = "/System/Volumes/Data/usr/local";
+        for (word, want) in [
+            (format!("{other}/../../dev/fd/3"), Some(Reach::System)),
+            (format!("{other}/../..{}", w.key), Some(Reach::State)),
+            (
+                format!("{other}/../../System/Volumes/Data{}", w.key),
+                Some(Reach::State),
+            ),
+            (format!("{other}/not-there-ksp"), None),
+        ] {
+            assert_eq!(reach(&word), want, "{word}");
+        }
+        // With the state folder written in other letters. The stand-in gives no real path of such a name, which a Mac
+        // does, so this holds on a Mac alone.
+        if cfg!(target_os = "macos") {
+            let mut lower = w.env.clone();
+            lower.insert("KSPROXY_STATE_DIR".into(), format!("/system/volumes/data{state}"));
+            let word = format!("{other}/../../dev/fd/3");
+            assert_eq!(on(&proj, &lower, false, &word), Some(Reach::System));
+        }
         // The folders above the state folder, and those of the system, under every name.
         let data = format!("/System/Volumes/Data{}", w.base);
         for word in [

@@ -1160,3 +1160,24 @@ fn extra_cas(inventory: &Inventory) -> Vec<CaFile> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // test/kind-live.test.js, `stopSignals`: a stop reaches every receiver given so far, and one given after it is
+    // stopped already. In Node each open has a signal of its own; here all are receivers of one channel.
+    #[tokio::test]
+    async fn a_stop_is_seen_by_the_receivers_given_before_it_and_after_it() {
+        let signals = ProcessSignals::listen().expect("the signals");
+        let stop = Stop::new(&signals);
+        let given = [stop.receiver(), stop.receiver()];
+        assert!(given.iter().all(|one| !*one.borrow()));
+        signals.send(Signal::Interrupt);
+        assert!(stop.stopping());
+        for mut one in given.into_iter().chain([stop.receiver()]) {
+            assert!(*one.borrow());
+            one.wait_for(|stopped| *stopped).await.expect("the stop");
+        }
+    }
+}

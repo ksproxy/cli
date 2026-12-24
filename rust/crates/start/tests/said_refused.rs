@@ -840,6 +840,8 @@ async fn a_refusal_while_the_session_is_written_makes_record_file_and_one_down_l
     assert_eq!(downs(&world.env, "atfiles"), [TOKEN_REFUSED]);
     assert!(position(&world, "target_down", Some("atfiles")) > position(&world, "session_start", None));
     let row = format!("rfs atfiles DOWN {TOKEN_REFUSED}");
+    // The row comes by the follower of the log, a moment after the start is ready.
+    until("the DOWN row", || count(&run.err.text(), |line| line == row) > 0).await;
     assert_eq!(count(&run.err.text(), |line| line == row), 1, "{}", run.err.text());
     assert_eq!(ping(&world, &kinds, "atfiles").await, refused_at_once("atfiles", "rfs"));
     until("three health rounds", || pings_of(&steer, "plain") >= 3).await;

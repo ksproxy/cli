@@ -80,6 +80,8 @@ struct Control {
     slow: watch::Sender<usize>,
     lag_waits: Mutex<usize>,
     lag: watch::Sender<usize>,
+    /// The open of a `lag` target waits while it is false.
+    lag_begins: watch::Sender<bool>,
 }
 
 impl Default for Control {
@@ -90,6 +92,7 @@ impl Default for Control {
             slow: watch::Sender::new(0),
             lag_waits: Mutex::default(),
             lag: watch::Sender::new(0),
+            lag_begins: watch::Sender::new(true),
         }
     }
 }
@@ -194,10 +197,17 @@ impl Kind for Gate {
     fn open<'a>(&'a self, target: &'a Object, ctx: OpenCtx<'a>) -> Boxed<'a, Result<Opened, OpenFailed>> {
         Box::pin(async move {
             let name = text(target, "name");
+            if self.lag {
+                let mut begins = self.control.lag_begins.subscribe();
+                let _ = begins.wait_for(|begins| *begins).await;
+            }
             if name.starts_with("slow") {
                 released(&self.control.slow, &self.control.slow_waits, Duration::from_secs(60)).await;
             }
-            lock(&self.control.opens).push(name.clone());
+            // As in Node, the opens are those of `gate`.
+            if !self.lag {
+                lock(&self.control.opens).push(name.clone());
+            }
             let value = match target.get("tokenEnv") {
                 None => Some("good-none".to_owned()),
                 Some(env) => ctx.secrets.get(&js::to_text(env)).cloned(),
@@ -1413,7 +1423,8 @@ mod passphrase {
             plain(),
             move |host: &mut Host, _| host.kinds = kinds,
         );
-        run.until("the question", |run| is_question(&run.err.text())).await;
+        run.until("the question", |run| run.err.text().contains("(hidden"))
+            .await;
         run.types("\u{3}");
         let (_, err) = many_over(run, 0).await;
         assert_eq!(
@@ -1446,12 +1457,17 @@ mod passphrase {
             json!({"lag": [{"name": "j1", "tokenEnv": "JIRA_VAR_TOKEN", "allow": ["ping"]}]}),
         );
         let session = paths::session_dir(&paths::with_project(&made.world.env, Some("jira"))).expect("a folder");
+        // jira begins once shop asks: what ends on its own here does so while a question is open. Node has this order
+        // from its event loop.
+        made.control.lag_begins.send_replace(false);
+        let begins = made.control.lag_begins.clone();
         let tty = Tty::new(true);
         let prompts = Arc::new(Mutex::new(Vec::<String>::new()));
         let keeps = prompts.clone();
         *lock(&tty.on_write) = Some(Box::new(move |text: &str| {
             if is_question(text) {
                 lock(&keeps).push(text.to_owned());
+                begins.send_replace(true);
             }
         }));
         let used = tty.clone();
@@ -1479,7 +1495,8 @@ mod passphrase {
             !lock(&prompts).is_empty()
                 && rows(&run.err.text())
                     .iter()
-                    .any(|row| row.starts_with("-- jira CLOSING "))
+                    // The row follows the prompt on its line.
+                    .any(|row| row.contains("-- jira CLOSING "))
         })
         .await;
         // shop's question is answered only once jira began to end; its close then waits for shop to close.
@@ -1493,7 +1510,7 @@ mod passphrase {
         std::fs::set_permissions(&session, std::fs::Permissions::from_mode(0o700)).expect("set");
         assert_eq!(code, Ok(1), "{err}");
         assert!(
-            rows(&err).iter().any(|row| row.starts_with("-- jira CLOSING error: ")),
+            rows(&err).iter().any(|row| row.contains("-- jira CLOSING error: ")),
             "{err}"
         );
         assert_eq!(

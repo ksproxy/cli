@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::output::lock;
 use super::state::{Run, SlotState, entry};
 
-const SERVER_CLOSE: Duration = Duration::from_millis(2000);
+pub(super) const SERVER_CLOSE: Duration = Duration::from_millis(2000);
 
 /// `bounded`: waits for the work at most that long; one that takes longer runs on.
 pub(super) async fn bounded(work: impl Future<Output = ()> + Send + 'static, limit: Duration) {
@@ -32,12 +32,6 @@ impl Run {
     }
 
     async fn clean_up(self: &Arc<Self>) {
-        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
-        let told = self
-            .told_stop
-            .get()
-            .copied()
-            .filter(|_| self.ended.is_none() && self.page.get().is_some());
         // Dropped last, also when a step before it panics.
         let _remains = Remains(self.folders.get().cloned());
         #[cfg(test)]
@@ -133,7 +127,15 @@ impl Run {
         if let Some(askpass) = askpass {
             askpass.close().await;
         }
-        if let Some(told) = told {
+        // A stop that was asked may still be on its way to the page, while a screen gives the terminal back: it has
+        // told the page once it is heard here.
+        let mut stopped = self.stopped();
+        tokio::time::timeout(SERVER_CLOSE, stopped.wait_for(|stopped| *stopped))
+            .await
+            .ok();
+        // The page of this run, when it was told of a stop; a project of start_many leaves the page to that one.
+        let own = self.ended.is_none() && self.page.get().is_some();
+        if let Some(told) = self.told_stop.get().copied().filter(|_| own) {
             tokio::time::sleep(super::page::left_of(told, std::time::Instant::now())).await;
         }
     }
@@ -160,7 +162,16 @@ impl Run {
         closing.shift_remove("target");
         let reason = lock(&self.reason).clone();
         closing.insert("message".into(), reason.map_or(Value::Null, Value::from));
+        // A session of start_many that ends on its own stops the others before anyone can read that it ends.
+        let others = match &self.ending {
+            Some(ending) if !self.is_stopping() => ending(self.any_open()),
+            _ => false,
+        };
         self.out.lifecycle(closing);
+        // As their stop, which ends the question that one of them waits at.
+        if others {
+            self.terminal.stop();
+        }
     }
 
     pub fn announce_closed(&self) {
@@ -217,8 +228,11 @@ impl Drop for Remains {
 
 #[cfg(test)]
 mod tests {
-    use super::Remains;
+    use super::{Remains, bounded, empty_directory};
     use ksp_base::{Env, paths};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     #[test]
     fn a_panic_in_the_clean_up_still_removes_the_session_file_and_the_sockets() {
@@ -240,5 +254,54 @@ mod tests {
         assert!(!std::path::Path::new(&at("s/session/session.json")).exists());
         assert!(!std::path::Path::new(&format!("{sockets}/ssh-web1")).exists());
         std::fs::remove_dir_all(&folder).ok();
+    }
+
+    // test/start-units.test.js: bounded.
+    #[tokio::test]
+    async fn a_bounded_step_ends_with_its_work_or_at_the_limit_and_the_work_goes_on() {
+        let began = Instant::now();
+        bounded(async {}, Duration::from_secs(60)).await;
+        bounded(async { panic!("made to fail") }, Duration::from_secs(60)).await;
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "it does not wait for the limit"
+        );
+        let done = Arc::new(AtomicBool::new(false));
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let said = done.clone();
+        let began = Instant::now();
+        let work = async move {
+            wait.await.ok();
+            said.store(true, Ordering::SeqCst);
+        };
+        let gave_up = tokio::time::timeout(Duration::from_secs(60), bounded(work, Duration::from_millis(100)));
+        gave_up.await.expect("it gives up at the limit");
+        assert!(began.elapsed() >= Duration::from_millis(100));
+        assert!(!done.load(Ordering::SeqCst), "it gave up");
+        go.send(()).expect("the work still waits");
+        while !done.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    // test/start-units.test.js: emptyDirectory.
+    #[test]
+    fn a_folder_is_emptied_of_everything_and_a_missing_one_is_left() {
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-empty", std::process::id()));
+        std::fs::create_dir_all(folder.join("sub/deep")).expect("made");
+        std::fs::write(folder.join("sub/deep/f"), "3").expect("written");
+        std::fs::write(folder.join("drop"), "2").expect("written");
+        // A link goes, what it leads to stays.
+        let kept = folder.with_extension("kept");
+        std::fs::create_dir_all(&kept).expect("made");
+        std::fs::write(kept.join("there"), "1").expect("written");
+        std::os::unix::fs::symlink(&kept, folder.join("link")).expect("a link");
+        let at = folder.to_str().expect("UTF-8");
+        empty_directory(at);
+        assert_eq!(std::fs::read_dir(&folder).expect("the folder").count(), 0);
+        assert!(kept.join("there").exists());
+        empty_directory(&format!("{at}/missing"));
+        std::fs::remove_dir_all(&folder).ok();
+        std::fs::remove_dir_all(&kept).ok();
     }
 }

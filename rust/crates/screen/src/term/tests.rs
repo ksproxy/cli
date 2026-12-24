@@ -1,5 +1,6 @@
 use super::*;
 use crate::keys::ESC_WAIT_MS;
+use crate::keys::Key;
 use crate::testing::{Grid, Pad};
 use ksp_base::answers;
 
@@ -51,7 +52,7 @@ impl Setup {
         let mut keys = Vec::new();
         while let Some(due) = self.screen.next_timer().filter(|due| *due <= until) {
             self.now = due;
-            keys.extend(self.screen.timers(due));
+            keys.extend_from_slice(&self.screen.timers(due));
         }
         self.now = until;
         keys
@@ -62,7 +63,7 @@ impl Setup {
     }
 
     fn feed(&mut self, bytes: &str) -> Vec<Key> {
-        self.screen.input(bytes.as_bytes(), self.now)
+        self.screen.input(bytes.as_bytes(), self.now).to_vec()
     }
 
     fn page(&mut self, lines: &[&str]) {
@@ -268,10 +269,10 @@ fn a_lone_esc_waits_and_more_input_cancels_the_wait() {
 fn a_sign_cut_in_two_by_the_reads_is_one_key() {
     let mut t = Setup::opened();
     let bytes = "é😀".as_bytes();
-    let mut keys = t.screen.input(&bytes[..1], t.now);
-    keys.extend(t.screen.input(&bytes[1..4], t.now));
-    keys.extend(t.screen.input(&bytes[4..], t.now));
-    keys.extend(t.screen.input(b"\xff\xc3a", t.now));
+    let mut keys = t.screen.input(&bytes[..1], t.now).to_vec();
+    keys.extend_from_slice(&t.screen.input(&bytes[1..4], t.now));
+    keys.extend_from_slice(&t.screen.input(&bytes[4..], t.now));
+    keys.extend_from_slice(&t.screen.input(b"\xff\xc3a", t.now));
     let signs = ['é', '😀', '\u{fffd}', '\u{fffd}', 'a'];
     assert_eq!(keys, signs.map(Key::Sign));
 }
@@ -279,7 +280,7 @@ fn a_sign_cut_in_two_by_the_reads_is_one_key() {
 #[test]
 fn the_end_of_the_input_and_errors_of_the_streams_end_the_screen() {
     let mut a = Setup::opened();
-    assert_eq!(a.screen.input(b"", a.now), []);
+    assert!(a.screen.input(b"", a.now).is_empty());
     assert_eq!(a.screen.take_end(), Some(End::InputEnded));
     assert_eq!(a.screen.take_end(), None);
     a.came_back();
@@ -291,7 +292,7 @@ fn the_end_of_the_input_and_errors_of_the_streams_end_the_screen() {
     c.screen.input_failed(&io::Error::other("again"));
     c.signal(Signal::Terminate);
     assert_eq!(c.screen.take_end(), None);
-    assert_eq!(c.screen.input(b"x", c.now), []);
+    assert!(c.screen.input(b"x", c.now).is_empty());
 }
 
 #[test]

@@ -356,50 +356,104 @@ mod system {
     }
 }
 
+// A path in the profile of macOS.
+#[cfg(any(test, target_os = "macos"))]
+fn quoted(path: &str) -> String {
+    format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+// The same, as it really is: the sandbox compares those.
+#[cfg(any(test, target_os = "macos"))]
+fn real(path: &str) -> String {
+    quoted(&realish(path, PLATFORM).unwrap_or_else(|| path.to_owned()))
+}
+
+// Every step of a path: as written, and each folder and link that the kernel walks over to reach it.
+#[cfg(any(test, target_os = "macos"))]
+fn steps(path: &str, into: &mut std::collections::BTreeSet<String>) {
+    let mut written = path;
+    while !written.is_empty() {
+        into.insert(written.to_owned());
+        written = written.rsplit_once('/').map_or("", |(up, _)| up);
+    }
+    into.insert("/".to_owned());
+    // The parts that are left, the next one last.
+    let parts = |path: &str| -> Vec<String> {
+        path.split('/')
+            .rev()
+            .filter(|part| !matches!(*part, "" | "."))
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut left = parts(path);
+    let mut at = String::new();
+    // As many links as a system follows at most.
+    let mut links = 40;
+    while let Some(part) = left.pop() {
+        if part == ".." {
+            at.truncate(at.rfind('/').unwrap_or(0));
+            continue;
+        }
+        let next = format!("{at}/{part}");
+        into.insert(next.clone());
+        match std::fs::read_link(&next) {
+            Ok(to) if links > 0 => {
+                links -= 1;
+                let to = to.to_string_lossy();
+                if to.starts_with('/') {
+                    at.clear();
+                }
+                left.extend(parts(&to));
+            }
+            _ => at = next,
+        }
+    }
+}
+
+// The profile of the sandbox of macOS for a wish.
+#[cfg(any(test, target_os = "macos"))]
+fn profile(wish: &Wish, port: u16) -> String {
+    let mut profile = String::from("(version 1)\n(deny default)\n(allow signal (target self))\n");
+    // To reach a file the kernel looks at each step to it: that it is there, never what a folder holds.
+    let mut walked = std::collections::BTreeSet::new();
+    for path in wish.folders.iter().chain(&wish.files).chain(&wish.sockets) {
+        steps(path, &mut walked);
+    }
+    let walked: String = walked
+        .iter()
+        .map(|path| format!(" (literal {})", quoted(path)))
+        .collect();
+    profile += &format!("(allow file-read-metadata{walked})\n");
+    for folder in &wish.folders {
+        profile += &format!("(allow file-read* (subpath {}))\n", real(folder));
+    }
+    for file in &wish.files {
+        profile += &format!("(allow file-read* (literal {}))\n", real(file));
+        // Also under its own name, for a link that is replaced by a file.
+        let folder = path::dirname(file);
+        let folder = realish(&folder, PLATFORM).unwrap_or(folder);
+        let own = path::join(&[&folder, &path::basename(file, None)]);
+        profile += &format!("(allow file-read* (literal {}))\n", quoted(&own));
+    }
+    for folder in &wish.sockets {
+        profile += &format!(
+            "(allow network-outbound (remote unix-socket (subpath {})))\n",
+            real(folder)
+        );
+    }
+    profile + &format!("(allow network-inbound (local tcp \"localhost:{port}\"))\n")
+}
+
 #[cfg(target_os = "macos")]
 mod system {
     use std::ffi::{CStr, CString, c_char, c_int};
 
-    use ksp_base::js::path;
-    use ksp_base::local_folder::realish;
-
-    use super::{PLATFORM, Wish};
+    use super::{Wish, profile};
 
     // Apple marks both as deprecated since macOS 10.8 (sandbox.h). They are in libSystem.
     unsafe extern "C" {
         fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
         fn sandbox_free_error(error: *mut c_char);
-    }
-
-    // A path in the profile, as it really is: the sandbox compares those.
-    fn quoted(path: &str) -> String {
-        format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
-    }
-
-    fn real(path: &str) -> String {
-        quoted(&realish(path, PLATFORM).unwrap_or_else(|| path.to_owned()))
-    }
-
-    fn profile(wish: &Wish, port: u16) -> String {
-        let mut profile = String::from("(version 1)\n(deny default)\n(allow signal (target self))\n");
-        for folder in &wish.folders {
-            profile += &format!("(allow file-read* (subpath {}))\n", real(folder));
-        }
-        for file in &wish.files {
-            profile += &format!("(allow file-read* (literal {}))\n", real(file));
-            // Also under its own name, for a link that is replaced by a file.
-            let folder = path::dirname(file);
-            let folder = realish(&folder, PLATFORM).unwrap_or(folder);
-            let own = path::join(&[&folder, &path::basename(file, None)]);
-            profile += &format!("(allow file-read* (literal {}))\n", quoted(&own));
-        }
-        for folder in &wish.sockets {
-            profile += &format!(
-                "(allow network-outbound (remote unix-socket (subpath {})))\n",
-                real(folder)
-            );
-        }
-        profile + &format!("(allow network-inbound (local tcp \"localhost:{port}\"))\n")
     }
 
     pub(super) fn lock(wish: &Wish, port: u16) -> Result<(), String> {

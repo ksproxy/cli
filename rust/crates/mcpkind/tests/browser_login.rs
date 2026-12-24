@@ -1556,3 +1556,51 @@ async fn the_browser_is_not_started_while_another_program_is() {
     let took = beside_a_slow_start(|| assert!(open_browser("https://auth.example.com/x", &env, "darwin")));
     assert!(took >= Duration::from_millis(400), "{took:?}");
 }
+
+// The question is written though the answer is there at the first look, as in Node, where `wait` asks before it can
+// read any request.
+#[tokio::test]
+async fn the_question_is_asked_though_the_answer_is_already_there() {
+    let mut listener = listen_for_answer(0).await.unwrap();
+    let url = format!("{}?code=c1&state=s1", listener.redirect_uri());
+    let wait = expected("s1");
+    // A wait that is left after its first look: the answer that follows lies in the listener for the next one.
+    {
+        let first = listener.wait(&wait, None);
+        tokio::pin!(first);
+        tokio::select! {
+            biased;
+            answered = &mut first => panic!("{answered:?}"),
+            () = std::future::ready(()) => {}
+        }
+    }
+    assert_eq!(get(&url).await.0, 200);
+    // The connection tells the wait once the page is written.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut turn = Written::default();
+    assert_eq!(listener.wait(&wait, Some(&mut turn)).await, Ok("c1".to_owned()));
+    assert_eq!(turn.0, 1);
+}
+
+/// The prompts that a terminal writes: it writes none of a question whose stop has come.
+#[derive(Default)]
+struct Written(usize);
+
+impl Turn for Written {
+    fn ask<'a>(&'a mut self, _prompt: &'a str, stop: Option<Stop>) -> Boxed<'a, Typed> {
+        Box::pin(async move {
+            let stop = stop.expect("the stop of the question");
+            if !*stop.borrow() {
+                self.0 += 1;
+                stopped(stop).await;
+            }
+            Typed::Cancelled
+        })
+    }
+
+    fn note(&mut self, _text: &str) {}
+
+    fn ended(&self) -> bool {
+        false
+    }
+}

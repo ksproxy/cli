@@ -131,7 +131,7 @@ impl PageState for Fake {
 
     fn projects(&self) -> Vec<String> {
         self.fail("projects");
-        vec!["shop".into()]
+        vec!["shop".into(), "web".into()]
     }
 
     fn older(&self, project: &str, at: &str) -> Option<Vec<Value>> {
@@ -364,6 +364,8 @@ impl Tab {
             if self.raw.len() < from + size + 2 {
                 break;
             }
+            // A chunk of nothing ends an answer; a stream has none while it is open.
+            self.ended |= size == 0;
             self.text.extend_from_slice(&self.raw[from..from + size]);
             at = from + size + 2;
         }
@@ -1244,6 +1246,10 @@ async fn a_body_of_a_test_sent_in_pieces_past_the_limit_is_answered_and_cut() {
     }
     let (answer, _) = answer_of(&got, false).unwrap();
     assert_eq!(answer.status, 413);
+    // Said once that it closes, and nothing of keeping it.
+    let head = String::from_utf8_lossy(&got).to_ascii_lowercase();
+    assert_eq!(head.matches("connection:").count(), 1, "{head}");
+    assert!(head.contains("connection: close"), "{head}");
     assert!(bodies.lock().unwrap().is_empty());
 }
 
@@ -1277,4 +1283,109 @@ async fn a_request_that_does_not_end_is_given_up_and_an_idle_connection_closed()
 async fn the_server_listens_on_127_0_0_1_only() {
     let server = start(&Fake::two());
     assert_eq!(server.address().ip(), std::net::IpAddr::from([127, 0, 0, 1]));
+}
+
+#[test]
+fn a_key_with_one_character_that_is_not_hex_is_refused() {
+    let key = format!("g{}", "a".repeat(63));
+    let state = Fake::two() as Arc<dyn PageState>;
+    let refused = start_page(&key, &FILES, state, None, PageLimits::default(), listener());
+    assert!(refused.is_err());
+}
+
+#[tokio::test]
+async fn an_expect_of_100_continue_is_answered_and_closed_without_waiting_for_the_body() {
+    let limits = PageLimits {
+        request: Duration::from_secs(3600),
+        ..PageLimits::default()
+    };
+    let server = start_with(&Fake::two(), None, limits, &FILES);
+    let mut asked = req("/");
+    asked.more = vec![("Expect", "100-continue".into()), ("Content-Length", "5".into())];
+    let (got, closed) = raw(&server, &asked.text(server.port())).await;
+    assert!(closed && got.starts_with("HTTP/1.1 417 "), "{closed} {got}");
+}
+
+#[tokio::test]
+async fn an_idle_connection_is_closed_by_the_idle_limit_not_by_that_of_a_request() {
+    let limits = PageLimits {
+        idle: Duration::from_millis(100),
+        request: Duration::from_secs(3600),
+        ..PageLimits::default()
+    };
+    let server = start_with(&Fake::two(), None, limits, &FILES);
+    let (got, closed) = raw(&server, &req("/").text(server.port())).await;
+    assert!(closed && got.ends_with("<p>page</p>"), "{closed} {got}");
+}
+
+// The version of each request on a connection is its own.
+#[tokio::test]
+async fn a_second_request_is_read_from_its_own_first_line() {
+    let server = start(&Fake::two());
+    let first = req("/").text(server.port());
+    let second = "GET / HTTP/1.0\r\n\r\n";
+    let (got, _) = raw(&server, &(first + second)).await;
+    assert_eq!(got.matches("HTTP/1.1 ").count(), 2, "{got}");
+    assert!(!got.contains("Transfer-Encoding"), "{got}");
+}
+
+#[tokio::test]
+async fn a_body_in_chunks_is_read_as_it_was_meant() {
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let server = start_with(&Fake::two(), Some(asking(&bodies)), PageLimits::default(), &FILES);
+    let mut head = post(&server, "");
+    head.body = None;
+    head.more = vec![
+        ("Content-Type", "application/json".into()),
+        ("Transfer-Encoding", "chunked".into()),
+    ];
+    let request = head.text(server.port()) + "3\r\n{\"a\r\n4\r\n\":12\r\n1\r\n}\r\n0\r\n\r\n";
+    let answer = exchange(&server, request.as_bytes()).await;
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    assert_eq!(*bodies.lock().unwrap(), [json!({"a": 12})]);
+}
+
+#[tokio::test]
+async fn blank_lines_from_a_client_leave_its_stream_open_and_an_empty_picture_takes_changes() {
+    let state = Fake::new(Vec::new());
+    let server = start(&state);
+    let mut tab = Tab::open(&server).await;
+    tab.socket.write_all(b"\r\n\r\n").await.unwrap();
+    until(|| state.on_change.lock().unwrap().is_some()).await;
+    for n in 0..3 {
+        state.change(&json!({ "n": n }));
+        assert_eq!(tab.lines(n + 1).await.len(), n + 1);
+    }
+    assert!(!tab.ended);
+}
+
+#[tokio::test]
+async fn a_log_of_a_project_that_the_state_does_not_name_is_404() {
+    let server = start(&Fake::two());
+    assert_eq!(
+        get(&server, &format!("/api/log?project=other&at={AT}")).await.status,
+        404
+    );
+}
+
+// The framing of a body may come apart from what it frames.
+#[tokio::test]
+async fn a_chunk_whose_size_comes_alone_is_read_as_it_was_meant() {
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let server = start_with(&Fake::two(), Some(asking(&bodies)), PageLimits::default(), &FILES);
+    let mut head = post(&server, "");
+    head.body = None;
+    head.more = vec![
+        ("Content-Type", "application/json".into()),
+        ("Transfer-Encoding", "chunked".into()),
+    ];
+    let mut socket = connect(&server).await;
+    let head = head.text(server.port());
+    for piece in [head.as_str(), "7\r\n", "{\"a\":1}", "\r\n", "0\r\n", "\r\n"] {
+        socket.write_all(piece.as_bytes()).await.unwrap();
+        // Each piece in a read of its own, as far as a test can make it.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    until(|| !bodies.lock().unwrap().is_empty()).await;
+    assert_eq!(*bodies.lock().unwrap(), [json!({"a": 1})]);
 }

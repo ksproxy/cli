@@ -139,11 +139,7 @@ async fn status_answers_as_the_file_says() {
             json!({"kind": "ssh", "name": name, "host": format!("{name}.example.com"), "socket": world.at(&format!("st/s/ssh-{name}"))}),
         )
     };
-    let dead = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let dead = crate::ports::free_port();
     world.session(
         "st/session",
         json!([

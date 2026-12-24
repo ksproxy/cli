@@ -238,3 +238,21 @@ async fn a_session_with_runs_targets_is_that_of_node() {
     };
     compare(&ours, &theirs, &script).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_whose_work_folder_cannot_be_made_fails_without_a_path_and_the_next_one_runs() {
+    let (world, _server) = runs(&[a()], &[]);
+    let running = run(&world.env, all(), |_| {});
+    ready(&running).await;
+    assert!(!ask(&world, "a", "select k1").await.0);
+    // A file where the folder of the runs belongs.
+    let work = world.state("run");
+    std::fs::remove_dir_all(&work).expect("removed");
+    std::fs::write(&work, "").expect("written");
+    let (is_error, failed) = ask(&world, "a", "select k2").await;
+    assert!(is_error, "{failed}");
+    assert_eq!(failed, "REFUSED (sqlite a): the call failed inside the session");
+    std::fs::remove_file(&work).expect("removed");
+    assert!(!ask(&world, "a", "select k3").await.0);
+    stop(running).await;
+}

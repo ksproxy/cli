@@ -242,6 +242,34 @@ mod tests {
     use std::process::Stdio;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+    #[test]
+    fn helper_reads_a_start_time() {
+        let Ok(pid) = std::env::var("KSP_TZ_PID") else {
+            return;
+        };
+        println!("started {:?}", process_start_time(pid.parse().unwrap()));
+    }
+
+    // test/session-extra.test.js: the start time of a process does not turn with the time zone of who asks.
+    #[test]
+    #[allow(clippy::disallowed_methods)]
+    fn a_start_time_is_the_same_whatever_the_time_zone_is() {
+        let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap();
+        let own = process_start_time(std::process::id().cast_signed()).expect("a start time");
+        // This test binary started not long before the test.
+        assert!((now - 600_000..=now + 5000).contains(&own), "{own} at {now}");
+        for zone in ["UTC0", "Etc/GMT-14", "America/New_York"] {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["session::tests::helper_reads_a_start_time", "--exact", "--nocapture"])
+                .env("KSP_TZ_PID", std::process::id().to_string())
+                .env("TZ", zone)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(text.contains(&format!("started Some({own})")), "{zone}: {text}");
+        }
+    }
+
     // The answers were recorded with the pid of a process that had ended. This one is above every limit of Linux.
     const DEAD: i32 = 4_248_625;
 

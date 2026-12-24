@@ -379,8 +379,9 @@ async fn the_guard_addresses_are_held_and_one_that_the_machine_has_not_is_passed
     refused(TcpStream::connect((guard, port)).await);
 
     // A guard address whose port another program holds: refused, and nothing stays open.
-    let squatter = TcpListener::bind((guard, 0)).await.unwrap();
-    let other = squatter.local_addr().unwrap().port();
+    // The port is one of this test on 127.0.0.1 too, so that nothing else answers there.
+    let other = free_port().await;
+    let _squatter = TcpListener::bind((guard, other)).await.unwrap();
     let taken = listen_owner(other, 2, echoes(), ended, &[guard]).await;
     assert_eq!(taken.err().as_deref(), Some("EADDRINUSE"));
     refused(TcpStream::connect(("127.0.0.1", other)).await);
@@ -1352,8 +1353,18 @@ async fn a_port_with_no_descriptor_for_a_connection_takes_it_once_there_is_one()
     socket.write_all(b"x").await.unwrap();
     let mut back = [0; 1];
     let early = tokio::time::timeout(Duration::from_millis(300), socket.read(&mut back)).await;
-    assert!(early.is_err(), "the connection waits: {early:?}");
+    // A Mac takes such a connection from the queue and resets it (XNU, as the trick of Node for it does on purpose):
+    // what matters there is that the next one is served, with no wake-up of the listener lost.
+    let reset = cfg!(target_os = "macos")
+        && matches!(&early, Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionReset);
+    assert!(reset || early.is_err(), "the connection waits: {early:?}");
     held.clear();
+    if reset {
+        socket = within("the next connection", TcpStream::connect(address))
+            .await
+            .unwrap();
+        socket.write_all(b"x").await.unwrap();
+    }
     within("the answer", socket.read_exact(&mut back)).await.unwrap();
     assert_eq!(&back, b"x");
     within("the close", listener.close()).await;

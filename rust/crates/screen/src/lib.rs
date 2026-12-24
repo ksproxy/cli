@@ -18,6 +18,7 @@ use ksp_base::refs::not_set_name;
 use ksp_base::text::sanitize_for_terminal;
 use ksp_base::traits::{Boxed, Kinds, OwnerTerminal, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, Object, js};
+use ksp_secrets::cleared::clear_value;
 use ksp_secrets::terminal::{Console, Keys, cancel_scope, within_cancel_scope};
 use ksp_start::input::Input;
 use ksp_start::io::{Io, Stream};
@@ -34,7 +35,7 @@ use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 
 use crate::boxes::{Content, row_box, target_box};
 use crate::connect::connect_lines;
-use crate::keys::Key;
+use crate::keys::{Hidden, Key};
 use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target};
 use crate::term::{End, Phase, Term};
 use crate::view::{KEY, RESET, box_over, screen_lines, wrap_text};
@@ -130,10 +131,19 @@ struct Project {
     item: ItemOf,
 }
 
+// A secret as the store takes it, overwritten when the write is over, also one that is dropped half way.
+struct HiddenValue(Value);
+
+impl Drop for HiddenValue {
+    fn drop(&mut self) {
+        clear_value(&mut self.0);
+    }
+}
+
 // A hidden question on the bottom line. What was typed is a secret: no `Debug`.
 struct Prompt {
     number: u64,
-    value: String,
+    value: Hidden,
     answer: oneshot::Sender<Typed>,
     // The mode that comes back after it.
     previous: Option<Mode>,
@@ -158,12 +168,18 @@ struct Ui {
     closed: bool,
     // A drawing is asked for.
     dirty: bool,
+    // Nothing is composed before this time: a question was just answered, and the next one may be on its way.
+    held_until: Option<Duration>,
     prompts: Vec<Prompt>,
     asked: u64,
     // When the last up reached the log, and whether f or End ended the scroll that it may belong to.
     last_up: Option<Duration>,
     scroll_ended: bool,
 }
+
+// How long the drawing waits after an answer: in Node the code that was answered asks its next question before the loop
+// draws again, so the keys do not show between the two questions of a block.
+const ANSWER_HOLD: Duration = Duration::from_millis(5);
 
 struct Core {
     ui: Mutex<Ui>,
@@ -396,9 +412,14 @@ impl Core {
 
     // Draws what was asked for.
     fn flush(self: &Arc<Core>) {
-        let asked = self
-            .ui()
-            .is_some_and(|mut ui| std::mem::take(&mut ui.dirty) && ui.showing());
+        let now = self.now();
+        let asked = self.ui().is_some_and(|mut ui| {
+            if ui.held_until.is_some_and(|until| until > now) {
+                return false;
+            }
+            ui.held_until = None;
+            std::mem::take(&mut ui.dirty) && ui.showing()
+        });
         if asked {
             let lines = self.compose();
             let now = self.now();
@@ -591,6 +612,7 @@ impl Core {
         if ui.closed {
             return None;
         }
+        ui.held_until = None;
         ui.asked += 1;
         let number = ui.asked;
         let bottom = format!(" {}", sanitize_for_terminal(prompt));
@@ -598,7 +620,7 @@ impl Core {
         let (answer, heard) = oneshot::channel();
         ui.prompts.push(Prompt {
             number,
-            value: String::new(),
+            value: Hidden::with_room(MAX_SECRET_BYTES),
             answer,
             previous,
             stopped_by_scope,
@@ -614,9 +636,13 @@ impl Core {
         };
         let prompt = ui.prompts.remove(at);
         ui.state.mode = prompt.previous;
-        let answer = answer.unwrap_or(Typed::Text(prompt.value));
+        // As long as the text, for the one who asked wipes what it gets.
+        let answer = answer.unwrap_or_else(|| Typed::Text(prompt.value.to_string()));
         // A question that was dropped hears nothing.
-        prompt.answer.send(answer).ok();
+        if let Err(Typed::Text(unheard)) = prompt.answer.send(answer) {
+            drop(Hidden::from(unheard));
+        }
+        ui.held_until = Some(self.now() + ANSWER_HOLD);
         self.redraw(ui);
     }
 
@@ -630,7 +656,7 @@ impl Core {
             return;
         };
         match key {
-            Key::Backspace => drop(prompt.value.pop()),
+            Key::Backspace => prompt.value.pop(),
             Key::Space => prompt.value.push(' '),
             Key::Sign(sign) if prompt.value.len() + sign.len_utf8() <= MAX_SECRET_BYTES => prompt.value.push(*sign),
             _ => {}
@@ -951,7 +977,7 @@ impl Core {
             return;
         };
         self.check_end();
-        self.give(keys);
+        self.give(&keys);
     }
 
     fn input_failed(self: &Arc<Core>, error: &io::Error) {
@@ -961,12 +987,12 @@ impl Core {
         self.check_end();
     }
 
-    fn give(self: &Arc<Core>, keys: Vec<Key>) {
+    fn give(self: &Arc<Core>, keys: &[Key]) {
         for key in keys {
             if self.ui().is_none_or(|ui| ui.term.phase() != Phase::Full) {
                 return;
             }
-            self.on_key(key);
+            self.on_key(key.clone());
         }
     }
 
@@ -995,12 +1021,14 @@ impl Core {
             return;
         };
         self.check_end();
-        self.give(keys);
+        self.give(&keys);
     }
 
     // How long until the next timer of the terminal.
     fn wait(&self) -> Option<Duration> {
-        let due = self.ui()?.term.next_timer()?;
+        let ui = self.ui()?;
+        let due = ui.term.next_timer().into_iter().chain(ui.held_until).min()?;
+        drop(ui);
         Some(due.saturating_sub(self.now()))
     }
 }
@@ -1324,7 +1352,7 @@ impl Screen {
         let mut rows = None;
         let mut screen = Screen::assemble(parts, |observe| {
             let made = Rows::new(&io, &env, &signals, Some(observe));
-            let real = made.guard(input.terminal(&io, signals.interrupt()));
+            let real = made.guard(input.terminal_of_start(&io, signals.interrupt()));
             rows = Some(made.clone());
             (Box::new(made), real)
         });
@@ -1359,6 +1387,7 @@ impl Screen {
                 opened: false,
                 closed: false,
                 dirty: false,
+                held_until: None,
                 prompts: Vec::new(),
                 asked: 0,
                 last_up: None,
@@ -1430,7 +1459,8 @@ impl ScreenHost for Screen {
         } = project;
         let write: Write = Arc::new(move |name: String, value: String| {
             let vault = vault.clone();
-            Box::pin(async move { vault.write("secret", &name, &Value::String(value)).await })
+            let value = HiddenValue(Value::String(value));
+            Box::pin(async move { vault.write("secret", &name, &value.0).await })
         });
         self.core.add_project(Project {
             project,

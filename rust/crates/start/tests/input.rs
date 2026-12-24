@@ -191,3 +191,60 @@ async fn what_was_typed_ahead_of_a_picker_is_the_next_readers() {
     let mut keys = input.keys().expect("keys");
     assert_eq!(&*keys.next().await.expect("a piece"), b"ahead\n");
 }
+
+// The terminal of `start` leaves SIGTERM and SIGHUP to `start`, which stops it: else its question could end, and what
+// asked could go on, before `start` had heard the signal. A signal is for the whole process: the case runs in its own.
+#[tokio::test]
+async fn the_console_of_start_leaves_a_sigterm_to_the_stop_of_start() {
+    use tokio::signal::unix::{SignalKind, signal};
+    const NAME: &str = "the_console_of_start_leaves_a_sigterm_to_the_stop_of_start";
+    if std::env::var_os("KSP_TEST_TERM").is_none() {
+        let mut env: ksp_base::Env = std::env::vars().collect();
+        env.insert("KSP_TEST_TERM".into(), "1".into());
+        let exe = std::env::current_exe().expect("this program");
+        let ran = ksp_base::exec::command(exe.to_str().expect("UTF-8"), &env)
+            .args(["--exact", NAME])
+            .output()
+            .expect("it runs");
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success() && said.contains("1 passed"),
+            "{:?}: {said}",
+            ran.status
+        );
+        return;
+    }
+    let (read, _write) = pipe();
+    let (io, ..) = kept();
+    let input = Input::from_fd(read.as_raw_fd());
+    let start = input.console_of_start(&io, no_interrupt());
+    let other = input.console(&io, no_interrupt());
+    let mut left = start.hung_up();
+    let ends = other.hung_up();
+    let mut heard = signal(SignalKind::terminate()).expect("listens");
+    // SAFETY: the signal is to this process, which listens for it.
+    unsafe { libc::raise(libc::SIGTERM) };
+    heard.recv().await;
+    // The console of another command ends its question by itself.
+    ends.await;
+    let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(left.as_mut().poll(&mut at_once).is_pending());
+}
+
+// A terminal that cannot be opened again by its name, as in a container without /dev: here the master side of a pair,
+// which the reader reads as it is, blocking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_that_cannot_be_opened_again_is_read_and_emptied_all_the_same() {
+    let (screen, side, _quiet) = terminal();
+    let mut side = std::fs::File::from(side);
+    let input = Input::from_fd(screen.as_raw_fd());
+    assert!(input.is_tty());
+    let mut keys = input.keys().expect("keys");
+    type_into(&mut side, "one");
+    assert_eq!(&*keys.next().await.expect("a piece"), b"one");
+    type_into(&mut side, "typed ahead");
+    assert!(readable(screen.as_raw_fd(), 60_000));
+    let left: Vec<u8> = keys.end().iter().flat_map(|piece| piece.to_vec()).collect();
+    assert_eq!(left, b"typed ahead");
+    assert!(!readable(screen.as_raw_fd(), 0), "none is left");
+}

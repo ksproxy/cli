@@ -396,8 +396,14 @@ async fn an_unlisted_statement_goes_to_the_reviewer_and_a_missing_client_skips_t
     }));
     std::fs::remove_file(world.folder.at("bin/mariadb")).expect("removed");
     let mut world = world;
-    // PATH of this world only, so that no mariadb of the machine is found.
-    let path = format!("{}:/bin", world.folder.at("bin"));
+    // PATH of this world only, so that no mariadb of the machine is found. Beside the stand-ins it holds what their
+    // scripts may take from PATH: programs that /bin of a Mac has, which has no env, grep or sed there.
+    let system = world.folder.at("system");
+    std::fs::create_dir_all(&system).expect("made");
+    for name in ["sh", "cat", "sleep"] {
+        std::os::unix::fs::symlink(format!("/bin/{name}"), format!("{system}/{name}")).expect("a link");
+    }
+    let path = format!("{}:{system}", world.folder.at("bin"));
     world.env.insert("PATH".into(), path);
     let running = run(&world.env, options(&["shop", "unset"], &["gone"]), |_| {});
     ready(&running).await;

@@ -46,6 +46,37 @@ fn echo_meets_the_contract_of_a_kind() {
     assert_eq!(check(&facts(&EchoKind), &all), Ok(()));
 }
 
+// test/kind-live.test.js: a kind without a flag meets the contract, and the command line knows it by its key, which may
+// not be the flag of another kind.
+#[test]
+fn the_key_of_a_kind_without_a_flag_is_not_the_flag_of_another() {
+    let mut list = full();
+    list.0.push(Arc::new(EchoKind));
+    let mut all: Vec<Facts> = list.iter().map(facts).collect();
+    let at = all.len() - 1;
+    let mut checked = |change: &dyn Fn(&mut Facts)| {
+        let mut live = facts(&EchoKind);
+        change(&mut live);
+        all[at] = live.clone();
+        (check(&live, &all), all.clone())
+    };
+    assert_eq!(checked(&|f| f.flag = None).0, Ok(()));
+    assert_eq!(checked(&|f| f.flag = Some("lv")).0, Ok(()));
+    for (flag, want) in [("", "flag is empty"), ("mongo", "flag must be unique")] {
+        let said = checked(&|f| f.flag = Some(flag)).0.expect_err(want);
+        assert!(said.contains(want), "{said}");
+    }
+    let taken = "mongo names another kind on the command line";
+    let (said, with) = checked(&|f| {
+        f.flag = None;
+        f.key = "mongo";
+    });
+    assert!(said.expect_err(taken).contains(taken));
+    // The other side: the kind whose flag that key is.
+    let mongodb = with.iter().find(|f| f.key == "mongodb").expect("mongodb");
+    assert!(check(mongodb, &with).expect_err(taken).contains(taken));
+}
+
 /// The kinds that have no sample need entries of their own, and only they.
 #[test]
 fn only_sqlite_has_no_sample() {

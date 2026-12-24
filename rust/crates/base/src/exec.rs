@@ -1105,6 +1105,76 @@ mod tests {
         assert!(started.elapsed() >= Duration::from_millis(3500) && ran.duration_ms >= 3500);
     }
 
+    // test/exec.test.js: a grandchild of the group that holds the output open. It goes with the group, so the time limit
+    // bounds the call, and no grace is waited out.
+    #[tokio::test]
+    async fn a_time_limit_bounds_a_run_while_a_grandchild_holds_the_output() {
+        let env = env();
+        let options = Options {
+            timeout: Duration::from_millis(1500),
+            grace: Duration::from_secs(60),
+            ..Options::new(&env)
+        };
+        let started = Instant::now();
+        let ran = script("sleep 30 & echo $!; exec sleep 30", options).await;
+        assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+        assert_eq!((ran.timed_out, ran.cut_off, ran.signal), (true, false, Some("SIGTERM")));
+        assert!(gone_soon(text(&ran.stdout).trim_ascii().parse().unwrap()));
+    }
+
+    // test/exec-extra.test.js: a time limit with the streams of ksproxy.
+    #[tokio::test]
+    async fn a_time_limit_ends_a_program_with_inherited_streams() {
+        let env = env();
+        let options = Options {
+            inherit: true,
+            timeout: Duration::from_millis(200),
+            ..Options::new(&env)
+        };
+        let ran = script("exec sleep 30", options).await;
+        assert_eq!(
+            (ran.timed_out, ran.signal, ran.spawn_error),
+            (true, Some("SIGTERM"), None)
+        );
+    }
+
+    // test/exec-extra.test.js: the time limit comes when nothing is left in the group, while the grace still runs for
+    // a program that holds the output from outside it. The run ends, with the code of its program.
+    #[tokio::test]
+    async fn a_time_limit_after_the_group_is_gone_still_ends_the_run() {
+        let env = env();
+        let options = Options {
+            timeout: Duration::from_millis(1000),
+            grace: Duration::from_millis(3000),
+            ..Options::new(&env)
+        };
+        // bash gives the job a group of its own also without a terminal, which the sh of some systems does not.
+        let ran = run("/bin/bash", &["-c", "set -m; sleep 20 & echo $!"], options).await;
+        let pid: i32 = text(&ran.stdout).trim_ascii().parse().unwrap();
+        signal(pid, libc::SIGKILL).ok();
+        assert_eq!((ran.exit_code, ran.timed_out, ran.cut_off), (Some(0), true, true));
+        assert!((3000..15_000).contains(&ran.duration_ms), "{}", ran.duration_ms);
+    }
+
+    // test/exec-input.test.js: with input, a program that cannot be started is reported the same way.
+    #[tokio::test]
+    async fn a_program_with_input_that_cannot_start_is_reported() {
+        let env = env();
+        for (file, arg, said) in [
+            ("/nonexistent/ksp-no-such-program", "x", Some("ENOENT")),
+            ("/bin/echo", "bad\0argument", None),
+        ] {
+            let options = Options {
+                input: Some(vec![b'x'; 4 << 20]),
+                ..Options::new(&env)
+            };
+            let ran = run(file, &[arg], options).await;
+            assert_eq!((ran.exit_code, ran.timed_out), (None, false), "{file}");
+            let error = ran.spawn_error.expect("a spawn error");
+            assert!(said.is_none_or(|said| error.ends_with(said)), "{error}");
+        }
+    }
+
     #[tokio::test]
     async fn a_program_that_cannot_start_is_reported() {
         let env = env();

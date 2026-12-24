@@ -384,3 +384,85 @@ async fn a_dropped_page_that_flooded_is_reaped_although_its_events_are_not_taken
     }
     drop(events);
 }
+
+#[test]
+fn a_line_of_three_bytes_for_each_of_the_most_characters_fits() {
+    let mut lines = Lines::new(5);
+    let mut got = Vec::new();
+    lines.take("€€€€€\n".as_bytes(), &mut |line| got.push(line.to_string()));
+    assert_eq!(got, ["€€€€€"]);
+}
+
+#[tokio::test]
+async fn a_key_with_one_character_that_is_not_hex_is_no_address() {
+    let bad = format!("{{\"ready\":{{\"port\":9,\"key\":\"g{}\"}}}}", "a".repeat(63));
+    let script = format!("echo '{bad}'; echo '{}'; exec /bin/sleep 30", ready_line(10));
+    let (page, _events) = open_ok(&script).await;
+    assert!(page.address().starts_with("http://127.0.0.1:10/"), "{}", page.address());
+}
+
+#[tokio::test]
+async fn a_line_of_exactly_max_line_is_sent() {
+    let script = format!(
+        "echo '{}'; read -r line; echo \"{{\\\"got\\\":${{#line}}}}\"",
+        ready_line(9)
+    );
+    let (page, mut events) = open_ok(&script).await;
+    let around = js::stringify(&json!({"a": ""})).len();
+    // One more is not sent at all: the first line that the page reads is the next one.
+    page.send(&json!({"a": "x".repeat(MAX_LINE - around + 1)}));
+    page.send(&json!({"a": "x".repeat(MAX_LINE - around)}));
+    assert_eq!(next(&mut events).await, Some(json!({"got": MAX_LINE})));
+}
+
+#[tokio::test]
+async fn a_page_that_does_not_read_its_input_is_killed_when_dropped() {
+    let dir = TempDir::new();
+    let pid = dir.join("pid");
+    let script = format!("echo $$ > {pid}; echo '{}'; exec /bin/sleep 600", ready_line(9));
+    let (page, _events) = open_ok(&script).await;
+    let pid = pid_in(&pid).await;
+    drop(page);
+    gone(pid).await;
+}
+
+// The list of the programs belongs to the whole process, so it is tried in one of its own.
+const LISTED: &str = "KSP_LISTED_TEST";
+
+#[tokio::test]
+async fn the_page_is_in_the_list_of_programs_with_its_group_until_it_is_gone() {
+    if std::env::var_os(LISTED).is_none() {
+        let this = std::env::current_exe().unwrap();
+        let mut env = Env::from_process();
+        env.insert(LISTED.into(), "1".into());
+        let mut command = exec::command(this.to_str().unwrap(), &env);
+        let name = "process::tests::the_page_is_in_the_list_of_programs_with_its_group_until_it_is_gone";
+        command.args(["--exact", name]);
+        let done = started::spawn_alone(|| command.output()).unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stdout));
+        return;
+    }
+    let dir = TempDir::new();
+    let state: Env = [("KSPROXY_STATE_DIR".to_owned(), dir.join("state"))].into();
+    let _list = started::open_list(&state).unwrap();
+    let script = format!("echo '{}'; exec /bin/sleep 600", ready_line(9));
+    let (page, _events) = open_ok(&script).await;
+    let listed = || -> Vec<Value> {
+        let Ok(files) = std::fs::read_dir(dir.join("state/started")) else {
+            return Vec::new();
+        };
+        files
+            .filter_map(|file| js::parse(&std::fs::read_to_string(file.ok()?.path()).ok()?).ok())
+            .flat_map(|list| list["programs"].as_array().cloned().unwrap_or_default())
+            .collect()
+    };
+    let programs = listed();
+    assert_eq!(programs.len(), 1, "{programs:?}");
+    assert_eq!(programs[0]["group"], true);
+    drop(page);
+    let end = Instant::now() + Duration::from_secs(30);
+    while !listed().is_empty() {
+        assert!(Instant::now() < end, "still listed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
