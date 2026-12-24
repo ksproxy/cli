@@ -5,6 +5,7 @@
 - [One-time setup](#one-time-setup)
 - [First release (by hand)](#first-release-by-hand)
 - [Later releases](#later-releases)
+- [Release of the Rust program](#release-of-the-rust-program)
 - [Pinned actions](#pinned-actions)
 - [Why the workflows look the way they do](#why-the-workflows-look-the-way-they-do)
   - [All workflows](#all-workflows)
@@ -58,6 +59,8 @@ The tag is pushed together with `main`, so the `release` workflow also starts fo
    ```
 
 The `release` workflow first builds and tries the program files of the four platforms. It then runs the tests, checks that the tag equals `v` plus the version in `package.json`, publishes to npm with provenance through Trusted Publishing (no token is stored in the repository), and creates the GitHub release with generated notes, the four `ksproxy-PLATFORM.tar.gz` and `SHA256SUMS`. `site/install.sh` downloads from there.
+
+## Release of the Rust program
 
 ## Pinned actions
 
