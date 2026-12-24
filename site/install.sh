@@ -65,9 +65,17 @@ main() {
     arch=arm64
   fi
 
+  # Whether macOS is older than $1.$2.
+  older_than() {
+    [ "$major" -lt "$1" ] || { [ "$major" -eq "$1" ] && [ "$minor" -lt "$2" ]; }
+  }
+
+  # A release of the Node version has Node.js in its file, one of the Rust version has not. Only the downloaded archive
+  # tells which it is, so here stop only the systems that neither one runs on.
+  musl=
   if [ "$os" = linux ]; then
     case $(ldd --version 2>&1 || true) in
-      *musl*) die 'There is no program file for Linux with musl, such as Alpine.' "$npm_line" ;;
+      *musl*) musl=1 ;;
     esac
   else
     macos=$(sw_vers -productVersion)
@@ -79,8 +87,10 @@ main() {
         minor=${minor%%.*}
         ;;
     esac
-    if [ "$major" -lt 13 ] || { [ "$major" -eq 13 ] && [ "$minor" -lt 5 ]; }; then
-      die "ksproxy needs macOS 13.5 or later, and this is macOS $macos."
+    if [ "$arch" = arm64 ]; then
+      if older_than 11 0; then die "ksproxy needs macOS 11.0 or later, and this is macOS $macos."; fi
+    elif older_than 10 12; then
+      die "ksproxy needs macOS 10.12 or later, and this is macOS $macos."
     fi
   fi
 
@@ -120,6 +130,16 @@ main() {
 
   mkdir "$tmp/files"
   tar -xzf "$tmp/$name" -C "$tmp/files"
+
+  # The limits of Node.js, checked before anything is changed.
+  if [ -f "$tmp/files/LICENSE-node" ]; then
+    if [ -n "$musl" ]; then
+      die 'This release has no program file for Linux with musl, such as Alpine.' "$npm_line"
+    fi
+    if [ "$os" = darwin ] && older_than 13 5; then
+      die "ksproxy needs macOS 13.5 or later, and this is macOS $macos."
+    fi
+  fi
 
   dir=${KSPROXY_INSTALL_DIR:-$HOME/.local/bin}
   mkdir -p "$dir"
