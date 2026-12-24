@@ -109,6 +109,47 @@ async fn ask(env: &Env, tool: &str, target: &str) -> String {
     text
 }
 
+// The messages of the target_opening entries of a target in the audit log, in order.
+fn openings(world: &World, target: &str) -> Vec<String> {
+    let log = std::fs::read_to_string(world.state("logs/audit.log")).expect("the log");
+    log.lines()
+        .filter_map(|line| js::parse(line).ok())
+        .filter(|entry| entry["event"] == "target_opening" && entry["target"] == target)
+        .map(|entry| js::to_text(&entry["message"]))
+        .collect()
+}
+
+fn opening(host: &str, port: u16, database: &str, tls: &str) -> String {
+    format!("agent_ro@{host}:{port}/{database}, read-only, {tls}")
+}
+
+// What the client of each target got: its arguments, and its variables about the server and TLS.
+async fn calls_of(env: &Env, oldpq: bool) -> Vec<(&'static str, Vec<String>)> {
+    let mut got = Vec::new();
+    for (tool, name) in [
+        ("postgres_query", "bundled"),
+        ("postgres_query", "oldpq"),
+        ("postgres_query", "req"),
+        ("postgres_query", "pref"),
+        ("postgres_query", "own"),
+        ("mysql_query", "myver"),
+        ("mysql_query", "myreq"),
+        ("mysql_query", "myown"),
+    ] {
+        if name == "oldpq" && !oldpq {
+            continue;
+        }
+        let answer = ask(env, tool, name).await;
+        let lines = answer.lines().filter(|line| {
+            ["ARG ", "ENV PG", "ENV MYSQL_PWD"]
+                .iter()
+                .any(|start| line.starts_with(start))
+        });
+        got.push((name, lines.map(str::to_owned).collect()));
+    }
+    got
+}
+
 fn root_in(answer: &str) -> Option<String> {
     var(answer, "PGSSLROOTCERT").map(str::to_owned)
 }
@@ -173,14 +214,22 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
     assert!(!err.contains("SKIPPED"), "{err}");
     let opened = rows(&err);
     assert!(opened.iter().any(|row| row.starts_with("pg UP oldpq ")), "{err}");
-    let log = std::fs::read_to_string(world.state("logs/audit.log")).expect("the log");
-    for tls in [
-        "TLS verify with the extra CAs",
-        "TLS require",
-        "TLS prefer",
-        "TLS verify with caFile",
+    let pg_line = |host: &str, tls: &str| opening(host, 5433, "shop", tls);
+    let my_line = |tls: &str| opening("db.internal", 3306, "crm", tls);
+    for (name, line) in [
+        ("bundled", pg_line("db.internal", "TLS verify with the extra CAs")),
+        (
+            "oldpq",
+            pg_line("old-libpq.example.com", "TLS verify with the extra CAs"),
+        ),
+        ("req", pg_line("db.internal", "TLS require")),
+        ("pref", pg_line("db.internal", "TLS prefer")),
+        ("own", pg_line("db.internal", "TLS verify with caFile")),
+        ("myver", my_line("TLS verify with the extra CAs")),
+        ("myreq", my_line("TLS require")),
+        ("myown", my_line("TLS verify with caFile")),
     ] {
-        assert!(log.contains(&format!("read-only, {tls}\"")), "{tls} in {log}");
+        assert_eq!(openings(&world, name), [line], "{name}");
     }
 
     let env = agent_env(&world.env);
@@ -202,6 +251,7 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
         let text = std::fs::read_to_string(world.state(&format!("session/{file}"))).expect(file);
         assert!(!text.contains(BUNDLE), "{file}");
     }
+    let calls = calls_of(&env, true).await;
     kinds::stop(running).await;
     assert!(!std::path::Path::new(&bundle).exists(), "gone after the stop");
 
@@ -214,11 +264,42 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
         rows(&err).iter().any(|row| row.starts_with("pg SKIPPED oldpq ")),
         "{err}"
     );
+    for (name, line) in [
+        ("bundled", pg_line("db.internal", "TLS verify")),
+        ("myver", my_line("TLS verify")),
+    ] {
+        assert_eq!(openings(&world, name).last(), Some(&line), "{name}");
+    }
+    // Every target that did not use the bundle gets exactly what it got; the two that did differ in the CA alone.
+    let before = calls_of(&env, false).await;
+    let shown = bundle
+        .replace(&world.state(""), "<ksproxy>/")
+        .replace("<ksproxy>//", "<ksproxy>/");
+    let wanted: Vec<(&str, Vec<String>)> = calls
+        .into_iter()
+        .filter(|(name, _)| *name != "oldpq")
+        .map(|(name, lines)| {
+            let lines = lines.into_iter().filter_map(|line| match name {
+                "bundled" if line.starts_with("ENV PGSSLROOTCERT=") => Some("ENV PGSSLROOTCERT=system".to_owned()),
+                "myver" if line == format!("ARG --ssl-ca={shown}") => None,
+                _ => Some(line),
+            });
+            (name, lines.collect())
+        })
+        .collect();
+    assert_eq!(before, wanted);
+    assert!(before.iter().all(|(_, lines)| !lines.is_empty()), "{before:?}");
+    let (failed, text) = call(
+        &env,
+        "postgres_query",
+        json!({ "target": "oldpq", "query": "select 1" }),
+    )
+    .await;
+    assert!(failed);
     assert_eq!(
-        root_in(&ask(&env, "postgres_query", "bundled").await).as_deref(),
-        Some("system")
+        text,
+        "unknown postgres target \"oldpq\". Open targets: bundled, req, pref, own"
     );
-    assert!(ssl_ca(&ask(&env, "mysql_query", "myver").await).is_empty());
     kinds::stop(plain).await;
 }
 
