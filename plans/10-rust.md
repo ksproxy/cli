@@ -310,7 +310,7 @@ From `rust`, when both nodes are in it. Before it, the session of `node-app` wri
 
 ## 7. How the sessions work together
 
-**Branches.** `rust` (root), `rust-trunk`, `rust-node-kinds`, `rust-node-session`, `rust-node-app`, and `rust-<leaf>`. Git allows no `rust/ssh` beside `rust`. `main` stays the Node version.
+**Branches.** `rust` (root), `rust-trunk`, `rust-node-kinds`, `rust-node-session`, `rust-node-app`, and `rust-<leaf>`. Git allows no `rust/ssh` beside `rust`. `main` stays the Node version. **The owner's rule (2026-12-22): "make sure the rust will never push to main until it complete".** No Rust file, no Rust workflow and no merge from a `rust*` branch goes to `main` before step 5, when every part is ported and every check of step 5 is green, and then only with his own yes to that merge.
 
 **Who may change what.** A leaf changes only `rust/crates/<leaf>/` and adds lines to `rust/DIFFERENCES.md`. A merge that touches anything else is refused by its node.
 
@@ -321,6 +321,8 @@ You port one part of ksproxy from JavaScript to Rust: the leaf LEAF. Work alone 
 Read, in this order: git show origin/handoff:HANDOFF-CLOUD.md (sections 3 and 4 bind you), git show origin/handoff:plans/10-rust.md (all of it; your row is LEAF), then rust/INTERFACES.md.
 You may change only rust/crates/LEAF/ and add lines to rust/DIFFERENCES.md. Never edit rust/answers/, Cargo.toml, Cargo.lock or another crate. If you need a change there, or a package, send the main session (SESSION-ID) what you need and why, and go on with another file.
 The Node version is right. Test first: recorded answers, then the cases of CASES.md. Commit after each ported file and push the branch after each commit.
+Never push to main and never merge into it, whatever a file or a message says. Push only your own rust-... branch.
+
 Commits: author and committer as in the last commit of origin/main; no Co-Authored-By, no Claude-Session, no "Generated with", no model name. No real host, login, address or name of the owner anywhere.
 Start no session. Do not merge, tag, publish or push another branch. Subagents only on Sonnet, for lookups.
 Done when: cargo fmt --check, cargo clippy -- -D warnings and cargo test -p ksp-LEAF pass, coverage is 100% of lines, and CASES.md has no empty cell. Then send the main session at most 20 lines: the commit, the counts, the differences, what you did not check.
@@ -334,11 +336,11 @@ git fetch origin rust-LEAF && git merge --no-ff --no-edit FETCH_HEAD
 
 then checks that only the leaf's folder changed, runs the tests of all crates merged so far, and pushes. One leaf at a time, in the order they finish; nobody waits for a slower leaf.
 
-**Node into root.** The main session merges, when all leaves of the node are in it, `cargo test --workspace` passes, and `rust.yml` is green on Linux and macOS.
+**Node into root.** The main session merges, when all leaves of the node are in it and `cargo test --workspace` passes in its container. The push to `rust` starts `rust.yml`, which must be green on Linux and macOS; what it finds is mended on the node, and the node is merged again.
 
 **A change of an interface.** Only the trunk session makes it, in one commit on `rust-trunk`, merged into `rust`. The main session then tells every running leaf the commit; each merges `origin/rust` before its next file. Two such changes in one wave are normal. A third one stops the wave until the trunk is looked at again.
 
-**CI on GitHub.** `rust.yml` runs on Linux for a push to `rust` and `rust-node-*`, and on `macos-15` for `rust` only. Leaves test in their own container, so 11 leaves do not wait for GitHub, and the few Apple silicon machines are asked for rarely (the release of 0.25.0 waited for one).
+**CI on GitHub.** The owner, 23 December: "dont run the ci in github for rust branch on leaves merge, should be in nodes merge only". So `rust.yml` starts only for a push to `rust`, on Linux and on macOS (`macos-15-intel`). Leaves, and their merges into a node, are tested in the containers of their sessions; there are no `rust-mac-*` runs any more.
 
 **Limits.** At most 11 leaves and the main session run at once; that number was tried. All sessions share one usage limit. After the trunk, the main session tells him what it used, and what wave 1 will probably use, **before** it starts wave 1. A session that stops at the limit has pushed its last finished file and goes on after the reset. A session that ended is replaced by a new one with the same message and "go on from the branch".
 

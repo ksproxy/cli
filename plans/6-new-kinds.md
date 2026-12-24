@@ -1,5 +1,7 @@
 # 6. New kinds: ClickHouse, Trino, Cassandra, SQL Server, Oracle, as an alpha
 
+**2026-12-24: `cassandra`, `mssql` and `oracle` are planned anew in `13-cassandra-mssql-oracle.md`, for the Rust version. Read that file for these three; this one still holds ClickHouse and Trino.**
+
 Read `HANDOFF-CLOUD.md` first; its sections 3 and 4 bind here. Branch `new-kinds`, from `origin/main`. No code exists yet.
 
 **Goal:** an agent can query these five databases through ksproxy, with the same rules, read-only guard, log and hiding as `postgres` and `mysql` have.

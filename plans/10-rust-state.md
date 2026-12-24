@@ -1,0 +1,101 @@
+# 10. ksproxy in Rust: the state at the pause of 2026-12-24
+
+**PAUSED by the owner on 2026-12-24: "let handoff rust and pause".** Nothing of the Rust work goes on until he says so. His order of work now: the features of plans 14 and 13 first, in the Node version of today.
+
+Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
+
+## In one look
+
+| Step of plan 10 | State |
+| --- | --- |
+| 0 to 3: safety net, trunk, the parts, the joins | Done. All of it is on the branch `rust` |
+| 4: the root. The program passes `scripts/test-binary.mjs` and `scripts/test-install.mjs` | Done |
+| 4: the outside test files (`rust/tools/node-tests.sh`) | Done: only the 3 expected differences |
+| 4: Node and Rust mixed on one session folder | Done |
+| 4: `e2e` on GitHub with the Rust program | Done on the branch `rust-e2e`: 706 of 706 checks, the same count as 0.28.0 |
+| 4: the static Linux program (musl) | Builds and starts; the whole suite on musl has not run |
+| 4: CI of `rust` on Linux | Green on b3243b58, with the check of licences |
+| 4: CI of `rust` on a Mac | **One test fails** on b3243b58, see below |
+| 4: Opus reviews | All yes, but the rest of "what an agent can reach" (review 2) |
+| 4: the owner tries it on his Mac | Not done |
+| 5: release | Not started. Each part only with his yes |
+
+## Branches on GitHub
+
+| Branch | Head | What |
+| --- | --- | --- |
+| `rust` | b3243b58 | Everything joined and reviewed. CI ran: Linux green, Mac one failure |
+| `rust-musl` | c00cfae3 | The program builds as a static program (76a1a2e5, reviewed by Opus: yes), the mend of the Mac fault (a11fb739) and one error text (c00cfae3), **both not reviewed yet**. **Not in `rust` yet** |
+| `rust-e2e` | ab904486 | `rust` plus `rust-musl` plus the input `rust` of `.github/workflows/e2e.yml`. **Not in `rust` yet** |
+| `rust-cases` | 001093f or newer | Tests that the comparison with the old suite found missing. **Not in `rust` yet** |
+
+Older trial branches are still there and can go when the owner agrees: `rust-app-trial`, `rust-app-join2`, `rust-mac-*`, `rust-lock`, `rust-output-probe`, `rust-npm`, `rust-start-rows`, `mac-check`.
+
+**Never merge `rust-start-rows` from 84edad9 on:** its history holds 80 MB of measuring files. `rust-start-rows2` replaced it and is in `rust`.
+
+Five older merges in `rust` name another author than the owner (92cdbbf, 69c8c94, 755ce8f, f856428, fcd0ecc). He knows. They must not reach `main` at step 5, and `rust` is never force-pushed: step 5 needs a way that leaves them out.
+
+## The one failure on a Mac
+
+- **Test:** `file_limits::tests::the_cases_of_a_mac_of_the_javascript`, `rust/crates/base/src/file_limits.rs`, the assert inside `if cfg!(target_os = "macos")`. Run 51492039491: 4,109 passed, 1 failed.
+- **The JavaScript is right:** the same case passes on a Mac in `test/private-files-protect.test.js`.
+- **Cause, as the main session read it:** the order of the list of state folders. `src/secret-file.js` makes real, second path of real, written, second path of written. `LimitsChecker::on_platform` makes real, written, then the two second paths. The names of known folders are kept first-come, so the order decides the name, and with the state folder written in other letters the wrong one wins.
+- **Mended on `rust-musl` (a11fb739),** with a test that fails on Linux too. Not reviewed by Opus yet, and not run on a real Mac yet.
+
+## What the next session does first
+
+1. Read the reports of the sessions at the pause (below).
+2. Have Opus review a11fb739 and c00cfae3 of `rust-musl`. `rust-e2e` holds only 76a1a2e5 of it: merge the newer head in.
+3. Before a join into `rust`, for each branch: nothing new over 2 MB, 84edad9 not inside, every commit by the owner's name, no attribution line.
+4. Join `rust-e2e` (it holds `rust-musl`) and `rust-cases` into `rust` in one push. CI runs only on such a join, never for a single part.
+5. The gate before the push: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast` as root, once as another user with `CI=true`, and once in the Mac copy (`cd rust && ./mac-tmp.sh cargo test --workspace --locked --no-fail-fast`).
+6. Watch the Mac job. One point to look at: the key of the web page is made after the lock of the page, and since `rust-musl` its random bytes come from another call of the system.
+7. The whole suite on musl, and the list of what differs for a user (names of hosts, users from a directory service, time zones).
+8. The rest of Opus review 2.
+9. Then the owner's own try on his Mac, and step 5 with his yes.
+
+**If the features of plans 13 and 14 are released in Node first,** the Rust version must get them before its release: the recorded answers in `rust/answers/` are of 0.28.0 and are made anew from the new release.
+
+## Open questions for the owner about Rust
+
+1. May the web page on Linux read the whole configuration folder of ksproxy, or only the inventory? With "only the inventory", an editor that saves by replacing the file makes the page say "cannot read the inventory" until the next start, unless `start` gets extra code.
+2. The package `webpki-root-certs`: asked, not answered. Add nothing before his yes.
+3. One time limit for all rules of one call: not without his word.
+4. The list of differences that a user can notice (`rust/DIFFERENCES.md`, 54 entries) goes to him before a release.
+5. Step 5: the platform packages on npm, the licence texts, platforms that lose support, the old trial branches.
+
+## For step 5, noted on the way
+
+- `docs/` and the site change first; the site needs a preview for the owner.
+- `@ksproxy/cli` stays, with four platform packages; an alpha on npm first; Linux as static musl programs.
+- The versions in `package.json` and `Cargo.toml` must match. Release builds set `AWS_LC_SYS_USE_SYSTEM=0`.
+- No profile may set `panic = "abort"`.
+- Three tests of the web page need golden files from the session that removes `src/`: `agent-text.json`, `log-fields.json`, `program-words.json`.
+- `rust.yml` could run `wipe.rs` with `--release` too.
+
+## The sessions at the pause
+
+Each was told to push what is whole, report and stop. Their reports are added below when they come.
+
+### Trunk (crate `ksp-base` and the static build), stopped, nothing unpushed
+
+- `rust-musl` c00cfae3. The state list is in the order of the JavaScript now. Also mended there: a link that cannot be read keeps its name. The gate ran for `ksp-base` and `ksp-wire` only (828 pass on Linux and in the Mac copy); the whole suite did not run on these two commits.
+- **The whole suite on musl,** as root with `CI=true`, on 76a1a2e5: 4,179 pass, 0 fail, 45 ignored. Not run as another user.
+- **A fault that is not mended:** `rust/crates/base/src/http/tcp.rs:95` knows a name lookup that should be tried again only by the text of glibc ("Temporary failure"). musl says "Try again", so such a lookup is reported as a name that does not exist. Mend it first: match both, test first.
+- **What differs on musl for a user,** to tell the owner before a release:
+  - Two name servers where the first knows a name and the second says it does not exist (split DNS, a VPN): musl fails, glibc finds the name.
+  - musl gave 48 of 60 addresses of one name.
+  - `TZ=EST5EDT` is an hour off in winter; other zone names are the same.
+  - A user from a directory service (LDAP, SSSD) with `HOME` unset: musl reads only `/etc/passwd`, so the home folder is not found. Not tried.
+- **Not measured:** memory, the time of rules, deep stacks, the terminal by hand.
+
+### Opus review 2 ("what an agent can reach"), stopped
+
+It reviewed the commit eb7e5eaf of `rust-app-trial`, which is older than `rust`. It said it ran as `claude-opus-4-8`.
+
+- **Yes, Rust answers as Node:** about 3,500 hard `ksproxy check` calls over all 14 kinds; the bytes on the wire end to end for `http`, `elasticsearch`, `rabbitmq` and `redis`; the arguments and input of the programs of `command`, `ssh`, `local` and `kubernetes`.
+- **Two small findings, both known:** the page of Rust wants pipes as its input and output, which `start` always gives; the locked page can see the size, dates and link target of any file, never its contents (it is in `rust/DIFFERENCES.md`).
+- **Not done, in this order for the next reviewer:**
+  1. The reviewed calls end to end: two at once, a late answer, an answer meant for another call, and a rule that is edited between the decision and the run. This is where a call could be decided under one set of rules and run under another.
+  2. The rules version in the log against the rules that decided.
+  3. The arguments and input that reach `psql`, `mysql`, `mongosh` and the Kafka programs through `start` and `mcp`. The decisions are covered; the bytes are not.
