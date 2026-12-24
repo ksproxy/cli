@@ -278,10 +278,14 @@ impl Run {
 }
 
 // What a lookup gave, once a stop that ended its question counts: the terminal of the projects of start_many only
-// sends the signal, and the open that asked looks at the stop right after.
-fn heard<T>(run: &Weak<Run>, got: T) -> T {
-    if let Some(run) = run.upgrade() {
-        run.is_stopping();
+// sends the signal, and the open that asked looks at the stop right after. The stop may be seen while another thread is
+// still on its way through it, as the handler of Node is never seen half way: its value is waited for.
+pub(super) async fn heard<T>(run: &Weak<Run>, got: T) -> T {
+    if let Some(run) = run.upgrade()
+        && run.is_stopping()
+    {
+        let mut stopped = run.stopped();
+        stopped.wait_for(|stopped| *stopped).await.ok();
     }
     got
 }
@@ -602,7 +606,7 @@ pub(super) async fn run(run: &Arc<Run>, mut begin: Begin) -> Result<i32, String>
             Arc::new(move |name: &str, label: &str| {
                 let (sources, run) = (sources.clone(), run.clone());
                 let (name, label) = (name.to_owned(), label.to_owned());
-                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await) }) as Boxed<'static, _>
+                Box::pin(async move { heard(&run, sources.lookup(&name, &label).await).await }) as Boxed<'static, _>
             })
         }),
         remember: Some(sources.clone()),
@@ -920,7 +924,7 @@ async fn opened(
             Arc::new(move |wanted: &str| {
                 let (sources, run) = (sources.clone(), run.clone());
                 let (wanted, about) = (wanted.to_owned(), about.clone());
-                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await) }) as Boxed<'static, _>
+                Box::pin(async move { heard(&run, sources.lookup(&wanted, &about).await).await }) as Boxed<'static, _>
             })
         };
         let login = run.login_ctx(

@@ -819,3 +819,22 @@ async fn the_page_has_its_time_after_a_stop_that_is_told_while_the_clean_up_runs
         assert!(told.elapsed() >= super::page::LAST_WORD, "{test}: {:?}", told.elapsed());
     }
 }
+
+// A lookup that saw a stop gives its answer only once the stop is complete: the open that asked reads the stop value of
+// the run, which another thread may still be on its way to send, here while the screen gives the terminal back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lookup_that_saw_a_stop_waits_until_the_stop_is_complete() {
+    let session = Session::begin("half-stop", &["say1"], Some(("slow_close", "300")));
+    session.ready().await;
+    let run = session.looks.run.get().and_then(Weak::upgrade).expect("the run");
+    let stopping = {
+        let run = run.clone();
+        std::thread::spawn(move || run.request_stop(Some("Ctrl-C"), false))
+    };
+    until("the stop to begin", || run.is_stopping()).await;
+    super::opens::heard(&Arc::downgrade(&run), ()).await;
+    assert!(*run.stopped().borrow(), "the value that an open reads");
+    stopping.join().expect("no panic");
+    drop(run);
+    session.ended().await.expect("an end");
+}

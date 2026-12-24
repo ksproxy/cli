@@ -30,12 +30,14 @@ async fn within<T>(work: impl Future<Output = T>) -> T {
         .expect("no answer")
 }
 
+type OnWrite = Box<dyn FnMut(&str) + Send>;
+
 #[derive(Default)]
 struct Text {
     text: Mutex<String>,
     closed: AtomicBool,
     // Run at every write, with what is written, before it is kept.
-    on_write: Mutex<Option<Box<dyn FnMut(&str) + Send>>>,
+    on_write: Mutex<Option<OnWrite>>,
 }
 
 impl Text {
