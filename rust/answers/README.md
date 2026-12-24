@@ -1,6 +1,6 @@
 # Recorded answers of the Node version
 
-Recorded from ksproxy 0.28.0 (`77bf9b6`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+Recorded from ksproxy 0.29.0 (`0a1b273`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
 
 One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 
@@ -48,17 +48,19 @@ A value that a test writes out can change too. Such a line is kept only when the
 
 ## Counts
 
-6,039 tests. 8 or 9 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects`, and now and then `doctor` with a missing key.
+6,474 tests. About 9 fail in the cloud container, with and without the recorder: the IPv6 `doctor` check of `http`, the remote `http` WARN, two reconnects of a `kubernetes` jump host, `masters.openAgain`, the init check of `start`, two `--all-projects` and a memory test of `clientName`.
 
 | | |
 | --- | --- |
-| Lines kept | 175,467 (12,480 `marked`, 534 with `after`) |
-| Calls dropped by the replays | 4,264 |
+| Lines kept | 188,872 (12,517 `marked`, 493 with `after`) |
+| Calls dropped by the replays | 4,466 |
 | Calls with half of a surrogate pair | 18 |
-| Functions and methods with a kept answer | 762 of 1007 called |
-| Size, packed | 4.9 MB (127 MB unpacked) |
+| Functions and methods with a kept answer | 813 of 1084 called |
+| Size, packed | 4.9 MB (179 MB unpacked) |
 
 ### By part (section 2 of the plan)
+
+The tables from here on are of 0.28.0 and were not counted again; `REPORT.json` is of this recording.
 
 | Part | Exported | With a kept answer | Called, none kept | Not called |
 | --- | --- | --- | --- | --- |
