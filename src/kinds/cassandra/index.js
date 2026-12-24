@@ -1,9 +1,9 @@
-import { decideNamed, withAt } from '../../allowlist.js';
+import { decideNamed, fieldWarnings, withAt } from '../../allowlist.js';
 import { cqlshBin } from '../../paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { blockedStatement, checkDbName, sqlServiceKind } from '../engines/sql-service.js';
-import { readStatement } from '../engines/sql.js';
+import { readStatement, ruleStatement, splitRule } from '../engines/sql.js';
 
 // The first words that pass on a read-only target; the server has no read-only setting.
 const READ_WORDS = ['select', 'list', 'describe', 'desc'];
@@ -152,4 +152,23 @@ function openingMessage(target, ctx) {
   return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
 }
 
-export default { ...kind, decide, openingMessage };
+const NEVER_ALLOWS = 'this rule never allows anything';
+const ALWAYS_REFUSED = 'a command of cqlsh is always refused';
+
+// The warnings of the SQL kinds; for a rule whose statements ownRefusal refuses whatever the target says, the warning
+// names that, in place of one that asks for "readOnly": false. A rule of "..." alone allows other statements too.
+function ruleWarnings(target) {
+  const own = fieldWarnings(target.allow, (_words, rule) => {
+    const words = ruleStatement(splitRule(rule, 'cql'));
+    const refusal = words.length === 0 ? null : ownRefusal(words);
+    if (refusal === null) return { allowed: true };
+    return { allowed: false, needs: refusal.short === 'client command' ? ALWAYS_REFUSED : refusal.reason };
+  });
+  const rules = own.map((warning) => warning.slice(0, warning.indexOf(':')));
+  const others = kind.ruleWarnings(target).filter((warning) => !rules.some((rule) => warning.startsWith(`${rule}: ${NEVER_ALLOWS}`)));
+  return [...others, ...own];
+}
+
+export default {
+  ...kind, decide, openingMessage, ruleWarnings,
+};

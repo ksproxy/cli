@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import { openRelay } from '../src/kinds/engines/relay.js';
 import { sqlServiceKind } from '../src/kinds/engines/sql-service.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import { tempDir } from './temp.js';
@@ -302,4 +304,72 @@ test('through a tunnel the way out of a certificate that does not verify names t
   const opened = await kind.open(target({ port, tls: 'verify' }), { ...ctxOf(world(), said), tunnel: { host: '127.0.0.1', port, forward: 'ring-way' } });
   assert.deepEqual(opened, { ok: false, error: 'the server\'s TLS certificate did not verify' });
   assert.match(said[0], /the host in "to" of portforward ring-way/);
+});
+
+// A server that takes a connection and says nothing: no handshake ends.
+async function silentServer(t) {
+  const open = new Set();
+  const listening = net.createServer((socket) => { open.add(socket); socket.on('error', () => {}); });
+  await new Promise((resolve) => { listening.listen(0, '127.0.0.1', resolve); });
+  t.after(() => {
+    for (const socket of open) socket.destroy();
+    listening.close();
+  });
+  return listening.address().port;
+}
+
+test('a stop ends the handshake at once, not at the time limit', async (t) => {
+  const port = await silentServer(t);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 100);
+  const started = Date.now();
+  const outcome = await openRelay({
+    address: { host: '127.0.0.1', port }, name: 'localhost', checked: false, caFile: null, timeoutMs: 20000, signal: stop.signal,
+  });
+  assert.deepEqual(outcome, { timedOut: true });
+  assert.ok(Date.now() - started < 10000, 'the stop was heard');
+});
+
+test('the handshake leaves no listener on the stop signal', async (t) => {
+  const { port } = await server(t, { dnsName: 'localhost' });
+  const stop = new AbortController();
+  const relay = await openRelay({
+    address: { host: '127.0.0.1', port }, name: 'localhost', checked: false, caFile: null, timeoutMs: 20000, signal: stop.signal,
+  });
+  t.after(() => relay.close());
+  assert.equal(getEventListeners(stop.signal, 'abort').length, 0);
+});
+
+test('without a caFile the certificate may be signed by a CA of the system', async (t) => {
+  const { port, cert } = await server(t, { dnsName: 'localhost' });
+  t.mock.method(tls, 'getCACertificates', (type) => (type === 'system' ? [cert] : []));
+  const relay = await openRelay({
+    address: { host: '127.0.0.1', port }, name: 'localhost', checked: true, caFile: null, timeoutMs: 20000,
+  });
+  t.after(() => relay.close?.());
+  assert.equal(relay.error, undefined);
+});
+
+// The relay's first connection counts in the time limit of the run: here its handshake takes 2.5 of the 4 seconds, so
+// the client that never ends is stopped 1.5 seconds later.
+test('the time that the relay takes is taken off the time limit of the client', async (t) => {
+  const { cert, key } = selfSigned('localhost');
+  const secure = tls.createServer({ cert, key }, (socket) => socket.on('error', () => {}));
+  const open = new Set();
+  const slow = net.createServer((socket) => {
+    open.add(socket);
+    socket.on('error', () => {});
+    socket.pause();
+    setTimeout(() => secure.emit('connection', socket), 2500);
+  });
+  await new Promise((resolve) => { slow.listen(0, '127.0.0.1', resolve); });
+  t.after(() => {
+    for (const socket of open) socket.destroy();
+    slow.close();
+  });
+  const started = Date.now();
+  const result = await perform(target({ port: slow.address().port, tls: 'require' }), world(), JSON.stringify({ waits: true }), { timeoutMs: 4000 });
+  assert.equal(result.timedOut, true);
+  const took = Date.now() - started;
+  assert.ok(took < 5800, `took ${took} ms`);
 });

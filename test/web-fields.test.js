@@ -159,6 +159,11 @@ test('a target with only what it needs shows its needed fields: every default is
   }
   const named = targetsOf({ redis: [{ name: 'one', uriEnv: 'SHOP_URI', tls: true }], postgres: [{ name: 'two', uriEnv: 'SHOP_URI', tls: 'verify' }] });
   assert.deepEqual(named.map(rows), [['tls=true', 'uriEnv=SHOP_URI'], ['tls=verify', 'uriEnv=SHOP_URI']]);
+  // cassandra: a plain connection, or verify with a caFile, is the default.
+  const cass = targetsOf({ cassandra: [{ ...MINIMAL.cassandra[0], caFile: '/etc/ssl/events-ca.pem' }] });
+  assert.deepEqual(rows(cass[0]), ['passwordEnv=CASS_PASS']);
+  const unchecked = targetsOf({ cassandra: [{ ...MINIMAL.cassandra[0], tls: 'require' }] });
+  assert.deepEqual(rows(unchecked[0]), ['passwordEnv=CASS_PASS', 'tls=require']);
   // A tls of verify is the default only with a caFile.
   const verify = targetsOf({ postgres: [{ ...MINIMAL.postgres[0], tls: 'verify' }] });
   assert.deepEqual(rows(verify[0]).slice(-1), ['tls=verify']);

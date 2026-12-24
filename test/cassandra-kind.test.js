@@ -270,6 +270,20 @@ test('a rule that a read-only target refuses gets the warning of the SQL kinds',
   for (const rule of ['select ...', 'list roles', 'describe tables', 'desc keyspaces']) assert.deepEqual(warned(rule), [], rule);
 });
 
+test('a rule that the kind always refuses says so, and never to set readOnly', () => {
+  const warned = (rule, extra = {}) => cassandra.ruleWarnings(validate({ allow: ['select ...', rule], ...extra }));
+  const never = (why) => [`allow[1]: this rule never allows anything: ${why}`];
+  for (const readOnly of [true, false]) {
+    for (const rule of ['copy ...', 'use events', 'consistency quorum', 'source ...']) {
+      assert.deepEqual(warned(rule, { readOnly }), never('a command of cqlsh is always refused'), `${rule} ${readOnly}`);
+    }
+    assert.deepEqual(warned('* from t', { readOnly }), never('a cql statement must start with a word of letters'), String(readOnly));
+    assert.deepEqual(warned('...', { readOnly }), []);
+    assert.deepEqual(warned('regex(copy x)', { readOnly }), []);
+  }
+  assert.deepEqual(warned('insert into t ...'), never('set "readOnly": false on the target'));
+});
+
 // A TLS server that answers one line with pong; its port and its CA file.
 async function server(t, dnsName) {
   const { cert, key } = selfSigned(dnsName);

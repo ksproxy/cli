@@ -6,7 +6,7 @@ What `postgres`, `mysql` and `sqlite` share: how a statement is read, what a rul
 
 - [In short](#in-short)
 - [How a statement becomes words](#how-a-statement-becomes-words)
-- [Dialects that no kind uses yet](#dialects-that-no-kind-uses-yet)
+- [The other dialects](#the-other-dialects)
 - [What a value is](#what-a-value-is)
 - [Regex rules](#regex-rules)
 - [Fixed refusals](#fixed-refusals)
@@ -98,9 +98,9 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 </details>
 
-## Dialects that no kind uses yet
+## The other dialects
 
-The reader also knows the dialects below. No target can use them yet.
+The reader also knows the dialects below. `cql` is that of the [cassandra kind](kinds/cassandra.md). No target can use `tsql` or `oracle` yet.
 
 | | `cql` | `tsql` | `oracle` |
 |---|---|---|---|

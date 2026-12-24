@@ -801,7 +801,7 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 | `ssh` | `connection is back` | `connection lost` |
 | `kubernetes` | `connection is back` | `proxy is not answering` |
 | `local` | `folder is back` | `folder is gone` |
-| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka` | `the call service is back` | `the call service is not answering` |
+| `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka`, `cassandra` | `the call service is back` | `the call service is not answering` |
 | `sqlite` | `select 1 answers again` | `select 1 did not answer` for the state `down`, else the state itself |
 | `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or the fixed text of the failed health check: `the MCP server did not answer a ping` or `the MCP server did not answer server/discover` (no answer), `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N` (a status that is not 2xx); a 2026-07-28 server gets `server/discover`, which that version has in place of `ping` |
 
@@ -5043,11 +5043,11 @@ flowchart TD
 
 ## src/kinds/index.js
 
-The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
+The ordered list of kinds and the lookups the core uses. The order is `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`: the order of opening, of the session file, of the agent notes and of the tools. The core reads `KINDS` when a function is called, so a test may add a kind to it. `kindByKey`, `kindByFlag` and `kindByTool` return the kind for a name, or `undefined`. A kind may have no `flag`: `flaggedKinds` gives the kinds that have one, for every place of the command line that loops over the kind flags, and `cliName` gives the name `ksproxy check` takes, the flag or else the key, with `kindByCliName` to find the kind for it. `secretFilesOf` of a validated inventory collects the files that hold credentials, over every kind that has `secretFiles` and over all of its inventory entries, not only the selected ones, so that no kind reads another kind's entries. `everySecretFile` in `src/projects.js` adds to them the files of every other inventory file.
 
 ```mermaid
 flowchart TD
-    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
+    K1["KINDS: ssh, kubernetes, local, http, command, elasticsearch, rabbitmq, redis, postgres, mysql, sqlite, mongodb, kafka, cassandra, mcp, in this order"] --> K2["kindByKey of key: the first kind with that key, else undefined"]
     K1 --> K3["kindByFlag of flag: the first kind that has a flag and whose flag it is, else undefined: a kind without a flag is never found, not even for undefined"]
     K1 --> K7["flaggedKinds: the kinds that have a flag, in list order, a new array at each call"]
     K1 --> K8["cliName of a kind: its flag, or its key for a kind without a flag"]
@@ -17593,6 +17593,10 @@ flowchart TD
 
 `openingMessage` is the line of the SQL kinds without `/null` for a target with no keyspace.
 
+### ruleWarnings
+
+`ruleWarnings` is that of the SQL kinds, but for a rule whose statements `ownRefusal` refuses: there it says `this rule never allows anything: a command of cqlsh is always refused`, or `...: a cql statement must start with a word of letters`, on every target, in place of the warning that asks for `"readOnly": false`.
+
 ### ownRefusal and decide
 
 The read-only refusal is that of the SQL kinds, through `writing`.
@@ -17621,7 +17625,7 @@ Short reasons in the log:
 
 ## src/kinds/engines/sql.js
 
-The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite`, `cql` (Cassandra, see [The dialect cql](#the-dialect-cql)), `tsql` (SQL Server, see [The dialect tsql](#the-dialect-tsql)) or `oracle` (see [The dialect oracle](#the-dialect-oracle)). No kind uses the last three yet. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
+The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite`, `cql` (Cassandra, see [The dialect cql](#the-dialect-cql)), `tsql` (SQL Server, see [The dialect tsql](#the-dialect-tsql)) or `oracle` (see [The dialect oracle](#the-dialect-oracle)). The `cassandra` kind uses `cql`; no kind uses the last two yet. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
 
 ### readStatement and readWords
 

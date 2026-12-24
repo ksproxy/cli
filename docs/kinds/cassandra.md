@@ -78,6 +78,7 @@ Run one CQL statement at a time on a Cassandra or ScyllaDB cluster, through Cass
 
 - **Which.** `cqlsh` of Apache Cassandra must be on the `PATH` of `ksproxy start`; `KSPROXY_CQLSH` may name another. It comes with Cassandra, or as the package `cqlsh` from PyPI (Python 3.10 or later). Use it for ScyllaDB too: `scylla-cqlsh` is refused when the target opens.
 - **Install it in a venv or with `pipx`.** ksproxy gives `cqlsh` an empty home folder, so a `cqlsh` that finds its own files through your home folder (`pip install --user`) does not run.
+- **The credentials file** lives in a private folder for the time of the call; if ksproxy is killed during a call it stays until the next `start`, which removes it.
 - **How it runs.** Fixed options, the statement on its standard input with one `;`, the login in a private file of the call, and its home folder empty and private. It reads no `cqlshrc` of yours and writes no history. It talks to the one address of the call and to no other node of the cluster.
 
 <details>

@@ -85,7 +85,7 @@ A kind is a plain object, the default export of `src/kinds/<name>/index.js`. The
 
 ## The list and the order
 
-`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
+`src/kinds/index.js` exports `KINDS`, an array in a fixed order: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`. A new kind is added at a place of its own, next to the kinds that it resembles (`sqlite` follows `mysql`). The order is observable, so it is never sorted:
 
 - targets are opened in list order, and the session file, `AGENT.md`, `tools/list` and the menu follow it;
 - the clean-up after a killed run goes in reverse list order, so the cluster proxies are stopped before the sockets are closed.
@@ -387,7 +387,7 @@ An engine knows how to talk to a service or how to read a call; a kind knows one
 |---|---|---|
 | `http.js` | The strict reader of a request, its words for the rules, and sending one request. | `http`, and through `http-service.js` `elasticsearch` and `rabbitmq` |
 | `http-service.js` | Builds a whole kind on `http.js` from names, a sample, notes and `fixedRefusal(request)`. | `elasticsearch`, `rabbitmq` |
-| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` |
+| `command.js` | Runs one client program without a shell, in an empty folder, with a small environment, and may give it a text on its standard input. | `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` |
 | `resp.js` | Speaks the Redis protocol over TCP or TLS. Its `streamConnector` also gives the http engine the socket of a tunnelled request. | `redis` |
 | `sql.js` | Turns one SQL statement into words and refuses what it cannot judge. | `postgres`, `mysql`, `sqlite` |
 | `relay.js` | Opens the TLS connections of one run itself and gives the client a loopback port. | a kind on `sql-service.js` |
@@ -444,7 +444,7 @@ RabbitMQ's management API writes the default virtual host, named `/`, as the pat
 
 ## The command engine and the custom command kind
 
-`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`. It exports:
+`src/kinds/engines/command.js` runs one client program for a brokered kind: the custom `command` kind, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `cassandra`. It exports:
 
 | Name | What it does |
 |---|---|
@@ -492,7 +492,7 @@ The kind `redis` (`src/kinds/redis/index.js`, label `rds`, flag `redis`) takes `
 
 `src/kinds/engines/sql.js` turns one SQL statement into words and refuses what it cannot judge, before any rule. `readStatement(text, dialect)` (`dialect` is `postgres`, `mysql` or `sqlite`) gives the words: unquoted words lower-cased, a quoted string (`'...'`, and `"..."` for mysql) or a quoted name (`"..."` for postgres, `` `...` `` for mysql; for sqlite `"..."`, `` `...` `` and `[...]`, and a blob literal `X'..'` as one word) as one word kept as written, with a doubled quote as the only escape, and each punctuation mark as its own word; one trailing `;` is dropped. It throws `AllowError` for a second statement, a comment, a backslash anywhere, inside a quoted text too, `$`, an escape or prefixed string, a number that touches a word (`1union`, `1.5into`), an unterminated quote, a control character, a statement over 16 KiB, an empty statement, any other character outside a quote, for mysql a `[` outside a quote and a first word that the mysql client takes as its own command, and for sqlite a parameter mark (`@`, `:` or `#` outside a quote), a line of only `go` or `/`, and a `]]` inside a name in square brackets. `splitRule(rule, dialect)` splits a word rule the same way, where `*` is one value, `\*` the SQL star and `...` the rest, only as the last word; matching is `matchSqlWords` on these words, where a `*` takes one value (`valueLength`: a number with an optional sign, digits and an optional fraction, the longest that fits, or one single-quoted string; never a name), and a `regex(...)` rule is tried on the words joined by single spaces. Every other kind keeps `matchWords` of `src/allowlist.js`, where `*` is one word. `starWarning` and `sqlRuleWarnings` give the warning `allow[N]: "*" matches one value here (a number or a quoted string); write \* for the SQL star` for a bare `*` right after `select` or `(`, and `nameHole` the warning that a `*` right after `from`, `join`, `into`, `update`, `table` or `describe` can never match. The SQL kinds give `starWarning` to `start` and `check` through the optional `ruleWarnings(target)` (see "A call").
 
-The reader has dialects that no kind uses yet:
+The reader has three more dialects; the `cassandra` kind uses `cql`, and no kind uses the other two yet:
 
 - **`cql`** (Cassandra, through `cqlsh`): texts in `'...'` and `$$...$$`, names in `"..."`, and the comments `--`, `//` and `/* */`, which are refused. A uuid and a blob (`0x00ff`) are one word each, and a `*` takes them. `CQLSH_LINE_WORDS` holds the words of the commands of `cqlsh`.
 - **`tsql`** (SQL Server, through `sqlcmd`): texts in `'...'` and `N'...'`, names in `[...]` (with `]]` for `]`) and `"..."`, and `@`, `#` and `$` as signs of a name. `tsqlStatementsAt(words)` gives the index of each word that may begin a statement, `[[i], ...]`, for a finding of the kind, and `SQLCMD_COMMANDS` the first words of the commands of `sqlcmd`.

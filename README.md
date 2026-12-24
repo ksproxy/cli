@@ -124,7 +124,7 @@ The inventory lists your targets by kind, under `targets`:
 <details>
 <summary>The fifteen kinds and their flags</summary>
 
-Fifteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `cassandra` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis` or `mongodb` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
+Fifteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `cassandra` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `redis`, `mongodb` or `cassandra` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
 
 </details>
 
