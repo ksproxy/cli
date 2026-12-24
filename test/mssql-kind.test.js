@@ -594,3 +594,33 @@ test('without a platform the hooks take that of the process', async () => {
   const target = one({ caFile: fileURLToPath(import.meta.url) });
   assert.deepEqual(mssql.forCheck(target, {}), process.platform === 'darwin' ? { refusal: MAC_CA } : { target });
 });
+
+test('each condition of an exempt word is needed', () => {
+  refusedFor('alter ...', 'drop', 'alter role r drop u');
+  refusedFor('alter ...', 'add', 'alter table t alter column a add constraint k default 0');
+  refusedFor('alter ...', 'if', 'alter table t drop column if (select 1) select 2');
+  refusedFor('create ...', 'alter', 'create or alter table t (a int)');
+  refusedFor('drop ...', 'if', 'drop table if (select 1) select 2', 'drop if exists (select 1) select 2');
+});
+
+test('IF EXISTS passes only right after the one phrase that names the kind of object', () => {
+  refusedFor('drop ...', 'if', 'drop table data if exists (select 1) select 2', 'drop view source if exists (select 1) select 2', 'drop data if exists (select 1) select 2');
+  runs('drop ...', 'drop external data source if exists s', 'drop external file format if exists f', 'drop security policy if exists p', 'drop partition scheme if exists s', 'drop partition function if exists f', 'drop xml schema collection if exists c', 'drop external table if exists t');
+});
+
+// sqlcmd does not get the extra CAs on macOS, so nothing there may name them.
+test('on macOS the bundle of the extra CAs is left out: of the opening line, of open and of the doctor check', async () => {
+  const target = one({ tls: 'verify' });
+  const ctx = () => ({ ...ctxOf(world()), extraCaBundle: '/tmp/bundle.pem' });
+  const line = 'agent_ro@db1.example.com:1433/orders, read-only, TLS verify';
+  assert.equal(mssql.openingMessage(target, ctx(), 'darwin'), line);
+  assert.equal(mssql.openingMessage(target, ctx(), 'linux'), `${line} with the extra CAs`);
+  assert.equal(mssql.openingMessage(target, undefined, 'linux'), line);
+  assert.equal((await mssql.open(target, ctx(), 'darwin')).extras.caBundle, undefined);
+  assert.equal((await mssql.open(target, ctx(), 'linux')).extras.caBundle, '/tmp/bundle.pem');
+  const bad = one({ tls: 'verify', host: 'bad-cert' });
+  const opened = { target: bad, program: (await mssql.open(target, ctx(), 'darwin')).extras.program };
+  assert.doesNotMatch((await mssql.doctor(opened, ctx(), 'darwin')).wayOut, /extra CAs/);
+  assert.match((await mssql.doctor(opened, ctx(), 'linux')).wayOut, /extra CAs/);
+  assert.equal(mssql.openingMessage(target, ctx()).endsWith('with the extra CAs'), process.platform !== 'darwin');
+});

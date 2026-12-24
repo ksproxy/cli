@@ -110,7 +110,7 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 - **Without TLS** the password and the rows are not encrypted on the way.
 - **A server without encryption** skips a target with `require` or `verify`: `the server does not offer TLS`.
 - **`caFile`** names the CA, and makes `verify` the default. On Linux it is used instead of the CAs of this system.
-- **On macOS `caFile` does not work.** `sqlcmd` trusts the CAs of the keychain there. Add the CA to the keychain, leave out `caFile` and write `"tls": "verify"`.
+- **On macOS `caFile` does not work.** `sqlcmd` 1.11.0 has no option for a CA file (its `-J` takes the certificate of the server itself), and on macOS it checks a certificate against the CAs of the keychain. Add the CA to the keychain, leave out `caFile` and write `"tls": "verify"`.
 - **On macOS the extra CAs** of `extraCaFiles` do not reach `sqlcmd` either: add them to the keychain.
 - **`verify` without `caFile`** uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 - **Through a tunnel,** `verify` checks the name in `host`, not `127.0.0.1`.

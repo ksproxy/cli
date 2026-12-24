@@ -7,10 +7,11 @@ const MAIN_WRITES = ['insert', 'update', 'delete', 'merge'];
 const HINT_WORDS = ['hint', 'plan'];
 const MODULES = ['view', 'procedure', 'proc', 'function', 'trigger'];
 const COLUMN_PROPERTIES = ['persisted', 'rowguidcol', 'not', 'sparse', 'masked', 'hidden'];
-// The words that name the kind of object of a DROP.
-const OBJECT_WORDS = [
+// The phrases that name the kind of object of a DROP.
+const OBJECT_PHRASES = [
   ...MODULES, 'table', 'index', 'database', 'schema', 'type', 'sequence', 'synonym', 'role', 'user', 'rule', 'default', 'assembly',
-  'aggregate', 'statistics', 'security', 'policy', 'external', 'data', 'source', 'file', 'format', 'partition', 'scheme', 'xml', 'collection',
+  'aggregate', 'statistics', 'security policy', 'external table', 'external data source', 'external file format',
+  'partition scheme', 'partition function', 'xml schema collection',
 ];
 // The statement words that are also names of permissions of GRANT, REVOKE and DENY.
 const PERMISSIONS = ['insert', 'update', 'delete', 'exec', 'execute', 'alter', 'create', 'send', 'receive', 'backup', 'shutdown', 'kill', 'checkpoint'];
@@ -103,10 +104,11 @@ function definitionWords(words, head, after) {
   return verb === 'alter' ? [...actions, ...alterTableWords(words, head, after)] : actions;
 }
 
-// The IF of DROP object IF EXISTS, right after the words that name the kind of object.
+// The IF of DROP object IF EXISTS, right after the one phrase that names the kind of object.
 function dropWords(words, head) {
-  const at = words.findIndex((word, i) => i > head && !OBJECT_WORDS.includes(word));
-  return at > head + 1 && words[at] === 'if' && words[at + 1] === 'exists' ? [at] : [];
+  const at = words.indexOf('if', head + 1);
+  const named = at !== -1 && words[at + 1] === 'exists' && OBJECT_PHRASES.includes(words.slice(head + 1, at).join(' '));
+  return named ? [at] : [];
 }
 
 // Whether the words from..to hold a SELECT outside all brackets, also after the ")" of a bracket opened before them:

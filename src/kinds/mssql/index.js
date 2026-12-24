@@ -214,14 +214,21 @@ const MAC_CA_FILE = '"caFile" does not work for mssql on macOS: sqlcmd trusts th
 
 export const macCaFileProblem = (target, platform) => (platform === 'darwin' && target.caFile !== null ? MAC_CA_FILE : null);
 
+// Nor does sqlcmd get the bundle of the extra CAs there, so that no text of the kind names them.
+const reaching = (ctx, platform) => (platform === 'darwin' ? { ...ctx, extraCaBundle: null } : ctx);
+
+function openingMessage(target, ctx = {}, platform = process.platform) {
+  return kind.openingMessage(target, reaching(ctx, platform));
+}
+
 async function open(target, ctx, platform = process.platform) {
   const problem = macCaFileProblem(target, platform);
-  return problem === null ? kind.open(target, ctx) : { ok: false, error: problem };
+  return problem === null ? kind.open(target, reaching(ctx, platform)) : { ok: false, error: problem };
 }
 
 async function doctor(opened, ctx, platform = process.platform) {
   const problem = macCaFileProblem(opened.target, platform);
-  return problem === null ? kind.doctor(opened, ctx) : { ok: false, detail: problem };
+  return problem === null ? kind.doctor(opened, reaching(ctx, platform)) : { ok: false, detail: problem };
 }
 
 // For ksproxy validate.
@@ -236,5 +243,5 @@ function forCheck(target, ctx, platform = process.platform) {
 }
 
 export default {
-  ...kind, decide, open, doctor, valueProblem, forCheck,
+  ...kind, decide, openingMessage, open, doctor, valueProblem, forCheck,
 };
