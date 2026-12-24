@@ -2,8 +2,8 @@
 
 Tools and databases that ksproxy serves with the kinds it has, and the kind to use for each. Each line is a tool that was tried on a real server.
 
-- **Tried** means a real server, in one of two ways: the trial with ksproxy 0.15.0, or the end-to-end tests (`scripts/e2e.sh`), which run real servers in containers before each release.
-- **Only in the end-to-end tests:** Redis 7 (`redis:7-alpine`), Elasticsearch 8.19 (`elasticsearch:8.19.25`), RabbitMQ 3.10 (`rabbitmq:3.10.5-management`), SQLite 3 (the `sqlite3` program of the test image) and Cassandra 5.0 (`cassandra:5.0`). The other rows were tried in the 0.15.0 trial, and PostgreSQL 17, MariaDB 11.4 and MongoDB 7 are in the end-to-end tests too.
+- **Tried** means a real server, in one of three ways: the trial with ksproxy 0.15.0, a try while a later kind was built, or the end-to-end tests (`scripts/e2e.sh`), which run real servers in containers before each release.
+- **Only in the end-to-end tests:** Redis 7 (`redis:7-alpine`), Elasticsearch 8.19 (`elasticsearch:8.19.25`), RabbitMQ 3.10 (`rabbitmq:3.10.5-management`), SQLite 3 (the `sqlite3` program of the test image) and Cassandra 5.0 (`cassandra:5.0`). Oracle Database Free 23.26, SQL Server 2022 and ScyllaDB 2026.4 were tried while their kinds were built. The other rows were tried in the 0.15.0 trial, and PostgreSQL 17, MariaDB 11.4 and MongoDB 7 are in the end-to-end tests too.
 - ScyllaDB 2026.4 was tried by hand with the `cassandra` kind; `DESCRIBE` does not run there ([kinds/cassandra.md](kinds/cassandra.md#what-you-take-on)).
 - The fields of each kind are on its page in [kinds](kinds/).
 
