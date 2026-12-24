@@ -3,6 +3,7 @@
 
 use crate::js;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::HashSet;
 
 /// A place in a text, both counted from 1. The column counts UTF-16 units, a tab as one.
@@ -12,9 +13,10 @@ pub struct Place {
     pub column: usize,
 }
 
-/// The second place of a key that stands twice; `parent` is None for the outermost object.
+/// The second place of a key that stands twice; `parent` is None for the outermost object and for a deep one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repeated {
+    pub deep: bool,
     pub parent: Option<String>,
     pub key: String,
     pub place: Place,
@@ -22,38 +24,50 @@ pub struct Repeated {
 
 /// The place where the text stops being valid JSON, or None. No depth overflows.
 pub fn json_error_place(text: &str) -> Option<Place> {
-    let index = scan_text(text.as_bytes(), |_, _, _| {}).err()?;
+    let index = scan_text(text.as_bytes(), |_, _, _| {}, |_| {}).err()?;
     Some(place_of(text, index))
 }
 
-/// The first key of a valid JSON document that stands a second time in one object: the outermost one, or the one
-/// directly under each of its keys that `inside` names.
+/// The first key of a valid JSON document that stands a second time in one object, at any depth. `parent` is given for
+/// an object directly under a key of the outermost one that `inside` names; for any other object that is not the
+/// outermost one, `deep` is set.
 pub fn repeated_key(text: &str, inside: &[&str]) -> Option<Repeated> {
-    let (mut outer, mut inner) = (HashSet::new(), HashSet::new());
+    // The keys seen so far of the open object at each depth.
+    let seen: RefCell<Vec<HashSet<String>>> = RefCell::default();
     let mut parent = String::new();
     let mut found = None;
-    let _ = scan_text(text.as_bytes(), |depth, start, end| {
-        if found.is_some() || depth > 2 || (depth == 2 && !inside.contains(&parent.as_str())) {
+    let on_key = |depth: usize, start: usize, end: usize| {
+        if found.is_some() {
             return;
         }
         // Two spellings of one key, with and without an escape, are the same key.
         let Some(Ok(Value::String(key))) = text.get(start..end).map(js::parse_lossy) else {
             return;
         };
-        let seen = if depth == 1 { &mut outer } else { &mut inner };
-        if !seen.insert(key.clone()) {
-            let parent = (depth == 2).then(|| parent.clone());
+        let mut seen = seen.borrow_mut();
+        if seen.get_mut(depth).is_some_and(|keys| !keys.insert(key.clone())) {
+            let under = depth == 2 && inside.contains(&parent.as_str());
             found = Some(Repeated {
-                parent,
+                deep: depth != 1 && !under,
+                parent: under.then(|| parent.clone()),
                 key: key.clone(),
                 place: place_of(text, start),
             });
         }
         if depth == 1 {
             parent = key;
-            inner.clear();
         }
-    });
+    };
+    let on_open = |depth: usize| {
+        let mut seen = seen.borrow_mut();
+        if seen.len() <= depth {
+            seen.resize_with(depth + 1, HashSet::new);
+        }
+        if let Some(keys) = seen.get_mut(depth) {
+            keys.clear();
+        }
+    };
+    let _ = scan_text(text.as_bytes(), on_key, on_open);
     found
 }
 
@@ -136,8 +150,13 @@ fn scan_simple(text: &[u8], at: usize) -> Result<usize, usize> {
 }
 
 // Containers are kept on a stack, so that no depth can overflow. `on_key` gets each key: how deep its object is, 1 for
-// the outermost one, and where the text of the key, with its quotes, starts and ends.
-fn scan_text(text: &[u8], mut on_key: impl FnMut(usize, usize, usize)) -> Result<(), usize> {
+// the outermost one, and where the text of the key, with its quotes, starts and ends. `on_open` gets the depth of each
+// container that has something in it, before its first key.
+fn scan_text(
+    text: &[u8],
+    mut on_key: impl FnMut(usize, usize, usize),
+    mut on_open: impl FnMut(usize),
+) -> Result<(), usize> {
     let mut closers = Vec::new();
     let mut i = 0;
     let mut want_key = false;
@@ -164,6 +183,7 @@ fn scan_text(text: &[u8], mut on_key: impl FnMut(usize, usize, usize)) -> Result
                 i = inner + 1;
             } else {
                 closers.push(closer);
+                on_open(closers.len());
                 i += 1;
                 want_key = c == b'{';
                 continue;
@@ -232,10 +252,14 @@ mod tests {
                 .iter()
                 .filter_map(Value::as_str)
                 .collect();
-            Ok(repeated_key(text(&a[0])?, &inside).map_or(
-                Value::Null,
-                |r| json!({"parent": r.parent, "key": r.key, "line": r.place.line, "column": r.place.column}),
-            ))
+            Ok(repeated_key(text(&a[0])?, &inside).map_or(Value::Null, |r| {
+                let mut found =
+                    json!({"parent": r.parent, "key": r.key, "line": r.place.line, "column": r.place.column});
+                if r.deep {
+                    found = json!({"deep": true, "key": r.key, "line": r.place.line, "column": r.place.column});
+                }
+                found
+            }))
         });
     }
 
@@ -266,6 +290,7 @@ mod tests {
     fn repeated_key_goes_through_deep_and_wide_texts() {
         let found = |parent: Option<&str>, key: &str, line, column| {
             Some(Repeated {
+                deep: false,
                 parent: parent.map(Into::into),
                 key: key.into(),
                 place: Place { line, column },
@@ -292,6 +317,35 @@ mod tests {
         );
     }
 
+    // test/json-place.test.js: repeatedKey gives the second place of a key that stands twice in any other object
+    #[test]
+    fn repeated_key_looks_at_every_object() {
+        let deeper = |key: &str, line, column| {
+            Some(Repeated {
+                deep: true,
+                parent: None,
+                key: key.into(),
+                place: Place { line, column },
+            })
+        };
+        for (text, found) in [
+            (r#"{"a": {"b": 1, "b": 2}}"#, deeper("b", 1, 16)),
+            (r#"{"x": {"x": {"a": 1, "a": 2}}}"#, deeper("a", 1, 22)),
+            (r#"{"x": [{"a": 1, "a": 2}]}"#, deeper("a", 1, 17)),
+            (r#"[{"a": 1, "a": 2}]"#, deeper("a", 1, 11)),
+            (r#"[[{"a": 1, "a": 2}], {"x": {"a": 1, "a": 2}}]"#, deeper("a", 1, 12)),
+            (
+                "{\"y\": {\"a\": [{\"b\": 1}, {\"b\": 2,\n\"b\": 3}]}}",
+                deeper("b", 2, 1),
+            ),
+        ] {
+            assert_eq!(repeated_key(text, &["x", "z"]), found, "{text}");
+        }
+        for text in [r#"[{"a": 1}, {"a": 1}]"#, r#"{"a": [{"a": {"a": 1}}, {"a": 2}]}"#] {
+            assert_eq!(repeated_key(text, &["x", "z"]), None, "{text}");
+        }
+    }
+
     // test/json-place.test.js: repeatedKey never throws for a text that is not JSON
     #[test]
     fn a_text_cut_anywhere_does_not_panic() {
@@ -307,7 +361,8 @@ mod tests {
     // The key with half a pair is a key all the same: what stands under it is not under the key before it.
     #[test]
     fn a_key_that_rust_cannot_hold_is_still_the_parent() {
-        assert_eq!(repeated_key(r#"{"a":1,"\ud800":{"x":1,"x":2}}"#, &["a"]), None);
+        let found = repeated_key(r#"{"a":1,"\ud800":{"x":1,"x":2}}"#, &["a"]);
+        assert_eq!(found.map(|r| (r.deep, r.parent)), Some((true, None)));
         assert_eq!(
             repeated_key(r#"{"\ud800":1,"\ud800":2}"#, &[]).map(|r| r.key),
             Some("\u{fffd}".into())

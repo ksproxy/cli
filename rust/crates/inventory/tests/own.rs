@@ -7,6 +7,7 @@ use ksp_base::traits::{
 };
 use ksp_base::{Env, Object, stand_ins};
 use ksp_inventory::inventory::{load_inventory, sample_inventory, validate_inventory};
+use ksp_inventory::raw_inventory::repeated_key_problem;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -249,6 +250,56 @@ fn every_source_of_env_gives_the_variables_of_an_own_kind() {
         let mut names = inventory.credential_variables(&all);
         names.sort();
         assert_eq!(names, ["SHOP_A_TOKEN", "SHOP_E_TOKEN"]);
+    }
+}
+
+// test/inventory-repeated-key.test.js: the text of a file, one line break before the second of the two keys.
+#[test]
+fn a_key_written_twice_in_any_object_is_refused() {
+    let ssh = r#""name": "web1", "host": "web1.example.com""#;
+    let keep =
+        |key: &str, column: usize| format!("\"{key}\" is written twice, again at line 2, column {column}: keep one");
+    let long = "k".repeat(100);
+    for (text, problem) in [
+        (
+            format!("{{\"ssh\": [{{{ssh}, \"allow\": [\"uptime\"],\n\"allow\": \"any\"}}]}}"),
+            keep("allow", 1),
+        ),
+        (
+            "{\"targets\": {\"command\": [{\"name\": \"c\", \"program\": \"x\", \"env\": {},\n  \"env\": {}}]}}".into(),
+            keep("env", 3),
+        ),
+        (
+            "{\"command\": [{\"env\": {\"A\": \"1\",\n\"A\": \"2\"}}]}".into(),
+            keep("A", 1),
+        ),
+        (
+            "{\"kinds\": {\"shop\": {\"program\": \"a\",\n\"program\": \"b\"}}}".into(),
+            keep("program", 1),
+        ),
+        ("{\"reviewers\": {\"r1\": {},\n\"r1\": {}}}".into(), keep("r1", 1)),
+        (
+            "{\"portforwards\": {\"ssh\": [{\"to\": \"192.0.2.1:1\",\n\"to\": \"192.0.2.2:2\"}]}}".into(),
+            keep("to", 1),
+        ),
+        (
+            "{\"a\": [[{\"b\": [{\"c\": 1,\n\"\\u0063\": 2}]}]]}".into(),
+            keep("c", 1),
+        ),
+        (
+            format!("{{\"ssh\": [{{\"{long}\": 1,\n\"{long}\": 2}}]}}"),
+            keep(&format!("{}…", "k".repeat(63)), 1),
+        ),
+        (
+            "{\"ssh\": [{\"\\u001b[31m\": 1,\n\"\\u001b[31m\": 2}]}".into(),
+            keep("\\u001b[31m", 1),
+        ),
+        (
+            "{\"kinds\":{\"shop\":{\"program\":\"a\"},\n\"shop\":{\"program\":\"b\"}}}".into(),
+            "\"shop\" is written twice in \"kinds\", again at line 2, column 1: put both into one".into(),
+        ),
+    ] {
+        assert_eq!(repeated_key_problem(&text), Some(problem), "{text}");
     }
 }
 
