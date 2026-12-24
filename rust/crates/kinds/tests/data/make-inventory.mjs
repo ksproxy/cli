@@ -34,7 +34,7 @@ const some = (min, max, make) => Array.from({ length: min + Math.floor(random() 
 const FOLDER = {
   dirs: ['work/sub', 'st/run', 'cfg', 'bin', 'data'],
   files: ['work/a.txt', 'work/sub/b.txt', 'data/secret.txt', 'data/kube.yaml', 'st/key', 'data/shop.db', 'data/client.properties'],
-  programs: ['bin/report', 'bin/usage', 'bin/cat', 'bin/ls', 'bin/df', 'bin/psql', 'bin/mysql', 'bin/sqlite3', 'bin/mongosh', 'bin/kafka-topics.sh',
+  programs: ['bin/report', 'bin/usage', 'bin/cat', 'bin/ls', 'bin/df', 'bin/psql', 'bin/mysql', 'bin/sqlite3', 'bin/mongosh', 'bin/sqlplus', 'bin/cqlsh', 'bin/sqlcmd', 'bin/kafka-topics.sh',
     'bin/kafka-consumer-groups.sh', 'bin/kafka-configs.sh', 'bin/kafka-acls.sh', 'bin/kafka-console-consumer.sh'],
   links: [['work/to-st', '@B/st'], ['work/to-secret', '@B/data/secret.txt'], ['data/link.db', '@B/data/shop.db']],
 };
@@ -137,6 +137,9 @@ const CALL = {
   postgres: sql,
   mysql: sql,
   sqlite: sql,
+  oracle: sql,
+  cassandra: sql,
+  mssql: sql,
   http: () => ({ method: pick(['GET', 'POST', 'DELETE', 'get', 'HEAD']), path: pick(['/api/search', '/api/dashboards/uid/a', '/api/x', '/a/b', '/x', '//x', '/api/../admin', '/%2e%2e', 'x']), ...(chance(0.3) ? { body: pick(['{}', { a: 1 }, 'x']) } : {}), ...(chance(0.2) ? { query: { a: '1' } } : {}) }),
   elasticsearch: () => ({ method: pick(['GET', 'POST', 'PUT', 'DELETE']), path: pick(['/_cluster/health', '/_cat/indices', '/logs-1/_search', '/x/_search', '/x/_mapping', '/x/_delete_by_query', '/_security/user', '/_bulk']), ...(chance(0.4) ? { body: { size: 1 } } : {}) }),
   rabbitmq: () => ({ method: pick(['GET', 'POST', 'PUT', 'DELETE']), path: pick(['/api/overview', '/api/queues/%2F/q', '/api/queues/%2F/q/get', '/api/users', '/api/definitions', '/api/exchanges/%2F/e/publish', '/x']) }),
@@ -150,7 +153,7 @@ function call(key) {
   return CALL[key]();
 }
 // The SQL reader cuts a path into words, so that the folder of this test could not be written back as "@B".
-const SQL = ['postgres', 'mysql', 'sqlite'];
+const SQL = ['postgres', 'mysql', 'sqlite', 'oracle', 'cassandra', 'mssql'];
 const callOf = (key) => {
   const input = call(key);
   // kubectl names an unknown verb cut short, and a cut folder cannot be written back either.
