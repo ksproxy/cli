@@ -1283,12 +1283,18 @@ fn certificate(w: &World, name: &str) -> String {
 // A process trusts extra CAs once: a test that sets some runs in a process of its own, as each file of the JavaScript
 // does. True in the first process, which has then run the test.
 fn alone(name: &str) -> bool {
+    alone_with(name, &[])
+}
+
+// As `alone`, with these variables in the process of the test.
+fn alone_with(name: &str, more: &[(&str, &str)]) -> bool {
     const MARK: &str = "KSP_ALONE";
     if std::env::var(MARK).is_ok_and(|marked| marked == name) {
         return false;
     }
     let mut env = Env::from_process();
     env.insert(MARK.into(), name.into());
+    env.extend(more.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())));
     let program = std::env::current_exe().unwrap();
     let mut command = ksp_base::exec::command(program.to_str().unwrap(), &env);
     command
@@ -1877,4 +1883,216 @@ async fn doctor_reads_a_source_of_credentials() {
     let missing = w.doctor(&[]).await;
     assert_eq!(missing.code, 1);
     assert!(missing.out.contains("env SRC_ENV is not set"), "{}", missing.out);
+}
+
+// test/trust-doctor.test.js, "a system store that cannot be read is the FAIL line of the extra CAs".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_of_the_system_that_cannot_be_read_fails_the_line_of_the_extra_cas_and_nothing_is_checked() {
+    let store = [("SSL_CERT_FILE", "/nonexistent/ksp-no-store"), ("SSL_CERT_DIR", "")];
+    if alone_with(
+        "a_store_of_the_system_that_cannot_be_read_fails_the_line_of_the_extra_cas_and_nothing_is_checked",
+        &store,
+    ) {
+        return;
+    }
+    let w = local_only();
+    let flag = certificate(&w, "flag");
+    let r = w.doctor(&["--extra-ca-file", &flag]).await;
+    assert_eq!(r.code, 1, "{}", r.out);
+    let lines = brief(&r.out);
+    assert_eq!(
+        lines[..2],
+        [
+            format!("-- inventory OK loaded {}", w.at("cfg/inventory.json")),
+            "-- session OK no session is running".to_owned(),
+        ]
+    );
+    assert!(
+        lines[2].starts_with("-- extra CAs FAIL the system's CAs could not be read for the bundle of psql and mysql: "),
+        "{}",
+        r.out
+    );
+    assert_eq!(lines[3..], ["0 of 0 targets OK"]);
+    assert!(w.doctor_folders().is_empty());
+}
+
+// The stand-in psql and mysql of the case below: they note the CA file that they are given, when it is a file.
+fn sql_stand_in(w: &World, name: &str, log: &str) -> String {
+    let file = w.at(name);
+    let text = format!(
+        r#"#!/bin/sh
+file=$PGSSLROOTCERT host= before= verifies=
+for word; do
+  case $word in
+    --ssl-ca=*) file=${{word#--ssl-ca=}} ;;
+    --host=*) host=${{word#--host=}} ;;
+    --version) echo 'mysql  Ver 8.4.3 for Linux on x86_64 (MySQL Community Server - GPL)'; exit 0 ;;
+    --execute=select\ version*) asked=version ;;
+  esac
+  [ "$before" != --host ] || host=$word
+  [ "$before $word" != '--command select version()' ] || asked=version
+  before=$word
+done
+if [ -n "$file" ] && [ "$file" != system ]; then
+  printf '%s %s %s\n' "$file" "$(ls -l "$file" | cut -c1-10)" "$(cksum < "$file" | tr ' ' -)" >> '{log}'
+fi
+case "$host" in bad-cert*) [ "$PGSSLMODE" != verify-full ] || {{ echo 'psql: error: SSL error: certificate verify failed' >&2; exit 2; }} ;; esac
+case "$host" in old-libpq*) [ "$PGSSLROOTCERT" != system ] || {{ echo 'root certificate file "system" does not exist' >&2; exit 2; }} ;; esac
+[ "$asked" != version ] || {{ printf 'version\n8.4.3\n'; exit 0; }}
+echo 1
+"#
+    );
+    ksp_base::started::spawn_alone(|| {
+        std::fs::write(&file, text).unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    });
+    file
+}
+
+// test/trust-sql.test.js, "doctor writes the bundle in its temporary folder before the targets open".
+#[tokio::test(flavor = "multi_thread")]
+async fn doctor_writes_the_bundle_in_its_own_folder_uses_it_as_start_does_and_removes_it() {
+    if alone("doctor_writes_the_bundle_in_its_own_folder_uses_it_as_start_does_and_removes_it") {
+        return;
+    }
+    let mut w = Bench::with(&[]);
+    let flag = certificate(&w, "flag");
+    let own = w.at("db-ca.pem");
+    w.put("db-ca.pem", "a made-up CA\n");
+    let log = w.at("seen.log");
+    for (variable, name) in [("KSPROXY_PSQL", "psql"), ("KSPROXY_MYSQL", "mysql")] {
+        let program = sql_stand_in(&w, name, &log);
+        w.world.env.insert(variable.into(), program);
+    }
+    w.world.env.insert("SQL_PW".into(), "made-up-sql-password".into());
+    let target = |name: &str, more: serde_json::Value| {
+        let mut entry = json!({"name": name, "host": "db1.example.com", "database": "shop", "user": "agent_ro",
+            "passwordEnv": "SQL_PW", "allow": ["select ..."]});
+        for (key, value) in more.as_object().unwrap() {
+            entry[key] = value.clone();
+        }
+        entry
+    };
+    w.inventory(json!({"targets": {
+        "postgres": [
+            target("bundled", json!({"tls": "verify"})),
+            target("oldpq", json!({"host": "old-libpq.example.com", "tls": "verify"})),
+            target("req", json!({"tls": "require"})),
+            target("own", json!({"caFile": own})),
+            target("badcert", json!({"host": "bad-cert.example.com", "tls": "verify"})),
+        ],
+        "mysql": [target("myver", json!({"tls": "verify"})), target("myown", json!({"caFile": own}))],
+    }, "extraCaFiles": [flag]}));
+    let r = w.doctor(&["--all"]).await;
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    let lines = brief(&r.out);
+    for name in ["pg bundled", "pg oldpq", "pg req", "pg own", "my myver", "my myown"] {
+        let want = format!("{name} OK select 1 answered");
+        assert!(lines.contains(&want), "{want}: {}", r.out);
+    }
+    let way = lines
+        .iter()
+        .position(|line| line.contains(" badcert ") && line.contains(", the extra CAs and "));
+    let failed = lines
+        .iter()
+        .position(|line| line == "pg badcert FAIL the server's TLS certificate did not verify");
+    assert!(way.is_some() && way < failed, "{}", r.out);
+    assert_eq!(lines.last().unwrap(), "6 of 7 targets OK");
+    // The check of open and then that of doctor for bundled, oldpq and myver, and one for badcert, whose check fails.
+    let seen = std::fs::read_to_string(&log).unwrap();
+    let used: Vec<Vec<&str>> = seen
+        .lines()
+        .map(|line| line.split(' ').collect::<Vec<_>>())
+        .filter(|line| line[0].ends_with("extra-ca-bundle.pem"))
+        .collect();
+    assert_eq!(used.len(), 7, "{seen}");
+    let file = used[0][0];
+    assert!(
+        file.starts_with(&w.at("st/d-")) && file.ends_with("/session/extra-ca-bundle.pem"),
+        "{file}"
+    );
+    assert!(
+        used.iter()
+            .all(|line| line[0] == file && line[1] == "-rw-------" && line[2] == used[0][2]),
+        "{seen}"
+    );
+    assert!(seen.lines().any(|line| line.starts_with(&own)), "{seen}");
+    assert!(w.doctor_folders().is_empty() && !std::path::Path::new(file).exists());
+    assert!(!w.exists("st/session/extra-ca-bundle.pem"));
+}
+
+// test/trust-cli.test.js, "--extra-ca-file without a path, or with one that is neither absolute nor after ~/".
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extra_ca_file_without_a_path_or_with_a_relative_one_is_a_usage_error_of_start_and_doctor() {
+    let w = Bench::with(&[]);
+    let relative = "--extra-ca-file: must be an absolute path or start with \"~/\"";
+    let needs = "--extra-ca-file needs a path";
+    for command in ["start", "doctor"] {
+        for (args, message) in [
+            (&["--extra-ca-file"][..], needs),
+            (&["--extra-ca-file="], needs),
+            (&["--extra-ca-file", ""], needs),
+            (&["--extra-ca-file", "certs/proxy-root.pem"], relative),
+            (&["--extra-ca-file=./proxy-root.pem"], relative),
+            (
+                &["--extra-ca-file", "/certs/a.pem", "--extra-ca-file", "~certs/b.pem"],
+                relative,
+            ),
+        ] {
+            let mut words = vec![command, "--all"];
+            words.extend(args);
+            let r = w.run(&words).await;
+            assert_eq!((r.code, r.out.as_str()), (2, ""), "{command} {args:?}");
+            assert!(
+                r.err.starts_with(&format!("{message}\nUsage: ksproxy <command>\n")),
+                "{command} {args:?}: {}",
+                r.err
+            );
+        }
+    }
+}
+
+// test/trust-cli.test.js, "start takes --extra-ca-file once, many times and in the = form, ~/ included".
+#[tokio::test(flavor = "multi_thread")]
+async fn start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once() {
+    const NAME: &str = "start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once";
+    let home = std::env::temp_dir().join(format!("ksp-flag-home-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("certs")).unwrap();
+    let home = std::fs::canonicalize(home).unwrap();
+    let home = home.to_str().unwrap().to_owned();
+    if alone_with(NAME, &[("HOME", &home)]) {
+        std::fs::remove_dir_all(&home).ok();
+        return;
+    }
+    let mut w = Bench::with(&[]);
+    let home = std::env::var("HOME").unwrap();
+    w.world.env.insert("HOME".into(), home.clone());
+    let [inventory, flag] = ["shared", "flag"].map(|name| certificate(&w, name));
+    std::fs::copy(certificate(&w, "shop"), format!("{home}/certs/home-root.pem")).unwrap();
+    w.inventory(json!({"extraCaFiles": [inventory]}));
+    let again = format!("{}/./shared.pem", w.at("certs"));
+    let twice = format!("--extra-ca-file={flag}");
+    let r = w
+        .run(&[
+            "start",
+            "--all",
+            "--extra-ca-file",
+            &flag,
+            "--extra-ca-file=~/certs/home-root.pem",
+            "--extra-ca-file",
+            &again,
+            &twice,
+        ])
+        .await;
+    let line = |name: &str, written: &str| format!("[trust] {}\n", trust_text(name, written));
+    let want = [
+        line("shared CA", &inventory),
+        line("flag CA", &flag),
+        line("shop CA", "~/certs/home-root.pem"),
+        "nothing selected\n".to_owned(),
+    ];
+    assert_eq!(
+        (r.code, r.out.as_str(), r.err.as_str()),
+        (1, "", want.concat().as_str())
+    );
 }
