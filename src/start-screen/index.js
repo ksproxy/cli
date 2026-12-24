@@ -8,7 +8,7 @@ import { connectLines } from './connect.js';
 import { makeState } from './state.js';
 import { makeTerm } from './term.js';
 import {
-  boxInner, boxOver, boxRoom, boxScroll, KEY, RESET, screenLines, wrapText,
+  boxInner, boxKeys, boxOver, boxRoom, boxScroll, KEY, RESET, screenLines, wrapText,
 } from './view.js';
 
 // The screen of ksproxy start --interactive: it opens once start is ready (everything that start asks before it serves is
@@ -103,9 +103,10 @@ export function makeScreen({
   function compose() {
     const size = term.size;
     s.mode?.refresh?.();
+    const box = s.mode?.type === 'box' ? boxText(s.mode, size) : null;
+    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size)}`;
     let lines = screenLines(state, size);
-    if (s.mode?.type === 'box') {
-      const box = boxText(s.mode, size);
+    if (box !== null) {
       s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows);
       lines = boxOver(lines, { ...box, scroll: s.mode.scroll }, { ...size, color: s.color });
     }

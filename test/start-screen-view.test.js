@@ -365,7 +365,7 @@ test('the keys bars: v view and c connect in all three, and the box has its own 
   assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit');
   assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit');
   assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit');
-  assert.equal(BAR_BOX, ' ↑↓ scroll  v hide  esc hide');
+  assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
 test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
@@ -391,7 +391,9 @@ test('screenLines with colour: every key of a bar in bold cyan, q in bold red, t
   assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} scroll  ${cyan('v')} hide  ${cyan('esc')} hide`);
+  assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
+  // The controller gives the words that the box itself shows.
+  assert.equal(barOf(100, { mode: { type: 'box', keys: ' v or Esc close' } }), ` ${cyan('v')} or ${cyan('Esc')} close`);
   assert.equal(barOf(100, { color: false }), BAR_LOG);
   assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
 });

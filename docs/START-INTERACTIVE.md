@@ -54,7 +54,7 @@ ksproxy start --all --interactive
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
 - **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the DOWN row of the target gives the reason. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
-- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it shows the keys of the box: `↑↓ scroll  v hide  esc hide`.
+- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it says the keys as the bottom line of the box does: `↑↓ PgUp PgDn scroll · v or Esc close`, or `v or Esc close` for a short text.
 
 | Key | What it does |
 |---|---|

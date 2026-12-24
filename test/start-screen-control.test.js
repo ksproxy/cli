@@ -909,7 +909,7 @@ test('v closes the box of a row and the box of a target, as esc does, and the bo
     for (const close of ['v', 'esc']) {
       world.key('v');
       assert.ok(world.text().includes('╭'));
-      assert.equal(bottom(), ' ↑↓ scroll  v hide  esc hide');
+      assert.equal(bottom(), ' v or Esc close');
       world.key(close);
       assert.ok(!world.text().includes('╭'));
       assert.ok(bottom().includes(bar));
@@ -927,7 +927,7 @@ test('a question over a box keeps the bottom line, and the box and its keys come
   assert.equal(world.lines().at(-1), ' secret: ');
   world.key('v', 'enter');
   assert.deepEqual(await answer, { value: 'v' });
-  assert.equal(world.lines().at(-1), ' ↑↓ scroll  v hide  esc hide');
+  assert.equal(world.lines().at(-1), ' v or Esc close');
 });
 
 test('colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=dumb', () => {
@@ -1099,6 +1099,26 @@ test('a resize with a box open cuts its text anew and keeps the place; a screen 
   world.key('v');
   size(40, 12);
   assert.ok(!world.text().includes('╭'));
+});
+
+test('the keys bar under a box words the keys as the bottom line of the box does', () => {
+  const world = longBox();
+  const words = () => {
+    const bottom = boxRows(world).at(-1);
+    return ` ${/^╰─ (.*?) ─*╯$/.exec(bottom)[1]}`;
+  };
+  for (const [columns, rows, keys] of [[80, 24, ' ↑↓ PgUp PgDn scroll · v or Esc close'], [40, 12, ' ↑↓ scroll · v or Esc close'], [80, 50, ' v or Esc close']]) {
+    world.term.size = { columns, rows };
+    world.term.handlers.onResize(world.term.size);
+    world.clock.flush();
+    assert.equal(words(), keys);
+    assert.equal(world.lines().at(-1), keys);
+  }
+  // A screen too small for a box has the bar alone.
+  world.term.size = { columns: 19, rows: 24 };
+  world.term.handlers.onResize(world.term.size);
+  world.clock.flush();
+  assert.equal(world.lines().at(-1), ' v or Esc close');
 });
 
 test('a log that grows behind an open box leaves its text where it is', () => {

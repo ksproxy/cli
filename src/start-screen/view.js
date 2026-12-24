@@ -19,7 +19,7 @@ export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
 export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit';
 export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit';
 export const BAR_LOG = ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit';
-export const BAR_BOX = ' ↑↓ scroll  v hide  esc hide';
+export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
 const MAX_DESCRIPTION = 40;
@@ -69,13 +69,17 @@ function paintWord(text, at, len, code) {
 // The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words.
 const shortBar = (bar) => bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table');
 
-// A keys bar, or its short form, cut to the width. With colour, the key that starts each of its parts is painted when the cut left the whole key:
+// The keys of a bar: the word that starts each of its parts, or for the bar of a box, which words them in one line, each key.
+const PART_KEYS = /(?<=^ |  )\S+/g;
+const BOX_KEYS = /↑↓|PgUp|PgDn|\bv\b|Esc/g;
+
+// A keys bar, or its short form, cut to the width. With colour, each key that `keys` finds is painted when the cut left the whole key:
 // from the last to the first, so that the codes of one do not move the place of the next.
-function keyBar(full, columns, color) {
+function keyBar(full, columns, color, keys = PART_KEYS) {
   const bar = placesIn(full) <= columns ? full : shortBar(full);
   const text = fit(bar, columns);
   if (!color) return text;
-  return [...bar.matchAll(/(?<=^ |  )\S+/g)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
+  return [...bar.matchAll(keys)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
 }
 
 // The text with every place of `needle` (any case) in reverse video.
@@ -141,11 +145,12 @@ export function screenLines(api, { columns, rows }) {
   const divider = api.dividerText();
   const right = ` ${divider}`;
   out.push(`${'─'.repeat(Math.max(0, columns - placesIn(right)))}${fit(right, columns)}`);
+  const boxed = s.mode?.type === 'box';
   let bar = BAR_LOG;
-  if (s.mode?.type === 'box') bar = BAR_BOX;
+  if (boxed) bar = s.mode.keys ?? BAR_BOX;
   else if (s.focus === 'table') bar = api.canSecret?.() === true ? BAR_TABLE_SECRET : BAR_TABLE;
   const held = s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : undefined);
-  out.push(held === undefined ? keyBar(bar, columns, s.color) : fit(held, columns));
+  out.push(held === undefined ? keyBar(bar, columns, s.color, boxed ? BOX_KEYS : PART_KEYS) : fit(held, columns));
   return out.slice(0, rows);
 }
 
@@ -162,11 +167,19 @@ const CODE = /\u001b\[[0-9;]*m/g;
 const EMOJI_FORM = /\ufe0f/g;
 
 const boxWidth = (columns) => Math.min(columns, BOX_WIDTH);
+const boxFits = ({ columns, rows }) => columns >= BOX_MIN_COLUMNS && rows >= BOX_MIN_ROWS;
 // The places of the text in a row of a box, and the rows of text that a box of a screen of `rows` rows has at most.
 export const boxInner = (columns) => boxWidth(columns) - 4;
 export const boxRoom = (rows) => Math.max(1, rows - 4);
 // The first line shown: not before the first one, and not so far that the box ends below the last one.
 export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
+
+// The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen too
+// small for a box scrolls nothing that shows.
+export function boxKeys(total, size) {
+  const keys = boxFits(size) && total > boxRoom(size.rows) ? SCROLL_KEYS : CLOSE_KEYS;
+  return keys.find((text) => placesIn(text) <= boxWidth(size.columns) - 5) ?? keys.at(-1);
+}
 
 // The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest. It touches the top or the
 // bottom only when the first or the last line is in view.
@@ -200,7 +213,7 @@ const dim = (text) => (text.trim() === '' ? text : `${DIM}${text}${RESET}`);
 // in its right edge and the lines in view in the top line. The first and the last row of the screen, the header and the
 // keys bar, stay in sight. With color the screen behind is dimmed. A screen too small for a box is base as it is.
 export function boxOver(base, { title, lines, scroll }, { columns, rows, color = false }) {
-  if (columns < BOX_MIN_COLUMNS || rows < BOX_MIN_ROWS) return base.slice(0, rows);
+  if (!boxFits({ columns, rows })) return base.slice(0, rows);
   const width = boxWidth(columns);
   const height = Math.min(rows - 2, lines.length + 2);
   const room = height - 2;
@@ -211,7 +224,7 @@ export function boxOver(base, { title, lines, scroll }, { columns, rows, color =
   if (placesIn(count) > width - 7) count = '';
   const name = title.replace(EMOJI_FORM, '');
   const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));
-  const keys = (scrolls ? SCROLL_KEYS : CLOSE_KEYS).map((text) => ` ${text} `).find((text) => placesIn(text) <= width - 3);
+  const keys = ` ${boxKeys(lines.length, { columns, rows })} `;
   const inner = boxInner(columns);
   const box = [
     `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,
