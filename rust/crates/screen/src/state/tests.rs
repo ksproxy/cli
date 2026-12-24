@@ -541,7 +541,8 @@ fn the_bottom_line_of_each_mode() {
     assert_eq!(
         Mode::Box {
             of: BoxOf::Row(1),
-            scroll: 0
+            scroll: 0,
+            keys: None
         }
         .bottom(),
         None

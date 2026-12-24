@@ -1,4 +1,4 @@
-//! `start -i` beside Node 0.28.0: each version on a real terminal of its own, with the same keys, and what both show is
+//! `start -i` beside Node 0.29.0: each version on a real terminal of its own, with the same keys, and what both show is
 //! compared cell by cell. `ksproxy` in Rust has no command line yet, so a process of this test does what `commands` does
 //! for `start -i`. Without Node 24 on the machine, or without src/, nothing is compared.
 

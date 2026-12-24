@@ -2,7 +2,6 @@ use super::*;
 use crate::state::{Focus, Mode, Row};
 use ksp_base::answers;
 use ksp_start::table::ChosenName;
-use ksp_wire::log_format::places_of;
 use serde_json::{Value, json};
 
 fn text_of(value: &Value) -> String {
@@ -68,12 +67,14 @@ fn table_lines_answers_as_node() {
 fn box_over_answers_as_node() {
     answers::check("start-screen.view", "boxOver", |args| {
         let box_of = &args[1];
+        let color = args[2]["color"] == true;
         Ok(box_over(
             &lines_of(&args[0]),
             &text_of(&box_of["title"]),
             &lines_of(&box_of["lines"]),
             box_of["scroll"].as_i64().ok_or("no scroll")?,
             size_of(&args[2]),
+            color,
         )
         .into())
     });
@@ -291,6 +292,7 @@ fn a_box() -> Mode {
     Mode::Box {
         of: crate::state::BoxOf::Row(1),
         scroll: 0,
+        keys: None,
     }
 }
 
@@ -457,27 +459,154 @@ fn size(columns: usize, rows: usize) -> Size {
     Size { columns, rows }
 }
 
+// The rows of a box as strings, to say what a test expects: a text row, with the place of the bar in its right edge.
+fn text_row(text: &str, width: usize, bar: &str) -> String {
+    format!("│ {text}{}{bar}│", " ".repeat(width - 4 - places_in(text)))
+}
+
+fn top_row(title: &str, width: usize, count: &str) -> String {
+    let head = if title.is_empty() {
+        String::new()
+    } else {
+        format!(" {title} ")
+    };
+    let tail = if count.is_empty() {
+        String::new()
+    } else {
+        format!(" {count} ─")
+    };
+    let rule = line(width - 3 - places_in(&head) - places_in(&tail));
+    format!("╭─{head}{rule}{tail}╮")
+}
+
+fn bottom_row(keys: &str, width: usize) -> String {
+    format!("╰─ {keys} {}╯", line(width - 5 - places_in(keys)))
+}
+
+const SCROLL_KEYS: &str = "↑↓ PgUp PgDn scroll · v or Esc close";
+const CLOSE_KEYS: &str = "v or Esc close";
+const DIM: &str = "\u{1b}[2m";
+
+fn dim(text: &str) -> String {
+    format!("{DIM}{text}{RESET}")
+}
+
+fn numbered(count: usize) -> Vec<String> {
+    (1..=count).map(|i| format!("line {i}")).collect()
+}
+
 #[test]
-fn a_box_is_framed_in_the_middle() {
+fn a_box_has_rounded_corners_the_title_on_top_and_the_keys_below() {
     let base: Vec<String> = (0..12).map(|i| format!("base {i}")).collect();
-    let out = box_over(&base, "web1", &strings(&["one", "two"]), 0, size(40, 12));
-    assert_eq!(out.len(), 12);
-    assert_eq!(out[0], "base 0");
-    assert_eq!(out[3], "base 3");
-    assert_eq!(out[4], format!("┌ web1 {}┐", line(40 - 2 - " web1 ".len())));
-    assert_eq!(out[5], format!("│ one{} │", " ".repeat(40 - 4 - 3)));
-    assert_eq!(out[6], format!("│ two{} │", " ".repeat(40 - 4 - 3)));
-    assert_eq!(out[7], format!("└{}┘", line(38)));
-    assert_eq!(out[8], "base 8");
+    let out = box_over(&base, "web1", &strings(&["one", "two"]), 0, size(40, 12), false);
+    let mut expected: Vec<String> = base[..4].to_vec();
+    expected.extend([
+        top_row("web1", 40, ""),
+        text_row("one", 40, " "),
+        text_row("two", 40, " "),
+        bottom_row(CLOSE_KEYS, 40),
+    ]);
+    expected.extend_from_slice(&base[8..]);
+    assert_eq!(out, expected);
+    assert_eq!(out[4], format!("╭─ web1 {}╮", line(31)));
+    assert!(out[4..8].iter().all(|row| places_in(row) == 40));
+}
+
+#[test]
+fn a_text_longer_than_the_box_has_a_bar_and_the_place_on_top() {
+    let base = base(8, "base");
+    let at = |scroll: i64| box_over(&base, "t", &numbered(23), scroll, size(50, 8), false)[1..7].to_vec();
+    let boxed = |count: &str, first: usize, bars: [&str; 4]| {
+        let mut rows = vec![top_row("t", 50, count)];
+        let lines = bars.iter().enumerate();
+        rows.extend(lines.map(|(i, bar)| text_row(&format!("line {}", first + i), 50, bar)));
+        rows.push(bottom_row(SCROLL_KEYS, 50));
+        rows
+    };
+    assert_eq!(at(0), boxed("1-4 of 23", 1, ["█", "░", "░", "░"]));
+    assert_eq!(at(10), boxed("11-14 of 23", 11, ["░", "░", "█", "░"]));
+    assert_eq!(at(19), boxed("20-23 of 23", 20, ["░", "░", "░", "█"]));
+    // A scroll past the end stops with the last line at the bottom; a negative one starts at the top.
+    assert_eq!(at(500), at(19));
+    assert_eq!(at(-5), at(0));
+}
+
+#[test]
+fn the_bar_is_as_long_as_the_part_in_view_and_touches_an_end_only_there() {
+    let bars = |total: usize, scroll: i64, rows: usize| -> String {
+        let base = base(rows, "");
+        let out = box_over(&base, "t", &numbered(total), scroll, size(40, rows), false);
+        let inside = out.iter().filter(|line| line.starts_with('│'));
+        inside.filter_map(|line| line.chars().rev().nth(1)).collect()
+    };
+    assert_eq!(bars(20, 0, 14), "█████░░░░░");
+    assert_eq!(bars(20, 1, 14), "░█████░░░░");
+    assert_eq!(bars(20, 9, 14), "░░░░█████░");
+    assert_eq!(bars(20, 10, 14), "░░░░░█████");
+    // A text a little longer than the box: the bar is short enough to have a place between the top and the bottom.
+    assert_eq!(bars(11, 0, 14), "████████░░");
+    assert_eq!(bars(11, 1, 14), "░░████████");
+    assert_eq!(bars(12, 1, 14), "░████████░");
+    assert_eq!(bars(100, 1, 14), "░█░░░░░░░░");
+    assert_eq!(bars(100, 89, 14), "░░░░░░░░█░");
+    // One row of text: it is the bar. Two rows: the bottom one only when the last line is in view.
+    for start in [0, 1, 4, 7, 8] {
+        assert_eq!(bars(9, start, 5), "█", "{start}");
+    }
+    for start in [0, 1, 3, 6] {
+        assert_eq!(bars(9, start, 6), "█░", "{start}");
+    }
+    assert_eq!(bars(9, 7, 6), "░█");
+    // Three rows have a middle.
+    let three: Vec<String> = [0, 1, 5, 6].iter().map(|&start| bars(9, start, 7)).collect();
+    assert_eq!(three, ["█░░", "░█░", "░█░", "░░█"]);
+}
+
+#[test]
+fn a_narrow_box_has_fewer_words_and_leaves_out_a_count_that_does_not_fit() {
+    let base = base(5, "");
+    let boxed = |columns: usize, lines: &[String], title: &str| {
+        box_over(&base, title, lines, 0, size(columns, 5), false)[1..4].to_vec()
+    };
+    assert_eq!(boxed(43, &numbered(9), "t")[2], bottom_row(SCROLL_KEYS, 43));
+    assert_eq!(
+        boxed(40, &numbered(9), "t")[2],
+        bottom_row("↑↓ scroll · v or Esc close", 40)
+    );
+    assert_eq!(boxed(20, &numbered(9), "t")[2], bottom_row(CLOSE_KEYS, 20));
+    assert_eq!(boxed(20, &numbered(9), "t")[0], top_row("t", 20, "1-1 of 9"));
+    assert_eq!(boxed(20, &numbered(5000), "t")[0], top_row("t", 20, ""));
+    let long = boxed(30, &numbered(9), &"T".repeat(80))[0].clone();
+    assert_eq!(long, format!("╭─ {}…─ 1-1 of 9 ─╮", "T".repeat(13)));
+    assert_eq!(places_in(&long), 30);
+    assert_eq!(boxed(40, &[], "")[0], format!("╭{}╮", line(38)));
+}
+
+#[test]
+fn the_smallest_screen_of_a_box_is_20_by_5() {
+    let base: Vec<String> = (0..5).map(|i| format!("base {i}")).collect();
+    let one = strings(&["x"]);
+    assert_eq!(
+        box_over(&base, "t", &one, 0, size(20, 5), false),
+        [
+            base[0].clone(),
+            top_row("t", 20, ""),
+            text_row("x", 20, " "),
+            bottom_row(CLOSE_KEYS, 20),
+            base[4].clone(),
+        ]
+    );
+    assert_eq!(box_over(&base, "t", &one, 0, size(19, 5), false), base);
+    assert_eq!(box_over(&base[1..], "t", &one, 0, size(20, 4), true), base[1..]);
 }
 
 #[test]
 fn a_box_has_as_many_rows_above_as_below() {
     let place = |count: usize, rows: usize| {
-        let out = box_over(&base(rows, "base"), "t", &base(count, "x"), 0, size(20, rows));
+        let out = box_over(&base(rows, "base"), "t", &numbered(count), 0, size(20, rows), false);
         assert_eq!(out.len(), rows);
-        let top = out.iter().position(|line| line.starts_with('┌')).unwrap_or(0);
-        let bottom = out.iter().position(|line| line.starts_with('└')).unwrap_or(0);
+        let top = out.iter().position(|line| line.starts_with('╭')).unwrap_or(0);
+        let bottom = out.iter().position(|line| line.starts_with('╰')).unwrap_or(0);
         (top, rows - 1 - bottom)
     };
     assert_eq!(place(2, 12), (4, 4));
@@ -488,82 +617,65 @@ fn a_box_has_as_many_rows_above_as_below() {
 }
 
 #[test]
-fn a_box_is_at_most_100_wide_and_scrolls() {
-    let base = base(8, "base");
-    let lines: Vec<String> = (0..20).map(|i| format!("line {i}")).collect();
-    let out = box_over(&base, "t", &lines, 0, size(140, 8));
-    let left = " ".repeat(20);
-    assert_eq!(out.len(), 8);
-    assert!(out[1].starts_with(&format!("{left}┌ t ")));
-    assert_eq!(places_in(&out[1]), 20 + 100);
-    assert_eq!(out[2], format!("{left}│ line 0{} │", " ".repeat(100 - 4 - 6)));
-    assert_eq!(out[5], format!("{left}│ line 3{} │", " ".repeat(100 - 4 - 6)));
-    assert_eq!(out[6], format!("{left}└{}┘", line(98)));
-    assert_eq!(ksp_base::js::trim(&out[7]), "base");
-    assert!(box_over(&base, "t", &lines, 7, size(140, 8))[2].contains("line 7"));
-    assert!(box_over(&base, "t", &lines, 500, size(140, 8))[5].contains("line 19"));
-    assert!(box_over(&base, "t", &lines, -5, size(140, 8))[2].contains("line 0"));
-    let wide = [("x".repeat(200)), "\u{4e2d}".repeat(10)];
-    let out = box_over(&base, &"T".repeat(80), &wide, 0, size(30, 8));
-    assert_eq!(places_in(&out[2]), 30);
-    assert!(out[2].contains('…'));
-    assert_eq!(out[3], format!("│ {} │", "x".repeat(26)));
-    assert_eq!(places_in(&out[4]), 30);
-    assert_eq!(out.len(), 8);
-}
-
-#[test]
-fn an_empty_box_and_a_box_taller_than_the_screen() {
-    let six = base(6, "base");
-    let out = box_over(&six, "", &[], 0, size(20, 6));
+fn with_colour_the_screen_behind_a_box_is_dimmed() {
+    let row = format!("{REVERSE}>{}{RESET}", "b".repeat(119));
+    let mut base = vec![format!("\u{1b}[32mUP\u{1b}[0m header")];
+    base.extend(std::iter::repeat_n(row, 4));
+    base.push(String::new());
+    base.push(format!("{KEY}q{RESET} quit"));
+    let out = box_over(&base, "t", &strings(&["x"]), 0, size(120, 7), true);
+    let left = dim(&format!(">{}", "b".repeat(9)));
+    let side = dim(&"b".repeat(10));
     assert_eq!(
-        out[1..5],
-        strings(&["base", &format!("┌  {}┐", line(16)), &format!("└{}┘", line(18)), "base"])
+        out,
+        [
+            dim("UP header"),
+            dim(&format!(">{}", "b".repeat(119))),
+            format!("{left}{}{side}", top_row("t", 100, "")),
+            format!("{left}{}{side}", text_row("x", 100, " ")),
+            format!("{left}{}{side}", bottom_row(CLOSE_KEYS, 100)),
+            String::new(),
+            dim("q quit"),
+        ]
     );
-    let letters = strings(&["a", "b", "c", "d", "e", "f", "g"]);
-    let out = box_over(&six, "x", &letters, 0, size(20, 6));
-    assert_eq!(out.len(), 6);
-    assert_eq!(out[4], format!("└{}┘", line(18)));
-    let out = box_over(&strings(&["only"]), "x", &strings(&["a"]), 0, size(20, 6));
-    assert_eq!(out.len(), 4);
-    assert_eq!(out[0], "only");
+    // Rows that the screen behind does not have are blank beside the box.
+    let only = box_over(&strings(&["only"]), "t", &strings(&["x"]), 0, size(20, 5), true);
+    assert_eq!(only[1], top_row("t", 20, ""));
+    // Without colour nothing is dimmed, and the rows of the box have blanks beside it.
+    let plain = box_over(&base, "t", &strings(&["x"]), 0, size(120, 7), false);
+    assert_eq!(plain[0], base[0]);
+    assert_eq!(plain[2], format!("{}{}", " ".repeat(10), top_row("t", 100, "")));
 }
 
 #[test]
-fn a_box_in_a_small_window_takes_no_more_than_its_rows() {
-    for columns in 1..8 {
-        for rows in 1..8 {
-            let out = box_over(
-                &base(rows, "base"),
-                "t",
-                &strings(&["a", "b", "c"]),
-                0,
-                size(columns, rows),
-            );
-            assert!(out.len() <= rows);
-        }
+fn wide_signs_keep_the_edges_of_a_box_in_their_places() {
+    let wide = "\u{4e2d}".repeat(60);
+    let base = vec![wide.clone(), wide.clone(), format!("a{wide}"), format!("a{wide}"), wide];
+    let lines = ["\u{4e2d}".repeat(48), "e\u{fe0f}".to_owned()];
+    let out = box_over(&base, "\u{4e2d}", &lines, 0, size(102, 6), true);
+    for line in &out[1..5] {
+        assert_eq!(width_of(&line.replace(DIM, "")), 102, "{line:?}");
     }
+    assert!(out[1].starts_with(" ╭─ \u{4e2d} "), "{}", out[1]);
+    // A wide sign that the edge of the box would cut is a blank there; no emoji form sign is left.
+    assert!(out[2].starts_with(&format!("{}│ ", dim("a"))), "{}", out[2]);
+    assert!(out[3].contains("│ e "));
+    assert!(!out.concat().contains('\u{fe0f}'));
 }
 
 #[test]
-fn a_box_without_room_inside_keeps_no_sign() {
-    let marks = strings(&["\u{fe0f}"]);
-    assert_eq!(box_over(&base(6, "b"), "", &marks, 0, size(3, 6))[2], "│  │");
-    assert_eq!(box_over(&base(6, "b"), "", &marks, 0, size(4, 6))[2], "│ \u{fe0f} │");
-}
-
-#[test]
-fn a_wide_sign_in_a_box_is_cut_by_places() {
-    let out = box_over(
-        &base(6, "b"),
-        "w",
-        &["\u{4e2d}".repeat(30), "x".to_owned()],
-        0,
-        size(20, 6),
-    );
-    assert_eq!(places_of('\u{4e2d}'), 2);
-    assert_eq!(out[2], format!("│ {} │", "\u{4e2d}".repeat(8)));
-    assert!(out[1..5].iter().all(|line| places_in(line) == 20));
+fn the_keys_of_a_box_say_what_fits_and_what_scrolls() {
+    use crate::view::{box_inner, box_keys, box_room, box_scroll};
+    assert_eq!(box_keys(28, size(80, 24)), SCROLL_KEYS);
+    assert_eq!(box_keys(28, size(40, 12)), "↑↓ scroll · v or Esc close");
+    assert_eq!(box_keys(20, size(80, 24)), CLOSE_KEYS);
+    assert_eq!(box_keys(28, size(19, 24)), CLOSE_KEYS);
+    assert_eq!(box_keys(28, size(10, 24)), CLOSE_KEYS);
+    assert_eq!((box_inner(120), box_inner(40), box_inner(2)), (96, 36, -2));
+    assert_eq!((box_room(24), box_room(5), box_room(1)), (20, 1, 1));
+    assert_eq!(box_scroll(100, 28, 24), 8);
+    assert_eq!(box_scroll(-3, 28, 24), 0);
+    assert_eq!(box_scroll(5, 3, 24), 0);
 }
 
 #[test]
@@ -580,7 +692,7 @@ fn the_keys_bars() {
         BAR_LOG,
         " ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit"
     );
-    assert_eq!(BAR_BOX, " ↑↓ scroll  v hide  esc hide");
+    assert_eq!(BAR_BOX, " ↑↓ PgUp PgDn scroll · v or Esc close");
 }
 
 fn cyan(key: &str) -> String {
@@ -716,7 +828,30 @@ fn every_key_of_a_bar_is_painted() {
                 ..Bar::default()
             }
         ),
-        format!(" {} scroll  {} hide  {} hide", cyan("↑↓"), cyan("v"), cyan("esc"))
+        format!(
+            " {} {} {} scroll · {} or {} close",
+            cyan("↑↓"),
+            cyan("PgUp"),
+            cyan("PgDn"),
+            cyan("v"),
+            cyan("Esc")
+        )
+    );
+    // The controller gives the words that the box itself shows.
+    let words = Mode::Box {
+        of: crate::state::BoxOf::Row(1),
+        scroll: 0,
+        keys: Some(" v or Esc close".into()),
+    };
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                mode: Some(words),
+                ..Bar::default()
+            }
+        ),
+        format!(" {} or {} close", cyan("v"), cyan("Esc"))
     );
     assert_eq!(bar_of(100, plain_bar()), BAR_LOG);
     assert_eq!(

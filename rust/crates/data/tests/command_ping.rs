@@ -475,6 +475,33 @@ async fn a_stop_ends_the_ping_of_open() {
     wait_for("end of the ping", || !alive(cli.runs()[0])).await;
 }
 
+/// The health check: its stop, which a reconnect or the end of `start` fires, ends the ping that runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_the_ping_of_the_health_check() {
+    let cli = Cli::new();
+    cli.mode("exec sleep 60");
+    let target = cli.target(json!({}));
+    let (env, secrets, opened) = (cli.env(), secrets(), opened(&target));
+    let (stop, stopped) = watch::channel(false);
+    let ctx = CheckCtx {
+        env: &env,
+        secrets: &secrets,
+        time_limit: Duration::from_secs(30),
+        stop: stopped,
+        opened: &opened,
+        extra_ca_bundle: None,
+    };
+    let began = Instant::now();
+    let (state, ()) = tokio::join!(CommandKind.probe(&target, ctx), async {
+        wait_for("run of the ping", || cli.runs().len() == 1).await;
+        stop.send_replace(true);
+    });
+    // Well before the time limit of a ping, 30 seconds.
+    assert!(began.elapsed() < Duration::from_secs(20));
+    assert!(state.unwrap().starts_with("ping: "));
+    wait_for("end of the ping", || !alive(cli.runs()[0])).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn two_pings_of_one_target_never_run_side_by_side() {
     let cli = Cli::new();
