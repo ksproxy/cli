@@ -592,6 +592,28 @@ async fn a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_t
     stop(running).await;
 }
 
+async fn a_reconnect_that_logs_in_without_the_value_says_so_in_the_terminal_of_start() {
+    let world = world(Setup {
+        targets: vec![service("a")],
+        steps: "",
+        ..Setup::default()
+    });
+    let running = begin(&world, None).await;
+    let note = format!("the tunnel of a: {NAME} was not needed: ssh logged in without it");
+    let notes = |text: String| text.matches(&note).count();
+    assert_eq!(notes(running.err.text()), 1);
+    for entry in std::fs::read_dir(world.state("s")).expect("the folder").flatten() {
+        if entry.file_name().to_string_lossy().starts_with("tnl-") {
+            std::fs::remove_file(entry.path()).expect("removed");
+        }
+    }
+    let (end, lines) = reconnect(&world, "a").await;
+    assert_eq!(end, Asked::End(true), "{lines:?}");
+    assert_eq!(notes(running.err.text()), 2, "{}", running.err.text());
+    no_leak(&world, &running);
+    stop(running).await;
+}
+
 fn main() {
     // The made-up kubectl of a world is this program too, asked for its `proxy`.
     if std::env::args().any(|word| word == "proxy") {
@@ -616,6 +638,7 @@ fn main() {
         a_tunnel_port_of_a_cluster_that_is_held_is_said_before_any_ssh,
         a_key_that_was_enough_for_the_first_server_says_the_value_not_needed,
         a_cluster_that_never_asked_opens_with_a_note_and_a_reconnect_logs_in_with_the_value,
-        a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_the_value
+        a_reconnect_keeps_a_connection_that_answers_and_opens_a_gone_one_with_the_value,
+        a_reconnect_that_logs_in_without_the_value_says_so_in_the_terminal_of_start
     ));
 }

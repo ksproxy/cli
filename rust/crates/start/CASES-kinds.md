@@ -208,11 +208,11 @@ Added after that:
 | a Ctrl-C while the page starts | `tests/kinds_page.rs`, `a_ctrl_c_while_the_page_starts_ends_the_run_with_nothing_selected` |
 | a rule test from the page of a target that is not open yet | `tests/kinds_page.rs`, `a_rule_test_of_a_target_that_is_not_open_yet_says_how_far_it_is` |
 | the time of a value of the store, as the page is told it | `tests/kinds_page.rs`, `the_page_is_told_when_a_value_of_the_store_was_written` |
+| a line that the way through a jump host says during a reconnect | `tests/kinds_ssh_tunnels.rs`, `a_reconnect_that_logs_in_without_the_value_says_so_in_the_terminal_of_start` |
 
 A person could meet these, and they have no test yet:
 
 - `start/opens.rs`: a page that ends during `--view`, as the full screen of `-i` is told it.
-- `start/again.rs`: a line that the way through a jump host says during a reconnect.
 - `tunnel.rs`: no loopback port for a tunnel (only a process out of file descriptors; there is no seam for it).
 - `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
   round.
