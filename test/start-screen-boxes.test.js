@@ -87,7 +87,7 @@ test('rowBox: an event without a call (a log line that is no call) shows its who
     ts: TS, event: 'target_down', kind: 'ssh', target: 'web1', message: 'connection lost',
   }, { text: ' web1 is down: connection lost' }));
   assert.equal(target.title, `${TIME}  ssh  web1`);
-  assert.deepEqual(target.lines, ['web1 is down: connection lost', 'reason: connection lost']);
+  assert.deepEqual(target.lines, ['web1 is down: connection lost']);
 });
 
 test('rowBox: a line that a target said, and a row without an entry', () => {
@@ -233,6 +233,10 @@ test('rowBox: the row of a DOWN or UP line has the reason, the text that -v woul
   assert.deepEqual(box({ event: 'target_up', description: 'The docs server', count: '2 of 3 tools' }, 'UP'), [
     `${TIME}  mcp   docs        UP`, 'reason: The docs server, 2 of 3 tools',
   ]);
+  // A row that holds the reason, as start -v writes it, does not say it twice; a row that was cut in it does.
+  const down = { ts: TS, event: 'target_down', kind: 'mcp', target: 'docs', message: 'no answer from the server' };
+  assert.deepEqual(box(down, 'DOWN              no answer from the server'), [`${TIME}  mcp   docs        DOWN              no answer from the server`]);
+  assert.deepEqual(box(down, 'DOWN              no answer fr…'), [`${TIME}  mcp   docs        DOWN              no answer fr…`, 'reason: no answer from the server']);
   // Nothing behind the word, no line; a raw code never shows; any other state line has no such line.
   assert.deepEqual(box({ event: 'target_up' }, 'UP'), [`${TIME}  mcp   docs        UP`]);
   assert.deepEqual(box({ event: 'target_down', message: EVIL }, 'DOWN')[1], `reason: ${EVIL_OUT}`);

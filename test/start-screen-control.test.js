@@ -1115,10 +1115,14 @@ test('the keys bar under a box words the keys as the bottom line of the box does
     assert.equal(world.lines().at(-1), keys);
   }
   // A screen too small for a box has the bar alone.
-  world.term.size = { columns: 19, rows: 24 };
-  world.term.handlers.onResize(world.term.size);
-  world.clock.flush();
-  assert.equal(world.lines().at(-1), ' v or Esc close');
+  // Also one narrower than the words: the bar is cut as any bar.
+  for (const [columns, bar] of [[19, ' v or Esc close'], [18, ' v or Esc close'], [10, ' v or Esc…']]) {
+    world.term.size = { columns, rows: 24 };
+    world.term.handlers.onResize(world.term.size);
+    world.clock.flush();
+    assert.ok(!world.text().includes('╭'));
+    assert.equal(world.lines().at(-1), bar);
+  }
 });
 
 test('a log that grows behind an open box leaves its text where it is', () => {

@@ -17,7 +17,7 @@ const STATE_EVENTS = new Set(['target_up', 'target_recovered', 'target_down']);
 
 // The box of a row: its id (the first characters of its callId, blank for a row that is no call), time, kind and name as the title; for a call its status (word, exit code, duration), command,
 // rule, review reason, refusal reason and sizes; for any other row its whole text, and for a row of an UP or DOWN line the
-// reason, the text that -v prints behind the word. A STARTED row shows what it has so far.
+// reason, the text that -v prints behind the word, when the row does not end with it. A STARTED row shows what it has so far.
 export function rowBox(row, { several = false, ruleText } = {}) {
   const source = row.entry ?? (row.said === undefined ? null : row.said);
   const fields = source === null ? null : logFields(source, {
@@ -27,8 +27,10 @@ export function rowBox(row, { several = false, ruleText } = {}) {
   const entry = row.entry;
   const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
   if (!isCall) {
-    const reason = entry !== undefined && STATE_EVENTS.has(entry.event) ? fields.command : '';
-    return { title, lines: [clean(row.text).trim(), ...field('reason', reason)] };
+    const text = clean(row.text).trim();
+    // A row of start -v ends with the reason, unless it was cut.
+    const reason = entry !== undefined && STATE_EVENTS.has(entry.event) && !text.endsWith(clean(fields.command).trim()) ? fields.command : '';
+    return { title, lines: [text, ...field('reason', reason)] };
   }
   const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null || fields.status.startsWith('exit ') ? null : `exit ${clean(entry.exitCode)}`;
   const status = [fields.status, exit, fields.duration === '' ? null : fields.duration].filter((part) => part !== null && part !== '').join(', ');

@@ -13260,7 +13260,7 @@ flowchart TD
 
 ## src/start-screen/boxes.js
 
-The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
 
 ```mermaid
 flowchart TD

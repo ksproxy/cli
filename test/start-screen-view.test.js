@@ -281,11 +281,18 @@ test('boxOver: the bar is as long as the part in view, and touches an end only w
   assert.equal(bars(20, 1, 14), '░█████░░░░');
   assert.equal(bars(20, 9, 14), '░░░░█████░');
   assert.equal(bars(20, 10, 14), '░░░░░█████');
-  assert.equal(bars(11, 0, 14), '█████████░');
-  assert.equal(bars(11, 1, 14), '░█████████');
+  // A text a little longer than the box: the bar is short enough to have a place between the top and the bottom.
+  assert.equal(bars(11, 0, 14), '████████░░');
+  assert.equal(bars(11, 1, 14), '░░████████');
+  assert.equal(bars(12, 1, 14), '░████████░');
   assert.equal(bars(100, 1, 14), '░█░░░░░░░░');
   assert.equal(bars(100, 89, 14), '░░░░░░░░█░');
-  assert.equal(bars(2, 0, 5), '█');
+  // One row of text: it is the bar. Two rows: the bottom one only when the last line is in view.
+  for (const start of [0, 1, 4, 7, 8]) assert.equal(bars(9, start, 5), '█', `${start}`);
+  for (const start of [0, 1, 3, 6]) assert.equal(bars(9, start, 6), '█░', `${start}`);
+  assert.equal(bars(9, 7, 6), '░█');
+  // Three rows have a middle.
+  assert.deepEqual([0, 1, 5, 6].map((start) => bars(9, start, 7)), ['█░░', '░█░', '░█░', '░░█']);
 });
 
 test('boxOver: a narrow box has fewer words in its bottom line, a count that does not fit is left out, a long title is cut', () => {

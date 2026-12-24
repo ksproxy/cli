@@ -181,13 +181,15 @@ export function boxKeys(total, size) {
   return keys.find((text) => placesIn(text) <= boxWidth(size.columns) - 5) ?? keys.at(-1);
 }
 
-// The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest. It touches the top or the
-// bottom only when the first or the last line is in view.
+// The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest, always at least one █. It touches
+// the bottom only when the last line is in view, and with three rows or more the top only when the first one is; a bar of
+// two rows shows the top until the end, and a bar of one row is █.
 function scrollBar(total, start, room) {
-  const size = Math.max(1, Math.min(room - 1, Math.round((room * room) / total)));
+  const size = Math.max(1, Math.min(room - 2, Math.round((room * room) / total)));
   const last = total - room;
-  let at = Math.round((start / last) * (room - size));
-  if (start > 0 && start < last) at = Math.max(1, Math.min(room - size - 1, at));
+  let at = 0;
+  if (start === last) at = room - size;
+  else if (start > 0 && room - size > 1) at = Math.max(1, Math.min(room - size - 1, Math.round((start / last) * (room - size))));
   return Array.from({ length: room }, (_, i) => (i >= at && i < at + size ? '█' : '░'));
 }
 
