@@ -99,7 +99,7 @@ async fn a_target_that_does_not_open_is_skipped_and_a_start_with_none_ends_with_
 
     let world = World::new(&two_servers());
     let mut env = world.env.clone();
-    env.insert("KSPROXY_SSH".into(), "/bin/false".into());
+    env.insert("KSPROXY_SSH".into(), "/usr/bin/false".into());
     let (code, out, err) = run(&env, all(), |_| {}).ended().await;
     assert_eq!(code, Ok(1), "{err}");
     assert!(err.ends_with("nothing could be opened\n"), "{err}");

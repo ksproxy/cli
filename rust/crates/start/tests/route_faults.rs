@@ -90,7 +90,8 @@ impl AskLogin for UnaskedLogin {
         "B1"
     }
     fn program(&self) -> &str {
-        "/bin/true"
+        // Where a Mac has it too: it has none in /bin.
+        "/usr/bin/true"
     }
     fn env(&self) -> &Env {
         &self.0

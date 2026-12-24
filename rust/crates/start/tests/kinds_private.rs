@@ -718,7 +718,7 @@ async fn a_program_that_a_killed_start_left_is_ended_and_the_owner_is_told() {
         .expect("up");
     // The list of a ksproxy that is gone: its process ended and was waited for.
     let mut gone =
-        ksp_base::started::spawn_alone(|| ksp_base::exec::command("/bin/true", &world.env).spawn()).expect("true");
+        ksp_base::started::spawn_alone(|| ksp_base::exec::command("/usr/bin/true", &world.env).spawn()).expect("true");
     gone.wait().expect("it ended");
     let pid = i32::try_from(left.id()).expect("a pid");
     let list = ksp_base::started::List::open(&world.env, i32::try_from(gone.id()).expect("a pid")).expect("a list");
