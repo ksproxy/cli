@@ -113,13 +113,26 @@ const DETAIL_CHARS = 200;
 function failureLine(target, program, result, { secrets }) {
   if (result.exitCode === 0) return null;
   const hidden = Object.values(secrets).flatMap((value) => [value, ...mssqlPrintedForms(value)]).filter((value) => value !== '');
-  const whole = hidden.reduce((text, value) => text.replaceAll(value, '[hidden]'), sqlcmdErrorText(result));
+  const whole = hidden.reduce((text, value) => text.replaceAll(value, '[hidden]'), `${result.stderr}${result.stdout}`);
   const line = whole.split('\n').map((part) => part.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()).find((part) => part !== '');
   return line === undefined ? null : line.slice(0, DETAIL_CHARS);
 }
 
-// The errors of sqlcmd stand on its standard output, so the text of a failed run is both streams.
-export const sqlcmdErrorText = ({ stdout, stderr }) => `${stderr}${stdout}`;
+// What sqlcmd 1.11.0 prints when a server that demands encryption gets a login without it, and when the server refuses
+// the user or the password.
+const NO_HANDSHAKE = 'TLS Handshake failed: cannot read handshake packet: EOF';
+const LOGIN_FAILED = /Login failed for user .*\(18456\)/;
+const ENCRYPTION_DEMANDED = { error: 'the server demands encryption', wayOut: 'set "tls" to "require", or to "verify" with "caFile"' };
+
+// The errors of sqlcmd stand on its standard output, so the text of a failed run is both streams. A refused login is
+// named in the words that the doctor check knows.
+export function sqlcmdErrorText({ stdout, stderr }) {
+  const text = `${stderr}${stdout}`;
+  return LOGIN_FAILED.test(text) ? `authentication failed\n${text}` : text;
+}
+
+// Why a target without TLS is skipped, when the server demands encryption; null for every other failure.
+export const sqlcmdFailure = (result, target) => (target.tls === 'off' && result.stdout.includes(NO_HANDSHAKE) ? ENCRYPTION_DEMANDED : null);
 
 const kind = sqlServiceKind({
   key: 'mssql',
@@ -158,6 +171,7 @@ const kind = sqlServiceKind({
   notes: NOTES,
   writing: mssqlWriting,
   errorText: sqlcmdErrorText,
+  openFailure: sqlcmdFailure,
   doctorAdvice: failureLine,
   textLine,
   tool: { name: 'mssql_query' },

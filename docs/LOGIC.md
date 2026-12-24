@@ -19143,14 +19143,15 @@ flowchart TD
     D8 -->|"none"| D10["allowed by its rule"]
 ```
 
-### textLine, sqlcmdErrorText and failureLine
+### textLine, sqlcmdErrorText, sqlcmdFailure and failureLine
 
 ```mermaid
 flowchart TD
     A1["textLine of the target"] --> A2["the line about one line of T-SQL"]
     A2 --> A3{"read-only?"}
     A3 -->|"yes"| A4["and the line about SELECT or WITH"]
-    E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors"]
+    E1["sqlcmdErrorText of a failed run"] --> E2["standard error, then standard output, where sqlcmd says its errors;<br/>authentication failed before them for Login failed (18456)"]
+    G1["sqlcmdFailure, the openFailure: tls off and no handshake packet?"] -->|"yes"| G2["the server demands encryption, with its way out"]
     F1["failureLine, the doctorAdvice: a failed check?"] -->|"yes"| F2["the first line of sqlcmdErrorText with every secret hidden, no control characters, at most DETAIL_CHARS"]
 ```
 

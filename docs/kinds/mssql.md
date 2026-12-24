@@ -106,6 +106,7 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 | `"tls": "verify"`, or a `caFile` | `-N true` | encrypted, CA and host name checked |
 
 - **No other value.** There is no `prefer`.
+- **A server that demands encryption** skips a target without TLS: `the server demands encryption`, with the way out `set "tls" to "require", or to "verify" with "caFile"`.
 - **Without TLS** the password and the rows are not encrypted on the way.
 - **`caFile`** names the CA, and makes `verify` the default. `sqlcmd` gets it as `SSL_CERT_FILE`, which it reads on Linux.
 - **On macOS** `sqlcmd` checks against the certificates of the system, so the CA must be in the keychain.

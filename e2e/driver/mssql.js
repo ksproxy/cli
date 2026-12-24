@@ -53,7 +53,8 @@ seen('ms-bad-ca, a CA that signed nothing', badCa.text);
 for (const name of ['ms-wrong-login', 'ms-forced-none']) {
   const ran = await doctor([name], env);
   texts.push(ran.text);
-  checks.check(`${name}: FAIL`, ran.code === 1, ran.text);
+  const why = name === 'ms-forced-none' ? 'the server demands encryption' : 'authentication failed';
+  checks.check(`${name}: FAIL, ${why}`, ran.code === 1 && ran.text.includes(why), ran.text);
   seen(name === 'ms-forced-none' ? 'no tls, the server demands encryption' : 'a wrong password', ran.text);
 }
 
