@@ -11,6 +11,7 @@ import {
   readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, statementTokens, tsqlStatementsAt, valueLength,
   widePattern, wordStarts,
 } from '../../../../../src/kinds/engines/sql.js';
+import { blockedStatement, decideStatement, statementFieldWarnings } from '../../../../../src/kinds/engines/sql-service.js';
 
 const [seedText = 'seed', countText = '1000', dialectText = 'postgres,mysql,sqlite'] = process.argv.slice(2);
 
@@ -213,6 +214,13 @@ function compiles(source) {
   }
 }
 
+// What a decision of a kind needs beside the reader: a fixed list, here the words that may begin a statement of tsql, and
+// the word that writes, here any first word but select. common/mod.rs has the same two.
+const LISTED = {
+  findings: (words) => tsqlStatementsAt(words).map((at) => ({ at, reason: `"${words[at[0]]}" begins a statement`, short: 'listed' })),
+  writing: (words) => (words[0] === 'select' ? undefined : words[0]),
+};
+
 let pending = [];
 function add(f, args, run) {
   let answer;
@@ -257,6 +265,21 @@ for (let n = 0; n < Number(countText); n += 1) {
         if (!Object.hasOwn(OWN, d)) add('matchSqlWords', [words, split], () => matchSqlWords(words, split));
         else add('matchSqlWords', [words, split, d], () => matchSqlWords(words, split, d));
       }
+    }
+    if (words !== undefined && Object.hasOwn(OWN, d) && chance(0.5)) {
+      // Rules that the inventory takes: those that the reader or the engine splits.
+      const taken = (rule) => {
+        try {
+          return isRegexRule(rule) ? compiles(regexSource(rule)) : splitRule(rule, d).length > 0;
+        } catch {
+          return false;
+        }
+      };
+      const list = (max) => Array.from({ length: many(max) }, () => ruleFor(words)).filter(taken);
+      const target = { allow: list(3), block: chance(0.3) ? list(2) : [], readOnly: chance(0.6) };
+      add('blockedStatement', [words, target, d], () => blockedStatement(words, target, d));
+      add('decideStatement', [words, target, d], () => decideStatement(words, target, { found: LISTED.findings(words), writing: LISTED.writing, dialect: d }).decision);
+      if (chance(0.2)) add('statementFieldWarnings', [target, d], () => statementFieldWarnings(target, { ...LISTED, dialect: d }));
     }
     if (words !== undefined && Object.hasOwn(OWN, d)) {
       const at = Math.floor(random() * words.length);

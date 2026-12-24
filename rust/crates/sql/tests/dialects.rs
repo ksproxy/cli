@@ -3,6 +3,7 @@
 //! for the kinds, and what a rule matches. Its texts made at random are those of random_reader.rs.
 
 use ksp_base::allowlist::AllowError;
+use ksp_base::js;
 use ksp_sql::engines::sql::{
     CAPITALS_WARNING, CQLSH_LINE_WORDS, Dialect, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS,
     SQLCMD_COMMANDS, TSQL_STATEMENT_PAIRS, TSQL_STATEMENT_WORDS, first_in_brackets, for_update_at, inline_routine_at,
@@ -106,7 +107,7 @@ fn cql_the_words_that_cqlsh_takes_as_its_own_command() {
     let list = "help ? consistency serial describe desc show source capture login debug tracing expand paging exit quit clear cls history";
     assert_eq!(CQLSH_LINE_WORDS.join(" "), list);
     for word in CQLSH_LINE_WORDS {
-        let text = format!("{} x;", word.to_uppercase());
+        let text = format!("{} x;", js::upper(word));
         assert_eq!(words(&text, Dialect::Cql), [word, "x"]);
     }
 }
@@ -114,7 +115,7 @@ fn cql_the_words_that_cqlsh_takes_as_its_own_command() {
 #[test]
 fn cql_a_star_takes_one_text_number_blob_or_uuid_never_a_name() {
     let cql = Dialect::Cql;
-    let upper = ID.to_uppercase();
+    let upper = js::upper(ID);
     for value in ["5", "-1.5", "'a b'", "$$a b$$", "$$$$", "0x00ff", "0x", ID, &upper] {
         assert!(by_id(cql, value), "{value}");
     }
@@ -286,7 +287,7 @@ fn tsql_every_word_that_begins_a_statement_is_found_at_any_place_outside_quotes(
         writetext updatetext send receive setuser dump load add revert deallocate disk";
     assert_eq!(TSQL_STATEMENT_WORDS.join(" "), list);
     for word in TSQL_STATEMENT_WORDS {
-        assert_eq!(statements(&format!("select 1 {} x", word.to_uppercase())), [[2]]);
+        assert_eq!(statements(&format!("select 1 {} x", js::upper(word))), [[2]]);
         assert_eq!(statements(&format!("{word} x")), [[0]]);
         let quoted = format!("select '{word}', N' {word} ', \"{word}\", [{word}], @{word}, #{word}, {word}_1 from t");
         assert!(statements(&quoted).is_empty(), "{quoted}");
@@ -609,7 +610,7 @@ fn tsql_a_step_of_a_sequence_and_the_statements_of_two_words() {
     ];
     assert_eq!(TSQL_STATEMENT_PAIRS, list);
     for [first, second] in list {
-        let (upper, next) = (first.to_uppercase(), second.to_uppercase());
+        let (upper, next) = (js::upper(first), js::upper(second));
         assert_eq!(statements(&format!("select 1 {upper}  {next} x")), [[2, 3]]);
         let quoted = format!("select '{first} {second}', [{first} {second}], \"{first}\" \"{second}\" from t");
         assert!(statements(&quoted).is_empty(), "{quoted}");

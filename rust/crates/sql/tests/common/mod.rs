@@ -3,9 +3,9 @@
 #![allow(dead_code)]
 
 use ksp_base::allowlist::{self, AllowError};
-use ksp_base::{Env, js};
+use ksp_base::{Env, Object, js};
 use ksp_sql::engines::sql::{self, Dialect};
-use ksp_sql::engines::sql_connection;
+use ksp_sql::engines::{sql_connection, sql_service};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -28,6 +28,27 @@ fn dialect_or_none(args: &[Value], at: usize) -> Dialect {
     args.get(at)
         .filter(|name| name.is_string())
         .map_or(Dialect::Postgres, dialect)
+}
+
+fn object(value: &Value) -> &Object {
+    value.as_object().expect("a target")
+}
+
+/// The fixed list and the word that writes of random/reader.mjs.
+fn listed(words: &[String]) -> Vec<sql::Finding> {
+    let found = sql::tsql_statements_at(words).into_iter();
+    found
+        .map(|at| sql::Finding {
+            reason: format!("\"{}\" begins a statement", words[at[0]]),
+            short: "listed".to_owned(),
+            local_file: false,
+            at: at.into_iter().map(|i| i64::try_from(i).expect("a place")).collect(),
+        })
+        .collect()
+}
+
+fn writing(words: &[String]) -> Option<String> {
+    words.first().filter(|word| *word != "select").cloned()
 }
 
 fn answer<T: Into<Value>>(got: Result<T, AllowError>) -> Value {
@@ -64,6 +85,18 @@ pub fn run(function: &str, a: &[Value]) -> Value {
         "forUpdateAt" => json!({ "r": sql::for_update_at(&texts(&a[0])) }),
         "sequenceNextAt" => json!({ "r": sql::sequence_next_at(&texts(&a[0])) }),
         "inlineRoutineAt" => json!({ "r": sql::inline_routine_at(&texts(&a[0])) }),
+        "blockedStatement" => {
+            let blocked = sql_service::blocked_statement(&texts(&a[0]), object(&a[1]), dialect(&a[2]));
+            json!({ "r": blocked.map(|decision| decision.to_json()) })
+        }
+        "decideStatement" => {
+            let words = texts(&a[0]);
+            let judged = sql_service::decide_statement(&words, object(&a[1]), &listed(&words), writing, dialect(&a[2]));
+            json!({ "r": judged.decision.to_json() })
+        }
+        "statementFieldWarnings" => {
+            json!({ "r": sql_service::statement_field_warnings(object(&a[0]), listed, writing, dialect(&a[1])) })
+        }
         "firstInBrackets" => match sql::first_in_brackets(&texts(&a[0])) {
             Some(word) => json!({ "r": word }),
             None => json!({}),
