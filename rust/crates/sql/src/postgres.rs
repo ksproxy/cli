@@ -495,8 +495,8 @@ impl SqlKind for Postgres {
         &["cratedb", "questdb"]
     }
 
-    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<&'static str>> {
-        Box::pin(psql_advice(check))
+    fn doctor_advice<'a>(&'a self, check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<String>> {
+        Box::pin(async move { psql_advice(check).await.map(str::to_owned) })
     }
 
     /// psql prints a text value as it is, but the server writes a json, jsonb or array value with a quote and a

@@ -22,6 +22,7 @@ use ksp_base::traits::{
 };
 use ksp_base::{Env, Object, js, shared, spans};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::ffi::CString;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -174,8 +175,8 @@ pub trait SqlKind: Send + Sync + 'static {
         true
     }
     /// The text of a failed run that says why, for the TLS failures and the doctor check.
-    fn error_text<'a>(&self, result: &'a Output) -> &'a str {
-        &result.stderr
+    fn error_text<'a>(&self, result: &'a Output) -> Cow<'a, str> {
+        Cow::Borrowed(&result.stderr)
     }
     /// The word that writes, which a read-only target refuses.
     fn writing(&self, words: &[String]) -> Option<String> {
@@ -233,7 +234,7 @@ pub trait SqlKind: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
     /// A fixed text that the doctor check adds for the owner.
-    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<&'static str>> {
+    fn doctor_advice<'a>(&'a self, _check: ClientCheck<'a>, _result: &'a Output) -> Boxed<'a, Option<String>> {
         Box::pin(async { None })
     }
     /// The password as a reply of this client can show it, where that is not the password as it is.
@@ -606,7 +607,7 @@ impl<K: SqlKind> SqlService<K> {
                 return None;
             }
             let error = self.0.error_text(&ran.output);
-            tls_failure(error, target, ca_bundle, forward, self.0.database_key(), modes)
+            tls_failure(&error, target, ca_bundle, forward, self.0.database_key(), modes)
         })
     }
 
@@ -818,10 +819,11 @@ impl<K: SqlKind> SqlService<K> {
         };
         let hidden = doctor::hidden_of(inner.secrets.values().map(String::as_str), &self.forms(password));
         let stopped = *ctx.stop.borrow();
+        let error = self.0.error_text(&result);
         let checked = doctor::Checked {
             exit_code: result.exit_code,
             stdout: &result.stdout,
-            stderr: self.0.error_text(&result),
+            stderr: &error,
             timed_out: result.timed_out,
             reason: None,
         };
