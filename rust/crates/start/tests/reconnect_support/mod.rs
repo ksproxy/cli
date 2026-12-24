@@ -95,9 +95,15 @@ pub async fn nonce_behind(env: &Env, name: &str) -> String {
 
 /// What the start answers to a reconnect on its control socket: its messages, and how it ended.
 pub async fn control(env: &Env, name: &str) -> (Vec<Said>, Asked) {
+    control_telling(env, name, |_| {}).await
+}
+
+/// The same, and `each` hears every message as it comes.
+pub async fn control_telling(env: &Env, name: &str, mut each: impl FnMut(&Message) + Send) -> (Vec<Said>, Asked) {
     let socket = paths::control_socket_path(env).expect("the socket");
     let mut said = Vec::new();
     let asking = ask_control(&socket, name, |message| {
+        each(&message);
         said.push(match message {
             Message::Line(line) => Said::Line(line),
             Message::Error(error) => Said::Error(error),

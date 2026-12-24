@@ -35,6 +35,7 @@ struct FakeTerminal {
     on_enter: Option<Hook>,
     // An answer waits for it.
     gate: Option<Arc<Notify>>,
+    stopped: std::sync::atomic::AtomicBool,
 }
 
 impl FakeTerminal {
@@ -73,9 +74,11 @@ impl OwnerTerminal for FakeTerminal {
     ) -> Boxed<'a, ()> {
         work
     }
-    fn stop(&self) {}
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
     fn stopped(&self) -> bool {
-        false
+        self.stopped.load(Ordering::SeqCst)
     }
 }
 
@@ -801,4 +804,36 @@ async fn a_forgotten_variable_is_not_given_again() {
     made.sources.forget_held();
     made.sources.clear();
     assert!(made.sources.lookup(NAME, "web1").await.is_err());
+}
+
+// A stop of `start` ends the question of the store through the terminal a moment before its own flag turns: a write that
+// failed at that stop says nothing.
+#[tokio::test]
+async fn a_write_that_the_stop_of_the_terminal_ended_is_not_said() {
+    let terminal: Arc<std::sync::OnceLock<Arc<FakeTerminal>>> = Arc::default();
+    let held = terminal.clone();
+    let (_send, stop) = tokio::sync::watch::channel(false);
+    let made = make(Project {
+        answers: vec![Some(VALUE)],
+        write_error: Some("the store is locked"),
+        // The first use is the read, which finds nothing; then the value is typed and written.
+        on_use: Some(Arc::new(move |_| {
+            if let Some(terminal) = held.get()
+                && lock(&terminal.events).iter().any(|event| event[0] == "write")
+            {
+                terminal.stop();
+            }
+        })),
+        stop: Some(stop),
+        ..Project::default()
+    });
+    assert!(terminal.set(made.terminal.clone()).is_ok());
+    assert_eq!(made.lookup(NAME).await, value(VALUE, "typed"));
+    made.sources.remember(&[NAME]).await;
+    assert!(made.events().iter().any(|event| event[0] == "write"));
+    assert!(
+        !made.events().iter().any(|event| event[0] == "say"),
+        "{:?}",
+        made.events()
+    );
 }
