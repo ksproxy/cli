@@ -384,7 +384,7 @@ To block a word wherever it stands among the words, write `regex(.*WORD.*)`, as 
 
 A `regex(...)` block rule sees the command as the reader of its kind gives it:
 
-- SQL in lower case outside quotes: [postgres](kinds/postgres.md#block-rules), [mysql](kinds/mysql.md#block-rules), [sqlite](kinds/sqlite.md#block-rules).
+- SQL in lower case outside quotes: [postgres](kinds/postgres.md#block-rules), [mysql](kinds/mysql.md#block-rules), [sqlite](kinds/sqlite.md#block-rules), [oracle](kinds/oracle.md#block-rules), [cassandra](kinds/cassandra.md#block-rules), [mssql](kinds/mssql.md#block-rules).
 - The Redis command name and subcommand in capitals: [redis](kinds/redis.md#block-rules).
 - The method in capitals and one word per path segment with its `/`: [http](kinds/http.md#block-rules), [elasticsearch](kinds/elasticsearch.md#block-rules), [rabbitmq](kinds/rabbitmq.md#block-rules).
 - For ssh and command, the words joined by single spaces, whatever spaces and tabs the command had between them: [ssh](kinds/ssh.md#block-rules), [command](kinds/command.md#block-rules).

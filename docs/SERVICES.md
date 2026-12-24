@@ -1,6 +1,6 @@
 # Service targets: databases, queues and HTTP APIs
 
-What the ten kinds that talk to a service share. Each has its own page with its fields and examples:
+What the thirteen kinds that talk to a service share. Each has its own page with its fields and examples:
 
 | Kind | Page | Flag of `ksproxy check` |
 |---|---|---|
@@ -16,6 +16,7 @@ What the ten kinds that talk to a service share. Each has its own page with its 
 | MongoDB | [mongodb](kinds/mongodb.md) | `mongo` |
 | Kafka | [kafka](kinds/kafka.md) | `kafka` |
 | Cassandra and ScyllaDB | [cassandra](kinds/cassandra.md) | `cassandra` |
+| SQL Server and Azure SQL | [mssql](kinds/mssql.md) | `mssql` |
 
 The README has the short version.
 

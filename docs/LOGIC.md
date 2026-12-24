@@ -2411,7 +2411,7 @@ The places in a call as the log keeps it that made its decision, for a highlight
 - `commandPlaces` (ssh, local, command): the runs of characters other than space and tab, the words of `splitCommand`, in the command clipped to 2000 as `clipEntry` clips it.
 - `argsPlaces` (kubernetes): the first 50 arguments, each clipped to 500, joined by single spaces; a later argument keeps nothing.
 - `requestPlaces(request, text)` (http): the method at 0 (clipped to 20), each path segment with its `/` where that `/` stands in the path as written (clipped to 512), and `+body` as the last five characters of `text`, the `detailText` of what `auditedDetail` keeps.
-- `statementPlaces(text, dialect)` (postgres, mysql, sqlite): the words of `readStatement`, the last `;` left out, at the places of `wordStarts`; the log keeps a statement whole (`clipEntry` does not clip `query`). A statement the reader refuses has no words and keeps its character places.
+- `statementPlaces(text, dialect)` (postgres, mysql, sqlite, oracle, cassandra, mssql): the words of `readStatement`, the last `;` left out, at the places of `wordStarts`; the log keeps a statement whole (`clipEntry` does not clip `query`). A statement the reader refuses has no words and keeps its character places.
 
 ```mermaid
 flowchart TD
@@ -14028,7 +14028,7 @@ When a stream was cut, the line `narrow it: HINT` follows, with the `cutHint` of
 | --- | --- |
 | `ssh`, `local` | `tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first` |
 | `kubernetes` | `logs --tail=200 or --since=10m, -l to select, -o name` |
-| `postgres`, `mysql` | `fewer columns, a WHERE and a LIMIT, or count(*) first` |
+| `postgres`, `mysql`, `sqlite`, `oracle`, `cassandra`, `mssql` | `fewer columns, a WHERE and a LIMIT, or count(*) first` |
 | `mongodb` | `a filter, a projection and a limit; page with _id greater than the last one` |
 | `command`, `kafka` | `a narrower command or option` |
 | `http`, `elasticsearch`, `rabbitmq` | `PAGING_HINT` of the http engine: `the API's own paging and filters (size, from, filter_path)` |
@@ -22698,6 +22698,7 @@ The page shows no connection. The fields that are shown are an allow-list: what 
 | `command` | the names of the variables of start in `env`, as `env.NAME`; `ping`; `pingEvery` |
 | `redis` | `tls`, `uriEnv`, `userEnv`, `passwordEnv` |
 | `postgres`, `mysql` | `uriEnv`, `userEnv`, `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
+| `oracle`, `cassandra`, `mssql` | `userEnv`, `passwordEnv`, `readOnly`, `tls` (the TLS mode) |
 | `sqlite` | `readOnly` |
 | `mongodb` | `uriEnv`, `writes` |
 | `kafka` | `writes` |
