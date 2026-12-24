@@ -516,7 +516,9 @@ async fn a_reconnect_of_a_cluster_opens_its_forwards_again_with_a_kubeconfig_fro
         "users": [{"name": "lab", "user": {"token": "made-up-kube-token"}}],
     }));
     made.world.env.insert(CONFIG.to_owned(), kubeconfig.clone());
-    made.world.env.insert("KSPROXY_FAKE_KUBECTL_VIEW".to_owned(), "1".to_owned());
+    made.world
+        .env
+        .insert("KSPROXY_FAKE_KUBECTL_VIEW".to_owned(), "1".to_owned());
     made.env.insert(CONFIG.to_owned(), kubeconfig);
     made.env.insert("KSPROXY_FAKE_KUBECTL_VIEW".to_owned(), "1".to_owned());
     let private = made.world.state("session/private");
@@ -529,7 +531,10 @@ async fn a_reconnect_of_a_cluster_opens_its_forwards_again_with_a_kubeconfig_fro
     let run = made.both();
     run.begun().await;
     let opened = names();
-    assert!(opened.iter().any(|name| name.starts_with("forward_k8s-dev")), "{opened:?}");
+    assert!(
+        opened.iter().any(|name| name.starts_with("forward_k8s-dev")),
+        "{opened:?}"
+    );
     let before = forward_pid(&made.env, "k8s-dev");
     let (code, out, err) = reconnect(&made.env, "k8s-dev").await;
     assert_eq!(code, 0, "{out}{err}");
