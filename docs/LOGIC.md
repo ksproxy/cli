@@ -17765,7 +17765,10 @@ flowchart TD
     S1["tsqlStatementsAt of the words"] --> S5{"the next word starts next value for?"}
     S5 -->|"yes"| S6["the indexes of these three words: it moves a sequence"]
     S6 --> S5
-    S5 -->|"no"| S2{"it is in TSQL_STATEMENT_WORDS?"}
+    S5 -->|"no"| S7{"it and the word after it are one of TSQL_STATEMENT_PAIRS?"}
+    S7 -->|"yes"| S8["the indexes of both"]
+    S8 --> S5
+    S7 -->|"no"| S2{"it is in TSQL_STATEMENT_WORDS?"}
     S2 -->|"yes"| S4{"fetch, and pageFetch: after row or rows, next or first,<br/>one word or one pair of brackets, row or rows, only?"}
     S4 -->|"yes: a page, no statement"| S5
     S4 -->|"no, also the fetch of a cursor"| S3["its index, in a list of its own"]
@@ -17776,6 +17779,8 @@ flowchart TD
 T-SQL needs no `;` between two statements: `select 1 drop table t` is two. `TSQL_STATEMENT_WORDS` holds the words that begin a statement, or run or open something inside one: `insert`, `exec`, `drop`, `openrowset` and the others. `tsqlStatementsAt` finds them at any place outside quotes.
 
 - **Too many, never too few.** The `set` of an `update` and a column `t.open` count too, so a column named `open`, `close`, `load`, `set`, `send`, `receive` or `print` needs brackets. A word after a `.` cannot be left out: in `select 1. kill 5` the `.` belongs to the number, and `kill` is a statement.
+- **Pairs.** `TSQL_STATEMENT_PAIRS` holds the statements that only two words show: `end conversation`, `get conversation`, `move conversation`, `rename object`, `rename database` and `{call`. `end` alone closes a `case`, and `get`, `move` and `rename` are plain names. The cost is an alias `conversation` right after `end`: write `end as conversation`, or brackets.
+- **Left out.** `select`, `with` and `readtext` read. `break` and `continue` need a `while`, which is found, and a closing `end` or an `else` needs a `begin` or an `if`. A label (`x:`) does nothing by itself, and `lineno` only changes the line number of an error.
 - **Pages.** `offset 10 rows fetch next 5 rows only` is a part of its `select`. The count is a number, a variable or a pair of brackets, and the words inside those are looked at too.
 - **Brackets.** `firstInBrackets` gives the first word that is no `(`. A kind that lets only some first words read can take `(select 1) union (select 2)` by it; what follows the brackets is found by `tsqlStatementsAt`.
 - **Reads are not in the list.** `select 1 select 2` is one call with two selects. A rule sees the whole text, so only a rule that takes the second select allows it. The server runs both, with or without a `;`.

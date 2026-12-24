@@ -1002,7 +1002,12 @@ export const TSQL_STATEMENT_WORDS = [
   'insert', 'update', 'delete', 'merge', 'into', 'exec', 'execute', 'drop', 'create', 'alter', 'truncate', 'use', 'set', 'declare', 'begin', 'commit',
   'rollback', 'save', 'shutdown', 'kill', 'dbcc', 'backup', 'restore', 'deny', 'grant', 'revoke', 'waitfor', 'enable', 'disable', 'throw', 'raiserror',
   'print', 'if', 'while', 'goto', 'return', 'open', 'close', 'fetch', 'bulk', 'reconfigure', 'checkpoint', 'openrowset', 'openquery', 'opendatasource',
-  'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load',
+  'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load', 'add', 'revert', 'deallocate', 'disk',
+];
+// The statements of T-SQL that only their first two words show: END also closes a CASE, and GET, MOVE and RENAME are
+// plain names. {call p} is the call of a procedure as ODBC writes it, beside the {fn ...} of an expression.
+export const TSQL_STATEMENT_PAIRS = [
+  ['end', 'conversation'], ['get', 'conversation'], ['move', 'conversation'], ['rename', 'object'], ['rename', 'database'], ['{', 'call'],
 ];
 
 // Whether the FETCH at i is that of a page, OFFSET n ROWS FETCH NEXT m ROWS ONLY, and no statement: it stands right after
@@ -1015,13 +1020,14 @@ function pageFetch(words, i, closes) {
 }
 
 // The indexes of the words of a tsql statement that may begin a statement, a list [i] for each, at any place outside
-// quotes, as T-SQL needs no ";" between two statements; and [i, i + 1, i + 2] for each NEXT VALUE FOR, which moves a
+// quotes, as T-SQL needs no ";" between two statements; [i, i + 1] for each of TSQL_STATEMENT_PAIRS; and [i, i + 1, i + 2] for each NEXT VALUE FOR, which moves a
 // sequence inside a SELECT. A word that is only a part of its statement (the SET of UPDATE) or a column counts too, also
 // after a ".": in "select 1. kill 5" the "." belongs to the number. Only the FETCH of a page (pageFetch) does not.
 export function tsqlStatementsAt(words) {
   const closes = closesOf(words);
   return words.flatMap((word, i) => {
     if (word === 'next' && words[i + 1] === 'value' && words[i + 2] === 'for') return [[i, i + 1, i + 2]];
+    if (TSQL_STATEMENT_PAIRS.some(([first, second]) => word === first && words[i + 1] === second)) return [[i, i + 1]];
     return TSQL_STATEMENT_WORDS.includes(word) && !(word === 'fetch' && pageFetch(words, i, closes)) ? [[i]] : [];
   });
 }

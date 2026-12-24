@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
   CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, SQLCMD_COMMANDS, forUpdateAt, inlineRoutineAt, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
-  TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
+  TSQL_STATEMENT_PAIRS, TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
 import { ORACLE } from './fixtures/sql-oracle.js';
@@ -170,7 +170,7 @@ test('tsqlStatementsAt: every word that begins a statement, at any place outside
     'insert', 'update', 'delete', 'merge', 'into', 'exec', 'execute', 'drop', 'create', 'alter', 'truncate', 'use', 'set', 'declare', 'begin', 'commit',
     'rollback', 'save', 'shutdown', 'kill', 'dbcc', 'backup', 'restore', 'deny', 'grant', 'revoke', 'waitfor', 'enable', 'disable', 'throw', 'raiserror',
     'print', 'if', 'while', 'goto', 'return', 'open', 'close', 'fetch', 'bulk', 'reconfigure', 'checkpoint', 'openrowset', 'openquery', 'opendatasource',
-    'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load',
+    'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load', 'add', 'revert', 'deallocate', 'disk',
   ]);
   const at = (text) => tsqlStatementsAt(readStatement(text, 'tsql'));
   for (const word of TSQL_STATEMENT_WORDS) {
@@ -329,4 +329,24 @@ test('sequenceNextAt: each NEXTVAL of a sequence of oracle, right after a ".", a
   for (const text of ['select seq.currval from dual', 'select nextval from t', 'select a nextval from t', "select 'seq.nextval' from dual", 'select "seq.nextval" from t', 'select seq.nextvals from dual', 'select nextval.a from t']) {
     assert.deepEqual(at(text), [], text);
   }
+});
+
+test('tsqlStatementsAt: a statement that only two words show, as the first of them also stands in an expression or is a plain name', () => {
+  assert.deepEqual(TSQL_STATEMENT_PAIRS, [
+    ['end', 'conversation'], ['get', 'conversation'], ['move', 'conversation'], ['rename', 'object'], ['rename', 'database'], ['{', 'call'],
+  ]);
+  const at = (text) => tsqlStatementsAt(readStatement(text, 'tsql'));
+  for (const [first, second] of TSQL_STATEMENT_PAIRS) {
+    assert.deepEqual(at(`select 1 ${first.toUpperCase()}  ${second.toUpperCase()} x`), [[2, 3]], first);
+    assert.deepEqual(at(`select '${first} ${second}', [${first} ${second}], "${first}" "${second}" from t`), [], first);
+    assert.deepEqual(at(`select 1 ${first} [${second}]`), [], first);
+  }
+  assert.deepEqual(at("select 1 end conversation '6B29FC40-CA47-1067-B31D-00DD010662DA'"), [[2, 3]]);
+  assert.deepEqual(at("select 1 add signature to p by certificate c"), [[2]]);
+  // END closes a CASE, and the others are plain names.
+  for (const text of ['select case when a = 1 then 2 else 3 end from t', 'select case a when 1 then 2 end as conversation from t', 'select get, move, rename from t', 'select {fn now()}', "select {d '2026-01-01'}", 'select conversation from t']) {
+    assert.deepEqual(at(text), [], text);
+  }
+  // The one name that this costs: an alias conversation right after END, without AS or brackets.
+  assert.deepEqual(at('select case a when 1 then 2 end conversation from t'), [[7, 8]]);
 });
