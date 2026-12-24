@@ -203,17 +203,17 @@ Added after that:
 | --- | --- |
 | a proxy that a killed doctor left is closed, with a line, and its folder goes | `tests/kinds_private.rs`, `a_proxy_that_a_killed_doctor_left_is_closed_with_a_line_and_its_folder_goes` |
 | the folder of a run through a tunnel cannot be made at a call | `tests/kinds_tunnel_run.rs`, `a_call_whose_work_folder_cannot_be_made_fails_without_a_path_and_the_next_one_runs` |
+| stdout closes while a call runs | `tests/rows_ids.rs`, `a_start_whose_stdout_closes_while_a_call_runs_stops_at_its_result` |
+| the fallback reader of a terminal that cannot be opened again | `tests/input.rs`, `a_terminal_that_cannot_be_opened_again_is_read_and_emptied_all_the_same` |
 
 A person could meet these, and they have no test yet:
 
 - `start/page.rs`, `start/opens.rs`: the time of a value from the store as the web page is told it; a Ctrl-C while the
   page starts; a rule test from the page of a target that is still connecting; a page that ends during `--view`.
 - `start/again.rs`: a line that the way through a jump host says during a reconnect.
-- `tunnel.rs`: no loopback port for a tunnel.
-- `start/output.rs`: a terminal that closes while the row of a running call is open.
+- `tunnel.rs`: no loopback port for a tunnel (only a process out of file descriptors; there is no seam for it).
 - `start/opens.rs`, `start/health.rs`, `many.rs`: a stop or a signal at one exact moment of the opening or of a health
   round.
-- `input.rs`: the reader of a terminal that cannot be opened again by its name.
 
 Reached only by tests: `open.rs`, `NoFiles`, for an open without private files; `start`, `doctor` and `portforward`
 all have them.
