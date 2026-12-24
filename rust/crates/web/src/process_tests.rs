@@ -466,3 +466,23 @@ async fn the_page_is_in_the_list_of_programs_with_its_group_until_it_is_gone() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
+
+#[tokio::test]
+async fn a_key_in_capitals_is_no_address() {
+    let bad = format!("{{\"ready\":{{\"port\":9,\"key\":\"{}\"}}}}", "AB".repeat(32));
+    let script = format!("echo '{bad}'; echo '{}'; exec /bin/sleep 30", ready_line(10));
+    let (page, _events) = open_ok(&script).await;
+    assert!(page.address().starts_with("http://127.0.0.1:10/"), "{}", page.address());
+}
+
+// What the page writes there could name a path, and it goes nowhere. Linux says where a descriptor leads.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_standard_error_of_the_page_goes_nowhere() {
+    let script = format!(
+        "to=$(/bin/readlink /proc/$$/fd/2); echo '{}'; echo \"{{\\\"to\\\":\\\"$to\\\"}}\"; exec /bin/sleep 30",
+        ready_line(9)
+    );
+    let (_page, mut events) = open_ok(&script).await;
+    assert_eq!(next(&mut events).await, Some(json!({"to": "/dev/null"})));
+}

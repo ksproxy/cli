@@ -2061,3 +2061,93 @@ async fn the_server_opens_and_closes_the_state_through_its_trait() {
     page.close();
     assert!(page.picture().is_empty());
 }
+
+#[test]
+fn a_call_that_ends_takes_the_started_line_of_its_own_project_only() {
+    let mut ring = Ring::default();
+    ring.push(kept("shop", Some("c1"), true), &Options::default());
+    assert!(ring.drop_start("other", "c1").is_none());
+    assert!(ring.drop_start("shop", "c1").is_some());
+}
+
+#[test]
+fn at_most_max_told_items_of_one_line_are_taken() {
+    let items: Vec<Value> = (0..=MAX_TOLD)
+        .map(|i| json!({"name": format!("N{i}"), "source": "env"}))
+        .collect();
+    assert_eq!(told_items(Some(&items.into()), true).len(), MAX_TOLD);
+}
+
+// A line that was taken and not flushed yet goes to every tab with the next flush: it is in no picture before that, and
+// a STARTED line that no tab has had needs no unlog.
+#[tokio::test]
+async fn a_line_that_was_not_sent_yet_is_in_no_picture_and_is_not_taken_away() {
+    let w = world();
+    w.say(&[ready(ago(5000))]);
+    let state = State::new(w.env.clone(), kinds(), fast());
+    state.open(Box::new(|_| {}));
+    let shared = &state.shared;
+    let mut inner = shared.lock();
+    let run = inner.run.as_mut().unwrap();
+    let entry = |value: Value| value.as_object().unwrap().clone();
+    let place = |offset| Place { dev: 1, ino: 2, offset };
+    let started = with(call(json!({"callId": "c1"})), json!({"event": "call_start"}));
+    take(
+        shared,
+        &mut run.sent,
+        &mut run.watched[0],
+        &entry(started),
+        place(0),
+        &mut run.ring,
+    );
+    drop(inner);
+    let logs = |state: &State| {
+        read(state.picture())
+            .into_iter()
+            .filter(|line| line["t"] == "log" && line["status"] == "STARTED")
+            .count()
+    };
+    // Nothing ran a flush: this test has its runtime's one thread to itself until it waits.
+    assert_eq!(logs(&state), 0);
+    let mut inner = shared.lock();
+    let run = inner.run.as_mut().unwrap();
+    take(
+        shared,
+        &mut run.sent,
+        &mut run.watched[0],
+        &entry(call(json!({"callId": "c1"}))),
+        place(1),
+        &mut run.ring,
+    );
+    assert!(run.sent.unlogs.is_empty(), "{:?}", run.sent.unlogs);
+}
+
+#[tokio::test]
+async fn the_record_of_an_opening_line_holds_no_host() {
+    let w = world();
+    w.say(&[said("target_opening", "web1", "web1.example.com", ago(100), "ssh")]);
+    let s = opened(&w);
+    let at = s.picture("log")[0]["at"].as_str().unwrap().to_owned();
+    let record = s.state.record("shop", &at).unwrap();
+    assert!(!js::stringify(&record).contains("example.com"), "{record}");
+}
+
+#[tokio::test]
+async fn an_on_change_that_panics_on_a_followed_line_leaves_the_following_alive() {
+    let w = world();
+    w.say(&[ready(ago(5000))]);
+    let state = State::new(w.env.clone(), kinds(), followed_only());
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&heard);
+    state.open(Box::new(move |line| {
+        let line = value_of(line);
+        kept.lock().unwrap().push(line["command"].clone());
+        assert!(line["command"] != "panic-here", "as a tab may");
+    }));
+    settle(100).await;
+    let has = |command: &str| heard.lock().unwrap().iter().any(|one| one == command);
+    w.say(&[call(json!({"command": "panic-here"}))]);
+    wait_for("the first line", || has("panic-here")).await;
+    w.say(&[call(json!({"command": "after-it"}))]);
+    wait_for("the next line", || has("after-it")).await;
+}
