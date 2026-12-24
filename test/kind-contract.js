@@ -13,14 +13,14 @@ const OPTIONAL_FUNCTIONS = [
   'wordsNotForReview', 'notForReview', 'reviewServerCheck', 'scrubDirs', 'scrubText', 'forCheck', 'checkExtra', 'secretFiles',
   'reapStale', 'prepare', 'close', 'onCloseTimeout', 'sessionFiles', 'secrets', 'checkInput', 'ruleWarnings', 'hiddenForms',
   'ports', 'freeSample', 'doctor', 'listFields', 'tunnelTo', 'tunnelProblem', 'hiddenNow',
-  'refusedReason', 'count', 'sshMayAsk', 'shownSecrets', 'valueProblem', 'probeEvery',
+  'refusedReason', 'count', 'sshMayAsk', 'shownSecrets', 'valueProblem', 'probeEvery', 'upMessage',
 ];
 const DETAIL_SHAPES = ['object'];
 // A brokered kind is carried out inside ksproxy start by perform; every other kind names the one process to start with command.
 // tunnelTo says a kind can be tunnelled; tunnelListener only refines it. tunnelRuns says
 // instead that the client of the kind runs on the last server of its route. tunnelProblem refines either.
 const BROKERED_ONLY = [
-  'perform', 'probe', 'probeEvery', 'hiddenForms', 'hiddenNow', 'refusedReason', 'shownSecrets', 'valueProblem', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelRuns',
+  'perform', 'probe', 'probeEvery', 'upMessage', 'hiddenForms', 'hiddenNow', 'refusedReason', 'shownSecrets', 'valueProblem', 'tunnelTo', 'tunnelProblem', 'tunnelListener', 'tunnelRuns',
 ];
 const TUNNEL_EXTRAS = ['tunnelListener'];
 const UNBROKERED_ONLY = ['command', 'state'];
