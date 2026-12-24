@@ -1335,3 +1335,70 @@ async fn a_signal_is_at_every_session_before_the_shared_terminal_ends_its_questi
     assert!(halts.lock().unwrap().iter().all(|halt| *halt.borrow()));
     assert_eq!(got.ended().await.0, Ok(0));
 }
+
+// A session that said it ends on its own has stopped the others already: they get the reason, also when it has nothing
+// open a moment later, which alone would leave it out and stop nobody.
+#[tokio::test]
+async fn others_that_were_stopped_get_the_reason_also_from_a_project_that_is_left_out_after_all() {
+    let stand = Arc::new(Stand::default());
+    let start: StartOne = {
+        let inner = start_of(&stand);
+        Arc::new(move |options, env, host, given: Option<Session>| {
+            if env.get("KSPROXY_PROJECT").is_some_and(|name| name == "ops") {
+                return Box::pin(async move {
+                    let given = given.expect("a session");
+                    assert!((given.ending)(true));
+                    (given.ended)(false);
+                    Ok(1)
+                });
+            }
+            inner(options, env, host, given)
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], stand, every(), Some(start));
+    let reasons = got.stand.clone();
+    within(async {
+        while reasons.reasons.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    assert_eq!(got.reasons(), ["shop: another project stopped"]);
+    assert_eq!(got.ended().await.0, Ok(1));
+}
+
+// A session that was stopped and never gets the reason, as from one that hangs before it sends it, ends all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_session_does_not_wait_for_ever_for_the_reason() {
+    let shop = json!({"ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}]});
+    let mut w = world(&[(Some("shop"), shop)]);
+    let ssh = format!("{}/ssh", w.folder);
+    std::fs::write(&ssh, SLOW_SSH).unwrap();
+    std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.env.insert("KSPROXY_SSH".into(), ssh);
+    let halts: Arc<Mutex<Option<watch::Sender<bool>>>> = Arc::default();
+    let never = watch::Sender::new(None);
+    let start: StartOne = {
+        let (halts, never) = (halts.clone(), never.clone());
+        Arc::new(move |options, env, host, mut given: Option<Session>| {
+            if let Some(given) = &mut given {
+                given.stop = never.subscribe();
+                *halts.lock().unwrap() = Some(given.halt.clone());
+            }
+            Box::pin(crate::start::start_in(options, env, host, given))
+        })
+    };
+    let got = run_as(&w, &[Some("shop")], Arc::default(), all(), Some(start));
+    let calls = format!("{}/calls", w.folder);
+    until(|| std::fs::read_to_string(&calls).is_ok_and(|calls| calls.contains("web1"))).await;
+    let halt = halts.lock().unwrap().clone().expect("a session");
+    halt.send_if_modified(|halted| {
+        *halted = true;
+        false
+    });
+    std::fs::write(format!("{}/go", w.folder), "").unwrap();
+    let (_, _, err) = got.ended().await;
+    let shop = closing_row(&err, "session").expect("closed");
+    assert!(err[shop..].contains("another project stopped"), "{err}");
+}

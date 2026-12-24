@@ -35,7 +35,7 @@ use crate::targets::{
     running_session, without_variables,
 };
 
-const ANOTHER_STOPPED: &str = "another project stopped";
+pub(crate) const ANOTHER_STOPPED: &str = "another project stopped";
 const OUTPUT_CLOSED: &str = "output closed";
 const NOTHING_ANYWHERE: &str = "no project has anything to open";
 // The key of the ports of the owner in the names of a start.
@@ -827,8 +827,10 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
                 }
             })
         };
+        // Set once the others count as stopped for this session: they are owed the reason then.
+        let halted_others = Arc::new(AtomicBool::new(false));
         let ending = {
-            let run = Arc::downgrade(&run);
+            let (run, halted_others) = (Arc::downgrade(&run), halted_others.clone());
             Arc::new(move |any_open: bool| {
                 // As `ended`: one that is left out stops nobody, and after a stop there is nobody left to stop.
                 let Some(run) = run.upgrade() else {
@@ -837,6 +839,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
                 if (every && !any_open) || run.stopping() {
                     return false;
                 }
+                halted_others.store(true, Ordering::SeqCst);
                 run.halt(Some(at));
                 true
             })
@@ -845,7 +848,9 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             let (run, part) = (Arc::downgrade(&run), part.clone());
             Arc::new(move |any_open: bool| {
                 // After a stop no project is left out: it did not end on its own.
-                if every && !any_open && !run.upgrade().is_some_and(|run| run.stopping()) {
+                // Nor one that the others already count as stopped for, whatever it has open now.
+                let stops_nobody = every && !any_open && !halted_others.load(Ordering::SeqCst);
+                if stops_nobody && !run.upgrade().is_some_and(|run| run.stopping()) {
                     // It stops nobody: it was never ready, and it is left out once it is over.
                     part.leave();
                 } else if let Some(run) = run.upgrade() {

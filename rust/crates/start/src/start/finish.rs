@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::output::lock;
 use super::state::{Run, SlotState, entry};
 
-const SERVER_CLOSE: Duration = Duration::from_millis(2000);
+pub(super) const SERVER_CLOSE: Duration = Duration::from_millis(2000);
 
 /// `bounded`: waits for the work at most that long; one that takes longer runs on.
 pub(super) async fn bounded(work: impl Future<Output = ()> + Send + 'static, limit: Duration) {
