@@ -1,6 +1,8 @@
 //! sqlite reads a single-quoted text as a name wherever its grammar wants a name: select * from 'users' reads the table
 //! users. So the reader allows a single-quoted text only where sqlite reads a value, and refuses it anywhere else.
 
+use super::words::closes_of;
+
 /// The marks of an operator, after which a value starts.
 const OPERATORS: [&str; 12] = ["=", "<", ">", "!", "+", "-", "*", "/", "%", "|", "&", "~"];
 /// The words after which a value starts.
@@ -113,22 +115,10 @@ fn statement_of<'a>(words: &Words<'a>) -> Statement<'a> {
                 .find(|w| !["temp", "temporary", "unique"].contains(w))
         })
         .flatten();
-    let mut closes = vec![None; words.0.len()];
-    let mut open = Vec::new();
-    for (i, word) in words.0.iter().enumerate() {
-        if word == "(" {
-            open.push(i);
-        } else if word == ")"
-            && let Some(at) = open.pop()
-            && let Some(close) = closes.get_mut(at)
-        {
-            *close = Some(i);
-        }
-    }
     Statement {
         command: words.get(head),
         object,
-        closes,
+        closes: closes_of(words.0),
     }
 }
 
