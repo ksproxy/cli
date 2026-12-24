@@ -462,6 +462,8 @@ test('the line: colour codes taken out whole, the next line when the first is em
   assert.equal(await line({ stderr: `${esc}[0m\n\u0007\nsecond line\n` }), 'second line');
   assert.equal(await line({ stderr: `${esc}[0m\n`, stdout: 'on standard output\n' }), 'on standard output');
   assert.equal(await line({ stderr: 'token pass\tword here\n' }, { TOKEN: 'pass word' }), 'token [hidden] here');
+  assert.equal(await line({ stderr: 'not logged in\r\nsecond line\r\nthird\r\n' }), 'not logged in');
+  assert.equal(await line({ stderr: 'reason\t\nsecond\n' }), 'reason');
   assert.equal(await line({ stderr: `token pass${esc}[31mword here\n` }, { TOKEN: 'password' }), 'token [hidden] here');
 });
 
