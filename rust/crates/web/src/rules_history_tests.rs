@@ -287,11 +287,15 @@ fn a_reader_ignores_a_bad_line() {
     assert_eq!(js::stringify(&records[0]), js::stringify(&good));
     let v = good["v"].as_str().unwrap();
     assert_eq!(dir.at("ssh", "web1", v).unwrap()[0], json!(["uptime", "ls *"]));
-    // A kind that is none has no records, also with a line that is right in every other field.
-    let odd = json!({"ts": NOW_TEXT, "kind": "nosuchkind", "name": "x", "v": id("nosuchkind", &json!("any"), &json!([])),
-                     "allow": "any", "block": [], "version": VERSION});
-    dir.append(&format!("\n{}\n", js::stringify(&odd)));
-    assert_eq!(dir.latest("nosuchkind", "x"), None);
+    // A kind that is none and cannot be an own one has no records, also with a line that is right in every other field.
+    // One with the shape of the name of an own kind has: the file of a project can have lost the kind since.
+    for kind in ["No-kind", "nosuchkind"] {
+        let odd = json!({"ts": NOW_TEXT, "kind": kind, "name": "x", "v": id(kind, &json!("any"), &json!([])),
+                         "allow": "any", "block": [], "version": VERSION});
+        dir.append(&format!("\n{}\n", js::stringify(&odd)));
+    }
+    assert_eq!(dir.latest("No-kind", "x"), None);
+    assert!(dir.latest("nosuchkind", "x").is_some());
 }
 
 #[test]
@@ -560,4 +564,48 @@ fn a_rule_with_a_number_is_searched_for_the_hidden_pieces_too() {
     let dir = state();
     let targets = json!({"mcp": [{"name": "m", "url": "https://mcp.example.com/mcp", "allow": [{"tool": "get", "arguments": {"n": 1, "b": true}}]}]});
     assert_eq!(dir.record(&targets, VERSION, NOW), Ok(1));
+}
+
+#[test]
+fn the_rules_of_a_target_of_an_own_kind_are_recorded_and_read() {
+    // The kinds of an inventory with a kind of the owner; a reader has those of ksproxy only.
+    let kinds = kinds();
+    let command = kinds.by_key("command").unwrap();
+    let shop = command.own_kind("shop", None, None, &Object::new()).unwrap();
+    let own = kinds.with_own(&[shop]);
+    let dir = state();
+    let targets = json!({"shop": [{"name": "shop-eu", "allow": ["orders list"]}]});
+    let written = record_with(
+        &own,
+        dir.env(),
+        targets.as_object().unwrap(),
+        VERSION,
+        NOW,
+        COMPACT_BYTES,
+    );
+    assert_eq!(written, Ok(1));
+    let v = id("shop", &json!(["orders list"]), &json!([]));
+    let text = rule_text_at(&kinds, dir.env(), "shop", "shop-eu", &v, "allow[0]");
+    assert_eq!(text.as_deref(), Some("orders list"));
+    assert_eq!(latest_rules(&kinds, dir.env(), "shop", "shop-eu").unwrap().1, v);
+}
+
+#[test]
+fn a_compaction_keeps_the_records_of_an_own_kind_with_no_inventory_to_say_that_it_is_one() {
+    let dir = state();
+    let record = |kind: &str, name: &str, rule: &str| {
+        let line = json!({"ts": NOW_TEXT, "kind": kind, "name": name, "v": id(kind, &json!([rule]), &json!([])),
+            "allow": [rule], "block": [], "version": VERSION});
+        format!("{}\n", js::stringify(&line))
+    };
+    let file = history_path(dir.env()).unwrap();
+    let text = record("shop", "shop-eu", "orders list") + &record("Shop", "x", "y");
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(record_with(&kinds(), dir.env(), &Object::new(), VERSION, NOW, 1), Ok(0));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let kept: Vec<Value> = text
+        .lines()
+        .map(|line| js::parse(line).unwrap()["kind"].clone())
+        .collect();
+    assert_eq!(kept, [json!("shop")]);
 }
