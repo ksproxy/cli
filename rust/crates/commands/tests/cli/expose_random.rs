@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ksp_base::{Env, js};
@@ -140,8 +140,7 @@ fn listening(out: &str) -> bool {
     dated || made
 }
 
-async fn replay(world: &World, case: &Value) -> Value {
-    let port = free_port();
+async fn replay(world: &World, case: &Value, port: u16) -> Value {
     let mut env: Env = world.env.clone();
     env.insert("KSPROXY_SSH".into(), SSH.into());
     env.insert("NO_COLOR".into(), "1".into());
@@ -208,6 +207,11 @@ async fn replay(world: &World, case: &Value) -> Value {
     })
 }
 
+// The ports of the cases that are done. `free_port` holds a file open for each port it gives until the program ends, so
+// a new one for each case would take more open files than a user may have: there are never more ports here than cases
+// run beside each other.
+static DONE_WITH: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+
 // The difference of one case, or None. A port that was free a moment ago can be taken by a case beside it: once more.
 async fn checked(number: usize, world_files: Arc<Value>, case: Value) -> Option<String> {
     let want = json!({
@@ -219,8 +223,11 @@ async fn checked(number: usize, world_files: Arc<Value>, case: Value) -> Option<
     for _ in 0..2 {
         let world = World::new();
         build(world_files[index].as_array().unwrap(), &world);
-        got = replay(&world, &case).await;
+        let kept = DONE_WITH.lock().unwrap().pop();
+        let port = kept.unwrap_or_else(free_port);
+        got = replay(&world, &case, port).await;
         if !got["err"].as_str().unwrap_or_default().contains("EADDRINUSE") {
+            DONE_WITH.lock().unwrap().push(port);
             break;
         }
     }
