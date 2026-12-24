@@ -247,7 +247,7 @@ pub fn run(kind: &dyn Kind, function: &str, a: &[Value]) -> Value {
         "tlsFailure" => {
             let text = a[0].as_str().expect("a text");
             let (bundle, forward) = (a.get(2).and_then(Value::as_str), a.get(3).and_then(Value::as_str));
-            service::tls_failure(text, &object(&a[1]), bundle, forward)
+            service::tls_failure(text, &object(&a[1]), bundle, forward, "database", service::TLS.modes)
                 .map_or(Value::Null, |f| json!({"error": f.error, "wayOut": f.way_out}))
         }
         "checkDbHost" => return thrown_or(service::check_db_host(Some(&a[0]), a[1].as_str().expect("a place"))),
@@ -329,6 +329,7 @@ pub fn psql(a: &[Value]) -> Value {
         decided: options["run"].as_object().unwrap_or(&empty),
         probe: options["probe"] == true,
         startup_options: options["startupOptions"] != false,
+        relay: None,
     };
     let made = postgres::psql_invocation(&object(&a[0]), a[1].as_str().expect("a statement"), &run);
     // An environment has no order; the answers hold that of the JavaScript object.
@@ -375,6 +376,7 @@ pub fn mysql_client(a: &[Value]) -> Value {
         decided: options.get("run").and_then(Value::as_object).unwrap_or(&empty),
         probe: false,
         startup_options: true,
+        relay: None,
     };
     let made = mysql::mysql_invocation(&object(&a[0]), a[1].as_str().expect("a statement"), &run);
     let paths: Object = made

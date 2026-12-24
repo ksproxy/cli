@@ -6,7 +6,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use serde_json::Value;
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
@@ -351,4 +351,61 @@ async fn a_relay_names_a_server_that_answers_no_tls() {
         tcp::code_of(&connected.err().unwrap()),
         Some("ERR_SSL_WRONG_VERSION_NUMBER")
     );
+}
+
+/// A server of Node with the certificate and key of `unchecked/NAME.pem`, of the one TLS version `version`: the odd ones
+/// cannot be served by the library here. Its port; it ends when the returned process is dropped.
+async fn node_server(name: &str, version: &str, sigalgs: &str) -> (u16, tokio::process::Child) {
+    let script = "const fs=require('fs');const all=fs.readFileSync(process.argv[1]);\
+        const s=require('tls').createServer({cert:all,key:all,minVersion:process.argv[2],maxVersion:process.argv[2],\
+        ciphers:'DEFAULT@SECLEVEL=0',...(process.argv[3]?{sigalgs:process.argv[3]}:{})},c=>{c.on('error',()=>{});c.end('hi')});\
+        s.listen(0,'127.0.0.1',()=>console.log(s.address().port));";
+    let file = format!("{}/src/http/tls/unchecked/{name}.pem", env!("CARGO_MANIFEST_DIR"));
+    #[allow(clippy::disallowed_methods)] // a stand-in of the test, with the environment of the test
+    let mut child = tokio::process::Command::new("node")
+        .args(["-e", script, &file, version, sigalgs])
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("node");
+    let mut lines = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let port = lines.next_line().await.unwrap().expect("the port");
+    (port.parse().unwrap(), child)
+}
+
+/// "ok", or why the unchecked relay does not connect.
+async fn unchecked(name: &str, version: &str, sigalgs: &str) -> String {
+    let (port, _server) = node_server(name, version, sigalgs).await;
+    let socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    match connect_relay(Box::new(socket), "db1.example.com", RelayRoots::Unchecked).await {
+        Ok(mut stream) => {
+            let mut said = Vec::new();
+            stream.read_to_end(&mut said).await.unwrap();
+            assert_eq!(said, b"hi");
+            "ok".into()
+        }
+        Err(error) => error.to_string(),
+    }
+}
+
+/// Node (`rejectUnauthorized: false`, 22 and 24) connects in each of these.
+#[tokio::test]
+async fn an_unchecked_relay_takes_a_certificate_that_the_library_cannot_read() {
+    for name in ["v1", "odd"] {
+        for version in ["TLSv1.2", "TLSv1.3"] {
+            assert_eq!(unchecked(name, version, "").await, "ok", "{name} {version}");
+        }
+    }
+}
+
+/// An RSA key of 1024 bits: the library has no check of its RSA-PSS signature (rust/DIFFERENCES.md). A server of TLS 1.2
+/// that signs with PKCS#1 v1.5, as one that knows no PSS does, connects.
+#[tokio::test]
+async fn an_unchecked_relay_takes_a_short_rsa_key_that_signs_without_pss() {
+    for sigalgs in ["RSA+SHA256", "RSA+SHA512"] {
+        assert_eq!(unchecked("small", "TLSv1.2", sigalgs).await, "ok", "{sigalgs}");
+    }
+    for version in ["TLSv1.2", "TLSv1.3"] {
+        assert_ne!(unchecked("small", version, "").await, "ok", "{version}");
+    }
 }

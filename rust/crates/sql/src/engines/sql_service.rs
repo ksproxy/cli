@@ -4,14 +4,16 @@
 mod client;
 mod decide;
 mod kind;
+pub mod relay;
 
 pub use client::{Failure, ServerAsked, tls_failure};
+pub use decide::first_writing;
 pub(crate) use decide::thrown;
 pub use decide::{
     Judgement, READ_ONLY_NEEDS, block_rule_warnings, blocked_line, blocked_statement, check_read_only, check_sql_allow,
     check_sql_block, decide_statement, statement_field_warnings, writes_data,
 };
-pub use kind::{ClientCheck, Invocation, NOT_HELD, Run, SqlKind, SqlService};
+pub use kind::{Ask, ClientCheck, Invocation, NOT_HELD, Run, SqlKind, SqlService, TEXT_LINE, TLS, Tls, second_line};
 pub(crate) use kind::{places, read_only, shown, text};
 
 use ksp_base::checks::{Checked, InventoryError};

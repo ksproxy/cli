@@ -25,8 +25,8 @@ fn has(text: &str, part: &str) -> bool {
 
 /// The text in lower case without the names of the target that hold the word certificate and are longer than it, the
 /// longest first: a host such as certificate-db.internal must not look like a word of the client.
-fn without_names(text: &str, target: &Object) -> String {
-    let mut names: Vec<&str> = ["host", "user", "database"]
+fn without_names(text: &str, target: &Object, database_key: &str) -> String {
+    let mut names: Vec<&str> = ["host", "user", database_key]
         .iter()
         .filter_map(|key| target.get(*key).and_then(Value::as_str))
         .filter(|name| has(name, "certificate") && js::len(name) > "certificate".len())
@@ -48,25 +48,68 @@ fn checked_host(target: &Object, forward: Option<&str>) -> String {
     }
 }
 
-fn certificate_way_out(target: &Object, ca_bundle: Option<&str>, forward: Option<&str>) -> String {
+/// `"a"`, `"a" or "b"`, `"a", "b" or "c"`.
+pub(super) fn one_of(words: &[&str]) -> String {
+    let quoted: Vec<String> = words.iter().map(|word| format!("\"{word}\"")).collect();
+    match quoted.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => quoted.concat(),
+    }
+}
+
+/// The way out of a certificate that did not verify, by what it was checked against. It names a way to skip the check
+/// only with the modes, of those of the kind, that check no certificate.
+fn certificate_way_out(target: &Object, ca_bundle: Option<&str>, forward: Option<&str>, modes: &[&str]) -> String {
     let host = checked_host(target, forward);
+    let skipping: Vec<&str> = ["require", "prefer"]
+        .into_iter()
+        .filter(|mode| modes.contains(mode))
+        .collect();
+    let skip = (!skipping.is_empty()).then(|| format!("set \"tls\" to {} to skip the check", one_of(&skipping)));
     if target.get("caFile") != Some(&Value::Null) {
         return format!(
             "the certificate was checked against the CA in \"caFile\" and {host}; check that \"caFile\" names the CA that signed it, and that the certificate names this host"
         );
     }
     if ca_bundle.is_some() {
+        let ways = skip.map_or_else(
+            || "or name it in \"caFile\"".to_owned(),
+            |skip| format!("name it in \"caFile\", or {skip}"),
+        );
         return format!(
-            "the certificate was checked against the system's CAs, those of NODE_EXTRA_CA_CERTS, the extra CAs and {host}; check that \"extraCaFiles\" or --extra-ca-file names the CA that signed it, name it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check"
+            "the certificate was checked against the system's CAs, those of NODE_EXTRA_CA_CERTS, the extra CAs and {host}; check that \"extraCaFiles\" or --extra-ca-file names the CA that signed it, {ways}"
         );
     }
+    let skip = skip.map_or_else(String::new, |skip| format!(", or {skip}"));
     format!(
-        "the certificate was checked against the system's CAs and {host}; name the CA that signed it in \"caFile\", or set \"tls\" to \"require\" or \"prefer\" to skip the check"
+        "the certificate was checked against the system's CAs and {host}; name the CA that signed it in \"caFile\"{skip}"
     )
 }
 
-/// Why a failed TLS check skips the target, from the client's standard error, or None when the failure is not about TLS.
-pub fn tls_failure(text: &str, target: &Object, ca_bundle: Option<&str>, forward: Option<&str>) -> Option<Failure> {
+/// The failure of a server that offers no TLS.
+pub(super) fn no_tls_failure(target: &Object, modes: &[&str]) -> Failure {
+    let tls = target.get("tls").map_or_else(|| "undefined".to_owned(), js::to_text);
+    let without = if modes.contains(&"prefer") {
+        "; set \"tls\" to \"prefer\" to connect without it"
+    } else {
+        ""
+    };
+    Failure {
+        error: "the server does not offer TLS".to_owned(),
+        way_out: format!("\"tls\" is \"{tls}\", which needs TLS{without}"),
+    }
+}
+
+/// Why a failed TLS check skips the target, from the client's error text, or None when the failure is not about TLS.
+/// `database_key` is the field of the database; `modes` are the values of tls of the kind, which alone a way out names.
+pub fn tls_failure(
+    text: &str,
+    target: &Object,
+    ca_bundle: Option<&str>,
+    forward: Option<&str>,
+    database_key: &str,
+    modes: &[&str],
+) -> Option<Failure> {
     let failure = |error: &str, way_out: String| {
         Some(Failure {
             error: error.to_owned(),
@@ -85,18 +128,15 @@ pub fn tls_failure(text: &str, target: &Object, ca_bundle: Option<&str>, forward
         .iter()
         .any(|words| lower.contains(words))
     {
-        let tls = target.get("tls").map_or_else(|| "undefined".to_owned(), js::to_text);
-        return failure(
-            "the server does not offer TLS",
-            format!("\"tls\" is \"{tls}\", which needs TLS; set \"tls\" to \"prefer\" to connect without it"),
-        );
+        return Some(no_tls_failure(target, modes));
     }
     let verify = target.get("tls").and_then(Value::as_str) == Some("verify");
-    if !verify || !without_names(text, target).to_ascii_lowercase().contains("certificate") {
+    let cleaned = without_names(text, target, database_key);
+    if !verify || !cleaned.to_ascii_lowercase().contains("certificate") {
         return None;
     }
     failure(
         "the server's TLS certificate did not verify",
-        certificate_way_out(target, ca_bundle, forward),
+        certificate_way_out(target, ca_bundle, forward, modes),
     )
 }

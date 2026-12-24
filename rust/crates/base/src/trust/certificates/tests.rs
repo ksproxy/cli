@@ -188,3 +188,32 @@ fn a_bundle_is_one_private_file_replaced_whole_and_removed_without_a_word() {
     assert!(std::fs::metadata(&file).expect("there").is_dir());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// test/trust.test.js: the text of a store that cannot be read. The store is named by the environment of a process, so
+// the test runs itself once more in one with a store that is not there.
+#[test]
+#[allow(clippy::disallowed_methods)] // the child inherits this environment, with a store that is not there
+fn a_store_of_the_system_that_cannot_be_read_is_named_for_every_client_that_takes_the_bundle() {
+    const CHILD: &str = "KSP_TEST_NO_SYSTEM_STORE";
+    if std::env::var_os(CHILD).is_some() {
+        let error = super::system_cas().expect_err("no store");
+        let start = "the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: ";
+        assert!(error.message.starts_with(start), "{}", error.message);
+        assert!(error.added);
+        return;
+    }
+    let name = "trust::certificates::tests::a_store_of_the_system_that_cannot_be_read_is_named_for_every_client_that_takes_the_bundle";
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .env("SSL_CERT_FILE", "/nonexistent/ca.pem")
+        .env("SSL_CERT_DIR", "/nonexistent/certs")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && out.contains("1 passed"),
+        "{out}{}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
