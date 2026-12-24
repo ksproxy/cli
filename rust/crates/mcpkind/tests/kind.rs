@@ -243,7 +243,8 @@ fn the_kind_meets_the_contract_no_flag_the_word_mcp_and_a_tool_that_is_never_lis
     let others = ksp_base::stand_ins::kinds();
     let listed = others.0.iter().find(|k| k.names().key == "mcp").expect("in the list");
     assert_eq!(listed.tool().name, kind.tool().name);
-    assert_eq!(others.0.last().unwrap().names().key, "mcp");
+    let keys: Vec<&str> = others.0.iter().map(|k| k.names().key).collect();
+    assert_eq!(keys[keys.len() - 2..], ["mcp", "mssql"]);
     let tool = kind.tool();
     assert_eq!(
         (tool.name, tool.name_key, tool.detail_key),
