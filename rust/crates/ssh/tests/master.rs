@@ -1211,3 +1211,126 @@ async fn an_open_that_waits_for_its_turn_ends_with_its_login() {
         acting.soon()
     );
 }
+
+/// The helper of the run, with each login counted and its environment kept.
+struct Counted<'a> {
+    helper: &'a Helper,
+    logins: Arc<Mutex<(usize, usize, Env)>>,
+}
+
+struct CountedLogin {
+    login: Box<dyn AskLogin>,
+    // A login may be ended more than once: it counts once.
+    ended: std::sync::Once,
+    logins: Arc<Mutex<(usize, usize, Env)>>,
+}
+
+impl Askpass for Counted<'_> {
+    fn login(&self, target: &str, name: &str, value: &str, ask_owner: bool) -> Result<Box<dyn AskLogin>, String> {
+        let login = self.helper.login(target, name, value, ask_owner)?;
+        let mut logins = self.logins.lock().expect("the count");
+        logins.0 += 1;
+        logins.2 = login.env().clone();
+        Ok(Box::new(CountedLogin {
+            login,
+            ended: std::sync::Once::new(),
+            logins: self.logins.clone(),
+        }))
+    }
+    fn problem(&self, way: &Object, reconnect: bool) -> Option<String> {
+        self.helper.problem(way, reconnect)
+    }
+    fn worked(&self, way: &Object) {
+        self.helper.worked(way);
+    }
+    fn failed(&self, way: &Object) {
+        self.helper.failed(way);
+    }
+}
+
+impl AskLogin for CountedLogin {
+    fn name(&self) -> &str {
+        self.login.name()
+    }
+    fn program(&self) -> &str {
+        self.login.program()
+    }
+    fn env(&self) -> &Env {
+        self.login.env()
+    }
+    fn started(&self, pid: u32) {
+        self.login.started(pid);
+    }
+    fn stop(&self) -> Stop {
+        self.login.stop()
+    }
+    fn result(&self) -> AskResult {
+        self.login.result()
+    }
+    fn question_open(&self) -> bool {
+        self.login.question_open()
+    }
+    fn end(&self) {
+        self.ended.call_once(|| self.logins.lock().expect("the count").1 += 1);
+        self.login.end();
+    }
+}
+
+// test/ssh-master-askpass.test.js: the login is ended after every way out, and the ssh of an open has the environment
+// of the login and no other.
+#[tokio::test]
+async fn every_login_is_ended_and_its_environment_is_that_of_the_ssh() {
+    for (fail, missing_key, no_ssh) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut fake = Fake::new(&[("ASK", "password")]);
+        fake.set("ENV", &fake.dir.at("env"));
+        if fail {
+            fake.set("FAIL", "web1");
+        }
+        let helper = Helper::new(&mut fake, None);
+        if no_ssh {
+            let gone = fake.dir.at("no-ssh");
+            fake.env.insert("KSPROXY_SSH".into(), gone);
+        }
+        let counted = Counted {
+            helper: &helper,
+            logins: Arc::default(),
+        };
+        let none = fake.dir.at("none");
+        let socket = fake.socket.clone();
+        let way = way();
+        let open = MasterOpen {
+            identity_file: missing_key.then_some(none.as_str()),
+            login: Some(PasswordLogin {
+                askpass: &counted,
+                way: &way,
+                value: VALUE,
+                reconnect: false,
+            }),
+            ..plain(&socket, "web1")
+        };
+        let opened = open_master_within(open, OPEN_LIMIT, &fake.env).soon().await;
+        let case = (fail, missing_key, no_ssh);
+        assert_eq!(opened.is_ok(), case == (false, false, false), "{case:?}");
+        let logins = counted.logins.lock().expect("the count");
+        assert_eq!(logins.0, logins.1, "{case:?}: every login is ended");
+        if opened.is_ok() {
+            assert_eq!(logins.0, 1);
+            let given = env_of(&fake.dir.at("env"));
+            // A shell sets some of its own.
+            let own = |name: &str| ["PWD", "SHLVL", "OLDPWD", "_"].contains(&name);
+            for (name, value) in logins.2.iter().filter(|(name, _)| !own(name)) {
+                assert_eq!(given.get(name), Some(value), "{name}");
+            }
+            let more: Vec<&String> = given
+                .keys()
+                .filter(|name| !logins.2.contains_key(*name) && !own(name))
+                .collect();
+            assert!(more.is_empty(), "{more:?}");
+        }
+    }
+}

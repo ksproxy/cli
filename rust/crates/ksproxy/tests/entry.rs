@@ -77,6 +77,18 @@ async fn the_part_askpass_is_the_helper_with_its_words_and_its_exit_code() {
         (Some(1), String::new(), String::new())
     );
 
+    // A socket that is not there: nothing on either stream.
+    let none = format!("{}/none", w.folder);
+    let missing = [
+        ("KSPROXY_PART", "askpass"),
+        ("KSPROXY_ASK_SOCKET", none.as_str()),
+        ("KSPROXY_ASK_TOKEN", "t"),
+    ];
+    assert_eq!(
+        w.run(&["42", "Password:"], &missing).await,
+        (Some(1), String::new(), String::new())
+    );
+
     let socket = format!("{}/ask", w.folder);
     let server = UnixListener::bind(&socket).unwrap();
     let answering = tokio::spawn(async move {
