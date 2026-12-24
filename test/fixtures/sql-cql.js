@@ -63,9 +63,9 @@ export const CQL = [
   ["select * from t where a = '", no('unterminated quote')],
   ["select * from t where a = '''", no('unterminated quote')],
   ["select * from t where a = 'x'''''", "select * from t where a = 'x'''''"],
-  ["select * from t where a = 'a\\b'", no('backslash')],
-  ["select * from t where a = '\\'", no('backslash')],
-  ["select * from t where a = '\\''; drop table t; --'", no('backslash')],
+  ["select * from t where a = 'a\\b'", "select * from t where a = 'a\\b'", SERVER],
+  ["select * from t where a = '\\'", "select * from t where a = '\\'", SERVER],
+  ["select * from t where a = '\\''; drop table t; --'", ['select', '*', 'from', 't', 'where', 'a', '=', "'\\''; drop table t; --'"], SERVER],
   ["select * from t where a = '\u0000'", no('control character')],
   ["select * from t where a = '\u0085'", no('control character')],
   // Texts in $$.
@@ -100,7 +100,7 @@ export const CQL = [
   ['select a$b from t', no('dollar sign')],
   ['select a$$b$$ from t', no('prefixed string')],
   ['select 1$$b$$ from t', no('prefixed string')],
-  ['select $$a\\b$$ from t', no('backslash')],
+  ['select $$a\\b$$ from t', 'select $$a\\b$$ from t', SERVER],
   // Names in double quotes.
   ['select "Name" from "Users"', 'select "Name" from "Users"'],
   ['select "a b" from t', ['select', '"a b"', 'from', 't']],
@@ -120,7 +120,7 @@ export const CQL = [
   ['select "" from t', 'select "" from t', SERVER],
   ['select "a from t', no('unterminated quote')],
   ['select "a"" from t', no('unterminated quote')],
-  ['select "a\\b" from t', no('backslash')],
+  ['select "a\\b" from t', 'select "a\\b" from t', SERVER],
   ['select a"b" from t', no('prefixed string')],
   ['select `a` from t', no('character not allowed')],
   ['select [a] from t', 'select [ a ] from t'],
@@ -220,5 +220,5 @@ export const CQL = [
   ['DESC\ntables', no('client command line')],
   ['consistency one\ninsert into t (a) values (1)', no('client command line')],
   ['? select\ndrop table t', no('client command line')],
-  ['use shop\n', 'use shop'],
+  ['select a \\ b from t', no('backslash')],
 ];

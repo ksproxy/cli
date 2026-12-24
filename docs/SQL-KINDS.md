@@ -100,20 +100,27 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 ## Dialects that no kind uses yet
 
-The reader also knows the dialect below. No target can use it yet.
+The reader also knows the dialects below. No target can use them yet.
 
-| | `cql` |
-|---|---|
-| Server and client | Cassandra, `cqlsh` |
-| A string | `'...'` and `$$...$$` |
-| A quoted name | `"..."` |
-| Comments, all refused | `--`, `//` and `/* */` |
-| A value besides numbers and strings | A uuid and a blob (`0x00ff`) |
+| | `cql` | `tsql` |
+|---|---|---|
+| Server and client | Cassandra, `cqlsh` | SQL Server, `sqlcmd` |
+| A string | `'...'` and `$$...$$` | `'...'` and `N'...'` |
+| A quoted name | `"..."` | `[...]` and `"..."` |
+| Other signs of a name | none | `@`, `#` and `$` |
+| Comments, all refused | `--`, `//` and `/* */` | `--` and `/* */` |
+| Other values for `*` | A uuid and a blob (`0x00ff`) | none |
 
-- **Example.** `SELECT Name FROM shop.users WHERE id = 0x00FF` becomes the words `select name from shop . users where id = 0x00ff`.
-- **Numbers.** No letter, digit or `_` may touch a number: `2024_sales` needs quotes.
-- **One line.** A `cql` statement that starts with a word of `cqlsh`, such as `describe`, is one line. The refusal is `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **Example, `cql`.** `SELECT Name FROM shop.users WHERE id = 0x00FF` becomes the words `select name from shop . users where id = 0x00ff`.
+- **Example, `tsql`.** `SELECT [Name] FROM dbo.Users WHERE id = @id` becomes the words `select [Name] from dbo . users where id = @id`.
+- **Numbers.** No letter, digit or other sign of a name may touch a number: `2024_sales` needs quotes.
+- **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
+- **One line, `tsql`.** A statement is one line. The refusal is `a tsql statement is one line: write it without a line break`.
+- **One line, `cql`.** A statement that starts with a word of `cqlsh`, such as `describe`, is one line. The refusal is `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
 - **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
+
+> [!IMPORTANT]
+> T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`.
 
 ## What a value is
 

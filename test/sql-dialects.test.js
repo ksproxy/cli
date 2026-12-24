@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
   CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
-  readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, valueLength, wordStarts,
+  TSQL_STATEMENT_WORDS, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
+import { TSQL } from './fixtures/sql-tsql.js';
 
 // The dialects cql, tsql and oracle of the SQL reader, which no kind uses yet.
 
 const ID = '123e4567-e89b-12d3-a456-426655440000';
-const FIXTURES = { cql: CQL };
+const FIXTURES = { cql: CQL, tsql: TSQL };
 const DIALECTS = Object.keys(FIXTURES);
 
 // The refusal of a text, { short, message, at }, or undefined when the reader takes it.
@@ -68,9 +69,6 @@ test('the new dialects never throw anything but AllowError, and their words hold
 
 test('cql: the texts of its refusals, with their place', () => {
   assert.deepEqual(refusalOf('select 1 // x', 'cql'), { short: 'comment', message: 'a comment is not allowed in a cql statement', at: 9 });
-  assert.deepEqual(refusalOf("select 'a\\b'", 'cql'), {
-    short: 'backslash', message: 'a backslash inside a quoted text is not allowed: cassandra reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant', at: 7,
-  });
   assert.deepEqual(refusalOf('select $$a', 'cql'), { short: 'unterminated quote', message: 'the quote $$ is not closed', at: 7 });
   assert.equal(refusalOf('select a$$b$$', 'cql').message, 'a prefixed string (a$$...) is not allowed: write a plain quoted string');
   assert.deepEqual(refusalOf('select a from 2fa', 'cql'), {
@@ -116,4 +114,71 @@ test('cql: the warnings of a pattern know its quotes, $$ too, its uuids and its 
   for (const source of [ID, `id = ${ID}.*`, `(${ID}|x)`, '\\$\\$2fa\\$\\$', "'2fa'", '"2fa"', '1h30m', '0x00ff', '1e5', '[0-9a-f]+']) assert.equal(patternNumberName(source, 'cql'), false, source);
   for (const source of ['2fa', '2024_sales', '1hour', '\\$\\$a\\$\\$ 2fa', `${ID} 2fa`]) assert.equal(patternNumberName(source, 'cql'), true, source);
   assert.deepEqual(sqlBlockRuleWarnings(['regex(.*DROP.*)', 'regex(.* 2fa)'], 'cql'), [`block[0]: ${CAPITALS_WARNING}`, `block[1]: ${NUMBER_NAME_WARNING}`]);
+});
+
+test('a backslash in a quoted text is a plain character in the new dialects, and refused outside one', () => {
+  for (const dialect of DIALECTS) {
+    for (const text of ["'DOMAIN\\user'", "'\\'", "'\\\\'", "'\\'''", '"a\\b"']) assert.deepEqual(readStatement(`select ${text}`, dialect), ['select', text], dialect);
+    for (const text of ['select 1 \\', 'select a\\b', "select 'a' \\", '\\! id']) {
+      assert.equal(refusalOf(text, dialect).message, 'a backslash is not allowed outside a quoted string: the database client reads it as its own command');
+    }
+    // A rule writes it as the statement has it.
+    assert.equal(allows(dialect, "select 'a\\*b' , *", "select 'a\\*b', 1"), true);
+  }
+  assert.equal(refusalOf("select 'a\\b'", 'sqlite').short, 'backslash', 'sqlite as before');
+});
+
+test('tsql: the texts of its refusals, with their place', () => {
+  assert.deepEqual(refusalOf('select 1 /* a', 'tsql'), { short: 'comment', message: 'a comment is not allowed in a tsql statement', at: 9 });
+  assert.deepEqual(refusalOf('select 1\n, 2', 'tsql'), { short: 'line break', message: 'a tsql statement is one line: write it without a line break', at: 8 });
+  // T-SQL joins two lines at a backslash: no statement of more than one line passes, so none is joined.
+  assert.equal(refusalOf("select 'a\\\nb'", 'tsql').short, 'line break');
+  assert.deepEqual(refusalOf('select 1@x', 'tsql'), {
+    short: 'number touches a word', message: 'a number that touches a word is not allowed (1@x): write a space after the number, or, when it is a name, quote it with [...] or "..."', at: 7,
+  });
+  assert.equal(refusalOf('select [a', 'tsql').message, 'the quote [ is not closed');
+  assert.equal(refusalOf('select a[b]', 'tsql').message, 'a prefixed string (a[...) is not allowed: write a plain quoted string');
+});
+
+test("tsql: a * takes one text, N'...' too, or one number, never a name or a variable", () => {
+  const byId = (value) => allows('tsql', 'select \\* from t where id = *', `select * from t where id = ${value}`);
+  for (const value of ['5', '-1.5', "'a b'", "N'a b'", "n''"]) assert.equal(byId(value), true, value);
+  for (const value of ['a', '[a]', '"a"', '@a', '@@version', '$5', '0x01', '$(a)', "N'a' 'b'"]) assert.equal(byId(value), false, value);
+  assert.equal(allows('tsql', "select a from t where b = N'X'", "select a from t where b = n'X'"), true);
+  assert.equal(allows('tsql', "select a from t where b = N'X'", "select a from t where b = 'X'"), false);
+  assert.equal(allows('tsql', 'select a from t where b = $ ( name )', 'select a from t where b = $(NAME)'), true, 'a rule sees a variable of sqlcmd');
+  assert.equal(plainName('[My]]Table]'), 'my]table');
+  assert.equal(plainName('[]'), '');
+});
+
+test('tsql: the warnings of a pattern know its quotes, ]] in a name too, and its numbers', () => {
+  for (const source of ["'Abc'", "n'Abc'", '"Abc"', '\\[Abc\\]', '\\[Abc]', '\\[a\\]\\]Bc\\]', '\\[a]]Bc]', "\\[a'\\] , 'Abc'"]) assert.equal(patternCapitals(source, 'tsql'), false, source);
+  for (const source of ['Abc', "N'abc'", '\\[a\\] Abc', '\\[a\\]\\]b\\] Abc', '`Abc`', '\\\\] A', '[\\]]] A']) assert.equal(patternCapitals(source, 'tsql'), true, source);
+  for (const source of ['\\[2fa\\]', '\\[a\\]\\]2fa\\]', "'2fa'", '"2fa"', '0x00ff', '1e5', '2024']) assert.equal(patternNumberName(source, 'tsql'), false, source);
+  for (const source of ['2fa', '2024_sales', '1h', '\\[a\\] 2fa']) assert.equal(patternNumberName(source, 'tsql'), true, source);
+});
+
+test('tsqlStatementsAt: every word that begins a statement, at any place outside quotes, as T-SQL needs no ; before it', () => {
+  assert.deepEqual(TSQL_STATEMENT_WORDS, [
+    'insert', 'update', 'delete', 'merge', 'into', 'exec', 'execute', 'drop', 'create', 'alter', 'truncate', 'use', 'set', 'declare', 'begin', 'commit',
+    'rollback', 'save', 'shutdown', 'kill', 'dbcc', 'backup', 'restore', 'deny', 'grant', 'revoke', 'waitfor', 'enable', 'disable', 'throw', 'raiserror',
+    'print', 'if', 'while', 'goto', 'return', 'open', 'close', 'fetch', 'bulk', 'reconfigure', 'checkpoint', 'openrowset', 'openquery', 'opendatasource',
+    'writetext', 'updatetext', 'send', 'receive', 'setuser', 'dump', 'load',
+  ]);
+  const at = (text) => tsqlStatementsAt(readStatement(text, 'tsql'));
+  for (const word of TSQL_STATEMENT_WORDS) {
+    assert.deepEqual(at(`select 1 ${word.toUpperCase()} x`), [[2]], word);
+    assert.deepEqual(at(`${word} x`), [[0]], word);
+    assert.deepEqual(at(`select '${word}', N' ${word} ', "${word}", [${word}], @${word}, #${word}, ${word}_1 from t`), [], word);
+  }
+  assert.deepEqual(at('select a from t'), []);
+  assert.deepEqual(at("select a from t exec xp_cmdshell 'dir'"), [[4]]);
+  assert.deepEqual(at("select 'a'drop table t"), [[2]], 'a text needs no blank after it');
+  assert.deepEqual(at('select [a]drop table t'), [[2]]);
+  assert.deepEqual(at('select (1)delete t'), [[4]]);
+  assert.deepEqual(at('update t set a = 1'), [[0], [2]], 'also a word that is a part of its statement');
+  // After a "." too: "1." is a number, and the server reads the word after it as the next statement.
+  assert.deepEqual(at('select 1. kill 5'), [[3]]);
+  assert.deepEqual(at('select t.open from t'), [[3]]);
+  assert.deepEqual(at('select 1 select 2'), [], 'a second select is one text with the first, which a rule sees whole');
 });
