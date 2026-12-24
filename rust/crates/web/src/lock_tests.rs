@@ -781,10 +781,13 @@ fn the_profile_of_macos_lets_the_page_walk_to_its_files_also_through_links() {
     std::fs::create_dir_all(dir.join("real/projects")).unwrap();
     std::os::unix::fs::symlink("b", dir.join("a")).unwrap();
     std::os::unix::fs::symlink(dir.join("real"), dir.join("b")).unwrap();
+    // A link that goes up and down again.
+    std::fs::create_dir(dir.join("up")).unwrap();
+    std::os::unix::fs::symlink("../real", dir.join("up/back")).unwrap();
     let wish = Wish {
         folders: vec![dir.join("a/projects")],
         files: vec![dir.join("a/inventory.json")],
-        sockets: vec![dir.join("a/s")],
+        sockets: vec![dir.join("a/s"), dir.join("up/back/s")],
     };
     let profile = profile(&wish, 4000);
     let walk = profile
