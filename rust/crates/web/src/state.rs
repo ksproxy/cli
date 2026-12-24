@@ -30,7 +30,7 @@ use crate::lines::{
     unlog_line,
 };
 use crate::project_lines::{
-    PortOf, Watched, forward_lines, items_of, label_of, out_name, project_line_of, secrets_line_of, target_lines,
+    PortOf, Watched, forward_lines, items_of, labelled, out_name, project_line_of, secrets_line_of, target_lines,
 };
 use crate::read::{LineItem, entry_at, first_read, older_lines, place_text, session_forwards, token_dates};
 use crate::rules_history::rule_lookup;
@@ -550,7 +550,7 @@ fn forwards_of(project: &Project) -> Vec<PortOf> {
 fn live_of(kinds: &Kinds, targets: &[TargetView]) -> HashMap<String, bool> {
     let live = targets.iter().map(|view| {
         (
-            format!("{}:{}", label_of(kinds, &view.kind), view.name),
+            format!("{}:{}", labelled(kinds, &view.kind, view.own.as_ref()), view.name),
             view.other_rules,
         )
     });
@@ -572,9 +572,9 @@ fn count(shared: &Shared, sent: &mut Sent, w: &mut Entry, entry: &Object, cells:
     };
     let rules = item.and_then(|item| item.settings.rules.as_ref());
     let of_file = item.and_then(|item| w.watched.project.targets.get(item.at));
-    let version = of_file.and_then(|target| target_rules_id(&target.item.kind, target.item.target.as_ref()?));
+    let version = of_file.and_then(|target| target_rules_id(&target.kind, target.item.target.as_ref()?));
     let text_at = |one: &Object| {
-        let kind = &of_file?.item.kind;
+        let kind = &of_file?.kind;
         let own = paths::with_project(&shared.env, w.name());
         let part = |name: &str| one.get(name).unwrap_or(&Value::Null);
         let find = rule_lookup(Arc::clone(&shared.kinds), &own);

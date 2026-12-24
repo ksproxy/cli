@@ -12,12 +12,13 @@ use std::time::Duration;
 use ksp_base::audit::{PORT_KIND, rotated_logs};
 use ksp_base::checks::is_target_name;
 use ksp_base::js::{self, path};
+use ksp_base::own::{kinds_of_session, raw_kinds};
 use ksp_base::projects::project_names;
 use ksp_base::session::{SESSION_FILE, pid_alive, pid_of};
 use ksp_base::shared::{MAX_JSON_DEPTH, too_deep};
 use ksp_base::text::clip;
 use ksp_base::time::date_ms;
-use ksp_base::traits::Kinds;
+use ksp_base::traits::{Kind, Kinds};
 use ksp_base::trust::{MAX_FILE_BYTES, read_limited_file};
 use ksp_base::{Env, Object, paths};
 use ksp_inventory::inventory::{Inventory, load_inventory};
@@ -51,10 +52,28 @@ pub(crate) mod words {
     pub const STOPPED: &str = "stopped";
 }
 
+/// The label and the base of a target of an own kind; none for a kind of ksproxy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Own {
+    pub label: String,
+    /// The kind whose fields it has: command.
+    pub base: String,
+}
+
+fn own_of(kind: &dyn Kind) -> Option<Own> {
+    (kind.base_key() != kind.names().key).then(|| Own {
+        label: kind.names().label.into(),
+        base: kind.base_key().into(),
+    })
+}
+
 /// A target of a project: a valid one, or an entry of a file that is not valid as it is written.
 pub(crate) struct Target {
     pub name: Option<String>,
-    /// Its kind, the validated target or the raw entry, and the portforward entry that it uses.
+    /// The key of its kind.
+    pub kind: String,
+    pub own: Option<Own>,
+    /// The kind whose fields it has, the validated target or the raw entry, and the portforward entry that it uses.
     pub item: Item,
     /// Whether the target opens through a first server.
     pub tunnel: bool,
@@ -99,7 +118,7 @@ fn raw_targets(kinds: &Kinds, file: &str) -> Vec<Target> {
         return Vec::new();
     };
     let mut targets = Vec::new();
-    for kind in kinds.iter() {
+    for kind in raw_kinds(kinds, &raw).iter() {
         let key = kind.names().key;
         let items = raw_items_of_forms(&raw, key).into_iter().take(MAX_TARGETS);
         for entry in items.filter_map(Value::as_object) {
@@ -108,8 +127,10 @@ fn raw_targets(kinds: &Kinds, file: &str) -> Vec<Target> {
                     .get("name")
                     .and_then(Value::as_str)
                     .map(|name| clip(name, MAX_NAME)),
+                kind: key.into(),
+                own: own_of(kind),
                 item: Item {
-                    kind: key.into(),
+                    kind: kind.base_key().into(),
                     target: None,
                     raw: Some(entry.clone()),
                     forward: None,
@@ -159,17 +180,19 @@ fn read_project(kinds: &Kinds, env: &Env, name: Option<&str>, previous: Option<&
     // file changed in between, is none, and the page falls back to the validated target.
     let mut entries: HashMap<(String, Option<String>), Object> = raw_targets(kinds, &project.file)
         .into_iter()
-        .filter_map(|one| Some(((one.item.kind, one.name), one.item.raw?)))
+        .filter_map(|one| Some(((one.kind, one.name), one.item.raw?)))
         .collect();
-    for kind in kinds.iter() {
+    for kind in inventory.kinds(kinds).iter() {
         let key = kind.names().key;
         let list = inventory.targets().get(key).and_then(Value::as_array);
         for target in list.into_iter().flatten().filter_map(Value::as_object) {
             let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
             project.targets.push(Target {
                 name: Some(name.to_owned()),
+                kind: key.into(),
+                own: own_of(kind),
                 item: Item {
-                    kind: key.into(),
+                    kind: kind.base_key().into(),
                     target: Some(target.clone()),
                     raw: None,
                     forward: inventory.forward_of_target(key, name).map(str::to_owned),
@@ -290,7 +313,10 @@ fn may_tunnel_later(kinds: &Kinds, tally: &Tally, project: &Project) -> bool {
         .iter()
         .filter(|target| target.tunnel)
         .filter_map(|target| {
-            let label = kinds.by_key(&target.item.kind)?.names().label;
+            let label = match &target.own {
+                Some(own) => own.label.as_str(),
+                None => kinds.by_key(&target.kind)?.names().label,
+            };
             Some(format!("{label}:{}", target.name.as_deref()?))
         })
         .collect();
@@ -494,6 +520,7 @@ struct Subjected {
     // The label of its kind and its name, as the lines of the log name it.
     key: String,
     kind: String,
+    own: Option<Own>,
     name: String,
     state: &'static str,
     // None for a selected target without a record, which is skipped and runs no rules.
@@ -522,9 +549,11 @@ fn subject_of(kinds: &Kinds, subject: &Subject) -> Option<Subjected> {
             (text("kind")?, text("name")?, state, Some(rules_of(record)))
         }
     };
+    let found = kinds.by_key(kind)?;
     Some(Subjected {
-        key: format!("{}:{name}", kinds.by_key(kind)?.names().label),
+        key: format!("{}:{name}", found.names().label),
         kind: kind.into(),
+        own: own_of(found),
         name: name.into(),
         state,
         rules,
@@ -533,7 +562,8 @@ fn subject_of(kinds: &Kinds, subject: &Subject) -> Option<Subjected> {
 
 // The targets of a session file in the order of status, given only the records that can be shown: at most MAX_TARGETS,
 // and the number of the others.
-fn subjects_of(kinds: &Kinds, session: &Object) -> (Vec<Subjected>, usize) {
+fn subjects_of(kinds: &Kinds, session: &Value) -> (Vec<Subjected>, usize) {
+    let kinds = &kinds_of_session(kinds, session);
     let records = session.get("targets").and_then(Value::as_array).into_iter().flatten();
     let records: Vec<Value> = records.filter(|record| good_record(kinds, record)).cloned().collect();
     let mut good = Object::new();
@@ -570,9 +600,7 @@ fn session_file(kinds: &Kinds, own: &Env, previous: Option<&Arc<SessionFile>>) -
     if let Some(previous) = previous.filter(|previous| previous.stamp == stamp) {
         return Some(Arc::clone(previous));
     }
-    let Value::Object(session) = read_json(&file)? else {
-        return None;
-    };
+    let session = read_json(&file).filter(Value::is_object)?;
     let (subjects, more) = subjects_of(kinds, &session);
     let started_at = session.get("startedAt").and_then(Value::as_str);
     Some(Arc::new(SessionFile {
@@ -602,6 +630,7 @@ fn state_of(subject: &Subjected, tally: &Tally, file_time: f64) -> &'static str 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TargetView {
     pub kind: String,
+    pub own: Option<Own>,
     pub name: String,
     pub state: &'static str,
     pub other_rules: bool,
@@ -683,7 +712,7 @@ fn targets_of(file: &SessionFile, tally: &Tally, project: &Project) -> Vec<Targe
     let in_file: HashMap<(&str, &str), &Object> = project
         .targets
         .iter()
-        .filter_map(|t| Some(((t.item.kind.as_str(), t.name.as_deref()?), t.item.target.as_ref()?)))
+        .filter_map(|t| Some(((t.kind.as_str(), t.name.as_deref()?), t.item.target.as_ref()?)))
         .collect();
     file.subjects
         .iter()
@@ -695,6 +724,7 @@ fn targets_of(file: &SessionFile, tally: &Tally, project: &Project) -> Vec<Targe
                 .is_some_and(|rules| target.is_none_or(|target| rules_of(&Value::Object((*target).clone())) != *rules));
             TargetView {
                 kind: subject.kind.clone(),
+                own: subject.own.clone(),
                 name: subject.name.clone(),
                 state: state_of(subject, tally, file.mtime_ms),
                 other_rules,
@@ -808,6 +838,8 @@ impl Project {
     pub(crate) fn copied(&self, error: &str) -> Project {
         let targets = self.targets.iter().map(|t| Target {
             name: t.name.clone(),
+            kind: t.kind.clone(),
+            own: t.own.clone(),
             item: t.item.clone(),
             tunnel: t.tunnel,
             written: None,
@@ -828,8 +860,12 @@ impl Project {
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let targets = value["targets"].as_array().unwrap().iter().map(|t| Target {
             name: text(t, "name"),
+            kind: text(t, "kind").unwrap(),
+            own: text(t, "label")
+                .zip(text(t, "base"))
+                .map(|(label, base)| Own { label, base }),
             item: Item {
-                kind: text(t, "kind").unwrap(),
+                kind: text(t, "base").or_else(|| text(t, "kind")).unwrap(),
                 target: t["target"].as_object().cloned(),
                 raw: t["raw"].as_object().cloned(),
                 forward: text(t, "forward"),
