@@ -611,3 +611,82 @@ async fn open_takes_its_own_private_path_and_gives_the_stop_to_place() {
     assert_eq!(opened.extras["privatePaths"], json!(["/private/logs.clientConfig"]));
     assert_eq!(*files.stops.lock().unwrap(), [true]);
 }
+
+// The values that answers hide of a client file of this text, given as a path.
+fn hidden_of(name: &str, text: Option<&str>) -> Vec<String> {
+    let scratch = Scratch::new(name);
+    let file = match text {
+        Some(text) => scratch.file("client.properties", text, 0o600),
+        None => scratch.at("not-there"),
+    };
+    let target = object(&json!({ "clientConfig": file }));
+    KafkaKind::default().hidden_now(&Opened {
+        target,
+        ..Opened::default()
+    })
+}
+
+// test/private-files-errors.test.js, "the password values of a kafka client file are hidden whatever its source".
+#[test]
+fn the_passwords_of_a_client_file_are_hidden_and_no_other_value() {
+    let jaas = r#"sasl.jaas.config=org.example.Login required username="report" password="made-up-pw-1";"#;
+    let text = format!("security.protocol=SASL_SSL\n{jaas}\nssl.key.password: made-up-pw-2\n");
+    let hidden = hidden_of("kafka-jaas", Some(&text));
+    for value in ["made-up-pw-1", "made-up-pw-2"] {
+        assert!(hidden.iter().any(|one| one == value), "{value}: {hidden:?}");
+    }
+    assert!(!hidden.iter().any(|one| one == "SASL_SSL"), "{hidden:?}");
+    assert!(hidden_of("kafka-none", None).is_empty());
+    let null = object(&json!({ "clientConfig": null }));
+    let opened = Opened {
+        target: null,
+        ..Opened::default()
+    };
+    assert!(KafkaKind::default().hidden_now(&opened).is_empty());
+    assert!(KafkaKind::default().hidden_now(&Opened::default()).is_empty());
+}
+
+// test/private-files-errors.test.js, "the password values of a .properties file are read as Java reads them", and the
+// file that ends in a continued line.
+#[test]
+fn the_passwords_of_a_properties_file_are_read_as_java_reads_them() {
+    let text = [
+        "# sasl.password=made-up-comment",
+        "! ssl.key.password=made-up-comment-2",
+        "sasl.password made-up-space",
+        "\tssl.key.password\t=\tmade\\:up-escape",
+        "ssl.keystore.password:made-\\",
+        "    up-continued",
+        "oauth.client.secret = made\\u002dup-unicode",
+        "oauth\\ token=made\\tup-tab",
+        "ssl.truststore.password=made-up-slash\\\\",
+        "sasl.jaas.config=org.example.Login required username=\"report\" \\",
+        "  password=\"made\\\\\"up-jaas\";",
+        "proxy.password",
+        "client.id=not-a-password",
+    ]
+    .join("\r\n");
+    let hidden = hidden_of("kafka-java", Some(&text));
+    for value in [
+        "made-up-space",
+        "made:up-escape",
+        "made\\:up-escape",
+        "made-up-continued",
+        "made-up-unicode",
+        "made\tup-tab",
+        "made-up-slash\\",
+        "made\"up-jaas",
+    ] {
+        assert!(hidden.iter().any(|one| one == value), "{value:?}: {hidden:?}");
+    }
+    assert!(
+        !hidden
+            .iter()
+            .any(|one| one.is_empty() || one.contains("comment") || one.contains("not-a-password")),
+        "{hidden:?}"
+    );
+    assert_eq!(
+        hidden_of("kafka-last", Some("sasl.password=made-up-last\\")),
+        ["made-up-last"]
+    );
+}
