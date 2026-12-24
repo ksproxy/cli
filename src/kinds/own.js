@@ -62,13 +62,13 @@ export function checkedKind(name, definition) {
   const quoted = `inventory: kinds: ${JSON.stringify(clip(name, 64))}`;
   if (RESERVED.includes(name)) throw new InventoryError(`${quoted} is a word that ksproxy uses itself; choose another name`);
   if (ofKsproxy(name)) throw new InventoryError(`${quoted} is a kind of ksproxy itself; choose another name`);
-  if (!OWN_NAME.test(name)) throw new InventoryError(`${quoted}: name: must match ${OWN_NAME}`);
+  if (!OWN_NAME.test(name)) throw new InventoryError(`${quoted}: name: must be 2 to 16 lower-case letters and digits, starting with a letter`);
   const where = `inventory: kinds: ${name}`;
   if (!isObject(definition)) throw new InventoryError(`${where}: must be an object`);
   checkKeys(definition, DEFINITION_KEYS, where);
   const { label, description, program, args, ping, pingEvery } = definition;
   if (label !== undefined && !(typeof label === 'string' && OWN_LABEL.test(label))) {
-    throw new InventoryError(`${quoted}: label: must match ${OWN_LABEL}`);
+    throw new InventoryError(`${quoted}: label: must be 1 to 4 lower-case letters, digits and "-", starting with a letter`);
   }
   const shown = label ?? defaultLabel(name);
   if (isKindLabel(shown)) {

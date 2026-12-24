@@ -15513,11 +15513,11 @@ The kind of one entry of `kinds`, checked, also without any target. `DEFINITION_
 ```mermaid
 flowchart TD
     C1["checkedKind of a name and a definition"] --> C2{"name: a reserved word, or of a kind of ksproxy, or not OWN_NAME?"}
-    C2 -->|"yes"| E1["ERROR: is a word that ksproxy uses itself, is a kind of ksproxy itself, or must match the pattern"]
+    C2 -->|"yes"| E1["ERROR: is a word that ksproxy uses itself, is a kind of ksproxy itself, or name: must be 2 to 16 lower-case letters and digits"]
     C2 -->|"no"| C3{"an object with only DEFINITION_KEYS?"}
     C3 -->|"no"| E2["ERROR: must be an object, or unknown key"]
     C3 -->|"yes"| C4{"label: OWN_LABEL when written, and neither it nor the default one that of ksproxy?"}
-    C4 -->|"no"| E3["ERROR: label: must match the pattern, or is the label of a kind of ksproxy itself"]
+    C4 -->|"no"| E3["ERROR: label: must be 1 to 4 lower-case letters, digits and -, or is the label of a kind of ksproxy itself"]
     C4 -->|"yes"| C5{"description a text or absent?"}
     C5 -->|"no"| E4["ERROR: description: must be a string"]
     C5 -->|"yes"| C6["validate of command: program, args, ping and pingEvery, their errors at inventory: kinds: NAME"]
