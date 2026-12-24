@@ -359,7 +359,7 @@ To look at a running session, use `ksproxy status`.
 > [!IMPORTANT]
 > Doctor writes nothing a session writes. It never writes `session.json`, the call socket or the agent files, so no agent can reach a target through it, and it writes nothing to the audit log.
 
-- **A folder of its own:** a temporary socket folder, removed at the end. With an extra CA file, the bundle of the extra CAs for a `postgres` or `mysql` target with `tls` `verify` and no `caFile` goes into it too.
+- **A folder of its own:** a temporary socket folder, removed at the end. With an extra CA file, the bundle of the extra CAs for a `postgres`, `mysql` or `mssql` target with `tls` `verify` and no `caFile` goes into it too.
 
 <details>
 <summary>If doctor is killed</summary>
@@ -369,7 +369,7 @@ If doctor is killed before it can remove the folder, the next `ksproxy doctor` o
 </details>
 
 - **Private files.** A key, kubeconfig or client file from a source other than `file` is written to a private file in doctor's temporary folder, and removed with it. A kubeconfig is checked first ([Files as secrets](SECRETS.md#files-as-secrets)). When a `start` that did not end left such files, doctor warns: `private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them`.
-- **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres`, `mysql`, `oracle` or `cassandra` with `tls` `verify` or `require`, also the TLS check of opening).
+- **It contacts every checked target** with your credentials, with the one read of its kind (for `postgres`, `mysql`, `oracle`, `cassandra` or `mssql` with `tls` `verify` or `require`, also the TLS check of opening).
 - **After a kill:** if doctor is killed, the next `ksproxy doctor` or `ksproxy start` stops the cluster proxies and ssh connections it left and removes its folder.
 - **It does not run your `allow` rules** and repairs nothing.
 

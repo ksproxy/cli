@@ -135,7 +135,7 @@ A rule is whitespace-separated tokens, matched against the arguments of the comm
 | Token | Matches |
 |---|---|
 | a literal | an argument equal to it |
-| `*` | exactly one argument that does not start with `-` (in a `postgres`, `mysql`, `oracle` or `cassandra` rule: one value, a number such as `-1` or `1.5` or one string in single quotes, never a name; for a local rule, see [kinds/local.md](kinds/local.md#rule-tokens)) |
+| `*` | exactly one argument that does not start with `-` (in a `postgres`, `mysql`, `oracle`, `cassandra` or `mssql` rule: one value, a number such as `-1` or `1.5` or one string in single quotes, never a name; for a local rule, see [kinds/local.md](kinds/local.md#rule-tokens)) |
 | `...` | zero or more arguments of any shape; only legal as the last token (in a local, `command` or `kafka` rule: never a word that starts with `-`; for a local rule, see also [kinds/local.md](kinds/local.md#rule-tokens)) |
 | `\*` | only the argument `*`, a literal star |
 | `regex(...)`, as the whole rule | the whole command matches the pattern |
