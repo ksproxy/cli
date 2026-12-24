@@ -70,7 +70,7 @@ port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs
 | file-roots | 28 | base | complete |
 | free-ports | 3 | - | left out: tests a helper of the JavaScript tests |
 | golden | 8 | commands, kube, local, ssh, wire |  |
-| guard | 3 | - | left out: tests the harness of the JavaScript tests |
+| guard | 3 | - | left out: two cases test the harness of the JavaScript tests; the third guards against a warning that only Node prints (the empty stderr of `--version`: commands `help_no_arguments_and_the_version_print_to_stdout`). Rust has no such harness: one run of the workspace with a `security` and a `secret-tool` that fail first on PATH and an empty home folder called neither and left the home folder empty (ignored tests not run) |
 | hidden-forms | 7 | agent, data, http |  |
 | http-block | 27 | base, http |  |
 | http-engine | 20 | base, http |  |
