@@ -230,7 +230,7 @@ test('a read-only target takes texts that start with SELECT or WITH and hold no 
   for (const statement of ['(select 1)', '((select 1)) union (select 2)', '(with x as (select 1 as a) select a from x)']) {
     assert.equal(allowed(statement, { allow: ['...'] }).allowed, true, statement);
   }
-  assert.equal(reason('(select 1) drop table t'), '"drop" can change data or the schema, and this target is read-only');
+  assert.equal(reason('(select 1) drop table t'), '"drop" can start a second statement, and no rule of this target names it');
   assert.equal(reason('(delete from t)'), '"delete" can change data or the schema, and this target is read-only');
   assert.equal(reason('('), '"(" can change data or the schema, and this target is read-only');
   assert.equal(reason('( )'), '")" can change data or the schema, and this target is read-only');
@@ -238,11 +238,11 @@ test('a read-only target takes texts that start with SELECT or WITH and hold no 
   assert.equal(reason('select next value for dbo.seq'), '"next" can change data or the schema, and this target is read-only');
   assert.equal(allowed('select next value for dbo.seq', { readOnly: false }).allowed, true);
   for (const word of TSQL_STATEMENT_WORDS) {
-    assert.equal(reason(`select 1 ${word} x`), `"${word}" can change data or the schema, and this target is read-only`);
+    const why = word === 'into' ? 'can change data or the schema, and this target is read-only' : 'can start a second statement, and no rule of this target names it';
+    assert.equal(reason(`select 1 ${word} x`), `"${word}" ${why}`);
     assert.equal(mssqlWriting(readStatement(`select 1 ${word} x`, 'tsql')), word);
   }
   assert.equal(allowed('delete from dbo.t', { allow: ['delete ...'], readOnly: false }).allowed, true);
-  assert.equal(allowed('select 1 drop table x', { readOnly: false }).allowed, true);
   assert.equal(allowed('delete from dbo.t', { allow: ['delete ...'] }).needs, 'set "readOnly": false on the target');
 });
 
@@ -339,4 +339,93 @@ test('the same words are no demand of encryption when the target has TLS', () =>
   assert.equal(sqlcmdFailure(out, { tls: 'require' }), null);
   assert.equal(sqlcmdFailure(out, { tls: 'off' }).error, 'the server demands encryption');
   assert.equal(sqlcmdFailure({ ...out, stdout: 'other\n' }, { tls: 'off' }), null);
+});
+
+const rw = (rule, statement) => mssql.decide(one({ allow: Array.isArray(rule) ? rule : [rule], readOnly: false }), statement);
+const second = (word) => ({ reason: `"${word}" can start a second statement, and no rule of this target names it`, short: 'second statement' });
+const runs = (rule, ...statements) => {
+  for (const statement of statements) assert.equal(rw(rule, statement).allowed, true, `${rule} | ${statement}: ${rw(rule, statement).reason}`);
+};
+const refusedFor = (rule, word, ...statements) => {
+  for (const statement of statements) {
+    const { allowed: passed, reason: why, short } = rw(rule, statement);
+    assert.deepEqual([passed, why, short], [false, second(word).reason, second(word).short], `${rule} | ${statement}`);
+  }
+};
+
+test('a statement word after the first passes only when a rule writes it out, on every target', () => {
+  refusedFor('select ...', 'drop', 'select 1 drop table t', 'select * from t where a = 1 drop table t', '(select 1) drop table t', 'select 1. drop table t');
+  refusedFor('select \\* from t ...', 'delete', 'select * from t delete from t');
+  refusedFor('...', 'exec', 'select 1 exec sp_who');
+  refusedFor('regex(select .*)', 'drop', 'select 1 drop table t');
+  refusedFor('select ...', 'end conversation', "select 1 end conversation '1'");
+  refusedFor('select ...', '{ call', 'select 1 {call p}');
+  runs('select 1 drop table t', 'select 1 drop table t');
+  runs('select 1 drop ...', 'select 1 drop table t');
+  runs("select 1 end conversation *", "select 1 end conversation '1'");
+  refusedFor('select 1 drop ...', 'exec', 'select 1 drop table t exec p');
+  // A second SELECT and a label are not statement words.
+  runs('select ...', 'select 1 select 2', 'select a from t union select b from u', 'select next value for dbo.seq');
+});
+
+test('a literal rule or a * value never holds a second statement', () => {
+  for (const rule of ['select *', 'select \\* from t where a = *']) {
+    for (const statement of ['select 1 drop table t', 'select * from t where a = 1 drop table t']) {
+      assert.equal(rw(rule, statement).allowed, false, `${rule} | ${statement}`);
+    }
+  }
+});
+
+test('the words that belong to the first statement pass under an open rule', () => {
+  runs('update ...', 'update t set a = 1', 'update top (5) dbo.t set a = 1, b = 2 where c = 3', 'update t set a = 1 output inserted.a into @log where b = 2', 'update t with (rowlock) set a = 1');
+  runs('insert ...', 'insert into t values (1)', 'insert top (5) into t select * from u', 'insert into t (a) output inserted.a into @log values (1)', 'insert into t exec dbo.p 1', 'insert into t execute dbo.p', 'insert t values (1)', 'insert into t default values', 'insert into t select a from u');
+  runs('delete ...', 'delete from t where a = 1', 'delete from t output deleted.a into @log where a = 1');
+  runs('merge ...', 'merge into t using u on t.a = u.a when matched then update set t.b = u.b when not matched then insert (a) values (u.a) output inserted.a into @log', 'merge t using u on t.a = u.a when matched then delete');
+  runs('select ...', 'select (select 1) into x', 'select * into dbo.copy from t', 'select a into #x from t order by a offset 1 rows fetch next 1 rows only', 'select case when a = 1 then 2 end from t');
+  runs('with ...', 'with x as (select 1 as a) select a from x', 'with x as (select 1 as a), y (b) as (select a from x) update t set a = 1', 'with x as (select 1 as a) delete from x', 'with x as (select 1 as a) insert into t select a from x', 'with x as (select 1 as a) merge into t using x on t.a = x.a when matched then update set t.a = 1', "with xmlnamespaces ('u' as n) select 1 as a");
+  runs('create ...', 'create table t (a int references u (a) on delete cascade on update set null)', 'create table t (a int, b int references u on delete set default)');
+  runs('alter ...', 'alter table t with check add constraint c check (a > 0)', 'alter table t with nocheck add c int', 'alter table dbo.t add c int', 'alter table t drop column c', 'alter table [dbo].[t] alter column c int', 'alter table t enable trigger x', 'alter table t disable trigger all', 'alter database d set recovery simple');
+  runs('grant ...', 'grant select, insert, update, delete on dbo.t to u', 'grant execute on dbo.p to u', 'grant create table to u');
+  runs('revoke ...', 'revoke grant option for select on dbo.t from u', 'revoke insert from u');
+  runs('deny ...', 'deny delete, alter on dbo.t to u');
+});
+
+test('only those places are exempt: the same word anywhere else is a second statement', () => {
+  refusedFor('update ...', 'set', 'update t set a = 1 set nocount on');
+  refusedFor('update ...', 'into', 'update t set a = 1 into x');
+  refusedFor('update ...', 'delete', 'update t set a = 1 delete from t');
+  refusedFor('insert ...', 'exec', 'insert into t values (1) exec p', 'insert into t default values exec p', 'insert into t select 1 exec p', 'insert into t exec p exec q');
+  // EXEC of a text runs it as SQL, so only a procedure by its name belongs to the INSERT.
+  refusedFor('insert ...', 'exec', "insert into t exec ('drop table u')", "insert into t exec (@s)", 'insert into t exec @p', "insert into t exec sp_executesql n'drop table u'", "insert into t exec sys.[SP_ExecuteSQL] n'drop table u'");
+  runs('insert ...', 'insert into t exec');
+  refusedFor('insert ...', 'into', 'insert into t values (1) into u');
+  refusedFor('delete ...', 'drop', 'delete from t drop table t');
+  refusedFor('merge ...', 'delete', 'merge into t using u on t.a = u.a when matched then update set t.a = 1 delete from t');
+  refusedFor('select ...', 'into', 'select 1 into a into b', 'select 1 select * into x from t');
+  refusedFor('...', 'into', '(select 1) select * into x from t');
+  runs('...', '(select 1 as a into x)');
+  refusedFor('update ...', 'into', 'update t set a = 1 output inserted.a select * into x from u');
+  refusedFor('with ...', 'drop', 'with x as (select 1 as a) drop table t');
+  refusedFor('with ...', 'into', 'with x as (select 1 as a) select a from x select 1 into y');
+  refusedFor('with ...', 'delete', 'with x as (select 1 as a) select a from x delete from t', 'with x as (select 1 as a) update t set a = 1 delete from t');
+  refusedFor('create ...', 'drop', 'create table t (a int) drop table u', 'create view v as select 1 drop table t');
+  refusedFor('create ...', 'set', 'create procedure p as set nocount on', 'create database d set recovery simple');
+  refusedFor('alter ...', 'drop', 'alter table t add c int drop table u', 'alter table t rebuild drop table u');
+  // A bracket that is never closed ends nothing early.
+  refusedFor('with ...', 'drop', 'with x as (select 1 drop table t');
+  refusedFor('grant ...', 'drop', 'grant select on t to u drop table t');
+  refusedFor('begin ...', 'update', 'begin tran update t set a = 1 commit');
+  refusedFor('if ...', 'drop', 'if 1 = 1 drop table t');
+});
+
+test('the words of an option hint are no statement, on a read-only target too', () => {
+  for (const statement of ["select 1 option (use hint ('X'))", "select 1 option (maxdop 1, use hint ('X', 'Y'))", "select 1 option (use plan n'<x/>')", "select 1 option (use hint ('X'), use hint ('Y'))"]) {
+    runs('select ...', statement);
+    assert.equal(allowed(statement).allowed, true, statement);
+  }
+  refusedFor('select ...', 'use', 'select 1 use master', "select 1 option (use hint ('X')) use master", 'select 1 use hint', 'select f (use plan) from t', 'select 1 option (use master)');
+});
+
+test('no rule gets a warning for the second statement', () => {
+  assert.deepEqual(mssql.ruleWarnings(one({ allow: ['update t set a = *', 'select ...', 'insert into t exec p'], readOnly: false })), []);
 });

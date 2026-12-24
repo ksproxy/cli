@@ -122,7 +122,45 @@ The order of the decisions, the words of a statement and what one `*` matches ar
 - **Variables of `sqlcmd` are off.** `$(NAME)` reaches the server as it stands.
 
 > [!IMPORTANT]
-> T-SQL needs no `;` between two statements. So `select ...` also allows `select 1 delete from t`; on a read-only target that is refused, on a read-write target both run.
+> T-SQL needs no `;` between two statements. A word that can start a second statement needs a rule that names it ([below](#a-second-statement)). A second `SELECT` needs none.
+
+### A second statement
+
+A word that can begin a statement, found after the first word, passes only when a rule of the target writes that word out. `...` does not open it. This holds on every target.
+
+```text
+$ ksproxy check mssql crm-db-rw "update dbo.tickets set assignee = 'ops' where id = 7"
+ALLOWED by rule: update ...
+$ ksproxy check mssql crm-db-rw "update dbo.tickets set assignee = 'ops' drop table dbo.tickets"
+DENIED: "drop" can start a second statement, and no rule of this target names it
+```
+
+Here `crm-db-rw` allows `update ...`. Its `SET` belongs to the `UPDATE`, so the first statement runs.
+
+- **A column named like such a word** is written in brackets: `update dbo.shops set [open] = 1`.
+- **A second `SELECT` passes,** since it cannot be told from a subquery. So `select * from dbo.a ...` also allows `select * from dbo.a select * from dbo.b`.
+- **The words are those** of the [list below](#what-a-read-only-target-refuses), without `NEXT VALUE FOR`.
+- **Option hints pass:** `option (use hint (...))` and `option (use plan ...)`.
+
+<details>
+<summary>The words that belong to a first statement</summary>
+
+| The statement | These words pass with it |
+|---|---|
+| `update` | the first `set`; the `into` of its `output` list |
+| `insert` | the first `into`; the `into` of its `output` list; `exec` before a procedure name, when no `values`, `default` or `select` came first |
+| `delete` | the `into` of its `output` list |
+| `merge` | `into`; `update`, `insert` and `delete` right after `then`; `set` after `then update` |
+| `select` | `into`, before any other `select` |
+| `with` | the `insert`, `update`, `delete` or `merge` after the list, and its words |
+| `create table`, `alter table` | `delete` and `update` after `on`, and the `set` after them |
+| `alter table` | the `add`, `drop`, `alter`, `enable` or `disable` right after the name |
+| `alter database` | the first `set` |
+| `grant`, `revoke`, `deny` | the permissions before `on`, `to` or `from` |
+
+`exec ('...')` and `sp_executesql` run a text as SQL, so they are no words of an `insert`.
+
+</details>
 
 ### What the reader refuses
 

@@ -142,6 +142,7 @@ How to read the diagrams:
 - [src/kinds/mysql/index.js](#srckindsmysqlindexjs)
 - [src/kinds/mssql/index.js](#srckindsmssqlindexjs)
 - [src/kinds/mssql/marker.js](#srckindsmssqlmarkerjs)
+- [src/kinds/mssql/statements.js](#srckindsmssqlstatementsjs)
 - [src/kinds/sqlite/index.js](#srckindssqliteindexjs)
 - [src/kinds/engines/mcp-client.js](#srckindsenginesmcp-clientjs)
 - [src/kinds/mcp/index.js](#srckindsmcpindexjs)
@@ -19092,7 +19093,7 @@ flowchart TD
 
 ## src/kinds/mssql/index.js
 
-The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, `mssqlPrintedForms`, the notes, `writing` (`mssqlWriting`), `errorText` (`sqlcmdErrorText`) and `textLine`. It has no fixed list. Its own `decide` stands before that of the shared kind.
+The `mssql` kind: key `mssql`, label `ms`, no flag, tool `mssql_query`, built by `sqlServiceKind` with the dialect `tsql`, the default port 1433, `program` from `sqlcmdBin`, `clientFamily` (`checkProgram`), `sqlcmdInvocation`, `versionQuery` `select @@version` with `serverIn` (`mssqlServer`), `tls` `verify` or `require`, `off` (no value of an entry) without `tls` and `caFile`, `verify` with a `caFile`, `readOnlySetting` false, `passed` and `cleanStdout` of `marker.js`, `mssqlPrintedForms`, the notes, `writing` (`mssqlWriting`), `errorText` (`sqlcmdErrorText`) and `textLine`. Its fixed list is `mssqlFindings`: one finding for each of `secondStatements`, with the text that the word can start a second statement. Its own `decide` stands before that of the shared kind.
 
 ### checkProgram and sqlcmdVersion
 
@@ -19166,6 +19167,7 @@ flowchart TD
 | Short | When |
 |---|---|
 | `client command` | a command of `sqlcmd` at the start |
+| `second statement` | `mssqlFindings`: a word that can start a second statement, which no rule names |
 
 ## src/kinds/mssql/marker.js
 
@@ -19181,6 +19183,35 @@ flowchart TD
 ```
 
 `lastLine` leaves out the empty lines at the end of the output.
+
+## src/kinds/mssql/statements.js
+
+T-SQL needs no `;` between two statements, so a word that can begin one, found after the first word, passes only when a rule writes it out, unless it belongs to the first statement. `statementsAt` is `tsqlStatementsAt` without the words of an option hint (`hintUse`).
+
+### secondStatements and headOf
+
+```mermaid
+flowchart TD
+    S1["secondStatements of the words"] --> S2["statementsAt, without the first word that is no bracket, and without NEXT VALUE FOR"]
+    S2 --> S3["headOf: the first word that is no bracket; after a WITH the word after its list, passed with afterGroup"]
+    S3 --> S4["without the head after a WITH, when it is insert, update, delete or merge"]
+    S4 --> S5["without ownWords of the head"]
+```
+
+### ownWords, writeWords and definitionWords
+
+```mermaid
+flowchart TD
+    O1{"ownWords: the head?"} -->|"insert, update, delete, merge"| W1["writeWords: the INTO of the output list, unless selectBetween"]
+    W1 --> W2["update: the first set; insert and merge: the INTO after it, or after top; merge: the words after then"]
+    W2 --> W3["insert: exec, when no values, default or select came first and runsProcedure"]
+    O1 -->|"select or bracket"| O2["the first INTO, unless selectBetween"]
+    O1 -->|"create, alter"| D1["definitionWords: delete and update after on and their set; after alter table NAME the next action;<br/>the first set of alter database"]
+    O1 -->|"grant, revoke, deny"| O3["the words before on, to or from"]
+    O1 -->|"else"| O4["none"]
+```
+
+`selectBetween` looks for a SELECT outside all brackets. `runsProcedure` is false for `exec` before a bracket or a variable, and for `sp_executesql`, which run a text as SQL.
 
 ## src/kinds/sqlite/index.js
 

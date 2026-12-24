@@ -23,6 +23,7 @@ const env = {
   MSSQL_RO_PASSWORD: secretFile('mssql_ro_password'),
   MSSQL_RW_PASSWORD: secretFile('mssql_rw_password'),
   MSSQL_WRONG_PASSWORD: secretFile('mssql_wrong_password'),
+  MSSQL_TEST_PASSWORD: secretFile('mssql_test_password'),
 };
 const checks = new Checks();
 const seen = (name, text) => process.stdout.write(`SEEN ${name}:\n${String(text).split('\n').map((line) => `     | ${line}`).join('\n')}\n`);
@@ -40,7 +41,7 @@ const version = spawnSync('sqlcmd', ['--version'], { encoding: 'utf8' });
 seen('sqlcmd --version', `${version.stdout}${version.stderr}`);
 
 checks.begin('mssql: doctor, each target');
-const OK = tunnelled(['ms-verify', 'ms-require', 'ms-none', 'ms-rw', 'ms-tunnel', 'ms-forced-require']);
+const OK = tunnelled(['ms-verify', 'ms-require', 'ms-none', 'ms-rw', 'ms-owner', 'ms-tunnel', 'ms-forced-require']);
 for (const name of OK) {
   const ran = await doctor([name], env);
   texts.push(ran.text);
@@ -112,6 +113,33 @@ for (const statement of [
 for (const statement of ['(with x as (select 1 as a) select a from x)', "select name from dbo.orders where id < 3 for json auto", "select 'a\tb'"]) {
   seen(statement, (await query('ms-verify', statement)).text);
 }
+
+// A second statement: refused under open rules, run by a rule that names its word. The usual writes still run.
+const count = async (name) => (await query('ms-owner', `select count(*) from sys.tables where name = '${name}'`)).text;
+await refused('ms-owner', 'select 1 drop table dbo.t', '"drop" can start a second statement, and no rule of this target names it');
+checks.check('dbo.t is still there', (await count('t')).includes('\n1\n'), await count('t'));
+await refused('ms-owner', "insert into dbo.orders exec ('drop table dbo.t')", '"exec" can start a second statement');
+for (const statement of [
+  'create table dbo.w (a int, b int)',
+  'create table dbo.log (a int)',
+  'create procedure dbo.two as select 2, 2',
+  'insert into dbo.w values (1, 1)',
+  'insert top (1) into dbo.w select a, b from dbo.w',
+  'insert into dbo.w exec dbo.two',
+  'update dbo.w set b = 3 where a = 1',
+  'update dbo.w set b = 3 output inserted.a into dbo.log where a = 1',
+  'delete from dbo.w output deleted.a into dbo.log where a = 2',
+  'merge into dbo.w as t using (select 1 as a) as s on t.a = s.a when matched then update set t.b = 4 when not matched then insert (a, b) values (s.a, 4) output inserted.a into dbo.log;',
+  'select a into dbo.copy from dbo.w',
+  'with x as (select 1 as a) update dbo.w set b = 5 where a in (select a from x)',
+  'alter table dbo.w add c int',
+  'alter table dbo.w drop column c',
+  'select 1 drop table dbo.copy',
+]) {
+  await ran('ms-owner', statement, () => true);
+}
+checks.check('the rule that names drop ran it: dbo.copy is gone', (await count('copy')).includes('\n0\n'), await count('copy'));
+for (const statement of ['drop table dbo.w', 'drop table dbo.log', 'drop procedure dbo.two']) await ran('ms-owner', statement, () => true);
 
 await agent.close();
 const how = await started.stop();

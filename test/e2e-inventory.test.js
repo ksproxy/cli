@@ -118,7 +118,7 @@ test('the inventory of the mssql group loads: the three kinds of tls, a wrong CA
   const targets = checked.mssql;
   const tls = Object.fromEntries(targets.map((t) => [t.name, t.tls]));
   assert.deepEqual(tls, {
-    'ms-verify': 'verify', 'ms-require': 'require', 'ms-none': 'off', 'ms-bad-ca': 'verify', 'ms-rw': 'verify', 'ms-tunnel': 'verify', 'ms-wrong-login': 'require', 'ms-forced-require': 'require', 'ms-forced-none': 'off',
+    'ms-verify': 'verify', 'ms-require': 'require', 'ms-none': 'off', 'ms-bad-ca': 'verify', 'ms-rw': 'verify', 'ms-owner': 'verify', 'ms-tunnel': 'verify', 'ms-wrong-login': 'require', 'ms-forced-require': 'require', 'ms-forced-none': 'off',
   });
   assert.equal(tunnelRoute(checked, 'mssql', 'ms-tunnel').host, 'web1');
   const made = read('e2e/setup/secrets.sh');

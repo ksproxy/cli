@@ -3,9 +3,10 @@ import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
-  SQLCMD_COMMANDS, firstInBrackets, readStatement, tsqlStatementsAt,
+  SQLCMD_COMMANDS, firstInBrackets, readStatement,
 } from '../engines/sql.js';
 import { cleanStdout, newMarker, passed } from './marker.js';
+import { secondStatements, statementsAt } from './statements.js';
 
 const DIALECT = 'tsql';
 // The first version of Microsoft's Go sqlcmd with --server-name, which a connection through a tunnel needs.
@@ -92,7 +93,7 @@ function clientCommand(words) {
 export function mssqlWriting(words) {
   const first = firstInBrackets(words) ?? words[0];
   if (!READ_STARTS.includes(first)) return first;
-  const [at] = tsqlStatementsAt(words);
+  const [at] = statementsAt(words);
   return at === undefined ? undefined : words[at[0]];
 }
 
@@ -134,6 +135,14 @@ export function sqlcmdErrorText({ stdout, stderr }) {
 // Why a target without TLS is skipped, when the server demands encryption; null for every other failure.
 export const sqlcmdFailure = (result, target) => (target.tls === 'off' && result.stdout.includes(NO_HANDSHAKE) ? ENCRYPTION_DEMANDED : null);
 
+// The fixed list of the kind: a statement word that can start a second statement, which a rule passes only by writing
+// it out.
+export function mssqlFindings(words) {
+  return secondStatements(words).map((at) => ({
+    at, reason: `"${at.map((i) => words[i]).join(' ')}" can start a second statement, and no rule of this target names it`, short: 'second statement',
+  }));
+}
+
 const kind = sqlServiceKind({
   key: 'mssql',
   label: 'ms',
@@ -155,7 +164,7 @@ const kind = sqlServiceKind({
   }],
   extraKeys: [],
   extra: () => ({}),
-  findings: () => [],
+  findings: mssqlFindings,
   program: (target, env) => sqlcmdBin(env),
   clientFamily: checkProgram,
   invocation: sqlcmdInvocation,

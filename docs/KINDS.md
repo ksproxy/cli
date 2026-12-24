@@ -75,6 +75,7 @@ src/kinds/mcp/export.js             what the agent's tool list gets, and mcp-too
 src/kinds/mcp/answer.js             the answer of one tools/call as the result of perform
 src/kinds/mssql/index.js            the mssql kind (brokered, on the SQL engine, no flag)
 src/kinds/mssql/marker.js           the line that says sqlcmd reached the end of its file
+src/kinds/mssql/statements.js       the words that can start a second statement
 
 src/checks.js                       inventory checks that the kinds share
 ```
