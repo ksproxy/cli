@@ -138,7 +138,7 @@ fn the_functions_answer_as_node() {
         Ok(json!(hidden_values(target, &env_of(&a[1]))))
     });
     let count = answers::check("rule-tester", "readTestMessage", |a| {
-        Ok(read_test_message(&a[0]).map_or(Value::Null, |r| r.to_value()))
+        Ok(read_test_message(&kinds(), &a[0]).map_or(Value::Null, |r| r.to_value()))
     });
     assert!(count > 20);
 }
@@ -151,7 +151,7 @@ fn env_of(value: &Value) -> Env {
 }
 
 #[test]
-fn the_texts_and_the_keys_of_the_kinds() {
+fn the_texts_of_the_codes() {
     let codes: Vec<&str> = TEST_ERRORS.iter().map(|(code, _)| *code).collect();
     let wanted = [
         "bad_request",
@@ -167,9 +167,6 @@ fn the_texts_and_the_keys_of_the_kinds() {
         js::stringify(&failure("busy")),
         r#"{"ok":false,"code":"busy","error":"a test is running; try again in a moment"}"#
     );
-    // The list that a message is checked against is that of the kinds.
-    let keys: Vec<&str> = ksp_kinds::all().0.iter().map(|kind| kind.names().key).collect();
-    assert_eq!(keys, KIND_KEYS);
 }
 
 fn good() -> Value {
@@ -184,7 +181,7 @@ fn with(mut of: Value, key: &str, value: Value) -> Value {
 
 #[test]
 fn exactly_one_message_type() {
-    let read = |test: Value| read_test_message(&json!({ "test": test }));
+    let read = |test: Value| read_test_message(&kinds(), &json!({ "test": test }));
     assert_eq!(read(good()).unwrap().to_value(), good());
     assert!(read(with(with(good(), "mode", "examples".into()), "input", Value::Null)).is_some());
     let logged = json!({"decision": "allowed", "ruleAt": "allow[0]", "rulesVersion": "ab".repeat(8)});
@@ -205,7 +202,7 @@ fn exactly_one_message_type() {
         json!({"test": []}),
     ];
     for line in bad {
-        assert!(read_test_message(&line).is_none(), "{}", js::stringify(&line));
+        assert!(read_test_message(&kinds(), &line).is_none(), "{}", js::stringify(&line));
     }
     let wrong = [
         with(good(), "extra", 1.into()),
@@ -248,7 +245,7 @@ fn router(clock: &Arc<AtomicU64>) -> (TestRouter, Sent) {
     let (keep, clock) = (sent.clone(), clock.clone());
     let send = Arc::new(move |line: Value| keep.lock().unwrap().push(line));
     (
-        TestRouter::with_clock(send, Arc::new(move || clock.load(Ordering::SeqCst))),
+        TestRouter::with_clock(kinds(), send, Arc::new(move || clock.load(Ordering::SeqCst))),
         sent,
     )
 }
@@ -1273,7 +1270,7 @@ fn what_no_case_of_the_javascript_reaches() {
     let unknown = request(Mode::Try, "none", "web1", "x".into(), None);
     assert_eq!(
         answer_test(&unknown, &Env::default(), &kinds, &nowhere),
-        failure("unsupported")
+        failure("unknown_target")
     );
 }
 
@@ -1281,7 +1278,7 @@ fn what_no_case_of_the_javascript_reaches() {
 fn the_router_of_a_run_has_its_own_clock_and_a_guard_may_outlive_it() {
     let sent = Sent::default();
     let keep = sent.clone();
-    let router = TestRouter::new(Arc::new(move |line| keep.lock().unwrap().push(line)));
+    let router = TestRouter::new(kinds(), Arc::new(move |line| keep.lock().unwrap().push(line)));
     let on = router.register_tester("default", tester(|_| json!({"ok": true})));
     router.on_line(&message(1, "try", "default"));
     assert_eq!(answered(&sent), [json!({"tested": {"id": 1, "answer": {"ok": true}}})]);
@@ -1350,4 +1347,72 @@ fn a_tester_decides_while_the_router_holds_no_lock() {
         answered(&sent),
         [json!({"tested": {"id": 1, "answer": {"ok": true, "n": 0}}})]
     );
+}
+
+// test/own-web.test.js: a kind of the owner in the rule tester. Its name is that of its tool, so a message can name it
+// before its project is known.
+fn with_shop() -> Arc<Kinds> {
+    let all = ksp_kinds::all();
+    let shop = all
+        .by_key("command")
+        .and_then(|command| command.own_kind("shop", Some("sh"), None, &Object::new()));
+    Arc::new(all.with_own(&[shop.unwrap()]))
+}
+
+#[test]
+fn a_message_names_a_kind_of_ksproxy_or_one_with_the_shape_of_an_own_name() {
+    let kinds = kinds();
+    let taken = |kind: &str| {
+        let line = with(good(), "kind", kind.into());
+        read_test_message(&kinds, &json!({"test": line})).is_some()
+    };
+    for kind in ["ssh", "cassandra", "shop", "dns2"] {
+        assert!(taken(kind), "{kind}");
+    }
+    // A reserved word, a label of ksproxy that is no key, and what has not the shape.
+    let label = kinds.by_key("kubernetes").unwrap().names().label;
+    for kind in ["fwd", "kinds", label, "s", "Shop", "my-shop", "a234567890123456x"] {
+        assert!(!taken(kind), "{kind}");
+    }
+}
+
+#[test]
+fn a_target_of_an_own_kind_is_tried_and_has_examples_as_a_command_target() {
+    let target = json!({"kind": "shop", "name": "eu", "allow": ["orders list", "orders show *"],
+        "block": ["orders show secret"], "program": "/usr/bin/shopctl", "args": [], "state": "up"});
+    let w = World {
+        kinds: with_shop(),
+        ..world(vec![target])
+    };
+    check(
+        &w.tried("shop", "eu", "orders list".into()),
+        json!({"ok": true, "verdict": "allowed", "rule": "orders list", "ruleAt": "allow[0]"}),
+    );
+    check(
+        &w.tried("shop", "eu", "orders delete".into()),
+        json!({"ok": true, "verdict": "refused"}),
+    );
+    let examples = w.examples("shop", "eu");
+    assert_eq!(examples["examples"]["allowed"][0]["input"], "orders list", "{examples}");
+    assert_eq!(
+        examples["examples"]["refused"][0]["input"], "orders show secret",
+        "{examples}"
+    );
+    // Without its kind, the start knows no such target.
+    let other = world(Vec::new());
+    assert_eq!(
+        other.tried("shop", "eu", "orders list".into()),
+        failure("unknown_target")
+    );
+}
+
+#[test]
+fn the_three_sql_kinds_of_029_have_the_samplers_of_their_dialects() {
+    let dialect = |key: &str| match sampler_of(key) {
+        Some(Sampler::Sql(dialect)) => Some(dialect),
+        _ => None,
+    };
+    assert_eq!(dialect("cassandra"), Some(Dialect::Cql));
+    assert_eq!(dialect("mssql"), Some(Dialect::Tsql));
+    assert_eq!(dialect("oracle"), Some(Dialect::Oracle));
 }

@@ -697,11 +697,14 @@ async fn own_page(run: &Arc<Run>, env: &Env) -> TestRouter {
     let sent: Arc<std::sync::OnceLock<Arc<ksp_web::process::Page>>> = Arc::default();
     let router = {
         let sent = Arc::downgrade(&sent);
-        TestRouter::new(Arc::new(move |line: Value| {
-            if let Some(page) = sent.upgrade().and_then(|sent| sent.get().cloned()) {
-                page.send(&line);
-            }
-        }))
+        TestRouter::new(
+            run.kinds.clone(),
+            Arc::new(move |line: Value| {
+                if let Some(page) = sent.upgrade().and_then(|sent| sent.get().cloned()) {
+                    page.send(&line);
+                }
+            }),
+        )
     };
     let say = {
         let out = run.out.clone();

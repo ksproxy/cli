@@ -690,11 +690,14 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     if options.web {
         let shown: Arc<OnceLock<Weak<dyn PageSend>>> = Arc::default();
         let to_page = shown.clone();
-        let router = TestRouter::new(Arc::new(move |line: Value| {
-            if let Some(page) = to_page.get().and_then(Weak::upgrade) {
-                page.send(&line);
-            }
-        }));
+        let router = TestRouter::new(
+            host.kinds.clone(),
+            Arc::new(move |line: Value| {
+                if let Some(page) = to_page.get().and_then(Weak::upgrade) {
+                    page.send(&line);
+                }
+            }),
+        );
         let tests = router.clone();
         let (says, stopped, screen) = (says.clone(), stopping.clone(), host.screen.clone());
         let ask = PageAsk {
