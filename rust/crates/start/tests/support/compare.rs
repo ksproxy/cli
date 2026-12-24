@@ -68,6 +68,7 @@ async fn calls(world: &World, list: &[Call]) -> Vec<(bool, String)> {
 // What `ksproxy reconnect TARGET` gets for each name.
 async fn reconnects(world: &World, names: &[String]) -> Vec<String> {
     let socket = paths::control_socket_path(&world.env).expect("a socket");
+    crate::session::control_up(&socket).await;
     let mut said = Vec::new();
     for name in names {
         let into = &mut said;

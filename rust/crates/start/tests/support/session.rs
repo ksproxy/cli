@@ -131,3 +131,12 @@ impl Running {
         self.ended().await
     }
 }
+/// Waits until the control socket takes a connection: the last lines of a start are written by a task of their own, so
+/// they can show before the socket is there.
+pub async fn control_up(socket: &str) {
+    let started = Instant::now();
+    while std::os::unix::net::UnixStream::connect(socket).is_err() {
+        assert!(started.elapsed() < Duration::from_secs(60), "no control socket");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}

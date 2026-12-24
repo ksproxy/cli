@@ -1040,9 +1040,13 @@ async fn refused_while_open(adjust: fn(&mut McpKind)) -> RefusedOpen {
     let cloudflare = oauth.item("default/cloudflare").await.expect("a login");
     let jira = oauth.item("default/jira").await.expect("a login");
     let session = oauth.world.session().expect("the session");
-    oauth.refuse(&js::to_text(&cloudflare["accessToken"]));
+    // The long token first: a health check between the two would renew with it.
     oauth.revoke(&js::to_text(&cloudflare["refreshToken"])).await;
-    assert_eq!(oauth.call(issue()).await, not_available());
+    oauth.refuse(&js::to_text(&cloudflare["accessToken"]));
+    // A health check can meet the refusal before this call does: the call is then refused as of a target that is down.
+    let got = oauth.call(issue()).await;
+    let down = (true, format!("REFUSED (mcp cloudflare): {REFUSED}"));
+    assert!(got == not_available() || got == down, "{got:?}");
     RefusedOpen {
         oauth,
         run,
