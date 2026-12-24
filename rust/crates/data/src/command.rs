@@ -749,10 +749,13 @@ impl Kind for CommandKind {
                     env: ctx.env,
                     secrets: ctx.secrets,
                     time_limit: ping::TIME_LIMIT,
-                    stop: ctx.stop,
+                    stop: ctx.stop.clone(),
                 };
                 if let Some(line) = ping.run().await {
-                    return Err(line.into());
+                    // A ping that a stop ended says nothing of the target.
+                    let mut failed = OpenFailed::from(line);
+                    failed.late = *ctx.stop.borrow();
+                    return Err(failed);
                 }
             }
             Ok(opened)

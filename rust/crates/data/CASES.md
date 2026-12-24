@@ -205,7 +205,7 @@ The calls of `command-engine` (the runner is `ksp-base`), `allowlist-named`, `ka
 | a target without ping runs nothing at open, at doctor or on the timer | command_ping::without_a_ping_nothing_runs_and_doctor_leaves_open_its_ping |
 | two pings of one target never run side by side | command_ping::two_pings_of_one_target_never_run_side_by_side |
 | the ping of a target is asked at pingEvery, not at the health round | command_ping (probe_every); the timer: the part start |
-| a stop while the ping of open runs ends it, with no SKIPPED line | command_ping::a_stop_ends_the_ping_of_open; no SKIPPED line: not there yet, `OpenFailed` cannot say "late" |
+| a stop while the ping of open runs ends it, with no SKIPPED line | command_ping::a_stop_ends_the_ping_of_open (`late`); no SKIPPED line: the part start (`start/tests/open.rs`) |
 | a ping that did not end on its own never shows an unfinished last line, which may hold a part of a secret | command_ping::an_unfinished_last_line_of_a_cut_off_ping_is_not_shown |
 | a ping that a signal ends says so | command_ping::a_failed_ping_gives_its_first_line_with_secrets_hidden |
 | a ping that printed more than the output limit fails, also when the program ended with 0 | command_ping::the_ping_has_a_time_limit_and_keeps_to_the_output_limit |

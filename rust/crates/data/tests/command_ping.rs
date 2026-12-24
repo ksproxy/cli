@@ -325,6 +325,10 @@ async fn a_failed_ping_gives_its_first_line_with_secrets_hidden() {
         cli.mode(mode);
         let failed = open(&cli, &cli.target(json!({}))).await.err().unwrap();
         assert_eq!(failed, line, "{mode}");
+        let (_stop, stop) = watch::channel(false);
+        let target = cli.target(json!({}));
+        let failed = open_with(&target, &cli.env(), &secrets(), stop, false).await;
+        assert!(!failed.err().unwrap().late, "{mode}");
     }
 }
 
@@ -465,7 +469,8 @@ async fn a_stop_ends_the_ping_of_open() {
         wait_for("run of the ping", || cli.runs().len() == 1).await;
         stop.send(true).unwrap();
     });
-    assert!(opened.is_err());
+    // Node's `{ ok: false, late: true }`: the core says nothing of it.
+    assert!(opened.err().unwrap().late);
     assert!(began.elapsed() < Duration::from_secs(20));
     wait_for("end of the ping", || !alive(cli.runs()[0])).await;
 }
