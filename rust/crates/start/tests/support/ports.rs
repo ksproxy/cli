@@ -8,39 +8,65 @@
 use std::fs::{File, OpenOptions};
 use std::net::TcpListener;
 use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 const FIRST: u32 = 20000;
 const COUNT: u32 = 12000;
+// The ports are claimed a block at a time, with one lock file, so that a program with many ports does not hold a
+// descriptor for each: under a low limit of open files they would take most of it.
+const BLOCK: u32 = 100;
 
-// The locks of this program: the system gives each back when the program ends.
-static CLAIMED: Mutex<Vec<File>> = Mutex::new(Vec::new());
+// The block that ports come from now, and the next in it. Its lock and those of the blocks before are held until this
+// program ends.
+struct Claimed {
+    locks: Vec<File>,
+    next: u32,
+    end: u32,
+}
+
+static CLAIMED: Mutex<Claimed> = Mutex::new(Claimed {
+    locks: Vec::new(),
+    next: 0,
+    end: 0,
+});
 
 pub fn free_port() -> u16 {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    for _ in 0..COUNT {
-        let step = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut claimed = CLAIMED.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        while claimed.next < claimed.end {
+            let port = u16::try_from(claimed.next).expect("a port");
+            claimed.next += 1;
+            // Something else of this machine may listen on it.
+            if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                return port;
+            }
+        }
+        claim(&mut claimed);
+    }
+}
+
+// Locks a block that no other program holds, and no other copy of this file in this program.
+fn claim(claimed: &mut Claimed) {
+    let blocks = COUNT / BLOCK;
+    for step in 0..blocks {
         // Programs that run at the same time begin at places far from each other.
-        let at = std::process::id().wrapping_mul(101).wrapping_add(step) % COUNT;
-        let port = u16::try_from(FIRST + at).expect("a port");
+        let at = std::process::id().wrapping_mul(37).wrapping_add(step) % blocks;
+        let first = FIRST + at * BLOCK;
         let lock = OpenOptions::new()
             .read(true)
             .append(true)
             .create(true)
-            .open(format!("/tmp/ksp-test-port-{port}"));
+            .open(format!("/tmp/ksp-test-ports-{first}"));
         let Ok(lock) = lock else { continue };
         // SAFETY: flock takes a number and a flag; the descriptor is open.
         if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             continue;
         }
-        // Something else of this machine may listen on it.
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            CLAIMED.lock().unwrap_or_else(PoisonError::into_inner).push(lock);
-            return port;
-        }
+        claimed.locks.push(lock);
+        (claimed.next, claimed.end) = (first, first + BLOCK);
+        return;
     }
-    panic!("no free port from {FIRST} on");
+    panic!("no free ports from {FIRST} on");
 }
 
 /// The sockets with which this program listens at a port that the product chose itself. After a close, "nothing answers

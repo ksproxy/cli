@@ -20,6 +20,8 @@ mod mcp;
 mod ports;
 #[path = "reconnect_support/mod.rs"]
 mod reconnect;
+#[path = "support/room.rs"]
+mod room;
 #[path = "support/session.rs"]
 mod session;
 mod support;
@@ -217,6 +219,7 @@ fn inventory_of(mcp: &str, notes: &str) -> Value {
 // The stand-ins and the folders of one test. The MCP server takes a token the authorization server issued unless it is
 // in `refused`; keep's token is refused, so it is skipped.
 async fn world(keychain: bool) -> W {
+    room::take(24);
     let auth = auth::AuthServer::new(json!({})).await;
     let tools = json!([{"name": "get_issue", "description": "Get one issue",
         "inputSchema": {"type": "object", "properties": {"issue_key": {"type": "string"}}}}]);

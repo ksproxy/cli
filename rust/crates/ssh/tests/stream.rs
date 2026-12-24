@@ -19,12 +19,14 @@ use tokio::time::{sleep, timeout};
 mod common;
 #[path = "../../start/tests/support/ports.rs"]
 mod ports;
+#[path = "../../start/tests/support/room.rs"]
+mod room;
 #[path = "common/tunnels.rs"]
 mod tunnels;
 #[path = "common/world.rs"]
 mod world;
 use ports::Listening;
-use tunnels::{LINGER, Service, all_gone, last_call, many_bytes, pids, streams, words};
+use tunnels::{LINGER, Service, all_gone, last_call, many_bytes, pids, words};
 use world::{Fake, Soon, env_of, until, without_shell};
 
 #[test]
@@ -935,8 +937,18 @@ impl AsyncWrite for Pod {
     }
 }
 
+// Descriptors kept free for each test that runs, under a low limit of open files.
+const EACH: u64 = 64;
+
+// As `tunnels::streams`, once this test has its place.
+fn streams(service: Option<&Service>, settings: &[(&str, &str)]) -> Fake {
+    room::take(EACH);
+    tunnels::streams(service, settings)
+}
+
 /// A port whose streams end in this process: the other side of each, and what is behind it.
 async fn pods() -> (Listener, mpsc::UnboundedReceiver<(DuplexStream, Arc<Far>)>) {
+    room::take(EACH);
     let (give, given) = mpsc::unbounded_channel();
     let connect = move || {
         let (near, other) = tokio::io::duplex(4096);

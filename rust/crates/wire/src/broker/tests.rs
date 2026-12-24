@@ -462,6 +462,8 @@ async fn the_time_limit_covers_the_whole_request() {
 
 #[tokio::test]
 async fn at_most_64_connections_are_taken() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     let world = serve(run);
     let mut held = Vec::new();
@@ -481,6 +483,8 @@ async fn at_most_64_connections_are_taken() {
 
 #[tokio::test]
 async fn clients_that_never_close_give_their_place_back_after_the_answer() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     let world = serve(run);
     let mut held = Vec::new();
@@ -494,6 +498,8 @@ async fn clients_that_never_close_give_their_place_back_after_the_answer() {
 
 #[tokio::test]
 async fn a_client_that_does_not_read_its_answer_is_dropped() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     // More than a socket holds.
     let big = "x".repeat(600_000);
@@ -544,6 +550,8 @@ async fn a_long_call_keeps_its_place_past_the_time_for_a_request() {
 
 #[tokio::test]
 async fn a_client_that_leaves_does_not_end_its_call_and_gives_its_place_back() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     let (gate, ended) = (Arc::new(Notify::new()), Arc::new(AtomicUsize::new(0)));
     let (wait, count) = (gate.clone(), ended.clone());
@@ -983,6 +991,8 @@ async fn an_acknowledgement_that_is_cut_is_not_sent() {
 // The session is gone when the GO is written: the write fails, and nobody ran the call.
 #[tokio::test]
 async fn a_go_that_cannot_be_written_is_not_sent() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     let (_dir, socket) = fake(|mut stream| async move {
         read_line(&mut stream).await;
@@ -1142,6 +1152,8 @@ async fn a_leave_whose_sender_is_gone_is_none() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whatever_the_moment_a_call_marked_not_sent_never_ran_and_no_other_is_lost() {
+    // The place first: who waits for MANY with a place never waits for one that waits for a place.
+    crate::testing::room::take(crate::testing::EACH);
     let _alone = MANY.lock().await;
     // The same numbers in every run.
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
