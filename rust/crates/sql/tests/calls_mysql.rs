@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 #[path = "common/client.rs"]
 mod client;
+#[path = "common/ways.rs"]
+mod ways;
 use client::{Client, Listening, dropped, entry, target};
 
 fn setup(version: &str, server: &str) -> (Client, SqlService<Mysql>, Env) {
@@ -255,7 +257,11 @@ async fn mysql_opens_a_verify_target_with_the_bundle_keeps_it_and_the_trial_take
         let mut ctx = client.open_ctx(&secrets);
         ctx.extra_ca_bundle = given;
         let opened = kind.open(&target, ctx).await.expect("open");
-        assert_eq!(opened.extras.get("caBundle").and_then(Value::as_str), keeps, "{more}");
+        let mut all = json!({"program": client.program, "family": "mysql", "server": "mysql"});
+        if let Some(keeps) = keeps {
+            all["caBundle"] = keeps.into();
+        }
+        assert_eq!(Value::Object(opened.extras.clone()), all, "{more}");
         assert_eq!(ca_of(&client).as_deref(), root, "{more}");
         if keeps.is_some() {
             kept = Some(opened);
@@ -272,4 +278,20 @@ async fn mysql_opens_a_verify_target_with_the_bundle_keeps_it_and_the_trial_take
     ctx.extra_ca_bundle = Some(bundle);
     assert!(kind.doctor(ctx).await.ok);
     assert_eq!(ca_of(&client).as_deref(), Some(bundle));
+    // A certificate that does not verify: the way out says what it was checked against.
+    client.put("err", "certificate verify failed\n");
+    client.put("code", "1");
+    for (more, given, way) in [
+        (json!({"tls": "verify"}), Some(bundle), ways::BUNDLE),
+        (json!({"caFile": ca}), Some(bundle), ways::CA_FILE),
+        (json!({"tls": "verify"}), None, ways::SYSTEM),
+    ] {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        client.said.lock().expect("the lines").clear();
+        let failed = kind.open(&target, ctx).await.expect_err("a bad certificate");
+        assert_eq!(failed.error, "the server's TLS certificate did not verify", "{more}");
+        assert_eq!(*client.said.lock().expect("the lines"), [way], "{more}");
+    }
 }

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 #[path = "common/client.rs"]
 mod client;
+#[path = "common/ways.rs"]
+mod ways;
 use client::{Client, Listening, SOON, dropped, entry, stopped, target};
 
 const VERSION: &str = "version\nPostgreSQL 17.4 on x86_64\n(1 row)\n";
@@ -533,22 +535,29 @@ async fn only_a_verify_target_without_a_ca_file_opens_with_the_bundle_and_keeps_
         let mut ctx = client.open_ctx(&secrets);
         ctx.extra_ca_bundle = given;
         let opened = kind.open(&target, ctx).await.expect("open");
-        assert_eq!(opened.extras.get("caBundle").and_then(Value::as_str), kept, "{more}");
+        let mut all = json!({"program": client.program, "server": "postgres"});
+        if let Some(kept) = kept {
+            all["caBundle"] = kept.into();
+        }
+        assert_eq!(Value::Object(opened.extras), all, "{more}");
         assert_eq!(root_of(&client).as_deref(), root, "{more}");
     }
-    // A certificate that does not verify against the bundle: the way out names the extra CAs.
+    // A certificate that does not verify: the way out says what it was checked against.
     client.put("err", "certificate verify failed\n");
     client.put("code", "2");
-    let verify = target(&kind, entry(json!({"tls": "verify"})));
-    let mut ctx = client.open_ctx(&secrets);
-    ctx.extra_ca_bundle = Some(bundle);
-    let failed = kind.open(&verify, ctx).await.expect_err("a bad certificate");
-    assert_eq!(failed.error, "the server's TLS certificate did not verify");
-    let said = client.said.lock().expect("the lines").clone();
-    assert!(
-        said.last().is_some_and(|line| line.contains(", the extra CAs and ")),
-        "{said:?}"
-    );
+    for (more, given, way) in [
+        (json!({"tls": "verify"}), Some(bundle), ways::BUNDLE),
+        (json!({"caFile": ca}), Some(bundle), ways::CA_FILE),
+        (json!({"tls": "verify"}), None, ways::SYSTEM),
+    ] {
+        let target = target(&kind, entry(more.clone()));
+        let mut ctx = client.open_ctx(&secrets);
+        ctx.extra_ca_bundle = given;
+        client.said.lock().expect("the lines").clear();
+        let failed = kind.open(&target, ctx).await.expect_err("a bad certificate");
+        assert_eq!(failed.error, "the server's TLS certificate did not verify", "{more}");
+        assert_eq!(*client.said.lock().expect("the lines"), [way], "{more}");
+    }
 }
 
 // test/trust-sql.test.js, "perform and doctor: the bundle that open kept, or for the trial before open the bundle of
