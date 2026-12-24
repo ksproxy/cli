@@ -430,7 +430,7 @@ fn a_signal_does_not_end_the_wait_for_input() {
     for _ in 0..5 {
         std::thread::sleep(std::time::Duration::from_millis(20));
         // SAFETY: the thread is not joined yet, so its id is that of this thread.
-        unsafe { libc::pthread_kill(thread.as_pthread_t(), libc::SIGUSR1) };
+        unsafe { libc::pthread_kill(thread.as_pthread_t() as libc::pthread_t, libc::SIGUSR1) };
     }
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert!(!thread.is_finished(), "the wait ended");

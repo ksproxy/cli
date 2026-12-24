@@ -621,7 +621,9 @@ fn of_another(pid: libc::pid_t) -> [(&'static str, bool); 9] {
     };
     // struct sched_attr: its size, then nothing set but the nice value: the normal scheduler.
     let mut attributes: [u32; 14] = [56, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    let parameters = libc::sched_param { sched_priority: 0 };
+    // Zeros, since musl has more fields than glibc.
+    // SAFETY: a plain C struct; all zeros is a value of it.
+    let parameters: libc::sched_param = unsafe { std::mem::zeroed() };
     // SAFETY: every pointer is to a value of the size that the call reads or writes, which lives through the call.
     unsafe {
         let mut processors: libc::cpu_set_t = std::mem::zeroed();

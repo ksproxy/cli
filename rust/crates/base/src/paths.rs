@@ -299,13 +299,11 @@ pub fn ensure_dir(dir: &str) -> Result<(), String> {
 /// `bytes` bytes of the random source of the system: for a key, a token or a name.
 pub fn random_bytes(bytes: usize) -> io::Result<Vec<u8>> {
     let mut random = vec![0u8; bytes];
-    // At most 256 bytes in one call.
-    for piece in random.chunks_mut(256) {
-        // SAFETY: the pointer and the length are those of the piece, which lives until the call returns.
-        if unsafe { libc::getentropy(piece.as_mut_ptr().cast(), piece.len()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
+    getrandom::fill(&mut random).map_err(|error| {
+        error
+            .raw_os_error()
+            .map_or_else(|| io::Error::other(error), io::Error::from_raw_os_error)
+    })?;
     Ok(random)
 }
 

@@ -38,7 +38,8 @@ pub fn utc(ms: i64) -> Broken {
 
 /// The moment in the time zone of this process (`TZ`).
 pub fn local(ms: i64) -> Broken {
-    let seconds = ms.div_euclid(1000) as libc::time_t;
+    // The type is that of `localtime_r`: the name `libc::time_t` is deprecated for musl.
+    let seconds = ms.div_euclid(1000) as _;
     // SAFETY: tm is a plain C struct that localtime_r fills; all zeros is a value of it.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: both pointers name a whole value that lives until the call returns.
