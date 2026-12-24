@@ -289,7 +289,7 @@ It holds a list of items joined with dots: `c:KEY` for a panel you closed and `o
 
 ### The test of a rule
 
-A click on a rule of the Rules panel (Targets) opens a popup, a dialog of the browser like the one of a line, with the test of that target. It runs only for ssh, local, command, kubernetes, http, postgres, mysql, sqlite, redis and kafka. The rules of elasticsearch, rabbitmq, mongodb and mcp targets, whose input is not a line of text, are plain text with no button, and their log lines have no `Test this`.
+A click on a rule of the Rules panel (Targets) opens a popup, a dialog of the browser like the one of a line, with the test of that target. It runs only for ssh, local, command, kubernetes, http, postgres, mysql, oracle, cassandra, sqlite, redis and kafka. The rules of elasticsearch, rabbitmq, mongodb and mcp targets, whose input is not a line of text, are plain text with no button, and their log lines have no `Test this`.
 
 1. Type in the monospace field (at most 1,000 characters; a counter such as `912 / 1000` shows from 900). It is labelled `Command`, `Query` or `Request` by the kind, and empty at first, with the examples under it.
 2. After 80 ms without a key the page asks `start` (`POST /api/test`, mode `try`, with the kind label of the page and the target's name; one request at a time, and an answer for a text that has changed since is not shown).
@@ -397,7 +397,7 @@ Pages stand under every table (Overview, Logs and the screen of a target). A lin
 
 It opens on every screen that has the table and for every kind of line: a call, OPENING, UP, READY, DOWN, WARN, STARTED. The popup is a dialog of the browser: it is as wide as 960 pixels or 92% of the screen, at most 85% of the height, the long text scrolls inside it, and on a phone it fills the screen. The page behind it keeps its place and the table does not move (new lines wait until it closes). Its head shows the status in its colour, the duration, the time and a close button (the X). Then come the kind icon, the kind and the name.
 
-The dark block holds only the command, wrapped, with two icon buttons at its right edge, one above the other. The upper one is **Pretty format** (an icon of lines of text); it is on when the popup first opens, and the command is laid out: SQL (postgres, mysql, sqlite) by clause, and JSON bodies (http, elasticsearch, mongodb) indented. Only white space changes, and never inside a string, a quoted name or a comment. A click turns it off and shows the command as it was run; the button keeps its name and tells its state with `aria-pressed`. The choice stays while the page is open (for other lines and other screens) and is forgotten when the page is loaded again. The button is not shown when there is nothing to lay out (other kinds, or a command that is already laid out). The table row always shows the line as it was logged. The copy icon (**Copy what is shown**) copies exactly the text in the block.
+The dark block holds only the command, wrapped, with two icon buttons at its right edge, one above the other. The upper one is **Pretty format** (an icon of lines of text); it is on when the popup first opens, and the command is laid out: SQL (postgres, mysql, oracle, cassandra, sqlite) by clause, and JSON bodies (http, elasticsearch, mongodb) indented. Only white space changes, and never inside a string, a quoted name or a comment. A click turns it off and shows the command as it was run; the button keeps its name and tells its state with `aria-pressed`. The choice stays while the page is open (for other lines and other screens) and is forgotten when the page is loaded again. The button is not shown when there is nothing to lay out (other kinds, or a command that is already laid out). The table row always shows the line as it was logged. The copy icon (**Copy what is shown**) copies exactly the text in the block.
 
 Below it, one line each: the rule, the size (`out 37B, err 0B`), the reason, the reviewer and where it came from; and the button JSON, which copies the record as JSON, with the command as it was run. The popup shows the cells of the line at once, and the whole record when it is read; a line that the server has no record of shows its cells, never nothing. It closes with **Escape**, with the X, or with a click on the dark area outside it; the focus goes back to the row. While it is open, **Tab** stays inside it.
 
@@ -509,7 +509,7 @@ For a line, `verdict` and `ruleAt` are the line's, and the marks come only when 
 
 ### The answer of examples
 
-The answer (200) is `{"ok":true,"examples":{"allowed":[...],"refused":[...]}}`, each list at most 3 of `{"input","ruleAt","rule"}`, `input` in the form that try takes. Only for ssh, local, command, kubernetes, http, postgres, mysql and sqlite.
+The answer (200) is `{"ok":true,"examples":{"allowed":[...],"refused":[...]}}`, each list at most 3 of `{"input","ruleAt","rule"}`, `input` in the form that try takes. Only for ssh, local, command, kubernetes, http, postgres, mysql, oracle, cassandra and sqlite.
 
 <details>
 <summary>Example: the examples of `web1`</summary>

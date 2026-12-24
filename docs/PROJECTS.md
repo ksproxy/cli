@@ -207,7 +207,7 @@ project shop
 - **Order.** The default inventory comes first, then each project by name. A default inventory that does not exist is left out. Targets keep the order of the inventory.
 - **No inventory file at all:** `no inventory — run: ksproxy init`, exit 1.
 - **Usage errors (exit 2):** a word that is not a kind, a second word, an unknown option, or a list of projects such as `--project a,b` (`a list of projects works only with start`; as for every command but `start`, `doctor`, `portforward` and `expose`).
-- **The kinds,** in this order, by the key of the kind: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka`, `cassandra`, `mcp`. A project without any target shows `(no targets)`.
+- **The kinds,** in this order, by the key of the kind: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp`. A project without any target shows `(no targets)`.
 - **The short words** that `ksproxy check` takes also work: `kube`, `es`, `mq`, `pg`, `mongo`.
 - **Errors in the files** give exit code 1 in each case:
   - Without `--project`, a file that cannot be read or is not valid gives one line, `project NAME: ` and the reason. The other projects are still listed.

@@ -123,7 +123,7 @@ The inventory lists your targets by kind, under `targets`:
 - **Strict inventory:** an unknown key is an error, and so is a key written twice in any object of the file, so a typo never drops a restriction. A missing `allow` refuses everything.
 
 <details>
-<summary>The fifteen kinds and their flags</summary>
+<summary>The sixteen kinds and their flags</summary>
 
 Sixteen kinds, one page each ([all pages](docs/README.md#targets-one-page-per-kind)): `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra` and `mcp`. Each has a flag for `ksproxy start` (`--ssh`, `--kube`, `--local`, `--http`, `--command`, `--es`, `--mq`, `--redis`, `--pg`, `--mysql`, `--mongo`, `--kafka`); `sqlite`, `oracle`, `cassandra` and `mcp` have none, so use the picker or `--all`. An `http`, `elasticsearch`, `rabbitmq`, `postgres`, `mysql`, `oracle`, `redis`, `mongodb` or `cassandra` target can sit behind a server (`tunnel`) or use a port forward ([docs/TUNNELS.md](docs/TUNNELS.md)); an `ssh` target can go through other servers (`jumps`).
 

@@ -465,7 +465,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>More about what is shown</summary>
 
-- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql and redis the `to` is the target's address.
+- The `OPENING` entry ends with `, through portforward NAME`. For postgres, mysql, oracle, cassandra and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
 
 </details>

@@ -166,7 +166,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 1. **The inventory is read.** The route is checked: the grammar of `host` and `jumps`, and what the kind refuses without a secret (a mysql target with `"tls": "verify"`). A broken route is an inventory error.
 2. **The first servers open, one at a time,** before the first target that has a route. Each different `host` is opened once, and every target that names it shares that connection. A password is asked once per server.
-3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql, oracle and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
+3. **Then each target:** its service address (`tunnelTo`); for postgres, mysql, oracle, cassandra and mongodb the loopback port; a trial (the kind's own fixed read-only check, such as `select 1`, `PING` or `ping`, once through the tunnel); then the kind's `open`.
 4. **A target that fails is `SKIPPED`** (`FAIL` in `doctor`) with a reason: ssh's failure, the route, the service, or the refusal of the kind, such as the ones under [What each kind does](#what-each-kind-does). When a first server cannot be opened, every target behind it is `SKIPPED` with ssh's failure, usually `ssh exited with code N`.
 5. **While running,** the health check asks the shared connection first ([When the shared connection drops](#when-the-shared-connection-drops)).
 6. **At Ctrl-C,** each target's kind is closed, then its loopback port and its ssh children, then every shared connection. `ksproxy doctor` closes the same things before it removes its temporary folder.
@@ -205,7 +205,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 ## Ports
 
-- **No port is written.** For postgres, mysql, oracle and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
+- **No port is written.** For postgres, mysql, oracle, cassandra and mongodb the client is a program, so `start` listens on `127.0.0.1` with a port that the system chooses in that one step. A client gets only the number `127.0.0.1`, never `localhost`.
 - **No port at all** for `redis`, `http`, `elasticsearch` and `rabbitmq`: ksproxy's own code uses the ssh stream as its socket.
 - **Open only while needed.** The port accepts a connection only while an open, a check or a call of that target is running, and is closed after those calls have ended.
 - **The agent decides how long.** One call can run up to 600 seconds (and a second more before it is given up), and calls can overlap.

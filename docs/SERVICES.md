@@ -91,13 +91,13 @@ Then the call runs, with the limits below, and one entry is written to the audit
 - **`maxOutputKiB`** and **`fileRoots`** are keys of every kind. A service kind accepts and checks `fileRoots`, and nothing reads from it yet ([RULES.md](RULES.md#the-fields)).
 - **A secret's name** (`key` of a `secret` or `env` source, and the value of an old field) is capital letters, digits and `_`, not starting with `KSPROXY_` and not a variable the session needs (`PATH`, `HOME`, `SSH_*` and similar).
 - **A missing secret.** The target is `SKIPPED` with the reason, such as `credentials.password: env SHOP_DB_PASSWORD is not set`, and the other targets still open. For an old field the reason is `<VAR> is not set`.
-- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take a connection string (`credentials.uri`), as `mongodb` does, and `postgres` and `mysql` a user name (`credentials.user`). A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the source and never a part of the string. See [SECRETS.md](SECRETS.md#the-keys-of-each-kind).
+- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take a connection string (`credentials.uri`), as `mongodb` does, and `postgres`, `mysql`, `oracle` and `cassandra` a user name (`credentials.user`). A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the source and never a part of the string. See [SECRETS.md](SECRETS.md#the-keys-of-each-kind).
 - **Headers and plain values.** A secret value is hidden like any credential. `credentials.headers` maps header names to sources (1 to 8), `headers` to plain text (1 to 16). A plain value is not hidden, and one that looks like a secret is refused. Names that make a server or a program do something else than the rule allowed are refused. See the page of each kind.
 
 <details>
 <summary>Connection strings and headers: the forms and the checks</summary>
 
-- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take the whole connection string from one (`credentials.uri`, as `mongodb` does). `postgres` and `mysql` take the user name from one too (`credentials.user`, as `redis` does), so that the inventory holds no login. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md#a-connection-string-and-a-user-name-from-variables) and [redis](kinds/redis.md#a-connection-string-from-a-variable).
+- **A connection string or a user name from a source.** `postgres`, `mysql` and `redis` take the whole connection string from one (`credentials.uri`, as `mongodb` does). `postgres`, `mysql`, `oracle` and `cassandra` take the user name from one too (`credentials.user`, as `redis` does), so that the inventory holds no login. The pages of [postgres](kinds/postgres.md#a-connection-string-and-a-user-name-from-variables), [mysql](kinds/mysql.md#a-connection-string-and-a-user-name-from-variables) and [redis](kinds/redis.md#a-connection-string-from-a-variable).
 - **Headers and plain values.** `http` takes `credentials.headers` (1 to 8), `headers` (1 to 16) and `credentials.scheme` with `credentials.token`. A remote `mcp` target takes `headers` and `credentials.headers`, and a `command` target takes plain texts in `env`. A secret value is hidden like any credential. A plain value is not hidden, and one that looks like a secret is refused: name it in `credentials.headers`, or with a source in `env`. `session.json` and the log hold the names only.
 
 - **A connection string** is read by ksproxy itself, and each part is checked as the written field is checked. A string that cannot be read, or that asks for more TLS than the target gives, skips the target with a text that names the source and never a part of the string. The whole string counts as one secret: when it has more than 128 characters, the end of a call that did not end on its own is cut longer (see [A call that did not end on its own](#the-reply)).
@@ -107,8 +107,8 @@ Then the call runs, with the limits below, and one entry is written to the audit
 
 ### Allow rules
 
-- **Tokens.** `*` is one word (for `postgres`, `mysql` and `sqlite`, one value), `...` the rest and only last, `regex(...)` a pattern on the words joined by single spaces. A rule is words or one `regex(...)`, never both. A `*` never matches a word that starts with `-`. A regex rule is not tried on a command longer than 1000 characters. `\*` is a literal star, written `\\*` in the inventory file. The full table: [RULES.md](RULES.md#rule-tokens).
-- **`"allow": "any"`** is an error for `command`, `postgres`, `mysql`, `sqlite`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps` or `init`). It is accepted for `http`, `elasticsearch`, `rabbitmq` and `redis`: every call that passes the strict reader and the fixed refusals is then allowed. Use a list.
+- **Tokens.** `*` is one word (for `postgres`, `mysql`, `oracle`, `cassandra` and `sqlite`, one value), `...` the rest and only last, `regex(...)` a pattern on the words joined by single spaces. A rule is words or one `regex(...)`, never both. A `*` never matches a word that starts with `-`. A regex rule is not tried on a command longer than 1000 characters. `\*` is a literal star, written `\\*` in the inventory file. The full table: [RULES.md](RULES.md#rule-tokens).
+- **`"allow": "any"`** is an error for `command`, `postgres`, `mysql`, `oracle`, `cassandra`, `sqlite`, `mongodb`, `kafka` and `mcp` targets (and ssh targets with `jumps` or `init`). It is accepted for `http`, `elasticsearch`, `rabbitmq` and `redis`: every call that passes the strict reader and the fixed refusals is then allowed. Use a list.
 
 ### Limits
 
@@ -157,14 +157,14 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 
 - **`sqlite`:** its health check runs `select 1` with `sqlite3` every 30 seconds, on this machine, or with a `tunnel` on the last server, which is one ssh run every 30 seconds over the shared connection (with jumps, a login on every hop after the first server).
 - **`command` with a `ping`:** `start` runs your ping when the target opens and then every `pingEvery` seconds (default 30), and logs `DOWN` with the first line the program printed ([Ping](kinds/command.md#ping)).
-- **`postgres` and `mysql`:** the target connects once when it opens, to ask the server its version, which is the TLS check of `verify` and `require` too (see "The question when the target opens" under [postgres](kinds/postgres.md)).
+- **`postgres`, `mysql`, `oracle` and `cassandra`:** the target connects once when it opens, to ask the server its version, which is the TLS check of `verify` and `require` too (see "The question when the target opens" under [postgres](kinds/postgres.md)).
 - **A target with a `tunnel`** also connects once when it opens, to try its route, and its health check asks its shared connection too ([TUNNELS.md](TUNNELS.md)).
 
 </details>
 
 ### Behind a server
 
-A `postgres`, `mysql`, `oracle`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq` target may have a `tunnel`. `ksproxy start` then reaches the service through that server, and through the `jumps` after it. Write the target as if this machine could reach the service.
+A `postgres`, `mysql`, `oracle`, `cassandra`, `redis`, `mongodb`, `http`, `elasticsearch` or `rabbitmq` target may have a `tunnel`. `ksproxy start` then reaches the service through that server, and through the `jumps` after it. Write the target as if this machine could reach the service.
 
 ```json
 {
@@ -181,14 +181,14 @@ A `postgres`, `mysql`, `oracle`, `redis`, `mongodb`, `http`, `elasticsearch` or 
 - **ksproxy never opens that connection again by itself.** After a real drop run [`ksproxy reconnect`](RECONNECT.md) for one target behind that server, or run `ksproxy start` again.
 - **Kinds that cannot.** `command`, `kafka` and `mcp`: `this kind cannot use a tunnel`. A `sqlite` target may have a tunnel, but it is then read-only only. Details, limits and the exact commands: [TUNNELS.md](TUNNELS.md).
 
-**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql`, `oracle` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](PORTFORWARDS.md#in-short)
+**A portforward** is a named entry in the top-level section `portforwards`. `postgres`, `mysql`, `oracle`, `cassandra` and `redis` write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`; `http`, `elasticsearch`, `rabbitmq` and `mongodb` write it beside their own address, which must be the `to` of the entry. Kinds that cannot use one: `this kind cannot use a portforward`. [TUNNELS.md](PORTFORWARDS.md#in-short)
 
 <details>
 <summary>The tunnel limit, `sqlite` and the portforward in full</summary>
 
 - **Limit.** One target may hold at most 6 of the 8 connections with jumps over one shared connection.
 - **`sqlite`.** A `sqlite` target may have a `tunnel` too, but `sqlite3` then runs on the last server, and the target is read-only only ([sqlite](kinds/sqlite.md)).
-A `postgres`, `mysql`, `oracle` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`credentials.uri`).
+A `postgres`, `mysql`, `oracle`, `cassandra` or `redis` target may write `"portforward": "NAME"` in place of `host`, `port` and `tunnel`. An `http`, `elasticsearch`, `rabbitmq` or `mongodb` target may write it beside its own address, which must be the `to` of the entry. So must the server of a connection string (`credentials.uri`).
 
 - **The entry** is in the top-level section `portforwards`. It reaches the service through ssh, as a `tunnel` does, or through a Kubernetes cluster: through a target of the file, or through a new server or cluster. Several targets may use one entry.
 - **Kinds that cannot.** `ssh`, `kubernetes`, `local`, `command`, `sqlite`, `kafka` and `mcp`: `this kind cannot use a portforward`. See [The portforwards section](PORTFORWARDS.md#in-short).
