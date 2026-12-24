@@ -381,3 +381,66 @@ async fn a_client_that_ended_before_the_first_bytes_passed_gets_the_whole_answer
     let relay = open_with(to, hello(Arc::default(), 9)).await.expect("open");
     assert_eq!(ping(relay.port()).await, b"Pping");
 }
+
+/// A server that takes the first bytes of the client and ends: with `reset`, by a reset of the connection.
+async fn ending(reset: bool) -> u16 {
+    let listener = TcpListener::bind((HOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            if reset {
+                // What is not read when the socket closes makes the system reset the connection.
+                socket.read_exact(&mut [0; 1]).await.ok();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            } else {
+                assert!(socket.read(&mut [0; 16 * 1024]).await.is_ok_and(|read| read > 0));
+                socket.shutdown().await.ok();
+                socket.read_to_end(&mut Vec::new()).await.ok();
+            }
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_connection_that_is_cut_in_the_handshake_is_said_in_the_words_of_node() {
+    for (reset, said) in [
+        (
+            false,
+            "Client network socket disconnected before secure TLS connection was established",
+        ),
+        (true, "read ECONNRESET"),
+    ] {
+        let failed = open(to(ending(reset).await, never())).await.map(drop);
+        assert_eq!(
+            failed,
+            Err(Failed::Refused {
+                error: said.to_owned(),
+                no_tls: false
+            })
+        );
+    }
+}
+
+#[test]
+fn a_server_that_is_not_reached_is_named_by_its_address_as_node_names_it() {
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let said = |code, addresses: &[IpAddr]| not_reached(code, "db1.example.com", addresses, 9042);
+    let one = [ip("192.0.2.1")];
+    assert_eq!(
+        said(Some("ECONNREFUSED"), &one).as_deref(),
+        Some("connect ECONNREFUSED 192.0.2.1:9042")
+    );
+    assert_eq!(
+        said(Some("ETIMEDOUT"), &[one[0], one[0]]).as_deref(),
+        Some("connect ETIMEDOUT 192.0.2.1:9042")
+    );
+    let two = [ip("192.0.2.1"), ip("192.0.2.2")];
+    assert_eq!(said(Some("ECONNREFUSED"), &two).as_deref(), Some("ECONNREFUSED"));
+    assert_eq!(
+        said(Some("ENOTFOUND"), &[]).as_deref(),
+        Some("getaddrinfo ENOTFOUND db1.example.com")
+    );
+    assert_eq!(said(None, &one), None);
+}

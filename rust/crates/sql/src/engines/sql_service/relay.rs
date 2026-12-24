@@ -7,6 +7,7 @@ use ksp_base::http::tls::{RelayRoots, connect_relay};
 use ksp_base::js;
 use ksp_base::traits::{Boxed, Duplex};
 use std::io;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
@@ -90,29 +91,46 @@ fn words(error: &io::Error, name: &str) -> String {
         Some("INVALID_PURPOSE") => "unsuitable certificate purpose",
         Some("PATH_LENGTH_EXCEEDED") => "path length constraint exceeded",
         Some("ERR_TLS_CERT_ALTNAME_INVALID") => {
-            let kind = if name.parse::<std::net::IpAddr>().is_ok() {
-                "IP"
-            } else {
-                "Host"
-            };
+            let kind = if name.parse::<IpAddr>().is_ok() { "IP" } else { "Host" };
             return format!("Hostname/IP does not match certificate's altnames: {kind}: {name}");
+        }
+        Some("ECONNRESET") => "read ECONNRESET",
+        _ if error.kind() == io::ErrorKind::UnexpectedEof => {
+            "Client network socket disconnected before secure TLS connection was established"
         }
         _ => return error.to_string(),
     };
     said.to_owned()
 }
 
+/// What Node says of a connection that could not be made to these addresses of `name`: the code and the address; of
+/// a name with several addresses the code alone, as its error has no message.
+fn not_reached(code: Option<&str>, name: &str, addresses: &[IpAddr], port: u16) -> Option<String> {
+    let code = code?;
+    if matches!(code, "ENOTFOUND" | "EAI_AGAIN") {
+        return Some(format!("getaddrinfo {code} {name}"));
+    }
+    let mut each = addresses.iter().collect::<Vec<_>>();
+    each.dedup();
+    Some(match each[..] {
+        [one] => format!("connect {code} {one}:{port}"),
+        [] => format!("connect {code} {name}:{port}"),
+        _ => code.to_owned(),
+    })
+}
+
 /// A connection to the address, or the words of Node for why there is none.
 async fn reach(address: &str, port: u16) -> Result<TcpStream, Failed> {
-    connect_tcp(address, port).await.map_err(|error| {
-        let code = code_of(&error).map(str::to_owned);
-        let error = match code.as_deref() {
-            Some("ENOTFOUND" | "EAI_AGAIN") => format!("getaddrinfo {} {address}", code.unwrap_or_default()),
-            Some(code) => format!("connect {code} {address}:{port}"),
-            None => error.to_string(),
-        };
-        Failed::Refused { error, no_tls: false }
-    })
+    match connect_tcp(address, port).await {
+        Ok(connected) => Ok(connected),
+        Err(error) => {
+            let found = tokio::net::lookup_host((address, port)).await;
+            let found: Vec<IpAddr> = found.map(|all| all.map(|one| one.ip()).collect()).unwrap_or_default();
+            let said = not_reached(code_of(&error), address, &found, port);
+            let error = said.unwrap_or_else(|| error.to_string());
+            Err(Failed::Refused { error, no_tls: false })
+        }
+    }
 }
 
 /// The handshake of one connection, `name` for the message of a failure.
