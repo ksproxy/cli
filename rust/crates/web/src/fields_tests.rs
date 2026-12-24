@@ -33,6 +33,7 @@ fn object(value: &Value) -> Option<Object> {
 fn item(kind: &str, target: Value, raw: Value) -> Item {
     Item {
         kind: kind.into(),
+        base: None,
         target: object(&target),
         raw: object(&raw),
         forward: None,
@@ -70,11 +71,8 @@ fn connection() -> Vec<String> {
 fn recorded(value: &Value) -> Item {
     let value = plain(value);
     Item {
-        kind: value["base"]
-            .as_str()
-            .or(value["kind"].as_str())
-            .unwrap_or_default()
-            .into(),
+        kind: value["kind"].as_str().unwrap_or_default().into(),
+        base: value["base"].as_str().map(str::to_owned),
         target: object(&value["target"]),
         raw: object(&value["raw"]),
         forward: value["forward"].as_str().map(str::to_owned),
@@ -844,10 +842,10 @@ fn the_defaults_of_the_three_kinds_and_of_ping_are_left_out() {
 
 #[test]
 fn the_fields_rules_and_json_of_an_own_target_are_those_of_a_command_target() {
-    // The kind of the item is the one whose fields it has: command for an own kind.
     let target = json!({"name": "shop-eu", "program": "shopctl", "args": [], "env": {"SHOP_TOKEN": "SHOP_TOKEN_EU"},
         "description": "eu", "allow": ["orders list", "orders show *"], "block": []});
-    let own = item("command", target, Value::Null);
+    let mut own = item("shop", target, Value::Null);
+    own.base = Some("command".into());
     assert_eq!(rows(&own), ["env.SHOP_TOKEN=SHOP_TOKEN_EU", "description=eu"]);
     assert_eq!(rules_of(&own).unwrap().allow, ["orders list", "orders show *"]);
     assert_eq!(json_of(&own, None)["program"], "[hidden]");

@@ -116,7 +116,7 @@ pub(crate) fn items_of(kinds: &Kinds, project: &Project) -> Vec<WatchedItem> {
             rules: rules_of(&target.item),
             json: json_of(&target.item, written.as_ref()),
         };
-        let key = format!("{}:{name}", labelled(kinds, &target.kind, target.own.as_ref()));
+        let key = format!("{}:{name}", labelled(kinds, &target.item.kind, target.own.as_ref()));
         match items.iter_mut().find(|item| item.key == key) {
             Some(item) => *item = WatchedItem { key, at, settings },
             None => items.push(WatchedItem { key, at, settings }),
@@ -227,7 +227,7 @@ pub(crate) fn target_lines(kinds: &Kinds, w: &Watched) -> Vec<Value> {
         let name = target.name.as_deref().unwrap_or_default();
         lines.push(line_of(
             &item.key,
-            labelled(kinds, &target.kind, target.own.as_ref()),
+            labelled(kinds, &target.item.kind, target.own.as_ref()),
             name,
             Some((item, target)),
         ));
@@ -325,8 +325,8 @@ fn route_passwords(kinds: &Kinds, inventory: &Inventory, w: &Watched) -> Vec<Rou
         };
         let name = target.name.as_deref().unwrap_or_default();
         take(
-            inventory.route(&target.kind, name),
-            labelled(kinds, &target.kind, target.own.as_ref()),
+            inventory.route(&target.item.kind, name),
+            labelled(kinds, &target.item.kind, target.own.as_ref()),
             name,
         );
     }
@@ -398,7 +398,7 @@ pub(crate) fn secrets_line_of(kinds: &Kinds, w: &Watched, own: bool, told: Optio
         else {
             continue;
         };
-        let Some(kind) = kinds.by_key(&target.item.kind) else {
+        let Some(kind) = kinds.by_key(target.item.base.as_deref().unwrap_or(&target.item.kind)) else {
             continue;
         };
         let used = kind.secrets(fields);
@@ -416,7 +416,7 @@ pub(crate) fn secrets_line_of(kinds: &Kinds, w: &Watched, own: bool, told: Optio
             let whole = files.chain(tunnel).any(|file| file == reference.as_str());
             if let Some(item) = secret(&mut secrets, secret_name, Some(reference), whole) {
                 item.used_by
-                    .push(json!({"kind": labelled(kinds, &target.kind, target.own.as_ref()), "name": name}));
+                    .push(json!({"kind": labelled(kinds, &target.item.kind, target.own.as_ref()), "name": name}));
             }
         }
     }

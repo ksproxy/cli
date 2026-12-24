@@ -70,10 +70,8 @@ fn own_of(kind: &dyn Kind) -> Option<Own> {
 /// A target of a project: a valid one, or an entry of a file that is not valid as it is written.
 pub(crate) struct Target {
     pub name: Option<String>,
-    /// The key of its kind.
-    pub kind: String,
     pub own: Option<Own>,
-    /// The kind whose fields it has, the validated target or the raw entry, and the portforward entry that it uses.
+    /// Its kind, the validated target or the raw entry, and the portforward entry that it uses.
     pub item: Item,
     /// Whether the target opens through a first server.
     pub tunnel: bool,
@@ -127,10 +125,10 @@ fn raw_targets(kinds: &Kinds, file: &str) -> Vec<Target> {
                     .get("name")
                     .and_then(Value::as_str)
                     .map(|name| clip(name, MAX_NAME)),
-                kind: key.into(),
                 own: own_of(kind),
                 item: Item {
-                    kind: kind.base_key().into(),
+                    kind: key.into(),
+                    base: own_of(kind).map(|own| own.base),
                     target: None,
                     raw: Some(entry.clone()),
                     forward: None,
@@ -180,7 +178,7 @@ fn read_project(kinds: &Kinds, env: &Env, name: Option<&str>, previous: Option<&
     // file changed in between, is none, and the page falls back to the validated target.
     let mut entries: HashMap<(String, Option<String>), Object> = raw_targets(kinds, &project.file)
         .into_iter()
-        .filter_map(|one| Some(((one.kind, one.name), one.item.raw?)))
+        .filter_map(|one| Some(((one.item.kind, one.name), one.item.raw?)))
         .collect();
     for kind in inventory.kinds(kinds).iter() {
         let key = kind.names().key;
@@ -189,10 +187,10 @@ fn read_project(kinds: &Kinds, env: &Env, name: Option<&str>, previous: Option<&
             let name = target.get("name").and_then(Value::as_str).unwrap_or_default();
             project.targets.push(Target {
                 name: Some(name.to_owned()),
-                kind: key.into(),
                 own: own_of(kind),
                 item: Item {
-                    kind: kind.base_key().into(),
+                    kind: key.into(),
+                    base: own_of(kind).map(|own| own.base),
                     target: Some(target.clone()),
                     raw: None,
                     forward: inventory.forward_of_target(key, name).map(str::to_owned),
@@ -315,7 +313,7 @@ fn may_tunnel_later(kinds: &Kinds, tally: &Tally, project: &Project) -> bool {
         .filter_map(|target| {
             let label = match &target.own {
                 Some(own) => own.label.as_str(),
-                None => kinds.by_key(&target.kind)?.names().label,
+                None => kinds.by_key(&target.item.kind)?.names().label,
             };
             Some(format!("{label}:{}", target.name.as_deref()?))
         })
@@ -712,7 +710,7 @@ fn targets_of(file: &SessionFile, tally: &Tally, project: &Project) -> Vec<Targe
     let in_file: HashMap<(&str, &str), &Object> = project
         .targets
         .iter()
-        .filter_map(|t| Some(((t.kind.as_str(), t.name.as_deref()?), t.item.target.as_ref()?)))
+        .filter_map(|t| Some(((t.item.kind.as_str(), t.name.as_deref()?), t.item.target.as_ref()?)))
         .collect();
     file.subjects
         .iter()
@@ -838,7 +836,6 @@ impl Project {
     pub(crate) fn copied(&self, error: &str) -> Project {
         let targets = self.targets.iter().map(|t| Target {
             name: t.name.clone(),
-            kind: t.kind.clone(),
             own: t.own.clone(),
             item: t.item.clone(),
             tunnel: t.tunnel,
@@ -860,12 +857,12 @@ impl Project {
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
         let targets = value["targets"].as_array().unwrap().iter().map(|t| Target {
             name: text(t, "name"),
-            kind: text(t, "kind").unwrap(),
             own: text(t, "label")
                 .zip(text(t, "base"))
                 .map(|(label, base)| Own { label, base }),
             item: Item {
-                kind: text(t, "base").or_else(|| text(t, "kind")).unwrap(),
+                kind: text(t, "kind").unwrap(),
+                base: text(t, "base"),
                 target: t["target"].as_object().cloned(),
                 raw: t["raw"].as_object().cloned(),
                 forward: text(t, "forward"),

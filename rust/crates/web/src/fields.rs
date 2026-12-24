@@ -9,8 +9,10 @@ use serde_json::Value;
 /// A target as `fields_of` reads it: the `item` of src/web/data.js, without what these two do not read.
 #[derive(Clone)]
 pub struct Item {
-    /// The key of the kind whose fields the target has: command for one of an own kind (`baseOfItem`).
+    /// The key of the kind.
     pub kind: String,
+    /// The kind whose fields it has, for a target of an own kind: command.
+    pub base: Option<String>,
     /// The validated target; None for an entry of a file that is not valid.
     pub target: Option<Object>,
     /// The entry as the file has it, when `target` is None.
@@ -331,12 +333,17 @@ fn names_tls_beside_string(name: &str, target: &Object) -> bool {
     name == TLS && target.contains_key("uriEnv") && target.get("tlsNamed") == Some(&Value::Bool(true))
 }
 
+// The kind whose fields a target has (`baseOfItem`).
+fn base_of(item: &Item) -> &str {
+    item.base.as_deref().unwrap_or(&item.kind)
+}
+
 /// `fieldsOf`: the fields of the lists that a target has, in its order, then its portforward. An entry of a file that is
 /// not valid gives each field of the lists that it has as `set`.
 pub fn fields_of(item: &Item) -> Vec<Field> {
     let Some(target) = &item.target else {
         let names = item.raw.iter().flat_map(Object::keys);
-        let shown = names.filter_map(|name| Some((name, format_of(&item.kind, name)?)));
+        let shown = names.filter_map(|name| Some((name, format_of(base_of(item), name)?)));
         return shown
             .map(|(name, format)| row(if matches!(format, Format::Scheme) { TLS } else { name }, None))
             .collect();
@@ -349,10 +356,10 @@ pub fn fields_of(item: &Item) -> Vec<Field> {
     }
     let mut out = Vec::new();
     for (name, value) in &entries {
-        let Some(format) = format_of(&item.kind, name) else {
+        let Some(format) = format_of(base_of(item), name) else {
             continue;
         };
-        if names_tls_beside_string(name, target) || !is_default(value, default_of(&item.kind, name, target)) {
+        if names_tls_beside_string(name, target) || !is_default(value, default_of(base_of(item), name, target)) {
             rows_of(format, name, value, &mut out);
         }
     }
@@ -405,7 +412,7 @@ pub(crate) fn json_of(item: &Item, written: Option<&Value>) -> Value {
         ("allow", _, Some(rules)) => rules.allow.clone().into(),
         ("block", _, Some(rules)) => rules.block.clone().into(),
         ("credentials", Some(_), _) => sources(value, room, 1),
-        (_, Some(_), _) => match written_format(&item.kind, key) {
+        (_, Some(_), _) => match written_format(base_of(item), key) {
             Some(format) => json_value(format, value, room, 1),
             None => hide(value, room, 1),
         },

@@ -946,11 +946,11 @@ async fn a_target_of_each_kind_only_fields_rules_names_and_states_leave() {
     let records: Vec<Value> = shop
         .targets
         .iter()
-        .filter(|t| t.kind != "mcp")
+        .filter(|t| t.item.kind != "mcp")
         .map(|t| {
             with(
                 Value::Object(t.item.target.clone().unwrap()),
-                json!({"kind": t.kind, "state": "up", "extra": MARK}),
+                json!({"kind": t.item.kind, "state": "up", "extra": MARK}),
             )
         })
         .collect();

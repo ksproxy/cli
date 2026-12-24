@@ -402,7 +402,7 @@ impl State {
         let key = format!("{label}:{name}");
         let of_file = w.watched.items.iter().find(|item| item.key == key);
         match of_file.and_then(|item| w.watched.project.targets.get(item.at)) {
-            Some(target) => Some(target.kind.clone()),
+            Some(target) => Some(target.item.kind.clone()),
             None => w.live.get(&key).map(|live| live.kind.clone()),
         }
     }
@@ -604,9 +604,9 @@ fn count(shared: &Shared, sent: &mut Sent, w: &mut Entry, entry: &Object, cells:
     };
     let rules = item.and_then(|item| item.settings.rules.as_ref());
     let of_file = item.and_then(|item| w.watched.project.targets.get(item.at));
-    let version = of_file.and_then(|target| target_rules_id(&target.kind, target.item.target.as_ref()?));
+    let version = of_file.and_then(|target| target_rules_id(&target.item.kind, target.item.target.as_ref()?));
     let text_at = |one: &Object| {
-        let kind = &of_file?.kind;
+        let kind = &of_file?.item.kind;
         let own = paths::with_project(&shared.env, w.name());
         let part = |name: &str| one.get(name).unwrap_or(&Value::Null);
         let find = rule_lookup(Arc::clone(&shared.kinds), &own);
