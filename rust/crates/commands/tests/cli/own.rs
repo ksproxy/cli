@@ -176,7 +176,10 @@ async fn every_sample_call_of_the_page_of_own_kinds_is_decided_as_the_page_says(
     let mut count = 0;
     let parts = page.split("\n**Read").skip(1);
     for part in parts {
-        let inventory = part.split("```json\n").nth(1).and_then(|block| block.split("\n```").next());
+        let inventory = part
+            .split("```json\n")
+            .nth(1)
+            .and_then(|block| block.split("\n```").next());
         let world = shop_world();
         world.put("cfg/inventory.json", inventory.unwrap());
         for line in part.lines() {
