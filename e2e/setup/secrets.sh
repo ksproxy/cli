@@ -233,8 +233,7 @@ for name in mssql mssql-forced; do
   cert "$name" rsa
 done
 cp "$work/ca.crt" "$out/runner/ca.crt"
-# The certificate of the Oracle listener, with an RSA key, in the PKCS#12 file that the database makes its wallet of; and
-# a CA that signed none of the certificates, which must not verify it.
+# The certificate of the Oracle listener, with an RSA key, in the PKCS#12 file that the database makes its wallet of.
 openssl req -newkey rsa:2048 -nodes -subj '/CN=oracle' -keyout "$work/oracle.key" -out "$work/oracle.csr" 2>/dev/null
 printf '%s\n' 'subjectAltName=DNS:oracle' 'basicConstraints=critical,CA:FALSE' \
   'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' > "$work/oracle.ext"
@@ -242,8 +241,6 @@ openssl x509 -req -in "$work/oracle.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key
   -extfile "$work/oracle.ext" -out "$work/oracle.crt" 2>/dev/null
 openssl pkcs12 -export -inkey "$work/oracle.key" -in "$work/oracle.crt" -certfile "$work/ca.crt" \
   -passout "file:$out/oracle/wallet_password" -out "$out/oracle/ewallet.p12"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj '/CN=another CA' \
-  -addext basicConstraints=critical,CA:TRUE -keyout "$work/other-ca.key" -out "$out/runner/other-ca.crt" 2>/dev/null
 # A CA that signed nothing, for the target ms-bad-ca.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=other CA' -addext basicConstraints=critical,CA:TRUE \
   -keyout "$work/other_ca.key" -out "$out/runner/other_ca.crt" 2>/dev/null
