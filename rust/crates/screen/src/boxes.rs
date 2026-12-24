@@ -22,6 +22,26 @@ fn clean(text: &str) -> String {
     sanitize_for_terminal(text)
 }
 
+// The events of a line that says UP or DOWN: start ends it after that word without -v, so the box says the rest.
+const STATE_EVENTS: [&str; 3] = ["target_up", "target_recovered", "target_down"];
+
+// The lines of a row that is no call: its whole text, and for a row of an UP or DOWN line the reason, the text that -v
+// prints behind the word, when the row does not end with it.
+fn text_lines(row: &Row, fields: Option<&Fields>) -> Vec<String> {
+    let text = js::trim(&clean(&row.text)).to_owned();
+    let event = row.entry.as_ref().and_then(|entry| entry.get("event"));
+    let stated = event
+        .and_then(Value::as_str)
+        .is_some_and(|event| STATE_EVENTS.contains(&event));
+    // A row of start -v ends with the reason, unless it was cut.
+    let reason = fields
+        .filter(|fields| stated && !text.ends_with(js::trim(&clean(&fields.command))))
+        .map(|fields| &*fields.command);
+    let mut lines = vec![text];
+    field(&mut lines, "reason", reason.unwrap_or_default());
+    lines
+}
+
 // "name: value", empty values left out.
 fn field(lines: &mut Vec<String>, name: &str, value: &str) {
     if !value.is_empty() {
@@ -81,8 +101,9 @@ fn call_lines(entry: &Object, fields: &Fields, kinds: &Kinds, rule_text: Option<
 }
 
 /// The box of a row: its id, time, kind and name as the title; for a call its status (word, exit code, duration),
-/// command, rule, review reason, refusal reason and sizes; for any other row its whole text. A STARTED row shows what
-/// it has so far. `several`: the run has several projects.
+/// command, rule, review reason, refusal reason and sizes; for any other row its whole text, and for a row of an UP or
+/// DOWN line the reason when the row does not end with it. A STARTED row shows what it has so far. `several`: the run has
+/// several projects.
 pub fn row_box(row: &Row, kinds: &Kinds, several: bool, rule_text: Option<&RuleText>) -> Content {
     let fields = row.entry.as_ref().or(row.said.as_ref()).and_then(|source| {
         let options = FieldOptions {
@@ -109,7 +130,7 @@ pub fn row_box(row: &Row, kinds: &Kinds, several: bool, rule_text: Option<&RuleT
     });
     let lines = match (call, &fields) {
         (Some(entry), Some(fields)) => call_lines(entry, fields, kinds, rule_text),
-        _ => vec![js::trim(&clean(&row.text)).to_owned()],
+        _ => text_lines(row, fields.as_ref()),
     };
     Content { title, lines }
 }

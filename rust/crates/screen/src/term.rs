@@ -44,9 +44,9 @@ const PASTE_ON: &str = "\u{1b}[?2004h";
 const PASTE_OFF: &str = "\u{1b}[?2004l";
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen.
 const LEAVE_FULL: &str = "\u{1b}[0m\u{1b}[?2004l\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l";
-// The only codes that a row may hold: the reset, reverse video, the three colours of a status and the two of a key of
-// the keys bar. Any other CSI is dropped whole.
-const CODES: [&str; 7] = ["0", "7", "31", "32", "33", "1;36", "1;31"];
+// The only codes that a row may hold: the reset, dim, reverse video, the three colours of a status and the two of a key
+// of the keys bar. Any other CSI is dropped whole.
+const CODES: [&str; 8] = ["0", "2", "7", "31", "32", "33", "1;36", "1;31"];
 const EMOJI_FORM: char = '\u{fe0f}';
 
 // The CSI sequence that the text starts with: ESC [, parameters, intermediates and a final sign.

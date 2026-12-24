@@ -119,6 +119,8 @@ fn fit_row_cuts_at_the_columns_and_keeps_only_known_codes() {
     let keys = "\u{1b}[1;36mv\u{1b}[0m \u{1b}[1;31mq\u{1b}[0m";
     assert_eq!(fit_row(keys, 3), keys);
     assert_eq!(fit_row("\u{1b}[1ma\u{1b}[36mb\u{1b}[1;32mc\u{1b}[36;1md", 10), "abcd");
+    // The dimmed screen behind a box.
+    assert_eq!(fit_row("\u{1b}[2mab\u{1b}[0m", 2), "\u{1b}[2mab\u{1b}[0m");
     assert_eq!(fit_row("ab\u{4e2d}", 3), "ab");
     assert_eq!(fit_row("a\u{4e2d}", 3), "a\u{4e2d}");
     assert_eq!(fit_row("e\u{fe0f}", 1), "e");
