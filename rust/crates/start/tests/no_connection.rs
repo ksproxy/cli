@@ -452,6 +452,7 @@ fn every_kind_has_a_case() {
         "mongodb",
         "kafka",
         "mcp",
+        "mssql",
     ];
     assert_eq!(kinds, cases);
 }
@@ -773,6 +774,25 @@ async fn mysql() {
 
 // The whole connection from a variable, with and without a route, and only the user from one. The password of one string
 // is short, and an option of it is not used.
+#[tokio::test(flavor = "multi_thread")]
+async fn mssql() {
+    let mut case = Case::new();
+    case.set("NC_PASSWORD", SECRET);
+    case.set("KSPROXY_SQLCMD", format!("{FIXTURES}/fake-sqlcmd.js"));
+    let ms = with(
+        json!({ "name": "ms", "host": HOST, "port": PORT, "database": DB, "user": USER, "passwordEnv": "NC_PASSWORD", "tunnel": case.route() }),
+        sql_rules,
+    );
+    let writes = json!({ "name": "msw", "host": HOST, "port": PORT, "database": DB, "user": USER, "passwordEnv": "NC_PASSWORD",
+        "tls": "require", "readOnly": false, "allow": ["select ...", "delete from x"] });
+    case.put("mssql", json!([ms, writes]));
+    let expect = Expect {
+        opening: vec!["ms", "msw"],
+        ..Expect::default()
+    };
+    check("mssql", case, expect).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn postgres_from_one_string() {
     let mut case = Case::new();
