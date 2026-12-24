@@ -1480,7 +1480,7 @@ async fn a_paste_goes_into_a_secret_or_a_search_and_nowhere_else() {
     assert!(text_of(answer).await == typed("pa ste"));
     let long = ask(&turns(&w), "secret: ", None);
     w.settle().await;
-    w.keys(&[Key::Paste("x".repeat(65536)), Key::Paste("y".into()), Key::Enter]);
+    w.keys(&[Key::Paste("x".repeat(65536).into()), Key::Paste("y".into()), Key::Enter]);
     let Typed::Text(got) = text_of(long).await else {
         panic!("no answer");
     };
@@ -1495,7 +1495,12 @@ async fn a_paste_goes_into_a_secret_or_a_search_and_nowhere_else() {
 async fn a_search_is_cut_at_200_units() {
     let mut w = fixture();
     w.ready();
-    w.keys(&[Key::Sign('/'), Key::Paste("a".repeat(300)), Key::Sign('b'), Key::Space]);
+    w.keys(&[
+        Key::Sign('/'),
+        Key::Paste("a".repeat(300).into()),
+        Key::Sign('b'),
+        Key::Space,
+    ]);
     assert_eq!(lock(&w.core().ui).state.search.len(), 200);
 }
 

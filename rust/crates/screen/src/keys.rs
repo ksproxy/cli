@@ -2,8 +2,111 @@
 //! keeps the state between two chunks and owns the timer of a lone esc.
 
 use std::fmt;
+use std::hint::black_box;
+use std::ops::Deref;
 
 use ksp_base::js;
+use ksp_secrets::cleared::Cleared;
+
+/// A text that can be a secret: a paste, or what was typed for a hidden question. Its drop overwrites the whole of its
+/// buffer. One that is filled gets its room first (`with_room`), as a buffer that grows leaves the old one behind.
+#[derive(Default, PartialEq, Eq)]
+pub struct Hidden(String);
+
+impl Hidden {
+    pub fn with_room(bytes: usize) -> Hidden {
+        Hidden(String::with_capacity(bytes))
+    }
+
+    pub fn push(&mut self, sign: char) {
+        self.room(sign.len_utf8());
+        self.0.push(sign);
+    }
+
+    pub fn push_str(&mut self, text: &str) {
+        self.room(text.len());
+        self.0.push_str(text);
+    }
+
+    // Grows into a new buffer, and the old one is overwritten.
+    fn room(&mut self, more: usize) {
+        let needed = self.0.len() + more;
+        if needed > self.0.capacity() {
+            let mut grown = String::with_capacity(needed.max(2 * self.0.capacity()));
+            grown.push_str(&self.0);
+            drop(Hidden(std::mem::replace(&mut self.0, grown)));
+        }
+    }
+
+    pub fn pop(&mut self) {
+        self.0.pop();
+    }
+}
+
+impl fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("***")
+    }
+}
+
+impl PartialEq<&str> for Hidden {
+    fn eq(&self, text: &&str) -> bool {
+        self.0 == *text
+    }
+}
+
+impl Clone for Hidden {
+    fn clone(&self) -> Hidden {
+        Hidden(self.0.clone())
+    }
+}
+
+impl Deref for Hidden {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for Hidden {
+    fn from(text: &str) -> Hidden {
+        Hidden(text.to_owned())
+    }
+}
+
+impl From<String> for Hidden {
+    fn from(text: String) -> Hidden {
+        Hidden(text)
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        let mut bytes = std::mem::take(&mut self.0).into_bytes();
+        // Also what lies past the end, of a sign that was taken off; no new buffer.
+        bytes.resize(bytes.capacity(), 0);
+        drop(Cleared::new(bytes));
+    }
+}
+
+// The signs of a chunk, overwritten when they are dropped.
+struct Signs(Vec<char>);
+
+impl Signs {
+    fn of(before: &str, text: &str) -> Signs {
+        let mut signs = Vec::with_capacity(before.len() + text.len());
+        signs.extend(before.chars().chain(text.chars()));
+        Signs(signs)
+    }
+}
+
+impl Drop for Signs {
+    fn drop(&mut self) {
+        self.0.fill('\0');
+        black_box(&mut self.0);
+    }
+}
 
 /// A key of the input. A typed sign can be part of a secret: `Debug` hides it, and the text of a paste.
 #[derive(Clone, PartialEq, Eq)]
@@ -26,15 +129,15 @@ pub enum Key {
     /// A typed sign, one code point.
     Sign(char),
     /// The text of a bracketed paste, with no control sign.
-    Paste(String),
+    Paste(Hidden),
 }
 
 /// What waits between two chunks: the start of a sequence, and a paste that is open.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct State {
-    pub pending: String,
+    pub pending: Hidden,
     pub paste: bool,
-    pub text: String,
+    pub text: Hidden,
 }
 
 impl fmt::Debug for Key {
@@ -67,7 +170,7 @@ impl fmt::Debug for State {
         write!(
             f,
             "State {{ pending: {:?}, paste: {}, text: *** }}",
-            self.pending, self.paste
+            &*self.pending, self.paste
         )
     }
 }
@@ -201,12 +304,15 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
     if state.paste && text == CTRL_C {
         return (vec![Key::CtrlC], State::default());
     }
-    let signs: Vec<char> = state.pending.chars().chain(text.chars()).collect();
+    let chunk = Signs::of(&state.pending, text);
+    let signs = &chunk.0;
     let mut keys = Vec::new();
     let mut paste = state.paste;
-    let mut pasted = state.text.clone();
+    let room = state.text.len() + text.len();
+    let mut pasted = Hidden::with_room(room);
+    pasted.push_str(&state.text);
     let mut length = js::len(&pasted);
-    let mut pending = String::new();
+    let mut pending = Hidden::default();
     let mut at = 0;
     while let Some(&sign) = signs.get(at) {
         if sign != ESC {
@@ -220,22 +326,28 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
             at += 1;
             continue;
         }
-        match sequence_at(&signs, at) {
+        match sequence_at(signs, at) {
             Sequence::Waits => {
                 let rest = signs.get(at..).unwrap_or_default();
                 // A start that waits longer than the limit is dropped whole.
                 if rest.iter().map(|sign| sign.len_utf16()).sum::<usize>() <= MAX_SEQUENCE {
-                    pending = rest.iter().collect();
+                    pending = Hidden::with_room(4 * rest.len());
+                    rest.iter().for_each(|sign| pending.push(*sign));
                 }
                 break;
             }
             Sequence::Mark { end, starts } => {
                 paste = starts;
                 // The end of a paste gives its text as one key; the start of one starts it anew.
-                if !paste && !pasted.is_empty() {
-                    keys.push(Key::Paste(std::mem::take(&mut pasted)));
+                let next = if paste {
+                    Hidden::with_room(room)
+                } else {
+                    Hidden::default()
+                };
+                let done = std::mem::replace(&mut pasted, next);
+                if !paste && !done.is_empty() {
+                    keys.push(Key::Paste(done));
                 }
-                pasted.clear();
                 length = 0;
                 at = end;
             }
@@ -260,12 +372,12 @@ pub fn read_keys(text: &str, state: &State) -> (Vec<Key>, State) {
 /// The end of the wait for a next sign: a lone esc that waits is esc, unless a paste is open; any other start of a
 /// sequence is dropped. A paste stays open: only its end mark ends it.
 pub fn flush_keys(state: &State) -> (Vec<Key>, State) {
-    let esc = state.pending == "\u{1b}" && !state.paste;
+    let esc = &*state.pending == "\u{1b}" && !state.paste;
     let keys = if esc { vec![Key::Esc] } else { Vec::new() };
     (
         keys,
         State {
-            pending: String::new(),
+            pending: Hidden::default(),
             paste: state.paste,
             text: state.text.clone(),
         },

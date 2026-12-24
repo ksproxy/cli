@@ -18,6 +18,7 @@ use ksp_base::refs::not_set_name;
 use ksp_base::text::sanitize_for_terminal;
 use ksp_base::traits::{Boxed, Kinds, OwnerTerminal, Stop, Turn, Typed, stopped};
 use ksp_base::{Env, Object, js};
+use ksp_secrets::cleared::clear_value;
 use ksp_secrets::terminal::{Console, Keys, cancel_scope, within_cancel_scope};
 use ksp_start::input::Input;
 use ksp_start::io::{Io, Stream};
@@ -34,7 +35,7 @@ use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 
 use crate::boxes::{Content, row_box, target_box};
 use crate::connect::connect_lines;
-use crate::keys::Key;
+use crate::keys::{Hidden, Key};
 use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target};
 use crate::term::{End, Phase, Term};
 use crate::view::{KEY, RESET, box_over, screen_lines, wrap_text};
@@ -130,10 +131,19 @@ struct Project {
     item: ItemOf,
 }
 
+// A secret as the store takes it, overwritten when the write is over, also one that is dropped half way.
+struct HiddenValue(Value);
+
+impl Drop for HiddenValue {
+    fn drop(&mut self) {
+        clear_value(&mut self.0);
+    }
+}
+
 // A hidden question on the bottom line. What was typed is a secret: no `Debug`.
 struct Prompt {
     number: u64,
-    value: String,
+    value: Hidden,
     answer: oneshot::Sender<Typed>,
     // The mode that comes back after it.
     previous: Option<Mode>,
@@ -610,7 +620,7 @@ impl Core {
         let (answer, heard) = oneshot::channel();
         ui.prompts.push(Prompt {
             number,
-            value: String::new(),
+            value: Hidden::with_room(MAX_SECRET_BYTES),
             answer,
             previous,
             stopped_by_scope,
@@ -626,9 +636,12 @@ impl Core {
         };
         let prompt = ui.prompts.remove(at);
         ui.state.mode = prompt.previous;
-        let answer = answer.unwrap_or(Typed::Text(prompt.value));
+        // As long as the text, for the one who asked wipes what it gets.
+        let answer = answer.unwrap_or_else(|| Typed::Text(prompt.value.to_string()));
         // A question that was dropped hears nothing.
-        prompt.answer.send(answer).ok();
+        if let Err(Typed::Text(unheard)) = prompt.answer.send(answer) {
+            drop(Hidden::from(unheard));
+        }
         ui.held_until = Some(self.now() + ANSWER_HOLD);
         self.redraw(ui);
     }
@@ -643,7 +656,7 @@ impl Core {
             return;
         };
         match key {
-            Key::Backspace => drop(prompt.value.pop()),
+            Key::Backspace => prompt.value.pop(),
             Key::Space => prompt.value.push(' '),
             Key::Sign(sign) if prompt.value.len() + sign.len_utf8() <= MAX_SECRET_BYTES => prompt.value.push(*sign),
             _ => {}
@@ -1446,7 +1459,8 @@ impl ScreenHost for Screen {
         } = project;
         let write: Write = Arc::new(move |name: String, value: String| {
             let vault = vault.clone();
-            Box::pin(async move { vault.write("secret", &name, &Value::String(value)).await })
+            let value = HiddenValue(Value::String(value));
+            Box::pin(async move { vault.write("secret", &name, &value.0).await })
         });
         self.core.add_project(Project {
             project,
