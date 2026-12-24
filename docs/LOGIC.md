@@ -18288,6 +18288,7 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `serverIn(stdout)` | `serverOf` of the second line | The server's name in the whole answer, or undefined. |
 | `databaseKey` | `database` | The field of the entry and of the target that holds the database. |
 | `checkDatabase(value, at)` | `checkDbName` | The check of its value. |
+| `checkUser(value, at)` | `checkDbName` | The check of the user name of the entry, and of the value of `userEnv`. |
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
 
@@ -18326,7 +18327,7 @@ flowchart TD
     V2 --> H1{"checkDbHost: a string of at most 253 characters, a letter or digit first, then letters, digits, dots and dashes?"}
     H1 -->|"no"| E1["ERROR: host: must be a host name or address of letters, digits, dot and dash, at most 253 characters, not starting with a dash"]
     H1 -->|"yes"| P1["checkInteger of port from 1 to 65535, the default port when absent: 5432 or 3306"]
-    P1 --> D1{"checkDatabase of the value of databaseKey, then checkDbName of user: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
+    P1 --> D1{"checkDatabase of the value of databaseKey, then checkUser of user, which without a choice of the kind is checkDbName: 1 to 63 of letters, digits, underscore, dash, dot, not a dash first?"}
     D1 -->|"no"| E2["ERROR: FIELD: must be 1 to 63 letters, digits, underscore, dash and dot, not starting with a dash"]
     D1 -->|"yes"| S1["checkSecretVariable of passwordEnv, for the password"]
     S1 --> R1{"checkReadOnly: absent?"}
@@ -19362,7 +19363,7 @@ flowchart TD
     W1["ruleWarnings"] --> W2["sqlRuleWarnings, statementFieldWarnings with oracleWriting, blockRuleWarnings"]
 ```
 
-`startsOnServer` says whether the words start with one of `ORACLE_SERVER_STARTS`. `statementLine` is the statement trimmed, without its last `;`, then one `;`: the line that `sqlplus` gets and whose bytes `sqlplusRefusal` counts against `ORACLE_LINE_BYTES`.
+`startsOnServer` says whether the words start with one of `ORACLE_SERVER_STARTS`. `checkUser` takes the names of Oracle, unquoted or in double quotes. `statementLine` is the statement trimmed, without its last `;`, then one `;`: the line that `sqlplus` gets and whose bytes `sqlplusRefusal` counts against `ORACLE_LINE_BYTES`.
 
 ### oracleWriting
 
@@ -19376,7 +19377,9 @@ flowchart TD
     R4 -->|"yes"| R5["for update"]
     R4 -->|"no"| R6{"inlineRoutineAt?"}
     R6 -->|"yes"| R7["with function or with procedure"]
-    R6 -->|"no"| R8["writesData: the first word, else undefined"]
+    R6 -->|"no"| RN{"sequenceNextAt?"}
+    RN -->|"yes"| RV["nextval"]
+    RN -->|"no"| R8["writesData: the first word, else undefined"]
 ```
 
 ### oracleInvocation and oracleProgramEnv

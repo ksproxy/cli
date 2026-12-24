@@ -7,7 +7,7 @@ import {
   blockRuleWarnings, blockedStatement, decideStatement, sqlServiceKind, statementFieldWarnings, writesData,
 } from '../engines/sql-service.js';
 import {
-  ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, readStatement, sqlRuleWarnings,
+  ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, readStatement, sequenceNextAt, sqlRuleWarnings,
 } from '../engines/sql.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
@@ -16,6 +16,10 @@ import {
 
 const DIALECT = 'oracle';
 const SERVICE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+// A user name goes unquoted into the CONNECT line, or as it is written when it is in double quotes. Oracle takes an
+// unquoted name in upper case, so a name that was quoted at CREATE USER, such as "app_ro", needs the quotes here too.
+// "$" and "#" stand in names of Oracle (C##NAME is a common user); no other sign has a meaning on that line kept out.
+const USER = /^(?:[A-Za-z0-9_.][A-Za-z0-9_.$#-]{0,127}|"[A-Za-z0-9_.$#-]{1,128}")$/;
 const MAX_PASSWORD_BYTES = 1024;
 const BAD_PASSWORD = /["\r\n\0]/;
 // The settings of a call, sent before CONNECT and again after it: glogin.sql of the program's folder runs after each
@@ -39,7 +43,8 @@ const statementLine = (statement) => `${statement.trim().replace(/;$/, '').trimE
 const startsOnServer = (words) => ORACLE_SERVER_STARTS.some((start) => start.every((word, i) => words[i] === word));
 
 // The word by which a statement writes or locks, for a read-only target, or undefined: any first word but SELECT and
-// WITH, then FOR UPDATE, a function or procedure written after WITH, and what writesData finds. A statement that
+// WITH, then FOR UPDATE, a function or procedure written after WITH, NEXTVAL of a sequence, which moves it in a
+// read-only transaction too, and what writesData finds. A statement that
 // sqlplus keeps for itself is refused before, on every target.
 function oracleWriting(words) {
   if (!startsOnServer(words)) return undefined;
@@ -47,6 +52,7 @@ function oracleWriting(words) {
   if (forUpdateAt(words).length > 0) return 'for update';
   const [routine] = inlineRoutineAt(words);
   if (routine !== undefined) return `with ${words[routine[1]]}`;
+  if (sequenceNextAt(words).length > 0) return 'nextval';
   return writesData(words) ? words[0] : undefined;
 }
 
@@ -151,6 +157,13 @@ function passwordProblem(target, program, { secrets }) {
 // The ORA- code of a failed check, which sqlplus prints on its standard output, where the verdict does not look.
 const serverCode = (target, program, result) => (result.exitCode === 0 ? null : SERVER_CODE.exec(result.stdout)?.[0] ?? null);
 
+function checkUser(value, at) {
+  if (typeof value !== 'string' || !USER.test(value)) {
+    throw new InventoryError(`${at}: must be 1 to 128 letters, digits, "_", "-", ".", "$" and "#", not starting with "-", "$" or "#", or such characters in double quotes`);
+  }
+  return value;
+}
+
 function checkService(value, at) {
   if (typeof value !== 'string' || !SERVICE.test(value)) {
     throw new InventoryError(`${at}: must be 1 to 128 letters, digits, "_", "-" and ".", starting with a letter or a digit`);
@@ -181,6 +194,7 @@ const base = sqlServiceKind({
   extra: () => ({}),
   databaseKey: 'service',
   checkDatabase: checkService,
+  checkUser,
   // Left out is a plain connection, "off", which an entry cannot write.
   tls: { modes: ['verify', 'require'], byDefault: 'off', withCaFile: 'verify' },
   relay: (target) => target.tls !== 'off',
@@ -199,7 +213,7 @@ const base = sqlServiceKind({
   notHolding: [],
   printedForms: (password) => jsonForms([password]),
   notes: [
-    `- Oracle: write the statement on one line, at most ${ORACLE_LINE_BYTES} bytes with its \`;\`. \`$\` and \`#\` may stand inside a name (\`v$session\`). Only a statement that sqlplus sends to the database runs: no PL/SQL block and no command of sqlplus such as DESCRIBE. A read-only target takes SELECT and WITH only, without FOR UPDATE.`,
+    `- Oracle: write the statement on one line, at most ${ORACLE_LINE_BYTES} bytes with its \`;\`. \`$\` and \`#\` may stand inside a name (\`v$session\`). Only a statement that sqlplus sends to the database runs: no PL/SQL block and no command of sqlplus such as DESCRIBE. A read-only target takes SELECT and WITH only, without FOR UPDATE and without NEXTVAL.`,
     '- The result is CSV with a line of column names; a value may run over several lines.',
   ],
   tool: { name: 'oracle_query' },

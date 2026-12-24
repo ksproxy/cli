@@ -328,3 +328,32 @@ test('a server whose banner does not name Oracle is not recorded', async () => {
   fs.writeFileSync(program, `#!${process.execPath}\nprocess.stdout.write('"BANNER"\\n"Other"\\n${MARK}\\n');\n`, { mode: 0o700 });
   assert.deepEqual(await oracle.open(one(), ctxOf(world({ KSPROXY_SQLPLUS: program }))), { ok: true, extras: { program } });
 });
+
+test('a read-only target refuses NEXTVAL of a sequence, in any letter case and in quotes; CURRVAL passes', () => {
+  const writes = 'read-only target: "nextval" can change data or the schema, and this target is read-only';
+  for (const statement of ['select seq.nextval from dual', 'select shop.seq."NEXTVAL" from dual', 'with a as (select seq . NextVal v from dual) select v from a']) {
+    assert.equal(refused(statement), writes, statement);
+    assert.equal(refused(statement, { readOnly: false }), 'allowed', statement);
+  }
+  for (const statement of ['select seq.currval from dual', 'select nextval from t', "select 'seq.nextval' from dual"]) assert.equal(refused(statement), 'allowed', statement);
+  assert.deepEqual(oracle.ruleWarnings(one({ allow: ['select seq.nextval from dual'] })), ['allow[0]: this rule never allows anything: set "readOnly": false on the target']);
+});
+
+test('a user name of Oracle: a common user and a name with "$" without quotes, a name as it was quoted at CREATE USER in quotes', () => {
+  for (const user of ['C##AGENT', 'app$ro#1', 'agent_ro', 'a.b-c', '"app_ro"', '"Mix.ed-1"', '"C##x"', 'a'.repeat(128)]) assert.equal(one({ user }).user, user);
+  const text = 'oracle "erp-db": user: must be 1 to 128 letters, digits, "_", "-", ".", "$" and "#", not starting with "-", "$" or "#", or such characters in double quotes';
+  for (const user of ['', '#a', '$a', '-a', 'a b', 'a/b', 'a@b', 'a"b', '"a', 'a"', '""', '"a b"', '"a"b"', '"a/b"', 'a;b', "a'b", 'a\\b', 'a\n', 'a'.repeat(129), `"${'a'.repeat(129)}"`, 5, undefined]) {
+    assert.throws(() => one({ user }), { message: text }, JSON.stringify(user));
+  }
+  const made = oracleInvocation(one({ user: '"app_ro"' }), 'select 1', { password: PASSWORD });
+  assert.ok(made.input.includes(`\nCONNECT "app_ro"/"${PASSWORD}"@//`), made.input);
+});
+
+test('a user name from a variable is checked as a written one', async () => {
+  const { user, ...rest } = entry();
+  const target = validateInventory({ oracle: [{ ...rest, userEnv: 'ERP_USER' }] }).oracle[0];
+  const env = world({ KSPROXY_SQLPLUS: standIn() });
+  const open = (value) => oracle.open(target, { ...ctxOf(env), secrets: { ERP_PW: PASSWORD, ERP_USER: value } });
+  assert.equal((await open('C##AGENT')).ok, true);
+  assert.deepEqual(await open('a b'), { ok: false, error: 'ERP_USER: user: must be 1 to 128 letters, digits, "_", "-", ".", "$" and "#", not starting with "-", "$" or "#", or such characters in double quotes' });
+});

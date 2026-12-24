@@ -26,6 +26,7 @@ export async function oracleScenario({ checks, agent }) {
   await refused('erp-db', 'select * from orders where order_id = 7 or 1 = 1', 'the statement has more words than the rule', 'not on the allowlist');
   await refused('erp-wide', 'delete from orders where order_id = 7', 'read only', 'this target is read-only', 'refused: a write on a read-only target');
   await refused('erp-wide', 'select * from orders for update', 'locks rows', 'this target is read-only');
+  await refused('erp-wide', 'select shop.seq.nextval from dual', 'moves a sequence', 'this target is read-only');
   await refused('erp-wide', 'host ls', 'a command of sqlplus', 'does not start a statement that sqlplus sends');
   await refused('erp-wide', `select '${'x'.repeat(3990)}' from dual`, 'longer than sqlplus reads', 'at most 4000 bytes', 'refused: a statement over the byte limit');
   await allowed('erp-wide', 'select count(*) from orders', '"20"', 'the refused calls changed nothing');

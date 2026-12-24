@@ -80,13 +80,13 @@ Run one SQL statement at a time on an Oracle database, through `sqlplus` of Orac
 
 | Key of `credentials` | Takes |
 |---|---|
-| `user` | The user name as plain text (1 to 63 letters, digits, `_`, `-` and `.`, not starting with `-`), or a source. |
+| `user` | The user name as plain text, or a source: 1 to 128 letters, digits, `_`, `-`, `.`, `$` and `#`, not starting with `-`, `$` or `#`. Or such characters in double quotes. |
 | `password` | A source: the password. |
 
 - **Sources.** A source is `{ "from": "secret", "key": "NAME" }`, or `env`, `file` or `bash`: [the four sources](../SECRETS.md#the-four-sources).
 - **Old fields.** `user`, `passwordEnv` and `userEnv` still work, with a warning, until 1.0: [The old fields](../SECRETS.md#the-old-fields).
 - **No connection string.** There is no `credentials.uri`.
-- **A common user** such as `C##AGENT` cannot be written: a user name holds no `#`. Use a local user of the pluggable database.
+- **Letter case.** `sqlplus` reads a name in any letter case, so `agent_ro` is `AGENT_RO`, and `C##AGENT` is a common user. A name that was created in quotes, such as `"app_ro"`, is written with the quotes: `"user": "\"app_ro\""` in the file.
 - **Tunnel.** `sqlplus` connects to `127.0.0.1` and a loopback port of `start`. See [TUNNELS.md](../TUNNELS.md#what-each-kind-does).
 - **Port forward.** `portforward` replaces `host`, `port` and `tunnel`: they come from its `to` ([TUNNELS.md](../PORTFORWARDS.md#in-short)).
 
@@ -179,6 +179,7 @@ No rule opens these on a read-only target. Set `"readOnly": false` for them.
 - **Another first word** than `SELECT` or `WITH`, also `(`.
 - **`FOR UPDATE`,** anywhere outside quotes: it locks rows.
 - **`WITH FUNCTION` and `WITH PROCEDURE`:** PL/SQL that the statement brings with it.
+- **`NEXTVAL` of a sequence,** also as `"NEXTVAL"`: Oracle advances a sequence also in a read-only transaction. `CURRVAL` passes.
 
 ```sh
 ksproxy check oracle erp-db "select * from orders for update"
@@ -189,7 +190,7 @@ That line says `DENIED: "for update" can change data or the schema, and this tar
 ## What you take on
 
 > [!WARNING]
-> **Read-only is not the whole guard.** A `SELECT` can call a function of the database. A function with its own transaction writes all the same, and so does a job that it starts. `seq.nextval` takes the next value of a sequence, also in a read-only transaction. Give the agent a user that may only read, and no more `EXECUTE` rights than it needs.
+> **Read-only is not the whole guard.** A `SELECT` can call a function of the database. A function with its own transaction writes all the same, and so does a job that it starts, and such a function may take a `NEXTVAL` that ksproxy does not see. Give the agent a user that may only read, and no more `EXECUTE` rights than it needs.
 
 > [!WARNING]
 > **No time limit on the server.** The time limit of a call ends `sqlplus`. A statement that waits or works may go on in the database. Set a resource limit on the user.
