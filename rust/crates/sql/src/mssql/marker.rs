@@ -60,7 +60,10 @@ fn is_marker(line: &str) -> bool {
         return false;
     }
     // In a time that does not tell how much of it is right.
-    let differs = sign(random).bytes().zip(signature.bytes()).fold(0, |all, (a, b)| all | (a ^ b));
+    let differs = sign(random)
+        .bytes()
+        .zip(signature.bytes())
+        .fold(0, |all, (a, b)| all | (a ^ b));
     differs == 0
 }
 
