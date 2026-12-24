@@ -416,6 +416,10 @@ pub struct Said<'a> {
     pub text: &'a str,
 }
 
+// The events of a target whose line says UP or DOWN. Without `verbose` the default line ends after that word; the text
+// stays in the log file, and every other format gives it.
+const BARE_EVENTS: [&str; 3] = ["target_up", "target_recovered", "target_down"];
+
 /// A printer of log lines for one project.
 pub struct LogPrinter {
     kinds: Kinds,
@@ -447,14 +451,19 @@ impl LogPrinter {
         self.widths = Widths::of(names, self.several, self.max_name);
     }
 
-    /// The line of an entry, or None for an event that has no line.
+    /// The line of an entry, or None for an event that has no line. Without `verbose` the default line of a target ends
+    /// after UP or DOWN.
     pub fn line(&self, entry: &Object, how: LineOptions<'_>) -> Option<String> {
-        let fields = self.fields(entry, id_of(Some(entry)), false)?;
+        let mut fields = self.fields(entry, id_of(Some(entry)), false)?;
         let parts = match &self.format {
             Format::Json => return Some(self.json_line(audit::clip_entry(entry))),
             Format::Default => default_parts(how.show_id),
             Format::Pattern(parts) => parts,
         };
+        let event = entry.get("event").and_then(Value::as_str);
+        if !self.verbose && self.format == Format::Default && event.is_some_and(|event| BARE_EVENTS.contains(&event)) {
+            fields.command.clear();
+        }
         let max = how.width.filter(|width| *width >= 2).unwrap_or(audit::DEFAULT_WIDTH);
         let name = how.name.map(sanitize_for_terminal);
         let pieces = pieces_of(parts, &fields, &self.widths, name.as_deref());
