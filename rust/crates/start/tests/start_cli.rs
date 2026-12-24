@@ -232,9 +232,9 @@ async fn one_session_prints_its_lines_reports_down_and_up_and_closes_with_counts
 
     let socket = world.state("s/ssh-web1");
     std::fs::remove_file(&socket).expect("lost");
-    row(&running, "ssh web1 DOWN connection lost").await;
+    row(&running, "ssh web1 DOWN").await;
     std::fs::write(&socket, "").expect("back");
-    row(&running, "ssh web1 UP connection is back").await;
+    row(&running, "ssh web1 UP").await;
     assert_eq!(running.err.text().matches("DOWN").count(), 1, "one DOWN only");
 
     let (code, out, err) = running.stop().await;

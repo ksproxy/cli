@@ -449,6 +449,7 @@ fn every_kind_has_a_case() {
         "postgres",
         "mysql",
         "sqlite",
+        "oracle",
         "mongodb",
         "kafka",
         "mcp",
@@ -941,6 +942,30 @@ async fn sqlite() {
         ..Expect::default()
     };
     check("sqlite", case, expect).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oracle() {
+    let mut case = Case::new();
+    case.set("NC_PASSWORD", SECRET);
+    case.set("NC_USER", USER);
+    case.set("KSPROXY_SQLPLUS", format!("{FIXTURES}/fake-sqlplus.js"));
+    let route = case.route();
+    let base =
+        |name: &str| json!({ "name": name, "host": HOST, "port": PORT, "service": DB, "passwordEnv": "NC_PASSWORD" });
+    let mut ora = with(base("ora"), sql_rules);
+    ora["user"] = json!(USER);
+    ora["tunnel"] = route;
+    let mut from_variable = base("orau");
+    from_variable["userEnv"] = json!("NC_USER");
+    from_variable["readOnly"] = json!(false);
+    from_variable["allow"] = json!(["select ...", "delete from x"]);
+    case.put("oracle", json!([ora, from_variable]));
+    let expect = Expect {
+        opening: vec!["ora", "orau"],
+        ..Expect::default()
+    };
+    check("oracle", case, expect).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

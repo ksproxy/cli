@@ -206,6 +206,7 @@ pub fn begin(env: &Env, ports: &[&str], targets: &[(&str, &str)], all: bool, adj
     let options = StartOptions {
         all,
         named,
+        verbose: true,
         ..StartOptions::default()
     };
     launch(env, options, plain(), |host, _| adjust(host))

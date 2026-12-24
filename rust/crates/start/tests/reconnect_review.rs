@@ -163,10 +163,7 @@ fn lines_from(run: &Running, from: usize) -> Vec<String> {
 
 // The lines of one reconnect in the terminal of start: REOPEN, the result UP, then what follows it.
 fn reopened(name: &str, rest: &[&str]) -> Vec<String> {
-    let mut lines = vec![
-        format!("agn {name} REOPEN {C12}"),
-        format!("agn {name} UP the {name} box, 1 rule"),
-    ];
+    let mut lines = vec![format!("agn {name} REOPEN {C12}"), format!("agn {name} UP")];
     lines.extend(rest.iter().map(|line| (*line).to_owned()));
     lines
 }

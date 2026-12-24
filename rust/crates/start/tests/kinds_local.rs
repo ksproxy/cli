@@ -543,7 +543,9 @@ async fn the_health_round_reports_a_folder_that_goes_and_comes_back() {
     let watched = f.world.folder.at("watched");
     std::fs::create_dir_all(&watched).expect("made");
     f.set(&json!({ "local": [f.local(&json!({ "cwd": watched }))] }));
-    let running = run(&f.world.env, named(&["infra"]), |_| {});
+    let mut options = named(&["infra"]);
+    options.verbose = true;
+    let running = run(&f.world.env, options, |_| {});
     ready(&running).await;
     std::fs::remove_dir_all(&watched).expect("removed");
     row(&running, "loc infra DOWN folder is gone").await;
