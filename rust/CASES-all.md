@@ -1,12 +1,16 @@
 # Every test file of test/ of 0.28.0, and who holds its cases
 
 The files are those of `git ls-tree 77bf9b6 test/`. "Cases" counts the `test(` and `it(` calls written in the file.
-"Held by" names the crates whose tests or CASES files name the file, on this branch and on rust-commands-root (`ksproxy`
-is there). A crate that holds a file does not always hold each of its cases: its CASES file says which, and the last
-column says what is known to be open, and who has it. "-" with "left out" is a file that no Rust test is meant to hold.
+"Held by" names the crates whose tests or CASES files name the file, in branch `rust` at b3243b58. A crate that holds a
+file does not always hold each of its cases: its CASES file says which, and the last column says what is known to be
+open. "-" with "left out" is a file that no Rust test is meant to hold.
 
 How this was made: a search for the names, then a look at the files where the names of the cases were not found, partly by
-reading code and not by running it. An "OPEN ... not assigned" comes from such a reading alone.
+reading code and not by running it. A row without a remark was not compared case by case with its test file.
+
+Tests of Rust with no file of test/ of their own, so with no row here: `start/tests/kinds_page.rs` (cases added after the
+port of `--view`, in start/CASES-kinds.md), `start/tests/signals_at_questions.rs`, `screen/tests/wipe.rs` and
+`secrets/tests/wipe.rs` (no copy of a secret stays in memory; Linux), with their search in `secrets/tests/search/mod.rs`.
 
 | test/NAME.test.js | Cases | Held by | Left out, or open (who) |
 | --- | --- | --- | --- |
@@ -35,7 +39,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | command-kind | 21 | base, data |  |
 | connection-string | 26 | base | not asserted: the time bound of hiddenParts |
 | control | 27 | wire |  |
-| credentials-start | 5 | secrets, start | OPEN in part (commands): the doctor halves |
+| credentials-start | 5 | commands, secrets, start |  |
 | credentials | 40 | base, secrets, ssh, web |  |
 | cut-help | 39 | agent, base |  |
 | cut-leaks | 19 | agent |  |
@@ -58,7 +62,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | exec | 11 | base |  |
 | expose-command | 18 | agent, commands, ksproxy |  |
 | expose-filter | 14 | agent |  |
-| expose-run | 2 | agent, commands, ksproxy | OPEN in part (commands) |
+| expose-run | 2 | agent, commands, ksproxy |  |
 | expose | 11 | agent |  |
 | extra-ca-env-proxy | 1 | http |  |
 | extra-ca | 3 | http |  |
@@ -181,7 +185,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | portforwards-start | 8 | ksproxy, start |  |
 | private-files-errors | 11 | secrets, ssh |  |
 | private-files-protect | 23 | base, kinds, kube, secrets | the two cases of the command and kubernetes rules: `kinds/tests/private_files_mac.rs` asserts the Mac answers on a Mac only, and on Linux those of Node on Linux |
-| private-files-start | 8 | secrets, start | OPEN in part (kinds): the port forwards |
+| private-files-start | 8 | commands, secrets, start | OPEN, two cases without a test (nobody): `doctor` writes its private files in a folder of its own and removes them (that it says what a start left is held); a reconnect of a cluster opens its forwards again with a kubeconfig from a source |
 | projects-cli | 36 | commands |  |
 | projects-hints | 5 | commands, start |  |
 | projects-paths | 9 | base |  |
@@ -282,7 +286,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | ssh-password-tunnels | 21 | ssh |  |
 | ssh-password | 23 | base, ssh |  |
 | ssh | 6 | base, ssh |  |
-| stale-order | 1 | - | OPEN (rust-start) |
+| stale-order | 1 | start |  |
 | start-ids | 20 | start |  |
 | start-inproc | 33 | start |  |
 | start-inproc2 | 6 | start |  |
@@ -292,7 +296,7 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | start-logs | 9 | start |  |
 | start-many-order | 4 | start |  |
 | start-many | 46 | start |  |
-| start-no-connection | 1 | - | OPEN (rust-start) |
+| start-no-connection | 1 | start |  |
 | start-no-listen | 5 | commands | on the list of rust-start |
 | start-rule-tester | 2 | ksproxy, start |  |
 | start-said | 1 | start |  |
@@ -307,11 +311,11 @@ reading code and not by running it. An "OPEN ... not assigned" comes from such a
 | start-screen | 1 | screen |  |
 | start-sources | 31 | commands, start |  |
 | start-table | 12 | start |  |
-| start-units | 22 | - | OPEN in part (rust-start): bounded, emptyDirectory, a follower on a pruned file |
+| start-units | 22 | ssh, start, wire | left out, with the reason in start/CASES.md: `emptyDirectory` past an entry that it cannot remove (the tests run as root) |
 | start-web-secrets | 12 | start |  |
 | start-web | 19 | commands, ksproxy, start |  |
 | start | 24 | start |  |
-| started | 48 | base, local | OPEN in part (rust-start): see whether rust-commands-root has the killed-run cases |
+| started | 48 | base, commands, kube, ksproxy, local, ssh | OPEN, two things that no test sees (nobody): a stdio MCP server in the list of programs while it runs; the WARN line of `doctor` for a helper that was left. Not written, with the reason in base/CASES.md: a list that cannot be taken over, a `ps` that cannot list or tell, another process that removes the old list |
 | steady | 3 | - | left out: tests the harness of the JavaScript tests |
 | target-count | 5 | base |  |
 | terminal | 54 | base, secrets |  |
