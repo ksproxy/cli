@@ -130,6 +130,7 @@ ksproxy makes the TLS connection itself, and `sqlplus` speaks plain TCP to a por
 - **`:dedicated`** keeps a shared server from sending the client to another address, past a tunnel.
 - **Never plain by accident.** With `tls`, a server that does not speak TLS, or does not finish the second handshake, fails the call.
 - **No redirect.** With `tls`, ksproxy ends the connection when the listener answers with a redirect, which would lead `sqlplus` to another address without TLS.
+- **The wrong port.** A `tls` target on the plain port, such as 1521, opens, and each call fails with `Client network socket disconnected before secure TLS connection was established`: the listener only closes, which does not prove that it has no TLS.
 - **No wallet.** `sqlplus` takes only an Oracle wallet, not a CA file, so the client of ksproxy checks the certificate.
 - **A client certificate** is not supported: the listener must not ask for one.
 
