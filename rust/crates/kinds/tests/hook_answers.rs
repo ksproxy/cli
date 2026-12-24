@@ -206,7 +206,14 @@ fn answer(kind: &dyn Kind, hook: &str, a: &[Value]) -> Option<Value> {
             Ok(address) => address.into(),
             Err(error) => json!({ "error": error }),
         },
-        "valueProblem" => json!(kind.value_problem(&target()?, &env(second)?, a.get(2) == Some(&json!(true)))),
+        // mssql records the system that it decides for.
+        "valueProblem" => match a.get(3).and_then(Value::as_str) {
+            Some(platform) if kind.names().key == "mssql" => {
+                let tunnelled = a.get(2).and_then(|options| options.get("tunnel")) == Some(&json!(true));
+                json!(ksp_sql::mssql::Mssql.value_problem_on(&target()?, &env(second)?, tunnelled, platform))
+            }
+            _ => json!(kind.value_problem(&target()?, &env(second)?, a.get(2) == Some(&json!(true)))),
+        },
         _ => return None,
     })
 }

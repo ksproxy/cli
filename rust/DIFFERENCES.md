@@ -62,11 +62,12 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 
 ### SQL clients
 
-- **The CA bundle of `psql` and `mysql` with `extraCaFiles`.** Node writes into it its own built-in CAs, those of `NODE_EXTRA_CA_CERTS`, the system's and yours. Rust writes all but the built-in ones. Example: a server with a public certificate on a machine whose own CA store lacks that root: `psql` trusts it with the bundle of Node, not with that of Rust. The TLS connections of ksproxy itself trust the built-in CAs in both.
+- **The CA bundle of `psql`, `mysql` and `sqlcmd` (the `mssql` kind) with `extraCaFiles`.** Node writes into it its own built-in CAs, those of `NODE_EXTRA_CA_CERTS`, the system's and yours. Rust writes all but the built-in ones. Example: a server with a public certificate on a machine whose own CA store lacks that root: `psql` trusts it with the bundle of Node, not with that of Rust. The TLS connections of ksproxy itself trust the built-in CAs in both.
 - **The reason of a certificate that a relay refuses** (a SQL kind whose client cannot check one: `cassandra`, `oracle`). For a certificate of another host Node lists the names of the certificate; Rust names the host alone. Example: in the `stderr` of a call, Node `Hostname/IP does not match certificate's altnames: Host: db1. is not in the cert's altnames: DNS:web1`, Rust `Hostname/IP does not match certificate's altnames: Host: db1`.
 - **Other texts of a relay that fails.** For a certificate that fails for a reason without words of its own here, the `stderr` of a call says `the certificate is refused: ` and a code (such as `UNSPECIFIED`), where Node says what is wrong. Another error of TLS is said in the words of the Rust TLS library.
 - **A hint of Node after a relay refuses a certificate** (`cassandra`, `oracle`). After `unable to verify the first certificate` and `self-signed certificate`, Node adds a hint; Rust does not. Only the `stderr` of a call shows it. Example: Node `unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca`, Rust `unable to verify the first certificate`.
 - **A server that sends 1 to 4 bytes that are no TLS** and nothing more is said here at once to offer no TLS; Node waits until the time limit.
+- **The way out of a certificate that did not verify** (a target without `caFile`, with `extraCaFiles`): Node says `the certificate was checked against the CAs that Node trusts, ...`, Rust `... against the system's CAs, those of NODE_EXTRA_CA_CERTS, ...`.
 
 ### MCP and logins
 
@@ -121,6 +122,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **A connection to the session that ends in the middle of its acknowledgement,** before the call is let run: both answer `the answer could not be read` and nothing runs. Rust also writes a refused entry to the log, Node writes none.
 - **A program of your own that talks to the sockets** (`call-sock`, `ctl-sock`) and shuts its sending side right after the request can get another answer: Node still sends a refusal that needs no waiting, where Rust can send nothing. If it closes right after a whole request, Rust still runs the call; Node may not. ksproxy itself does neither. Example: the line `{"cmd":"x"}` to `ctl-sock` with the sending side shut: Node says `the request could not be read`, Rust nothing.
 - **Output of `ssh` that nobody reads, when `ssh` fails:** Node drops up to about 60 kB at once; Rust keeps it until it is read.
+- **A credential that holds a NUL character:** Node does not start the client (`could not start the program`); Rust leaves that variable out and starts the client without it. No source of a credential gives such a value today.
 
 ### http and TLS
 
