@@ -17,7 +17,7 @@ use tokio_rustls::TlsAcceptor;
 
 #[path = "common/client.rs"]
 mod client;
-use client::Client;
+use client::{Client, stopped};
 
 const PASSWORD: &str = "pa\"ss% #;word";
 const WARNING: &str = "WARNING: cqlsh was built against 4.0.0, but this server is 5.0.9.  All features may not work!";
@@ -29,6 +29,7 @@ fn script(dir: &str) -> String {
         r#"#!/bin/bash
 d='{dir}'
 if [ "$1" = --help ]; then
+  [ -e "$d/sleep" ] && {{ echo $$ > "$d/pid"; exec sleep 120; }}
   printf '%s' "$HOME" > "$d/help-home"
   cat "$d/help" 2>/dev/null || echo '  --disable-history   Disable saving of history'
   exit "$(cat "$d/help-code" 2>/dev/null || echo 0)"
@@ -587,6 +588,40 @@ fn the_password_as_cqlsh_prints_it_is_hidden() {
 }
 
 #[test]
+fn what_a_user_from_a_variable_gives_and_the_places_of_the_words() {
+    let target = target(json!({"user": null, "userEnv": "CASS_USER"}));
+    let secrets = |user: &str| {
+        Env::from([
+            ("CASS_USER".to_owned(), user.to_owned()),
+            ("EVENTS_DB_PASSWORD".to_owned(), "p".to_owned()),
+        ])
+    };
+    assert_eq!(Cassandra.value_problem(&target, &secrets("agent_ro"), false), None);
+    let problem = Cassandra
+        .value_problem(&target, &secrets("-u x"), false)
+        .expect("a problem");
+    assert!(problem.contains("CASS_USER"), "{problem}");
+    assert_eq!(Cassandra.shown_secrets(&target), ["CASS_USER"]);
+    assert!(Cassandra.has_word_places());
+    let places = Cassandra.word_places(&json!("select 1")).expect("places");
+    assert_eq!(places.words.len(), 2);
+}
+
+#[tokio::test]
+async fn a_stop_ends_the_help_of_cqlsh() {
+    let world = World::new();
+    let target = target(json!({}));
+    let began = std::time::Instant::now();
+    let ((opened, _), _) = stopped(&world.client, world.open(&target)).await;
+    // Well before the 10 s after which the run of --help ends by itself.
+    assert!(began.elapsed() < std::time::Duration::from_secs(8), "the help ran on");
+    assert_eq!(
+        opened.map(|_| ()),
+        Err(format!("could not run {} --help", world.client.program))
+    );
+}
+
+#[test]
 fn the_sample_of_init_is_a_valid_entry() {
     let sample = Cassandra.sample();
     assert_eq!(sample.len(), 1);
@@ -654,7 +689,9 @@ async fn with_tls_cqlsh_talks_plain_to_a_loopback_port_of_the_call() {
         let mut more = more;
         more["host"] = json!("127.0.0.1");
         more["port"] = json!(port);
-        let done = world.perform(&target(more), "select ping", None).await;
+        // With a tunnel too, the relay connects to it, and cqlsh to the relay: never to the tunnel, where it would
+        // send the password in plain text.
+        let done = world.perform(&target(more), "select ping", Some(port)).await;
         assert_eq!(done.stdout, "pong ping\n", "{}", done.stderr);
         let args = world.argv();
         assert_eq!(args[args.len() - 2], "127.0.0.1");
