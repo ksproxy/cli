@@ -194,10 +194,20 @@ fn parse_iso(text: &str) -> Option<i64> {
         let offset = (hours * 60 + minutes) * 60_000;
         if sign == '+' { ms - offset } else { ms + offset }
     } else {
-        // Without a zone it is the local time: the offset of that moment.
-        ms - offset_ms(ms)
+        // Without a zone it is the local time.
+        from_local(ms)
     };
     rest.is_empty().then_some(ms).and_then(|ms| clipped(ms as f64))
+}
+
+/// The moment of a time on the local clock, given as if it were of UTC, as JavaScript reads it: a time that the clock
+/// shows twice is the earlier moment, and one that it skips has the offset from before the change.
+pub fn from_local(local_ms: i64) -> i64 {
+    // The offsets on both sides of a change that may be near.
+    let before = offset_ms(local_ms.saturating_sub(DAY_MS));
+    let after = offset_ms(local_ms.saturating_add(DAY_MS));
+    let fits = |offset: i64| offset_ms(local_ms - offset) == offset;
+    local_ms - if !fits(before) && fits(after) { after } else { before }
 }
 
 // How far the local time is ahead of UTC at a moment.
@@ -252,6 +262,67 @@ mod tests {
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("local 2026 1 3 13 4"), "{text}");
     }
+    // Times without a zone near a change of the clock, with what `Date.parse` of Node gives: a time that the clock
+    // shows twice is the earlier moment, and one that it skips has the offset from before the change.
+    const NEAR_A_CHANGE: [(&str, &[(&str, &str)]); 2] = [
+        (
+            "America/New_York",
+            &[
+                ("2026-03-08T00:30:00", "2026-03-08T05:30:00.000Z"),
+                ("2026-03-08T02:30:00", "2026-03-08T07:30:00.000Z"),
+                ("2026-03-08T03:30:00", "2026-03-08T07:30:00.000Z"),
+                ("2026-03-08T06:30:00", "2026-03-08T10:30:00.000Z"),
+                ("2026-11-01T01:30:00", "2026-11-01T05:30:00.000Z"),
+                ("2026-11-01T02:30:00", "2026-11-01T07:30:00.000Z"),
+                ("2026-11-01T05:30:00", "2026-11-01T10:30:00.000Z"),
+            ],
+        ),
+        (
+            "Europe/Paris",
+            &[
+                ("2026-03-29T01:30:00", "2026-03-29T00:30:00.000Z"),
+                ("2026-03-29T02:30:00", "2026-03-29T01:30:00.000Z"),
+                ("2026-03-29T03:30:00", "2026-03-29T01:30:00.000Z"),
+                ("2026-10-25T01:30:00", "2026-10-24T23:30:00.000Z"),
+                ("2026-10-25T02:30:00", "2026-10-25T00:30:00.000Z"),
+                ("2026-10-25T03:30:00", "2026-10-25T02:30:00.000Z"),
+            ],
+        ),
+    ];
+
+    /// Run by the test below in the time zones of its table.
+    #[test]
+    fn helper_near_a_change_of_the_clock() {
+        let Ok(zone) = std::env::var("KSP_TIME_ZONE_HELPER") else {
+            return;
+        };
+        let (_, times) = NEAR_A_CHANGE.iter().find(|(name, _)| *name == zone).unwrap();
+        for (local, utc) in *times {
+            let got = date_ms(&json!(local)).unwrap();
+            assert_eq!(iso_string(got), *utc, "{zone} {local}");
+        }
+        println!("read {}", times.len());
+    }
+
+    #[test]
+    fn a_time_without_a_zone_near_a_change_of_the_clock_is_read_as_node_reads_it() {
+        for (zone, times) in NEAR_A_CHANGE {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "time::tests::helper_near_a_change_of_the_clock",
+                    "--exact",
+                    "--nocapture",
+                ])
+                .env("KSP_TIME_ZONE_HELPER", zone)
+                .env("TZ", zone)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(text.contains(&format!("read {}", times.len())), "{text}{said}");
+        }
+    }
+
     // The offsets that `Date.parse` of Node takes.
     #[test]
     fn an_offset_is_read_as_node_reads_it() {

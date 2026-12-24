@@ -85,9 +85,8 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
   - Where ksproxy cuts a text inside such a pair, or an MCP server does, the half shows as U+FFFD. Example: an unknown server name of 40 emoji, cut in the log line. A tool of a server whose schema then holds U+FFFD outside a description or title is left out, also one that really has that character there.
 - **A home folder that is set but empty** (`HOME=`): Node takes it, so `~/.config/ksproxy` is a folder under the working one. Rust takes the home folder of your user in the system. Example: `HOME= ksproxy init`.
 - **Dates in another form than ISO 8601** are not read. ksproxy writes only ISO; Node also reads older forms. It shows in: a log line (`--:--:--`; on the web page not counted), `listen.json` (status shows no listener), and a remembered browser login (counts as none, the next start logs in again). Example: `Tue, 22 Dec 2026 10:00:00 GMT`. The hour of an old date can differ on a machine whose time zone data differs from that in Node.
-- **The `Retry-After` of an MCP server** is read here as digits or as an HTTP date that ends in `GMT`. The old form without a zone, `Tue Dec 22 10:00:00 2026`, is read as GMT here and as local time by Node, so the seconds differ by the offset of the zone. Other forms that Node reads, as `2026-12-22T10:00:00Z` or `-1`, name no time here (Node says `retry after 0 seconds` for `-1`).
+- **The `Retry-After` of an MCP server** is read here as digits or as an HTTP date. Other forms that Node reads, as `2026-12-22T10:00:00Z` or `-1`, name no time here (Node says `retry after 0 seconds` for `-1`).
 - **A machine without time zone files:** `TZ=Europe/Paris` shows UTC in the times of a log line, Node the right hour.
-- **A time without a zone** in the log, near a change of the clock, is read one hour off: east of UTC in the hours before the change (as many as the zone is ahead), west of UTC in the hours after it (as many as it is behind). Example: with `TZ=America/New_York`, `2026-11-01T02:30:00` shows as `01:30:00`. ksproxy writes none.
 
 ### Start and the screen
 

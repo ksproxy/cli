@@ -145,11 +145,11 @@ pub(super) fn http_date(text: &str) -> Option<i64> {
             .flatten()
     };
     let words: Vec<&str> = text.split([' ', '-', ',']).filter(|word| !word.is_empty()).collect();
-    let (day, month, year, time) = match words.as_slice() {
+    let (day, month, year, time, local) = match words.as_slice() {
         // "Tue, 22 Dec 2026 10:00:00 GMT" and "Tuesday, 22-Dec-26 10:00:00 GMT"
-        [_, day, month, year, time, "GMT"] => (number(day)?, month_of(month)?, number(year)?, *time),
-        // "Tue Dec 22 10:00:00 2026"
-        [_, month, day, time, year] => (number(day)?, month_of(month)?, number(year)?, *time),
+        [_, day, month, year, time, "GMT"] => (number(day)?, month_of(month)?, number(year)?, *time, false),
+        // "Tue Dec 22 10:00:00 2026", which names no zone: local time.
+        [_, month, day, time, year] => (number(day)?, month_of(month)?, number(year)?, *time, true),
         _ => return None,
     };
     let year = match year {
@@ -174,7 +174,11 @@ pub(super) fn http_date(text: &str) -> Option<i64> {
     let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
     let day_of_era = era_year * 365 + era_year / 4 - era_year / 100 + day_of_year;
     let days = shifted.div_euclid(400) * 146_097 + day_of_era - 719_468;
-    Some(((days * 24 + hour) * 60 + minute) * 60 + second)
+    let seconds = ((days * 24 + hour) * 60 + minute) * 60 + second;
+    if local {
+        return Some(ksp_base::time::from_local(seconds * 1000).div_euclid(1000));
+    }
+    Some(seconds)
 }
 
 /// The seconds `Retry-After` asks for. No text of the server is kept.
