@@ -40,7 +40,7 @@ Run one statement at a time on SQL Server or Azure SQL, through Microsoft's `sql
            "host": "db1.example.com",
            "database": "crm",
            "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
-           "caFile": "~/certs/db-ca.pem",
+           "tls": "verify",
            "description": "crm database, read only",
            "allow": ["select \\* from dbo.customers where id = *"]
          }
@@ -110,9 +110,17 @@ TLS is your choice. Write `tls` or `caFile` to have it.
 - **Without TLS** the password and the rows are not encrypted on the way.
 - **A server without encryption** skips a target with `require` or `verify`: `the server does not offer TLS`.
 - **`caFile`** names the CA, and makes `verify` the default. On Linux it is used instead of the CAs of this system.
-- **On macOS** `sqlcmd` does not read `caFile`. It checks against the keychain, so the CA must be there, and every CA of the keychain is trusted.
+- **On macOS `caFile` does not work.** `sqlcmd` trusts the CAs of the keychain there. Add the CA to the keychain, leave out `caFile` and write `"tls": "verify"`.
+- **On macOS the extra CAs** of `extraCaFiles` do not reach `sqlcmd` either: add them to the keychain.
 - **`verify` without `caFile`** uses the CAs of this system ([Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)).
 - **Through a tunnel,** `verify` checks the name in `host`, not `127.0.0.1`.
+
+<details>
+<summary>The refusal of `caFile` on macOS</summary>
+
+`"caFile" does not work for mssql on macOS: sqlcmd trusts the CAs of the keychain there; add the CA to the keychain and leave out "caFile"`. The target is `SKIPPED`, and `ksproxy doctor`, `ksproxy validate` and `ksproxy check` say the same.
+
+</details>
 
 ## How a statement arrives
 
@@ -245,7 +253,7 @@ A SQL Server database, through `sqlcmd`.
   "host": "db1.example.com",
   "database": "crm",
   "credentials": { "user": "agent_ro", "password": { "from": "secret", "key": "CRM_DB_PASSWORD" } },
-  "caFile": "~/certs/db-ca.pem",
+  "tls": "verify",
   "description": "crm database, read only",
   "allow": ["select \\* from dbo.customers where id = *", "select count(\\*) from dbo.customers"]
 }
@@ -265,7 +273,7 @@ A SQL Server database, through `sqlcmd`.
   "host": "db1.example.com",
   "database": "crm",
   "credentials": { "user": "agent_rw", "password": { "from": "secret", "key": "CRM_DB_RW_PASSWORD" } },
-  "caFile": "~/certs/db-ca.pem",
+  "tls": "verify",
   "readOnly": false,
   "description": "crm database, may assign tickets",
   "allow": ["select \\* from dbo.tickets where id = *", "update dbo.tickets set assignee = * where id = *"]

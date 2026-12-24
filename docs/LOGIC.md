@@ -19150,6 +19150,15 @@ flowchart TD
     D8 -->|"none"| D10["allowed by its rule"]
 ```
 
+### macCaFileProblem, open, doctor, valueProblem and forCheck
+
+```mermaid
+flowchart TD
+    A1["open, doctor, valueProblem and forCheck, each with the platform, process.platform without one"] --> A2{"macCaFileProblem: darwin and a caFile?"}
+    A2 -->|"yes"| A3["the text that caFile does not work on macOS: open skips the target, doctor fails, validate fails, check denies"]
+    A2 -->|"no"| A4["the hook of the shared kind; forCheck gives the target"]
+```
+
 ### textLine, sqlcmdErrorText, sqlcmdFailure and failureLine
 
 ```mermaid

@@ -556,3 +556,41 @@ test('a DELETE or a SET away from its place is refused', () => {
   refusedFor('create ...', 'delete', 'create table n (a int) delete from t');
   refusedFor('merge ...', 'set', 'merge into t using u on t.a = u.a when matched then delete set context_info 0x99');
 });
+
+// On macOS sqlcmd reads no CA file: it trusts the keychain. So each hook takes the platform, as the folder code does.
+const MAC_CA = '"caFile" does not work for mssql on macOS: sqlcmd trusts the CAs of the keychain there; add the CA to the keychain and leave out "caFile"';
+
+test('on macOS a target with caFile is not opened, and the doctor check, validate and check say the same', async () => {
+  const env = world();
+  const target = one({ caFile: '/etc/ca.pem' });
+  assert.deepEqual(await mssql.open(target, ctxOf(env), 'darwin'), { ok: false, error: MAC_CA });
+  assert.deepEqual(await mssql.doctor({ target }, ctxOf(env), 'darwin'), { ok: false, detail: MAC_CA });
+  assert.equal(mssql.valueProblem(target, secrets, { tunnel: false }, 'darwin'), MAC_CA);
+  assert.deepEqual(mssql.forCheck(target, {}, 'darwin'), { refusal: MAC_CA });
+  assert.equal(fs.existsSync(workRoot(env)) ? fs.readdirSync(workRoot(env)).length : 0, 0);
+});
+
+test('on macOS tls verify without caFile and tls require stay as they are, and on Linux a caFile works', async () => {
+  for (const extra of [{ tls: 'verify' }, { tls: 'require' }, {}]) {
+    const target = one(extra);
+    assert.equal((await mssql.open(target, ctxOf(world()), 'darwin')).ok, true);
+    assert.equal((await mssql.doctor({ target }, ctxOf(world()), 'darwin')).ok, true);
+    assert.equal(mssql.valueProblem(target, secrets, { tunnel: false }, 'darwin'), null);
+    assert.deepEqual(mssql.forCheck(target, {}, 'darwin'), { target });
+  }
+  const target = one({ caFile: fileURLToPath(import.meta.url) });
+  assert.equal((await mssql.open(target, ctxOf(world()), 'linux')).ok, true);
+  assert.equal((await mssql.doctor({ target }, ctxOf(world()), 'linux')).ok, true);
+  assert.equal(mssql.valueProblem(target, secrets, { tunnel: false }, 'linux'), null);
+  assert.deepEqual(mssql.forCheck(target, {}, 'linux'), { target });
+});
+
+test('a target that names no user or password in its secrets keeps the problem of the shared kind for validate', () => {
+  const target = one({ user: undefined, userEnv: 'ORDERS_DB_USER' });
+  assert.match(mssql.valueProblem(target, { ...secrets, ORDERS_DB_USER: 'a b' }, { tunnel: false }, 'linux'), /^ORDERS_DB_USER: user: /);
+});
+
+test('without a platform the hooks take that of the process', async () => {
+  const target = one({ caFile: fileURLToPath(import.meta.url) });
+  assert.deepEqual(mssql.forCheck(target, {}), process.platform === 'darwin' ? { refusal: MAC_CA } : { target });
+});

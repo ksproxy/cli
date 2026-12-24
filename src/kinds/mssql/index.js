@@ -208,4 +208,33 @@ function decide(target, input) {
   return kind.decide(target, input);
 }
 
-export default { ...kind, decide };
+// On macOS sqlcmd reads no CA file: it checks a certificate against the keychain, so a caFile would not keep it from
+// trusting another CA. A target with one is refused there, at open and wherever ksproxy says what open would refuse.
+const MAC_CA_FILE = '"caFile" does not work for mssql on macOS: sqlcmd trusts the CAs of the keychain there; add the CA to the keychain and leave out "caFile"';
+
+export const macCaFileProblem = (target, platform) => (platform === 'darwin' && target.caFile !== null ? MAC_CA_FILE : null);
+
+async function open(target, ctx, platform = process.platform) {
+  const problem = macCaFileProblem(target, platform);
+  return problem === null ? kind.open(target, ctx) : { ok: false, error: problem };
+}
+
+async function doctor(opened, ctx, platform = process.platform) {
+  const problem = macCaFileProblem(opened.target, platform);
+  return problem === null ? kind.doctor(opened, ctx) : { ok: false, detail: problem };
+}
+
+// For ksproxy validate.
+function valueProblem(target, secrets, options, platform = process.platform) {
+  return macCaFileProblem(target, platform) ?? kind.valueProblem(target, secrets, options);
+}
+
+// For ksproxy check, which decides from the rules alone for every other target.
+function forCheck(target, ctx, platform = process.platform) {
+  const problem = macCaFileProblem(target, platform);
+  return problem === null ? { target } : { refusal: problem };
+}
+
+export default {
+  ...kind, decide, open, doctor, valueProblem, forCheck,
+};
