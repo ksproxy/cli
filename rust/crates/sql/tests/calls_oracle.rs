@@ -2,9 +2,11 @@
 //! sqlplus that records its arguments, its standard input, its environment and the files of its working folder.
 
 use ksp_base::allowlist;
-use ksp_base::traits::{Kind, Opened, RecordCtx};
+use ksp_base::command::Output;
+use ksp_base::traits::{Boxed, Kind, Opened, RecordCtx};
 use ksp_base::{Env, Object};
-use ksp_sql::oracle::Oracle;
+use ksp_sql::engines::sql_service::{Ask, Run, SqlKind};
+use ksp_sql::oracle::{self, Oracle};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -342,6 +344,12 @@ async fn the_doctor_check_asks_select_1_from_dual_and_names_the_ora_code_of_a_fa
         (check.ok, check.detail.as_str()),
         (false, "authentication failed; ORA-01017")
     );
+    // A run that passed has no advice, also where a value of its answer looks like a code.
+    fixed(
+        "input=$(cat); mark=$(printf '%s\\n' \"$input\" | sed -n 's/^PROMPT //p'); printf '\"ORA-01017\"\\n%s\\n' \"$mark\"\n",
+    );
+    let check = Oracle.doctor(client.check_ctx(&secrets, &opened)).await;
+    assert_eq!((check.ok, check.detail.as_str()), (true, "select 1 from dual answered"));
     fixed("cat > /dev/null; exit 3\n");
     let check = Oracle.doctor(client.check_ctx(&secrets, &opened)).await;
     assert_eq!((check.ok, check.detail.as_str()), (false, "oracle exited with code 3"));
@@ -642,4 +650,46 @@ fn ksproxy_check_does_not_connect_it_decides_by_the_rules_and_says_what_it_canno
         ]
     );
     assert!(lines("select 1 from dual").is_empty());
+}
+
+#[test]
+fn with_tls_the_client_connects_to_the_relay_of_the_run_without_tls_also_when_a_tunnel_is_there() {
+    let decided = Object::new();
+    let run = Run {
+        password: Some(PASSWORD),
+        timeout_ms: None,
+        tunnel: Some(("127.0.0.1", 1)),
+        ca_bundle: None,
+        decided: &decided,
+        probe: false,
+        startup_options: true,
+        relay: Some(("127.0.0.1", 5000)),
+    };
+    let made = oracle::Client.invocation(&one(json!({"tls": "verify"})), "select 1", &run);
+    let input = String::from_utf8(made.input.expect("an input")).expect("text");
+    assert!(input.contains("@//127.0.0.1:5000/ERPPDB1:dedicated\n"), "{input}");
+}
+
+/// The answer to the question at open, as a run of the client gave it.
+struct Answer(bool);
+
+impl Ask for Answer {
+    fn ask<'a>(&'a self, _: &'a str, _: std::time::Duration) -> Boxed<'a, Output> {
+        let answer = Output {
+            exit_code: Some(0),
+            stdout: "\"CSWE8MSWIN1252\"\n\"Q697\"\n".to_owned(),
+            truncated: self.0,
+            ..Output::default()
+        };
+        Box::pin(async { answer })
+    }
+}
+
+#[tokio::test]
+async fn an_answer_to_the_question_at_open_that_was_cut_is_no_answer() {
+    let target = one(json!({}));
+    let whole = oracle::Client.at_open(&Answer(false), &target).await;
+    assert_eq!(whole, Some(json!({"characterSet": "WE8MSWIN1252", "quotes": [697]})));
+    let cut = oracle::Client.at_open(&Answer(true), &target).await;
+    assert_eq!(cut, Some(json!({"unknown": true})));
 }

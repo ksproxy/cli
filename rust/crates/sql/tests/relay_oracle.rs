@@ -275,3 +275,55 @@ printf '"%s"\n%s\n' "$(timeout 5 head -c 14 <&3)" "$mark"
     assert_eq!(done.exit_code, Some(0));
     assert_eq!(seen.handshakes.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn a_target_with_tls_makes_the_connection_itself_a_server_that_does_not_verify_stops_it_before_sqlplus_starts() {
+    let (port, _) = listener(script(&[], None)).await;
+    let client = standing::Client::new("sqlplus", "KSPROXY_SQLPLUS");
+    let dir = &client.dir;
+    let stand_in = format!(
+        r#"#!/bin/sh
+cat > '{dir}/input'
+printf '"1"\n%s\n' "$(sed -n 's/^PROMPT //p' '{dir}/input')"
+"#
+    );
+    std::fs::write(&client.program, stand_in).expect("the stand-in");
+    std::fs::set_permissions(&client.program, std::fs::Permissions::from_mode(0o755)).expect("a mode");
+    let entry = |tls: &str| {
+        json!({"name": "ora", "host": "127.0.0.1", "port": port, "service": "X", "user": "agent_ro",
+            "passwordEnv": "ERP_PW", "tls": tls, "allow": ["select ..."]})
+    };
+    let secrets = Env::from([("ERP_PW".to_owned(), "made-up".to_owned())]);
+    let verified = standing::target(&Oracle, entry("verify"));
+    let failed = Oracle
+        .open(&verified, client.open_ctx(&secrets))
+        .await
+        .expect_err("not verified");
+    assert_eq!(failed.error, "the server's TLS certificate did not verify");
+    let said = client.said.lock().expect("the lines").join("\n");
+    assert!(said.contains("set \"tls\" to \"require\" to skip the check"), "{said}");
+    assert!(
+        !std::fs::exists(format!("{dir}/input")).expect("a look"),
+        "sqlplus never ran"
+    );
+
+    let mut record = standing::target(&Oracle, entry("require"));
+    record.insert("program".to_owned(), client.program.clone().into());
+    let opened = Opened {
+        target: record.clone(),
+        ..Opened::default()
+    };
+    let input = Value::from("select 1 from dual");
+    let decided = Oracle.decide(&record, &input, &Env::new());
+    let done = Oracle
+        .perform(&record, &decided, client.call_ctx(&secrets, &input, &opened))
+        .await
+        .expect("a run");
+    assert_eq!(done.exit_code, Some(0), "{}", done.stderr);
+    let sent = std::fs::read_to_string(format!("{dir}/input")).expect("the input");
+    assert!(sent.contains("@//127.0.0.1:"), "{sent}");
+    assert!(
+        !sent.contains(&format!(":{port}/")),
+        "not the port of the server: {sent}"
+    );
+}
