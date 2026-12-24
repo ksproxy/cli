@@ -1,4 +1,4 @@
-//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 14 kinds of src/kinds/index.js, as they are there,
+//! Stand-ins for the traits, for the tests of one part alone: the names and tools of the 17 kinds of src/kinds/index.js, as they are there,
 //! with the log text of those whose call is an object, the whole test kind `echo`, and the work of the parts ssh,
 //! secrets and wire.
 
@@ -8,6 +8,7 @@ use crate::checks::{Checked, check_allow, check_keys};
 use crate::exec::minimal_env;
 use crate::js;
 use crate::opening_line::Exclusive;
+use crate::own::{default_label, intern};
 use crate::traits::{
     Boxed, CommandCtx, Decided, Detail, Kind, Kinds, Master, MasterOpen, Names, OpenCtx, OpenFailed, Opened, PlaceFile,
     RecordCtx, SecretFiles, SessionLink, Spawn, SshConnections, Tool, ValidateCtx,
@@ -26,11 +27,55 @@ struct StandIn {
     names: &'static Names,
     tool: &'static Tool,
     detail: Option<LogText>,
+    /// Of a kind of the owner: the description that it has.
+    own: Option<Option<&'static str>>,
 }
 
 impl Kind for StandIn {
     fn names(&self) -> &'static Names {
         self.names
+    }
+
+    fn base_key(&self) -> &'static str {
+        if self.own.is_some() { "command" } else { self.names.key }
+    }
+
+    // As the command kind gives it, for the names and the tool alone.
+    fn own_kind(
+        &self,
+        name: &str,
+        label: Option<&str>,
+        description: Option<&str>,
+        _definition: &Object,
+    ) -> Option<Arc<dyn Kind>> {
+        if self.names.key != "command" {
+            return None;
+        }
+        let key = intern(name);
+        let names = Names {
+            key,
+            flag: None,
+            label: intern(label.unwrap_or(&default_label(name))),
+            word: key,
+            noun: intern(&format!("{key} target")),
+            count_noun: intern(&format!("{key} target(s)")),
+        };
+        let tool = Tool {
+            name: intern(&format!("{key}_exec")),
+            name_key: "target",
+            detail_key: "command",
+            detail: Detail::Text,
+        };
+        Some(Arc::new(StandIn {
+            names: Box::leak(Box::new(names)),
+            tool: Box::leak(Box::new(tool)),
+            detail: None,
+            own: Some(description.map(intern)),
+        }))
+    }
+
+    fn own_description(&self) -> Option<&str> {
+        self.own.flatten()
     }
 
     fn tool(&self) -> &'static Tool {
@@ -111,6 +156,7 @@ macro_rules! kind {
                 detail: $form,
             },
             detail: $detail,
+            own: None,
         })
     };
 }
@@ -249,6 +295,11 @@ pub fn kinds() -> Kinds {
             None
         ),
         kind!(
+            ["oracle", None, "ora", "oracle", "oracle target", "oracle target(s)"],
+            ["oracle_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
             [
                 "mongodb",
                 Some("mongo"),
@@ -273,9 +324,26 @@ pub fn kinds() -> Kinds {
             None
         ),
         kind!(
+            [
+                "cassandra",
+                None,
+                "cass",
+                "cassandra",
+                "cassandra target",
+                "cassandra target(s)"
+            ],
+            ["cassandra_query", "target", "query", Detail::Text],
+            None
+        ),
+        kind!(
             ["mcp", None, "mcp", "mcp", "MCP server", "MCP server(s)"],
             ["mcp_call", "target", "request", Detail::Object],
             Some(tool_call as LogText)
+        ),
+        kind!(
+            ["mssql", None, "ms", "mssql", "mssql target", "mssql target(s)"],
+            ["mssql_query", "target", "query", Detail::Text],
+            None
         ),
     ])
 }
