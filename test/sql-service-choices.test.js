@@ -399,6 +399,8 @@ test('a tls that an entry cannot write, off, names no TLS failure', async () => 
   const target = check(kind, entry({ database: 'shop' }));
   assert.equal((await kind.open(target, ctxOf(world()))).ok, true);
   assert.equal((await kind.doctor({ target, program: fake }, ctxOf(world()))).detail, 'plainsql exited with code 1');
+  assert.equal(kind.openingMessage(target), 'agent_ro@db.internal:1000/shop, read-only');
+  assert.equal(kind.openingMessage(check(kind, entry({ database: 'shop', tls: 'require' }))), 'agent_ro@db.internal:1000/shop, read-only, TLS require');
 });
 
 test('a kind says what writes on a read-only target, in the decision and in the warnings of its rules', () => {
