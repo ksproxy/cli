@@ -279,10 +279,33 @@ async fn renegotiating(client: TcpStream, raw: Shared, to: &To, choose: fn(&[u8]
     };
     let (mut from_client, mut to_client) = client.into_split();
     let (mut from_server, mut to_server) = tokio::io::split(session);
-    let (mut held, mut spoken, mut again, mut judged, mut writing) = (Vec::new(), false, false, false, true);
+    let (mut held, mut spoken, mut again, mut writing) = (Vec::new(), false, false, true);
     let (mut of_client, mut of_server) = (vec![0; 16 * 1024], vec![0; 16 * 1024]);
     loop {
         tokio::select! {
+            // What the server sent is taken before more is written to it, so that it never waits for a reader.
+            biased;
+            read = from_server.read(&mut of_server) => {
+                let Ok(n @ 1..) = read else { return };
+                held.extend_from_slice(&of_server[..n]);
+                match choose(&held) {
+                    Choice::Wait => {}
+                    Choice::Pass => break,
+                    Choice::Again if spoken && !again => {
+                        again = true;
+                        let asked = std::mem::take(&mut held);
+                        drop((from_server, to_server));
+                        let Ok(session) = handshake(&to.connect, Box::new(raw.clone()), &to.name).await else {
+                            return;
+                        };
+                        (from_server, to_server) = tokio::io::split(session);
+                        if to_client.write_all(&asked).await.is_err() {
+                            return;
+                        }
+                    }
+                    Choice::Again | Choice::Refuse => return,
+                }
+            }
             read = from_client.read(&mut of_client), if writing => match read {
                 Ok(0) => {
                     writing = false;
@@ -299,40 +322,20 @@ async fn renegotiating(client: TcpStream, raw: Shared, to: &To, choose: fn(&[u8]
                 }
                 Err(_) => return,
             },
-            read = from_server.read(&mut of_server) => {
-                let Ok(n @ 1..) = read else { return };
-                let data = &of_server[..n];
-                if judged {
-                    if to_client.write_all(data).await.is_err() {
-                        return;
-                    }
-                    continue;
-                }
-                held.extend_from_slice(data);
-                match choose(&held) {
-                    Choice::Wait => {}
-                    Choice::Pass => {
-                        judged = true;
-                        if to_client.write_all(&held).await.is_err() {
-                            return;
-                        }
-                    }
-                    Choice::Again if spoken && !again => {
-                        again = true;
-                        let asked = std::mem::take(&mut held);
-                        drop((from_server, to_server));
-                        let Ok(session) = handshake(&to.connect, Box::new(raw.clone()), &to.name).await else {
-                            return;
-                        };
-                        (from_server, to_server) = tokio::io::split(session);
-                        if to_client.write_all(&asked).await.is_err() {
-                            return;
-                        }
-                    }
-                    Choice::Again | Choice::Refuse => return,
-                }
-            }
         }
+    }
+    if to_client.write_all(&held).await.is_err() {
+        return;
+    }
+    // Nothing is looked at any more: both ways are copied at once. How it ended says nothing more.
+    if writing {
+        let mut session = from_server.unsplit(to_server);
+        let Ok(mut client) = from_client.reunite(to_client) else {
+            return;
+        };
+        let _ = copy_bidirectional(&mut client, &mut session).await;
+    } else {
+        let _ = tokio::io::copy(&mut from_server, &mut to_client).await;
     }
 }
 

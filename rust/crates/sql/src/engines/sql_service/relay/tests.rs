@@ -321,3 +321,63 @@ async fn a_server_that_answers_no_tls_is_said_to_offer_none() {
         assert!(no_tls);
     }
 }
+
+/// Both ways are read and written at once: a server that answers sixteen times what it is sent, while the client still
+/// sends, stands still otherwise.
+#[tokio::test]
+async fn a_relay_that_may_renegotiate_passes_much_both_ways_at_once() {
+    const SENT: usize = 30 << 20;
+    let port = server(|mut socket: TcpStream| async move {
+        socket.write_all(b"P").await.ok();
+        let mut chunk = vec![0; 64 * 1024];
+        while let Ok(n @ 1..) = socket.read(&mut chunk).await {
+            for _ in 0..16 {
+                if socket.write_all(&chunk[..n]).await.is_err() {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    let mut to = to(port, never());
+    to.second_handshake = Some(choose);
+    let relay = open_with(to, hello(Arc::default(), 9)).await.expect("open");
+    let client = TcpStream::connect((HOST, relay.port())).await.unwrap();
+    let (mut from, mut into) = client.into_split();
+    let send = async move {
+        let chunk = vec![b'x'; 64 * 1024];
+        for _ in 0..SENT / chunk.len() {
+            into.write_all(&chunk).await.unwrap();
+        }
+        into.shutdown().await.unwrap();
+    };
+    let receive = async move {
+        let mut got = 0;
+        let mut chunk = vec![0; 64 * 1024];
+        while let Ok(n @ 1..) = from.read(&mut chunk).await {
+            got += n;
+        }
+        got
+    };
+    let (got, ()) = tokio::time::timeout(Duration::from_secs(60), async { tokio::join!(receive, send) })
+        .await
+        .expect("it stands still");
+    assert_eq!(got, 1 + 16 * SENT);
+}
+
+/// The client ends what it sends before the first bytes of the server: the whole answer still reaches it.
+#[tokio::test]
+async fn a_client_that_ended_before_the_first_bytes_passed_gets_the_whole_answer() {
+    let port = server(|mut socket: TcpStream| async move {
+        let mut all = Vec::new();
+        socket.read_to_end(&mut all).await.ok();
+        socket.write_all(b"P").await.ok();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        socket.write_all(&all).await.ok();
+    })
+    .await;
+    let mut to = to(port, never());
+    to.second_handshake = Some(choose);
+    let relay = open_with(to, hello(Arc::default(), 9)).await.expect("open");
+    assert_eq!(ping(relay.port()).await, b"Pping");
+}
