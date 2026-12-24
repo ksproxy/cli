@@ -402,6 +402,7 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `versionQuery`, `serverIn(stdout)` | Another question at open, and how to read the server's name in its whole answer. |
 | `doctorQuery` | Another statement for the doctor check than `select 1`. |
 | `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
+| `atOpen(ask, target)` | What the kind asks the database when a target opens. `ask(statement, timeoutMs)` runs one statement. The answer is kept on the opened target, and `decide` finds it in `target.kept`. A reconnect asks again. |
 | `checkUser(value, at)` | Its own check of the user name, of the entry and of `userEnv`. |
 | `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
 | `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |

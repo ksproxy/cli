@@ -18289,6 +18289,7 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `serverIn(stdout)` | `serverOf` of the second line | The server's name in the whole answer, or undefined. |
 | `databaseKey` | `database` | The field of the entry and of the target that holds the database. |
 | `checkDatabase(value, at)` | `checkDbName` | The check of its value. |
+| `atOpen(ask, target)` | none | What the kind asks when a target opens, through `keptAtOpen` and `runQuestion`; kept as `kept` on the entry and its record. |
 | `checkUser(value, at)` | `checkDbName` | The check of the user name of the entry, and of the value of `userEnv`. |
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |

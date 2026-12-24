@@ -446,3 +446,49 @@ test('a kind names a failure of its own, at open and in the doctor check, also w
   assert.equal((await passing.open(check(passing, entry({ database: 'shop' })), ctxOf(world()))).ok, true);
   assert.equal((await passing.doctor({ target: check(passing, entry({ database: 'shop' })), program: fake }, ctxOf(world()))).ok, true);
 });
+
+test('a kind asks more at open and keeps the answer on the entry and its record, where decide finds it; a reconnect asks again', async () => {
+  const asked = [];
+  let answer = 'first';
+  const kind = sqlServiceKind({
+    ...PLAIN,
+    invocation: (target, statement) => ({ fixedArgs: ['--host', target.host], words: [], input: statement }),
+    atOpen: async (ask, target) => {
+      const result = await ask('select more', 10000);
+      asked.push([result.exitCode, JSON.parse(result.stdout).stdin, target.name]);
+      return { said: answer };
+    },
+  });
+  const target = check(kind, entry({ database: 'shop' }));
+  const opened = await kind.open(target, ctxOf(world()));
+  assert.deepEqual(asked, [[0, 'select more', 'shop']]);
+  assert.deepEqual(opened.extras.kept, { said: 'first' });
+  assert.deepEqual(kind.record({ target, ...opened.extras }, { reviewed: false }).kept, { said: 'first' });
+  answer = 'second';
+  assert.deepEqual((await kind.open(target, ctxOf(world()))).extras.kept, { said: 'second' });
+});
+
+test('what a kind asks at open gives a failed result when it cannot run, and nothing is asked for a skipped target', async () => {
+  const seen = [];
+  const spec = {
+    ...PLAIN,
+    atOpen: async (ask) => {
+      seen.push(await ask('select more', 10000));
+      return 'unknown';
+    },
+  };
+  const env = world();
+  const failing = sqlServiceKind({ ...spec, invocation: (target, statement) => { if (statement === 'select more') throw new Error('no'); return PLAIN.invocation(target, statement); } });
+  const target = check(failing, entry({ database: 'shop' }));
+  assert.equal((await failing.open(target, ctxOf(env))).extras.kept, 'unknown');
+  assert.equal(seen[0].exitCode, null);
+  const skipped = sqlServiceKind({ ...spec, openFailure: () => ({ error: 'no', wayOut: 'none' }), invocation: scriptedRun({ out: '', code: 1 }) });
+  assert.equal((await skipped.open(check(skipped, entry({ database: 'shop' })), ctxOf(env))).ok, false);
+  assert.equal(seen.length, 1);
+});
+
+test('without the choice nothing is asked or kept', async () => {
+  const opened = await plain.open(plainTarget(), ctxOf(world()));
+  assert.equal('kept' in opened.extras, false);
+  assert.equal('kept' in plain.record({ target: plainTarget(), ...opened.extras }, { reviewed: false }), false);
+});
