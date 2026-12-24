@@ -177,16 +177,31 @@ pub fn wait<T>(mut check: impl FnMut() -> Option<T>) -> Option<T> {
     None
 }
 
+// How long the page may take until it says what is asked for.
+const ANSWER: Duration = Duration::from_secs(20);
+
 // What a request to the page gets, read until it holds `enough`.
 pub fn get(port: u16, path: &str, key: &str, enough: &str) -> String {
     let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    socket.set_read_timeout(Some(LIMIT)).unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
     let text = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\r\n");
     socket.write_all(text.as_bytes()).unwrap();
     let mut got = Vec::new();
     let mut buffer = vec![0; 65536];
+    let began = std::time::Instant::now();
     while !String::from_utf8_lossy(&got).contains(enough) {
-        let read = socket.read(&mut buffer).unwrap();
+        let read = match socket.read(&mut buffer) {
+            // Nothing for now: a stream stays open and says more when there is more.
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    began.elapsed() < ANSWER,
+                    "no {enough} in {ANSWER:?}: {}",
+                    String::from_utf8_lossy(&got)
+                );
+                continue;
+            }
+            read => read.unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&got))),
+        };
         assert!(read > 0, "closed before {enough}: {}", String::from_utf8_lossy(&got));
         got.extend_from_slice(&buffer[..read]);
     }

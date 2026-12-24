@@ -256,7 +256,9 @@ mod whole {
         let mut got = Vec::new();
         let mut buffer = vec![0; 65536];
         while !String::from_utf8_lossy(&got).contains(enough) {
-            let read = socket.read(&mut buffer).unwrap();
+            let read = socket.read(&mut buffer).unwrap_or_else(|error| {
+                panic!("no {enough}: {error}: {}", String::from_utf8_lossy(&got));
+            });
             assert!(read > 0, "closed before {enough}: {}", String::from_utf8_lossy(&got));
             got.extend_from_slice(&buffer[..read]);
         }
@@ -309,7 +311,11 @@ mod whole {
         std::fs::create_dir_all(dir.join("s/logs")).unwrap();
         let inventory = r#"{"ssh":[{"name":"web1","host":"192.0.2.10"}]}"#;
         std::fs::write(dir.join("c/inventory.json"), inventory).unwrap();
+        // Through a link, as a Mac reaches /tmp: the page has to walk to its files.
+        std::os::unix::fs::symlink(".", dir.join("l")).unwrap();
         let mut env = env(&dir);
+        env.insert("KSPROXY_CONFIG_DIR".into(), dir.join("l/c"));
+        env.insert("KSPROXY_STATE_DIR".into(), dir.join("l/s"));
         before(&dir, &mut env);
         // Made here as the side of start makes them.
         crate::lock::prepare(&env);
@@ -360,8 +366,10 @@ mod whole {
         let mut read_until = |text: &str| {
             let mut buffer = vec![0; 65536];
             while !String::from_utf8_lossy(&got).contains(text) {
-                let read = stream.read(&mut buffer).unwrap();
-                assert!(read > 0, "closed before {text}");
+                let read = stream.read(&mut buffer).unwrap_or_else(|error| {
+                    panic!("no {text}: {error}: {}", String::from_utf8_lossy(&got));
+                });
+                assert!(read > 0, "closed before {text}: {}", String::from_utf8_lossy(&got));
                 got.extend_from_slice(&buffer[..read]);
             }
         };
