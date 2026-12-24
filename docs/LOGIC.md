@@ -18102,7 +18102,7 @@ What the two brokered kinds `postgres` and `mysql` share. `sqlServiceKind` build
 | `tls` | `modes` `verify`, `require`, `prefer`; `byDefault` `prefer`; `withCaFile` `verify` | The values of `tls`, and the one of an entry that names none, without and with `caFile`. `oneOf` lists the modes in the refusal. |
 | `readOnlySetting` | `true` | `false` for a server with no read-only setting: the notes for the agent then say nothing of a transaction. |
 
-A spec may also give, with no value to take its place: `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
+A spec may also give, with no value to take its place: `passed({ exitCode, stdout, stderr })` and `cleanStdout(stdout)`, drawn below; `writtenForms(password)`, the password as the script or a file of the client holds it, hidden as the password is; and `programEnv(folder)`, variables for the client that point into the folder of its program. An invocation may give `input`, the standard input of the client, and `files`, private files of the folder of the call. A kind with no `tunnelProblem` takes `tls` `verify` through a tunnel: its invocation has the real host of the target beside the tunnel. A kind that `KIND_STRINGS` of `sql-connection.js` does not name reads no connection string.
 
 ```mermaid
 flowchart TD
@@ -18110,6 +18110,19 @@ flowchart TD
     R2 -->|"yes"| R3["its variables for folderOf the program: the folder of the file behind the links, of the path as it is when it cannot be found"]
     R2 -->|"no"| R4
     R3 --> R4["runClient with fixedArgs, words, childEnv over those variables, folderPaths, input and files of the invocation"]
+    R4 --> R5["asRead of the spec and the result, drawn below"]
+```
+
+```mermaid
+flowchart TD
+    A1["asRead of the spec and the result"] --> A2{"the spec has passed, and the run finished: an exit code, no time limit or stop, not cut at the output limit?"}
+    A2 -->|"yes"| A3{"passed of the exit code, stdout and stderr as the client printed them?"}
+    A3 -->|"yes"| A4["exit code 0"]
+    A3 -->|"no"| A5["the exit code of the client, or 1 where it was 0"]
+    A2 -->|"no"| A6["the exit code as it was"]
+    A4 --> A7["stdout is cleanStdout of it, when the spec has one, else as it was"]
+    A5 --> A7
+    A6 --> A7
 ```
 
 ### validate: checkDbHost, checkDbName, checkReadOnly and checkSqlAllow

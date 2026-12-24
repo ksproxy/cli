@@ -401,6 +401,8 @@ Left out, each is what `postgres` and `mysql` do. The details are in [LOGIC.md](
 | `databaseKey`, `checkDatabase(value, at)` | Another name for the field `database`, such as `keyspace`, and its own check. |
 | `tls: { modes, byDefault, withCaFile }` | The values of `tls`, and the default without and with `caFile`. |
 | `readOnlySetting: false` | A server with no read-only setting: the notes for the agent name no transaction. |
+| `passed({ exitCode, stdout, stderr })` | Whether a finished run passed, for a client whose exit code does not say it. A failed run that ended with 0 is shown with exit code 1. |
+| `cleanStdout(stdout)` | The output that is shown, such as without a fixed line of the client. |
 | `writtenForms(password)` | The password as a script or a file of the client writes it, so that it is hidden too. |
 | `programEnv(folder)` | Variables for the client that point into the folder of its program, such as a library folder. |
 

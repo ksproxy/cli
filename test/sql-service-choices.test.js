@@ -232,6 +232,67 @@ test('open and the doctor check give the way out with the modes of the kind', as
   assert.deepEqual([...said, checked.wayOut], ['"tls" is "require", which needs TLS', '"tls" is "require", which needs TLS']);
 });
 
+// A client like one that ends with 0 after a failure and says it in a line of its output.
+function judging(seen = []) {
+  return sqlServiceKind({
+    ...PLAIN,
+    passed: (result) => {
+      seen.push(result);
+      return !result.stdout.includes('FAILED-HERE');
+    },
+    cleanStdout: (stdout) => stdout.replace(/^(noise|FAILED-HERE)\n/gm, ''),
+  });
+}
+const ran = async (kind, input, options = {}) => kind.perform({ ...check(kind, entry({ database: 'shop' })), program: fake }, { allowed: true }, {
+  ...ctxOf(world()), input: JSON.stringify(input), opened: {}, ...options,
+});
+
+test('a kind says whether a finished run passed, on what the client printed', async () => {
+  const seen = [];
+  const kind = judging(seen);
+  const failed = await ran(kind, { out: 'rows\nFAILED-HERE\n', err: 'why\n' });
+  assert.equal(failed.exitCode, 1);
+  assert.equal(failed.stdout, 'rows\n');
+  assert.equal(failed.stderr, 'why\n');
+  assert.deepEqual(seen, [{ exitCode: 0, stdout: 'rows\nFAILED-HERE\n', stderr: 'why\n' }]);
+  assert.equal((await ran(kind, { out: 'FAILED-HERE\n', code: 3 })).exitCode, 3);
+  assert.equal((await ran(kind, { out: 'rows\n', code: 3 })).exitCode, 0);
+  assert.equal((await ran(plain, { out: 'rows\nFAILED-HERE\n' })).exitCode, 0);
+  assert.equal((await ran(plain, { out: 'rows\n', code: 3 })).exitCode, 3);
+});
+
+test('a kind cleans the output before it is shown', async () => {
+  assert.equal((await ran(judging(), { out: 'noise\nrows\n' })).stdout, 'rows\n');
+  assert.equal((await ran(plain, { out: 'noise\nrows\n' })).stdout, 'noise\nrows\n');
+});
+
+test('a run that did not finish is not judged, and its output is cleaned all the same', async () => {
+  const seen = [];
+  const kind = judging(seen);
+  const slow = await ran(kind, { out: 'noise\nrows\n', waits: true }, { timeoutMs: 1500 });
+  assert.equal(slow.timedOut, true);
+  assert.doesNotMatch(slow.stdout, /noise/);
+  const long = await ran(kind, { out: 'noise\nrows and more rows\n', waits: true }, { maxBytes: 12 });
+  assert.equal(long.truncated, true);
+  assert.doesNotMatch(long.stdout, /noise/);
+  const gone = await kind.perform({ ...check(kind, entry({ database: 'shop' })), program: '/no/such/client' }, { allowed: true }, {
+    ...ctxOf(world()), input: 'x', opened: {},
+  });
+  assert.equal(gone.exitCode, null);
+  assert.match(gone.stderr, /^could not start the program/);
+  assert.deepEqual(seen, []);
+});
+
+test('the question at open and the doctor check get the verdict of the kind', async () => {
+  const invocation = () => ({ fixedArgs: ['--host', 'x'], words: [], input: JSON.stringify({ out: 'header\nrows\nFAILED-HERE\n' }) });
+  const kind = sqlServiceKind({ ...PLAIN, invocation, passed: (result) => !result.stdout.includes('FAILED-HERE') });
+  const target = check(kind, entry({ database: 'shop' }));
+  const opened = await kind.open(target, ctxOf(world()));
+  assert.equal(opened.extras.server, undefined);
+  const checked = await kind.doctor({ target, program: fake }, ctxOf(world()));
+  assert.deepEqual(checked, { ok: false, detail: 'plainsql exited with code 1' });
+});
+
 test('the password as the script and the files write it is among the hidden forms', () => {
   const target = chosenTarget();
   assert.deepEqual(chosen.hiddenForms(target, secrets), ['pa""ss word']);

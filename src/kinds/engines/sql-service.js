@@ -204,14 +204,29 @@ const startupRefused = (spec, result) => spec.startupRefused !== undefined && re
 
 // One run of the client as the invocation of the kind made it (made: fixedArgs, words, childEnv, folderPaths, input and
 // files), with the variables of spec.programEnv(folder), folder being the one of the program behind its links; what the
-// invocation gives wins over them.
-function runMade(spec, made, program, options) {
+// invocation gives wins over them. The result is the one of runClient as the kind reads it (asRead).
+async function runMade(spec, made, program, options) {
   const {
     fixedArgs, words, childEnv, folderPaths, input, files,
   } = made;
-  return runClient({
+  const result = await runClient({
     program, fixedArgs, words, childEnv: { ...spec.programEnv?.(folderOf(program)), ...childEnv }, folderPaths, input, files, ...options,
   });
+  return asRead(spec, result);
+}
+
+// The result of a run as the kind reads it. A run that finished (the client ended on its own, not at the time limit, a
+// stop or the output limit) gets the verdict of spec.passed on its exit code and both streams, as the client printed
+// them: the exit code is then 0 for a run that passed, and else the client's own, or 1 where that was 0. Then
+// spec.cleanStdout gives the output that is shown, of every run.
+function asRead(spec, result) {
+  const {
+    exitCode, stdout, stderr, timedOut, truncated,
+  } = result;
+  const finished = exitCode !== null && !timedOut && !truncated;
+  let code = exitCode;
+  if (spec.passed !== undefined && finished) code = spec.passed({ exitCode, stdout, stderr }) ? 0 : exitCode || 1;
+  return { ...result, exitCode: code, stdout: spec.cleanStdout === undefined ? stdout : spec.cleanStdout(stdout) };
 }
 
 // The folder of a program, behind its links; of its path as it is when it cannot be found.
@@ -458,7 +473,8 @@ function address(target, databaseKey) {
 // where the client connects, and without one it is what it was before; it may give input, the text of the standard
 // input of the client, and files, private files of the folder of the call (runClient). A kind whose client gets the
 // password in such a text or file gives writtenForms(password), the password as it is written there, which is hidden as
-// the password is. programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
+// the password is. passed({ exitCode, stdout, stderr }) says whether a finished run passed, and cleanStdout(stdout) gives
+// the output that is shown (asRead). programEnv(folder) gives variables of the client that point into the folder of the program. CHOICES
 // holds the other choices. A kind with no tunnelProblem takes verify through a tunnel. caBundle is the path of the
 // bundle of the extra CAs, which holds the default CAs of the process, the system's CAs and the extra ones, and which
 // the client trusts when the target names no caFile, or null: then the invocation is what it was before.
