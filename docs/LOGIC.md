@@ -17766,19 +17766,26 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S1["tsqlStatementsAt of the words"] --> S2{"the next word is in TSQL_STATEMENT_WORDS?"}
-    S2 -->|"yes"| S3["its index, in a list of its own, as pairsAt and withFirst give theirs"]
-    S2 -->|"no: also every quoted text or name, and a name such as a variable"| S2
-    S3 --> S2
+    S1["tsqlStatementsAt of the words"] --> S5{"the next word starts next value for?"}
+    S5 -->|"yes"| S6["the indexes of these three words: it moves a sequence"]
+    S6 --> S5
+    S5 -->|"no"| S2{"it is in TSQL_STATEMENT_WORDS?"}
+    S2 -->|"yes"| S4{"fetch, and pageFetch: after row or rows, next or first,<br/>one word or one pair of brackets, row or rows, only?"}
+    S4 -->|"yes: a page, no statement"| S5
+    S4 -->|"no, also the fetch of a cursor"| S3["its index, in a list of its own"]
+    S2 -->|"no: also every quoted text or name, and a name such as a variable"| S5
+    S3 --> S5
 ```
 
 T-SQL needs no `;` between two statements: `select 1 drop table t` is two. `TSQL_STATEMENT_WORDS` holds the words that begin a statement, or run or open something inside one: `insert`, `exec`, `drop`, `openrowset` and the others. `tsqlStatementsAt` finds them at any place outside quotes.
 
-- **Too many, never too few.** The `set` of an `update`, the `fetch` of an `offset` and a column `t.open` count too. A word after a `.` cannot be left out: in `select 1. kill 5` the `.` belongs to the number, and `kill` is a statement.
+- **Too many, never too few.** The `set` of an `update` and a column `t.open` count too, so a column named `open`, `close`, `load`, `set`, `send`, `receive` or `print` needs brackets. A word after a `.` cannot be left out: in `select 1. kill 5` the `.` belongs to the number, and `kill` is a statement.
+- **Pages.** `offset 10 rows fetch next 5 rows only` is a part of its `select`. The count is a number, a variable or a pair of brackets, and the words inside those are looked at too.
+- **Brackets.** `firstInBrackets` gives the first word that is no `(`. A kind that lets only some first words read can take `(select 1) union (select 2)` by it; what follows the brackets is found by `tsqlStatementsAt`.
 - **Reads are not in the list.** `select 1 select 2` is one call with two selects. A rule sees the whole text, so only a rule that takes the second select allows it. The server runs both, with or without a `;`.
 - **A procedure without `exec`.** SQL Server runs a first word that is no keyword as a stored procedure: `selec 1` calls the procedure `selec`. The reader gives it as a word, and no list finds it.
 
-`test/fixtures/sql-tsql.js` holds 200 texts, each with its words or its refusal. Those marked `SERVER` must be compared with a real server.
+`test/fixtures/sql-tsql.js` holds more than 200 texts, each with its words or its refusal. Those marked `SERVER` must be compared with a real server.
 
 ### The dialect oracle
 
@@ -17810,10 +17817,11 @@ flowchart TD
 ```mermaid
 flowchart TD
     U1["forUpdateAt of the words"] --> U2["pairsAt of for and update: the indexes of both words, a lock of the rows that are read"]
+    N1["sequenceNextAt of the words"] --> N2["the index of each nextval right after a dot, also in double quotes: it moves a sequence"]
     I1["inlineRoutineAt of the words"] --> I2["pairsAt of with and function or procedure: PL/SQL code in the statement, at any place"]
 ```
 
-`test/fixtures/sql-oracle.js` holds 200 texts, each with its words or its refusal.
+`test/fixtures/sql-oracle.js` holds more than 200 texts, each with its words or its refusal.
 
 ### checkOneLine: the statements of cql, tsql and oracle
 

@@ -1,4 +1,4 @@
-// 200 texts of T-SQL with odd quotes, comments, names and joins, for test/sql-dialects.test.js. Each is [text, words] or
+// More than 200 texts of T-SQL with odd quotes, comments, names and joins, for test/sql-dialects.test.js. Each is [text, words] or
 // [text, no(short)]: the words that the reader must give, or the short text of its refusal. Words in one string stand
 // with single spaces between them; a list is used when a word holds a blank. The words are written by hand, from the
 // rules of T-SQL and the source of go-sqlcmd 1.11.0 (batch.go and parse.go), never from the reader. The client is sqlcmd
@@ -21,6 +21,14 @@ export const TSQL = [
   ['select * from users where id in (1,2)', 'select * from users where id in ( 1 , 2 )'],
   ['select * from users with (nolock)', 'select * from users with ( nolock )'],
   ['select * from users order by id offset 10 rows fetch next 5 rows only', 'select * from users order by id offset 10 rows fetch next 5 rows only'],
+  ['select * from t order by id offset 0 rows fetch first 1 row only', 'select * from t order by id offset 0 rows fetch first 1 row only'],
+  ['select * from t order by id offset @a rows fetch next (@b) rows only', 'select * from t order by id offset @a rows fetch next ( @b ) rows only'],
+  ['fetch next from c', 'fetch next from c'],
+  ['(select 1) union (select 2)', '( select 1 ) union ( select 2 )'],
+  ['((select 1))', '( ( select 1 ) )'],
+  ['select next value for dbo.seq', 'select next value for dbo . seq'],
+  ['select [next value for seq] from t', ['select', '[next value for seq]', 'from', 't']],
+  ['select t.[open], t.[close] from t', 'select t . [open] , t . [close] from t'],
   ['select a+b,a-b,a*b,a/b,a%b from t', 'select a + b , a - b , a * b , a / b , a % b from t'],
   ['select a&b,a|b,a^b,~a from t', 'select a & b , a | b , a ^ b , ~ a from t'],
   ['with x as (select 1 as a) select a from x', 'with x as ( select 1 as a ) select a from x'],
