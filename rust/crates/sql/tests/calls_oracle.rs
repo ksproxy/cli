@@ -182,7 +182,8 @@ async fn the_client_runs_with_fixed_options_and_the_login_and_the_statement_go_o
     let home = var("HOME").expect("HOME");
     assert_eq!(var("TMPDIR"), Some(home.clone()));
     assert_eq!(var("TNS_ADMIN"), Some(home.clone()));
-    assert_eq!(home, read(&client, "cwd").trim_end_matches('\n'));
+    // Where a temp folder stands behind a link (macOS), `pwd` names the folder that the link leads to.
+    assert!(read(&client, "cwd").trim_end_matches('\n').ends_with(&home), "{home}");
     assert!(!fs::exists(&home).expect("a look"), "the folder of the call is removed");
     for name in ["SQLPATH", "ORACLE_PATH", "TWO_TASK", "ORACLE_HOME"] {
         assert_eq!(var(name), None, "{name}");
