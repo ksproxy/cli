@@ -442,3 +442,27 @@ test('each word of a first statement passes once and only at its place', () => {
   refusedFor('grant ...', 'drop', 'grant select on t to u drop table x', 'grant select drop table x to u');
   runs('grant ...', 'grant kill database connection to u', 'grant receive on q to u', 'grant backup database to u');
 });
+
+test('a run that ended with another code than 0 did not pass, also when its last line is the marker', async () => {
+  const { newMarker, passed } = await import('../src/kinds/mssql/marker.js');
+  const marker = newMarker();
+  assert.equal(passed({ exitCode: 0, stdout: `${marker}\n` }), true);
+  assert.equal(passed({ exitCode: 1, stdout: `${marker}\n` }), false);
+});
+
+test('a failed doctor check where sqlcmd printed nothing says the verdict alone, and every place of a secret is hidden', async () => {
+  const checked = (host) => mssql.doctor({ target: one({ host }) }, ctxOf(world()));
+  assert.deepEqual(await checked('silent.example.com'), { ok: false, detail: 'mssql exited with code 1' });
+  assert.equal((await checked('twice.example.com')).detail, 'mssql exited with code 1; [hidden] and [hidden]');
+});
+
+test('on a read-only target no other first word than SELECT and WITH passes, VALUES neither', () => {
+  for (const statement of ['values (1)', 'table t', '( values (1) )']) {
+    assert.equal(allowed(statement, { allow: ['...'] }).allowed, false, statement);
+  }
+});
+
+test('SQLCMDPASSWORD is the only variable of sqlcmd that holds the password', async () => {
+  const got = await seen(one({}), 'select 1');
+  assert.deepEqual(Object.keys(got.env).filter((key) => got.env[key].includes(PASSWORD)), ['SQLCMDPASSWORD']);
+});

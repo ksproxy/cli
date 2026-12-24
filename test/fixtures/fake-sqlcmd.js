@@ -32,6 +32,8 @@ if (argv.includes('--version')) {
     process.exitCode = 1;
   };
   if (host.startsWith('forced') && after('-N') === 'disable') fail('TLS Handshake failed: cannot read handshake packet: EOF\nTLS Handshake failed: cannot read handshake packet: EOF');
+  else if (host.startsWith('silent')) process.exitCode = 1;
+  else if (host.startsWith('twice')) fail(`${process.env.SQLCMDPASSWORD} and ${process.env.SQLCMDPASSWORD}`);
   else if (host.startsWith('refused')) fail("mssql: Login failed for user 'agent_ro'. (18456)\nmssql: Login failed for user 'agent_ro'. (18456)");
   else if (host.startsWith('echo')) fail(`\nSqlcmd: Error: ${process.env.SQLCMDUSER} \u001b[31m ${process.env.SQLCMDPASSWORD} ${'x'.repeat(400)}`);
   else if (host.startsWith('bad-cert')) fail('Sqlcmd: Error: TLS Handshake failed: tls: failed to verify certificate');
