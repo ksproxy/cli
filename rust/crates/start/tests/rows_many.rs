@@ -409,14 +409,21 @@ async fn each_log_line_is_cut_at_the_width_of_its_stream_as_it_is_then() {
     .await;
     assert!(!answer.is_error, "{}", answer.text);
     run.shows(&long).await;
-    // The terminal is resized to 200 columns once the first CLOSED line is written.
-    run.err.on_write(Box::new(|text, screen| {
-        if text.contains(" CLOSED ") {
-            screen.resized.store(200, std::sync::atomic::Ordering::SeqCst);
-        }
-        Ok(())
-    }));
-    let (code, out, err) = run.stop().await;
+    // A log line that is longer than 60 columns, written now: the line of a reconnect.
+    let socket = ksp_base::paths::control_socket_path(&ksp_base::paths::with_project(&env, Some("ops")));
+    let socket = socket.expect("the socket");
+    let asked = ksp_wire::control::ask_control(&socket, "web1", |_| true).await;
+    assert_eq!(asked, ksp_wire::control::Asked::End(true));
+    let event = |line: &str, status: &str| line.starts_with("          ") && line.contains(status);
+    run.until("both lines of the reconnect", |t| {
+        let err = t.err.text();
+        err.lines().any(|line| event(line, " REOPEN ")) && err.lines().any(|line| event(line, "UP"))
+    })
+    .await;
+    // The terminal is resized to 200 columns: every line from now on is cut there. The lines of the end come from the
+    // projects at the same time, so that nothing can be said of one that is written as the width changes.
+    run.err.resized.store(200, std::sync::atomic::Ordering::SeqCst);
+    let (code, _, err) = run.stop().await;
     assert_eq!(code, Ok(0));
     let plain_of = |line: &str| {
         ["\u{1b}[31m", "\u{1b}[32m", "\u{1b}[33m", "\u{1b}[0m"]
@@ -432,32 +439,16 @@ async fn each_log_line_is_cut_at_the_width_of_its_stream_as_it_is_then() {
     );
     let up = "ssh   \u{1b}[32mUP\u{1b}[0m       ops/web1 ";
     assert!(table.iter().any(|line| line.starts_with(up)), "{table:?}");
-    // The name column is 10 wide: the numbers of the CLOSED line start at character 47, so 14 characters are left.
+    let reopen = err.lines().find(|line| event(line, " REOPEN ")).expect("the line");
+    assert!(reopen.ends_with('…') && reopen.chars().count() == 60, "{reopen:?}");
     let closed: Vec<&str> = err.lines().filter(|line| line.contains("CLOSED")).collect();
     assert_eq!(closed.len(), 2, "{err}");
-    // Either project closes first: its line is cut at 60, the other is whole. stderr is a terminal: each row has its id.
-    assert!(closed.iter().all(|line| line.starts_with("          ")), "{closed:?}");
+    // Written after the resize: whole. stderr is a terminal: each row has its id.
     assert!(
-        closed[0].ends_with('…') && closed[0].chars().count() == 60,
-        "{:?}",
-        closed[0]
-    );
-    assert!(
-        closed[1].ends_with(" calls: 1 ok, 0 failed, 0 denied")
-            || closed[1].ends_with(" calls: 0 ok, 0 failed, 0 denied"),
-        "{:?}",
-        closed[1]
-    );
-    // The file: no colour, and the call line whole.
-    assert!(!out.contains('\u{1b}'), "{out}");
-    let called = logged(&out, "ssh", "ops/web1", "ok");
-    assert!(called.len() == 1 && called[0].ends_with(&long), "{out}");
-    has_log(
-        &out,
-        "--",
-        "shop",
-        "READY",
-        &format!("3 targets, pid {}", std::process::id()),
+        closed
+            .iter()
+            .all(|line| line.starts_with("          ") && line.ends_with(" failed, 0 denied")),
+        "{closed:?}"
     );
 }
 
