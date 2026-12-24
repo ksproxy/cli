@@ -5,7 +5,8 @@ use std::os::fd::AsRawFd;
 
 /// Waits for every other test program in `folder`, also one of another user. The lock lasts as long as the file.
 pub fn only_one_in(folder: &str) -> File {
-    let lock = format!("/tmp/ksp-test-folder{}", folder.replace('/', "-"));
+    // Beside the folder, so that a run that has a /tmp of its own (mac-tmp.sh) finds it too.
+    let lock = format!("{folder}.lock");
     let file = File::options()
         .read(true)
         .append(true)
