@@ -546,7 +546,7 @@ fn the_boxes_on_the_screen_show_no_raw_code() {
     let base = screen_lines(&mut s, size);
     let got = boxed(s.row_of(1).expect("kept"));
     let lines: Vec<String> = got.lines.iter().flat_map(|line| wrap_text(line, 50)).collect();
-    let over = box_over(&base, &got.title, &lines, 0, size);
+    let over = box_over(&base, &got.title, &lines, 0, size, false);
     for line in &over {
         assert!(
             !line
