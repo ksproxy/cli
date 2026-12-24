@@ -17561,7 +17561,7 @@ flowchart TD
 
 ## src/kinds/engines/sql.js
 
-The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite`, `cql` (Cassandra, see [The dialect cql](#the-dialect-cql)) or `tsql` (SQL Server, see [The dialect tsql](#the-dialect-tsql)). No kind uses the last two yet. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
+The SQL reader. It stands between an untrusted agent and a database client that can run programs on this machine, so a statement it accepts is exactly one statement of plain SQL, split into words. `dialect` is `postgres`, `mysql`, `sqlite`, `cql` (Cassandra, see [The dialect cql](#the-dialect-cql)), `tsql` (SQL Server, see [The dialect tsql](#the-dialect-tsql)) or `oracle` (see [The dialect oracle](#the-dialect-oracle)). No kind uses the last three yet. `MAX_STATEMENT_BYTES` is 16384. In a rule, `LITERAL_STAR` (backslash star) is the SQL star and `REST` (three dots) is the rest; `STAR_WARNING` is the text of the bare-star warning, `NAME_HOLE_WARNING` that of a star where only a name can stand, and `MODULE_HOLE_WARNING` that of a star in the arguments of a sqlite virtual table. `SQLITE_NAME_TEXT` is the reason of a single-quoted text where sqlite reads a name, and `SQLITE_RULE_NAME_WARNING` the warning of a sqlite rule that holds one. A star in a word rule is one value: a number, one single-quoted string, or in sqlite one blob literal. Quoted strings and names keep their quotes, so `'x'`, `x` and, in sqlite, `[x]` are different words.
 
 ### readStatement and readWords
 
@@ -17587,7 +17587,7 @@ flowchart TD
     S4 -->|"yes"| E8["REFUSE: only one statement is allowed, the sqlite3 client ends a statement at such a line, short more than one statement"]
     S4 -->|"no"| S5{"sqlite, and sqliteNameAt of the words is not -1?"}
     S5 -->|"yes"| E9["REFUSE: SQLITE_NAME_TEXT, short string as name"]
-    S5 -->|"no"| S3["OK: the words"]
+    S5 -->|"no"| S3["OK: the words, in cql, tsql and oracle after checkOneLine"]
     W8 -->|"no, splitRule"| R2{"three dots as a word that is not the last?"}
     R2 -->|"yes"| E7["REFUSE: three dots are only allowed as the last word, short rest not last"]
     R2 -->|"no"| R3["OK: the rule words"]
@@ -17675,7 +17675,7 @@ flowchart TD
     Q7 -->|"no"| Q3["part of the text, go on after both"]
     Q3 --> Q2
     Q2 -->|"the closing character alone"| Q4["OK: the end, after it"]
-    Q2 -->|"a backslash"| E2["REFUSE: a backslash inside a quoted text is not allowed, then BACKSLASH_WHY of the dialect, short backslash"]
+    Q2 -->|"a backslash, in a dialect of BACKSLASH_WHY"| E2["REFUSE: a backslash inside a quoted text is not allowed, then BACKSLASH_WHY of the dialect, short backslash"]
     Q2 -->|"anything else"| Q5["part of the text"]
     Q5 --> Q2
 ```
@@ -17723,7 +17723,7 @@ flowchart TD
 - **Backslash.** Cassandra and cqlsh read it as a plain character, so a quoted text may hold it: `BACKSLASH_WHY` has no entry for cql. Outside a quoted text it is refused as in the other dialects.
 - **Numbers.** `OWN_NUMBERS` holds the exact forms of a dialect: here a blob (`0x`, `0x00ff`), a duration (`1h30m`), and digits with a fraction and an exponent. `touchedNumber` takes them in place of `NUMBER` and `AFTER_NUMBER`. After one stands no letter, digit or underscore, so `1x` and `2024_sales`, which postgres takes, are refused.
 - **Uuids.** A uuid is one word, though it stands without quotes. After a `-` the server may read `-12345678` as one number, so that place is refused; `a - UUID` with a space passes. The error of a uuid that touches a word shows its last 20 characters.
-- **Lines.** cqlsh ends a command of its own at the line break, and reads the next line as a new statement: `describe tables`, a line break and `drop table t` are two statements. `CQLSH_LINE_WORDS` holds those words. A statement that starts with one is one line, as with `MYSQL_CLIENT_WORDS`: `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **Lines.** A statement is one line (checkOneLine). cqlsh ends a command of its own at a line break and reads the next line as a new statement. `CQLSH_LINE_WORDS` holds the words of those commands, for the kind; the reader gives them as words.
 - **Batches.** `begin batch ... apply batch` passes only with no `;` inside, as a `;` may only end a statement. cqlsh joins the words from `BEGIN` to `APPLY BATCH`. Without that end it waits for more and runs nothing (seen on cqlsh 6.2.2), so the reader refuses it: `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
 - **Values.** A `*` takes a text in `$$`, a uuid and a blob too (`UUID_WORD`, `BLOB_WORD`). A duration and `1e5` are no values.
 - **Patterns.** `patternMarks` writes each `\$\$` of a pattern as the one character `PAIR_MARK`, by `PATTERN_PAIRS`, so that `PATTERN_QUOTES` can name it as a quote. patternCapitals and patternNumberName read the pattern after it. A uuid in a pattern is no name that starts with digits.
@@ -17748,9 +17748,6 @@ flowchart TD
     A5 -->|"no"| A9{"a dollar sign?"}
     A9 -->|"yes"| A10["a word of its own: money, or the start of a variable of sqlcmd"]
     A9 -->|"no"| A11["as in the other dialects"]
-    B1["readStatement, after the words"] --> B2{"a mark of TSQL_LINE_ENDS anywhere: CR, LF, U+2028 or U+2029?"}
-    B2 -->|"yes"| E3["REFUSE: a tsql statement is one line, short line break"]
-    B2 -->|"no"| B3["OK: the words"]
 ```
 
 - **Quotes.** A text is `'...'` or `N'...'`, a name `[...]` or `"..."`. In `[...]` a `]]` stands for `]`, and plainName reads it so. `N'...'` is one word that starts with `n'`, and a `*` takes it. With `QUOTED_IDENTIFIER` off the server reads `"..."` as a text; the cut is the same.
@@ -17758,7 +17755,7 @@ flowchart TD
 - **The dollar sign.** `$(NAME)` gives the words `$`, `(`, `name`, `)`, so a rule sees a variable of sqlcmd. Inside a quoted text it is a part of that text. `$5` gives `$` and `5`.
 - **Comments.** They nest in T-SQL. Each one is refused where it opens, so the reader never looks for its end.
 - **Backslash.** It is a plain character inside a quoted text (`'DOMAIN\user'`). T-SQL joins two lines at a backslash, but no statement of more than one line passes.
-- **Lines.** sqlcmd takes `GO` and its own commands at the start of every line. The text is `a tsql statement is one line: write it without a line break`.
+- **Lines.** A statement is one line (checkOneLine), as sqlcmd takes `GO` and its own commands at the start of every line.
 - **Client commands.** At the start of the line sqlcmd takes a word after a `:`, `!!`, `exit`, `quit`, `go`, `reset`, `ed` and `on error` as its own commands. Later on the line they are SQL (seen on go-sqlcmd 1.11.0 with SQL Server 2022). `SQLCMD_COMMANDS` holds the first words of each, for the list of the kind. The reader refuses none.
 - **Other letters.** sqlcmd folds the letter case of every letter: it took a `RESET` with U+017F for its S as its command. A character beyond ASCII outside quotes, a byte order mark too, is refused as in the other dialects.
 - **Patterns.** `PATTERN_PAIRS` makes `]]` one `PAIR_MARK`, which ends no name.
@@ -17778,6 +17775,62 @@ T-SQL needs no `;` between two statements: `select 1 drop table t` is two. `TSQL
 - **A procedure without `exec`.** SQL Server runs a first word that is no keyword as a stored procedure: `selec 1` calls the procedure `selec`. The reader gives it as a word, and no list finds it.
 
 `test/fixtures/sql-tsql.js` holds 200 texts, each with its words or its refusal. Those marked `SERVER` must be compared with a real server.
+
+### The dialect oracle
+
+Oracle SQL, sent through `sqlplus` with `DEFINE OFF`. What sqlplus does was measured with Instant Client 23.26.2; the forms marked `SERVER` in the fixture were not.
+
+```mermaid
+flowchart TD
+    A1["scanWords with the dialect oracle, at a character"] --> A2{"a number, OWN_NUMBERS, that touches a word?"}
+    A2 -->|"yes"| E1["refuseTouching: REFUSE, short number touches a word"]
+    A2 -->|"no"| A3{"a single or double quote?"}
+    A3 -->|"yes"| A4["quotedEnd: one word"]
+    A4 -->|"a doubled double quote in a name"| E2["REFUSE, short quote in name"]
+    A3 -->|"no"| A5{"a letter, digit or underscore?"}
+    A5 -->|"yes"| A6["the run of the signs of a name, NAME_SIGNS, also dollar and hash signs, in lower case"]
+    A6 --> A7{"checkPrefix: the word n and a single quote?"}
+    A7 -->|"yes"| A8["one word: n and the quoted text as written"]
+    A7 -->|"no, another quote touches it, also q and nq"| E3["REFUSE, short prefixed string"]
+    A5 -->|"no"| A9{"a dollar or hash sign?"}
+    A9 -->|"yes"| E4["REFUSE, short sign outside a name"]
+    A9 -->|"no"| A10["as in the other dialects"]
+```
+
+- **Quotes.** A text is `'...'` or `N'...'`, a name `"..."`. `q'[...]'` and `nq'[...]'` with any bracket are refused as prefixed strings. Oracle has no escape for a double quote in a name, so `"a""b"` is refused: `a '""' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name`.
+- **Names.** `$` and `#` are signs of a name (`v$session`, `serial#`), but not its first: `"$" is allowed only inside a name or a quoted text`. sqlplus takes a line that starts with `#` as its own command.
+- **Numbers.** An `f` or `d` may end a number (`1.5f`). Oracle has no `0x1f`.
+- **`@` and `&`.** `orders@other` gives the words `orders`, `@` and `other`, so a rule sees the link to another database. `&name` gives `&` and `name`; with `DEFINE OFF` it stays as it is.
+- **For the kind.** `ORACLE_SERVER_STARTS` holds the first words of the statements that sqlplus sends to the server; any other first word can be a command of sqlplus. `ORACLE_LINE_BYTES` is 4000, for the statement with its `;`: sqlplus drops a line of 4999 bytes or more with exit code 0, and cuts one over 14999 bytes and reads the rest as a new line. The reader checks neither.
+
+```mermaid
+flowchart TD
+    U1["forUpdateAt of the words"] --> U2["pairsAt of for and update: the indexes of both words, a lock of the rows that are read"]
+    I1["inlineRoutineAt of the words"] --> I2["pairsAt of with and function or procedure: PL/SQL code in the statement, at any place"]
+```
+
+`test/fixtures/sql-oracle.js` holds 200 texts, each with its words or its refusal.
+
+### checkOneLine: the statements of cql, tsql and oracle
+
+The client programs of these dialects read line by line, also inside a quoted text. `ONE_LINE` holds the dialects and the name of a statement of each.
+
+```mermaid
+flowchart TD
+    C1["checkOneLine of the text and the words, from readStatement"] --> C2{"a mark of ALL_LINE_ENDS anywhere: CR, LF, U+2028 or U+2029?"}
+    C2 -->|"yes"| E1["REFUSE: the statement is one line, short line break"]
+    C2 -->|"no"| C3{"cql, the first word is begin, and the last two are not apply batch?"}
+    C3 -->|"yes"| E2["REFUSE: cqlsh waits for the end of the batch, short unfinished batch"]
+    C3 -->|"no"| C4{"oracle, and the last word is a minus sign?"}
+    C4 -->|"yes"| E3["REFUSE: sqlplus reads such a line as one that goes on, short line continuation"]
+    C4 -->|"no"| C5{"oracle, and the first words are those of a block, PLSQL_START?"}
+    C5 -->|"yes"| E4["REFUSE: sqlplus runs a block only after a line with a slash, short plsql block"]
+    C5 -->|"no"| C6["OK: the words"]
+```
+
+- **The texts.** `a cql statement is one line: write it without a line break` (`a tsql statement`, `an oracle statement`), and `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on`.
+- **PL/SQL.** `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run`.
+- **Rules.** A rule is not checked for any of this, as with the lines of mysql and sqlite.
 
 ### sqliteNameAt, quotedValue and itemValue: a single-quoted text is a value only
 
@@ -18007,7 +18060,7 @@ flowchart TD
     V1["valueLength of the words at at"] --> V2{"the word?"}
     V2 -->|"none"| Z["0"]
     V2 -->|"starts with a single quote, a string, or with x and a single quote, a sqlite blob"| V3["1"]
-    V2 -->|"starts with two dollar signs, or is a uuid: only cql gives such a word;<br/>starts with n and a single quote: only tsql"| V3
+    V2 -->|"starts with two dollar signs, or is a uuid: only cql gives such a word;<br/>starts with n and a single quote: only tsql and oracle"| V3
     V2 -->|"with the dialect cql, a blob 0x.., BLOB_WORD"| V3
     V2 -->|"a minus or a plus sign"| V4{"signStarts: at the start, or after a punctuation mark that is not a closing bracket?"}
     V4 -->|"no, after a name, a value, a string or a closing bracket: the operator"| Z
@@ -18157,10 +18210,14 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
 | `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
-| `client command line` | a mysql statement that starts with a word of the mysql client, or a cql statement that starts with a word of cqlsh, on more than one line, or a line of a mysql statement that starts with delimiter |
+| `client command line` | a mysql statement that starts with a word of the mysql client, on more than one line, or a line of a mysql statement that starts with delimiter |
 | `client command` | a mysql statement that starts with a word of the mysql client, when no rule names it (the fixed list of the mysql kind) |
 | `number touches a word` | a number with a word right after it, or with an unfinished exponent after a `.` (see checkNumber) |
-| `line break` | in tsql, a line break anywhere, inside a quote too, also U+2028 and U+2029 |
+| `line break` | in cql, tsql and oracle, a line break anywhere, inside a quote too, also U+2028 and U+2029 |
+| `line continuation` | in oracle, a statement that ends with a `-` |
+| `plsql block` | in oracle, a statement that starts a block of PL/SQL (`PLSQL_START`) |
+| `quote in name` | in oracle, a doubled double quote inside a name |
+| `sign outside a name` | in oracle, a `$` or `#` that no name holds |
 | `unfinished batch` | in cql, a statement that starts with BEGIN and does not end with APPLY BATCH |
 | `sign touches a uuid` | in cql, a uuid right after a `-` (see uuidAt) |
 | `rest not last` | a rule with three dots that are not its last word |

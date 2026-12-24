@@ -102,23 +102,32 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 The reader also knows the dialects below. No target can use them yet.
 
-| | `cql` | `tsql` |
-|---|---|---|
-| Server and client | Cassandra, `cqlsh` | SQL Server, `sqlcmd` |
-| A string | `'...'` and `$$...$$` | `'...'` and `N'...'` |
-| A quoted name | `"..."` | `[...]` and `"..."` |
-| Other signs of a name | none | `@`, `#` and `$` |
-| Comments, all refused | `--`, `//` and `/* */` | `--` and `/* */` |
-| Other values for `*` | A uuid and a blob (`0x00ff`) | none |
+| | `cql` | `tsql` | `oracle` |
+|---|---|---|---|
+| Server and client | Cassandra, `cqlsh` | SQL Server, `sqlcmd` | Oracle, `sqlplus` |
+| A string | `'...'` and `$$...$$` | `'...'` and `N'...'` | `'...'` and `N'...'` |
+| A quoted name | `"..."` | `[...]` and `"..."` | `"..."` |
+| Other signs of a name | none | `@`, `#` and `$` | `#` and `$`, not as the first |
+| Comments, all refused | `--`, `//` and `/* */` | `--` and `/* */` | `--` and `/* */` |
+| Other values for `*` | A uuid and a blob (`0x00ff`) | none | none |
 
 - **Example, `cql`.** `SELECT Name FROM shop.users WHERE id = 0x00FF` becomes the words `select name from shop . users where id = 0x00ff`.
 - **Example, `tsql`.** `SELECT [Name] FROM dbo.Users WHERE id = @id` becomes the words `select [Name] from dbo . users where id = @id`.
+- **Example, `oracle`.** `SELECT Name FROM Users@other WHERE id = 1` becomes the words `select name from users @ other where id = 1`.
 - **Numbers.** No letter, digit or other sign of a name may touch a number: `2024_sales` needs quotes.
 - **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
-- **One line, `tsql`.** A statement is one line. The refusal is `a tsql statement is one line: write it without a line break`.
-- **One line, `cql`.** A statement that starts with a word of `cqlsh`, such as `describe`, is one line. The refusal is `a statement that starts with a word of cqlsh ("describe") is one line: write it without a line break`.
+- **One line.** A statement is one line, inside a quoted text too. The refusal is `a cql statement is one line: write it without a line break` (`a tsql statement` or `an oracle statement` for the others).
+- **Length, `oracle`.** `sqlplus` drops or cuts a long line, so a statement with its `;` may have at most 4000 bytes.
 - **Batches, `cql`.** Write a batch without `;` inside, up to `APPLY BATCH`. The refusal is `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
 - **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
+- **Refused in `oracle` only:**
+
+| The statement | Text |
+|---|---|
+| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run` |
+| Ends with `-` | `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on` |
+| Has `$` or `#` outside a name | `"$" is allowed only inside a name or a quoted text` |
+| Has `""` in a quoted name | `a '""' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name` |
 
 > [!IMPORTANT]
 > T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`, and the server runs both. A first word that is no keyword runs a stored procedure without `exec`: `selec 1` calls `selec`.

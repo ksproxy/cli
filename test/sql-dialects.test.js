@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AllowError } from '../src/allowlist.js';
 import {
-  CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, SQLCMD_COMMANDS, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
+  CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, SQLCMD_COMMANDS, forUpdateAt, inlineRoutineAt, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
   TSQL_STATEMENT_WORDS, readStatement, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,
 } from '../src/kinds/engines/sql.js';
 import { CQL } from './fixtures/sql-cql.js';
+import { ORACLE } from './fixtures/sql-oracle.js';
 import { TSQL } from './fixtures/sql-tsql.js';
 
 // The dialects cql, tsql and oracle of the SQL reader, which no kind uses yet.
 
 const ID = '123e4567-e89b-12d3-a456-426655440000';
-const FIXTURES = { cql: CQL, tsql: TSQL };
+const FIXTURES = { cql: CQL, tsql: TSQL, oracle: ORACLE };
 const DIALECTS = Object.keys(FIXTURES);
 
 // The refusal of a text, { short, message, at }, or undefined when the reader takes it.
@@ -80,18 +81,24 @@ test('cql: the texts of its refusals, with their place', () => {
   });
 });
 
-test('cql: a statement that starts with a word of cqlsh is one line, as cqlsh ends such a command at the line break', () => {
+test('cql, tsql and oracle: a statement is one line, inside a quoted text too', () => {
+  const ARTICLE = { cql: 'a cql', tsql: 'a tsql', oracle: 'an oracle' };
+  for (const dialect of DIALECTS) {
+    for (const ch of ['\n', '\r', '\u2028', '\u2029']) {
+      assert.deepEqual(refusalOf(`select 'a${ch}b'`, dialect), { short: 'line break', message: `${ARTICLE[dialect]} statement is one line: write it without a line break`, at: 9 });
+    }
+    for (const text of ['select 1\n', '\nselect 1', 'select\r\n1', 'select 1;\n']) assert.equal(refusalOf(text, dialect).short, 'line break');
+    for (const ch of ['\u000b', '\u000c', '\u0085']) assert.equal(refusalOf(`select 'a${ch}b'`, dialect).short, 'control character');
+    for (const text of ['\ufeffselect 1', 're\u017fet', 'select 1\u2028', '\u3000select 1']) assert.equal(refusalOf(text, dialect).short, 'character not allowed', text);
+  }
+});
+
+test('cql: CQLSH_LINE_WORDS holds the words that cqlsh takes as its own command, and the reader gives them as words', () => {
   assert.deepEqual(CQLSH_LINE_WORDS, [
     'help', '?', 'consistency', 'serial', 'describe', 'desc', 'show', 'source', 'capture', 'login', 'debug', 'tracing', 'expand', 'paging', 'exit',
     'quit', 'clear', 'cls', 'history',
   ]);
-  for (const word of CQLSH_LINE_WORDS) {
-    assert.deepEqual(readStatement(`${word.toUpperCase()} x;`, 'cql'), [word, 'x']);
-    const refusal = refusalOf(`${word} x\ndrop table t`, 'cql');
-    assert.equal(refusal.short, 'client command line');
-    assert.equal(refusal.message, `a statement that starts with a word of cqlsh ("${word}") is one line: write it without a line break`);
-    assert.deepEqual(readStatement(`select 1\n${word}`, 'cql'), ['select', '1', word], 'on a later line it is a word of the statement');
-  }
+  for (const word of CQLSH_LINE_WORDS) assert.deepEqual(readStatement(`${word.toUpperCase()} x;`, 'cql'), [word, 'x']);
 });
 
 test('cql: a * takes one text, number, blob or uuid, never a name', () => {
@@ -196,14 +203,6 @@ test('cql: a batch that starts with BEGIN ends with APPLY BATCH, else cqlsh wait
   assert.equal(refusalOf('begin transaction', 'postgres'), undefined);
 });
 
-test('tsql: the other marks of a line end, and a character beyond ASCII outside quotes, which sqlcmd may read as a letter', () => {
-  for (const ch of ['\u2028', '\u2029']) assert.deepEqual(refusalOf(`select 'a${ch}b'`, 'tsql'), { short: 'line break', message: 'a tsql statement is one line: write it without a line break', at: 9 });
-  for (const ch of ['\u000b', '\u000c', '\u0085']) assert.equal(refusalOf(`select 'a${ch}b'`, 'tsql').short, 'control character');
-  // Go folds the letter case of all letters: U+017F is an s, and U+212A a k.
-  for (const text of ['\ufeffselect 1', 're\u017fet', '\u212aill 5', 'select 1\u2028', '\u3000select 1']) assert.equal(refusalOf(text, 'tsql').short, 'character not allowed', text);
-  assert.deepEqual(readStatement("select 'a\u2028b'", 'cql'), ['select', "'a\u2028b'"], 'no line end for cqlsh');
-});
-
 test('tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as the reader gives them', () => {
   assert.deepEqual(SQLCMD_COMMANDS, [[':'], ['!', '!'], ['exit'], ['quit'], ['go'], ['reset'], ['ed'], ['on', 'error']]);
   const command = (text) => {
@@ -212,4 +211,72 @@ test('tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as 
   };
   for (const text of [':r file', ' \t:connect db1', ':!!ls', '!!ls', 'EXIT', 'exit(select 7)', 'Quit;', 'GO 5', 'RESET', 'ed', 'on error exit']) assert.equal(command(text), true, text);
   for (const text of ['select 1', 'select 1 exit', 'exits', "select ':r'", '[go]', 'on x', '! a']) assert.equal(command(text), false, text);
+});
+
+test('oracle: the texts of its refusals, with their place', () => {
+  assert.deepEqual(refusalOf('select 1 -- a', 'oracle'), { short: 'comment', message: 'a comment is not allowed in an oracle statement', at: 9 });
+  assert.deepEqual(refusalOf('select $a from t', 'oracle'), { short: 'sign outside a name', message: '"$" is allowed only inside a name or a quoted text', at: 7 });
+  assert.equal(refusalOf('#a', 'oracle').message, '"#" is allowed only inside a name or a quoted text');
+  assert.deepEqual(refusalOf('select "a""b" from t', 'oracle'), {
+    short: 'quote in name', message: 'a \'""\' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name', at: 7,
+  });
+  assert.equal(refusalOf("select q'[a]' from dual", 'oracle').message, "a prefixed string (q'...) is not allowed: write a plain quoted string");
+  assert.equal(refusalOf('select 1$ from t', 'oracle').message, 'a number that touches a word is not allowed (1$): write a space after the number, or, when it is a name, quote it with "..."');
+  assert.deepEqual(refusalOf('select 1 -', 'oracle'), {
+    short: 'line continuation', message: 'an oracle statement may not end with "-": sqlplus reads such a line as one that goes on', at: undefined,
+  });
+});
+
+test('oracle: a PL/SQL block is refused, as sqlplus runs one only after a line of its own with "/"', () => {
+  const message = 'a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger or package, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run';
+  const blocks = ['begin', 'BEGIN null', 'declare x number', 'with function f return number is', 'WITH PROCEDURE p is'];
+  for (const kind of ['procedure', 'function', 'type', 'trigger', 'package']) {
+    blocks.push(`create ${kind} x`, `CREATE OR REPLACE ${kind} x`, `create or replace editionable ${kind} x`, `create noneditionable ${kind} x`);
+  }
+  for (const text of blocks) assert.deepEqual(refusalOf(text, 'oracle'), { short: 'plsql block', message, at: undefined }, text);
+  for (const text of ['create table type (a number)', 'create or replace view v as select 1 a from dual', 'create', 'create index package on t (a)', 'drop function f', 'alter trigger t disable',
+    'with a as (select 1 b from dual) select b from a', 'with', 'select begin from t', 'call p(1)']) assert.equal(refusalOf(text, 'oracle'), undefined, text);
+  assert.equal(refusalOf('create function f', 'postgres'), undefined);
+});
+
+test("oracle: a * takes one text, N'...' too, or one number, never a name", () => {
+  const byId = (value) => allows('oracle', 'select \\* from t where id = *', `select * from t where id = ${value}`);
+  for (const value of ['5', '-1.5', "'a b'", "N'a b'"]) assert.equal(byId(value), true, value);
+  for (const value of ['a', '"a"', ':a', '&a', '1f', '1e5', 'v$a']) assert.equal(byId(value), false, value);
+  assert.equal(allows('oracle', 'select a from t', 'select a from t@other'), false, 'a rule sees the link to another database');
+  assert.equal(allows('oracle', 'select a from t @ other', 'select a from T@Other'), true);
+});
+
+test('oracle: the warnings of a pattern know its quotes and its numbers', () => {
+  for (const source of ["'Abc'", '"Abc"', 'v\\$session']) assert.equal(patternCapitals(source, 'oracle'), false, source);
+  for (const source of ['Abc', '\\[Abc\\]', 'V\\$session']) assert.equal(patternCapitals(source, 'oracle'), true, source);
+  for (const source of ['"2fa"', '1f', '1.5d', '1e5', '2024']) assert.equal(patternNumberName(source, 'oracle'), false, source);
+  for (const source of ['2fa', '2024_sales', '1h', '0xff']) assert.equal(patternNumberName(source, 'oracle'), true, source);
+});
+
+test('oracle: ORACLE_SERVER_STARTS and ORACLE_LINE_BYTES, which the kind needs for sqlplus', () => {
+  assert.deepEqual(ORACLE_SERVER_STARTS, [
+    ...['select', 'with', 'insert', 'update', 'delete', 'merge', 'create', 'alter', 'drop', 'truncate', 'grant', 'revoke', 'commit', 'rollback', 'savepoint'].map((word) => [word]),
+    ['set', 'transaction'], ['set', 'role'], ['set', 'constraint'],
+    ...['explain', 'lock', 'comment', 'analyze', 'rename', 'audit', 'noaudit', 'associate', 'disassociate', 'flashback', 'purge', 'call', 'validate', '('].map((word) => [word]),
+  ]);
+  const server = (text) => {
+    const words = readStatement(text, 'oracle');
+    return ORACLE_SERVER_STARTS.some((first) => first.every((word, i) => words[i] === word));
+  };
+  for (const text of ['SELECT 1 from dual', '(select 1 from dual)', 'set role x', ' \tselect 1 from dual']) assert.equal(server(text), true, text);
+  for (const text of ['host;', 'host(1)', 'ho!id', '@file', '!ls', 'set define on', 'selects', '"select"', '/', 'start x', 'spool x']) assert.equal(server(text), false, text);
+  assert.equal(ORACLE_LINE_BYTES, 4000);
+});
+
+test('forUpdateAt and inlineRoutineAt: a lock of rows, and a function or procedure written after WITH, at any place outside quotes', () => {
+  const words = (text) => readStatement(text, 'oracle');
+  assert.deepEqual(forUpdateAt(words('select a from t for update')), [[4, 5]]);
+  assert.deepEqual(forUpdateAt(words('select a from t FOR  UPDATE of a nowait')), [[4, 5]]);
+  for (const text of ['select a from t', "select 'for update' from t", 'select "for" update from t', 'update t set a = 1', 'select a from t for updates']) assert.deepEqual(forUpdateAt(words(text)), [], text);
+  assert.deepEqual(inlineRoutineAt(words('insert into t with function f return number is')), [[3, 4]]);
+  assert.deepEqual(inlineRoutineAt(words('select a from (WITH procedure p is)')), [[4, 5]]);
+  for (const text of ['with a as (select 1 b from dual) select b from a', 'select function from t', "select 'with function' from t", 'with "function" as (select 1 b from dual) select b from "function"']) {
+    assert.deepEqual(inlineRoutineAt(words(text)), [], text);
+  }
 });
