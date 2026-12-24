@@ -158,7 +158,7 @@ The header is one row of 56 px: the title at the left, and at the right the swit
 
 - **A value never reaches the page.** A secret that you open shows the commands to set it, to reconnect its target and to forget it.
 - **The page never has the token.** The text for another machine holds the word `TOKEN`.
-- **Full paths** is a switch (it shows on or off) that puts the paths of `node` and of `ksproxy` into the text, so that it needs no `PATH`.
+- **Full paths** is a switch (it shows on or off) that puts the path of `ksproxy` into the text, so that it needs no `PATH`.
 
 <details>
 <summary>Agents: the choices and the network table</summary>
@@ -577,21 +577,24 @@ The page writes `{"test":{"id","mode","project","kind","name","input","logged"}}
 > The page shows a description as the owner wrote it, so a host written in a description shows too: keep hosts out of descriptions.
 
 > [!NOTE]
-> The one case where paths go to the page: the paths of `node` and of `ksproxy`. The `paths` line goes in the first picture to every tab, and the browser keeps it; only the showing of them on the Agents screen depends on the switch Full paths. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
+> The one case where paths go to the page: the path of `ksproxy`. The `paths` line goes in the first picture to every tab, and the browser keeps it; only the showing of them on the Agents screen depends on the switch Full paths. See [SECURITY.md](../SECURITY.md#what-the-web-page-changes).
 
 ## How it stays light and apart
 
 - **A process of its own.** `start` begins it and ends it with `SIGKILL`, and never waits for it, but for the first 5 seconds at most to get its address. A call never waits for the page.
 - **An error of the page is never an error of `start`.** A page that dies, hangs or is stopped does not change a call, a log or an exit code. When `start` itself is killed, the pipe between them closes and the page ends.
 - **No effect on calls.** The page reads the files that `start` and `ksproxy mcp` write anyway. `start` sends it a few small lines: project names, secret names with source and date, the word that a stop was asked, and the answers of the test route. It sends no value. The page sends `start` only the tests of the test route, one at a time and at most 5 a second; a test decides and returns, and writes nothing.
-- **It may do little.** It runs with Node's permission switch. It reads only the named folders (the code of ksproxy, the inventories, the sessions and the logs), and it cannot write a file or start a program. Without the switch it does not start.
+- **It is locked.** Before it answers the browser it limits itself: it reads only the files and folders that the page shows, writes nothing, starts no program and makes no network connection. Linux does this with Landlock and seccomp, macOS with its sandbox. Without the lock there is no page.
+- **On Linux it needs kernel 5.13 or later** with Landlock. Without it `start` says `the page process ended` and works as usual.
+- **On Linux an `inventory.json` that an editor replaces** (by renaming) is no longer read by the page until the next `start`.
+- **Folders.** A folder of the page that does not exist is made (mode 0700) when the page starts. A link that leads out of the folders of the page is not followed.
 - **Nothing from the internet.** The page is plain files: no package, no build and no outside script, font or picture.
 
 <details>
 <summary>Tabs and memory</summary>
 
 - **Without an open tab it reads nothing.** It reads the logs and sessions only while at least one tab is open. At most 4 tabs are served; a fifth gets `too many tabs`.
-- **Little memory.** The process has a limit of 64 MiB for its heap and a low priority, and it keeps the last 2,000 lines or 8 MB for all projects, whichever is less.
+- **Little memory.** The process has a limit of 256 MiB for its heap and a low priority, and it keeps the last 2,000 lines or 8 MB for all projects, whichever is less.
 
 </details>
 

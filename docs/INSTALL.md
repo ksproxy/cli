@@ -1,6 +1,6 @@
 # Install ksproxy
 
-How to install ksproxy as one program file without Node.js, or with npm, and how to update and remove it.
+How to install ksproxy, which is one program, and how to update and remove it.
 
 **Contents**
 
@@ -8,6 +8,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 - [What you need](#what-you-need)
 - [Update and remove](#update-and-remove)
 - [With npm](#with-npm)
+- [From a checkout](#from-a-checkout)
 - [If it does not run](#if-it-does-not-run)
 
 ## The program file
@@ -16,7 +17,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ```
 
-- **One file.** `ksproxy` holds its own Node.js (26.15.1) and needs no other. It is about 150 to 160 MB, and about 45 to 50 MB to download. Program files start with version 0.25.0.
+- **One program.** `ksproxy` needs no Node.js and no other runtime. On Linux x86_64 it is about 35 MB, about 12 MB to download.
 - **What the line does.** It finds your system and processor, downloads the file of the newest release from GitHub, checks it against `SHA256SUMS`, and puts `ksproxy` in `~/.local/bin`.
 - **Another version or folder.** Set `KSPROXY_VERSION` or `KSPROXY_INSTALL_DIR` for `sh`, after the pipe:
 
@@ -34,21 +35,26 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 
 | System | Needs |
 |---|---|
-| macOS | 13.5 or later, Apple silicon or Intel |
-| Linux | glibc 2.28 or later, x86_64 or arm64, and the libraries `libatomic.so.1`, `libstdc++.so.6` and `libgcc_s.so.1` |
-| Alpine and other musl Linux | not possible: use npm, with GNU coreutils (`apk add coreutils`) |
+| macOS | Apple silicon or Intel |
+| Linux | x86_64 or arm64, any distribution, Alpine too. No system library |
 | Windows | not possible: run the line inside WSL |
 
 - **Both ways** need `ssh`, and the client of a kind that you use, such as `kubectl` or `psql`.
-- **Intel Macs:** Node.js says a program file is not supported there. ksproxy tries each release's file on an Intel Mac.
+- **The web page on Linux** (`start --view`) needs kernel 5.13 or later with Landlock. Without it `start` says `the page process ended` and works as usual.
 - **A browser download** is stopped by macOS, as the file is not notarized. The `curl` line is not stopped.
+
+**On Linux, what may differ** from other programs of your system, as the program is linked with musl:
+
+- **Two name servers that disagree** (split DNS, a VPN): ksproxy takes the fastest answer, not the one of the first server listed.
+- **A name with very many addresses:** fewer are given, such as 48 of 60.
+- **`TZ=EST5EDT`, `CST6CDT`, `MST7MDT` or `PST8PDT`:** times are one hour ahead in winter. Use a name such as `America/New_York`.
+- **A user from a directory service** (LDAP, SSSD): set `HOME`, or ksproxy finds no home folder.
 
 ## Update and remove
 
 - **Update:** run the install line again, then stop `ksproxy start` and start it again.
 - **Remove:** delete `~/.local/bin/ksproxy`. Your inventory and `~/.ksproxy` stay.
 - **Your own folder:** if you set `KSPROXY_INSTALL_DIR`, set it again for an update, and delete the file there.
-- **Node.js fixes** reach the program file only with a new ksproxy release.
 
 > [!TIP]
 > Moving from npm? First run `npm uninstall -g @ksproxy/cli`, then the install line. Then connect your agent again: `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints.
@@ -59,13 +65,27 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 npm install -g @ksproxy/cli
 ```
 
-- **You need:** Node.js 24 or later, on macOS or Linux. No npm dependencies. A regex rule with `(?i:` needs [Node.js 26](RULES.md#regex-rules).
-- **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
+- **The same program.** npm installs `@ksproxy/cli` and, with it, the one package that holds the program for your system, such as `@ksproxy/cli-linux-x64`.
+- **Do not leave optional packages out** (`--omit=optional`). The program is in one of them.
+- **Node.js** is used by npm and to start the program. ksproxy itself does not run in it.
+- **An older agent line** (`node --disable-sigusr1 PATH/bin/ksproxy.js mcp`) goes on working.
+
+## From a checkout
+
+You need Rust ([rustup](https://rustup.rs) takes the version that `rust/rust-toolchain.toml` names) and a C compiler.
+
+```
+git clone https://github.com/ksproxy/cli.git ksproxy
+cd ksproxy/rust
+cargo build --release --locked -p ksproxy
+```
+
+The program is `rust/target/release/ksproxy`.
 
 ## If it does not run
 
 | Text | What to do |
 |---|---|
 | `has no program files for download` | the version is older than 0.25.0, or does not exist |
-| `the system library libatomic.so.1 is missing` | on Debian or Ubuntu: `apt-get install libatomic1` |
 | `does not match SHA256SUMS` | run the line again; nothing was changed |
+| `the program file for PLATFORM is missing` (npm) | run `npm install -g @ksproxy/cli` without `--omit=optional`, or use the install line |

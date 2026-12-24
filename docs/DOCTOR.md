@@ -328,15 +328,15 @@ $ ksproxy doctor tools --extra-ca-file ca.pem
 1 of 1 targets OK
 ```
 
-A certificate that has expired is a `FAIL`, since Node refuses an expired root: the CAs are still trusted for the run, every target is still checked, and doctor exits with 1.
+A certificate that has expired is a `FAIL`, since a server under an expired root is refused: the CAs are still trusted for the run, every target is still checked, and doctor exits with 1.
 
 <details>
 <summary>Extra CA lines and failures</summary>
 
 - **One text for each certificate,** joined by `; `.
 - **Ends within 30 days.** Still `OK`; its text ends in `, expires within 30 days`.
-- **Has expired.** `FAIL`; its text ends in `, expired`, since Node refuses an expired root. The CAs are still trusted for the run, every target is still checked, and doctor exits with 1. A file exported with all the matching certificates of a keychain often holds an old expired root next to the current one. To clear the `FAIL`, remove the expired certificate from the file, or name a file that holds only the current one.
-- **A file that cannot be used.** A file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate or holds one that cannot be read, a Node before 24.5, or system CAs that cannot be read give `FAIL` with the message of `start`, and then no target is checked.
+- **Has expired.** `FAIL`; its text ends in `, expired`, since a server under an expired root is refused. The CAs are still trusted for the run, every target is still checked, and doctor exits with 1. A file exported with all the matching certificates of a keychain often holds an old expired root next to the current one. To clear the `FAIL`, remove the expired certificate from the file, or name a file that holds only the current one.
+- **A file that cannot be used.** A file that is not a regular file, is larger than 4 MiB, cannot be read, holds no certificate or holds one that cannot be read, or system CAs that cannot be read give `FAIL` with the message of `start`, and then no target is checked.
 
 </details>
 

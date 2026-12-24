@@ -15,7 +15,7 @@ Start with the [README](../README.md). Then pick a page below. Every page opens 
 
 | I want to | Read |
 |---|---|
-| Install it, with or without Node.js | [INSTALL.md](INSTALL.md) |
+| Install, update or remove it | [INSTALL.md](INSTALL.md) |
 | Make a first target | [README](../README.md#quick-start) |
 | Copy a working entry for a kind | [EXAMPLES.md](EXAMPLES.md) |
 | Let my agent propose an entry | [AGENT-SETUP.md](AGENT-SETUP.md) |

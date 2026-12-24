@@ -214,6 +214,7 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 4. Read the line `start` prints before the targets open: `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`.
 
 - **Kinds that trust it with no other change:** `http`, `elasticsearch`, `rabbitmq`, `redis` and remote `mcp` servers (`http`, `elasticsearch`, `rabbitmq` and `redis` also through a `tunnel`), and the model reviewers. `postgres` and `mysql` get a CA file (the last fold of this section).
+- **Six public CAs** are not held by ksproxy: Buypass Class 2 Root CA, Buypass Class 3 Root CA, QuoVadis Root CA 1 G3, QuoVadis Root CA 3 G3, DigiCert Trusted Root G4 and Certigna Root CA. For a server under one of them, add the CA with `extraCaFiles`.
 - **Kinds that do not:** `mongodb`, `kafka`, `kubernetes`, `command` and local `mcp` servers. The first fold below says what to do instead.
 
 - **Own `caFile`, `require`, `prefer`.** A target with its own `caFile` still trusts only that CA. `require` and `prefer` still check no certificate.
@@ -221,19 +222,34 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 > [!IMPORTANT]
 > **Only you can replace the file.** The extra CA files are kept from local targets, as a `caFile` is, so an agent cannot replace the proxy's CA with one of its own and read the traffic of every target. A file named with `--extra-ca-file` is kept only during the run that names it: another project's session, or a later run without the flag, does not keep it. For a setup that lasts, name the file in `extraCaFiles`: every session reads the inventory files of this machine and keeps those files too. The agent never sees the paths or the certificates. See [SECURITY.md](../SECURITY.md#what-the-broker-changes).
 
+> [!IMPORTANT]
+> **Some servers are refused whatever CA you name,** and no setting turns the check off (`NODE_TLS_REJECT_UNAUTHORIZED=0` does nothing). Fix the certificate or the server. The list is in the fold below.
+
 > [!WARNING]
-> `start` prints `, expired` after a certificate that has expired, and `, expires within 30 days` after one that ends soon. These lines do not stop `start`, but Node refuses an expired root, so every target that checks its certificate through the proxy fails until you replace the file. `doctor` prints the same text on one line named `extra CAs`, which is `FAIL` when a certificate has expired ([DOCTOR.md](DOCTOR.md#output)).
+> `start` prints `, expired` after a certificate that has expired, and `, expires within 30 days` after one that ends soon. These lines do not stop `start`, but a server under an expired root is refused, so every target that checks its certificate through the proxy fails until you replace the file. `doctor` prints the same text on one line named `extra CAs`, which is `FAIL` when a certificate has expired ([DOCTOR.md](DOCTOR.md#output)).
+
+<details>
+<summary>Certificates and servers that are refused</summary>
+
+- **The name only in the common name (CN),** or a certificate of version 1.
+- **A part of a label as wildcard,** such as `w*.example.com` for `web1.example.com`.
+- **Unusual keys and signatures:** an RSA key under 2048 bits, RSA-PSS with a salt longer than the hash, a CA with a secp256k1 key.
+- **A CA certificate shown as the server's own,** under another CA.
+- **Only old ciphers or key exchanges:** TLS 1.2 with CBC ciphers only, RSA key exchange or DHE; only P-521, X448 or ffdhe; an RSA-PSS or Ed448 key; SHA-224. The handshake fails, with no code.
+- **Rare:** a critical `policyConstraints`, `inhibitAnyPolicy` or `nsCertType`; a middle certificate with a serial number over 20 bytes; a certificate that is no strict DER.
+
+</details>
 
 <details>
 <summary>The key, the flag and what it does</summary>
 
 - **The key.** `extraCaFiles` is a top-level key of `inventory.json`, beside `targets` and not in it. It is a list of at least one path, each absolute or starting with `~/`, and no file may be named twice.
 - **The flag.** `--extra-ca-file PATH` (or `--extra-ca-file=PATH`), once for each file. Its files are added to those of the inventory for that run, and a file named in both is used once. A flag without a value is a usage error, and so is a relative path: `--extra-ca-file: must be an absolute path or start with "~/"`. `log` and `check` refuse it, as they refuse any flag they do not know. `init`, `status` and `mcp` ignore it.
-- **What it does.** The CAs are added to the usual CAs, so nothing that was trusted before stops being trusted: Node's own CAs, those of `NODE_EXTRA_CA_CERTS`, and the system's CAs when Node runs with `--use-system-ca`. They are added once for the whole process. When one `start` runs several projects (`--project shop,ops`), the files of every project's inventory and of the flag are trusted by all the projects of that run. Without any file, nothing changes.
+- **What it does.** The CAs are added to the usual CAs, so nothing that was trusted before stops being trusted: the public CAs that ksproxy holds, those of `NODE_EXTRA_CA_CERTS`, and the system's CAs when `NODE_USE_SYSTEM_CA=1` is set. They are added once for the whole process. When one `start` runs several projects (`--project shop,ops`), the files of every project's inventory and of the flag are trusted by all the projects of that run. Without any file, nothing changes.
 - **Not these.** `mongodb`, `kafka` and `kubernetes` do not use the extra CAs: they keep taking a CA through the connection string (`tlsCAFile`), the `clientConfig` file and the kubeconfig. `command` targets and local `mcp` servers are programs of their own: give such a program the CA through its own setting, for example a variable in the `env` of a local `mcp` server.
 
-- **Checked first.** Each file must be a regular file of at most 4 MiB, readable, and hold at least one PEM certificate, and every certificate in it is trusted. A file that is not a regular file (a folder, a named pipe or a device such as `/dev/zero`), is larger (at most 4 MiB and one byte of it is read, whatever size it says it has), cannot be read, holds no certificate or holds one that cannot be read stops `start` and `doctor` before any target opens, with `extra CA file <path as written>: is not a regular file`, `: is larger than 4 MiB`, `: cannot be read`, `: holds no certificate` or `: holds a certificate that cannot be read`. A named pipe is refused at once, so `start` never waits for a program to write it. A Node before 24.5 stops them with `extra CA files need Node 24.5 or later`.
-- **Through a proxy of the environment.** For targets without a `tunnel`, when Node runs with `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` set, `fetch` and the `http` engine connect through that proxy, and the certificate of the target is still checked against Node's default CAs, which now hold the extra CAs. This was tried with an `http://` proxy URL only. Node's own list is not changed by the bundle described next: these kinds trust the system's CAs only when Node runs with `--use-system-ca` or `NODE_USE_SYSTEM_CA=1`, as before.
+- **Checked first.** Each file must be a regular file of at most 4 MiB, readable, and hold at least one PEM certificate, and every certificate in it is trusted. A file that is not a regular file (a folder, a named pipe or a device such as `/dev/zero`), is larger (at most 4 MiB and one byte of it is read, whatever size it says it has), cannot be read, holds no certificate or holds one that cannot be read stops `start` and `doctor` before any target opens, with `extra CA file <path as written>: is not a regular file`, `: is larger than 4 MiB`, `: cannot be read`, `: holds no certificate` or `: holds a certificate that cannot be read`. A named pipe is refused at once, so `start` never waits for a program to write it.
+- **Through a proxy of the environment.** For targets without a `tunnel`, when `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY` are set, ksproxy connects through that proxy, and the certificate of the target is still checked against the CAs above. These kinds trust the system's CAs only with `NODE_USE_SYSTEM_CA=1`.
 
 </details>
 
@@ -246,7 +262,7 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 - **psql** then gets `PGSSLROOTCERT` set to the bundle in place of `system`, so psql 16 is not needed for such a target. The MySQL and MariaDB clients get `--ssl-ca` set to the bundle. The opening line of such a target says `TLS verify with the extra CAs`.
 - **A target with its own `caFile`** still trusts only that CA. `require` and `prefer` still check no certificate. Every target gets exactly what it got before when no extra CA file is set.
 
-**What the bundle holds.** Each certificate once, in this order: Node's default CAs (its own, those of `NODE_EXTRA_CA_CERTS`, and the system's under `--use-system-ca`), then the CAs that Node reads from the operating system's store (as for `--use-system-ca`, on macOS the keychain), then the extra CAs. So a database whose CA is in the operating system's store keeps working. psql's own `system` setting and the defaults of the MySQL clients read the CA file of their TLS library instead, so a CA that is only in that file, for example the CA file of a Homebrew OpenSSL on macOS, is not in the bundle. If the system's CAs cannot be read, `start` and `doctor` stop with an error before any target opens.
+**What the bundle holds.** Each certificate once, in this order: those of `NODE_EXTRA_CA_CERTS`, the system's under `NODE_USE_SYSTEM_CA=1`, then the CAs that ksproxy reads from the operating system's store (on macOS the keychain), then the extra CAs. The public CAs that ksproxy holds are not in it: a client needs them in the system's store. So a database whose CA is in the operating system's store keeps working. psql's own `system` setting and the defaults of the MySQL clients read the CA file of their TLS library instead, so a CA that is only in that file, for example the CA file of a Homebrew OpenSSL on macOS, is not in the bundle. If the system's CAs cannot be read, `start` and `doctor` stop with an error before any target opens.
 
 </details>
 
@@ -261,11 +277,11 @@ Some networks have a proxy that replaces the TLS certificate of every server wit
 - **TLS is your choice for every kind and is never required.** With plain `http`, with a `postgres` or `mysql` target on `prefer` (the default), or with `redis` and `tls` false (the default), the credential and every answer can be read, and the connection changed, by anyone on the way. Turn TLS on wherever the server offers it.
 - **A tunnel adds servers that can read the traffic.** With `tunnel`, every server on the route can read and change the traffic unless the target checks the certificate of the service. A process on this machine can reach the loopback port of `postgres`, `mysql` and `mongodb` while a call runs (`redis`, `http`, `elasticsearch` and `rabbitmq` open no port). See [TUNNELS.md](TUNNELS.md#who-can-read-the-traffic) and [SECURITY.md](../SECURITY.md#what-is-not-in-scope).
 - **A rule is only as safe as the program it allows.** This holds for `command` and `kafka`: a flag you write into a rule that reads a file or starts another program is your choice.
-- **A pattern can be slow.** A `regex(...)` rule with a repeat inside a repeat gets a warning and still runs. Every match stops after 100 ms and then counts as no match, so a slow rule refuses the call instead of holding up `ksproxy start`.
+- **A pattern can be slow.** A `regex(...)` rule with a repeat inside a repeat gets a warning and still runs. Every match stops after 400 ms and then counts as no match, so a slow rule refuses the call instead of holding up `ksproxy start`.
 
 <details>
 <summary>The unit tests and the end-to-end tests</summary>
 
-**The unit tests use stand-ins; the end-to-end tests use real servers, but not yours.** `npm test` uses stand-ins that listen on the loopback address and replace the client programs. The end-to-end tests ("End-to-end tests" in [DEVELOPMENT.md](DEVELOPMENT.md)) run `http`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql` (MariaDB), `mongodb` and `kafka` against real servers in Docker, `sqlite` with the real `sqlite3` client on files of the test machine and on a file of a server at the end of a route, and `command` with a stand-in program in place of `gh`. Your server's version, settings and pooler can still differ: try each target once by hand, starting with an account that can only read, and check the log and the reply before you give the account more rights.
+**The unit tests use stand-ins; the end-to-end tests use real servers, but not yours.** `cargo test --workspace` uses stand-ins that listen on the loopback address and replace the client programs. The end-to-end tests ("End-to-end tests" in [DEVELOPMENT.md](DEVELOPMENT.md)) run `http`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql` (MariaDB), `mongodb` and `kafka` against real servers in Docker, `sqlite` with the real `sqlite3` client on files of the test machine and on a file of a server at the end of a route, and `command` with a stand-in program in place of `gh`. Your server's version, settings and pooler can still differ: try each target once by hand, starting with an account that can only read, and check the log and the reply before you give the account more rights.
 
 </details>

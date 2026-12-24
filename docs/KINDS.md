@@ -1,5 +1,8 @@
 # Kinds of target
 
+> [!IMPORTANT]
+> **This page describes the JavaScript code in `src/`.** The program is now the Rust one. Each kind is a crate or a module of one in `rust/crates/`, and the interface is in [rust/INTERFACES.md](../rust/INTERFACES.md#a-kind-of-target). The fields, decisions and texts below hold for both.
+
 A kind of target is one folder under `src/kinds/`. ksproxy has fourteen: `ssh`, `kubernetes` and `local`, and eleven brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `mongodb` and `kafka`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
 Kinds are files in this repository. Nothing loads a kind from the inventory, from an environment variable or from another package. To add a kind you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
