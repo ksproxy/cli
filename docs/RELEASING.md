@@ -143,9 +143,9 @@ Builds the program file of each platform and tries it (`scripts/build-binary.mjs
 
 The checks of the Rust version (`rust/`), while it is built beside the Node version.
 
-- Starts on a push to the branch `rust`: once a whole group of parts (a branch `rust-node-*`) is merged there. The parts, and their merges into a group, are tested in their own containers, so they use no runner. It can be started by hand too (`workflow_dispatch`), which GitHub offers only for a workflow whose file is on the default branch.
+- Starts on a push to the branch `rust-mac-check` (see below) and on a push to the branch `rust`: once a whole group of parts (a branch `rust-node-*`) is merged there. The parts, and their merges into a group, are tested in their own containers, so they use no runner. It can be started by hand too (`workflow_dispatch`), which GitHub offers only for a workflow whose file is on the default branch.
 - On Linux: `cargo fmt --check`, `cargo clippy` with warnings as errors, and `cargo test --workspace`.
-- On macOS the same but the format. It runs only when the workflow is started by hand with `mac` on (the owner, 24 December: the Mac job runs before a release only); until then the run in the folders of a Mac (`rust/mac-tmp.sh`) is part of the local checks. It runs on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
+- On macOS the same but the format. It runs only on a push to `rust-mac-check`, or when the workflow is started by hand with `mac` on (the owner, 24 December: the Mac job runs before a release only). A start by hand needs the file on the default branch, so until then a push of that branch is the way; until then the run in the folders of a Mac (`rust/mac-tmp.sh`) is part of the local checks. It runs on `macos-15-intel`: the Apple silicon machines are short, and four runs in a row got none. The program files are still built and tried on both.
 - `rustup toolchain install` installs the version, `clippy` and `rustfmt` that `rust/rust-toolchain.toml` names. No action of another publisher is used for it.
 - `--locked`: a build that would change `rust/Cargo.lock` fails.
 - `--no-fail-fast`: a failure in one crate does not hide those of the others, so one run on a Mac tells all.
