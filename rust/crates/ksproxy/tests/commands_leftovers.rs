@@ -2,6 +2,10 @@
 //! program: the "Root" cases of test/doctor-leftovers.test.js. The ssh is the stand-in of the part ssh, the kubectl this
 //! test program (`fake_kubectl`).
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
@@ -74,7 +78,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/krl-{}-{name}", std::process::id());
+        let folder = format!("/tmp/krl-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         let folder = std::fs::canonicalize(&folder).unwrap().to_str().unwrap().to_owned();

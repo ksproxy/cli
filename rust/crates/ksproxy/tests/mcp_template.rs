@@ -1,12 +1,16 @@
 //! `ksproxy mcp-template` of the program itself: it names the file that runs, as `process.execPath` names that of Node.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec, js};
 
 // The program in a folder with a space, started through a symlink to it: the template names the real file, quoted.
 #[test]
 #[allow(clippy::disallowed_methods)]
 fn the_template_names_the_real_file_of_the_program() {
-    let folder = format!("/tmp/ke-{}-template", std::process::id());
+    let folder = format!("/tmp/ke-{}-template", tmp_names::tag());
     let spaced = format!("{folder}/my dir");
     std::fs::create_dir_all(&spaced).unwrap();
     let program = format!("{spaced}/ksproxy");

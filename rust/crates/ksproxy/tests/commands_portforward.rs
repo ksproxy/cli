@@ -2,6 +2,10 @@
 //! the "Root" cases of test/portforward-cli.test.js. The ssh is the stand-in of the part ssh; the kubectl is this test
 //! program (`fake_kubectl`), which serves the stand-in API of the part kube on the socket of the proxy.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "../../kube/tests/common/api.rs"]
 mod api;
 
@@ -118,7 +122,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/krp-{}-{name}", std::process::id());
+        let folder = format!("/tmp/krp-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         let folder = std::fs::canonicalize(&folder).unwrap().to_str().unwrap().to_owned();
