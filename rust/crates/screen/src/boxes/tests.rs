@@ -560,6 +560,7 @@ fn the_boxes_on_the_screen_show_no_raw_code() {
             scroll: 0,
             close: None,
             width: None,
+            grows: false,
         },
         size,
         false,

@@ -126,11 +126,6 @@ fn random_states_are_drawn_as_node_draws_them() {
             s.add_row(row(one));
         }
         list(&case["later"]).iter().for_each(|step| make_move(&mut s, step));
-        s.can_secret = if case["canSecret"] == true {
-            Some(|_| true)
-        } else {
-            Some(|_| false)
-        };
         screen_lines(&mut s, size(&case["first"]));
         list(&case["again"]).iter().for_each(|step| make_move(&mut s, step));
         let drawn = screen_lines(&mut s, size(&case["size"]));
@@ -152,6 +147,7 @@ fn random_states_are_drawn_as_node_draws_them() {
                 scroll: scroll as i64,
                 close: None,
                 width: None,
+                grows: false,
             };
             let over = box_over(&drawn, &shown, size, color);
             assert_eq!(over, texts(&case["over"]), "the box of picture {count}: {line}");

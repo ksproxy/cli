@@ -345,7 +345,7 @@ async fn s_saves_a_missing_secret_with_the_questions_over_the_screen() {
     running.press("\r", "1 skipped").await;
     running.shows(" following").await;
     // The table, the second target, and the key of a missing secret.
-    running.press("\t\u{1b}[B", "s secret").await;
+    running.press("\t\u{1b}[B?", "type the missing secret").await;
     running.press("s", "API_TOKEN (typed hidden): ").await;
     // The store is new: it asks for its passphrase twice, on the bottom line too.
     running.press("t0ken-value\r", "passphrase").await;

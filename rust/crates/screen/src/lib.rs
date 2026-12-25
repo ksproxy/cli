@@ -33,14 +33,14 @@ use serde_json::Value;
 use tokio::runtime::RuntimeFlavor;
 use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 
-use crate::boxes::{Content, row_box, target_box};
+use crate::boxes::{Content, more_box, row_box, target_box};
 use crate::connect::connect_lines;
 use crate::keys::{Hidden, Key};
 use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target, earlier_id};
 use crate::term::{End, Phase, Term};
 use crate::view::{
-    BoxView, box_inner, box_keys, box_over, box_room, box_scroll, fit, list_size, popup_width, screen_lines,
-    without_colour, wrap_text,
+    BoxView, CONNECT_WIDTH, box_inner, box_keys, box_over, box_room, box_scroll, fit, list_size, popup_width,
+    screen_lines, without_colour, wrap_text,
 };
 
 pub mod boxes;
@@ -243,6 +243,7 @@ fn secret_var_of(target: &Target) -> Option<String> {
     Some(found.name)
 }
 
+// canSecret: whether s asks for the secret of the selected target now.
 fn offers_secret(state: &State) -> bool {
     state.focus == Focus::Table && state.selected_target().and_then(secret_var_of).is_some()
 }
@@ -276,27 +277,50 @@ struct BoxText {
     lines: Vec<String>,
     close: Option<char>,
     width: Option<usize>,
+    grows: bool,
 }
 
-// The text of a box, cut to the width of a box of a screen of `columns` columns: wrapped, or for the box of the key a,
-// which is as wide as its lines need, cut with an ellipsis.
-fn box_text(content: Content, wide: bool, columns: usize) -> BoxText {
+// A box of whole lines, which is as wide and as high as they need: the key that opened it and closes it, and its least
+// width.
+#[derive(Clone, Copy)]
+struct Wide {
+    close: char,
+    least: usize,
+}
+
+const CONNECT: Wide = Wide {
+    close: 'a',
+    least: CONNECT_WIDTH,
+};
+const MORE: Wide = Wide { close: '?', least: 0 };
+
+// The box of the key ? as it is now: what it names follows the focus and the selected target.
+fn more_of(state: &State) -> (Content, Vec<char>) {
+    let reconnect = state.focus == Focus::Table && state.selected_target().is_some();
+    more_box(reconnect, offers_secret(state))
+}
+
+// The text of a box, cut to the width of a box of a screen of `columns` columns: wrapped, or for a box of whole lines
+// (`wide`), cut with an ellipsis.
+fn box_text(content: Content, wide: Option<Wide>, columns: usize) -> BoxText {
     let Content { title, lines } = content;
-    if !wide {
+    let Some(wide) = wide else {
         let inner = box_inner(columns);
         return BoxText {
             title,
             lines: lines.iter().flat_map(|line| wrap_text(line, inner)).collect(),
             close: None,
             width: None,
+            grows: false,
         };
-    }
-    let width = popup_width(&lines, columns);
+    };
+    let width = popup_width(&lines, columns, wide.least);
     BoxText {
         title,
         lines: lines.iter().map(|line| fit(line, width as i64 - 4)).collect(),
-        close: Some('a'),
+        close: Some(wide.close),
         width: Some(width),
+        grows: true,
     }
 }
 
@@ -381,15 +405,16 @@ impl Core {
 
     // The text of the box that is open, or None without one. It is made outside the lock: the rule text and the item are
     // read from the state of start.
-    fn box_content(&self) -> Option<(Content, bool)> {
+    fn box_content(&self) -> Option<(Content, Option<Wide>)> {
         let (row, target, project) = {
             let ui = self.ui()?;
             match &ui.state.mode {
                 Some(Mode::Box { of: BoxOf::Connect, .. }) => {
                     let lines = connect_lines(ui.web.as_deref(), ui.local.as_deref(), &self.serves);
                     let title = "Connect an agent".to_owned();
-                    return Some((Content { title, lines }, true));
+                    return Some((Content { title, lines }, Some(CONNECT)));
                 }
+                Some(Mode::Box { of: BoxOf::More, .. }) => return Some((more_of(&ui.state).0, Some(MORE))),
                 Some(Mode::Box { of: BoxOf::Row(id), .. }) => {
                     let row = ui.state.row_of(*id).cloned();
                     let project = row.as_ref().and_then(|row| ui.project(row.project.as_deref()));
@@ -420,7 +445,7 @@ impl Core {
                 lines: vec!["this row is no longer kept".to_owned()],
             },
         };
-        Some((content, false))
+        Some((content, None))
     }
 
     // The lines of the screen now, with the box or the question over them.
@@ -455,6 +480,7 @@ impl Core {
             scroll: *scroll as i64,
             close: text.close,
             width: text.width,
+            grows: text.grows,
         };
         box_over(&lines, &shown, size, color)
     }
@@ -767,9 +793,17 @@ impl Core {
                 }
             }
             Some(Mode::Box { of, scroll, keys }) => {
-                let close = if of == BoxOf::Connect { 'a' } else { 'v' };
+                let close = match of {
+                    BoxOf::Connect => CONNECT.close,
+                    BoxOf::More => MORE.close,
+                    BoxOf::Row(_) | BoxOf::Target(_) => 'v',
+                };
                 if *key == Key::Esc || *key == Key::Sign(close) {
                     return then;
+                }
+                // A key that the box of ? names closes it and does what it does from the screen.
+                if of == BoxOf::More && matches!(key, Key::Sign(sign) if more_of(&ui.state).1.contains(sign)) {
+                    return self.screen_key(ui, key);
                 }
                 ui.state.mode = Some(Mode::Box { of, scroll, keys });
                 then = Then::Scroll(key.clone());
@@ -955,6 +989,33 @@ impl Core {
         self.redraw(&mut ui);
     }
 
+    // A key on the screen, with no box, question or input open.
+    fn screen_key(&self, ui: &mut Ui, key: &Key) -> Then {
+        let open = |ui: &mut Ui, of| {
+            ui.state.mode = Some(Mode::Box {
+                of,
+                scroll: 0,
+                keys: None,
+            });
+        };
+        match key {
+            Key::Sign('q') => {
+                ui.state.mode = Some(Mode::Confirm {
+                    bottom: format!(" {QUIT}"),
+                    yes: Confirm::Quit,
+                });
+            }
+            Key::Sign('a') => open(ui, BoxOf::Connect),
+            Key::Sign('?') => open(ui, BoxOf::More),
+            Key::Sign('t') => ui.state.toggle_table(),
+            Key::Tab => ui.state.focus_next(),
+            Key::Sign('h') => return self.toggle_history(ui),
+            _ if ui.state.focus == Focus::Table => return self.table_key(ui, key),
+            _ => self.log_key(ui, key),
+        }
+        Then::Nothing
+    }
+
     fn on_key(self: &Arc<Core>, key: Key) {
         if key == Key::CtrlC {
             return self.stop_now();
@@ -969,35 +1030,7 @@ impl Core {
                     Then::Nothing
                 }
                 _ if ui.state.mode.is_some() => self.mode_key(ui, &key),
-                Key::Sign('q') => {
-                    ui.state.mode = Some(Mode::Confirm {
-                        bottom: format!(" {QUIT}"),
-                        yes: Confirm::Quit,
-                    });
-                    Then::Nothing
-                }
-                Key::Sign('a') => {
-                    ui.state.mode = Some(Mode::Box {
-                        of: BoxOf::Connect,
-                        scroll: 0,
-                        keys: None,
-                    });
-                    Then::Nothing
-                }
-                Key::Sign('t') => {
-                    ui.state.toggle_table();
-                    Then::Nothing
-                }
-                Key::Tab => {
-                    ui.state.focus_next();
-                    Then::Nothing
-                }
-                Key::Sign('h') => self.toggle_history(ui),
-                _ if ui.state.focus == Focus::Table => self.table_key(ui, &key),
-                _ => {
-                    self.log_key(ui, &key);
-                    Then::Nothing
-                }
+                _ => self.screen_key(ui, &key),
             };
             self.redraw(ui);
             then
@@ -1525,8 +1558,7 @@ impl Screen {
             }
         }));
         let color = !parts.env.contains_key("NO_COLOR") && parts.env.get("TERM").is_none_or(|term| term != "dumb");
-        let mut state = State::new(&parts.label, color);
-        state.can_secret = Some(offers_secret);
+        let state = State::new(&parts.label, color);
         let core = Arc::new(Core {
             stuck: AtomicBool::new(false),
             broke: watch::Sender::new(false),

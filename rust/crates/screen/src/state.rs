@@ -92,6 +92,8 @@ pub enum BoxOf {
     Target(usize),
     /// The box of the key a.
     Connect,
+    /// The box of the key ?.
+    More,
 }
 
 /// The one thing that takes the keys.
@@ -163,8 +165,6 @@ pub struct State {
     pub mode: Option<Mode>,
     /// A line for the bottom bar, until the next key.
     pub note: String,
-    /// `canSecret`: whether the keys bar of the table offers `s`.
-    pub can_secret: Option<fn(&State) -> bool>,
 }
 
 // A text from a target, a server or the agent, safe on the terminal.
@@ -237,7 +237,6 @@ impl State {
             search: String::new(),
             mode: None,
             note: String::new(),
-            can_secret: None,
         }
     }
 
