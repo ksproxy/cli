@@ -230,10 +230,10 @@ fn a_stop_at_each_view() {
         ("log", "", "following"),
         ("table", "\t", "t hide table"),
         ("search", "/web", " / web"),
-        ("id", "g11", " id: 11"),
+        ("id", "/#11", " /# 11"),
         ("row", "v", "status:"),
         ("confirm", "q", "y/n"),
-        ("page", "c", "back to the screen"),
+        ("page", "a", "a or Esc close"),
         ("hidden", "t", "following"),
     ];
     for (name, keys, shows) in views {
@@ -269,7 +269,7 @@ fn a_resize_while_calls_run() {
         run.picture("a call that runs");
         run.session.resize(60, 14);
         // Each size is waited for by what only its own drawing has: the old one, cut by the terminal, lacks it.
-        run.until("switc…");
+        run.until("h hist  f");
         run.picture("small");
         run.call(&call(
             C2,
@@ -311,8 +311,10 @@ fn two_projects() {
         run.press("v", "status:");
         run.picture("the box of a call of the project");
         run.sorted();
-        run.press("vc", "back to the screen");
-        run.press("\r", "3 targets");
+        run.press("va", "a or Esc close");
+        run.picture("the box to connect of two projects");
+        run.sorted();
+        run.press("\u{1b}", "3 targets");
         run.press("qy", "CLOSING");
         run.ended();
         // The starts of the projects print as each gets on, which differs from run to run.
@@ -320,18 +322,24 @@ fn two_projects() {
     });
 }
 
+// The box of the key a, which took the place of the page of c in 0.30.0.
 #[test]
 fn the_page_of_c() {
     beside("page", &two_servers(), false, |run| {
         run.until("2 targets: 2 up");
-        run.press("c", "back to the screen");
-        run.picture("the page");
+        run.press("a", "a or Esc close");
+        run.picture("the box");
         run.call(&done(C1));
-        run.press("x", "back to the screen");
-        run.picture("the page while a row came");
+        run.press("xc", "a or Esc close");
+        run.picture("the box while a row came");
         run.press("\u{1b}", "uptime");
         run.picture("back");
-        run.press("c", "back to the screen");
+        run.press("a", "a or Esc close");
+        run.session.resize(130, 12);
+        run.until("↑↓ PgUp PgDn scroll · a");
+        run.picture("a box that scrolls");
+        run.press("\u{1b}[F", "of 9");
+        run.picture("its end");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });

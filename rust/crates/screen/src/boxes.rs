@@ -120,7 +120,13 @@ pub fn row_box(row: &Row, kinds: &Kinds, several: bool, rule_text: Option<&RuleT
         || "row".to_owned(),
         |fields| {
             let id = id_of(row.entry.as_ref());
-            let title = format!("{id}  {}  {}  {}", fields.time, fields.kind, fields.name);
+            // An earlier row of the key h says its date, as its line does.
+            let when = if row.earlier {
+                format!("{} {}", fields.date, fields.time)
+            } else {
+                fields.time.clone()
+            };
+            let title = format!("{id}  {when}  {}  {}", fields.kind, fields.name);
             js::trim(&title).to_owned()
         },
     );

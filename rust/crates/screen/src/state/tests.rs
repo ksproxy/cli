@@ -513,39 +513,26 @@ fn moves_in_the_table_and_the_focus() {
 
 #[test]
 fn the_bottom_line_of_each_mode() {
-    assert_eq!(Mode::Search { bottom: "a".into() }.bottom(), Some("a"));
-    assert_eq!(
-        Mode::Id {
-            text: "1".into(),
-            bottom: "b".into()
-        }
-        .bottom(),
-        Some("b")
-    );
-    assert_eq!(
-        Mode::Confirm {
-            bottom: "c".into(),
-            yes: Confirm::Quit
-        }
-        .bottom(),
-        Some("c")
-    );
-    assert_eq!(
-        Mode::Prompt {
-            bottom: "d".into(),
-            number: 1
-        }
-        .bottom(),
-        Some("d")
-    );
-    assert_eq!(
-        Mode::Box {
-            of: BoxOf::Row(1),
-            scroll: 0,
-            keys: None
-        }
-        .bottom(),
-        None
-    );
-    assert_eq!(Mode::Page.bottom(), None);
+    let search = Mode::Search {
+        id: None,
+        bottom: "a".into(),
+        hint: Some("h"),
+    };
+    assert_eq!((search.bottom(), search.hint()), (Some("a"), Some("h")));
+    let confirm = Mode::Confirm {
+        bottom: "c".into(),
+        yes: Confirm::Quit,
+    };
+    assert_eq!((confirm.bottom(), confirm.hint()), (Some("c"), None));
+    let prompt = Mode::Prompt {
+        bottom: "d".into(),
+        number: 1,
+    };
+    assert_eq!(prompt.bottom(), Some("d"));
+    let boxed = Mode::Box {
+        of: BoxOf::Row(1),
+        scroll: 0,
+        keys: None,
+    };
+    assert_eq!(boxed.bottom(), None);
 }

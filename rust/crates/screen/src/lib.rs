@@ -36,10 +36,11 @@ use tokio::sync::{Notify, OwnedMutexGuard, broadcast, oneshot, watch};
 use crate::boxes::{Content, row_box, target_box};
 use crate::connect::connect_lines;
 use crate::keys::{Hidden, Key};
-use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target};
+use crate::state::{BoxOf, Confirm, Focus, Mode, Paint, Row, State, Target, earlier_id};
 use crate::term::{End, Phase, Term};
 use crate::view::{
-    KEY, RESET, box_inner, box_keys, box_over, box_room, box_scroll, screen_lines, without_colour, wrap_text,
+    BoxView, box_inner, box_keys, box_over, box_room, box_scroll, fit, list_size, popup_width, screen_lines,
+    without_colour, wrap_text,
 };
 
 pub mod boxes;
@@ -60,6 +61,8 @@ const LEAD: &str = "  ";
 const MAX_SECRET_BYTES: usize = 65536;
 const QUIT: &str = "stop ksproxy and close every target? y/n";
 const MAX_SEARCH: i64 = 200;
+// What the empty line of / says: what can be typed there.
+const SEARCH_HINT: &str = "text to search, or #id to go to a call";
 const PAGE: i64 = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers
 // have left. An up that comes this long after the one before it, or later, is a new move.
@@ -122,6 +125,8 @@ struct Parts {
     several: bool,
     serves: String,
     verbose: bool,
+    // When this start began, in milliseconds since 1970.
+    began: i64,
 }
 
 type Write = Arc<dyn Fn(String, String) -> Boxed<'static, Result<(), String>> + Send + Sync>;
@@ -199,9 +204,10 @@ struct Core {
     kinds: Arc<Kinds>,
     several: bool,
     serves: String,
-    // Port of 0.30.0: read by the key h.
-    #[allow(dead_code)]
     verbose: bool,
+    env: Env,
+    // What the log file holds from before this is what the key h shows.
+    began: i64,
     wake: Arc<Notify>,
     // One block of questions at a time, as the real terminal holds it.
     turn: Arc<tokio::sync::Mutex<()>>,
@@ -259,12 +265,38 @@ enum Then {
     Reconnect(usize),
     Secret(usize),
     Scroll(Key),
+    /// The earlier rows of the log, which are read outside the lock.
+    History,
 }
 
-// The text of a box, cut to the width of a box of a screen of `columns` columns.
-fn box_lines(content: &Content, columns: usize) -> Vec<String> {
-    let inner = box_inner(columns);
-    content.lines.iter().flat_map(|line| wrap_text(line, inner)).collect()
+// The text of a box as it is drawn on a screen of a width.
+struct BoxText {
+    title: String,
+    lines: Vec<String>,
+    close: Option<char>,
+    width: Option<usize>,
+}
+
+// The text of a box, cut to the width of a box of a screen of `columns` columns: wrapped, or for the box of the key a,
+// which is as wide as its lines need, cut with an ellipsis.
+fn box_text(content: Content, wide: bool, columns: usize) -> BoxText {
+    let Content { title, lines } = content;
+    if !wide {
+        let inner = box_inner(columns);
+        return BoxText {
+            title,
+            lines: lines.iter().flat_map(|line| wrap_text(line, inner)).collect(),
+            close: None,
+            width: None,
+        };
+    }
+    let width = popup_width(&lines, columns);
+    BoxText {
+        title,
+        lines: lines.iter().map(|line| fit(line, width as i64 - 4)).collect(),
+        close: Some('a'),
+        width: Some(width),
+    }
 }
 
 impl Ui {
@@ -280,12 +312,6 @@ impl Ui {
     fn project(&self, name: Option<&str>) -> Option<Arc<Project>> {
         let found = self.projects.iter().find(|one| one.project.as_deref() == name);
         found.cloned()
-    }
-
-    // The page of the key c: the full screen again.
-    fn close_connect(&mut self, now: Duration) {
-        self.state.mode = None;
-        self.term.back(now);
     }
 
     fn cancel_prompts(&mut self) {
@@ -354,10 +380,15 @@ impl Core {
 
     // The text of the box that is open, or None without one. It is made outside the lock: the rule text and the item are
     // read from the state of start.
-    fn box_content(&self) -> Option<Content> {
+    fn box_content(&self) -> Option<(Content, bool)> {
         let (row, target, project) = {
             let ui = self.ui()?;
             match &ui.state.mode {
+                Some(Mode::Box { of: BoxOf::Connect, .. }) => {
+                    let lines = connect_lines(ui.web.as_deref(), ui.local.as_deref(), &self.serves);
+                    let title = "Connect an agent".to_owned();
+                    return Some((Content { title, lines }, true));
+                }
                 Some(Mode::Box { of: BoxOf::Row(id), .. }) => {
                     let row = ui.state.row_of(*id).cloned();
                     let project = row.as_ref().and_then(|row| ui.project(row.project.as_deref()));
@@ -373,7 +404,7 @@ impl Core {
                 _ => return None,
             }
         };
-        Some(match (row, target) {
+        let content = match (row, target) {
             (Some(row), _) => {
                 let rule_text = project.as_ref().map(|project| &*project.rule_text);
                 let rule_text = rule_text.map(|find| find as &ksp_base::audit::RuleText);
@@ -387,7 +418,8 @@ impl Core {
                 title: "row".to_owned(),
                 lines: vec!["this row is no longer kept".to_owned()],
             },
-        })
+        };
+        Some((content, false))
     }
 
     // The lines of the screen now, with the box or the question over them.
@@ -395,35 +427,46 @@ impl Core {
         {
             let Some(mut ui) = self.ui() else { return Vec::new() };
             let search = ui.state.search.clone();
-            match &mut ui.state.mode {
-                Some(Mode::Search { bottom }) => *bottom = format!(" / {search}▌"),
-                Some(Mode::Id { text, bottom }) => *bottom = format!(" id: {text}▌"),
-                _ => {}
+            if let Some(Mode::Search { id, bottom, hint }) = &mut ui.state.mode {
+                *bottom = match id {
+                    Some(id) => format!(" /# {id}▌"),
+                    None => format!(" / {search}▌"),
+                };
+                *hint = (id.is_none() && search.is_empty()).then_some(SEARCH_HINT);
             }
         }
         let content = self.box_content();
         let Some(mut ui) = self.ui() else { return Vec::new() };
         let size = ui.term.size();
-        let boxed = content.map(|content| (box_lines(&content, size.columns), content.title));
-        if let (Some((text, _)), Some(Mode::Box { keys, .. })) = (&boxed, &mut ui.state.mode) {
-            *keys = Some(format!(" {}", box_keys(text.len(), size)));
+        let boxed = content.map(|(content, wide)| box_text(content, wide, size.columns));
+        if let (Some(text), Some(Mode::Box { keys, .. })) = (&boxed, &mut ui.state.mode) {
+            *keys = Some(format!(" {}", box_keys(text.lines.len(), size, text.close, text.width)));
         }
         let lines = screen_lines(&mut ui.state, size);
         let color = ui.state.color;
-        let (Some((text, title)), Some(Mode::Box { scroll, .. })) = (boxed, &mut ui.state.mode) else {
+        let (Some(text), Some(Mode::Box { scroll, .. })) = (boxed, &mut ui.state.mode) else {
             return lines;
         };
-        *scroll = box_scroll(*scroll as i64, text.len(), size.rows);
-        box_over(&lines, &title, &text, *scroll as i64, size, color)
+        *scroll = box_scroll(*scroll as i64, text.lines.len(), size.rows);
+        let shown = BoxView {
+            title: &text.title,
+            lines: &text.lines,
+            scroll: *scroll as i64,
+            close: text.close,
+            width: text.width,
+        };
+        box_over(&lines, &shown, size, color)
     }
 
     // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end. The text is made
     // anew, so that each key counts from the lines that there are now.
     fn scroll_box(&self, key: &Key) {
-        let Some(content) = self.box_content() else { return };
+        let Some((content, wide)) = self.box_content() else {
+            return;
+        };
         let Some(mut ui) = self.ui() else { return };
         let size = ui.term.size();
-        let total = box_lines(&content, size.columns).len();
+        let total = box_text(content, wide, size.columns).lines.len();
         let page = box_room(size.rows) as i64;
         let Some(Mode::Box { scroll, .. }) = &mut ui.state.mode else {
             return;
@@ -525,6 +568,7 @@ impl Core {
                 said: info.said,
                 project: info.project,
                 paint: paint_of(line),
+                ..Row::default()
             });
             return;
         }
@@ -610,6 +654,7 @@ impl Core {
                 said: row.said,
                 project: row.project,
                 paint: paint_of(text),
+                ..Row::default()
             });
             core.redraw(&mut ui);
             true
@@ -619,26 +664,23 @@ impl Core {
 
     fn add_project(&self, project: Project) {
         let Some(mut ui) = self.ui() else { return };
-        let old = ui.projects.iter().position(|one| one.project == project.project);
-        // The old one is dropped after the lock.
-        let old = old.map(|at| ui.projects.swap_remove(at));
-        ui.projects.push(Arc::new(project));
+        // A project that registers again keeps its place: the order of the projects is that of the earlier rows of one
+        // time. The old one is dropped after the lock.
+        let at = ui.projects.iter().position(|one| one.project == project.project);
+        let project = Arc::new(project);
+        let old = match at.and_then(|at| ui.projects.get_mut(at)) {
+            Some(kept) => Some(std::mem::replace(kept, project)),
+            None => {
+                ui.projects.push(project);
+                None
+            }
+        };
         drop(ui);
         drop(old);
     }
 
-    // Puts a hidden question on the bottom line. It ends the page of the key c.
+    // Puts a hidden question on the bottom line. A box that was open shows again after it.
     fn push_prompt(self: &Arc<Core>, prompt: &str, stopped_by_scope: bool) -> Option<(u64, oneshot::Receiver<Typed>)> {
-        let now = self.now();
-        {
-            let mut ui = self.ui()?;
-            if ui.state.mode == Some(Mode::Page) {
-                // It writes to the terminal.
-                blocking(|| ui.close_connect(now));
-            }
-        }
-        // The way back can end the screen: then no question can be shown.
-        self.check_end();
         let mut ui = self.ui()?;
         if ui.closed {
             return None;
@@ -703,25 +745,17 @@ impl Core {
                     prompt.value.push_str(text);
                 }
             }
-            Some(Mode::Search { .. }) => search_more(&mut ui.state, text),
+            Some(Mode::Search { .. }) => paste_search(&mut ui.state, text),
             _ => {}
         }
     }
 
     fn mode_key(&self, ui: &mut Ui, key: &Key) -> Then {
-        let now = self.now();
         let mut then = Then::Nothing;
         match ui.state.mode.take() {
             Some(Mode::Prompt { bottom, number }) => {
                 ui.state.mode = Some(Mode::Prompt { bottom, number });
                 self.prompt_key(ui, number, key);
-            }
-            Some(Mode::Page) => {
-                if matches!(key, Key::Enter | Key::Esc | Key::Sign('c')) {
-                    ui.close_connect(now);
-                } else {
-                    ui.state.mode = Some(Mode::Page);
-                }
             }
             Some(Mode::Confirm { yes, .. }) => {
                 if *key == Key::Sign('y') {
@@ -732,41 +766,39 @@ impl Core {
                 }
             }
             Some(Mode::Box { of, scroll, keys }) => {
-                if matches!(key, Key::Esc | Key::Sign('v')) {
+                let close = if of == BoxOf::Connect { 'a' } else { 'v' };
+                if *key == Key::Esc || *key == Key::Sign(close) {
                     return then;
                 }
                 ui.state.mode = Some(Mode::Box { of, scroll, keys });
                 then = Then::Scroll(key.clone());
             }
-            Some(Mode::Search { bottom }) => {
-                match key {
-                    Key::Enter => return then,
-                    Key::Esc => {
+            // The line of /: a text to search, or the id of a row to go to.
+            Some(Mode::Search { mut id, bottom, hint }) => {
+                match (key, &mut id) {
+                    (Key::Enter, _) => {
+                        go_to_id(&mut ui.state, id.as_deref().unwrap_or_default());
+                        return then;
+                    }
+                    (Key::Esc, _) => {
                         ui.state.search.clear();
                         return then;
                     }
-                    Key::Backspace => drop(ui.state.search.pop()),
-                    Key::Space => search_more(&mut ui.state, " "),
-                    Key::Sign(sign) => search_more(&mut ui.state, &sign.to_string()),
+                    (Key::Backspace, Some(typed)) => {
+                        // Backspace over the # is a text search again.
+                        if typed.pop().is_none() {
+                            id = None;
+                        }
+                    }
+                    (Key::Sign(sign), Some(typed)) => type_id(typed, *sign),
+                    (_, Some(_)) => {}
+                    (Key::Sign('#'), None) if ui.state.search.is_empty() => id = Some(String::new()),
+                    (Key::Backspace, None) => drop(ui.state.search.pop()),
+                    (Key::Space, None) => search_more(&mut ui.state, " "),
+                    (Key::Sign(sign), None) => search_more(&mut ui.state, &sign.to_string()),
                     _ => {}
                 }
-                ui.state.mode = Some(Mode::Search { bottom });
-            }
-            // The id of a row to go to.
-            Some(Mode::Id { mut text, bottom }) => {
-                match key {
-                    Key::Enter => {
-                        go_to_id(&mut ui.state, &text);
-                        return then;
-                    }
-                    Key::Esc => return then,
-                    Key::Backspace => drop(text.pop()),
-                    Key::Sign(sign) if sign.is_ascii_hexdigit() && text.len() < ID_WIDTH => {
-                        text.push(sign.to_ascii_lowercase());
-                    }
-                    _ => {}
-                }
-                ui.state.mode = Some(Mode::Id { text, bottom });
+                ui.state.mode = Some(Mode::Search { id, bottom, hint });
             }
             None => {}
         }
@@ -774,11 +806,24 @@ impl Core {
     }
 
     fn table_key(&self, ui: &mut Ui, key: &Key) -> Then {
+        // A page is the rows of targets that the list shows.
+        let page = list_size(ui.state.targets.len(), ui.term.size().rows) as i64;
         let state = &mut ui.state;
-        match key {
-            Key::Up => state.move_table(-1),
-            Key::Down => state.move_table(1),
-            _ => {}
+        let moved = match key {
+            Key::Up => -1,
+            Key::Down => 1,
+            Key::PageUp => -page,
+            Key::PageDown => page,
+            Key::Home => i64::MIN,
+            Key::End => i64::MAX,
+            _ => 0,
+        };
+        if matches!(
+            key,
+            Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End
+        ) {
+            state.move_table(moved);
+            return Then::Nothing;
         }
         let at = state.table_sel;
         let Some(target) = state.selected_target() else {
@@ -838,7 +883,8 @@ impl Core {
                 self.follow(ui, on);
             }
             Key::Sign('v') => {
-                if let Some(id) = ui.state.selected_row().map(|row| row.id) {
+                let row = ui.state.selected_row().filter(|row| !row.marker);
+                if let Some(id) = row.map(|row| row.id) {
                     let of = BoxOf::Row(id);
                     ui.state.mode = Some(Mode::Box {
                         of,
@@ -848,12 +894,10 @@ impl Core {
                 }
             }
             Key::Sign('/') => {
-                ui.state.mode = Some(Mode::Search { bottom: String::new() });
-            }
-            Key::Sign('g') => {
-                ui.state.mode = Some(Mode::Id {
-                    text: String::new(),
+                ui.state.mode = Some(Mode::Search {
+                    id: None,
                     bottom: String::new(),
+                    hint: None,
                 });
             }
             Key::Esc => ui.state.search.clear(),
@@ -861,19 +905,53 @@ impl Core {
         }
     }
 
-    // The page of the key c: plain lines on the normal screen, to copy them whole.
-    fn open_connect(&self, ui: &mut Ui) {
-        ui.state.mode = Some(Mode::Page);
-        let enter = if ui.state.color {
-            format!("{KEY}enter{RESET}")
-        } else {
-            "enter".to_owned()
+    // The key h: the earlier rows of the log above the rows of this run, or away again. The focus goes to the log.
+    fn toggle_history(&self, ui: &mut Ui) -> Then {
+        ui.state.focus = Focus::Log;
+        if ui.state.shows_history() {
+            ui.state.hide_history();
+            return Then::Nothing;
+        }
+        Then::History
+    }
+
+    // Reads the earlier rows and puts them above. Outside the lock: the rule texts are read from the state of start.
+    fn show_history(&self) {
+        let asked = self.ui().map(|ui| {
+            let projects = ui.projects.iter().map(|one| history::Project {
+                project: one.project.clone(),
+                rule_text: one.rule_text.clone(),
+            });
+            (projects.collect::<Vec<_>>(), ui.state.color)
+        });
+        let Some((projects, color)) = asked else { return };
+        let options = history::Options {
+            before: self.began,
+            several: self.several,
+            verbose: self.verbose,
+            color,
         };
-        let mut lines = vec![String::new()];
-        lines.extend(connect_lines(ui.web.as_deref(), ui.local.as_deref(), &self.serves));
-        lines.push(String::new());
-        lines.push(format!(" {enter}  back to the screen"));
-        ui.term.page(&lines);
+        let found = blocking(|| history::earlier_rows(&self.kinds, &self.env, &projects, options));
+        self.put_history(found);
+    }
+
+    // Puts the earlier rows of the log above the rows of this run.
+    fn put_history(&self, found: Vec<history::Earlier>) {
+        if found.is_empty() {
+            return self.note("no earlier rows in the log");
+        }
+        let rows = found.into_iter().enumerate().map(|(at, row)| Row {
+            id: earlier_id(at),
+            text: plain_of(&row.line),
+            paint: paint_of(&row.line),
+            entry: Some(row.entry),
+            project: row.project,
+            earlier: true,
+            ..Row::default()
+        });
+        let Some(mut ui) = self.ui() else { return };
+        ui.state.show_history(rows.collect());
+        self.redraw(&mut ui);
     }
 
     fn on_key(self: &Arc<Core>, key: Key) {
@@ -897,8 +975,12 @@ impl Core {
                     });
                     Then::Nothing
                 }
-                Key::Sign('c') => {
-                    self.open_connect(ui);
+                Key::Sign('a') => {
+                    ui.state.mode = Some(Mode::Box {
+                        of: BoxOf::Connect,
+                        scroll: 0,
+                        keys: None,
+                    });
                     Then::Nothing
                 }
                 Key::Sign('t') => {
@@ -909,6 +991,7 @@ impl Core {
                     ui.state.focus_next();
                     Then::Nothing
                 }
+                Key::Sign('h') => self.toggle_history(ui),
                 _ if ui.state.focus == Focus::Table => self.table_key(ui, &key),
                 _ => {
                     self.log_key(ui, &key);
@@ -925,6 +1008,7 @@ impl Core {
             Then::Reconnect(at) => self.reconnect(at),
             Then::Secret(at) => self.secret_flow(at),
             Then::Scroll(key) => self.scroll_box(&key),
+            Then::History => self.show_history(),
         }
     }
 
@@ -1068,6 +1152,26 @@ impl Core {
 
 fn search_more(state: &mut State, text: &str) {
     state.search = js::slice(&format!("{}{text}", state.search), 0, Some(MAX_SEARCH));
+}
+
+// A sign after the #: only 0-9 and a-f, up to the characters of an id.
+fn type_id(typed: &mut String, sign: char) {
+    if sign.is_ascii_hexdigit() && typed.len() < ID_WIDTH {
+        typed.push(sign.to_ascii_lowercase());
+    }
+}
+
+// A paste into the line of / works like typing: after a #, or with a # first into the empty line, it is an id.
+fn paste_search(state: &mut State, text: &str) {
+    let empty = state.search.is_empty();
+    let Some(Mode::Search { id, .. }) = &mut state.mode else {
+        return;
+    };
+    if id.is_none() && !(empty && text.starts_with('#')) {
+        return search_more(state, text);
+    }
+    let typed = id.get_or_insert_default();
+    text.chars().for_each(|sign| type_id(typed, sign));
 }
 
 fn go_to_id(state: &mut State, text: &str) {
@@ -1383,6 +1487,7 @@ impl Screen {
             several,
             serves,
             verbose,
+            began: ksp_base::time::now_ms(),
         };
         let mut rows = None;
         let mut screen = Screen::assemble(parts, |observe| {
@@ -1436,6 +1541,8 @@ impl Screen {
             several: parts.several,
             serves: parts.serves,
             verbose: parts.verbose,
+            env: parts.env,
+            began: parts.began,
             wake: Arc::default(),
             turn: Arc::default(),
         });
@@ -1514,6 +1621,7 @@ impl ScreenHost for Screen {
             Connect::WebEnded => ui.web = Some("ended".to_owned()),
             Connect::Local(command) => ui.local = Some(command),
         }
+        self.core.redraw(&mut ui);
     }
 
     fn open(&self) -> Result<(), String> {

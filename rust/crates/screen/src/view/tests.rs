@@ -59,7 +59,7 @@ fn table_lines_answers_as_node() {
         let selected = args[1].as_i64().ok_or("no selected")?;
         let columns = args[2].as_u64().ok_or("no columns")? as usize;
         let color = args.get(3).is_some_and(|color| color == &Value::Bool(true));
-        Ok(table_lines(&targets, selected, columns, color).into())
+        Ok(table_lines(&targets, selected, columns, color, None, &targets).into())
     });
 }
 
@@ -68,15 +68,37 @@ fn box_over_answers_as_node() {
     answers::check("start-screen.view", "boxOver", |args| {
         let box_of = &args[1];
         let color = args[2]["color"] == true;
-        Ok(box_over(
-            &lines_of(&args[0]),
-            &text_of(&box_of["title"]),
-            &lines_of(&box_of["lines"]),
-            box_of["scroll"].as_i64().ok_or("no scroll")?,
-            size_of(&args[2]),
-            color,
-        )
-        .into())
+        let (title, lines) = (text_of(&box_of["title"]), lines_of(&box_of["lines"]));
+        let shown = BoxView {
+            title: &title,
+            lines: &lines,
+            scroll: box_of["scroll"].as_i64().ok_or("no scroll")?,
+            close: box_of["close"].as_str().and_then(|close| close.chars().next()),
+            width: box_of["width"].as_u64().map(|width| width as usize),
+        };
+        Ok(box_over(&lines_of(&args[0]), &shown, size_of(&args[2]), color).into())
+    });
+}
+
+#[test]
+fn box_keys_answers_as_node() {
+    answers::check("start-screen.view", "boxKeys", |args| {
+        let total = args[0].as_u64().ok_or("no total")? as usize;
+        let size = size_of(&args[1]);
+        let close = args
+            .get(2)
+            .and_then(Value::as_str)
+            .and_then(|close| close.chars().next());
+        let width = args.get(3).and_then(Value::as_u64).map(|width| width as usize);
+        Ok(box_keys(total, size, close, width).into())
+    });
+}
+
+#[test]
+fn popup_width_answers_as_node() {
+    answers::check("start-screen.view", "popupWidth", |args| {
+        let columns = args[1].as_u64().ok_or("no columns")? as usize;
+        Ok((popup_width(&lines_of(&args[0]), columns) as u64).into())
     });
 }
 
@@ -201,7 +223,7 @@ fn the_table_has_a_header_and_a_row_per_target() {
         json!({"event": "target_skipped", "target": "bastion1", "kind": "ssh", "message": "no key"}),
     );
     assert_eq!(
-        table_lines(&s.targets, 1, 80, false),
+        table_lines(&s.targets, 1, 80, false, None, &s.targets),
         [
             " KIND      STATUS    NAME      DESCRIPTION  ALLOWED",
             " ssh       UP        web1      web box      2 allowed",
@@ -209,29 +231,31 @@ fn the_table_has_a_header_and_a_row_per_target() {
             " ssh       SKIPPED   bastion1               no key",
         ]
     );
-    let none = table_lines(&s.targets, -1, 80, false);
+    let none = table_lines(&s.targets, -1, 80, false, None, &s.targets);
     assert!(none.iter().all(|line| !line.contains('>') && !line.contains(REVERSE)));
 }
 
 #[test]
 fn the_table_cuts_long_texts_and_leaves_out_an_empty_column() {
     let s = build(&[chosen(&"n".repeat(60), "ssh", "")], &NONE);
-    let lines = table_lines(&s.targets, 0, 200, false);
+    let lines = table_lines(&s.targets, 0, 200, false, None, &s.targets);
     assert_eq!(
         lines[0],
         " KIND  STATUS    NAME                                      ALLOWED"
     );
     assert!(lines[1].contains(&format!("{}…", "n".repeat(39))));
     let long = build(&[chosen("web1", "ssh", &"d".repeat(80))], &NONE);
-    assert!(table_lines(&long.targets, -1, 200, false)[1].contains(&format!("{}…", "d".repeat(39))));
     assert!(
-        table_lines(&long.targets, 0, 30, false)
+        table_lines(&long.targets, -1, 200, false, None, &long.targets)[1].contains(&format!("{}…", "d".repeat(39)))
+    );
+    assert!(
+        table_lines(&long.targets, 0, 30, false, None, &long.targets)
             .iter()
             .all(|line| width_of(line) <= 30)
     );
     let fresh = build(&[web()], &NONE);
     assert_eq!(
-        table_lines(&fresh.targets, -1, 80, false)[1],
+        table_lines(&fresh.targets, -1, 80, false, None, &fresh.targets)[1],
         " ssh             web1  web box"
     );
 }
@@ -302,7 +326,9 @@ fn the_bottom_line_is_the_mode_else_the_note_else_the_bar() {
     s.note = "no such id".into();
     assert_eq!(last(&screen(&mut s, 60, 10)), " no such id");
     s.mode = Some(Mode::Search {
+        id: None,
         bottom: " /uptime".into(),
+        hint: None,
     });
     assert_eq!(last(&screen(&mut s, 60, 10)), " /uptime");
     s.mode = Some(a_box());
@@ -334,25 +360,250 @@ fn the_divider_and_a_hidden_table() {
     assert!(lines[4].ends_with(" following"));
 }
 
-#[test]
-fn a_long_table_takes_at_most_half_and_follows_the_selection() {
-    let names = ["web1", "web2", "web3", "db1", "db2", "bastion1", "bastion2", "cache1"];
-    let targets: Vec<ChosenName> = names.iter().map(|name| chosen(name, "ssh", "")).collect();
-    let mut s = build(&targets, &["one"]);
-    let lines = screen(&mut s, 60, 14);
-    assert!(ksp_base::js::trim(&lines[1]).starts_with("KIND"));
-    let names_of = |lines: &[String]| lines[2..6].iter().map(|line| last_word(line)).collect::<Vec<_>>();
-    assert_eq!(names_of(&lines), ["web1", "web2", "web3", "db1"]);
-    assert_eq!(lines[6], "   … 4 more targets");
-    assert_eq!(lines[7], line(60));
+fn many(count: usize) -> Vec<ChosenName> {
+    (1..=count).map(|i| chosen(&format!("web{i}"), "ssh", "")).collect()
+}
+
+// The name of a row of the list, without its bar.
+fn target_word(line: &str) -> String {
+    let line = plain(line);
+    let line = line
+        .strip_suffix(" █")
+        .or_else(|| line.strip_suffix(" ░"))
+        .unwrap_or(&line);
+    last_word(line)
+}
+
+// The rows of the targets: below the header of the table, up to the divider.
+fn list_rows(lines: &[String]) -> Vec<String> {
+    let end = lines.iter().skip(2).position(|line| line.contains("───"));
+    lines[2..2 + end.unwrap_or(lines.len() - 2)].to_vec()
+}
+
+fn list_at(count: usize, rows: usize, selected: usize) -> Vec<String> {
+    let mut s = build(&many(count), &["one"]);
     s.focus = Focus::Table;
-    s.table_sel = 6;
-    let lines = screen(&mut s, 60, 14);
-    assert_eq!(names_of(&lines), ["db1", "db2", "bastion1", "bastion2"]);
-    assert!(lines[5].starts_with(&format!("{REVERSE}>")));
-    assert_eq!(lines.len(), 14);
-    assert_eq!(screen(&mut s, 60, 5).len(), 5);
-    assert_eq!(screen(&mut s, 60, 1).len(), 1);
+    s.table_sel = selected;
+    screen(&mut s, 60, rows)
+}
+
+fn count_line(text: &str, columns: usize) -> String {
+    format!("{text}{}", line(columns - places_in(text)))
+}
+
+fn bar_of_list(lines: &[String]) -> String {
+    list_rows(lines).iter().filter_map(|line| line.chars().last()).collect()
+}
+
+#[test]
+fn more_than_10_targets_show_10_rows_with_a_bar_and_the_count_in_the_divider() {
+    let lines = list_at(23, 40, 11);
+    let list = list_rows(&lines);
+    let shown: Vec<String> = list.iter().map(|line| target_word(line)).collect();
+    let expected: Vec<String> = (3..=12).map(|i| format!("web{i}")).collect();
+    assert_eq!(shown, expected);
+    assert_eq!(bar_of_list(&lines), "░████░░░░░");
+    assert!(list.iter().all(|line| width_of(line) == 60));
+    assert_eq!(lines[12], count_line(" 3-12 of 23 ", 60));
+    assert!(!lines.iter().any(|line| line.contains("more targets")));
+    assert!(!lines[1].contains(['░', '█']), "no bar on the header");
+    // The bar stands outside the reverse video of the selected row.
+    let selected = ">ssh             web12";
+    assert_eq!(
+        list[9],
+        format!("{}{}░", reversed(selected), " ".repeat(60 - selected.len() - 1))
+    );
+}
+
+#[test]
+fn the_thumb_of_the_list_touches_the_top_at_the_first_row_and_the_bottom_at_the_last() {
+    assert_eq!(bar_of_list(&list_at(23, 40, 0)), "████░░░░░░");
+    assert_eq!(bar_of_list(&list_at(23, 40, 22)), "░░░░░░████");
+}
+
+#[test]
+fn a_list_of_10_or_fewer_that_fit_has_no_bar_and_a_plain_divider() {
+    for count in [1, 8, 10] {
+        let lines = list_at(count, 40, 0);
+        assert_eq!(list_rows(&lines).len(), count);
+        assert!(!lines.join("").contains(['░', '█']));
+        assert_eq!(lines[2 + count], line(60));
+    }
+    assert_eq!(list_rows(&list_at(11, 40, 0)).len(), 10);
+}
+
+#[test]
+fn the_list_takes_at_most_half_of_the_rows_and_scrolls_with_its_bar() {
+    for (rows, shown) in [(5, 2), (14, 5), (20, 8), (23, 9), (24, 10), (60, 10)] {
+        let lines = list_at(23, rows, 0);
+        assert_eq!(list_rows(&lines).len(), shown.min(rows - 2), "rows {rows}");
+        assert_eq!(lines.len(), rows);
+    }
+    let lines = list_at(9, 20, 8);
+    let list = list_rows(&lines);
+    let shown: Vec<String> = list.iter().map(|line| target_word(line)).collect();
+    assert_eq!(shown, (2..=9).map(|i| format!("web{i}")).collect::<Vec<_>>());
+    assert!(list.last().is_some_and(|line| line.ends_with('█')));
+    assert_eq!(lines[10], count_line(" 2-9 of 9 ", 60));
+}
+
+#[test]
+fn a_row_is_cut_one_place_earlier_so_that_the_bar_does_not_cover_it() {
+    let targets: Vec<ChosenName> = (1..=12)
+        .map(|i| chosen(&format!("web{i}"), "ssh", &"d".repeat(40)))
+        .collect();
+    let mut s = build(&targets, &NONE);
+    for row in list_rows(&screen(&mut s, 40, 40)) {
+        assert_eq!(width_of(&row), 40);
+        let row = plain(&row);
+        let text = row.strip_suffix('█').or_else(|| row.strip_suffix('░')).expect("a bar");
+        assert!(ksp_base::js::trim_end(text).ends_with("d…"), "{row}");
+    }
+    for columns in [1, 2, 3] {
+        let lines = screen(&mut s, columns, 40);
+        assert!(
+            lines.iter().all(|line| width_of(line) <= columns),
+            "{columns}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn with_colour_the_bar_is_plain_and_the_status_keeps_its_colour() {
+    let mut s = build(&many(12), &NONE);
+    s.color = true;
+    entry(
+        &mut s,
+        json!({"event": "target_up", "target": "web1", "count": "1 rule"}),
+    );
+    let first = list_rows(&screen(&mut s, 60, 40)).remove(0);
+    assert!(first.contains("\u{1b}[32mUP\u{1b}[0m"), "{first:?}");
+    assert!(first.ends_with(" █"), "{first:?}");
+}
+
+#[test]
+fn a_list_that_grows_while_the_screen_runs_keeps_the_selection_in_view() {
+    let mut s = build(&many(10), &NONE);
+    s.focus = Focus::Table;
+    s.table_sel = 9;
+    assert_eq!(list_rows(&screen(&mut s, 60, 40)).len(), 10);
+    s.set_targets(&[chosen("db1", "pg", "")]);
+    let lines = screen(&mut s, 60, 40);
+    let selected = format!("{REVERSE}>ssh");
+    assert!(list_rows(&lines).last().is_some_and(|line| line.starts_with(&selected)));
+    assert_eq!(lines[12], count_line(" 1-10 of 11 ", 60));
+    assert!(
+        list_rows(&screen(&mut s, 60, 12))
+            .last()
+            .is_some_and(|line| line.starts_with(&selected))
+    );
+}
+
+#[test]
+fn the_columns_do_not_move_while_the_list_scrolls() {
+    let mut targets = many(14);
+    targets.push(chosen("a-very-long-name", "postgres", "the only description"));
+    let mut s = build(&targets, &NONE);
+    s.focus = Focus::Table;
+    let header = |s: &mut State, selected| {
+        s.table_sel = selected;
+        screen(s, 100, 40)[1].clone()
+    };
+    let first = header(&mut s, 0);
+    assert_eq!(
+        first,
+        " KIND      STATUS    NAME              DESCRIPTION           ALLOWED"
+    );
+    assert_eq!(header(&mut s, 14), first);
+    s.table_sel = 0;
+    assert!(plain(&list_rows(&screen(&mut s, 100, 40))[0]).starts_with(">ssh                 web1  "));
+}
+
+#[test]
+fn the_selected_target_is_on_the_screen_in_a_window_of_any_height() {
+    for rows in 3..=30 {
+        for selected in [0, 1, 2, 11, 22] {
+            let lines = list_at(23, rows, selected);
+            let name = format!("web{}", selected + 1);
+            let shown = lines.iter().any(|line| {
+                line.starts_with(&format!("{REVERSE}>"))
+                    && line.split(RESET).next().is_some_and(|row| last_word(row) == name)
+            });
+            assert!(shown, "rows {rows}, {name}");
+        }
+    }
+}
+
+#[test]
+fn popup_width_is_that_of_the_box_of_v_wider_when_a_line_needs_it() {
+    let lines = |places: usize| vec!["x".to_owned(), "y".repeat(places)];
+    assert_eq!(popup_width(&lines(10), 80), 80);
+    assert_eq!(popup_width(&lines(10), 120), 100);
+    assert_eq!(popup_width(&lines(96), 120), 100);
+    assert_eq!(popup_width(&lines(97), 120), 101);
+    assert_eq!(popup_width(&lines(200), 120), 120);
+}
+
+#[test]
+fn a_box_with_its_own_width_and_closing_key() {
+    let size8 = size(120, 8);
+    assert_eq!(box_keys(2, size8, Some('a'), Some(110)), "a or Esc close");
+    assert_eq!(
+        box_keys(20, size8, Some('a'), Some(110)),
+        "↑↓ PgUp PgDn scroll · a or Esc close"
+    );
+    assert_eq!(
+        box_keys(20, size(32, 8), Some('a'), Some(32)),
+        "↑↓ scroll · a or Esc close"
+    );
+    assert_eq!(box_keys(20, size(24, 8), Some('a'), Some(24)), "a or Esc close");
+    let lines = strings(&["x"]);
+    let shown = BoxView {
+        title: "t",
+        lines: &lines,
+        scroll: 0,
+        close: Some('a'),
+        width: Some(110),
+    };
+    let out = box_over(&vec![String::new(); 8], &shown, size8, false);
+    assert_eq!(out[2], format!("     {}", top_row("t", 110, "")));
+    assert_eq!(out[4], format!("     {}", bottom_row("a or Esc close", 110)));
+}
+
+#[test]
+fn the_hint_of_an_input_is_dim_with_colour_and_cut_with_the_line() {
+    let mode = Mode::Search {
+        id: None,
+        bottom: " / ▌".into(),
+        hint: Some("text to search"),
+    };
+    let bottom = |columns: usize, color: bool| {
+        let mut s = build(&[], &NONE);
+        s.color = color;
+        s.mode = Some(mode.clone());
+        last(&screen(&mut s, columns, 6)).to_owned()
+    };
+    assert_eq!(bottom(80, true), " / ▌   \u{1b}[2mtext to search\u{1b}[0m");
+    assert_eq!(bottom(80, false), " / ▌   text to search");
+    assert_eq!(bottom(12, true), " / ▌   \u{1b}[2mtext…\u{1b}[0m");
+    assert_eq!(bottom(4, true), " / …");
+}
+
+#[test]
+fn the_keys_bar_of_the_log_has_two_shorter_steps() {
+    let bottom = |columns: usize| {
+        let mut s = build(&[], &NONE);
+        last(&screen(&mut s, columns, 6)).to_owned()
+    };
+    let short = " ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit";
+    assert_eq!(bottom(80), short);
+    let shorter = " ↑↓  v view  / search  h hist  f follow  a agent  tab switch  t table  q quit";
+    assert_eq!(bottom(79), shorter);
+    assert_eq!(bottom(77), shorter);
+    let shortest = " ↑↓  v view  / search  h hist  f follow  a agent  tab  t table  q quit";
+    assert_eq!(bottom(76), shortest);
+    assert_eq!(bottom(70), shortest);
+    assert_eq!(bottom(places_in(BAR_LOG)), BAR_LOG);
 }
 
 #[test]
@@ -455,6 +706,16 @@ fn strings(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|&text| text.to_owned()).collect()
 }
 
+fn shown<'a>(title: &'a str, lines: &'a [String], scroll: i64) -> BoxView<'a> {
+    BoxView {
+        title,
+        lines,
+        scroll,
+        close: None,
+        width: None,
+    }
+}
+
 fn size(columns: usize, rows: usize) -> Size {
     Size { columns, rows }
 }
@@ -498,7 +759,7 @@ fn numbered(count: usize) -> Vec<String> {
 #[test]
 fn a_box_has_rounded_corners_the_title_on_top_and_the_keys_below() {
     let base: Vec<String> = (0..12).map(|i| format!("base {i}")).collect();
-    let out = box_over(&base, "web1", &strings(&["one", "two"]), 0, size(40, 12), false);
+    let out = box_over(&base, &shown("web1", &strings(&["one", "two"]), 0), size(40, 12), false);
     let mut expected: Vec<String> = base[..4].to_vec();
     expected.extend([
         top_row("web1", 40, ""),
@@ -515,7 +776,7 @@ fn a_box_has_rounded_corners_the_title_on_top_and_the_keys_below() {
 #[test]
 fn a_text_longer_than_the_box_has_a_bar_and_the_place_on_top() {
     let base = base(8, "base");
-    let at = |scroll: i64| box_over(&base, "t", &numbered(23), scroll, size(50, 8), false)[1..7].to_vec();
+    let at = |scroll: i64| box_over(&base, &shown("t", &numbered(23), scroll), size(50, 8), false)[1..7].to_vec();
     let boxed = |count: &str, first: usize, bars: [&str; 4]| {
         let mut rows = vec![top_row("t", 50, count)];
         let lines = bars.iter().enumerate();
@@ -535,7 +796,7 @@ fn a_text_longer_than_the_box_has_a_bar_and_the_place_on_top() {
 fn the_bar_is_as_long_as_the_part_in_view_and_touches_an_end_only_there() {
     let bars = |total: usize, scroll: i64, rows: usize| -> String {
         let base = base(rows, "");
-        let out = box_over(&base, "t", &numbered(total), scroll, size(40, rows), false);
+        let out = box_over(&base, &shown("t", &numbered(total), scroll), size(40, rows), false);
         let inside = out.iter().filter(|line| line.starts_with('│'));
         inside.filter_map(|line| line.chars().rev().nth(1)).collect()
     };
@@ -566,7 +827,7 @@ fn the_bar_is_as_long_as_the_part_in_view_and_touches_an_end_only_there() {
 fn a_narrow_box_has_fewer_words_and_leaves_out_a_count_that_does_not_fit() {
     let base = base(5, "");
     let boxed = |columns: usize, lines: &[String], title: &str| {
-        box_over(&base, title, lines, 0, size(columns, 5), false)[1..4].to_vec()
+        box_over(&base, &shown(title, lines, 0), size(columns, 5), false)[1..4].to_vec()
     };
     assert_eq!(boxed(43, &numbered(9), "t")[2], bottom_row(SCROLL_KEYS, 43));
     assert_eq!(
@@ -587,7 +848,7 @@ fn the_smallest_screen_of_a_box_is_20_by_5() {
     let base: Vec<String> = (0..5).map(|i| format!("base {i}")).collect();
     let one = strings(&["x"]);
     assert_eq!(
-        box_over(&base, "t", &one, 0, size(20, 5), false),
+        box_over(&base, &shown("t", &one, 0), size(20, 5), false),
         [
             base[0].clone(),
             top_row("t", 20, ""),
@@ -596,14 +857,19 @@ fn the_smallest_screen_of_a_box_is_20_by_5() {
             base[4].clone(),
         ]
     );
-    assert_eq!(box_over(&base, "t", &one, 0, size(19, 5), false), base);
-    assert_eq!(box_over(&base[1..], "t", &one, 0, size(20, 4), true), base[1..]);
+    assert_eq!(box_over(&base, &shown("t", &one, 0), size(19, 5), false), base);
+    assert_eq!(box_over(&base[1..], &shown("t", &one, 0), size(20, 4), true), base[1..]);
 }
 
 #[test]
 fn a_box_has_as_many_rows_above_as_below() {
     let place = |count: usize, rows: usize| {
-        let out = box_over(&base(rows, "base"), "t", &numbered(count), 0, size(20, rows), false);
+        let out = box_over(
+            &base(rows, "base"),
+            &shown("t", &numbered(count), 0),
+            size(20, rows),
+            false,
+        );
         assert_eq!(out.len(), rows);
         let top = out.iter().position(|line| line.starts_with('╭')).unwrap_or(0);
         let bottom = out.iter().position(|line| line.starts_with('╰')).unwrap_or(0);
@@ -623,7 +889,7 @@ fn with_colour_the_screen_behind_a_box_is_dimmed() {
     base.extend(std::iter::repeat_n(row, 4));
     base.push(String::new());
     base.push(format!("{KEY}q{RESET} quit"));
-    let out = box_over(&base, "t", &strings(&["x"]), 0, size(120, 7), true);
+    let out = box_over(&base, &shown("t", &strings(&["x"]), 0), size(120, 7), true);
     let left = dim(&format!(">{}", "b".repeat(9)));
     let side = dim(&"b".repeat(10));
     assert_eq!(
@@ -639,10 +905,10 @@ fn with_colour_the_screen_behind_a_box_is_dimmed() {
         ]
     );
     // Rows that the screen behind does not have are blank beside the box.
-    let only = box_over(&strings(&["only"]), "t", &strings(&["x"]), 0, size(20, 5), true);
+    let only = box_over(&strings(&["only"]), &shown("t", &strings(&["x"]), 0), size(20, 5), true);
     assert_eq!(only[1], top_row("t", 20, ""));
     // Without colour nothing is dimmed, and the rows of the box have blanks beside it.
-    let plain = box_over(&base, "t", &strings(&["x"]), 0, size(120, 7), false);
+    let plain = box_over(&base, &shown("t", &strings(&["x"]), 0), size(120, 7), false);
     assert_eq!(plain[0], base[0]);
     assert_eq!(plain[2], format!("{}{}", " ".repeat(10), top_row("t", 100, "")));
 }
@@ -652,7 +918,7 @@ fn wide_signs_keep_the_edges_of_a_box_in_their_places() {
     let wide = "\u{4e2d}".repeat(60);
     let base = vec![wide.clone(), wide.clone(), format!("a{wide}"), format!("a{wide}"), wide];
     let lines = ["\u{4e2d}".repeat(48), "e\u{fe0f}".to_owned()];
-    let out = box_over(&base, "\u{4e2d}", &lines, 0, size(102, 6), true);
+    let out = box_over(&base, &shown("\u{4e2d}", &lines, 0), size(102, 6), true);
     for line in &out[1..5] {
         assert_eq!(width_of(&line.replace(DIM, "")), 102, "{line:?}");
     }
@@ -666,11 +932,11 @@ fn wide_signs_keep_the_edges_of_a_box_in_their_places() {
 #[test]
 fn the_keys_of_a_box_say_what_fits_and_what_scrolls() {
     use crate::view::{box_inner, box_keys, box_room, box_scroll};
-    assert_eq!(box_keys(28, size(80, 24)), SCROLL_KEYS);
-    assert_eq!(box_keys(28, size(40, 12)), "↑↓ scroll · v or Esc close");
-    assert_eq!(box_keys(20, size(80, 24)), CLOSE_KEYS);
-    assert_eq!(box_keys(28, size(19, 24)), CLOSE_KEYS);
-    assert_eq!(box_keys(28, size(10, 24)), CLOSE_KEYS);
+    assert_eq!(box_keys(28, size(80, 24), None, None), SCROLL_KEYS);
+    assert_eq!(box_keys(28, size(40, 12), None, None), "↑↓ scroll · v or Esc close");
+    assert_eq!(box_keys(20, size(80, 24), None, None), CLOSE_KEYS);
+    assert_eq!(box_keys(28, size(19, 24), None, None), CLOSE_KEYS);
+    assert_eq!(box_keys(28, size(10, 24), None, None), CLOSE_KEYS);
     assert_eq!((box_inner(120), box_inner(40), box_inner(2)), (96, 36, -2));
     assert_eq!((box_room(24), box_room(5), box_room(1)), (20, 1, 1));
     assert_eq!(box_scroll(100, 28, 24), 8);
@@ -682,15 +948,15 @@ fn the_keys_of_a_box_say_what_fits_and_what_scrolls() {
 fn the_keys_bars() {
     assert_eq!(
         BAR_TABLE,
-        " ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit"
+        " ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit"
     );
     assert_eq!(
         BAR_TABLE_SECRET,
-        " ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit"
+        " ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit"
     );
     assert_eq!(
         BAR_LOG,
-        " ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit"
+        " ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit"
     );
     assert_eq!(BAR_BOX, " ↑↓ PgUp PgDn scroll · v or Esc close");
 }
@@ -734,7 +1000,7 @@ fn plain_bar() -> Bar {
 fn a_narrow_window_gets_the_short_bar() {
     assert_eq!(
         bar_of(80, plain_bar()),
-        " ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit"
+        " ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit"
     );
     assert_eq!(
         bar_of(
@@ -755,7 +1021,7 @@ fn a_narrow_window_gets_the_short_bar() {
                 ..plain_bar()
             }
         ),
-        " ↑↓  r reconnect  s secret  v view  c connect  tab switch  t table  q quit"
+        " ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit"
     );
     assert_eq!(bar_of(places_in(BAR_LOG), plain_bar()), BAR_LOG);
     assert!(bar_of(80, Bar::default()).ends_with(&format!("{} table  {} quit", cyan("t"), red("q"))));
@@ -768,13 +1034,13 @@ fn every_key_of_a_bar_is_painted() {
     assert_eq!(
         bar_of(100, Bar::default()),
         format!(
-            " {} select  {} view  {} search  {} id  {} follow  {} connect  {} switch  {} hide table  {} quit",
+            " {} select  {} view  {} search  {} history  {} follow  {} agent  {} switch  {} hide table  {} quit",
             cyan("↑↓"),
             cyan("v"),
             cyan("/"),
-            cyan("g"),
+            cyan("h"),
             cyan("f"),
-            cyan("c"),
+            cyan("a"),
             cyan("tab"),
             cyan("t"),
             red("q")
@@ -789,11 +1055,11 @@ fn every_key_of_a_bar_is_painted() {
             }
         ),
         format!(
-            " {} select  {} reconnect  {} view  {} connect  {} switch  {} hide table  {} quit",
+            " {} select  {} reconnect  {} view  {} agent  {} switch  {} hide table  {} quit",
             cyan("↑↓"),
             cyan("r"),
             cyan("v"),
-            cyan("c"),
+            cyan("a"),
             cyan("tab"),
             cyan("t"),
             red("q")
@@ -809,12 +1075,12 @@ fn every_key_of_a_bar_is_painted() {
             }
         ),
         format!(
-            " {} select  {} reconnect  {} secret  {} view  {} connect  {} switch  {} hide table  {} quit",
+            " {} select  {} reconnect  {} secret  {} view  {} agent  {} switch  {} hide table  {} quit",
             cyan("↑↓"),
             cyan("r"),
             cyan("s"),
             cyan("v"),
-            cyan("c"),
+            cyan("a"),
             cyan("tab"),
             cyan("t"),
             red("q")
@@ -853,7 +1119,7 @@ fn every_key_of_a_bar_is_painted() {
         ),
         format!(" {} or {} close", cyan("v"), cyan("Esc"))
     );
-    assert_eq!(bar_of(100, plain_bar()), BAR_LOG);
+    assert_eq!(bar_of(101, plain_bar()), BAR_LOG);
     assert_eq!(
         bar_of(
             100,
@@ -893,7 +1159,8 @@ fn a_cut_bar_keeps_a_cut_key_plain() {
     }
     assert_eq!(bar_of(3, Bar::default()), " ↑…");
     assert_eq!(bar_of(4, Bar::default()), format!(" {}…", cyan("↑↓")));
-    let bare = bar_of(80, plain_bar());
+    // The narrowest form, cut.
+    let bare = bar_of(69, plain_bar());
     let tab = ksp_base::js::Units::new(&bare).index_of("tab", 0).expect("tab");
     assert!(bar_of(tab + 3, Bar::default()).ends_with("  ta…"));
     assert!(bar_of(tab + 4, Bar::default()).ends_with(&format!("  {}…", cyan("tab"))));
@@ -918,18 +1185,10 @@ fn a_question_a_note_and_an_input_stay_plain() {
     assert_eq!(with(Some(prompt), ""), " q v esc: ");
     assert_eq!(with(None, "v q"), " v q");
     assert_eq!(with(Some(a_box()), "v q"), " v q");
-    assert_eq!(
-        with(
-            Some(Mode::Search {
-                bottom: " / q▌".into()
-            }),
-            ""
-        ),
-        " / q▌"
-    );
-    let id = Mode::Id {
-        text: "f".into(),
-        bottom: " id: f▌".into(),
+    let search = Mode::Search {
+        id: None,
+        bottom: " / q▌".into(),
+        hint: None,
     };
-    assert_eq!(with(Some(id), ""), " id: f▌");
+    assert_eq!(with(Some(search), ""), " / q▌");
 }

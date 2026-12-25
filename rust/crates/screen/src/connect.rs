@@ -1,21 +1,20 @@
-//! src/start-screen/connect.js: the lines of the page of the key c: what a browser, an agent on this machine and one on
+//! src/start-screen/connect.js: the lines of the box of the key a: what a browser, an agent on this machine and one on
 //! another machine need to connect to this start. The one place of the screen that shows the address of the web page.
-
-use ksp_base::js;
-
-const LABEL_WIDTH: usize = 16;
+//! Each value has a line of its own, so that it is copied alone.
 
 /// `web` is the address of the page of `--view`, `ended` once that page has ended by itself, or None without one;
 /// `local` the command for an agent on this machine; `serves` the flags of expose for the projects of this start.
 pub fn connect_lines(web: Option<&str>, local: Option<&str>, serves: &str) -> Vec<String> {
-    let labelled = |label: &str, text: &str| format!(" {}{text}", js::pad_end(label, LABEL_WIDTH, " "));
     vec![
-        labelled("Web page:", web.unwrap_or("none (start with --view)")),
-        labelled("This machine:", local.unwrap_or("null")),
-        labelled(
-            "Other machines:",
-            &format!("ksproxy expose {serves} --listen HOST:PORT   in a second terminal"),
-        ),
+        "Web page:".to_owned(),
+        format!("  {}", web.unwrap_or("none (start with --view)")),
+        String::new(),
+        "This machine:".to_owned(),
+        format!("  {}", local.unwrap_or("null")),
+        String::new(),
+        "Other machines:".to_owned(),
+        format!("  ksproxy expose {serves} --listen HOST:PORT"),
+        "  in a second terminal".to_owned(),
     ]
 }
 
@@ -33,36 +32,39 @@ mod tests {
         });
     }
 
-    const OTHERS: &str = " Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal";
-
     #[test]
-    fn the_web_page_this_machine_and_other_machines() {
+    fn each_value_on_a_line_of_its_own() {
         let web = Some("http://127.0.0.1:52144/#k=4fa9");
         assert_eq!(
             connect_lines(web, Some("ksproxy mcp-template claude"), "--all"),
             [
-                " Web page:       http://127.0.0.1:52144/#k=4fa9",
-                " This machine:   ksproxy mcp-template claude",
-                OTHERS
+                "Web page:",
+                "  http://127.0.0.1:52144/#k=4fa9",
+                "",
+                "This machine:",
+                "  ksproxy mcp-template claude",
+                "",
+                "Other machines:",
+                "  ksproxy expose --all --listen HOST:PORT",
+                "  in a second terminal",
             ]
         );
     }
 
     #[test]
     fn without_view_and_after_the_page_ended() {
-        let first = |web| connect_lines(web, Some("x"), "--all").swap_remove(0);
-        assert_eq!(first(None), " Web page:       none (start with --view)");
-        assert_eq!(first(Some("ended")), " Web page:       ended");
+        let second = |web| connect_lines(web, Some("x"), "--all").swap_remove(1);
+        assert_eq!(second(None), "  none (start with --view)");
+        assert_eq!(second(Some("ended")), "  ended");
         // Nothing told of this machine yet: the word of Node.
-        assert_eq!(connect_lines(None, None, "--all")[1], " This machine:   null");
+        assert_eq!(connect_lines(None, None, "--all")[4], "  null");
     }
 
     #[test]
     fn the_flags_of_the_projects_of_this_start() {
         for serves in ["--all-projects --all", "--project shop --all"] {
-            let expected =
-                format!(" Other machines: ksproxy expose {serves} --listen HOST:PORT   in a second terminal");
-            assert_eq!(connect_lines(None, Some("x"), serves)[2], expected);
+            let expected = format!("  ksproxy expose {serves} --listen HOST:PORT");
+            assert_eq!(connect_lines(None, Some("x"), serves)[7], expected);
         }
     }
 }
