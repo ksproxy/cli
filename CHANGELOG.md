@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-25
+
 ### Changed
 
 - **The box of `v` in `start --interactive` has one size:** 72 columns wide with 15 lines of text, smaller in a small terminal. A short text leaves the rest blank; a longer one scrolls inside. See [the box](docs/START-INTERACTIVE.md#the-box).
@@ -716,6 +718,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.32.0]: https://github.com/ksproxy/cli/releases/tag/v0.32.0
 [0.31.1]: https://github.com/ksproxy/cli/releases/tag/v0.31.1
 [0.31.0]: https://github.com/ksproxy/cli/releases/tag/v0.31.0
 [0.30.0]: https://github.com/ksproxy/cli/releases/tag/v0.30.0

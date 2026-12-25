@@ -1,6 +1,6 @@
 {
   "name": "@ksproxy/cli",
-  "version": "0.31.1",
+  "version": "0.32.0",
   "description": "One allowlisted MCP server for all your connections: ssh, kubectl, local, database, queue, HTTP API and MCP server calls, with your secrets kept in one place and never given to the agent.",
   "keywords": [
     "mcp",
