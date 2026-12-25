@@ -52,7 +52,7 @@ setInterval(tell, 200).unref();
 
 process.on('exit', () => {
   tell();
-  const made = ['.ksproxy', '.config'].filter((name) => existsSync(path.join(home, name)));
+  const made = ['.ksproxy', '.config', '.local', 'Library'].filter((name) => existsSync(path.join(home, name)));
   if (made.length > 0) console.error(`a test without its own config and state folders made this in the home folder: ${made.join(', ')}`);
   if (told !== '' || made.length > 0) process.exitCode = 1;
   rmSync(dir, { recursive: true, force: true });

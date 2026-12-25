@@ -1,7 +1,10 @@
 import './guard.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -166,4 +169,95 @@ test('bytes that cannot be read: nothing is said and nothing is written', () => 
   const bytes = () => { throw new Error('no asset'); };
   assert.equal(installIcons({ env, platform: 'linux', read: bytes }), null);
   assert.deepEqual(listing(home), []);
+});
+
+// Runs fn with fs[name] (or crypto[name]) replaced by with(original), for the named imports of a builtin as well.
+function replaced(module, name, make, fn) {
+  const original = module[name];
+  module[name] = make(original);
+  syncBuiltinESMExports();
+  try {
+    return fn();
+  } finally {
+    module[name] = original;
+    syncBuiltinESMExports();
+  }
+}
+
+test('the temporary file is opened new: a symlink planted at its path is neither written through nor removed', () => {
+  const { home, env } = world();
+  const folder = path.dirname(linuxPath(home));
+  const victim = path.join(home, 'victim');
+  fs.writeFileSync(victim, 'keep me');
+  fs.mkdirSync(folder, { recursive: true });
+  const planted = `${linuxPath(home)}.${process.pid}.${'ab'.repeat(6)}.tmp`;
+  fs.symlinkSync(victim, planted);
+  assert.equal(replaced(crypto, 'randomBytes', () => (size) => Buffer.alloc(size, 0xab), () => install(env)), null);
+  assert.equal(fs.readFileSync(victim, 'utf8'), 'keep me');
+  assert.equal(fs.readlinkSync(planted), victim);
+});
+
+test('a write that fails halfway leaves no temporary file', () => {
+  const { home, env } = world();
+  const half = (write) => (file, bytes, options) => {
+    write(file, bytes.subarray(0, 1), options);
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  };
+  assert.equal(replaced(fs, 'writeFileSync', half, () => install(env)), null);
+  assert.deepEqual(fs.readdirSync(path.dirname(linuxPath(home))), []);
+});
+
+test('the temporary file has mode 0644 from the start, also under an empty umask', () => {
+  const { env } = world();
+  const modes = [];
+  const seen = (chmod) => (file, mode) => {
+    if (file.endsWith('.tmp')) modes.push(fs.statSync(file).mode & 0o777);
+    chmod(file, mode);
+  };
+  const before = process.umask(0);
+  try {
+    replaced(fs, 'chmodSync', seen, () => install(env));
+  } finally {
+    process.umask(before);
+  }
+  assert.deepEqual(modes, [0o644]);
+});
+
+test('each write has a temporary name of its own', () => {
+  const names = [];
+  const seen = (rename) => (from, to) => { names.push(path.basename(from)); rename(from, to); };
+  replaced(fs, 'renameSync', seen, () => {
+    install(world().env);
+    install(world().env);
+  });
+  assert.equal(names.length, 2);
+  assert.notEqual(names[0], names[1]);
+});
+
+test('a fifo at the target stays, and is not read', () => {
+  const { home, env } = world();
+  const file = linuxPath(home);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  assert.equal(spawnSync('mkfifo', [file]).status, 0);
+  assert.equal(install(env), null);
+  assert.ok(fs.lstatSync(file).isFIFO());
+});
+
+test('a file of another size is replaced without being read', () => {
+  const { home, env } = world();
+  install(env, 'linux', Buffer.from('short'));
+  const file = linuxPath(home);
+  const unread = (read) => (name, ...rest) => {
+    if (name === file) throw new Error('read');
+    return read(name, ...rest);
+  };
+  assert.equal(replaced(fs, 'readFileSync', unread, () => install(env)), file);
+  assert.deepEqual(fs.readFileSync(file), BYTES);
+});
+
+test('a file of the same size with other bytes is replaced', () => {
+  const { home, env } = world();
+  install(env, 'linux', Buffer.alloc(BYTES.length, 1));
+  assert.equal(install(env), linuxPath(home));
+  assert.deepEqual(fs.readFileSync(linuxPath(home)), BYTES);
 });

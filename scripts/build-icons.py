@@ -128,6 +128,8 @@ def main():
                          'fullName': FAMILY, 'psName': 'ksproxy-icons', 'version': 'Version 1.0'})
     font.setupOS2(sTypoAscender=ASCENT, sTypoDescender=-DESCENT, sTypoLineGap=0, usWinAscent=ASCENT, usWinDescent=DESCENT,
                   sCapHeight=700, sxHeight=520,
+                  # Installable without limits, the vendor ksproxy, the regular style.
+                  fsType=0, achVendID='KSPX', fsSelection=0x40,
                   panose=Panose(bFamilyType=2, bProportion=9))
     font.setupPost(isFixedPitch=1, keepGlyphNames=False)
     # The same bytes from the same drawings, on any day: ksproxy writes the font again only when its bytes change.

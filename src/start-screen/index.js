@@ -56,11 +56,12 @@ export function secretVarOf(target) {
 
 // The controller of the screen. proc is the real process; label what the header says of the projects; several says
 // that the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the
-// real terminal of the questions before the screen opens; term and clock are given by a test. Gives { rows, terminal,
+// real terminal of the questions before the screen opens; term and clock are given by a test; beforeOpen is called once,
+// while the normal screen still shows, when the full screen is about to open. Gives { rows, terminal,
 // targets, register, connect, open, close }, which start and startMany take as host.rows, host.terminal and
 // host.screen.
 export function makeScreen({
-  process: proc, env, label, several = false, verbose = false, serves = '--all', clock = realClock, makeTerminal, term: given,
+  process: proc, env, label, several = false, verbose = false, serves = '--all', clock = realClock, makeTerminal, term: given, beforeOpen = () => {},
 }) {
   const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
@@ -502,6 +503,7 @@ export function makeScreen({
   function open() {
     if (opened || closed) return;
     opened = true;
+    beforeOpen();
     try {
       term.open({
         onKey,

@@ -790,8 +790,6 @@ export async function main(argv, env = process.env, host = {}) {
       let screen = null;
       if (parsed.options.interactive === true) {
         if (proc.stdin.isTTY !== true || proc.stderr.isTTY !== true || env.TERM === 'dumb') return usageError(ctx, INTERACTIVE_NEEDS_TERMINAL);
-        const font = installIcons({ env, platform: host.platform ?? process.platform });
-        if (font !== null) ctx.err(`installed the font for the icons: ${sanitizeForTerminal(font)}`);
         screen = makeScreen({
           process: proc,
           env,
@@ -800,6 +798,11 @@ export async function main(argv, env = process.env, host = {}) {
           serves: exposeAllFlags(taken),
           verbose: parsed.options.verbose,
           makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
+          // Only a start that goes on to show the screen installs the font: one that ends before writes nothing.
+          beforeOpen: () => {
+            const font = installIcons({ env, platform: host.platform ?? process.platform });
+            if (font !== null) ctx.err(`installed the font for the icons: ${sanitizeForTerminal(font)}`);
+          },
         });
       }
       const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };

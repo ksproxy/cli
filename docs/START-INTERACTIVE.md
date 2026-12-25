@@ -107,10 +107,14 @@ ksproxy brings its own small font, `ksproxy icons`, with one drawing for each ki
 - **A terminal that is already open** shows the icons after you close it and open it again.
 - **Boxes or blanks still.** A few terminals do not look for other fonts by themselves. Choose `ksproxy icons` there as a fallback font. The letters stay readable.
 - **Over ssh,** the font must be on the machine that draws your terminal, not on the one that runs ksproxy.
-- **To remove it,** delete the file. The next `start --interactive` writes it again:
+- **In WSL,** the font lands in the Linux home, while a Windows terminal draws the screen. That terminal does not get the icons from there.
+- **To remove it,** delete the file, at the path that ksproxy printed. The next `start --interactive` writes it again:
 
   ```
+  # Linux
   rm ~/.local/share/fonts/ksproxy-icons.ttf
+  # macOS
+  rm ~/Library/Fonts/ksproxy-icons.ttf
   ```
 
 ## Keys in the table

@@ -31,11 +31,12 @@ export function fontsFolder(platform, env) {
 function writeFont(file, bytes) {
   const temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    fs.writeFileSync(temporary, bytes, { flag: 'wx' });
+    fs.writeFileSync(temporary, bytes, { flag: 'wx', mode: 0o644 });
     fs.chmodSync(temporary, 0o644);
     fs.renameSync(temporary, file);
   } catch (err) {
-    fs.rmSync(temporary, { force: true });
+    // What had that name before is not ours to remove.
+    if (err.code !== 'EEXIST') fs.rmSync(temporary, { force: true });
     throw err;
   }
 }
@@ -53,7 +54,7 @@ export function installIcons({
     if (fs.mkdirSync(folder, { recursive: true }) !== undefined) fs.chmodSync(folder, 0o755);
     // What stands there already: a symlink is not followed.
     const found = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (found !== undefined && (!found.isFile() || fs.readFileSync(file).equals(font))) return null;
+    if (found !== undefined && (!found.isFile() || (found.size === font.length && fs.readFileSync(file).equals(font)))) return null;
     writeFont(file, font);
     return file;
   } catch {

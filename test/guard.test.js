@@ -38,6 +38,17 @@ test('npm test loads the guard in every test file, also in one that does not imp
   assert.equal(fs.existsSync(path.join(dir, 'owner')), false);
 });
 
+test('a test that makes a folder of a user in the home folder of the guard fails: a config, a state or a fonts folder', () => {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  for (const name of ['.ksproxy', '.config', '.local', 'Library']) {
+    const code = `require('node:fs').mkdirSync(require('node:path').join(process.env.HOME, ${JSON.stringify(name)}))`;
+    const run = spawnSync(process.execPath, ['--import', path.join(ROOT, 'test', 'guard.js'), '-e', code], { cwd: ROOT, env, encoding: 'utf8' });
+    assert.equal(run.status, 1, `${name}: ${run.stderr}`);
+    assert.ok(run.stderr.includes(`in the home folder: ${name}`), run.stderr);
+  }
+});
+
 test('the guard drops FORCE_COLOR, which the test runner sets in a terminal, from the process that loads it', () => {
   const env = { ...process.env, FORCE_COLOR: '1', NO_COLOR: '1' };
   delete env.NODE_TEST_CONTEXT;

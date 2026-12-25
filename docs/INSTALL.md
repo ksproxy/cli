@@ -47,7 +47,7 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ## Update and remove
 
 - **Update:** run the install line again, then stop `ksproxy start` and start it again.
-- **Remove:** delete `~/.local/bin/ksproxy`. Your inventory and `~/.ksproxy` stay.
+- **Remove:** delete `~/.local/bin/ksproxy`. Your inventory and `~/.ksproxy` stay, and so does the [font of the icons](#the-font-of-the-icons), which you remove as [the icons](START-INTERACTIVE.md#the-icons) says.
 - **Your own folder:** if you set `KSPROXY_INSTALL_DIR`, set it again for an update, and delete the file there.
 - **Node.js fixes** reach the program file only with a new ksproxy release.
 

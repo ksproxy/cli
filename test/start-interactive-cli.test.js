@@ -308,3 +308,37 @@ test('only start --interactive installs the font: plain start, list, status, doc
   assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED));
   assert.ok(!fs.existsSync(local) && !fs.existsSync(library));
 });
+
+test('a start -i that ends before the screen opens installs no font and says no line about it', async () => {
+  const cases = [
+    [['start', '--local', 'nope', '-i'], () => {}],
+    [['start', '--all', '-i'], (world) => fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'))],
+    [['start', '--project', 'nosuch', '--all', '-i'], () => {}],
+  ];
+  for (const [args, prepare] of cases) {
+    const world = await makeWorld();
+    prepare(world);
+    const proc = terminalProcess();
+    assert.notEqual(await main(args, world.env, { process: proc, platform: 'linux' }), 0, args.join(' '));
+    assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED), args.join(' '));
+    assert.ok(!proc.stderr.text.includes(FULL), args.join(' '));
+    assert.ok(!fs.existsSync(path.join(world.env.HOME, '.local')), args.join(' '));
+  }
+});
+
+test('the line about the font has no control character of the folder name', async () => {
+  const world = await makeWorld();
+  world.env.XDG_DATA_HOME = path.join(world.env.HOME, 'da\u001b[31m\nta');
+  const proc = terminalProcess();
+  const done = main(['start', '--all', '-i'], world.env, { process: proc, platform: 'linux' });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+  const from = proc.stderr.text.indexOf(INSTALLED);
+  const line = proc.stderr.text.slice(from, proc.stderr.text.indexOf('ksproxy-icons.ttf', from));
+  assert.ok(from !== -1 && line.includes('da\\u001b[31m\\u000ata'), line);
+  assert.ok(!line.includes('\u001b') && !line.includes('\n'), line);
+});

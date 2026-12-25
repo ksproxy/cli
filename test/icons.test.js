@@ -80,3 +80,10 @@ test('the font is named ksproxy icons, is small, and each icon takes one cell of
   const metrics = FONT.readUInt16BE(hhea + 34);
   for (const glyph of cmap(FONT).values()) assert.equal(FONT.readUInt16BE(hmtx + 4 * Math.min(glyph, metrics - 1)), 0.6 * em);
 });
+
+test('the font says that it may be installed, names ksproxy as its vendor and is the regular style', () => {
+  const at = tables(FONT)['OS/2'];
+  assert.equal(FONT.readUInt16BE(at + 8), 0);
+  assert.equal(FONT.toString('latin1', at + 58, at + 62), 'KSPX');
+  assert.equal(FONT.readUInt16BE(at + 62), 0x40);
+});
