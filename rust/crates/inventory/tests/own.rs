@@ -1,6 +1,10 @@
 //! The kinds of the owner, the key `kinds` of an inventory (test/own-kinds-inventory.test.js). The command kind is a
 //! stand-in here: it keeps what it is given, so that what the inventory does with a kind of the owner shows.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::checks::{Checked, InventoryError};
 use ksp_base::traits::{
     Boxed, Decided, Kind, Kinds, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Secrets, Tool, TunnelWay, ValidateCtx,
@@ -362,7 +366,7 @@ fn the_kinds_of_0_29_0_take_their_address_from_a_portforward() {
 
 #[test]
 fn an_inventory_error_is_cleaned_for_the_terminal() {
-    let folder = std::env::temp_dir().join(format!("ksp-own-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksp-own-{}", tmp_names::tag()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = folder.join("inventory.json");
     for text in [r#"{"ssh": [], "\u001b[31m": 1}"#, r#"{"targets": {"\u001b[31m": []}}"#] {

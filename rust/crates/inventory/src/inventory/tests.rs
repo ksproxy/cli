@@ -1,6 +1,10 @@
 // test/inventory.test.js and test/inventory-extra.test.js: what is read of the file itself. The inventories that the
 // tests give are played again against Node in tests/replay.rs.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use ksp_base::stand_ins::kinds;
 
@@ -8,7 +12,7 @@ struct Folder(std::path::PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Folder {
-        let folder = std::env::temp_dir().join(format!("ksp-load-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("ksp-load-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(&folder).unwrap();
         Folder(std::fs::canonicalize(folder).unwrap())
