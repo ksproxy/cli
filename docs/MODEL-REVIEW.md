@@ -83,7 +83,7 @@ These settings come from each provider's own documentation. "Not tried" means th
 |---|---|---|---|---|
 | OpenAI (GPT) | `https://api.openai.com/v1` | `gpt-6-luna` | secret `OPENAI_API_KEY` | not tried |
 | DeepSeek | `https://api.deepseek.com` | `deepseek-flash` | secret `DEEPSEEK_API_KEY` | not tried |
-| Llama on Ollama | `http://127.0.0.1:11434/v1` | `llama3.2` | none | not tried |
+| Llama on Ollama | `http://127.0.0.1:11434/v1` | `llama3.2` | none | tried |
 | Llama on llama.cpp `llama-server` | `http://127.0.0.1:9931/v1` | `llama` | none | not tried |
 | Llama on LM Studio | `http://127.0.0.1:1234/v1` | `llama` | none | not tried |
 
@@ -153,6 +153,12 @@ ollama serve
 ```
 
 - **Already running:** if Ollama runs as a service or an app, you do not need `ollama serve`.
+- **Tried with:** Ollama 0.40.26 and `llama3.2` (3B), on 4 CPU cores without a GPU.
+- **What ran:** `ksproxy start` with a `local` target, the policy `read-only: list files and count lines. Never create, change or delete a file.`
+- **Approved:** `ls`, `ls -l`, `ls -a` and `wc -l notes.txt`.
+- **Refused:** `rm notes.txt` and `touch new.txt`.
+- **Time:** the first call, while the model loaded, took 11.7 seconds with `timeoutSeconds: 60`. Later calls took 3 to 6 seconds.
+- **Default timeout:** with 10 seconds, the first call ended in `reviewer timed out`.
 
 **llama.cpp:**
 
