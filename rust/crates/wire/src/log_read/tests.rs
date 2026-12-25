@@ -415,6 +415,8 @@ fn the_edges_of_a_named_server() {
         format!("{way} can"),
         format!("{way}…"),
         format!("the host name {};", long(301)),
+        // The limit ends inside the pair, so no `;` follows what it took.
+        format!("the host name {}\u{1f600};", long(299)),
         "the host name of the server-2;".into(),
         "the host name web1 x;".into(),
     ];
@@ -445,6 +447,10 @@ fn the_edges_of_a_named_server() {
         (
             format!("the first server {}\u{1f600}b", long(298)),
             "its first serverb".into(),
+        ),
+        (
+            format!("the shared connections to {}\u{1f600} and x", long(299)),
+            "the shared connections of two tunnels\u{fffd} and x".into(),
         ),
         // One regex after the other: what the first one leaves is read by the next.
         (
@@ -560,4 +566,47 @@ fn no_row_is_asked_for_past_the_count() {
         true
     });
     assert_eq!((rows.len(), asked), (2, 2));
+}
+
+// The entries read from the end are those of the whole file, wherever the parts that are read at once meet.
+#[test]
+fn the_entries_from_the_end_are_those_of_the_whole_file() {
+    let (_dir, _env, logs) = world();
+    let file = format!("{logs}/audit.log");
+    let same = |what: &str| {
+        let mut whole: Vec<Object> = read_audit_entries(&file).into_iter().map(|(entry, _)| entry).collect();
+        whole.reverse();
+        let from_end: Vec<Object> = backwards::entries(&file).collect();
+        assert!(from_end == whole, "{what}: {} of {}", from_end.len(), whole.len());
+        whole.len()
+    };
+    assert_eq!(same("no file"), 0);
+    let step = 128 * 1024;
+    let line = "{\"command\":\"caf\u{e9} \u{1f600} \\ud83d\\ude00 \\ud800 \\uDC00x\"}\n";
+    // Each border between two parts falls on each byte of a line, those of a sign and the line break too.
+    for extra in 0..=line.len() {
+        fs::write(&file, line.repeat(2 * step / line.len() + 2) + &" ".repeat(extra)).unwrap();
+        assert!(same(&format!("{extra} more")) > 2 * step / line.len());
+    }
+    let long = |n: usize| format!("{{\"n\":{n},\"command\":\"{}\"}}", "\u{4e2d}".repeat(n / 3));
+    let mut odd = Vec::new();
+    for n in [1, step - 1, step, step + 1, 3 * step, 10 * step, 5] {
+        odd.extend_from_slice(long(n).as_bytes());
+        odd.extend_from_slice(b"\n\n{\"a\":\"\xe4\xb8\n{\"b\":\"\xff\xf0\x9f\"}\r\n[1]\n");
+    }
+    fs::write(&file, &odd).unwrap();
+    assert_eq!(same("long lines"), 14);
+    // Cut at both ends, so that it begins and ends inside a line.
+    for cut in [1, 7, 40, step / 2, step] {
+        fs::write(&file, &odd[cut..odd.len() - cut.min(30)]).unwrap();
+        same(&format!("cut at {cut}"));
+    }
+    for text in ["", "\n", "{}", "{}\n", "\n{}", "\u{feff}{}"] {
+        fs::write(&file, text).unwrap();
+        same(text);
+    }
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert_eq!(same("a folder"), 0);
+    assert_eq!(backwards::entries("/dev/null").count(), 0);
 }

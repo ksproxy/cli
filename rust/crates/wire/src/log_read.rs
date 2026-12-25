@@ -9,6 +9,7 @@ use ksp_base::{Env, Object, checks, js, paths};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+mod backwards;
 #[cfg(test)]
 mod tests;
 mod unnamed;
@@ -102,7 +103,7 @@ pub fn last_rows(env: &Env, count: usize, mut shows: impl FnMut(&Object) -> bool
         if found.len() == count {
             break;
         }
-        for (entry, _) in read_audit_entries(&file).into_iter().rev() {
+        for entry in backwards::entries(&file) {
             if found.len() == count {
                 break;
             }
