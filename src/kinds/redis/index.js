@@ -113,6 +113,7 @@ export default withUri({
   key: 'redis',
   flag: 'redis',
   label: 'rds',
+  glyph: '\u{E76D}',
   word: 'redis',
   noun: 'redis target',
   countNoun: 'redis target(s)',

@@ -447,6 +447,7 @@ export default {
   key: 'kafka',
   flag: 'kafka',
   label: 'kfk',
+  glyph: '\u{E72E}',
   word: 'kafka',
   noun: 'kafka target',
   countNoun: 'kafka target(s)',

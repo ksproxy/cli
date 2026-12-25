@@ -155,6 +155,7 @@ export function mssqlFindings(words) {
 const kind = sqlServiceKind({
   key: 'mssql',
   label: 'ms',
+  glyph: '\u{E82E}',
   word: 'mssql',
   noun: 'mssql target',
   countNoun: 'mssql target(s)',

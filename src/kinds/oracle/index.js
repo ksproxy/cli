@@ -223,6 +223,7 @@ function checkService(value, at) {
 const base = sqlServiceKind({
   key: 'oracle',
   label: 'ora',
+  glyph: '\u{E859}',
   word: 'oracle',
   noun: 'oracle target',
   countNoun: 'oracle target(s)',

@@ -1,4 +1,5 @@
-import { statusColor } from '../audit.js';
+import { PORT_GLYPH, PORT_KIND, statusColor } from '../audit.js';
+import { KINDS } from '../kinds/index.js';
 import { signPlaces } from './places.js';
 import { countOf, summaryOf } from './state.js';
 
@@ -26,6 +27,11 @@ const MAX_DESCRIPTION = 40;
 // The most rows of targets that the list shows at once.
 const LIST_ROWS = 10;
 const STATUS_WIDTH = 8;
+// The logo of a kind in the list of targets, by the label of the kind: a glyph of a Nerd Font, one place.
+const GLYPHS = new Map([...KINDS.map((kind) => [kind.label, kind.glyph]), [PORT_KIND, PORT_GLYPH]]);
+// The kind of a row of the list: its logo, one blank place that a wide drawing of the glyph may cover, a space and the
+// letters. A kind that the owner defines has no logo, and a blank in its place.
+const kindCell = (label) => `${GLYPHS.get(label) ?? ' '}  ${label}`;
 
 export function placesIn(text) {
   let places = 0;
@@ -116,7 +122,7 @@ function highlight(text, needle) {
 // which `targets` may be the rows in view, so that they do not move while it scrolls (the name and the description at most 40), the last column is never padded. With a bar (a sign for each target) the rows of the targets are cut one place
 // earlier and the sign stands in the last column, outside the reverse video of the selected row.
 export function tableLines(targets, selected, columns, color = false, bar = null, all = targets) {
-  const kind = Math.max(4, ...all.map((t) => placesIn(t.kind)));
+  const kind = Math.max(4, ...all.map((t) => placesIn(kindCell(t.kind))));
   const name = Math.min(MAX_NAME, Math.max(4, ...all.map((t) => placesIn(t.name))));
   const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...all.map((t) => placesIn(t.description))));
   const withDescription = all.some((t) => t.description !== '');
@@ -124,9 +130,10 @@ export function tableLines(targets, selected, columns, color = false, bar = null
   const lines = [fit(line(' ', 'KIND', 'STATUS', 'NAME', 'DESCRIPTION', 'ALLOWED'), columns)];
   const width = bar === null ? columns : columns - 1;
   targets.forEach((t, i) => {
-    const text = fit(line(i === selected ? '>' : ' ', t.kind, t.status ?? '', t.name, t.description, t.text !== '' ? t.text : t.count), width);
+    const cell = kindCell(t.kind);
+    const text = fit(line(i === selected ? '>' : ' ', cell, t.status ?? '', t.name, t.description, t.text !== '' ? t.text : t.count), width);
     const code = color && t.status !== undefined ? statusColor(t.status) : undefined;
-    const row = i === selected ? reverse(text) : paintWord(text, 1 + kind + GAP.length, (t.status ?? '').length, code);
+    const row = i === selected ? reverse(text) : paintWord(text, 1 + pad(cell, kind).length + GAP.length, (t.status ?? '').length, code);
     lines.push(bar === null ? row : `${row}${' '.repeat(Math.max(0, width - placesIn(text)))}${bar[i]}`);
   });
   return lines;

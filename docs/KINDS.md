@@ -129,6 +129,7 @@ A field marked required must be there. A field marked optional may be left out; 
 | `key` | yes | string | The inventory key, `kind` in the session file and in a review request, the key of the selection. Example: `kubernetes`. |
 | `flag` | no | string | `--<flag> a,b` on `ksproxy start` and `ksproxy doctor`, `ksproxy check <flag> ...`, the key in the start options, `unknown <flag> target` in a start error. Example: `kube`. A kind may leave it out; see "A kind without a flag". |
 | `label` | yes | string | The kind column of a log line and `kind` in audit entries. The column is padded to 4 characters. Example: `kube`, `loc`. |
+| `glyph` | no | string | The logo of the kind: one Nerd Font sign, shown before the label in the list of targets of [`start --interactive`](START-INTERACTIVE.md#the-screen). A kind without one has a blank there. Example: `'\u{E8B1}'`. |
 | `word` | yes | string | `REFUSED (<word> <name>): ...`. |
 | `noun` | yes | string | `unknown <noun> "x". Open targets: ...`. Example: `cluster`. |
 | `countNoun` | yes | string | The menu hint `2 <countNoun>`. Example: `cluster(s)`. |

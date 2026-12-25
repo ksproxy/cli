@@ -161,6 +161,7 @@ export default {
   key: 'kubernetes',
   flag: 'kube',
   label: 'kube',
+  glyph: '\u{E81D}',
   word: 'kube',
   noun: 'cluster',
   countNoun: 'cluster(s)',

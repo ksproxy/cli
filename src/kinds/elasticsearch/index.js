@@ -161,6 +161,7 @@ export default httpServiceKind({
   key: 'elasticsearch',
   flag: 'es',
   label: 'es',
+  glyph: '\u{E7CA}',
   word: 'elasticsearch',
   noun: 'elasticsearch target',
   countNoun: 'elasticsearch target(s)',

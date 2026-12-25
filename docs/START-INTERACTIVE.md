@@ -30,15 +30,15 @@ ksproxy start --all --interactive
 - **Options.** `--all`, the kind flags, `--project`, `--all-projects`, `-v`, `--view`, `--extra-ca-file` and `--portforward` all work. With several projects, the log names a target as `PROJECT/TARGET`.
 
 > [!NOTE]
-> An example. Names and numbers here are made up.
+> An example. Names and numbers here are made up. The logos are left blank: this page has no Nerd Font.
 
 ```
  ksproxy  default  running  4 targets: 3 up, 1 down
- KIND  STATUS   NAME    DESCRIPTION        ALLOWED
- ssh   UP       web1    web servers        2 rules
- pg    UP       db1     orders database    1 rule
- mcp   UP       github  GitHub, one repo   12 of 41 tools
- mcp   DOWN     wiki    team wiki          5 of 9 tools
+ KIND    STATUS    NAME    DESCRIPTION       ALLOWED
+    ssh  UP        web1    web servers       2 rules
+    pg   UP        db1     orders database   1 rule
+    mcp  UP        github  GitHub, one repo  12 of 41 tools
+    mcp  DOWN      wiki    team wiki         5 of 9 tools
  3 up · 1 down ────────────────────────────────────────────────────────────────
   3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime
             14:20:03  mcp   wiki    DOWN
@@ -51,6 +51,11 @@ ksproxy start --all --interactive
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
+- **Logos.** In this table, KIND shows the logo of the kind before the letters.
+  - The logos need a Nerd Font in your terminal. Another font shows an empty box or a blank there. The letters stay.
+  - `cmd` and a kind that you define have no logo, only a blank there.
+  - They show without colour too. No option turns them off.
+  - The log, the boxes, `start`, `list`, `status` and the web page have no logos.
 - **A long list.** It shows at most 10 targets, and never takes more than half of the window. See [a long list](#a-long-list).
 - **Under the list.** The line says how many targets are up and down: `21 up · 2 down`.
   - Both counts are those of the header, and both show also at `0`.
@@ -92,20 +97,20 @@ ksproxy start --all --interactive
 When the list cannot show every target, it scrolls, and the selection stays in view.
 
 > [!NOTE]
-> An example. Names and rules here are made up.
+> An example. Names and rules here are made up. The logos are left blank, as above.
 
 ```
- KIND   STATUS    NAME     DESCRIPTION   ALLOWED
- ssh    UP        web3     shop front    12 rules                              ░
- ssh    UP        web4     shop front    12 rules                              █
- kube   UP        k8s-dev  dev cluster   3 rules                               █
- pg     UP        db1      orders        2 rules                               █
- pg     DOWN      db2      billing                                             █
- mysql  UP        db3      stock         2 rules                               ░
- redis  UP        cache1   sessions      4 rules                               ░
- mongo  UP        docs1    catalogue     1 rule                                ░
- http   UP        api1     payments      3 rules                               ░
->kafka  UP        events1  click stream  2 rules                               ░
+ KIND     STATUS    NAME     DESCRIPTION   ALLOWED
+    ssh   UP        web3     shop front    12 rules                            ░
+    ssh   UP        web4     shop front    12 rules                            █
+    kube  UP        k8s-dev  dev cluster   3 rules                             █
+    pg    UP        db1      orders        2 rules                             █
+    pg    DOWN      db2      billing                                           █
+    my    UP        db3      stock         2 rules                             ░
+    rds   UP        cache1   sessions      4 rules                             ░
+    mgo   UP        docs1    catalogue     1 rule                              ░
+    http  UP        api1     payments      3 rules                             ░
+>   kfk   UP        events1  click stream  2 rules                             ░
  3-12 of 23 · 21 up · 2 down ───────────────────────────────────────────────────
 ```
 

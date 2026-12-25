@@ -359,6 +359,7 @@ export default {
   key: 'mongodb',
   flag: 'mongo',
   label: 'mgo',
+  glyph: '\u{E7A4}',
   word: 'mongodb',
   noun: 'mongodb target',
   countNoun: 'mongodb target(s)',

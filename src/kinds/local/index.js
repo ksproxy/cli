@@ -287,6 +287,7 @@ export default {
   key: 'local',
   flag: 'local',
   label: 'loc',
+  glyph: '\u{EA85}',
   word: 'local',
   noun: 'local target',
   countNoun: 'folder(s)',

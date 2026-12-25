@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Up and down under the list in `start --interactive`:** the line under the list of targets says how many are up and down, such as `21 up · 2 down`. See [the screen](docs/START-INTERACTIVE.md#the-screen).
+- **Logos of the kinds in `start --interactive`:** the list of targets shows the logo of each kind before its letters. The logos need a Nerd Font in your terminal; another font shows an empty box or a blank there. See [the screen](docs/START-INTERACTIVE.md#the-screen).
 
 ## [0.30.0] - 2026-12-25
 

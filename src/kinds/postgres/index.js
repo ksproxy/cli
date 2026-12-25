@@ -196,6 +196,7 @@ export default sqlServiceKind({
   key: 'postgres',
   flag: 'pg',
   label: 'pg',
+  glyph: '\u{E76E}',
   word: 'postgres',
   noun: 'postgres target',
   countNoun: 'postgres target(s)',
