@@ -4,6 +4,35 @@ use ksp_base::answers;
 use ksp_start::table::ChosenName;
 use serde_json::{Value, json};
 
+// The logo of a kind before its letters in the list of targets: a glyph of a Nerd Font, one cell, then one blank cell.
+const LOGOS: [(&str, &str); 17] = [
+    ("ssh", "\u{E8B1}"),
+    ("kube", "\u{E81D}"),
+    ("loc", "\u{EA85}"),
+    ("http", "\u{F059F}"),
+    ("es", "\u{E7CA}"),
+    ("mq", "\u{E882}"),
+    ("pg", "\u{E76E}"),
+    ("my", "\u{E704}"),
+    ("sqlt", "\u{E7C4}"),
+    ("ora", "\u{E859}"),
+    ("cass", "\u{E789}"),
+    ("ms", "\u{E82E}"),
+    ("rds", "\u{E76D}"),
+    ("mgo", "\u{E7A4}"),
+    ("kfk", "\u{E72E}"),
+    ("mcp", "\u{F0FD8}"),
+    ("fwd", "\u{F04E1}"),
+];
+const SSH: &str = "\u{E8B1}";
+
+fn logo_of(label: &str) -> &'static str {
+    LOGOS
+        .iter()
+        .find(|(kind, _)| *kind == label)
+        .map_or("", |&(_, glyph)| glyph)
+}
+
 fn text_of(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
@@ -225,10 +254,10 @@ fn the_table_has_a_header_and_a_row_per_target() {
     assert_eq!(
         table_lines(&s.targets, 1, 80, false, None, &s.targets),
         [
-            " KIND      STATUS    NAME      DESCRIPTION  ALLOWED",
-            " ssh       UP        web1      web box      2 allowed",
-            &reversed(">postgres  DOWN      db1"),
-            " ssh       SKIPPED   bastion1               no key",
+            " KIND         STATUS    NAME      DESCRIPTION  ALLOWED",
+            &format!(" {SSH}  ssh       UP        web1      web box      2 allowed"),
+            &reversed(">   postgres  DOWN      db1"),
+            &format!(" {SSH}  ssh       SKIPPED   bastion1               no key"),
         ]
     );
     let none = table_lines(&s.targets, -1, 80, false, None, &s.targets);
@@ -241,7 +270,7 @@ fn the_table_cuts_long_texts_and_leaves_out_an_empty_column() {
     let lines = table_lines(&s.targets, 0, 200, false, None, &s.targets);
     assert_eq!(
         lines[0],
-        " KIND  STATUS    NAME                                      ALLOWED"
+        " KIND    STATUS    NAME                                      ALLOWED"
     );
     assert!(lines[1].contains(&format!("{}…", "n".repeat(39))));
     let long = build(&[chosen("web1", "ssh", &"d".repeat(80))], &NONE);
@@ -256,7 +285,7 @@ fn the_table_cuts_long_texts_and_leaves_out_an_empty_column() {
     let fresh = build(&[web()], &NONE);
     assert_eq!(
         table_lines(&fresh.targets, -1, 80, false, None, &fresh.targets)[1],
-        " ssh             web1  web box"
+        format!(" {SSH}  ssh            web1  web box")
     );
 }
 
@@ -272,10 +301,13 @@ fn a_screen_has_header_table_log_divider_and_bar() {
     let lines = screen(&mut s, 80, 12);
     assert_eq!(lines.len(), 12);
     assert_eq!(lines[0], " ksproxy  default  running  2 targets: 1 up, 1 down");
-    assert_eq!(lines[1], " KIND      STATUS    NAME  DESCRIPTION  ALLOWED");
-    assert_eq!(lines[2], " ssh       UP        web1  web box      2 allowed");
-    assert_eq!(lines[3], " postgres  DOWN      db1");
-    assert_eq!(lines[4], line(80));
+    assert_eq!(lines[1], " KIND         STATUS    NAME  DESCRIPTION  ALLOWED");
+    assert_eq!(
+        lines[2],
+        format!(" {SSH}  ssh       UP        web1  web box      2 allowed")
+    );
+    assert_eq!(lines[3], "    postgres  DOWN      db1");
+    assert_eq!(lines[4], format!(" 1 up · 1 down {}", line(65)));
     assert_eq!(
         lines[5..10],
         [
@@ -299,8 +331,8 @@ fn a_focused_table_has_its_bar_and_the_selected_row() {
     s.focus = Focus::Table;
     s.table_sel = 1;
     let lines = screen(&mut s, 120, 12);
-    assert_eq!(lines[2], " ssh                 web1  web box");
-    assert!(lines[3].starts_with(&format!("{REVERSE}>postgres")));
+    assert_eq!(lines[2], format!(" {SSH}  ssh                 web1  web box"));
+    assert!(lines[3].starts_with(&format!("{REVERSE}>   postgres")));
     assert_eq!(last(&lines), BAR_TABLE);
     assert!(lines.iter().skip(5).all(|line| !line.contains(REVERSE)));
     assert!(lines.iter().all(|line| !line.starts_with('>')));
@@ -404,14 +436,14 @@ fn more_than_10_targets_show_10_rows_with_a_bar_and_the_count_in_the_divider() {
     assert_eq!(shown, expected);
     assert_eq!(bar_of_list(&lines), "░████░░░░░");
     assert!(list.iter().all(|line| width_of(line) == 60));
-    assert_eq!(lines[12], count_line(" 3-12 of 23 ", 60));
+    assert_eq!(lines[12], count_line(" 3-12 of 23 · 0 up · 0 down ", 60));
     assert!(!lines.iter().any(|line| line.contains("more targets")));
     assert!(!lines[1].contains(['░', '█']), "no bar on the header");
     // The bar stands outside the reverse video of the selected row.
-    let selected = ">ssh             web12";
+    let selected = format!(">{SSH}  ssh            web12");
     assert_eq!(
         list[9],
-        format!("{}{}░", reversed(selected), " ".repeat(60 - selected.len() - 1))
+        format!("{}{}░", reversed(&selected), " ".repeat(60 - places_in(&selected) - 1))
     );
 }
 
@@ -427,7 +459,7 @@ fn a_list_of_10_or_fewer_that_fit_has_no_bar_and_a_plain_divider() {
         let lines = list_at(count, 40, 0);
         assert_eq!(list_rows(&lines).len(), count);
         assert!(!lines.join("").contains(['░', '█']));
-        assert_eq!(lines[2 + count], line(60));
+        assert_eq!(lines[2 + count], count_line(" 0 up · 0 down ", 60));
     }
     assert_eq!(list_rows(&list_at(11, 40, 0)).len(), 10);
 }
@@ -444,7 +476,7 @@ fn the_list_takes_at_most_half_of_the_rows_and_scrolls_with_its_bar() {
     let shown: Vec<String> = list.iter().map(|line| target_word(line)).collect();
     assert_eq!(shown, (2..=9).map(|i| format!("web{i}")).collect::<Vec<_>>());
     assert!(list.last().is_some_and(|line| line.ends_with('█')));
-    assert_eq!(lines[10], count_line(" 2-9 of 9 ", 60));
+    assert_eq!(lines[10], count_line(" 2-9 of 9 · 0 up · 0 down ", 60));
 }
 
 #[test]
@@ -489,9 +521,9 @@ fn a_list_that_grows_while_the_screen_runs_keeps_the_selection_in_view() {
     assert_eq!(list_rows(&screen(&mut s, 60, 40)).len(), 10);
     s.set_targets(&[chosen("db1", "pg", "")]);
     let lines = screen(&mut s, 60, 40);
-    let selected = format!("{REVERSE}>ssh");
+    let selected = format!("{REVERSE}>{SSH}  ssh");
     assert!(list_rows(&lines).last().is_some_and(|line| line.starts_with(&selected)));
-    assert_eq!(lines[12], count_line(" 1-10 of 11 ", 60));
+    assert_eq!(lines[12], count_line(" 1-10 of 11 · 0 up · 0 down ", 60));
     assert!(
         list_rows(&screen(&mut s, 60, 12))
             .last()
@@ -512,11 +544,11 @@ fn the_columns_do_not_move_while_the_list_scrolls() {
     let first = header(&mut s, 0);
     assert_eq!(
         first,
-        " KIND      STATUS    NAME              DESCRIPTION           ALLOWED"
+        " KIND         STATUS    NAME              DESCRIPTION           ALLOWED"
     );
     assert_eq!(header(&mut s, 14), first);
     s.table_sel = 0;
-    assert!(plain(&list_rows(&screen(&mut s, 100, 40))[0]).starts_with(">ssh                 web1  "));
+    assert!(plain(&list_rows(&screen(&mut s, 100, 40))[0]).starts_with(&format!(">{SSH}  ssh                 web1  ")));
 }
 
 #[test]
@@ -1191,4 +1223,316 @@ fn a_question_a_note_and_an_input_stay_plain() {
         hint: None,
     };
     assert_eq!(with(Some(search), ""), " / q▌");
+}
+
+// The line under the list: the counts of the targets that are up and down, after the range of a list that scrolls.
+const GREEN: &str = "\u{1b}[32m";
+const RED: &str = "\u{1b}[31m";
+
+// A screen of `count` targets of which the first `down` are DOWN and all others UP.
+#[derive(Clone, Copy)]
+struct Counted {
+    count: usize,
+    down: usize,
+    columns: usize,
+    color: bool,
+    selected: usize,
+}
+
+const COUNTED: Counted = Counted {
+    count: 23,
+    down: 2,
+    columns: 80,
+    color: false,
+    selected: 11,
+};
+
+impl Counted {
+    fn state(self) -> State {
+        let mut s = State::new("default", self.color);
+        s.set_targets(&many(self.count));
+        for i in 0..self.count {
+            let event = if i < self.down { "target_down" } else { "target_up" };
+            entry(&mut s, json!({"event": event, "target": format!("web{}", i + 1)}));
+        }
+        s.focus_next();
+        s.table_sel = self.selected.min(self.count.saturating_sub(1));
+        s
+    }
+
+    fn under(self) -> String {
+        screen(&mut self.state(), self.columns, 30)[2 + self.count.min(10)].clone()
+    }
+}
+
+fn three(down: usize) -> Counted {
+    Counted {
+        count: 3,
+        down,
+        selected: 0,
+        ..COUNTED
+    }
+}
+
+fn wide(columns: usize) -> Counted {
+    Counted { columns, ..COUNTED }
+}
+
+#[test]
+fn the_line_under_a_list_that_scrolls_has_the_range_then_the_counts() {
+    assert_eq!(COUNTED.under(), count_line(" 3-12 of 23 · 21 up · 2 down ", 80));
+}
+
+#[test]
+fn the_line_under_a_list_that_fits_has_the_counts_without_a_range() {
+    assert_eq!(three(1).under(), count_line(" 2 up · 1 down ", 80));
+    assert_eq!(three(0).under(), count_line(" 3 up · 0 down ", 80));
+    assert_eq!(three(3).under(), count_line(" 0 up · 3 down ", 80));
+}
+
+#[test]
+fn skipped_opening_and_warn_are_neither_up_nor_down_under_the_list() {
+    let mut s = build(&many(6), &NONE);
+    let events = [
+        "target_up",
+        "target_down",
+        "target_skipped",
+        "target_opening",
+        "target_warn",
+    ];
+    for (i, event) in events.into_iter().enumerate() {
+        entry(
+            &mut s,
+            json!({"event": event, "target": format!("web{}", i + 1), "message": "x"}),
+        );
+    }
+    let lines = screen(&mut s, 100, 30);
+    assert_eq!(
+        lines[0],
+        " ksproxy  default  running  6 targets: 1 up, 1 down, 1 skipped, 1 with a warning, 1 opening"
+    );
+    assert_eq!(lines[8], count_line(" 1 up · 1 down ", 100));
+}
+
+#[test]
+fn the_counts_under_the_list_follow_a_target_that_goes_down_and_comes_back() {
+    let mut s = three(0).state();
+    let under = |s: &mut State| screen(s, 80, 30)[5].clone();
+    entry(
+        &mut s,
+        json!({"event": "target_down", "target": "web2", "message": "gone"}),
+    );
+    assert_eq!(under(&mut s), count_line(" 2 up · 1 down ", 80));
+    entry(&mut s, json!({"event": "target_recovered", "target": "web2"}));
+    assert_eq!(under(&mut s), count_line(" 3 up · 0 down ", 80));
+}
+
+#[test]
+fn a_narrow_window_drops_the_up_count_then_the_range_and_then_cuts() {
+    let at = |columns| wide(columns).under();
+    assert_eq!(at(29), " 3-12 of 23 · 21 up · 2 down ");
+    assert_eq!(at(28), count_line(" 3-12 of 23 · 2 down ", 28));
+    assert_eq!(at(21), " 3-12 of 23 · 2 down ");
+    assert_eq!(at(20), count_line(" 2 down ", 20));
+    assert_eq!(at(8), " 2 down ");
+    assert_eq!(at(7), " 2 dow…");
+    let fits = |columns| Counted { columns, ..three(1) }.under();
+    assert_eq!(fits(15), " 2 up · 1 down ");
+    assert_eq!(fits(14), count_line(" 1 down ", 14));
+}
+
+#[test]
+fn with_colour_up_is_green_and_down_is_red_when_above_0() {
+    let colored = |one: Counted| Counted { color: true, ..one }.under();
+    assert_eq!(
+        colored(COUNTED),
+        format!(" 3-12 of 23 · {GREEN}21 up{RESET} · {RED}2 down{RESET} {}", line(51))
+    );
+    assert_eq!(colored(three(0)), format!(" {GREEN}3 up{RESET} · 0 down {}", line(65)));
+    assert_eq!(colored(three(3)), format!(" 0 up · {RED}3 down{RESET} {}", line(65)));
+    assert_eq!(
+        colored(wide(28)),
+        format!(" 3-12 of 23 · {RED}2 down{RESET} {}", line(7))
+    );
+    // A count that the cut touched stays plain.
+    assert_eq!(colored(wide(7)), " 2 dow…");
+}
+
+#[test]
+fn the_line_under_the_list_is_as_wide_as_the_columns_with_and_without_colour() {
+    for columns in 10..=140 {
+        for (count, down, selected) in [(23, 2, 11), (23, 23, 22), (23, 0, 0), (3, 1, 0)] {
+            let one = Counted {
+                count,
+                down,
+                selected,
+                columns,
+                color: false,
+            };
+            let plain_line = one.under();
+            let painted = Counted { color: true, ..one }.under();
+            assert_eq!(places_in(&plain_line), columns, "{columns}: {plain_line}");
+            assert_eq!(without_colour(&painted), plain_line, "{columns}");
+            assert!(plain_line.contains(&format!("{down} down")), "{columns}: {plain_line}");
+        }
+    }
+}
+
+#[test]
+fn a_hidden_table_and_a_screen_without_targets_have_the_plain_line() {
+    let mut s = COUNTED.state();
+    s.toggle_table();
+    assert_eq!(screen(&mut s, 80, 30)[1], line(80));
+    assert_eq!(screen(&mut build(&[], &NONE), 40, 8)[1], line(40));
+}
+
+fn of_kind(kinds: &[&str]) -> Vec<ChosenName> {
+    kinds
+        .iter()
+        .enumerate()
+        .map(|(i, kind)| chosen(&format!("t{}", i + 1), kind, "d"))
+        .collect()
+}
+
+#[test]
+fn the_logo_stands_before_the_letters_and_a_kind_without_one_has_a_blank() {
+    let s = build(&of_kind(&["ssh", "kube", "cmd", "fwd"]), &NONE);
+    assert_eq!(
+        table_lines(&s.targets, -1, 80, false, None, &s.targets),
+        [
+            " KIND     STATUS    NAME  DESCRIPTION  ALLOWED".to_owned(),
+            format!(" {SSH}  ssh             t1    d"),
+            format!(" {}  kube            t2    d", logo_of("kube")),
+            "    cmd             t3    d".to_owned(),
+            format!(" {}  fwd             t4    d", logo_of("fwd")),
+        ]
+    );
+}
+
+#[test]
+fn the_column_of_an_own_kind_stands_in_line_without_any_logo_in_the_list() {
+    let s = build(&of_kind(&["cmd"]), &NONE);
+    assert_eq!(
+        table_lines(&s.targets, -1, 80, false, None, &s.targets)[1],
+        "    cmd            t1    d"
+    );
+}
+
+#[test]
+fn the_status_keeps_its_colour_after_a_logo_of_two_code_units() {
+    let mut s = build(&of_kind(&["http", "ssh", "mcp"]), &NONE);
+    for (target, event) in [("t1", "target_up"), ("t2", "target_down"), ("t3", "target_up")] {
+        entry(&mut s, json!({"event": event, "target": target}));
+    }
+    let lines = table_lines(&s.targets, -1, 80, true, None, &s.targets);
+    let [http, mcp] = [logo_of("http"), logo_of("mcp")];
+    assert_eq!(lines[1], format!(" {http}  http  {GREEN}UP{RESET}        t1    d"));
+    assert_eq!(lines[2], format!(" {SSH}  ssh   {RED}DOWN{RESET}      t2    d"));
+    assert_eq!(lines[3], format!(" {mcp}  mcp   {GREEN}UP{RESET}        t3    d"));
+}
+
+fn private(line: &str) -> bool {
+    line.chars()
+        .any(|c| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}'))
+}
+
+#[test]
+fn the_logos_stand_only_in_the_list_of_targets_and_no_line_is_too_wide() {
+    let mut kinds: Vec<&str> = LOGOS.iter().map(|(kind, _)| *kind).collect();
+    kinds.push("cmd");
+    for count in [0, 1, 3, 10, 11, 23] {
+        let targets: Vec<ChosenName> = (0..count)
+            .map(|i| {
+                chosen(
+                    &format!("target{}", i + 1),
+                    kinds[i % kinds.len()],
+                    "a long description of it",
+                )
+            })
+            .collect();
+        let mut s = build(&targets, &["10:00:00  ssh  web1  ok"]);
+        for i in 0..count {
+            let event = if i % 3 == 0 { "target_down" } else { "target_up" };
+            entry(&mut s, json!({"event": event, "target": format!("target{}", i + 1)}));
+        }
+        s.focus = Focus::Table;
+        s.table_sel = count / 2;
+        for columns in 10..=140 {
+            for color in [false, true] {
+                s.color = color;
+                let lines = screen(&mut s, columns, 30);
+                for line in &lines {
+                    assert!(
+                        places_in(&without_colour(line)) <= columns,
+                        "{count} targets, {columns}: {line}"
+                    );
+                }
+                let with_logo = lines.iter().filter(|line| private(line)).count();
+                // At 10 columns or more every row in view keeps its logo.
+                let list = lines.iter().skip(2).take(count.min(10));
+                assert_eq!(with_logo, list.filter(|line| private(line)).count());
+                assert!(count == 0 || private(&lines[2]));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_logo_takes_one_place() {
+    for (_, glyph) in LOGOS {
+        assert_eq!(places_in(glyph), 1);
+        assert_eq!(glyph.chars().count(), 1);
+    }
+}
+
+// The quoted text after `name: ` on a line of its own.
+fn field<'a>(file: &'a str, name: &str) -> Option<&'a str> {
+    let start = format!("{name}: '");
+    let found = file
+        .lines()
+        .find_map(|line| ksp_base::js::trim(line).strip_prefix(&start))?;
+    found.split('\'').next()
+}
+
+// A glyph as src writes it: \u{XXXX}.
+fn written(glyph: &str) -> String {
+    let code = glyph.strip_prefix("\\u{").and_then(|code| code.strip_suffix('}'));
+    let sign = code.and_then(|code| char::from_u32(u32::from_str_radix(code, 16).ok()?));
+    sign.expect("a glyph written as \\u{XXXX}").to_string()
+}
+
+#[test]
+fn the_table_of_logos_holds_just_those_of_src() {
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src");
+    let mut declared = std::collections::BTreeMap::new();
+    let mut kinds = 0;
+    for dir in std::fs::read_dir(format!("{src}/kinds")).expect("src/kinds") {
+        let index = dir.expect("an entry").path().join("index.js");
+        let Ok(file) = std::fs::read_to_string(&index) else {
+            continue;
+        };
+        let label = field(&file, "label");
+        let Some(label) = label else {
+            assert!(!file.contains("glyph:"), "a glyph without a label: {index:?}");
+            continue;
+        };
+        kinds += 1;
+        match field(&file, "glyph") {
+            Some(glyph) => assert!(declared.insert(label.to_owned(), written(glyph)).is_none(), "{label}"),
+            None => assert!(!file.contains("glyph:"), "a glyph that was not read: {index:?}"),
+        }
+    }
+    assert!(kinds >= 17, "{kinds} kinds read");
+    let audit = std::fs::read_to_string(format!("{src}/audit.js")).expect("src/audit.js");
+    let export = |name: &str| {
+        let start = format!("export const {name} = '");
+        let found = audit.lines().find_map(|line| line.strip_prefix(&start));
+        found.and_then(|rest| rest.split('\'').next()).expect("an export")
+    };
+    declared.insert(export("PORT_KIND").to_owned(), written(export("PORT_GLYPH")));
+    let table = LOGOS_OF_KINDS
+        .iter()
+        .map(|(label, glyph)| ((*label).to_owned(), (*glyph).to_owned()));
+    assert_eq!(LOGOS_OF_KINDS.len(), declared.len());
+    assert_eq!(table.collect::<std::collections::BTreeMap<_, _>>(), declared);
 }
