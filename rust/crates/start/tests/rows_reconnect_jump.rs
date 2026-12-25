@@ -195,7 +195,7 @@ async fn a_reconnect_closes_its_own_ssh_connection_so_that_its_local_port_is_fre
     );
     assert_eq!(run.stop().await.0, Ok(0));
     assert!(ends(second_master) && !alive(second_proxy));
-    assert!(free(made.local_port) && free(made.proxy_port));
+    drop((pick::once_free(made.local_port), pick::once_free(made.proxy_port)));
     assert_eq!(made.sockets(), Vec::<String>::new());
 }
 
