@@ -507,7 +507,7 @@ async fn all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them() {
     assert_eq!(ping(&mut later), "PONG\n");
     drop(later);
     assert_eq!(run.stop().await.0, Ok(0));
-    assert!(connect(admin_port).is_err());
+    pick::once_closed(admin_port);
 }
 
 #[tokio::test(flavor = "multi_thread")]

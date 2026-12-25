@@ -102,6 +102,17 @@ pub fn once_free(port: u16) -> TcpListener {
     }
 }
 
+/// Waits until nothing answers at a port whose listener has just been closed. A child that another thread started just
+/// before that may hold the socket a moment longer, until it has become its program, and a connection still gets in. Only
+/// for a port of `free_port`: one that the system chose can go to another test at once.
+pub fn once_closed(port: u16) {
+    let began = Instant::now();
+    while !nobody_listens(port) {
+        assert!(began.elapsed() < Duration::from_secs(10), "{port} still answers");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// The sockets with which this program listens at a port that the product chose itself. After a close, "nothing answers
 /// there" is not certain, since the system can give the port to another test at once. That these sockets are gone is.
 /// On a Mac the system does not number sockets, so there it says that this program listens there no more.

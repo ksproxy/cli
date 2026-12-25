@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::common::{Keep, Ran, World, host, is_root};
 use crate::doctor::until;
-use crate::ports::free_port;
+use crate::ports::{free_port, once_closed};
 use crate::vault::lock;
 
 fn ssh_target(name: &str) -> Value {
@@ -456,7 +456,7 @@ async fn a_list_gives_the_preview_the_counts_and_the_log_rows_and_ends_at_ctrl_c
     );
     assert_eq!(w.exposure("p/staging/").len(), 2);
     assert!(!w.exists("st/listen/listen.json"));
-    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    once_closed(port);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -625,7 +625,7 @@ async fn a_closed_output_ends_it_with_1() {
     rpc(w.port, &token, "/mcp", ping()).await;
     assert_eq!(run.end().await.code, 1);
     assert!(!w.exists("st/listen/listen.json"));
-    assert!(TcpStream::connect(("127.0.0.1", w.port)).is_err());
+    once_closed(w.port);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -728,7 +728,7 @@ async fn a_token_that_cannot_be_made_once_it_listens_closes_the_listener_again()
     assert!(r.out.starts_with("[listen] listening on "), "{}", r.out);
     assert!(r.err.starts_with("[listen] cannot listen: "), "{}", r.err);
     assert!(!w.exists("st/listen/listen.json"));
-    assert!(TcpStream::connect(("127.0.0.1", w.port)).is_err());
+    once_closed(w.port);
     assert!(
         w.exposure("p/staging/").is_empty(),
         "no row says that anything was exposed"
