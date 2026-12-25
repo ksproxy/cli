@@ -3,6 +3,10 @@
 
 #![cfg(target_os = "linux")]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::hint::black_box;
 use std::sync::Arc;
 
@@ -39,7 +43,7 @@ fn store(env: &Env, answers: usize) -> VaultAccess {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_copy_of_the_passphrase_stays_after_the_store_is_made_or_opened() {
-    let folder = std::env::temp_dir().join(format!("ksp-wipe-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksp-wipe-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&folder).ok();
     std::fs::create_dir_all(&folder).unwrap();
     let folder = folder.to_str().unwrap().to_owned();
