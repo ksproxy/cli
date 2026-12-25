@@ -246,6 +246,7 @@ function writeWord(words) {
 export default {
   key: KEY,
   label: 'sqlt',
+  glyph: '\u{E7C4}',
   word: 'sqlite',
   noun: NOUN,
   countNoun: 'sqlite target(s)',

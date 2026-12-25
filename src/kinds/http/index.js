@@ -116,6 +116,7 @@ export default {
   key: 'http',
   flag: 'http',
   label: 'http',
+  glyph: '\u{F059F}',
   word: 'http',
   noun: 'http target',
   countNoun: 'http target(s)',

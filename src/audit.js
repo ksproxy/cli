@@ -274,6 +274,8 @@ function callStatus(entry) {
 
 // The kind column of the lines of a port of the owner (src/owner-ports.js), which is no kind.
 export const PORT_KIND = 'fwd';
+// The logo of those ports in the list of targets of start --interactive: a glyph of a Nerd Font.
+export const PORT_GLYPH = '\u{F04E1}';
 // The entries of ksproxy portforward (src/portforward-cli.js): a port that it opened, and closed again, by the name of
 // the port forward (port) and the pid of the run. They have no kind and no target, so that nothing that tallies the
 // targets of a project counts them.

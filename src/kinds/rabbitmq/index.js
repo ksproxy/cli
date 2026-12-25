@@ -40,6 +40,7 @@ export default httpServiceKind({
   key: 'rabbitmq',
   flag: 'mq',
   label: 'mq',
+  glyph: '\u{E882}',
   word: 'rabbitmq',
   noun: 'rabbitmq target',
   countNoun: 'rabbitmq target(s)',

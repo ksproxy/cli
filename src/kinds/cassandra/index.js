@@ -70,6 +70,7 @@ async function checkCqlsh(target, program, { env, secrets, signal }) {
 const kind = sqlServiceKind({
   key: 'cassandra',
   label: 'cass',
+  glyph: '\u{E789}',
   word: 'cassandra',
   noun: 'cassandra target',
   countNoun: 'cassandra target(s)',

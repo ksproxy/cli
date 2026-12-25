@@ -91,7 +91,7 @@ function world({
     // The rows of the log, between the rule above it and the divider below it, without the empty ones at the end.
     logRows() {
       const lines = api.plain();
-      const from = lines.findIndex((line) => /^─+$/.test(line)) + 1;
+      const from = lines.findIndex((line) => /^( \d+ up · \d+ down )?─+$/.test(line)) + 1;
       const out = lines.slice(from, -2);
       while (out.length > 0 && out.at(-1) === '') out.pop();
       return out;
