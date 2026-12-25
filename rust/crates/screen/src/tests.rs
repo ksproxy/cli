@@ -2786,3 +2786,17 @@ async fn the_box_of_a_row_of_the_log_short_with_no_bar() {
 
 mod beside;
 mod earlier;
+
+// `beforeOpen`: once, while the normal screen still shows.
+#[tokio::test]
+async fn what_runs_before_the_screen_opens_runs_once_on_the_normal_screen() {
+    let mut w = fixture();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (noted, output) = (seen.clone(), w.output.clone());
+    w.screen
+        .before_open(Box::new(move || noted.lock().unwrap().push(output.model().alternate)));
+    w.open();
+    w.open();
+    assert_eq!(*seen.lock().unwrap(), [false]);
+    assert!(w.output.model().alternate);
+}

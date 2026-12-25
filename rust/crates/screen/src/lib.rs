@@ -46,6 +46,7 @@ use crate::view::{
 pub mod boxes;
 pub mod connect;
 pub mod history;
+pub mod install_icons;
 pub mod keys;
 pub mod places;
 pub mod state;
@@ -1458,7 +1459,12 @@ pub struct Screen {
     // The terminal of the questions before the screen opens.
     real: Arc<dyn OwnerTerminal>,
     rows: Option<Rows>,
+    // `beforeOpen`: what runs once when the full screen is about to open.
+    before_open: Mutex<Option<BeforeOpen>>,
 }
+
+/// See [`Screen::before_open`].
+pub type BeforeOpen = Box<dyn FnOnce() + Send>;
 
 impl Screen {
     pub fn new(options: ScreenOptions) -> Screen {
@@ -1498,6 +1504,15 @@ impl Screen {
         });
         screen.rows = rows;
         screen
+    }
+
+    /// `beforeOpen` of `makeScreen`: `run` is called once, while the normal screen still shows, when the full screen is
+    /// about to open. A screen that never opens does not call it.
+    pub fn before_open(&self, run: BeforeOpen) {
+        *self
+            .before_open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(run);
     }
 
     // `rows_of` makes the rows, which tell the screen of each row, and the real terminal, guarded by them.
@@ -1548,7 +1563,12 @@ impl Screen {
         });
         // The one setting of the cell.
         cell.set(Arc::downgrade(&core)).ok();
-        Screen { core, real, rows: None }
+        Screen {
+            core,
+            real,
+            rows: None,
+            before_open: Mutex::new(None),
+        }
     }
 
     /// `host.rows`.
@@ -1632,6 +1652,14 @@ impl ScreenHost for Screen {
             let Some(mut ui) = core.ui() else { return Ok(()) };
             if ui.opened || ui.closed {
                 return Ok(());
+            }
+            let before = self
+                .before_open
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            if let Some(before) = before {
+                before();
             }
             match ui.term.open() {
                 Ok(keys) => {

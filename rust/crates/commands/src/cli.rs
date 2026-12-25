@@ -30,6 +30,7 @@ use crate::validate::validate;
 use ksp_agent::expose::parse_expose;
 use ksp_base::projects::project_names;
 use ksp_base::trust::CaFile;
+use ksp_screen::install_icons::install_icons;
 use ksp_screen::{Screen, ScreenOptions};
 use ksp_ssh::route_master_stderr;
 use ksp_start::many::{Plan, start_many};
@@ -521,6 +522,23 @@ async fn start_command(host: &Host, taken: &Taken, env: &Env) -> Result<i32, Str
             kinds: host.kinds.clone(),
         }))
     });
+    // Only a start that goes on to show the screen installs the font: one that ends before writes nothing.
+    if let Some(Shown(screen)) = &screen {
+        let (stderr, env) = (host.io.stderr.clone(), env.clone());
+        screen.before_open(Box::new(move || {
+            let platform = if cfg!(target_os = "macos") {
+                "darwin"
+            } else {
+                std::env::consts::OS
+            };
+            if let Some(font) = install_icons(&env, platform) {
+                let font = text::sanitize_for_terminal(&font);
+                stderr
+                    .write(&format!("installed the font for the icons: {font}\n"))
+                    .ok();
+            }
+        }));
+    }
     let mut made = StartHost::new(host.kinds.clone(), host.io.clone(), input, signals);
     made.terminal = host.terminal.clone();
     if let Some(Shown(screen)) = &screen {
