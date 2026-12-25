@@ -1,6 +1,8 @@
 # Recorded answers of the Node version
 
-Recorded from ksproxy 0.31.0 (`c3f91bd`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+Recorded from ksproxy 0.32.0 (`e4b0a12`) with Node.js 26.15.1, the version that the program files hold. 0.25.1 refuses regex groups with the flag `i` on Node.js 24 and 25, so a recording there would hold those refusals.
+
+`block.jsonl.gz` holds one call whose answer depends on the clock: the rule `regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)` takes about the 100 ms after which it counts as matching, so a fast run records `null`. When `block.js` is unchanged and only that line differs in a new recording, keep the old file (`git checkout -- rust/answers/block.jsonl.gz`).
 
 One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
 

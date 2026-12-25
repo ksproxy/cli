@@ -2148,7 +2148,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.prepare": {
-   "kept": 293,
+   "kept": 294,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2188,7 +2188,7 @@
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.sessionFiles": {
-   "kept": 184,
+   "kept": 185,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -2693,7 +2693,7 @@
    "notRecorded": []
   },
   "kinds/mcp/index.js default.sessionFiles": {
-   "kept": 185,
+   "kept": 186,
    "dropped": 0,
    "notRecorded": [
     "args"
@@ -4006,8 +4006,8 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.prepare": {
-   "kept": 331,
-   "dropped": 73,
+   "kept": 332,
+   "dropped": 74,
    "notRecorded": []
   },
   "kinds/ssh/index.js default.reapStale": {
@@ -4018,7 +4018,7 @@
    ]
   },
   "kinds/ssh/index.js default.record": {
-   "kept": 159,
+   "kept": 160,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4038,7 +4038,7 @@
    "notRecorded": []
   },
   "kinds/ssh/index.js default.sessionFiles": {
-   "kept": 262,
+   "kept": 263,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5321,6 +5321,25 @@
    "dropped": 0,
    "notRecorded": []
   },
+  "start-screen/install-icons.js fontsFolder": {
+   "kept": 9,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/install-icons.js iconBytes": {
+   "kept": 1,
+   "dropped": 0,
+   "notRecorded": [
+    "args"
+   ]
+  },
+  "start-screen/install-icons.js installIcons": {
+   "kept": 16,
+   "dropped": 2,
+   "notRecorded": [
+    "args"
+   ]
+  },
   "start-screen/keys.js flushKeys": {
    "kept": 6,
    "dropped": 0,
@@ -5360,13 +5379,28 @@
     "args"
    ]
   },
-  "start-screen/view.js boxKeys": {
+  "start-screen/view.js boxInner": {
    "kept": 4,
    "dropped": 0,
    "notRecorded": []
   },
+  "start-screen/view.js boxKeys": {
+   "kept": 6,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "start-screen/view.js boxOver": {
-   "kept": 48,
+   "kept": 62,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js boxRoom": {
+   "kept": 7,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js boxScroll": {
+   "kept": 2,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5376,13 +5410,13 @@
    "notRecorded": []
   },
   "start-screen/view.js placesIn": {
-   "kept": 3003,
+   "kept": 3006,
    "dropped": 0,
    "notRecorded": [],
-   "overLimit": 3304
+   "overLimit": 3534
   },
   "start-screen/view.js popupWidth": {
-   "kept": 5,
+   "kept": 7,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5888,7 +5922,7 @@
    ]
   },
   "vault.js itemFile": {
-   "kept": 53,
+   "kept": 52,
    "dropped": 0,
    "notRecorded": [
     "args"
