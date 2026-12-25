@@ -45,7 +45,7 @@ Use projects when two agents work in two repositories at once and each should be
    claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp --project shop
    ```
 
-   `<node>` and the path are full paths on your machine. With the program file the line is `claude mcp add ksproxy -- <path to ksproxy> mcp --project shop`. For an agent other than Claude Code, use `ksproxy mcp-template json --project shop`.
+   `<node>` and the path are full paths on your machine. With the program file the line is `claude mcp add ksproxy -- <path to ksproxy> mcp --project shop`. For Codex CLI, Gemini CLI or Cline, use `codex`, `gemini` or `cline` in place of `claude`. For any other agent program, use `ksproxy mcp-template json --project shop` ([AGENTS.md](AGENTS.md)).
 
 - **`mcp --project shop` reads the session of `shop` only.** With no live session, every tool answers `No active session. Ask the user to run` and the command `ksproxy start --project shop`.
 
@@ -101,7 +101,7 @@ ksproxy start --project shop,ops --all
 
    `ksproxy mcp-template claude --all-projects` prints this command with full paths; use it if Claude Code does not find `ksproxy`.
 
-For another client, write the same in its JSON configuration (`ksproxy mcp-template json --all-projects` prints it with full paths):
+For Codex CLI, Gemini CLI or Cline, `ksproxy mcp-template` prints their command too: see [AGENTS.md](AGENTS.md). For another client, write the same in its JSON configuration (`ksproxy mcp-template json --all-projects` prints it with full paths):
 
 ```json
 {
