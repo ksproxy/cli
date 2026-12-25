@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod beside;
+
 const BYTES: &[u8] = b"a made-up font";
 
 struct World {
