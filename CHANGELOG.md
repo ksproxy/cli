@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-25
+
+### Changed
+
+- **Breaking: `c connect` is now `a agent` in `start --interactive`:** `a` opens a popup over the screen with the lines that the page of `c` had, and `a` or `Esc` closes it. `c` does nothing any more, and nothing is printed outside the screen. See [the box to connect](docs/START-INTERACTIVE.md#the-box-to-connect).
+- **Breaking: the key `g` is gone, and `/#` goes to an id in `start --interactive`:** type `/`, then `#` and the first characters of the id. The empty line of `/` says both ways. A text search cannot start with `#`. See [the keys in the log](docs/START-INTERACTIVE.md#keys-in-the-log).
+- **The list of targets in `start --interactive` scrolls:** it shows at most 10 targets. A list that does not fit has a scroll bar and `3-12 of 23` under it, and `PgUp`, `PgDn`, `Home` and `End` move the selection. See [a long list](docs/START-INTERACTIVE.md#a-long-list).
+- **The web page words a line of an older log as today's lines:** a text that names the first server of a tunnel, the server of plain http or the host of a certificate shows without the name, such as `the shared connection of its tunnel does not answer`, also for a line that an older version wrote. `ksproxy log` shows each line as it was written. See [the log table](docs/WEB-PAGE.md#the-log-table).
+
+### Added
+
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, except the `UP` row of an open, which keeps its description and count (with `-v`, and in its box). See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed
@@ -680,6 +693,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.30.0]: https://github.com/ksproxy/cli/releases/tag/v0.30.0
 [0.29.0]: https://github.com/ksproxy/cli/releases/tag/v0.29.0
 [0.28.0]: https://github.com/ksproxy/cli/releases/tag/v0.28.0
 [0.27.0]: https://github.com/ksproxy/cli/releases/tag/v0.27.0

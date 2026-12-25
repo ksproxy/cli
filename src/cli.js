@@ -795,6 +795,7 @@ export async function main(argv, env = process.env, host = {}) {
           label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
           several: taken.allProjects === true || taken.projects.length > 1,
           serves: exposeAllFlags(taken),
+          verbose: parsed.options.verbose,
           makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
         });
       }

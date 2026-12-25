@@ -7,8 +7,9 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The screen](#the-screen)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
+- [Earlier runs](#earlier-runs)
 - [The box](#the-box)
-- [The page to connect](#the-page-to-connect)
+- [The box to connect](#the-box-to-connect)
 - [What it never shows](#what-it-never-shows)
 - [Ids and STARTED rows](#ids-and-started-rows)
 
@@ -45,22 +46,23 @@ ksproxy start --all --interactive
   9d04e7a2  14:20:09  ssh   web1    ok          2.1s  tail -n 200 /var/log/nginx/err…
 > c51b8f3e  14:20:10  mcp   github  STARTED           push_files
  ──────────────────────────────────────────────────────────────────── following
- ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit
+ ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit
 ```
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
+- **A long list.** It shows at most 10 targets, and never takes more than half of the window. See [a long list](#a-long-list).
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
-- **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
+- **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The hint of an empty search line is dim. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
 - **Other programs.** What the ssh of a connection says on its standard error is a row of the log (`ssh: ...`), never text on the screen. The ssh keeps writing there for as long as its connection lives; a message that comes late shows as a row too, and the box (`v`) of the DOWN row of the target gives the reason, as the row itself does with `-v`. At most 50 lines of one connection show, then a row says that more were not shown. Each row has the connection taken out: the host, user and port of the target, of its jumps and of its forwards, as `[host]`, `[user]` and `[port]`, and any IP address as `[address]`.
-- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words, so that every key still shows. `>` and reverse video mark it. While a box is open it says the keys as the bottom line of the box does: `↑↓ PgUp PgDn scroll · v or Esc close`, or `v or Esc close` for a short text.
+- **Keys bar.** It follows the part that holds the selection. In a narrow window it uses fewer words. Every key of the log bar still shows from 70 columns, and of the table bar from 62 (72 with `s secret`). `>` and reverse video mark it. While a box is open it says the keys as the bottom line of the box does: `↑↓ PgUp PgDn scroll · v or Esc close`, or `v or Esc close` for a short text. The box of `a` says `a` in place of `v`: `a or Esc close`.
 
 | Key | What it does |
 |---|---|
 | `tab` | Move the selection between the table and the log. |
 | `t` | Hide or show the table. |
-| `c` | Show the [page to connect](#the-page-to-connect): the address of the web page and the lines for an agent. |
+| `a` | Open the [box to connect](#the-box-to-connect): the address of the web page and the lines for an agent. |
 | `q` | Ask `stop ksproxy and close every target? y/n`. `y` stops, any other key cancels. |
 | Ctrl-C | Stop at once, without asking. |
 
@@ -69,6 +71,8 @@ ksproxy start --all --interactive
 | Key | What it does |
 |---|---|
 | `↑` `↓` | Select a target. |
+| `PgUp` `PgDn` | Move the selection by the targets that the list shows. |
+| `Home` `End` | Select the first or the last target. |
 | `r` | Reconnect it, as `ksproxy reconnect NAME` does. The row shows `OPENING`, then its new state. |
 | `s` | Set the secret it was skipped for. |
 | `v` | Open a [box](#the-box) with the target, or close it. |
@@ -78,6 +82,32 @@ ksproxy start --all --interactive
 - **`s` shows only for a target `SKIPPED` for a missing secret that you can type:** a `secret` source, or an [old field](SECRETS.md#the-old-fields). Not for an `env` variable or a whole file. It asks `VAR (typed hidden): ` on the bottom line and echoes nothing. It saves the value in the store, as `ksproxy secrets set VAR` does ([SECRETS.md](SECRETS.md)). Then it reconnects the target.
 - **The box of a target** shows its status and reason, its description and how much it allows. It also shows where its secrets come from, its limits, and its `allow` and `block` rules as texts.
 
+### A long list
+
+When the list cannot show every target, it scrolls, and the selection stays in view.
+
+> [!NOTE]
+> An example. Names and rules here are made up.
+
+```
+ KIND   STATUS    NAME     DESCRIPTION   ALLOWED
+ ssh    UP        web3     shop front    12 rules                              ░
+ ssh    UP        web4     shop front    12 rules                              █
+ kube   UP        k8s-dev  dev cluster   3 rules                               █
+ pg     UP        db1      orders        2 rules                               █
+ pg     DOWN      db2      billing                                             █
+ mysql  UP        db3      stock         2 rules                               ░
+ redis  UP        cache1   sessions      4 rules                               ░
+ mongo  UP        docs1    catalogue     1 rule                                ░
+ http   UP        api1     payments      3 rules                               ░
+>kafka  UP        events1  click stream  2 rules                               ░
+ 3-12 of 23 ────────────────────────────────────────────────────────────────────
+```
+
+- **The bar.** At the right of the targets: `█` for the part in view, `░` for the rest.
+- **The count.** The line under the list says which targets show, such as `3-12 of 23`.
+- **A list that fits** has no bar and no count.
+
 ## Keys in the log
 
 | Key | What it does |
@@ -86,15 +116,15 @@ ksproxy start --all --interactive
 | `End` | Jump to the newest row and follow. |
 | `f` | Follow on or off. |
 | `v` | Open a [box](#the-box) with the selected row, or close it. |
-| `/` | Search. |
-| `g` | Go to the newest row whose id starts with the characters you type. |
+| `/` | Search. `/#` goes to a row by its id. |
+| `h` | Show the [earlier runs](#earlier-runs), or take them away. It works from the table too. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
-- **Search.** `/ TEXT▌` shows on the bottom line. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
+- **Search.** `/ TEXT▌` shows on the bottom line. While it is empty it says `text to search, or #id to go to a call`. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** `g` shows `id: 3f9▌`. Type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. A search that hides the row gives the same message.
+- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. After `/#` you can paste an id, with or without its `#`; into the empty line of `/`, paste it with the `#`. With a search kept, clear it first (`esc`). `backspace` over the `#` is a text search again. A text search cannot start with `#`.
 - **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
@@ -108,6 +138,32 @@ ksproxy start --all --interactive
 | `review` | The reason of a model review. |
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
+
+## Earlier runs
+
+The log starts with the rows of this run. `h` puts the rows of earlier runs above them.
+
+> [!NOTE]
+> An example. Names and numbers here are made up.
+
+```
+  a1b2c3d4  2026-12-22 18:40:12  ssh   web1  ok          1.2s  uptime
+  9f8e7d6c  2026-12-22 18:41:03  pg    db1   DENIED            drop table t  [not on allowlist]
+            2026-12-22 18:45:10  pg    db1   DOWN
+>── earlier runs above · this run below ─────────────────────────────────────
+            09:15:01  ssh   web1    UP
+  5e6f7a8b  09:16:20  ssh   web1    ok          0.8s  df -h
+```
+
+- **What they are.** The last 500 rows of the log files from before this `start`, of every project that it runs. Several projects are merged by time.
+- **How they read.** As the rows of this run, with the date before the time.
+- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it. The `UP` row of an open is the exception: it keeps its description and count (with `-v`, and in its box).
+- **Not shown.** The ports of `ksproxy portforward`, and a line with a field of a wrong type.
+- **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `/#` pass it by. A search keeps it and does not count it.
+- **The other keys** work on an earlier row as on any row. The box of an earlier call shows what the log file holds. The box of every earlier row has the date in its title.
+- **New rows** of this run still arrive below, and `f` follows them.
+- **`h` again** takes the earlier rows away.
+- **No earlier rows.** A log that is missing, empty or unreadable gives `no earlier rows in the log` on the bottom line.
 
 ## The box
 
@@ -143,39 +199,47 @@ ksproxy start --all --interactive
 - **A small terminal** makes the box smaller. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
 - **No colour.** With `NO_COLOR` or `TERM=dumb` nothing is dimmed.
 
-## The page to connect
+## The box to connect
 
-`c` leaves the screen for a page of plain text on the normal screen. So you can select a long line with the mouse and copy it whole.
+`a` opens a box over the screen, which looks like [the box of `v`](#the-box).
 
 > [!NOTE]
 > An example. The port and the key here are made up.
 
 ```
- Web page:       http://127.0.0.1:52144/#k=4fa9...
- This machine:   ksproxy mcp-template claude
- Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal
-
- enter  back to the screen
+╭─ Connect an agent ───────────────────────────────────────────────────╮
+│ Web page:                                                            │
+│   http://127.0.0.1:52144/#k=4fa9...                                  │
+│                                                                      │
+│ This machine:                                                        │
+│   ksproxy mcp-template claude                                        │
+│                                                                      │
+│ Other machines:                                                      │
+│   ksproxy expose --all --listen HOST:PORT                            │
+│   in a second terminal                                               │
+╰─ a or Esc close ─────────────────────────────────────────────────────╯
 ```
 
-| Line | What it is for |
+| Part | What it is for |
 |---|---|
 | `Web page` | The page of [`--view`](WEB-PAGE.md), for a browser on this machine. |
 | `This machine` | The command that prints the line for an agent on this machine. |
 | `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
 
 - **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
-- **Without `--view`** its line says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
-- **No token is on this page.** `ksproxy expose` shows the token in its own terminal.
-- **`enter`, `esc` or `c`** goes back. The log goes on meanwhile, and a question brings the screen back by itself.
+- **Without `--view`** the web page says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
+- **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
+- **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
+- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the box of `v`, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
+- **A small terminal** is as for the box of `v`: a longer text scrolls with the same keys, and below 20 columns or 5 rows no box shows.
 
 > [!WARNING]
-> The page stays in the scrollback of your terminal, with the key of the web page. Do not press `c` while you share your screen.
+> The box shows the address of the web page with its key. Do not press `a` while you share your screen. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 
 ## What it never shows
 
 > [!IMPORTANT]
-> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. Only the [page to connect](#the-page-to-connect) shows the address of the web page, and only when you press `c`.
+> The screen never shows the answer of a call, because the log does not keep it. It never shows a secret of a target, and no box shows a connection: no host, port, user, database or URL. On the full screen, only the [box to connect](#the-box-to-connect) shows the address of the web page, with its key, and only while it is open. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
 >
 > The value you type for `s` never appears in a row, a box, an error or any file but the store.
 >

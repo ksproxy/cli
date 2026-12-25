@@ -10,9 +10,6 @@ const CSI = `${ESC}[`;
 // The modes of the full screen: the cursor hidden, automatic wrapping off, bracketed paste on.
 const FULL_MODES = `${CSI}?25l${CSI}?7l${CSI}?2004h`;
 const ENTER_FULL = `${CSI}?1049h${FULL_MODES}`;
-// Bracketed paste alone, on and off: the page on the normal screen keeps it, so that a paste there is not typed keys.
-const PASTE_ON = `${CSI}?2004h`;
-const PASTE_OFF = `${CSI}?2004l`;
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen.
 const LEAVE_FULL = `${CSI}0m${CSI}?2004l${CSI}?7h${CSI}?25h${CSI}?1049l`;
 const CSI_CODE = /(\u001b\[[0-?]*[ -/]*[@-~])/;
@@ -52,8 +49,8 @@ export function fitRow(line, columns) {
 }
 
 // The full screen of start --interactive on one terminal: input and output are its streams, process the process whose
-// signals and exit it listens to. open takes the handlers { onKey, onResize, onSignal, onEnd }; draw gives the rows; page
-// shows plain lines instead, until back; close puts every thing it changed back, on every way out.
+// signals and exit it listens to. open takes the handlers { onKey, onResize, onSignal, onEnd }; draw gives the rows; close
+// puts every thing it changed back, on every way out.
 export function makeTerm({
   input, output, process: proc, clock = realClock,
 }) {
@@ -67,8 +64,6 @@ export function makeTerm({
   let keys = KEYS_START;
   let decoder = new StringDecoder('utf8');
   let fullOn = false;
-  // Whether the plain lines of page show instead of the full screen.
-  let paged = false;
   let rawOn = false;
   let reading = false;
 
@@ -146,7 +141,6 @@ export function makeTerm({
   // every row is painted again.
   const onContinue = () => safely(() => {
     if (fullOn) output.write(FULL_MODES);
-    if (paged) output.write(PASTE_ON);
     input.setRawMode(false);
     input.setRawMode(true);
     drawn = [];
@@ -173,10 +167,6 @@ export function makeTerm({
       fullOn = false;
       try { output.write(LEAVE_FULL); } catch { /* the terminal is gone */ }
     }
-    if (paged) {
-      paged = false;
-      try { output.write(PASTE_OFF); } catch { /* the terminal is gone */ }
-    }
     if (rawOn) {
       rawOn = false;
       try { input.setRawMode(false); } catch { /* the terminal is gone */ }
@@ -185,33 +175,6 @@ export function makeTerm({
       reading = false;
       try { input.pause(); } catch { /* the terminal is gone */ }
     }
-  }
-
-  // Plain lines on the normal screen, which the terminal wraps itself, so that a long one is copied whole. The full screen
-  // is left for them and nothing is painted until back, but the keys still come here. Each line goes through fitRow, uncut.
-  function page(lines) {
-    if (state !== 'full') return;
-    safely(() => {
-      if (fullOn) {
-        if (drawTimer !== null) clock.clearTimeout(drawTimer);
-        drawTimer = null;
-        output.write(`${LEAVE_FULL}${PASTE_ON}`);
-        fullOn = false;
-        paged = true;
-      }
-      output.write(`${lines.map((line) => fitRow(line, Infinity)).join('\n')}\n`);
-    });
-  }
-
-  function back() {
-    if (state !== 'full' || fullOn) return;
-    safely(() => {
-      fullOn = true;
-      paged = false;
-      output.write(ENTER_FULL);
-      drawn = [];
-      draw(latest);
-    });
   }
 
   // The screen ends on its own: it closes first, then the caller is told why.
@@ -241,8 +204,6 @@ export function makeTerm({
   return {
     open,
     draw,
-    page,
-    back,
     close,
     get state() {
       return state;

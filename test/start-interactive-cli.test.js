@@ -138,9 +138,15 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.ok(seen.closed >= 1);
 });
 
-const others = (serves) => ` Other machines: ksproxy expose ${serves} --listen HOST:PORT   in a second terminal\n`;
+// The text of the box of the key a as the screen last drew it: the fake terminal gets whole rows, so the rows written since
+// the key are read.
+const others = (serves) => `  ksproxy expose ${serves} --listen HOST:PORT`;
+const drawnSince = async (proc, from, text) => {
+  await waitFor(() => proc.stderr.text.slice(from).includes(text), 5000, `${text} on the screen`);
+  return proc.stderr.text.slice(from);
+};
 
-test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
+test('start -i --view of a named project: a shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
   const world = await makeWorld();
   const config = world.env.KSPROXY_CONFIG_DIR;
   fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
@@ -154,25 +160,23 @@ test('start -i --view of a named project: c shows the address of its page, the c
   const done = main(['start', '--all', '-i', '--view', '--project', 'shop'], world.env, { process: proc, openPage });
   try {
     await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-    // What a key gives on the normal screen: the text after the last way out of the full screen.
-    const press = (text) => {
-      for (const key of text) proc.stdin.emit('data', Buffer.from(key));
-      return proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE) + LEAVE.length);
-    };
-    const page = press('c');
-    assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
-    assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --project shop\n'), page);
-    assert.ok(page.includes(others('--project shop --all')), page);
+    const from = proc.stderr.text.length;
+    proc.stdin.emit('data', Buffer.from('a'));
+    const box = await drawnSince(proc, from, 'in a second terminal');
+    assert.ok(box.includes('  http://127.0.0.1:52144/#k=4fa9'), box);
+    assert.ok(box.includes('  ksproxy mcp-template claude --project shop'), box);
+    assert.ok(box.includes(others('--project shop --all')), box);
+    assert.ok(!box.includes(LEAVE), 'the full screen stays');
+    const later = proc.stderr.text.length;
     ended();
-    const later = press('\rc');
-    assert.ok(later.includes(' Web page:       ended\n'), later);
+    await drawnSince(proc, later, '  ended');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);
   }
 });
 
-test('start -i --all-projects --view: c shows the page of every project, and no token', async () => {
+test('start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended', async () => {
   const world = await makeWorld();
   const proc = terminalProcess();
   let ended = null;
@@ -183,16 +187,16 @@ test('start -i --all-projects --view: c shows the page of every project, and no 
   const done = main(['start', '--all-projects', '--all', '-i', '--view'], world.env, { process: proc, openPage });
   try {
     await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-    const page = () => proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
-    proc.stdin.emit('data', Buffer.from('c'));
-    assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());
-    assert.ok(page().includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page());
-    assert.ok(page().includes(others('--all-projects --all')), page());
-    assert.ok(!page().includes('Token') && !page().includes('Bearer'), page());
+    const from = proc.stderr.text.length;
+    proc.stdin.emit('data', Buffer.from('a'));
+    const box = await drawnSince(proc, from, 'in a second terminal');
+    assert.ok(box.includes('  http://127.0.0.1:52144/#k=4fa9'), box);
+    assert.ok(box.includes('  ksproxy mcp-template claude --all-projects'), box);
+    assert.ok(box.includes(others('--all-projects --all')), box);
+    assert.ok(!box.includes('Token') && !box.includes('Bearer'), box);
+    const later = proc.stderr.text.length;
     ended();
-    proc.stdin.emit('data', Buffer.from('\r'));
-    proc.stdin.emit('data', Buffer.from('c'));
-    assert.ok(page().includes(' Web page:       ended\n'), page());
+    await drawnSince(proc, later, '  ended');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);
@@ -223,7 +227,7 @@ test('start --view of one project tells the screen the address of the page, and 
   }
 });
 
-test('start -i of a list of projects and of the default: c shows the expose line for those projects', async () => {
+test('start -i of a list of projects and of the default: a shows the expose line for those projects', async () => {
   for (const [flags, serves] of [[['--project', 'default,shop'], '--project default,shop --all'], [[], '--all']]) {
     const world = await makeWorld();
     const config = world.env.KSPROXY_CONFIG_DIR;
@@ -233,11 +237,32 @@ test('start -i of a list of projects and of the default: c shows the expose line
     const done = main(['start', '--all', '-i', ...flags], world.env, { process: proc });
     try {
       await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-      proc.stdin.emit('data', Buffer.from('c'));
-      assert.ok(proc.stderr.text.includes(others(serves)), proc.stderr.text);
+      const from = proc.stderr.text.length;
+      proc.stdin.emit('data', Buffer.from('a'));
+      await drawnSince(proc, from, others(serves));
     } finally {
       proc.stdin.emit('data', Buffer.from('\u0003'));
       assert.equal(await done, 0);
     }
+  }
+});
+
+test('start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them', async () => {
+  const world = await makeWorld();
+  fs.mkdirSync(path.dirname(world.auditLog), { recursive: true });
+  appendAudit(world.auditLog, {
+    ts: '2026-01-02T03:04:05.000Z', kind: 'ssh', target: 'web1', decision: 'allowed', callId: 'abababababababab', command: 'earlier-call', event: 'call', exitCode: 0, rule: 'earlier-rule',
+  });
+  const proc = terminalProcess();
+  proc.stderr.columns = 140;
+  const done = main(['start', '--all', '--interactive', '-v'], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  try {
+    assert.ok(!proc.stderr.text.includes('earlier-call'));
+    proc.stdin.emit('data', Buffer.from('h'));
+    await waitFor(() => proc.stderr.text.includes('earlier-call  (rule: earlier-rule)'), 5000, 'the earlier row');
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
   }
 });

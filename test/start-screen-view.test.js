@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
+  screenLines, tableLines, boxOver, boxKeys, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 
 const widthOf = (line) => placesIn(line.split(REVERSE).join('').split(RESET).join(''));
@@ -85,7 +85,7 @@ test('screenLines: header, table, divider, the last rows of the log, right-hand 
   // The log has the room that is left: the selected row is the newest, with > and reverse video.
   assert.deepEqual(lines.slice(5, 10), [' row 4 uptime', ' row 5 uptime', ' row 6 uptime', ' row 7 uptime', `${REVERSE}>row 8 uptime${RESET}`]);
   assert.equal(lines[10], `${'─'.repeat(80 - ' following'.length)} following`);
-  assert.equal(lines[11], BAR_LOG.replace(' select', '').replace('t hide table', 't table'), 'the short form at 80 places');
+  assert.equal(lines[11], ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit', 'the short form at 80 places');
 });
 
 test('screenLines: the table has the focus, its bars and its selected row; the log shows no selected row', () => {
@@ -144,24 +144,93 @@ test('screenLines: the divider tells paused lines and the search; a hidden or em
   assert.ok(lines[4].endsWith(' following'));
 });
 
-test('screenLines: a table of many targets takes at most half of the rows, follows the selection and tells the rest', () => {
-  const names = ['web1', 'web2', 'web3', 'db1', 'db2', 'bastion1', 'bastion2', 'cache1'];
-  const api = build({ targets: names.map((target) => ({ target, kind: 'ssh', description: '' })), rows: ['one'] });
-  let lines = screenLines(api, { columns: 60, rows: 14 });
-  // room = 5: four targets and the line of the rest.
-  assert.equal(lines[1].trim().startsWith('KIND'), true);
-  assert.deepEqual(lines.slice(2, 6).map((line) => line.split(/\s+/).filter(Boolean).pop()), ['web1', 'web2', 'web3', 'db1']);
-  assert.equal(lines[6], '   … 4 more targets');
-  assert.equal(lines[7], '─'.repeat(60));
+const many = (count) => Array.from({ length: count }, (_, i) => ({ target: `web${i + 1}`, kind: 'ssh', description: '' }));
+const lastWord = (line) => plain(line).replace(/ [█░]$/, '').split(/\s+/).filter(Boolean).pop();
+// The rows of the targets: below the header of the table, up to the divider.
+const listRows = (lines) => lines.slice(2, lines.findIndex((line, i) => i > 1 && line.includes('───')));
+const listAt = (count, rows, { selected = 0, columns = 60, focus = 'table' } = {}) => {
+  const api = build({ targets: many(count), rows: ['one'] });
+  api.s.focus = focus;
+  api.s.tableSel = selected;
+  return screenLines(api, { columns, rows });
+};
+const countLine = (text, columns) => `${text}${'─'.repeat(columns - placesIn(text))}`;
+
+test('screenLines: more than 10 targets show 10 rows, with a bar in the last column and the count in the divider', () => {
+  const lines = listAt(23, 40, { selected: 11 });
+  const list = listRows(lines);
+  assert.deepEqual(list.map(lastWord), many(23).slice(2, 12).map((t) => t.target));
+  // The window of 3-12 of 23: the thumb is 4 rows, below the top and above the bottom.
+  assert.deepEqual(list.map((line) => line.at(-1)), [...'░████░░░░░']);
+  for (const line of list) assert.equal(widthOf(line), 60);
+  assert.equal(lines[12], countLine(' 3-12 of 23 ', 60));
+  assert.ok(!lines.some((line) => line.includes('more targets')));
+  assert.ok(!lines[1].includes('░') && !lines[1].includes('█'), 'no bar on the header');
+  // The bar stands outside the reverse video of the selected row, which is as long as without a bar.
+  assert.equal(list[9], `${REVERSE}>ssh             web12${RESET}${' '.repeat(60 - '>ssh             web12'.length - 1)}░`);
+});
+
+test('screenLines: the thumb of the list touches the top at the first row and the bottom at the last', () => {
+  const bar = (selected) => listRows(listAt(23, 40, { selected })).map((line) => line.at(-1)).join('');
+  assert.equal(bar(0), '████░░░░░░');
+  assert.equal(bar(22), '░░░░░░████');
+});
+
+test('screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and a plain divider', () => {
+  for (const count of [1, 8, 10]) {
+    const lines = listAt(count, 40);
+    assert.equal(listRows(lines).length, count);
+    assert.ok(!lines.join('').includes('░') && !lines.join('').includes('█'));
+    assert.equal(lines[2 + count], '─'.repeat(60));
+  }
+  assert.equal(listRows(listAt(11, 40)).length, 10);
+});
+
+test('screenLines: the list takes at most half of the rows, and scrolls with its bar when not all targets fit', () => {
+  // [rows of the window, rows of targets shown]
+  for (const [rows, shown] of [[5, 2], [14, 5], [20, 8], [23, 9], [24, 10], [60, 10]]) {
+    const lines = listAt(23, rows);
+    assert.equal(listRows(lines).length, Math.min(shown, rows - 2), `rows ${rows}`);
+    assert.equal(lines.length, rows);
+  }
+  // Fewer than 10 targets that do not fit have the bar too.
+  const lines = listAt(9, 20, { selected: 8 });
+  assert.deepEqual(listRows(lines).map(lastWord), many(9).slice(1).map((t) => t.target));
+  assert.equal(listRows(lines).at(-1).at(-1), '█');
+  assert.equal(lines[10], countLine(' 2-9 of 9 ', 60));
+});
+
+test('screenLines: a row is cut one place earlier so that the bar does not cover its text', () => {
+  const api = build({ targets: many(12).map((t) => ({ ...t, description: 'd'.repeat(40) })) });
+  const list = listRows(screenLines(api, { columns: 40, rows: 40 }));
+  for (const line of list) {
+    assert.equal(widthOf(line), 40);
+    assert.match(plain(line), /d… *[█░]$/);
+  }
+  for (const columns of [1, 2, 3]) {
+    for (const line of screenLines(api, { columns, rows: 40 })) assert.ok(widthOf(line) <= columns, `${columns}: ${line}`);
+  }
+});
+
+test('screenLines: with colour the bar is plain signs, and the status keeps its colour', () => {
+  const api = build({ targets: many(12) });
+  api.s.color = true;
+  api.applyEntry({ event: 'target_up', target: 'web1', count: '1 rule' }, null);
+  const [first] = listRows(screenLines(api, { columns: 60, rows: 40 }));
+  assert.match(first, /\u001b\[32mUP\u001b\[0m.* █$/);
+});
+
+test('screenLines: a list that grows while the screen runs keeps the selection in view', () => {
+  const api = build({ targets: many(10) });
   api.s.focus = 'table';
-  api.s.tableSel = 6;
-  lines = screenLines(api, { columns: 60, rows: 14 });
-  assert.deepEqual(lines.slice(2, 6).map((line) => plain(line).split(/\s+/).filter(Boolean).pop()), ['db1', 'db2', 'bastion1', 'bastion2']);
-  assert.ok(lines[5].startsWith(`${REVERSE}>`));
-  assert.equal(lines.length, 14);
-  // The log keeps a row at least.
-  assert.equal(screenLines(api, { columns: 60, rows: 5 }).length, 5);
-  assert.equal(screenLines(api, { columns: 60, rows: 1 }).length, 1);
+  api.s.tableSel = 9;
+  assert.equal(listRows(screenLines(api, { columns: 60, rows: 40 })).length, 10);
+  api.setTargets([{ target: 'db1', kind: 'pg', description: '' }]);
+  const lines = screenLines(api, { columns: 60, rows: 40 });
+  assert.ok(listRows(lines).at(-1).startsWith(`${REVERSE}>ssh`));
+  assert.equal(lines[12], countLine(' 1-10 of 11 ', 60));
+  // A smaller window: fewer rows, the selection still among them.
+  assert.ok(listRows(screenLines(api, { columns: 60, rows: 12 })).at(-1).startsWith(`${REVERSE}>ssh`));
 });
 
 test('screenLines: the log scrolls to keep the selected row, with its > and reverse video', () => {
@@ -368,17 +437,22 @@ test('boxOver: wide signs keep the edges of the box in their places, in the text
   assert.ok(!out.join('').includes('\ufe0f'));
 });
 
-test('the keys bars: v view and c connect in all three, and the box has its own keys', () => {
-  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit');
-  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit');
+test('the keys bars: v view and a agent in all three, and the box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit');
+  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit');
   assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
 test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
-  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit');
+  // Narrower than the short form: h hist, then tab, so that every key still shows.
+  assert.equal(barOf(79, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab switch  t table  q quit');
+  assert.equal(barOf(77, { color: false }), barOf(79, { color: false }));
+  assert.equal(barOf(76, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab  t table  q quit');
+  assert.equal(barOf(70, { color: false }), barOf(76, { color: false }));
   assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
-  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  c connect  tab switch  t table  q quit');
+  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit');
   assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
   assert.ok(barOf(80).endsWith(`${cyan('t')} table  ${red('q')} quit`));
 });
@@ -395,13 +469,13 @@ function barOf(columns, { color = true, focus = 'log', secret = false, mode = nu
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('g')} id  ${cyan('f')} follow  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('c')} connect  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('h')} history  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
   // The controller gives the words that the box itself shows.
   assert.equal(barOf(100, { mode: { type: 'box', keys: ' v or Esc close' } }), ` ${cyan('v')} or ${cyan('Esc')} close`);
-  assert.equal(barOf(100, { color: false }), BAR_LOG);
+  assert.equal(barOf(101, { color: false }), BAR_LOG);
   assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
 });
 
@@ -418,15 +492,70 @@ test('screenLines: a cut bar is the cut plain text, and a key that the cut touch
   // The short form cut in its first key, and right after it.
   assert.equal(barOf(3), ' ↑…');
   assert.equal(barOf(4), ` ${cyan('↑↓')}…`);
-  const tab = barOf(80, { color: false }).indexOf('tab');
+  const tab = barOf(69, { color: false }).indexOf('tab'); // the narrowest form, cut
   assert.ok(barOf(tab + 3).endsWith('  ta…'));
   assert.ok(barOf(tab + 4).endsWith(`  ${cyan('tab')}…`));
 });
 
-test('screenLines: a question, a note, a search and an id input on the bottom line stay plain, also with a box open', () => {
+test('screenLines: a question, a note, and a search on the bottom line stay plain, also with a box open', () => {
   assert.equal(barOf(80, { mode: { type: 'prompt', bottom: ' q v esc: ' } }), ' q v esc: ');
   assert.equal(barOf(80, { note: 'v q' }), ' v q');
   assert.equal(barOf(80, { note: 'v q', mode: { type: 'box' } }), ' v q');
   assert.equal(barOf(80, { mode: { type: 'search', bottom: ' / q▌' } }), ' / q▌');
-  assert.equal(barOf(80, { mode: { type: 'id', bottom: ' id: f▌' } }), ' id: f▌');
+});
+
+test('screenLines: the hint of an input is dim with colour, plain without, and cut with the line', () => {
+  const mode = { type: 'search', bottom: ' / ▌', hint: 'text to search' };
+  assert.equal(barOf(80, { mode }), ' / ▌   \u001b[2mtext to search\u001b[0m');
+  assert.equal(barOf(80, { color: false, mode }), ' / ▌   text to search');
+  assert.equal(barOf(12, { mode }), ' / ▌   \u001b[2mtext…\u001b[0m');
+  assert.equal(barOf(4, { mode }), ' / …');
+});
+
+test('screenLines: the columns are as wide as the longest text of all targets, so they do not move while the list scrolls', () => {
+  // The longest kind, name and description stand at the end, out of the first window.
+  const api = build({ targets: [...many(14), { target: 'a-very-long-name', kind: 'postgres', description: 'the only description' }] });
+  api.s.focus = 'table';
+  const header = (selected) => {
+    api.s.tableSel = selected;
+    return screenLines(api, { columns: 100, rows: 40 })[1];
+  };
+  assert.equal(header(0), ' KIND      STATUS    NAME              DESCRIPTION           ALLOWED');
+  assert.equal(header(14), header(0));
+  api.s.tableSel = 0;
+  const first = listRows(screenLines(api, { columns: 100, rows: 40 }))[0];
+  assert.ok(plain(first).startsWith('>ssh                 web1  '), first);
+});
+
+test('screenLines: the selected target is on the screen in a window of any height that shows a target', () => {
+  for (let rows = 3; rows <= 30; rows += 1) {
+    for (const selected of [0, 1, 2, 11, 22]) {
+      const lines = listAt(23, rows, { selected });
+      assert.ok(lines.some((line) => line.startsWith(`${REVERSE}>`) && lastWord(line.split(RESET)[0]) === `web${selected + 1}`), `rows ${rows}, web${selected + 1}`);
+    }
+  }
+});
+
+test('popupWidth: that of the box of v, wider when a line needs it, never wider than the window', () => {
+  const lines = (places) => ['x', 'y'.repeat(places)];
+  assert.equal(popupWidth(lines(10), 80), 80);
+  assert.equal(popupWidth(lines(10), 120), 100);
+  assert.equal(popupWidth(lines(96), 120), 100);
+  assert.equal(popupWidth(lines(97), 120), 101);
+  assert.equal(popupWidth(lines(200), 120), 120);
+});
+
+test('boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key', () => {
+  const size = { columns: 120, rows: 8 };
+  assert.equal(boxKeys(2, size, 'a', 110), 'a or Esc close');
+  assert.equal(boxKeys(20, size, 'a', 110), '↑↓ PgUp PgDn scroll · a or Esc close');
+  assert.equal(boxKeys(20, { columns: 32, rows: 8 }, 'a', 32), '↑↓ scroll · a or Esc close');
+  assert.equal(boxKeys(20, { columns: 24, rows: 8 }, 'a', 24), 'a or Esc close');
+  const base = Array.from({ length: 8 }, () => '');
+  const out = boxOver(base, {
+    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a',
+  }, size);
+  assert.equal(out[2], `     ${topRow('t', 110)}`);
+  assert.equal(out[4], `     ${bottomRow('a or Esc close', 110)}`);
+  assert.equal(barOf(100, { mode: { type: 'box', keys: ' a or Esc close' } }), ` ${cyan('a')} or ${cyan('Esc')} close`);
 });
