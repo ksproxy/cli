@@ -2,6 +2,10 @@
 //! project's secrets, again after each reconnect, and the names of the store once. The page is a stand-in that keeps
 //! every line it is given: no value, file path or user name may be in them, and the page never causes a question.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -217,7 +221,7 @@ impl World {
 
     /// Targets, the names that a command gives, and variables.
     fn new(test: &str, targets: &[Value], commands: &[&str], variables: &[(&str, &str)]) -> World {
-        let folder = PathBuf::from(format!("/tmp/ksl-{}-{test}", std::process::id()));
+        let folder = PathBuf::from(format!("/tmp/ksl-{}-{test}", tmp_names::tag()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(folder.join("c")).expect("a folder");
         let folder = folder.canonicalize().expect("its real path");
@@ -476,7 +480,7 @@ async fn names_sources_and_dates_of_every_source_and_no_value_at_the_start_and_a
 async fn a_user_name_and_a_key_file_stay_off_the_page_and_no_store_is_an_empty_list() {
     let token = format!("env-{MARK}");
     let user = format!("user-{MARK}");
-    let key = format!("/tmp/ksl-{}-key-{MARK}", std::process::id());
+    let key = format!("/tmp/ksl-{}-key-{MARK}", tmp_names::tag());
     std::fs::write(&key, format!("file-{MARK}")).expect("written");
     let targets = [target(
         "u1",

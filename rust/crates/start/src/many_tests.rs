@@ -1,6 +1,10 @@
 //! test/start-many*.test.js and kind-live-projects.test.js, the cases that `startMany` decides itself, with a stand-in
 //! for the start of one project (CASES-rows.md).
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -114,11 +118,7 @@ fn ssh(name: &str) -> Value {
 // The inventories of `projects`, None the default one.
 fn world(projects: &[(Option<&str>, Value)]) -> World {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let folder = format!(
-        "/tmp/ksm-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::SeqCst)
-    );
+    let folder = format!("/tmp/ksm-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
     std::fs::create_dir_all(format!("{folder}/c/projects")).unwrap();
     let folder = std::fs::canonicalize(folder).unwrap().to_str().unwrap().to_owned();
     for (project, inventory) in projects {

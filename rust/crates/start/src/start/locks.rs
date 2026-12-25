@@ -9,6 +9,10 @@
 //!
 //! The test: a kind, a screen and two streams that look at each of the locks from inside every call.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, TryLockError, Weak};
@@ -367,7 +371,7 @@ impl Session {
 
     /// Starts over the targets `names`; `boom` is what panics.
     fn begin(test: &str, names: &[&str], boom: Option<(&'static str, &'static str)>) -> Session {
-        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-{test}", std::process::id()));
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-{test}", tmp_names::tag()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(folder.join("c")).expect("a folder");
         let folder = folder.canonicalize().expect("its real path");

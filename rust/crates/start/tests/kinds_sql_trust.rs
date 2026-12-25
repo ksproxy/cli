@@ -3,6 +3,10 @@
 //!
 //! The extra CAs of a process are set once, so each case runs in a process of its own: this program again.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "support/kinds.rs"]
@@ -175,7 +179,7 @@ async fn start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_
     const NAME: &str = "start_writes_the_bundle_before_the_targets_open_and_removes_it_when_it_stops";
     // The CAs that the process trusts before, those of NODE_EXTRA_CA_CERTS, and the store of the system, which holds
     // one of its own and that first one again.
-    let cas = std::env::temp_dir().join(format!("ksp-trust-sql-cas-{}", std::process::id()));
+    let cas = std::env::temp_dir().join(format!("ksp-trust-sql-cas-{}", tmp_names::tag()));
     let [before, store] = ["before.pem", "store.pem"].map(|file| cas.join(file).to_str().expect("UTF-8").to_owned());
     if std::env::var(CASE).is_err() {
         std::fs::create_dir_all(&cas).expect("a folder");

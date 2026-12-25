@@ -1,5 +1,9 @@
 //! test/rule-tester.test.js, case by case (CASES-rows.md), and the recorded answers of src/rule-tester.js.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,7 +32,7 @@ impl Folder {
     fn new(name: &str) -> Folder {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("ks-rt-{}-{name}-{next}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ks-rt-{}-{name}-{next}", tmp_names::tag()));
         std::fs::create_dir_all(path.join("logs")).unwrap();
         Folder(std::fs::canonicalize(path).unwrap())
     }

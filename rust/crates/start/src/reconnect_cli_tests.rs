@@ -1,5 +1,9 @@
 //! test/reconnect-cli.test.js, the cases that need no program file (CASES-rows.md), against a real control socket.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,11 +38,7 @@ impl Drop for World {
 
 fn world() -> World {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let folder = format!(
-        "/tmp/ksrc-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::SeqCst)
-    );
+    let folder = format!("/tmp/ksrc-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
     std::fs::create_dir_all(format!("{folder}/c")).unwrap();
     let env = [
         ("PATH", "/usr/bin:/bin".to_owned()),

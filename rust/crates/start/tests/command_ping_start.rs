@@ -1,6 +1,10 @@
 //! test/command-ping.test.js, the cases that launch `ksproxy start`: a `command` target with a ping, with a stand-in
 //! CLI that is a shell script. It notes each run of its own and does what the file `mode` beside it says.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "support/session.rs"]
@@ -25,7 +29,7 @@ struct Shop {
 }
 
 fn shop(entry: Value) -> Shop {
-    let folder = std::env::temp_dir().join(format!("ksp-ping-{}-{}", std::process::id(), unique()));
+    let folder = std::env::temp_dir().join(format!("ksp-ping-{}-{}", tmp_names::tag(), unique()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let dir = folder.canonicalize().expect("its path").display().to_string();
     let program = format!("{dir}/shopctl");

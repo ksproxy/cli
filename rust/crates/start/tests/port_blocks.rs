@@ -1,5 +1,9 @@
 //! The lock files of the port blocks stay in `/tmp`, for the next run, which may be that of another user.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "support/ports.rs"]
 mod ports;
 
@@ -12,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn a_block_whose_file_cannot_be_written_is_claimed_all_the_same() {
-    let path = format!("/tmp/ksp-test-ports-block-{}", std::process::id());
+    let path = format!("/tmp/ksp-test-ports-block-{}", tmp_names::tag());
     let _ = std::fs::remove_file(&path);
     // As a run of another user leaves it: this one may read it and no more.
     File::create(&path).unwrap();
