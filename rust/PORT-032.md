@@ -39,3 +39,10 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 - `src/`: `tests::beside::random_steps_are_drawn_as_node_draws_them`, `view::tests::box_keys_answers_as_node`, `box_over_answers_as_node`, `popup_width_answers_as_node`, `table_lines_answers_as_node`, `the_table_of_logos_holds_just_those_of_src`.
 
 `tests/random_sessions.rs` runs only when asked for; it has not run on this trunk.
+
+## Notes
+
+- `tests/beside_node.rs` `the_box_of_a_with_view` is red too: it compares only with `KSC_PROGRAM` set, and without it only says so and passes.
+- `ksproxy/tests/start_interactive.rs` takes `XDG_DATA_HOME` out of its world, so that no font goes into the folder of who runs the tests.
+- `commands` `expose_process::a_pipe_that_is_closed_ends_it_with_1` failed once under load for the reviewer, then passed twice.
+- `origin/main` has moved on (`da9c5dbd` moves `install-icons.js` to `src/start/screen/`). It is not merged here: 0.32.0 is finished first.

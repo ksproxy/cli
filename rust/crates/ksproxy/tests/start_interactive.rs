@@ -43,6 +43,7 @@ impl World {
         std::fs::write(format!("{config}/inventory.json"), inventory).expect("the inventory");
         let mut env: Env = std::env::vars().collect();
         env.remove("NO_COLOR");
+        env.remove("XDG_DATA_HOME");
         for (name, value) in [
             ("HOME", home),
             ("KSPROXY_CONFIG_DIR", config),
