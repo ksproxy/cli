@@ -5,9 +5,10 @@
 
 #![allow(dead_code)]
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, Permissions};
 use std::net::TcpListener;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::{Mutex, PoisonError};
 
 const FIRST: u32 = 20000;
@@ -52,21 +53,30 @@ fn claim(claimed: &mut Claimed) {
         // Programs that run at the same time begin at places far from each other.
         let at = std::process::id().wrapping_mul(37).wrapping_add(step) % blocks;
         let first = FIRST + at * BLOCK;
-        let lock = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(format!("/tmp/ksp-test-ports-{first}"));
-        let Ok(lock) = lock else { continue };
-        // SAFETY: flock takes a number and a flag; the descriptor is open.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        // `/tmp` itself and not TMPDIR, which every user of a Mac has as a folder of their own: two programs of one
+        // machine must name the same file.
+        let Some(lock) = lock_block(&format!("/tmp/ksp-test-ports-{first}")) else {
             continue;
-        }
+        };
         claimed.locks.push(lock);
         (claimed.next, claimed.end) = (first, first + BLOCK);
         return;
     }
     panic!("no free ports from {FIRST} on");
+}
+
+/// The lock on this file, which is made when it is not there; None while another holds it. The file stays after the
+/// run, and whoever runs the tests next may be another user: who cannot write it locks it all the same, by reading.
+pub fn lock_block(path: &str) -> Option<File> {
+    let made = OpenOptions::new().read(true).append(true).create(true).open(path);
+    if let Ok(file) = &made {
+        // Also under a umask that lets no other read it. Refused for the file of another, which needs none of this.
+        let _ = file.set_permissions(Permissions::from_mode(0o644));
+    }
+    // Also where the system refuses to open the file of another with a wish to make it (Linux, in `/tmp`).
+    let file = made.or_else(|_| File::open(path)).ok()?;
+    // SAFETY: flock takes a number and a flag; the descriptor is open.
+    (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(file)
 }
 
 /// The sockets with which this program listens at a port that the product chose itself. After a close, "nothing answers
