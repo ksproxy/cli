@@ -1,5 +1,9 @@
 //! A folder of its own for a test, and the files of a session in it.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::path::Path;
 
 pub struct Scratch(pub String);
@@ -7,7 +11,7 @@ pub struct Scratch(pub String);
 impl Scratch {
     pub fn new(name: &str) -> Scratch {
         // Not under TMPDIR: that of a Mac is so long that the path of a call socket below it cannot be used.
-        let dir = Path::new("/tmp").join(format!("ksp-agent-{}-{name}", std::process::id()));
+        let dir = Path::new("/tmp").join(format!("ksp-agent-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).expect("the folder");
         let real = std::fs::canonicalize(&dir).expect("the folder");
