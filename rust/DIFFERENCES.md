@@ -31,7 +31,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 
 ### The commands
 
-- **`mcp-template json`.** Node, run from a package or the source, writes `"command": ".../node"` with `"args": ["--disable-sigusr1", ".../ksproxy.js", "mcp"]`. The Rust program writes `"command": ".../ksproxy"` with `"args": ["mcp"]`. A configuration that was made for one does not start the other.
+- **`mcp-template json`.** Node, run from a package or the source, writes `"command": ".../node"` with `"args": ["--disable-sigusr1", ".../ksproxy.js", "mcp"]`. The Rust program writes `"command": ".../ksproxy"` with `"args": ["mcp"]`. A configuration that was made for one does not start the other. The add lines of `mcp-template claude`, `codex`, `gemini` and `cline` differ in the same way: against Node run from source they lack `--disable-sigusr1 .../ksproxy.js`.
 - **An output that nobody reads any more.** `ksproxy list | head -1`: Node prints `Error: write EPIPE` with its stack and ends with 1. Rust says nothing and ends with the code of the command.
 - **An output that cannot be written.** `ksproxy log > /dev/full`: Node ends with the trace of the error. Rust says `ksproxy: ENOSPC: no space left on device, write` and ends with 1.
 - **A SIGINT signal (`kill -INT`, not the Ctrl-C key) at a question of `secrets` or in the picker of `portforward`** ends the Node process by the signal. Rust gives the terminal back and exits with 130.

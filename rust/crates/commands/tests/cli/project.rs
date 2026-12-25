@@ -296,11 +296,12 @@ async fn mcp_template_json_prints_the_object() {
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_template_quotes_a_word_for_the_shell_and_not_in_the_json() {
     let program = "/opt/my dir/it's/ksproxy";
-    for (agent, want) in [
-        (
-            "claude",
-            "claude mcp add ksproxy -- '/opt/my dir/it'\\''s/ksproxy' mcp\n",
-        ),
+    let word = "'/opt/my dir/it'\\''s/ksproxy'";
+    for (agent, start) in [
+        ("claude", "claude mcp add ksproxy --"),
+        ("codex", "codex mcp add ksproxy --"),
+        ("gemini", "gemini mcp add ksproxy"),
+        ("cline", "cline mcp add ksproxy --yes --"),
         ("json", ""),
     ] {
         let out = Arc::new(Keep::default());
@@ -312,8 +313,8 @@ async fn mcp_template_quotes_a_word_for_the_shell_and_not_in_the_json() {
         );
         let out = out.text.lock().unwrap().clone();
         match agent {
-            "claude" => assert_eq!(out, want),
-            _ => assert_eq!(js::parse(&out).unwrap()["mcpServers"]["ksproxy"]["command"], program),
+            "json" => assert_eq!(js::parse(&out).unwrap()["mcpServers"]["ksproxy"]["command"], program),
+            _ => assert_eq!(out, format!("{start} {word} mcp\n")),
         }
     }
 }
@@ -356,6 +357,18 @@ async fn mcp_template_checks_the_project_and_the_agent() {
         (
             &["constructor"],
             "unknown agent: constructor: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["Codex"],
+            "unknown agent: Codex: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["codex "],
+            "unknown agent: codex : use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["codexx"],
+            "unknown agent: codexx: use claude, codex, gemini, cline or json",
         ),
         (
             &["json", "\u{1b}[2Jx"],

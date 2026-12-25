@@ -1,6 +1,6 @@
 //! src/agent-md.js against the recorded answers, and the cases of test/agent-md-extra.test.js.
 
-use ksp_agent::agent_md::{agent_md_text, claude_command, connect_hint, mcp_config, shell_word};
+use ksp_agent::agent_md::{agent_command, agent_md_text, claude_command, connect_hint, mcp_config, shell_word};
 use ksp_base::answers::{self, Thrown};
 use ksp_base::traits::Kinds;
 use serde_json::{Value, json};
@@ -41,6 +41,19 @@ fn the_config_and_the_commands_answer_as_node() {
                 a.get(1).and_then(text),
                 options["project"].as_str(),
                 every,
+            )
+            .into(),
+        )
+    });
+    answers::check("agent-md", "agentCommand", |a| {
+        let options = a.get(3).cloned().unwrap_or_else(|| json!({}));
+        Ok::<_, Thrown>(
+            agent_command(
+                text(&a[0]).unwrap(),
+                text(&a[1]).unwrap(),
+                a.get(2).and_then(text),
+                options["project"].as_str(),
+                options["everyProject"] == true,
             )
             .into(),
         )
