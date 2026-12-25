@@ -7,7 +7,7 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 - **One place for your secrets.** ksproxy's encrypted store, where you type one once, a variable, a file or a command of your password manager. No agent config, `.mcp.json` or `.env` needs to hold it. `ksproxy secrets` lists the store by name, never by value.
 - **Default deny.** Every call is checked against the allow list of its target. Anything not allowed is refused.
 - **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --view`. Ctrl-C closes all access.
-- **Works with** any MCP client that can run a local command, such as Claude Code, and, over your network, clients that send a token in a header.
+- **Works with agents on any model.** Any agent program that speaks MCP can use it, such as Claude Code, Codex CLI, Gemini CLI, Cline, Cursor and LM Studio, with Claude, GPT, Gemini, DeepSeek or a local Llama behind it. Over your network, clients that send a token in a header. Setup for each: [docs/AGENTS.md](docs/AGENTS.md).
 
 [Homepage](https://ksproxy.github.io/cli/) · [All docs](docs/README.md) · [Examples for every kind](docs/EXAMPLES.md) · [Works with](docs/WORKS-WITH.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 

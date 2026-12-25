@@ -9,7 +9,6 @@ How to make each agent program start `ksproxy mcp`, so that the model you use ca
 - [Codex CLI](#codex-cli)
 - [Gemini CLI](#gemini-cli)
 - [Cline](#cline)
-- [Continue](#continue)
 - [Cursor](#cursor)
 - [LM Studio](#lm-studio)
 
@@ -23,7 +22,6 @@ ksproxy works with agent programs, not with models. A model such as DeepSeek or 
 | [Codex CLI](#codex-cli) | OpenAI, and servers with OpenAI's Responses API, such as Ollama | tried |
 | [Gemini CLI](#gemini-cli) | Gemini | tried |
 | [Cline](#cline) | many, with DeepSeek and local Llama models | tried (CLI only) |
-| [Continue](#continue) | many, with DeepSeek and local Llama models | not tried |
 | [Cursor](#cursor) | the ones in Cursor's model list | not tried |
 | [LM Studio](#lm-studio) | local models, such as Llama and DeepSeek | not tried |
 
@@ -209,23 +207,6 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
 - **Two forms:** `cline mcp add` writes `command` and `args` inside `"transport"`. The `json` entry works too.
 - **Models:** pick the provider in Cline. DeepSeek, Ollama, LM Studio and any OpenAI-compatible API are among them.
 - **Tried:** Cline CLI 3.0.77 added and listed the entry. On a prompt it started `ksproxy mcp` and asked for the tools. The model call then failed here. Cline in VS Code was not tried.
-
-## Continue
-
-1. In your workspace, make the folder `.continue/mcpServers`.
-2. Save the entry there:
-
-   ```
-   mkdir -p .continue/mcpServers
-   ksproxy mcp-template json > .continue/mcpServers/ksproxy.json
-   ```
-
-3. Switch Continue to Plan or Agent mode. Chat mode has no MCP tools.
-4. Open **Tools** in the settings of Continue. Under **MCP Servers**, `ksproxy` should be **Active**.
-
-- **Config file:** `.continue/mcpServers/ksproxy.json` in the workspace, or the same folder in `~/.continue`.
-- **Models:** pick the provider in Continue. DeepSeek and Ollama, which runs Llama, are among them.
-- **Not tried.** The entry and the steps come from the source of Continue.
 
 ## Cursor
 
