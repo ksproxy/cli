@@ -1464,6 +1464,7 @@ async fn a_signal_that_comes_between_two_sessions_is_first_of_neither() {
     };
     let w = two();
     let got = run_as(&w, &[Some("shop"), Some("ops")], Arc::default(), all(), Some(start));
-    got.ended().await;
+    let (code, ..) = got.ended().await;
     assert!(!early.load(Ordering::SeqCst), "heard before the relay");
+    assert_eq!(code, Ok(0));
 }
