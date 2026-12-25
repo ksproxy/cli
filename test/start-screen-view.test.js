@@ -358,16 +358,13 @@ test('boxOver: the box is 17 rows by 72 columns for a short and for a long text,
   ]);
 });
 
-test('boxRoom, boxScroll and boxInner: at most 15 lines of text in a box of 72 columns; the box of a keeps the whole window', () => {
+test('boxRoom, boxScroll and boxInner: at most 15 lines of text in a box of 72 columns', () => {
   assert.deepEqual([50, 30, 24, 19, 18, 12, 5].map((rows) => boxRoom(rows)), [15, 15, 15, 15, 14, 8, 1]);
-  assert.deepEqual([50, 30, 5].map((rows) => boxRoom(rows, true)), [46, 26, 1]);
   assert.equal(boxScroll(Infinity, 31, 30), 16);
-  assert.equal(boxScroll(Infinity, 31, 30, true), 5);
   assert.equal(boxScroll(Infinity, 15, 30), 0);
   assert.deepEqual([140, 72, 71, 20].map(boxInner), [68, 68, 67, 16]);
   assert.equal(boxKeys(16, { columns: 100, rows: 30 }), SCROLL_KEYS);
   assert.equal(boxKeys(15, { columns: 100, rows: 30 }), CLOSE_KEYS);
-  assert.equal(boxKeys(16, { columns: 100, rows: 30 }, 'a', 100, true), 'a or Esc close');
 });
 
 test('boxOver: a smaller terminal makes the box smaller, and below 20 columns or 5 rows there is none', () => {

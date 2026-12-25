@@ -102,12 +102,12 @@ export function makeScreen({
   // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end.
   function scrollBox(mode, key) {
     const size = term.size;
-    const page = boxRoom(size.rows, mode.wide);
+    const page = boxRoom(size.rows);
     const to = {
       up: -1, down: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity,
     };
     if (!Object.hasOwn(to, key)) return;
-    mode.scroll = boxScroll(mode.scroll + to[key], boxText(mode, size).lines.length, size.rows, mode.wide);
+    mode.scroll = boxScroll(mode.scroll + to[key], boxText(mode, size).lines.length, size.rows);
   }
 
   // The lines of the screen now, with the box or the question over them.
@@ -115,10 +115,10 @@ export function makeScreen({
     const size = term.size;
     s.mode?.refresh?.();
     const box = s.mode?.type === 'box' ? boxText(s.mode, size) : null;
-    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size, box.close, box.width, box.grows)}`;
+    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size, box.close, box.width)}`;
     let lines = screenLines(state, size);
     if (box !== null) {
-      s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows, box.grows);
+      s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows);
       lines = boxOver(lines, { ...box, scroll: s.mode.scroll }, { ...size, color: s.color });
     }
     return lines;

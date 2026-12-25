@@ -221,19 +221,18 @@ const EMOJI_FORM = /\ufe0f/g;
 
 const boxWidth = (columns) => Math.min(columns, BOX_WIDTH);
 const boxFits = ({ columns, rows }) => columns >= BOX_MIN_COLUMNS && rows >= BOX_MIN_ROWS;
-// The places of the text in a row of the box of v, and the rows of text that a box of a screen of `rows` rows has at most:
-// with `grows`, a box of the key a or ?, as many as the window has.
+// The places of the text in a row of the box of v, and the rows of text that a box of a screen of `rows` rows has at most.
 export const boxInner = (columns) => boxWidth(columns) - 4;
-export const boxRoom = (rows, grows = false) => Math.max(1, Math.min(rows - 4, grows ? Infinity : BOX_TEXT));
+export const boxRoom = (rows) => Math.max(1, Math.min(rows - 4, BOX_TEXT));
 // The width of a box whose lines are not to be wrapped: as the longest line needs, at least `least`, up to the window.
 export const popupWidth = (lines, columns, least = CONNECT_WIDTH) => Math.min(columns, Math.max(least, ...lines.map((line) => placesIn(line) + 4)));
 // The first line shown: not before the first one, and not so far that the box ends below the last one.
-export const boxScroll = (scroll, total, rows, grows = false) => Math.max(0, Math.min(scroll, total - boxRoom(rows, grows)));
+export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
 
 // The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen too
 // small for a box scrolls nothing that shows.
-export function boxKeys(total, size, close = 'v', width = boxWidth(size.columns), grows = false) {
-  const keys = boxFits(size) && total > boxRoom(size.rows, grows) ? scrollKeys(close) : [closeKeys(close)];
+export function boxKeys(total, size, close = 'v', width = boxWidth(size.columns)) {
+  const keys = boxFits(size) && total > boxRoom(size.rows) ? scrollKeys(close) : [closeKeys(close)];
   return keys.find((text) => placesIn(text) <= width - 5) ?? keys.at(-1);
 }
 
@@ -277,14 +276,14 @@ export function boxOver(base, shown, { columns, rows, color = false }) {
   } = shown;
   const room = grows ? Math.min(rows - 4, lines.length) : boxRoom(rows);
   const height = room + 2;
-  const start = boxScroll(scroll, lines.length, rows, grows);
+  const start = boxScroll(scroll, lines.length, rows);
   const scrolls = lines.length > room;
   const bar = scrolls ? scrollBar(lines.length, start, room) : [];
   let count = scrolls ? ` ${start + 1}-${start + room} of ${lines.length} ─` : '';
   if (placesIn(count) > width - 7) count = '';
   const name = title.replace(EMOJI_FORM, '');
   const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));
-  const keys = ` ${boxKeys(lines.length, { columns, rows }, close, width, grows)} `;
+  const keys = ` ${boxKeys(lines.length, { columns, rows }, close, width)} `;
   const inner = width - 4;
   const box = [
     `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,

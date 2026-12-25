@@ -1189,6 +1189,22 @@ test('the box of ? in the table names r, and s only for a target that waits for 
   assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT]);
 });
 
+test('? in the log names no r and no s, also with a target that waits for a secret selected in the table', () => {
+  const world = moreWorld();
+  skipped(world);
+  world.key('tab', 'down', 'tab', '?');
+  assert.deepEqual(boxBody(world).map((line) => line.trimEnd()), [HISTORY, AGENT]);
+  world.key('s');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+});
+
+test('? in an empty table names no r', () => {
+  const world = fixture();
+  world.open();
+  world.key('tab', '?');
+  assert.deepEqual(boxBody(world).map((line) => line.trimEnd()), [HISTORY, AGENT]);
+});
+
 test('h, a and r in the box of ? close it and do what the key does from the screen', () => {
   const world = moreWorld();
   world.key('?');
