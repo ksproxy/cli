@@ -17,9 +17,8 @@ const KEY_CODE = '1;36';
 const QUIT_CODE = '1;31';
 export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
-export const BAR_TABLE = ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit';
-export const BAR_TABLE_SECRET = ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit';
+export const BAR_TABLE = ' ↑↓ select  v view  tab switch  t hide table  ? more  q quit';
+export const BAR_LOG = ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit';
 export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
 const GAP = '  ';
 const MAX_NAME = 40;
@@ -27,7 +26,7 @@ const MAX_DESCRIPTION = 40;
 // The most rows of targets that the list shows at once.
 const LIST_ROWS = 10;
 const STATUS_WIDTH = 8;
-// The logo of a kind in the list of targets, by the label of the kind: a glyph of a Nerd Font, one place.
+// The logo of a kind in the list of targets, by the label of the kind: an icon of ksproxy's own font, one place.
 const GLYPHS = new Map([...KINDS.map((kind) => [kind.label, kind.glyph]), [PORT_KIND, PORT_GLYPH]]);
 // The kind of a row of the list: its logo, one blank place that a wide drawing of the glyph may cover, a space and the
 // letters. A kind that the owner defines has no logo, and a blank in its place.
@@ -74,18 +73,16 @@ function paintWord(text, at, len, code) {
   return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
 }
 
-// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. The bar of the
-// log, with its h, has two steps more for a window below 80 places: h hist, then tab.
+// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. A window too
+// narrow for that too gets tab without switch.
 function shortBar(bar, columns) {
   const short = bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table');
-  if (placesIn(short) <= columns || !short.includes('h history')) return short;
-  const shorter = short.replace('h history', 'h hist');
-  return placesIn(shorter) <= columns ? shorter : shorter.replace('tab switch', 'tab');
+  return placesIn(short) <= columns ? short : short.replace('tab switch', 'tab');
 }
 
 // The keys of a bar: the word that starts each of its parts, or for the bar of a box, which words them in one line, each key.
 const PART_KEYS = /(?<=^ |  )\S+/g;
-const BOX_KEYS = /↑↓|PgUp|PgDn|\b[av]\b|Esc/g;
+const BOX_KEYS = /↑↓|PgUp|PgDn|\?|\b[av]\b|Esc/g;
 
 // A keys bar, or its short form, cut to the width. With colour, each key that `keys` finds is painted when the cut left the whole key:
 // from the last to the first, so that the codes of one do not move the place of the next.
@@ -197,7 +194,7 @@ export function screenLines(api, { columns, rows }) {
   const boxed = s.mode?.type === 'box';
   let bar = BAR_LOG;
   if (boxed) bar = s.mode.keys ?? BAR_BOX;
-  else if (s.focus === 'table') bar = api.canSecret?.() === true ? BAR_TABLE_SECRET : BAR_TABLE;
+  else if (s.focus === 'table') bar = BAR_TABLE;
   const held = s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : undefined);
   const hint = s.mode?.hint;
   if (held === undefined) out.push(keyBar(bar, columns, s.color, boxed ? BOX_KEYS : PART_KEYS));
@@ -205,9 +202,12 @@ export function screenLines(api, { columns, rows }) {
   return out.slice(0, rows);
 }
 
-// The box of the key v is at most BOX_WIDTH wide, that of the key a wider when a line needs it (popupWidth). A smaller
-// screen than these shows no box.
-const BOX_WIDTH = 100;
+// The box of the key v is always BOX_WIDTH wide with BOX_TEXT rows of text, less in a smaller window. Those of the key a
+// and that of the key ? grow with their text: popupWidth wide (that of a at least CONNECT_WIDTH) and as high as their
+// lines. A smaller screen than these shows no box.
+const BOX_WIDTH = 72;
+const BOX_TEXT = 15;
+const CONNECT_WIDTH = 100;
 const BOX_MIN_COLUMNS = 20;
 const BOX_MIN_ROWS = 5;
 // The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
@@ -221,12 +221,11 @@ const EMOJI_FORM = /\ufe0f/g;
 
 const boxWidth = (columns) => Math.min(columns, BOX_WIDTH);
 const boxFits = ({ columns, rows }) => columns >= BOX_MIN_COLUMNS && rows >= BOX_MIN_ROWS;
-// The places of the text in a row of a box, and the rows of text that a box of a screen of `rows` rows has at most.
+// The places of the text in a row of the box of v, and the rows of text that a box of a screen of `rows` rows has at most.
 export const boxInner = (columns) => boxWidth(columns) - 4;
-export const boxRoom = (rows) => Math.max(1, rows - 4);
-// The width of a box whose lines are not to be wrapped: that of the box of v, or as much more as the longest line needs,
-// up to the window.
-export const popupWidth = (lines, columns) => Math.min(columns, Math.max(BOX_WIDTH, ...lines.map((line) => placesIn(line) + 4)));
+export const boxRoom = (rows) => Math.max(1, Math.min(rows - 4, BOX_TEXT));
+// The width of a box whose lines are not to be wrapped: as the longest line needs, at least `least`, up to the window.
+export const popupWidth = (lines, columns, least = CONNECT_WIDTH) => Math.min(columns, Math.max(least, ...lines.map((line) => placesIn(line) + 4)));
 // The first line shown: not before the first one, and not so far that the box ends below the last one.
 export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
 
@@ -273,10 +272,10 @@ const dim = (text) => (text.trim() === '' ? text : `${DIM}${text}${RESET}`);
 export function boxOver(base, shown, { columns, rows, color = false }) {
   if (!boxFits({ columns, rows })) return base.slice(0, rows);
   const {
-    title, lines, scroll, close, width = boxWidth(columns),
+    title, lines, scroll, close, width = boxWidth(columns), grows = false,
   } = shown;
-  const height = Math.min(rows - 2, lines.length + 2);
-  const room = height - 2;
+  const room = grows ? Math.min(rows - 4, lines.length) : boxRoom(rows);
+  const height = room + 2;
   const start = boxScroll(scroll, lines.length, rows);
   const scrolls = lines.length > room;
   const bar = scrolls ? scrollBar(lines.length, start, room) : [];
@@ -288,7 +287,7 @@ export function boxOver(base, shown, { columns, rows, color = false }) {
   const inner = width - 4;
   const box = [
     `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,
-    ...lines.slice(start, start + room).map((line, i) => `│ ${cutPad(line.replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),
+    ...Array.from({ length: room }, (_, i) => `│ ${cutPad((lines[start + i] ?? '').replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),
     `╰─${keys}${'─'.repeat(width - 3 - placesIn(keys))}╯`,
   ];
   const left = Math.floor((columns - width) / 2);

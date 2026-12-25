@@ -7,6 +7,7 @@ import {
 } from '../engines/sql.js';
 import { cleanStdout, newMarker, passed } from './marker.js';
 import { secondStatements, statementsAt } from './statements.js';
+import { ICONS } from '../../icons.js';
 
 const DIALECT = 'tsql';
 // The first version of Microsoft's Go sqlcmd with --server-name, which a connection through a tunnel needs.
@@ -155,7 +156,7 @@ export function mssqlFindings(words) {
 const kind = sqlServiceKind({
   key: 'mssql',
   label: 'ms',
-  glyph: '\u{E82E}',
+  glyph: ICONS.ms,
   word: 'mssql',
   noun: 'mssql target',
   countNoun: 'mssql target(s)',

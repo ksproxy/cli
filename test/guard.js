@@ -27,7 +27,7 @@ process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
 const home = path.join(dir, 'home');
 mkdirSync(home);
 process.env.HOME = home;
-for (const name of ['KSPROXY_CONFIG_DIR', 'KSPROXY_STATE_DIR', 'XDG_CONFIG_HOME']) delete process.env[name];
+for (const name of ['KSPROXY_CONFIG_DIR', 'KSPROXY_STATE_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']) delete process.env[name];
 
 // The inventory files that tests write must pass the check of who can change them, whatever the umask of the machine is:
 // a umask of 002, which some systems give each user with a group of their own, would make every file and folder that a
@@ -52,7 +52,7 @@ setInterval(tell, 200).unref();
 
 process.on('exit', () => {
   tell();
-  const made = ['.ksproxy', '.config'].filter((name) => existsSync(path.join(home, name)));
+  const made = ['.ksproxy', '.config', '.local', 'Library'].filter((name) => existsSync(path.join(home, name)));
   if (made.length > 0) console.error(`a test without its own config and state folders made this in the home folder: ${made.join(', ')}`);
   if (told !== '' || made.length > 0) process.exitCode = 1;
   rmSync(dir, { recursive: true, force: true });

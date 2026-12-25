@@ -78,6 +78,7 @@ How to read the diagrams:
 - [src/secrets-cli.js](#srcsecrets-clijs)
 - [src/select.js](#srcselectjs)
 - [src/session.js](#srcsessionjs)
+- [src/icons.js](#srciconsjs)
 - [src/self.js](#srcselfjs)
 - [src/entry.js](#srcentryjs)
 - [src/session-tools.js](#srcsession-toolsjs)
@@ -100,6 +101,7 @@ How to read the diagrams:
 - [src/start-live.js](#srcstart-livejs)
 - [src/start-screen/index.js](#srcstart-screenindexjs)
 - [src/start-screen/state.js](#srcstart-screenstatejs)
+- [src/start-screen/install-icons.js](#srcstart-screeninstall-iconsjs)
 - [src/start-screen/history.js](#srcstart-screenhistoryjs)
 - [src/start-screen/view.js](#srcstart-screenviewjs)
 - [src/start-screen/boxes.js](#srcstart-screenboxesjs)
@@ -2532,7 +2534,7 @@ flowchart TD
 
 ## src/audit.js
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none; a web answer's code is green for 2xx and yellow for any other. `httpStatusOf` gives the `httpStatus` of an entry when it is a whole number from 100 to 599, else `undefined`: `callStatus`, the record of the web page and the write of `src/tools.js` all use it, so a value out of range is never shown. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for any caller that draws rows of cells. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_GLYPH` is the logo of those ports in the list of targets of `start --interactive`. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none; a web answer's code is green for 2xx and yellow for any other. `httpStatusOf` gives the `httpStatus` of an entry when it is a whole number from 100 to 599, else `undefined`: `callStatus`, the record of the web page and the write of `src/tools.js` all use it, so a value out of range is never shown. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for any caller that draws rows of cells. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_GLYPH` is the icon of those ports in the list of targets of `start --interactive`, `ICONS.fwd` of `src/icons.js`. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -3490,7 +3492,7 @@ Parses the command line and runs one command (`main`), and turns its result into
 
 ### main
 
-`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return.
+`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return. The `beforeOpen` that it gives the screen puts the font of the icons into place with `installIcons` of `src/start-screen/install-icons.js` (the platform is `host.platform`, else that of the process) and, when that wrote a file, says `installed the font for the icons: PATH` on standard error. So a start that ends before the screen opens writes no font.
 
 ```mermaid
 flowchart TD
@@ -10672,6 +10674,17 @@ flowchart TD
     C1["clearSession of dir"] --> C2["remove session.json, no error when missing"]
 ```
 
+## src/icons.js
+
+The icons of the kinds in the list of targets of `start --interactive`. `ICON_NAMES` is the one list of their names, in the order of their code points, and `ICONS` gives each name its sign, from U+100000 on. Each kind with a `glyph` takes it from `ICONS`, `src/audit.js` takes `ICONS.fwd`, and `scripts/build-icons.py` reads `ICONS` to build `src/start-screen/icons.ttf` from `assets/icons/*.svg`. The file imports nothing.
+
+```mermaid
+flowchart LR
+    N1["ICON_NAMES"] --> N2["ICONS: a name and its sign"]
+    N2 --> N3["glyph of each kind, PORT_GLYPH"]
+    N2 --> N4["build-icons.py: the font"]
+```
+
 ## src/self.js
 
 What differs inside a program file of a release, which is Node's own program with ksproxy bundled into it (`scripts/build-binary.mjs`). `IN_PROGRAM` is `sea.isSea()`. A program file has no script that node could run, so ksproxy starts the program itself, and the variable `KSPROXY_PART` (`PART_VARIABLE`) names the part that the new process is. It is for ksproxy's own processes, not a command for users; from npm it does nothing.
@@ -13184,7 +13197,7 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the box of the key `a` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; in the table `up`, `down`, `home` and `end` move the selection, and the two page keys move it by the rows of targets that show (`listSize`); `boxText` cuts the text to the width of the box, again at each draw: wrapped for the box of `v`, and for that of `a` cut with `…` to the width that `popupWidth` gives. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `/` opens the line of a search. A `#` as its first character makes it an id to go to: `typeId` takes `0`-`9` and `a`-`f`, up to `ID_WIDTH`, and `backspace` over the `#` is a text search again. `enter` then calls `goToId`. A paste works like typing: its characters go through `typeId` after a `#`, or when a `#` comes first into the empty line. While the line is empty it has the hint `SEARCH_HINT`. `a` opens the box to connect, see below. The helpers are private: `goToId`, `typeId`, `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the box of the key `a` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` calls `beforeOpen` on the normal screen, then opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; in the table `up`, `down`, `home` and `end` move the selection, and the two page keys move it by the rows of targets that show (`listSize`); `boxText` cuts the text to the width of the box, again at each draw: wrapped for the box of `v`, and for that of `a` cut with `…` to the width that `popupWidth` gives. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `/` opens the line of a search. A `#` as its first character makes it an id to go to: `typeId` takes `0`-`9` and `a`-`f`, up to `ID_WIDTH`, and `backspace` over the `#` is a text search again. `enter` then calls `goToId`. A paste works like typing: its characters go through `typeId` after a `#`, or when a `#` comes first into the empty line. While the line is empty it has the hint `SEARCH_HINT`. `a` opens the box to connect, see below. `?` opens the box of `moreBox` of `src/start-screen/boxes.js`, made again at each draw: a key that it names closes it and does what it does from the screen (`onScreen`), `?` or `esc` closes it, and any other key only moves its text when it is longer than the window. The helpers are private: `goToId`, `typeId`, `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
@@ -13194,7 +13207,7 @@ flowchart TD
     K4 -->|"yes"| K5["the mode takes the key"]
     K4 -->|"no"| K6{"which key?"}
     K6 -->|"q"| K7["confirm: stop ksproxy and close every target? y/n"]
-    K6 -->|"t, tab or a"| K8["hide the table, move the selection, or open the box to connect"]
+    K6 -->|"t, tab, a or ?"| K8["hide the table, move the selection, or open the box to connect or the box of more"]
     K6 -->|"h"| K15["toggleHistory"]
     K15 --> K12
     K6 -->|"other"| K9{"the focus?"}
@@ -13202,7 +13215,9 @@ flowchart TD
     K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, esc"]
     K5 --> K13{"a box, and its key or esc?"}
     K13 -->|"yes"| K14["the box is closed"]
+    K13 -->|"no, a key that the box of more names"| K16["the box is closed, then onScreen of the key"]
     K13 -->|"no"| K12["redraw once for this turn of the loop"]
+    K16 --> K12
     K14 --> K12
     K7 --> K12
     K8 --> K12
@@ -13258,7 +13273,8 @@ flowchart TD
     SE7 --> SE8{"an error?"}
     SE8 -->|"yes"| SE9["note: the error, never the value"]
     SE8 -->|"no"| SE10["note: remembered VAR, then the reconnect of the target"]
-    O1["open"] --> O2["term open with the handlers, then attach the sink: what stands on the terminal is final"]
+    O1["open"] --> O3b["beforeOpen"]
+    O3b --> O2["term open with the handlers, then attach the sink: what stands on the terminal is final"]
     O2 --> O3["a resize redraws, a signal stops, the end of input or an error closes"]
 ```
 
@@ -13292,6 +13308,23 @@ flowchart TD
     V1["visible"] --> V2["all rows, or those that hold the text in any case over the whole row"]
 ```
 
+## src/start-screen/install-icons.js
+
+`installIcons` copies the font of the icons into the fonts folder of the user, when the screen of `start --interactive` is about to open. It gives the path of the file it wrote, else null, and it never throws. `fontsFolder` is `~/Library/Fonts` on macOS, and on Linux `$XDG_DATA_HOME/fonts` when that is absolute, else `~/.local/share/fonts`; null on any other platform or without an absolute `HOME`. The file is `ICON_FILE`, `ksproxy-icons.ttf`, mode 0644, in a folder made with mode 0755 when missing. It is written through a new temporary file in the same folder and a rename. A file of another size is replaced without being read. `iconBytes` reads `ICON_SOURCE`, the `icons.ttf` beside this file, or inside a program file the asset `ICON_ASSET`, which `scripts/build-binary.mjs` puts there. No program is run. The helper `writeFont` is private.
+
+```mermaid
+flowchart TD
+    I1["installIcons of env and platform"] --> I2{"fontsFolder?"}
+    I2 -->|"null"| I9["null"]
+    I2 -->|"a folder"| I3["iconBytes, then make the folder when missing"]
+    I3 --> I4{"what stands at the file?"}
+    I4 -->|"a link, a folder or another kind of file"| I9
+    I4 -->|"a file with these bytes"| I9
+    I4 -->|"nothing, another size or other bytes"| I5["write a temporary file, mode 0644, then rename"]
+    I5 --> I6["the path"]
+    I7["any error"] --> I9
+```
+
 ## src/start-screen/history.js
 
 `earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It writes them as `ksproxy log` does, in the layout `DATED_FORMAT`, from the entries that `lastRows` of `src/log-read.js` gives. Each entry goes through `shownEntry`: first `bare`, and one of a target or of `CLOSING` then loses its text (except the `UP` row of an open, which keeps its description and count, with `-v` and in its box), so no row and no box says where a target leads. The rows of `ksproxy portforward` are left out, and so is an entry whose line or box cannot be made. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
@@ -13310,7 +13343,7 @@ flowchart TD
 
 `paintWord` writes the status word of a cut row or of a row of the table, or a key of the keys bar, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
-The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`, with the signs of a bar in the last column when it is given one, its columns as wide as the longest text of the whole list; `listSize` the rows of targets that the list shows, at most 10 and at most half of the rows; `boxOver` puts a box over the screen, and `boxInner` (the places of its text), `boxRoom` (the rows of its text) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `popupWidth` is the width of a box whose lines are not wrapped, that of the box of `v` or wider when the longest line needs it, up to the window; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words; the bar of the log then says `h hist`, and `tab` without `switch`, only where a window below 80 places needs it. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `kindCell` (the KIND of a row of the list: the logo from `GLYPHS`, which holds the `glyph` of each kind by its label and `PORT_GLYPH`, one blank that a wide drawing may cover, a space and the label; three blanks before the label of a kind without a logo), `listDivider` (the line under the list: the range of a list that scrolls, then the counts of up and down from `countStatus`, green and red with colour when above 0; a narrow window loses the up count first, then the range), `hinted` (the bottom line of an input with its hint), `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, `scrollBar` (the `█` and `░` of the bar of a box or of the list), and of the box `closeKeys` and `scrollKeys`, the words for the keys of the box that a key closes, `boxWidth`, `boxFits` (whether the screen is large enough for a box), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`, with the signs of a bar in the last column when it is given one, its columns as wide as the longest text of the whole list; `listSize` the rows of targets that the list shows, at most 10 and at most half of the rows; `boxOver` puts a box over the screen, and `boxInner` (the places of the text of the box of `v`), `boxRoom` (the rows of the text of a box, at most 15) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `popupWidth` is the width of a box whose lines are not wrapped, as the longest line needs, at least 100 for the box of `a` and no least for that of `?`, up to the window; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE` and `BAR_LOG` are the keys bars (the keys `h`, `a`, `r` and `s` are not in them: the box of `?` names them) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words, and `tab` without `switch` where the short form does not fit either. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `kindCell` (the KIND of a row of the list: the icon from `GLYPHS`, which holds the `glyph` of each kind by its label and `PORT_GLYPH`, one blank that a wide drawing may cover, a space and the label; three blanks before the label of a kind without an icon), `listDivider` (the line under the list: the range of a list that scrolls, then the counts of up and down from `countStatus`, green and red with colour when above 0; a narrow window loses the up count first, then the range), `hinted` (the bottom line of an input with its hint), `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, `scrollBar` (the `█` and `░` of the bar of a box or of the list), and of the box `closeKeys` and `scrollKeys`, the words for the keys of the box that a key closes, `boxWidth`, `boxFits` (whether the screen is large enough for a box), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
 
 ```mermaid
 flowchart TD
@@ -13332,14 +13365,14 @@ flowchart TD
     L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]
     X1["boxOver of the base, a box and the size"] --> X0{"at least 20 columns and 5 rows?"}
     X0 -->|"no"| X5["the base as it is"]
-    X0 -->|"yes"| X2["a frame at most 100 places wide, or as popupWidth says, in the middle of the screen,<br/>never over the header or the keys bar, the title on top, the keys below"]
-    X2 --> X3["a text longer than the box: scrolled, a bar at the right, 1-8 of 23 on top"]
+    X0 -->|"yes"| X2["a frame 72 places wide and 17 rows high, or as popupWidth says and as high as its text, smaller in a small window,<br/>in the middle, never over the header or the keys bar, the title on top, the keys below"]
+    X2 --> X3["a shorter text: blank rows; a longer one: scrolled, a bar at the right, 1-15 of 31 on top"]
     X3 --> X4["colour: every row behind it dimmed"]
 ```
 
 ## src/start-screen/boxes.js
 
-The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+The boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. `moreBox` is the box of the key `?`: a line each for `h` and `a`, for `r` when a target of the table is selected, and for `s` when that target waits for a secret that can be typed; `keys` are those of its lines. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
 
 ```mermaid
 flowchart TD
@@ -13350,6 +13383,7 @@ flowchart TD
     TB2 --> TB3{"the item is known?"}
     TB3 -->|"yes"| TB4["the fields of fieldsOf, then allow and block from rulesOf"]
     TB3 -->|"no"| TB5["the lines so far"]
+    MB1["moreBox of reconnect and secret"] --> MB2["the lines and keys of h and a, then r and s when they can act"]
 ```
 
 ## src/start-screen/term.js

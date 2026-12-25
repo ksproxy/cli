@@ -3,7 +3,7 @@ import { notSetName } from '../secret-sources.js';
 import { sanitizeForTerminal } from '../audit.js';
 import { ID_WIDTH } from '../log-format.js';
 import { makeRows } from '../start-live.js';
-import { rowBox, targetBox } from './boxes.js';
+import { moreBox, rowBox, targetBox } from './boxes.js';
 import { connectLines } from './connect.js';
 import { earlierRows } from './history.js';
 import { makeState } from './state.js';
@@ -56,11 +56,12 @@ export function secretVarOf(target) {
 
 // The controller of the screen. proc is the real process; label what the header says of the projects; several says
 // that the names are PROJECT/TARGET; serves the flags with which expose serves those projects; makeTerminal makes the
-// real terminal of the questions before the screen opens; term and clock are given by a test. Gives { rows, terminal,
+// real terminal of the questions before the screen opens; term and clock are given by a test; beforeOpen is called once,
+// while the normal screen still shows, when the full screen is about to open. Gives { rows, terminal,
 // targets, register, connect, open, close }, which start and startMany take as host.rows, host.terminal and
 // host.screen.
 export function makeScreen({
-  process: proc, env, label, several = false, verbose = false, serves = '--all', clock = realClock, makeTerminal, term: given,
+  process: proc, env, label, several = false, verbose = false, serves = '--all', clock = realClock, makeTerminal, term: given, beforeOpen = () => {},
 }) {
   const state = makeState({ label, color: env.NO_COLOR === undefined && env.TERM !== 'dumb' });
   const { s } = state;
@@ -85,16 +86,16 @@ export function makeScreen({
   });
 
   const registered = (target) => registry.get(JSON.stringify(target.project ?? null));
-  state.canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
+  const canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
 
   // The text of a box, cut to the width of a box of this screen: wrapped, or for a box of whole lines (wide), which is as
-  // wide as they need, cut with an ellipsis.
+  // wide and as high as they need (grows), cut with an ellipsis.
   function boxText(mode, size) {
     const { title, lines } = mode.make();
     if (!mode.wide) return { title, lines: lines.flatMap((line) => wrapText(line, boxInner(size.columns))) };
-    const width = popupWidth(lines, size.columns);
+    const width = popupWidth(lines, size.columns, mode.least);
     return {
-      title, lines: lines.map((line) => fit(line, width - 4)), width, close: mode.close,
+      title, lines: lines.map((line) => fit(line, width - 4)), width, close: mode.close, grows: true,
     };
   }
 
@@ -314,6 +315,8 @@ export function makeScreen({
 
   const boxOfConnect = () => ({ title: 'Connect an agent', lines: connectLines(connection) });
 
+  const boxOfMore = () => moreBox({ reconnect: s.focus === 'table' && state.selectedTarget() !== undefined, secret: canSecret() });
+
   const boxOfRow = (id) => () => {
     const row = state.rowOf(id);
     return row === undefined ? { title: 'row', lines: ['this row is no longer kept'] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
@@ -462,7 +465,11 @@ export function makeScreen({
     }
     if (mode.type === 'box') {
       if (key === 'esc' || key === mode.close) s.mode = null;
-      else scrollBox(mode, key);
+      // A key that the box of ? names closes it and does what it does from the screen.
+      else if (mode.make().keys?.includes(key)) {
+        s.mode = null;
+        onScreen(key);
+      } else scrollBox(mode, key);
       return;
     }
     // The line of /: a text to search, or the id of a row to go to.
@@ -480,6 +487,18 @@ export function makeScreen({
     else if ([...key].length === 1) s.search.text = `${s.search.text}${key}`.slice(0, MAX_SEARCH);
   }
 
+  // A key on the screen, with no box, question or input open.
+  function onScreen(key) {
+    if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
+    else if (key === 'a') openBox(boxOfConnect, { close: 'a', wide: true });
+    else if (key === '?') openBox(boxOfMore, { close: '?', wide: true, least: 0 });
+    else if (key === 't') state.toggleTable();
+    else if (key === 'tab') state.focusNext();
+    else if (key === 'h') toggleHistory();
+    else if (s.focus === 'table') inTable(key);
+    else inLog(key);
+  }
+
   function onKey(key) {
     if (key === 'ctrl-c') {
       stopNow();
@@ -489,19 +508,14 @@ export function makeScreen({
     // A paste goes only where text is typed: a secret or a search; anywhere else it is nothing.
     if (typeof key !== 'string') s.mode?.paste?.(key.paste);
     else if (s.mode !== null) inMode(s.mode, key);
-    else if (key === 'q') s.mode = { type: 'confirm', bottom: ` ${QUIT}`, yes: stopNow };
-    else if (key === 'a') openBox(boxOfConnect, { close: 'a', wide: true });
-    else if (key === 't') state.toggleTable();
-    else if (key === 'tab') state.focusNext();
-    else if (key === 'h') toggleHistory();
-    else if (s.focus === 'table') inTable(key);
-    else inLog(key);
+    else onScreen(key);
     redraw();
   }
 
   function open() {
     if (opened || closed) return;
     opened = true;
+    beforeOpen();
     try {
       term.open({
         onKey,

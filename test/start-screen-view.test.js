@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, boxKeys, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
+  screenLines, tableLines, boxOver, boxKeys, boxRoom, boxScroll, boxInner, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 import * as audit from '../src/audit.js';
 import { KINDS } from '../src/kinds/index.js';
@@ -16,10 +16,10 @@ function build({ targets = [], rows = [], label = 'default' } = {}) {
   for (const [i, text] of rows.entries()) api.addRow({ id: i + 1, text: ` ${text}`, project: null });
   return api;
 }
-// The logo of a kind before its letters in the list of targets: a glyph of a Nerd Font, one cell, then one blank cell.
-const LOGOS = {
-  ssh: '\u{E8B1}', kube: '\u{E81D}', loc: '\u{EA85}', http: '\u{F059F}', es: '\u{E7CA}', mq: '\u{E882}', pg: '\u{E76E}', my: '\u{E704}', sqlt: '\u{E7C4}', ora: '\u{E859}', cass: '\u{E789}', ms: '\u{E82E}', rds: '\u{E76D}', mgo: '\u{E7A4}', kfk: '\u{E72E}', mcp: '\u{F0FD8}', fwd: '\u{F04E1}',
-};
+// The logo of a kind before its letters in the list of targets: ksproxy's own icon, one cell, then one blank cell.
+const LOGOS = Object.fromEntries([
+  'ssh', 'kube', 'loc', 'http', 'es', 'mq', 'pg', 'my', 'sqlt', 'ora', 'cass', 'ms', 'rds', 'mgo', 'kfk', 'mcp', 'fwd',
+].map((label, i) => [label, String.fromCodePoint(0x100000 + i)]));
 const SSH = LOGOS.ssh;
 const WEB = { target: 'web1', kind: 'ssh', description: 'web box' };
 const DB = { target: 'db1', kind: 'postgres', description: '' };
@@ -92,7 +92,7 @@ test('screenLines: header, table, divider, the last rows of the log, right-hand 
   // The log has the room that is left: the selected row is the newest, with > and reverse video.
   assert.deepEqual(lines.slice(5, 10), [' row 4 uptime', ' row 5 uptime', ' row 6 uptime', ' row 7 uptime', `${REVERSE}>row 8 uptime${RESET}`]);
   assert.equal(lines[10], `${'─'.repeat(80 - ' following'.length)} following`);
-  assert.equal(lines[11], ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit', 'the short form at 80 places');
+  assert.equal(lines[11], BAR_LOG, 'the whole bar at 80 places');
 });
 
 test('screenLines: the table has the focus, its bars and its selected row; the log shows no selected row', () => {
@@ -105,13 +105,6 @@ test('screenLines: the table has the focus, its bars and its selected row; the l
   assert.equal(lines.at(-1), BAR_TABLE);
   assert.ok(!lines.some((line, i) => i > 4 && line.includes(REVERSE)));
   assert.ok(!lines.some((line) => line.startsWith('>')));
-  // The bar offers s for a target that has a secret to set, when the caller says so.
-  api.canSecret = () => true;
-  lines = screenLines(api, { columns: 120, rows: 12 });
-  assert.equal(lines.at(-1), BAR_TABLE_SECRET);
-  api.canSecret = () => false;
-  assert.equal(screenLines(api, { columns: 120, rows: 12 }).at(-1), BAR_TABLE);
-  // The log bar is the same whatever canSecret says.
   api.s.focus = 'log';
   assert.equal(screenLines(api, { columns: 120, rows: 12 }).at(-1), BAR_LOG);
 });
@@ -323,17 +316,79 @@ const DIM = '\u001b[2m';
 const dim = (text) => `${DIM}${text}${RESET}`;
 const numbered = (count) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
 
-test('boxOver: rounded corners, the title in the top line, the keys in the bottom line; a text that fits has no bar and no count', () => {
+// The rows of a box from its top edge to its bottom edge, without what stands left and right of it.
+const framed = (out) => {
+  const top = out.findIndex((line) => line.includes('╭'));
+  const from = out[top].indexOf('╭');
+  const bottom = out.findIndex((line) => line.includes('╰'));
+  return out.slice(top, bottom + 1).map((line) => line.slice(from, line.lastIndexOf(line.includes('│') ? '│' : line.includes('╮') ? '╮' : '╯') + 1));
+};
+const screenOf = (columns, rows) => Array.from({ length: rows }, () => '');
+
+test('boxOver: rounded corners, the title in the top line, the keys in the bottom line; a short text leaves the rest of the box blank, with no bar and no count', () => {
   const base = Array.from({ length: 12 }, (_, i) => `base ${i}`);
   const out = boxOver(base, { title: 'web1', lines: ['one', 'two'], scroll: 0 }, { columns: 40, rows: 12 });
   assert.deepEqual(out, [
-    'base 0', 'base 1', 'base 2', 'base 3',
-    topRow('web1', 40), textRow('one', 40), textRow('two', 40), bottomRow(CLOSE_KEYS, 40),
-    'base 8', 'base 9', 'base 10', 'base 11',
+    'base 0',
+    topRow('web1', 40), textRow('one', 40), textRow('two', 40), ...Array.from({ length: 6 }, () => textRow('', 40)), bottomRow(CLOSE_KEYS, 40),
+    'base 11',
   ]);
-  assert.equal(out[4], `╭─ web1 ${'─'.repeat(31)}╮`);
-  assert.deepEqual(out.slice(4, 8).map(placesIn), [40, 40, 40, 40]);
-  assert.equal(base[4], 'base 4');
+  assert.equal(out[1], `╭─ web1 ${'─'.repeat(31)}╮`);
+  assert.ok(out.slice(1, 11).every((line) => placesIn(line) === 40));
+  assert.equal(base[1], 'base 1');
+});
+
+test('boxOver: the box is 17 rows by 72 columns for a short and for a long text, in the middle of the screen', () => {
+  const size = { columns: 100, rows: 30 };
+  for (const count of [0, 1, 15, 16, 31]) {
+    const out = boxOver(screenOf(100, 30), { title: 'web1', lines: numbered(count), scroll: 0 }, size);
+    // 28 rows between the header and the keys bar: 5 above the box, 6 below; 14 columns left of it and 14 right.
+    assert.equal(out.findIndex((line) => line.includes('╭')), 6, `${count}`);
+    assert.equal(out.findIndex((line) => line.includes('╰')), 22, `${count}`);
+    assert.ok(out.slice(6, 23).every((line) => line.startsWith(' '.repeat(14)) && placesIn(line) === 86), `${count}`);
+    const box = framed(out);
+    assert.equal(box.length, 17);
+    assert.ok(box.every((line) => placesIn(line) === 72));
+  }
+  const short = framed(boxOver(screenOf(100, 30), { title: 'web1', lines: ['one'], scroll: 0 }, size));
+  assert.deepEqual(short, [topRow('web1', 72), textRow('one', 72), ...Array.from({ length: 14 }, () => textRow('', 72)), bottomRow(CLOSE_KEYS, 72)]);
+  const long = framed(boxOver(screenOf(100, 30), { title: 'web1', lines: numbered(31), scroll: 0 }, size));
+  assert.deepEqual(long, [
+    topRow('web1', 72, '1-15 of 31'), ...numbered(15).map((line, i) => textRow(line, 72, i < 7 ? '█' : '░')), bottomRow(SCROLL_KEYS, 72),
+  ]);
+});
+
+test('boxRoom, boxScroll and boxInner: at most 15 lines of text in a box of 72 columns', () => {
+  assert.deepEqual([50, 30, 24, 19, 18, 12, 5].map((rows) => boxRoom(rows)), [15, 15, 15, 15, 14, 8, 1]);
+  assert.equal(boxScroll(Infinity, 31, 30), 16);
+  assert.equal(boxScroll(Infinity, 15, 30), 0);
+  assert.deepEqual([140, 72, 71, 20].map(boxInner), [68, 68, 67, 16]);
+  assert.equal(boxKeys(16, { columns: 100, rows: 30 }), SCROLL_KEYS);
+  assert.equal(boxKeys(15, { columns: 100, rows: 30 }), CLOSE_KEYS);
+});
+
+test('boxOver: a smaller terminal makes the box smaller, and below 20 columns or 5 rows there is none', () => {
+  const shape = (columns, rows) => {
+    const out = boxOver(screenOf(columns, rows), { title: 't', lines: ['x'], scroll: 0 }, { columns, rows });
+    const box = out.some((line) => line.includes('╭')) ? framed(out) : [];
+    return [box.length, box.length === 0 ? 0 : placesIn(box[0])];
+  };
+  assert.deepEqual(shape(100, 30), [17, 72]);
+  assert.deepEqual(shape(80, 24), [17, 72]);
+  assert.deepEqual(shape(60, 12), [10, 60]);
+  assert.deepEqual(shape(30, 8), [6, 30]);
+  assert.deepEqual(shape(20, 5), [3, 20]);
+  assert.deepEqual(shape(19, 30), [0, 0]);
+  assert.deepEqual(shape(100, 4), [0, 0]);
+});
+
+test('boxOver: the box of a is as high as its text and as wide as it is told, as before', () => {
+  const lines = ['Web page:', '  http://127.0.0.1:52144/#k=4fa9', '', 'This machine:'];
+  const out = boxOver(screenOf(120, 30), {
+    title: 'Connect an agent', lines, scroll: 0, width: 100, close: 'a', grows: true,
+  }, { columns: 120, rows: 30 });
+  assert.deepEqual(framed(out), [topRow('Connect an agent', 100), ...lines.map((line) => textRow(line, 100)), bottomRow('a or Esc close', 100)]);
+  assert.equal(out.findIndex((line) => line.includes('╭')), 12);
 });
 
 test('boxOver: a text longer than the box has a bar in the right edge and the place in the top line', () => {
@@ -402,26 +457,27 @@ test('boxOver: as many rows above the box as below it, one more below when they 
     assert.equal(out.length, rows);
     return [out.findIndex((line) => line.startsWith('╭')), rows - 1 - out.findIndex((line) => line.startsWith('╰'))];
   };
-  assert.deepEqual(place(2, 12), [4, 4]);
-  assert.deepEqual(place(3, 12), [3, 4]);
-  assert.deepEqual(place(7, 12), [1, 2]);
-  assert.deepEqual(place(8, 12), [1, 1]);
-  // The header and the keys bar stay in sight, however long the text is.
+  assert.deepEqual(place(2, 19), [1, 1]);
+  assert.deepEqual(place(2, 20), [1, 2]);
+  assert.deepEqual(place(2, 21), [2, 2]);
+  assert.deepEqual(place(50, 24), [3, 4]);
+  // The header and the keys bar stay in sight in a small window.
   assert.deepEqual(place(50, 12), [1, 1]);
 });
 
-test('boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 100 wide', () => {
+test('boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 72 wide', () => {
   const row = `${REVERSE}>${'b'.repeat(119)}${RESET}`;
   const base = [`\u001b[32mUP\u001b[0m header`, row, row, row, row, '', `${KEY}q${RESET} quit`];
   const out = boxOver(base, { title: 't', lines: ['x'], scroll: 0 }, { columns: 120, rows: 7, color: true });
-  const side = dim(`${'b'.repeat(10)}`);
+  const left = dim(`>${'b'.repeat(23)}`);
+  const side = dim(`${'b'.repeat(24)}`);
   assert.deepEqual(out, [
     dim('UP header'),
-    dim(`>${'b'.repeat(119)}`),
-    `${dim(`>${'b'.repeat(9)}`)}${topRow('t', 100)}${side}`,
-    `${dim(`>${'b'.repeat(9)}`)}${textRow('x', 100)}${side}`,
-    `${dim(`>${'b'.repeat(9)}`)}${bottomRow(CLOSE_KEYS, 100)}${side}`,
-    '',
+    `${left}${topRow('t', 72)}${side}`,
+    `${left}${textRow('x', 72)}${side}`,
+    `${left}${textRow('', 72)}${side}`,
+    `${left}${textRow('', 72)}${side}`,
+    `${' '.repeat(24)}${bottomRow(CLOSE_KEYS, 72)}${' '.repeat(24)}`,
     dim('q quit'),
   ]);
   // Rows that the screen behind does not have are blank beside the box.
@@ -429,14 +485,14 @@ test('boxOver with colour: the screen behind is dimmed, without its own codes, a
   // Without colour nothing is dimmed, and the rows of the box have blanks beside it.
   const plain = boxOver(base, { title: 't', lines: ['x'], scroll: 0 }, { columns: 120, rows: 7 });
   assert.equal(plain[0], base[0]);
-  assert.equal(plain[2], `${' '.repeat(10)}${topRow('t', 100)}`);
+  assert.equal(plain[1], `${' '.repeat(24)}${topRow('t', 72)}`);
 });
 
 test('boxOver: wide signs keep the edges of the box in their places, in the text and behind the box', () => {
   const wide = '\u4e2d'.repeat(60);
   const base = [wide, wide, `a${wide}`, `a${wide}`, wide];
-  const out = boxOver(base, { title: '\u4e2d', lines: ['\u4e2d'.repeat(48), 'e\ufe0f'], scroll: 0 }, { columns: 102, rows: 6, color: true });
-  for (const line of out.slice(1, 5)) assert.equal(widthOf(line.split(DIM).join('')), 102, JSON.stringify(line));
+  const out = boxOver(base, { title: '\u4e2d', lines: ['\u4e2d'.repeat(34), 'e\ufe0f'], scroll: 0 }, { columns: 74, rows: 6, color: true });
+  for (const line of out.slice(1, 5)) assert.equal(widthOf(line.split(DIM).join('')), 74, JSON.stringify(line));
   assert.ok(out[1].startsWith(' ╭─ \u4e2d '), out[1]);
   // A wide sign that the edge of the box would cut is a blank there; no emoji form sign is left, which a terminal may draw wider.
   assert.ok(out[2].startsWith(`${dim('a')}│ `), out[2]);
@@ -444,44 +500,46 @@ test('boxOver: wide signs keep the edges of the box in their places, in the text
   assert.ok(!out.join('').includes('\ufe0f'));
 });
 
-test('the keys bars: v view and a agent in all three, and the box has its own keys', () => {
-  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit');
-  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit');
+test('the keys bars: ? more stands before q quit, h, a, r and s are in the box of ?, and a box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  v view  tab switch  t hide table  ? more  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit');
   assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
-test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
-  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit');
-  // Narrower than the short form: h hist, then tab, so that every key still shows.
-  assert.equal(barOf(79, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab switch  t table  q quit');
-  assert.equal(barOf(77, { color: false }), barOf(79, { color: false }));
-  assert.equal(barOf(76, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab  t table  q quit');
-  assert.equal(barOf(70, { color: false }), barOf(76, { color: false }));
-  assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
-  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit');
-  assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
-  assert.ok(barOf(80).endsWith(`${cyan('t')} table  ${red('q')} quit`));
+test('a window too narrow for a keys bar gets its short form, so that every key fits: the log bar from 61 places, the table bar from 41', () => {
+  const short = ' ↑↓  v view  / search  f follow  tab switch  t table  ? more  q quit';
+  const shortest = ' ↑↓  v view  / search  f follow  tab  t table  ? more  q quit';
+  assert.equal(barOf(80, { color: false }), BAR_LOG);
+  assert.equal(barOf(79, { color: false }), short);
+  assert.equal(barOf(68, { color: false }), short);
+  assert.equal(barOf(67, { color: false }), shortest);
+  assert.equal(barOf(61, { color: false }), shortest);
+  assert.ok(barOf(60, { color: false }).endsWith('q qu…'), barOf(60, { color: false }));
+  assert.equal(barOf(60, { color: false, focus: 'table' }), BAR_TABLE);
+  assert.equal(barOf(59, { color: false, focus: 'table' }), ' ↑↓  v view  tab switch  t table  ? more  q quit');
+  assert.equal(barOf(47, { color: false, focus: 'table' }), ' ↑↓  v view  tab  t table  ? more  q quit');
+  assert.equal(barOf(41, { color: false, focus: 'table' }), ' ↑↓  v view  tab  t table  ? more  q quit');
+  assert.ok(barOf(40, { color: false, focus: 'table' }).endsWith('…'));
+  assert.ok(barOf(61).endsWith(`${cyan('?')} more  ${red('q')} quit`));
 });
 
 const cyan = (key) => `${KEY}${key}${RESET}`;
 const red = (key) => `${QUIT_KEY}${key}${RESET}`;
-function barOf(columns, { color = true, focus = 'log', secret = false, mode = null, note = '' } = {}) {
+function barOf(columns, { color = true, focus = 'log', mode = null, note = '' } = {}) {
   const api = makeState({ label: 'default', color });
   Object.assign(api.s, { focus, mode, note });
-  api.canSecret = () => secret;
   return screenLines(api, { columns, rows: 8 }).at(-1);
 }
 
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('h')} history  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('f')} follow  ${cyan('tab')} switch  ${cyan('t')} hide table  ${cyan('?')} more  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${cyan('?')} more  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
   // The controller gives the words that the box itself shows.
   assert.equal(barOf(100, { mode: { type: 'box', keys: ' v or Esc close' } }), ` ${cyan('v')} or ${cyan('Esc')} close`);
+  assert.equal(barOf(100, { mode: { type: 'box', keys: ' ? or Esc close' } }), ` ${cyan('?')} or ${cyan('Esc')} close`);
   assert.equal(barOf(101, { color: false }), BAR_LOG);
   assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
 });
@@ -543,13 +601,16 @@ test('screenLines: the selected target is on the screen in a window of any heigh
   }
 });
 
-test('popupWidth: that of the box of v, wider when a line needs it, never wider than the window', () => {
+test('popupWidth: 100 places, wider when a line needs it, never wider than the window', () => {
   const lines = (places) => ['x', 'y'.repeat(places)];
   assert.equal(popupWidth(lines(10), 80), 80);
   assert.equal(popupWidth(lines(10), 120), 100);
   assert.equal(popupWidth(lines(96), 120), 100);
   assert.equal(popupWidth(lines(97), 120), 101);
   assert.equal(popupWidth(lines(200), 120), 120);
+  // The box of ? has no least width: it is as wide as its longest line.
+  assert.equal(popupWidth(lines(30), 120, 0), 34);
+  assert.equal(popupWidth(lines(30), 25, 0), 25);
 });
 
 test('boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key', () => {
@@ -560,7 +621,7 @@ test('boxOver and boxKeys: a box with its own width and closing key, and a bar t
   assert.equal(boxKeys(20, { columns: 24, rows: 8 }, 'a', 24), 'a or Esc close');
   const base = Array.from({ length: 8 }, () => '');
   const out = boxOver(base, {
-    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a',
+    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a', grows: true,
   }, size);
   assert.equal(out[2], `     ${topRow('t', 110)}`);
   assert.equal(out[4], `     ${bottomRow('a or Esc close', 110)}`);
@@ -664,7 +725,7 @@ test('a hidden table and a screen without targets have the plain line', () => {
   assert.equal(screenLines(build(), { columns: 40, rows: 8 })[1], '─'.repeat(40));
 });
 
-const PRIVATE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}]/u;
+const PRIVATE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 const ofKind = (kinds) => kinds.map((kind, i) => ({ target: `t${i + 1}`, kind, description: 'd' }));
 
 test('every kind of ksproxy declares the glyph of its logo, and the ports of the owner have one', () => {

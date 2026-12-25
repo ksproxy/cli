@@ -2,8 +2,8 @@ import { logFields, ruleShown, sanitizeForTerminal } from '../audit.js';
 import { idOf } from '../log-format.js';
 import { fieldsOf, rulesOf } from '../web/fields.js';
 
-// The text of the two boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
-// log (v in the log) and the box of a target (v in the table). Every text is cleaned here. A box shows never the answer of
+// The text of the boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
+// log (v in the log), the box of a target (v in the table) and the box of the key ?. Every text is cleaned here. A box shows never the answer of
 // a call (the log does not keep it), never a connection and never a secret.
 
 const clean = (text) => sanitizeForTerminal(String(text ?? ''));
@@ -73,4 +73,21 @@ export function targetBox(target, item) {
     }
   }
   return { title: `${clean(target.kind)}  ${clean(target.name)}`, lines };
+}
+
+// The box of the key ?: the keys that the keys bar does not name, a line for each, in the order of `lines`. keys are those
+// of its lines: the box does what they do from the screen. reconnect says that a target of the table is selected, secret
+// that it waits for a secret that can be typed.
+export function moreBox({ reconnect, secret }) {
+  const shown = [
+    ['h', 'history', 'earlier runs'],
+    ['a', 'agent', 'connect an agent'],
+    ...(reconnect ? [['r', 'reconnect', 'the selected target']] : []),
+    ...(secret ? [['s', 'secret', 'type the missing secret']] : []),
+  ];
+  return {
+    title: 'more',
+    keys: shown.map(([key]) => key),
+    lines: shown.map(([key, name, what]) => `${key}  ${name.padEnd(11)}${what}`),
+  };
 }

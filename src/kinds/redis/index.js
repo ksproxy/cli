@@ -13,6 +13,7 @@ import {
   commandRefusal, matchCommandNamed, normalizeWords, readCommand, regexRuleCase, regexRuleNeeds, regexRuleWord,
 } from './words.js';
 import { withUri } from './connection.js';
+import { ICONS } from '../../icons.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
 // The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.
@@ -113,7 +114,7 @@ export default withUri({
   key: 'redis',
   flag: 'redis',
   label: 'rds',
-  glyph: '\u{E76D}',
+  glyph: ICONS.rds,
   word: 'redis',
   noun: 'redis target',
   countNoun: 'redis target(s)',
