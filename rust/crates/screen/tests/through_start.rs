@@ -4,6 +4,10 @@
 // openpty and the settings of a terminal are libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[cfg(target_os = "linux")]
 #[path = "../../start/tests/support/auth.rs"]
 mod auth;
@@ -156,7 +160,7 @@ static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 impl World {
     fn new(inventory: &Value) -> World {
         let next = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/ksc-{}-{next}", std::process::id()));
+        let dir = PathBuf::from(format!("/tmp/ksc-{}-{next}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("c")).expect("the folders");
         let dir = dir.canonicalize().expect("its real path");

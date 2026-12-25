@@ -3,6 +3,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -128,7 +132,7 @@ pub struct World {
 
 impl World {
     pub fn new(name: &str, inventory: &Value, shop: bool) -> World {
-        let dir = PathBuf::from(format!("/tmp/kscb-{}-{name}", std::process::id()));
+        let dir = PathBuf::from(format!("/tmp/kscb-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("c/projects")).expect("the folders");
         let dir = dir.canonicalize().expect("its real path");

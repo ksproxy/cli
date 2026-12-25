@@ -1,6 +1,10 @@
 //! The earlier rows of the key `h`: the cases of `earlierRows` of test/start-screen-history.test.js. The lines are those
 //! that Node writes. Times are local ones, so that the text is the same in every time zone.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -63,7 +67,7 @@ impl World {
     fn new() -> World {
         static NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("ksp-history-{}-{number}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-history-{}-{number}", tmp_names::tag()));
         std::fs::create_dir_all(&dir).expect("a folder");
         let env = Env::from([("KSPROXY_STATE_DIR".to_owned(), dir.to_str().expect("text").to_owned())]);
         World { dir, env }

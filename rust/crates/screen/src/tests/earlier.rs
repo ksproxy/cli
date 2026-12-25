@@ -1,6 +1,10 @@
 //! The cases of the key h of test/start-screen-history.test.js. Those that give the screen its earlier rows as
 //! `history::earlier_rows` does need no file; the others write a log file.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::sync::atomic::AtomicUsize;
 
 use ksp_base::{paths, time};
@@ -22,7 +26,7 @@ fn at(day: i64, hour: i64, minute: i64, second: i64) -> String {
 fn folder() -> String {
     static MADE: AtomicUsize = AtomicUsize::new(0);
     let number = MADE.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("ksp-screen-h-{}-{number}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-screen-h-{}-{number}", tmp_names::tag()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).expect("a folder");
     dir.to_string_lossy().into_owned()
