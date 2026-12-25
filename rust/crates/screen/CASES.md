@@ -284,11 +284,11 @@ Keys, pastes, rows, resizes (1 to 60 rows, 10 to 300 columns), questions and 0 t
 | start --interactive through startMany: the screen opens once, q then y stops it | **Root** `ksproxy/tests/start_interactive.rs`: through_start_many_the_screen_opens_once_and_q_then_y_stops |
 | a terminal that cannot be used makes start end with the reason and exit 1 | tests::a_terminal_that_cannot_be_opened_is_an_error (on a real terminal raw mode cannot be made to fail; the exit of `start` is that of `ksp-start`) |
 | what start tells the screen: the validated target of a name it has, nothing for one it has not, and the reconnect handle | **Root** `ksproxy/tests/start_interactive.rs`: the_screen_has_the_target_and_the_command_for_this_machine (what of it shows on the screen; the calls themselves are of `ksp-start`) |
-| start -i --view of a named project: a shows the address of its page, the command for this project and the expose line, and ended once the page has ended | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_view_and_the_lines_of_a_named_project; `ended`: tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open |
-| start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_every_project_and_no_token; `ended`: tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open |
+| start -i --view of a named project: a shows the address of its page, the command for this project and the expose line, and ended once the page has ended | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_page_of_view_and_the_lines_of_a_named_project; `ended`: the same test |
+| start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_page_of_every_project_and_no_token; `ended`: the same test |
 | start --view of one project tells the screen the address of the page, and ended once the page ends by itself | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open (the screen takes `Connect::Web` and `WebEnded`; that `start` sends them is of `ksp-start`) |
-| start -i of a list of projects and of the default: a shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
-| start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them | **Root**, not written: waits for the leaves `history` and `log` |
+| start -i of a list of projects and of the default: a shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
+| start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them | **Root** `ksproxy/tests/start_interactive.rs`: h_shows_the_earlier_rows_of_the_log_written_with_v (**waits** for the leaves `history` and `log`) |
 
 ## secret-texts.test.js (its screen part)
 

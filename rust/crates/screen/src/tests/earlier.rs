@@ -33,6 +33,13 @@ struct World {
     env: Env,
 }
 
+impl Drop for World {
+    fn drop(&mut self) {
+        let dir = self.env.get("KSPROXY_STATE_DIR");
+        dir.map(std::fs::remove_dir_all);
+    }
+}
+
 struct Want {
     columns: usize,
     rows: usize,
