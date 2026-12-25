@@ -115,6 +115,8 @@ impl World {
 
 fn screen_of(mut session: Session) -> String {
     session.wait_for("the full screen", |text| text.contains(FULL));
+    // The screen writes this before it sets raw mode: a Ctrl-C typed in between would be lost.
+    session.wait_for_raw();
     session.press("\u{3}");
     let written = session.written.clone();
     assert_eq!(session.end(), 0);
@@ -197,6 +199,21 @@ impl Session {
             let waiting = after_end < 100 && started.elapsed() < DEADLINE;
             assert!(waiting, "no {what}: {:?}", self.text());
             std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn wait_for_raw(&self) {
+        let started = Instant::now();
+        loop {
+            // SAFETY: a termios of zeroes is a valid value, and tcgetattr writes it.
+            let mut modes: libc::termios = unsafe { std::mem::zeroed() };
+            // SAFETY: the descriptor of the terminal is open, and the modes are written into a value of the right type.
+            let read = unsafe { libc::tcgetattr(self.own.as_raw_fd(), &raw mut modes) };
+            if read == 0 && modes.c_lflag & libc::ICANON == 0 {
+                return;
+            }
+            assert!(started.elapsed() < DEADLINE, "no raw mode: {:?}", self.text());
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
