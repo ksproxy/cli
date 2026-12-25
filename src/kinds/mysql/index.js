@@ -253,6 +253,7 @@ export default sqlServiceKind({
   key: 'mysql',
   flag: 'mysql',
   label: 'my',
+  glyph: '\u{E704}',
   word: 'mysql',
   noun: 'mysql target',
   countNoun: 'mysql target(s)',

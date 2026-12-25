@@ -29,7 +29,7 @@ Every command and option of `ksproxy`, the columns of the log and `--log-format`
 | `ksproxy token`, `ksproxy token revoke` | The network token's dates, and revoking it. |
 | `ksproxy secrets`, `ksproxy secrets set NAME [VALUE \| --from-file PATH]`, `ksproxy secrets forget NAME` | List (in a terminal with a hint of each value, or the size of one with several lines), set (typed hidden, read from a file, or given as VALUE, which then stays in your shell history) and forget the credentials that the store remembers ([SECRETS.md](SECRETS.md#the-command-ksproxy-secrets)). |
 | `ksproxy mcp` | The MCP server. Your agent starts it. `--project NAME` serves one project, `--all-projects` every project that runs. |
-| `ksproxy mcp-template claude`, `ksproxy mcp-template json` | Print the line that adds ksproxy to Claude Code, or the `mcpServers` JSON for another agent. `--project NAME` or `--all-projects`. |
+| `ksproxy mcp-template claude` (or `codex`, `gemini`, `cline`), `ksproxy mcp-template json` | Print the line that adds ksproxy to that program, or the `mcpServers` JSON for another one. `--project NAME` or `--all-projects`. [AGENTS.md](AGENTS.md) has the steps for each program. |
 
 > [!NOTE]
 > Every command but `token` and `secrets` takes `--project NAME`. `start`, `doctor`, `validate`, `portforward`, `expose`, `mcp` and `mcp-template` also take `--all-projects`, in place of `--project`.
@@ -77,7 +77,7 @@ pg    shop-db     OK        user: plain; password: bash, not run (start and doct
    - ssh may ask for a password in that terminal, or, with `credentials.password` on the ssh target, take a saved one. A key is still the better way ([ssh.md](kinds/ssh.md#a-saved-password)).
    - A value can also come from a file, a command of your password manager, or be typed once in that terminal, hidden, and remembered in a private encrypted store ([SECRETS.md](SECRETS.md#the-four-sources)).
 4. **If it fails, run `ksproxy doctor`** with the same arguments, but without `--log-format` and `--portforward` ([DOCTOR.md](DOCTOR.md)).
-5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code, `ksproxy mcp-template claude` prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp` (with the program file, `claude mcp add ksproxy -- <path to ksproxy> mcp`), that you can copy or pipe to your shell. For every other agent, `ksproxy mcp-template json` prints the `mcpServers` JSON.
+5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code, `ksproxy mcp-template claude` prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp` (with the program file, `claude mcp add ksproxy -- <path to ksproxy> mcp`), that you can copy or pipe to your shell. For Codex CLI, Gemini CLI or Cline, use `codex`, `gemini` or `cline` in place of `claude`. For every other agent, `ksproxy mcp-template json` prints the `mcpServers` JSON ([AGENTS.md](AGENTS.md)).
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([SESSION-AND-LOG.md](SESSION-AND-LOG.md)).
 
 **`--view`.** `ksproxy start --all --view` prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it ends with `start` ([WEB-PAGE.md](WEB-PAGE.md)).

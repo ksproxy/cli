@@ -4,6 +4,8 @@ import { makeState } from '../src/start-screen/state.js';
 import {
   screenLines, tableLines, boxOver, boxKeys, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
+import * as audit from '../src/audit.js';
+import { KINDS } from '../src/kinds/index.js';
 
 const widthOf = (line) => placesIn(line.split(REVERSE).join('').split(RESET).join(''));
 const plain = (line) => line.split(REVERSE).join('').split(RESET).join('');
@@ -14,6 +16,11 @@ function build({ targets = [], rows = [], label = 'default' } = {}) {
   for (const [i, text] of rows.entries()) api.addRow({ id: i + 1, text: ` ${text}`, project: null });
   return api;
 }
+// The logo of a kind before its letters in the list of targets: a glyph of a Nerd Font, one cell, then one blank cell.
+const LOGOS = {
+  ssh: '\u{E8B1}', kube: '\u{E81D}', loc: '\u{EA85}', http: '\u{F059F}', es: '\u{E7CA}', mq: '\u{E882}', pg: '\u{E76E}', my: '\u{E704}', sqlt: '\u{E7C4}', ora: '\u{E859}', cass: '\u{E789}', ms: '\u{E82E}', rds: '\u{E76D}', mgo: '\u{E7A4}', kfk: '\u{E72E}', mcp: '\u{F0FD8}', fwd: '\u{F04E1}',
+};
+const SSH = LOGOS.ssh;
 const WEB = { target: 'web1', kind: 'ssh', description: 'web box' };
 const DB = { target: 'db1', kind: 'postgres', description: '' };
 
@@ -47,10 +54,10 @@ test('tableLines: header, one row per target, columns as wide as their longest t
   api.applyEntry({ event: 'target_skipped', target: 'bastion1', kind: 'ssh', message: 'no key' }, null);
   const lines = tableLines(api.s.targets, 1, 80);
   assert.deepEqual(lines, [
-    ' KIND      STATUS    NAME      DESCRIPTION  ALLOWED',
-    ' ssh       UP        web1      web box      2 allowed',
-    `${REVERSE}>postgres  DOWN      db1${RESET}`,
-    ' ssh       SKIPPED   bastion1               no key',
+    ' KIND         STATUS    NAME      DESCRIPTION  ALLOWED',
+    ` ${SSH}  ssh       UP        web1      web box      2 allowed`,
+    `${REVERSE}>   postgres  DOWN      db1${RESET}`,
+    ` ${SSH}  ssh       SKIPPED   bastion1               no key`,
   ]);
   // Nothing selected: no marker, no reverse video.
   assert.deepEqual(tableLines(api.s.targets, -1, 80).filter((line) => line.includes('>') || line.includes(REVERSE)), []);
@@ -59,7 +66,7 @@ test('tableLines: header, one row per target, columns as wide as their longest t
 test('tableLines: without any description the column is left out; long names are cut; rows are cut at the columns', () => {
   const api = build({ targets: [{ target: 'n'.repeat(60), kind: 'ssh', description: '' }] });
   const lines = tableLines(api.s.targets, 0, 200);
-  assert.equal(lines[0], ' KIND  STATUS    NAME                                      ALLOWED');
+  assert.equal(lines[0], ' KIND    STATUS    NAME                                      ALLOWED');
   assert.ok(lines[1].includes(`${'n'.repeat(39)}…`));
   assert.ok(!lines[0].includes('DESCRIPTION'));
   const long = build({ targets: [{ target: 'web1', kind: 'ssh', description: 'd'.repeat(80) }] });
@@ -68,7 +75,7 @@ test('tableLines: without any description the column is left out; long names are
   for (const line of tableLines(long.s.targets, 0, 30)) assert.ok(widthOf(line) <= 30, line);
   // A status that is not known yet is empty; the last column is the text, else the count.
   const fresh = build({ targets: [WEB] });
-  assert.equal(tableLines(fresh.s.targets, -1, 80)[1], ' ssh             web1  web box');
+  assert.equal(tableLines(fresh.s.targets, -1, 80)[1], ` ${SSH}  ssh            web1  web box`);
 });
 
 test('screenLines: header, table, divider, the last rows of the log, right-hand divider and the bar of the log', () => {
@@ -78,10 +85,10 @@ test('screenLines: header, table, divider, the last rows of the log, right-hand 
   const lines = screenLines(api, { columns: 80, rows: 12 });
   assert.equal(lines.length, 12);
   assert.equal(lines[0], ' ksproxy  default  running  2 targets: 1 up, 1 down');
-  assert.equal(lines[1], ' KIND      STATUS    NAME  DESCRIPTION  ALLOWED');
-  assert.equal(lines[2], ' ssh       UP        web1  web box      2 allowed');
-  assert.equal(lines[3], ' postgres  DOWN      db1');
-  assert.equal(lines[4], '─'.repeat(80));
+  assert.equal(lines[1], ' KIND         STATUS    NAME  DESCRIPTION  ALLOWED');
+  assert.equal(lines[2], ` ${SSH}  ssh       UP        web1  web box      2 allowed`);
+  assert.equal(lines[3], '    postgres  DOWN      db1');
+  assert.equal(lines[4], ` 1 up · 1 down ${'─'.repeat(65)}`);
   // The log has the room that is left: the selected row is the newest, with > and reverse video.
   assert.deepEqual(lines.slice(5, 10), [' row 4 uptime', ' row 5 uptime', ' row 6 uptime', ' row 7 uptime', `${REVERSE}>row 8 uptime${RESET}`]);
   assert.equal(lines[10], `${'─'.repeat(80 - ' following'.length)} following`);
@@ -93,8 +100,8 @@ test('screenLines: the table has the focus, its bars and its selected row; the l
   api.s.focus = 'table';
   api.s.tableSel = 1;
   let lines = screenLines(api, { columns: 120, rows: 12 });
-  assert.equal(lines[2], ' ssh                 web1  web box');
-  assert.ok(lines[3].startsWith(`${REVERSE}>postgres`));
+  assert.equal(lines[2], ` ${SSH}  ssh                 web1  web box`);
+  assert.ok(lines[3].startsWith(`${REVERSE}>   postgres`));
   assert.equal(lines.at(-1), BAR_TABLE);
   assert.ok(!lines.some((line, i) => i > 4 && line.includes(REVERSE)));
   assert.ok(!lines.some((line) => line.startsWith('>')));
@@ -156,18 +163,18 @@ const listAt = (count, rows, { selected = 0, columns = 60, focus = 'table' } = {
 };
 const countLine = (text, columns) => `${text}${'─'.repeat(columns - placesIn(text))}`;
 
-test('screenLines: more than 10 targets show 10 rows, with a bar in the last column and the count in the divider', () => {
+test('screenLines: more than 10 targets show 10 rows, with a bar in the last column and the range in the divider', () => {
   const lines = listAt(23, 40, { selected: 11 });
   const list = listRows(lines);
   assert.deepEqual(list.map(lastWord), many(23).slice(2, 12).map((t) => t.target));
   // The window of 3-12 of 23: the thumb is 4 rows, below the top and above the bottom.
   assert.deepEqual(list.map((line) => line.at(-1)), [...'░████░░░░░']);
   for (const line of list) assert.equal(widthOf(line), 60);
-  assert.equal(lines[12], countLine(' 3-12 of 23 ', 60));
+  assert.equal(lines[12], countLine(' 3-12 of 23 · 0 up · 0 down ', 60));
   assert.ok(!lines.some((line) => line.includes('more targets')));
   assert.ok(!lines[1].includes('░') && !lines[1].includes('█'), 'no bar on the header');
   // The bar stands outside the reverse video of the selected row, which is as long as without a bar.
-  assert.equal(list[9], `${REVERSE}>ssh             web12${RESET}${' '.repeat(60 - '>ssh             web12'.length - 1)}░`);
+  assert.equal(list[9], `${REVERSE}>${SSH}  ssh            web12${RESET}${' '.repeat(60 - '>G  ssh            web12'.length - 1)}░`);
 });
 
 test('screenLines: the thumb of the list touches the top at the first row and the bottom at the last', () => {
@@ -176,12 +183,12 @@ test('screenLines: the thumb of the list touches the top at the first row and th
   assert.equal(bar(22), '░░░░░░████');
 });
 
-test('screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and a plain divider', () => {
+test('screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and no range in the divider', () => {
   for (const count of [1, 8, 10]) {
     const lines = listAt(count, 40);
     assert.equal(listRows(lines).length, count);
     assert.ok(!lines.join('').includes('░') && !lines.join('').includes('█'));
-    assert.equal(lines[2 + count], '─'.repeat(60));
+    assert.equal(lines[2 + count], countLine(' 0 up · 0 down ', 60));
   }
   assert.equal(listRows(listAt(11, 40)).length, 10);
 });
@@ -197,7 +204,7 @@ test('screenLines: the list takes at most half of the rows, and scrolls with its
   const lines = listAt(9, 20, { selected: 8 });
   assert.deepEqual(listRows(lines).map(lastWord), many(9).slice(1).map((t) => t.target));
   assert.equal(listRows(lines).at(-1).at(-1), '█');
-  assert.equal(lines[10], countLine(' 2-9 of 9 ', 60));
+  assert.equal(lines[10], countLine(' 2-9 of 9 · 0 up · 0 down ', 60));
 });
 
 test('screenLines: a row is cut one place earlier so that the bar does not cover its text', () => {
@@ -227,10 +234,10 @@ test('screenLines: a list that grows while the screen runs keeps the selection i
   assert.equal(listRows(screenLines(api, { columns: 60, rows: 40 })).length, 10);
   api.setTargets([{ target: 'db1', kind: 'pg', description: '' }]);
   const lines = screenLines(api, { columns: 60, rows: 40 });
-  assert.ok(listRows(lines).at(-1).startsWith(`${REVERSE}>ssh`));
-  assert.equal(lines[12], countLine(' 1-10 of 11 ', 60));
+  assert.ok(listRows(lines).at(-1).startsWith(`${REVERSE}>${SSH}  ssh`));
+  assert.equal(lines[12], countLine(' 1-10 of 11 · 0 up · 0 down ', 60));
   // A smaller window: fewer rows, the selection still among them.
-  assert.ok(listRows(screenLines(api, { columns: 60, rows: 12 })).at(-1).startsWith(`${REVERSE}>ssh`));
+  assert.ok(listRows(screenLines(api, { columns: 60, rows: 12 })).at(-1).startsWith(`${REVERSE}>${SSH}  ssh`));
 });
 
 test('screenLines: the log scrolls to keep the selected row, with its > and reverse video', () => {
@@ -520,11 +527,11 @@ test('screenLines: the columns are as wide as the longest text of all targets, s
     api.s.tableSel = selected;
     return screenLines(api, { columns: 100, rows: 40 })[1];
   };
-  assert.equal(header(0), ' KIND      STATUS    NAME              DESCRIPTION           ALLOWED');
+  assert.equal(header(0), ' KIND         STATUS    NAME              DESCRIPTION           ALLOWED');
   assert.equal(header(14), header(0));
   api.s.tableSel = 0;
   const first = listRows(screenLines(api, { columns: 100, rows: 40 }))[0];
-  assert.ok(plain(first).startsWith('>ssh                 web1  '), first);
+  assert.ok(plain(first).startsWith(`>${SSH}  ssh                 web1  `), first);
 });
 
 test('screenLines: the selected target is on the screen in a window of any height that shows a target', () => {
@@ -558,4 +565,158 @@ test('boxOver and boxKeys: a box with its own width and closing key, and a bar t
   assert.equal(out[2], `     ${topRow('t', 110)}`);
   assert.equal(out[4], `     ${bottomRow('a or Esc close', 110)}`);
   assert.equal(barOf(100, { mode: { type: 'box', keys: ' a or Esc close' } }), ` ${cyan('a')} or ${cyan('Esc')} close`);
+});
+
+// The line under the list: the counts of the targets that are up and down, after the range of a list that scrolls.
+const ANSI = /\u001b\[[0-9;]*m/g;
+const stripped = (line) => line.replace(ANSI, '');
+const GREEN = '\u001b[32m';
+const RED = '\u001b[31m';
+// A screen of `count` targets of which the first `down` are DOWN and all others UP.
+function counted({
+  count = 23, down = 2, columns = 80, rows = 30, color = false, selected = 11,
+} = {}) {
+  const api = makeState({ label: 'default', color });
+  api.setTargets(many(count));
+  for (let i = 0; i < count; i += 1) api.applyEntry({ event: i < down ? 'target_down' : 'target_up', target: `web${i + 1}` }, null);
+  api.focusNext();
+  api.s.tableSel = Math.min(selected, count - 1);
+  const size = Math.min(count, 10);
+  return { api, lines: () => screenLines(api, { columns, rows }), under: () => screenLines(api, { columns, rows })[2 + size] };
+}
+
+test('the line under a list that scrolls: the range, then the counts of up and down', () => {
+  assert.equal(counted().under(), countLine(' 3-12 of 23 · 21 up · 2 down ', 80));
+});
+
+test('the line under a list that fits: the counts without a range, both also when 0', () => {
+  assert.equal(counted({ count: 3, down: 1, selected: 0 }).under(), countLine(' 2 up · 1 down ', 80));
+  assert.equal(counted({ count: 3, down: 0, selected: 0 }).under(), countLine(' 3 up · 0 down ', 80));
+  assert.equal(counted({ count: 3, down: 3, selected: 0 }).under(), countLine(' 0 up · 3 down ', 80));
+});
+
+test('the line under the list counts as the top line does: skipped, opening and warn are neither up nor down', () => {
+  const api = build({ targets: many(6) });
+  for (const [i, event] of ['target_up', 'target_down', 'target_skipped', 'target_opening', 'target_warn'].entries()) {
+    api.applyEntry({ event, target: `web${i + 1}`, message: 'x' }, null);
+  }
+  const lines = screenLines(api, { columns: 100, rows: 30 });
+  assert.equal(lines[0], ' ksproxy  default  running  6 targets: 1 up, 1 down, 1 skipped, 1 with a warning, 1 opening');
+  assert.equal(lines[8], countLine(' 1 up · 1 down ', 100));
+});
+
+test('the counts under the list follow a target that goes down and comes back', () => {
+  const { api, under } = counted({ count: 3, down: 0, selected: 0 });
+  api.applyEntry({ event: 'target_down', target: 'web2', message: 'gone' }, null);
+  assert.equal(under(), countLine(' 2 up · 1 down ', 80));
+  api.applyEntry({ event: 'target_recovered', target: 'web2' }, null);
+  assert.equal(under(), countLine(' 3 up · 0 down ', 80));
+});
+
+test('a narrow window: the up count goes first, then the range, the down count stays longest, then it is cut', () => {
+  const at = (columns) => counted({ columns }).under();
+  assert.equal(at(29), ' 3-12 of 23 · 21 up · 2 down ');
+  assert.equal(at(28), countLine(' 3-12 of 23 · 2 down ', 28));
+  assert.equal(at(21), ' 3-12 of 23 · 2 down ');
+  assert.equal(at(20), countLine(' 2 down ', 20));
+  assert.equal(at(8), ' 2 down ');
+  assert.equal(at(7), ' 2 dow…');
+  const fits = (columns) => counted({
+    count: 3, down: 1, selected: 0, columns,
+  }).under();
+  assert.equal(fits(15), ' 2 up · 1 down ');
+  assert.equal(fits(14), countLine(' 1 down ', 14));
+});
+
+test('with colour: up in green and down in red when above 0, else plain, the same text', () => {
+  assert.equal(counted({ color: true }).under(), ` 3-12 of 23 · ${GREEN}21 up${RESET} · ${RED}2 down${RESET} ${'─'.repeat(51)}`);
+  assert.equal(counted({
+    count: 3, down: 0, selected: 0, color: true,
+  }).under(), ` ${GREEN}3 up${RESET} · 0 down ${'─'.repeat(65)}`);
+  assert.equal(counted({
+    count: 3, down: 3, selected: 0, color: true,
+  }).under(), ` 0 up · ${RED}3 down${RESET} ${'─'.repeat(65)}`);
+  assert.equal(counted({ columns: 28, color: true }).under(), ` 3-12 of 23 · ${RED}2 down${RESET} ${'─'.repeat(7)}`);
+  // A count that the cut touched stays plain.
+  assert.equal(counted({ columns: 7, color: true }).under(), ' 2 dow…');
+});
+
+test('the line under the list is never wider than the columns, from 10 to 140, and the same text with and without colour', () => {
+  for (let columns = 10; columns <= 140; columns += 1) {
+    for (const [count, down, selected] of [[23, 2, 11], [23, 23, 22], [23, 0, 0], [3, 1, 0]]) {
+      const plainLine = counted({
+        count, down, selected, columns,
+      }).under();
+      const painted = counted({
+        count, down, selected, columns, color: true,
+      }).under();
+      assert.equal(placesIn(plainLine), columns, `${columns}: ${plainLine}`);
+      assert.equal(stripped(painted), plainLine, `${columns}`);
+      assert.ok(plainLine.includes(`${down} down`) || columns < 10, `${columns}: ${plainLine}`);
+    }
+  }
+});
+
+test('a hidden table and a screen without targets have the plain line', () => {
+  const { api, lines } = counted();
+  api.toggleTable();
+  assert.equal(lines()[1], '─'.repeat(80));
+  assert.equal(screenLines(build(), { columns: 40, rows: 8 })[1], '─'.repeat(40));
+});
+
+const PRIVATE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}]/u;
+const ofKind = (kinds) => kinds.map((kind, i) => ({ target: `t${i + 1}`, kind, description: 'd' }));
+
+test('every kind of ksproxy declares the glyph of its logo, and the ports of the owner have one', () => {
+  const declared = [...KINDS.map((kind) => [kind.label, kind.glyph]), [audit.PORT_KIND, audit.PORT_GLYPH]];
+  // A command target is a program that you name, so its kind has no logo.
+  assert.deepEqual(declared.filter(([, glyph]) => glyph === undefined).map(([label]) => label), ['cmd']);
+  assert.deepEqual(Object.fromEntries(declared.filter(([, glyph]) => glyph !== undefined)), LOGOS);
+  for (const glyph of Object.values(LOGOS)) assert.equal(placesIn(glyph), 1);
+});
+
+test('tableLines: the logo, a blank, a space and the letters; a kind you define has three blanks before the letters', () => {
+  const api = build({ targets: ofKind(['ssh', 'kube', 'cmd', 'fwd']) });
+  assert.deepEqual(tableLines(api.s.targets, -1, 80), [
+    ' KIND     STATUS    NAME  DESCRIPTION  ALLOWED',
+    ` ${LOGOS.ssh}  ssh             t1    d`,
+    ` ${LOGOS.kube}  kube            t2    d`,
+    '    cmd             t3    d',
+    ` ${LOGOS.fwd}  fwd             t4    d`,
+  ]);
+});
+
+test('tableLines: the column of a kind you define stands in line also when no kind in the list has a logo', () => {
+  const api = build({ targets: ofKind(['cmd']) });
+  assert.equal(tableLines(api.s.targets, -1, 80)[1], '    cmd            t1    d');
+});
+
+test('tableLines with colour: the status keeps its colour after a logo of two code units', () => {
+  const api = build({ targets: ofKind(['http', 'ssh', 'mcp']) });
+  for (const [target, event] of [['t1', 'target_up'], ['t2', 'target_down'], ['t3', 'target_up']]) api.applyEntry({ event, target }, null);
+  const lines = tableLines(api.s.targets, -1, 80, true);
+  assert.equal(lines[1], ` ${LOGOS.http}  http  ${GREEN}UP${RESET}        t1    d`);
+  assert.equal(lines[2], ` ${LOGOS.ssh}  ssh   ${RED}DOWN${RESET}      t2    d`);
+  assert.equal(lines[3], ` ${LOGOS.mcp}  mcp   ${GREEN}UP${RESET}        t3    d`);
+});
+
+test('screenLines: the logos stand only in the list of targets, also without colour, and no line is too wide', () => {
+  const kinds = [...Object.keys(LOGOS), 'cmd'];
+  for (const count of [0, 1, 3, 10, 11, 23]) {
+    const api = build({ targets: Array.from({ length: count }, (_, i) => ({ target: `target${i + 1}`, kind: kinds[i % kinds.length], description: 'a long description of it' })), rows: ['10:00:00  ssh  web1  ok'] });
+    for (let i = 0; i < count; i += 1) api.applyEntry({ event: i % 3 === 0 ? 'target_down' : 'target_up', target: `target${i + 1}` }, null);
+    api.s.focus = 'table';
+    api.s.tableSel = Math.floor(count / 2);
+    for (let columns = 10; columns <= 140; columns += 1) {
+      for (const color of [false, true]) {
+        api.s.color = color;
+        const lines = screenLines(api, { columns, rows: 30 });
+        for (const line of lines) assert.ok(placesIn(stripped(line)) <= columns, `${count} targets, ${columns}: ${line}`);
+        const withLogo = lines.filter((line) => PRIVATE.test(line)).length;
+        // At 10 columns or more every row in view keeps its logo.
+        assert.equal(withLogo, lines.slice(2, 2 + Math.min(count, 10)).filter((line) => PRIVATE.test(line)).length);
+        if (count > 0) assert.ok(PRIVATE.test(lines[2]));
+      }
+    }
+  }
 });

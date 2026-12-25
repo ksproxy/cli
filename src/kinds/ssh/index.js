@@ -441,6 +441,7 @@ export default {
   key: 'ssh',
   flag: 'ssh',
   label: 'ssh',
+  glyph: '\u{E8B1}',
   word: 'ssh',
   noun: 'ssh server',
   countNoun: 'server(s)',

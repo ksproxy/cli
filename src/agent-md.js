@@ -23,12 +23,31 @@ export function shellWord(word) {
   return /^[A-Za-z0-9_\-./:@%+=,]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
-// The command that adds the MCP server to Claude Code: of one project, with the words of mcpConfig, or with everyProject
-// the one entry for every project. That one is added at user scope, so that it serves in any folder. Each word is
-// quoted for the shell. This is the one line of ksproxy mcp-template claude.
-export function claudeCommand(nodePath, binPath, { project = null, everyProject = false } = {}) {
+// How each agent program with an add command of its own is told to add the MCP server: words are the quoted words that
+// start it. Claude Code and Gemini CLI add to one folder, so the entry for every project is added at user scope, to
+// serve in any folder. Codex CLI and Cline add for the user in every case.
+const ADD_COMMANDS = {
+  claude: (words, everyProject) => `claude mcp add ${everyProject ? '-s user ' : ''}ksproxy -- ${words}`,
+  codex: (words) => `codex mcp add ksproxy -- ${words}`,
+  // No -- here: gemini takes every word after the program as its arguments.
+  gemini: (words, everyProject) => `gemini mcp add ${everyProject ? '-s user ' : ''}ksproxy ${words}`,
+  cline: (words) => `cline mcp add ksproxy --yes -- ${words}`,
+};
+
+// The names of those programs, as ksproxy mcp-template takes them.
+export const ADD_AGENTS = Object.keys(ADD_COMMANDS);
+
+// The command that adds the MCP server to the program agent, one of ADD_AGENTS: of one project, with the words of
+// mcpConfig, or with everyProject the one entry for every project. Each word is quoted for the shell. This is the one
+// line of ksproxy mcp-template AGENT.
+export function agentCommand(agent, nodePath, binPath, { project = null, everyProject = false } = {}) {
   const words = [nodePath, ...serverArgs(binPath, project, everyProject)].map(shellWord).join(' ');
-  return `claude mcp add ${everyProject ? '-s user ' : ''}ksproxy -- ${words}`;
+  return ADD_COMMANDS[agent](words, everyProject);
+}
+
+// The command for Claude Code, which the web page mirrors.
+export function claudeCommand(nodePath, binPath, which) {
+  return agentCommand('claude', nodePath, binPath, which);
 }
 
 // The hint at the end of start: the command that prints the line for the agent, for one project (null is the default

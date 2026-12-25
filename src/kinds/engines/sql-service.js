@@ -589,6 +589,7 @@ export function sqlServiceKind(given) {
     key,
     flag: spec.flag,
     label: spec.label,
+    glyph: spec.glyph,
     word: spec.word,
     noun: spec.noun,
     countNoun: spec.countNoun,

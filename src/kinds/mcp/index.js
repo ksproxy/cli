@@ -595,6 +595,7 @@ function agentLines(target) {
 export default {
   key: 'mcp',
   label: 'mcp',
+  glyph: '\u{F0FD8}',
   word: 'mcp',
   noun: 'MCP server',
   countNoun: 'MCP server(s)',
