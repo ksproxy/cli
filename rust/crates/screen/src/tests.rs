@@ -130,6 +130,10 @@ struct Setup {
     state_dir: Option<String>,
     // When this start began, in milliseconds since 1970.
     began: i64,
+    label: &'static str,
+    several: bool,
+    serves: &'static str,
+    verbose: bool,
 }
 
 impl Default for Setup {
@@ -141,6 +145,10 @@ impl Default for Setup {
             env: vec![("NO_COLOR", "1")],
             state_dir: None,
             began: 0,
+            label: "default",
+            several: false,
+            serves: "--all",
+            verbose: false,
         }
     }
 }
@@ -199,10 +207,10 @@ impl Setup {
                 clock: Box::new(move || Duration::from_millis(time.load(Ordering::SeqCst))),
                 kinds: Arc::new(ksp_kinds::all()),
                 env,
-                label: "default".into(),
-                several: false,
-                serves: "--all".into(),
-                verbose: false,
+                label: self.label.into(),
+                several: self.several,
+                serves: self.serves.into(),
+                verbose: self.verbose,
                 began: self.began,
             },
             |_| (Box::new(rows.clone()), real.clone()),
@@ -2776,4 +2784,5 @@ async fn the_box_of_a_row_of_the_log_short_with_no_bar() {
     assert_eq!(box_rows(&w), expected);
 }
 
+mod beside;
 mod earlier;

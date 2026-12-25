@@ -543,6 +543,51 @@ async fn a_project_that_registers_again_keeps_its_place() {
     assert_eq!(projects, [None, Some("shop")]);
 }
 
+#[tokio::test]
+async fn h_twice_with_no_draw_between_gives_the_same_screen() {
+    let mut w = long(27, 200);
+    w.key(&vec![Key::Up; 30]);
+    w.key(&[const { Key::Down }; 5]);
+    let before = w.w.lines.clone();
+    w.w.core().on_key(Key::Sign('h'));
+    w.w.core().put_history(numbered_old(300));
+    w.typed("h");
+    assert_eq!(w.w.lines, before);
+}
+
+#[tokio::test]
+async fn after_h_the_window_moves_only_as_the_selection_needs() {
+    let mut w = long(27, 200);
+    w.h_with(|| numbered_old(300));
+    let mark = |w: &World| w.plain().iter().position(|line| line.contains("earlier runs above"));
+    let at = mark(&w);
+    w.key(&[Key::Up, Key::Up]);
+    assert_eq!(mark(&w), at);
+}
+
+#[tokio::test]
+async fn search_and_the_box_see_a_command_past_the_width_of_the_window() {
+    let mut w = world_of(Want::default());
+    w.open();
+    let command = format!("echo {} tailword", "x".repeat(400));
+    w.h_with(|| {
+        vec![Earlier {
+            line: format!("2026-12-22 10:00:00  ssh   web1    ok  {command}"),
+            entry: object(call_at(&at(22, 10, 0, 0), json!({"command": command.clone()}))),
+            project: None,
+        }]
+    });
+    w.typed("/tailword");
+    w.key(&[Key::Enter]);
+    assert!(
+        w.divider().ends_with(" search \"tailword\": 1 of 1 lines"),
+        "{}",
+        w.divider()
+    );
+    w.key(&[Key::Up, Key::Sign('v')]);
+    assert!(w.text().contains("tailword"));
+}
+
 // The cases below read log files: they wait for `history::earlier_rows` and `log_read::last_rows`.
 
 #[tokio::test]

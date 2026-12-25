@@ -1,4 +1,4 @@
-//! `start -i` beside Node 0.29.0: each version on a real terminal of its own, with the same keys, and what both show is
+//! `start -i` beside Node 0.30.0: each version on a real terminal of its own, with the same keys, and what both show is
 //! compared cell by cell. `ksproxy` in Rust has no command line yet, so a process of this test does what `commands` does
 //! for `start -i`. Without Node 24 on the machine, or without src/, nothing is compared.
 
@@ -407,8 +407,8 @@ fn the_page_of_c_with_view() {
     }
     beside_with("view", &two_servers(), false, &["--view"], |run| {
         run.until("2 targets: 2 up");
-        run.press("c", "back to the screen");
-        run.picture("the page with the address");
+        run.press("a", "a or Esc close");
+        run.picture("the box with the address");
         // The page ends on its own: its process is the one child of this start that stays.
         let pid = run.session.child.id().to_string();
         let env: Env = std::env::vars().collect();
@@ -418,8 +418,8 @@ fn the_page_of_c_with_view() {
             .expect("pkill");
         assert!(killed.success(), "no page process");
         std::thread::sleep(std::time::Duration::from_secs(1));
-        run.press("\rc", "ended");
-        run.picture("the page after it ended");
+        run.until("ended");
+        run.picture("the box after the page ended");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });
