@@ -310,7 +310,7 @@ for (const [name, make] of [
     assert.equal(w.bottom(), ' no earlier rows in the log');
     assert.deepEqual(w.lines().slice(0, -1), before);
     w.key('down');
-    assert.ok(w.bottom().includes('h history'));
+    assert.ok(w.bottom().includes('? more'));
   });
 }
 

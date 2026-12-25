@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The box of `v` in `start --interactive` has one size:** 72 columns wide with 15 lines of text, smaller in a small terminal. A short text leaves the rest blank; a longer one scrolls inside. See [the box](docs/START-INTERACTIVE.md#the-box).
+- **`?` opens a box of more keys in `start --interactive`:** `history`, `agent`, `reconnect` and `secret` left the keys bar for it, and `? more` stands there. `h`, `a`, `r` and `s` still work from the screen. See [the box of more](docs/START-INTERACTIVE.md#the-box-of-more).
 
 ## [0.31.1] - 2026-12-25
 

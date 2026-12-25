@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, boxKeys, boxRoom, boxScroll, boxInner, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
+  screenLines, tableLines, boxOver, boxKeys, boxRoom, boxScroll, boxInner, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 import * as audit from '../src/audit.js';
 import { KINDS } from '../src/kinds/index.js';
@@ -92,7 +92,7 @@ test('screenLines: header, table, divider, the last rows of the log, right-hand 
   // The log has the room that is left: the selected row is the newest, with > and reverse video.
   assert.deepEqual(lines.slice(5, 10), [' row 4 uptime', ' row 5 uptime', ' row 6 uptime', ' row 7 uptime', `${REVERSE}>row 8 uptime${RESET}`]);
   assert.equal(lines[10], `${'─'.repeat(80 - ' following'.length)} following`);
-  assert.equal(lines[11], ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit', 'the short form at 80 places');
+  assert.equal(lines[11], BAR_LOG, 'the whole bar at 80 places');
 });
 
 test('screenLines: the table has the focus, its bars and its selected row; the log shows no selected row', () => {
@@ -105,13 +105,6 @@ test('screenLines: the table has the focus, its bars and its selected row; the l
   assert.equal(lines.at(-1), BAR_TABLE);
   assert.ok(!lines.some((line, i) => i > 4 && line.includes(REVERSE)));
   assert.ok(!lines.some((line) => line.startsWith('>')));
-  // The bar offers s for a target that has a secret to set, when the caller says so.
-  api.canSecret = () => true;
-  lines = screenLines(api, { columns: 120, rows: 12 });
-  assert.equal(lines.at(-1), BAR_TABLE_SECRET);
-  api.canSecret = () => false;
-  assert.equal(screenLines(api, { columns: 120, rows: 12 }).at(-1), BAR_TABLE);
-  // The log bar is the same whatever canSecret says.
   api.s.focus = 'log';
   assert.equal(screenLines(api, { columns: 120, rows: 12 }).at(-1), BAR_LOG);
 });
@@ -510,44 +503,46 @@ test('boxOver: wide signs keep the edges of the box in their places, in the text
   assert.ok(!out.join('').includes('\ufe0f'));
 });
 
-test('the keys bars: v view and a agent in all three, and the box has its own keys', () => {
-  assert.equal(BAR_TABLE, ' ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit');
-  assert.equal(BAR_TABLE_SECRET, ' ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit');
-  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit');
+test('the keys bars: ? more stands before q quit, h, a, r and s are in the box of ?, and a box has its own keys', () => {
+  assert.equal(BAR_TABLE, ' ↑↓ select  v view  tab switch  t hide table  ? more  q quit');
+  assert.equal(BAR_LOG, ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit');
   assert.equal(BAR_BOX, ' ↑↓ PgUp PgDn scroll · v or Esc close');
 });
 
-test('a window too narrow for a keys bar gets its short form, so that every key fits in 80 places', () => {
-  assert.equal(barOf(80, { color: false }), ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit');
-  // Narrower than the short form: h hist, then tab, so that every key still shows.
-  assert.equal(barOf(79, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab switch  t table  q quit');
-  assert.equal(barOf(77, { color: false }), barOf(79, { color: false }));
-  assert.equal(barOf(76, { color: false }), ' ↑↓  v view  / search  h hist  f follow  a agent  tab  t table  q quit');
-  assert.equal(barOf(70, { color: false }), barOf(76, { color: false }));
-  assert.equal(barOf(80, { color: false, focus: 'table' }), BAR_TABLE);
-  assert.equal(barOf(80, { color: false, focus: 'table', secret: true }), ' ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit');
-  assert.equal(barOf(placesIn(BAR_LOG), { color: false }), BAR_LOG);
-  assert.ok(barOf(80).endsWith(`${cyan('t')} table  ${red('q')} quit`));
+test('a window too narrow for a keys bar gets its short form, so that every key fits: the log bar from 61 places, the table bar from 41', () => {
+  const short = ' ↑↓  v view  / search  f follow  tab switch  t table  ? more  q quit';
+  const shortest = ' ↑↓  v view  / search  f follow  tab  t table  ? more  q quit';
+  assert.equal(barOf(80, { color: false }), BAR_LOG);
+  assert.equal(barOf(79, { color: false }), short);
+  assert.equal(barOf(68, { color: false }), short);
+  assert.equal(barOf(67, { color: false }), shortest);
+  assert.equal(barOf(61, { color: false }), shortest);
+  assert.ok(barOf(60, { color: false }).endsWith('q qu…'), barOf(60, { color: false }));
+  assert.equal(barOf(60, { color: false, focus: 'table' }), BAR_TABLE);
+  assert.equal(barOf(59, { color: false, focus: 'table' }), ' ↑↓  v view  tab switch  t table  ? more  q quit');
+  assert.equal(barOf(47, { color: false, focus: 'table' }), ' ↑↓  v view  tab  t table  ? more  q quit');
+  assert.equal(barOf(41, { color: false, focus: 'table' }), ' ↑↓  v view  tab  t table  ? more  q quit');
+  assert.ok(barOf(40, { color: false, focus: 'table' }).endsWith('…'));
+  assert.ok(barOf(61).endsWith(`${cyan('?')} more  ${red('q')} quit`));
 });
 
 const cyan = (key) => `${KEY}${key}${RESET}`;
 const red = (key) => `${QUIT_KEY}${key}${RESET}`;
-function barOf(columns, { color = true, focus = 'log', secret = false, mode = null, note = '' } = {}) {
+function barOf(columns, { color = true, focus = 'log', mode = null, note = '' } = {}) {
   const api = makeState({ label: 'default', color });
   Object.assign(api.s, { focus, mode, note });
-  api.canSecret = () => secret;
   return screenLines(api, { columns, rows: 8 }).at(-1);
 }
 
 test('screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text', () => {
   assert.equal(KEY, '\u001b[1;36m');
   assert.equal(QUIT_KEY, '\u001b[1;31m');
-  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('h')} history  ${cyan('f')} follow  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
-  assert.equal(barOf(100, { focus: 'table', secret: true }), ` ${cyan('↑↓')} select  ${cyan('r')} reconnect  ${cyan('s')} secret  ${cyan('v')} view  ${cyan('a')} agent  ${cyan('tab')} switch  ${cyan('t')} hide table  ${red('q')} quit`);
+  assert.equal(barOf(100), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('/')} search  ${cyan('f')} follow  ${cyan('tab')} switch  ${cyan('t')} hide table  ${cyan('?')} more  ${red('q')} quit`);
+  assert.equal(barOf(100, { focus: 'table' }), ` ${cyan('↑↓')} select  ${cyan('v')} view  ${cyan('tab')} switch  ${cyan('t')} hide table  ${cyan('?')} more  ${red('q')} quit`);
   assert.equal(barOf(100, { mode: { type: 'box' } }), ` ${cyan('↑↓')} ${cyan('PgUp')} ${cyan('PgDn')} scroll · ${cyan('v')} or ${cyan('Esc')} close`);
   // The controller gives the words that the box itself shows.
   assert.equal(barOf(100, { mode: { type: 'box', keys: ' v or Esc close' } }), ` ${cyan('v')} or ${cyan('Esc')} close`);
+  assert.equal(barOf(100, { mode: { type: 'box', keys: ' ? or Esc close' } }), ` ${cyan('?')} or ${cyan('Esc')} close`);
   assert.equal(barOf(101, { color: false }), BAR_LOG);
   assert.equal(barOf(100, { color: false, mode: { type: 'box' } }), BAR_BOX);
 });
@@ -616,6 +611,9 @@ test('popupWidth: 100 places, wider when a line needs it, never wider than the w
   assert.equal(popupWidth(lines(96), 120), 100);
   assert.equal(popupWidth(lines(97), 120), 101);
   assert.equal(popupWidth(lines(200), 120), 120);
+  // The box of ? has no least width: it is as wide as its longest line.
+  assert.equal(popupWidth(lines(30), 120, 0), 34);
+  assert.equal(popupWidth(lines(30), 25, 0), 25);
 });
 
 test('boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key', () => {

@@ -152,7 +152,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit',
+    ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 
@@ -167,18 +167,14 @@ test('a row longer than the window is cut with an ellipsis, and the screen redra
   assert.ok(world.text().includes('does not fit the window'));
 });
 
-test('tab moves the selection between the table and the log, each with its bar; the secret key shows only for a missing secret', () => {
+test('tab moves the selection between the table and the log, each with its bar', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.key('tab');
-  assert.ok(world.text().includes('↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit'));
+  assert.ok(world.text().includes('↑↓ select  v view  tab switch  t hide table  ? more  q quit'));
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100000}  ssh`)));
   world.key('down');
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100006}  pg`)));
-  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
-  world.clock.flush();
-  world.key('tab', 'tab');
-  assert.ok(world.text().includes('r reconnect  s secret  v view'));
   world.key('tab');
   assert.ok(world.text().includes('/ search'));
 });
@@ -285,7 +281,7 @@ test('search: only rows that contain the text, any case, over the whole row, wit
   assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
   world.key('enter');
   assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
-  assert.ok(world.text().includes('↑↓  v view'));
+  assert.ok(world.text().includes('v view  / search'));
   world.row(3, call(), '14:20:02  ssh   web1    ok  0.4s  PUSHFILE again');
   assert.ok(world.text().includes('search "pushfile": 2 of 3 lines'));
   world.key('up');
@@ -321,9 +317,9 @@ test('/# goes to the newest row whose id starts with the characters typed, and s
   assert.ok(world.text().includes('no row with an id that starts with 3f9a2'));
   // Esc leaves, and Enter on # alone does nothing.
   world.key('/', '#', '8', 'esc');
-  assert.ok(world.text().includes('↑↓  v view'));
+  assert.ok(world.text().includes('v view  / search'));
   world.key('/', '#', 'enter');
-  assert.ok(world.text().includes('↑↓  v view'));
+  assert.ok(world.text().includes('v view  / search'));
   assert.match(selectedLine(world), /f9a1c0b .*uptime/);
   // The most that an id shows: 8 characters; more are not taken.
   world.key('/', '#', ...'3f9ab000'.split(''), '7', 'enter');
@@ -964,7 +960,7 @@ test('v closes the box of a row and the box of a target, as esc does, and the bo
   ready(world);
   world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
   const bottom = () => world.lines().at(-1);
-  for (const [focus, bar] of [[[], '↑↓  v view  / search'], [['tab'], '↑↓ select  r reconnect  v view']]) {
+  for (const [focus, bar] of [[[], '↑↓ select  v view  / search'], [['tab'], '↑↓ select  v view  tab']]) {
     world.key(...focus);
     for (const close of ['v', 'esc']) {
       world.key('v');
@@ -1122,6 +1118,164 @@ test('the box of a: rows that come meanwhile are on the screen after it, a quest
   world.key('a', 'ctrl-c');
   assert.equal(stopped, 1);
   assert.equal(world.term.state, 'closed');
+});
+
+// The box of the key ?: the keys that the bar does not name.
+const skipped = (world) => {
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.clock.flush();
+};
+const moreWorld = (options = {}) => {
+  const world = fixture({ targets: TARGETS, ...options });
+  world.register();
+  ready(world);
+  return world;
+};
+const boxed = (world) => boxRows(world).map((line) => line.trim());
+const HISTORY = 'h  history    earlier runs';
+const AGENT = 'a  agent      connect an agent';
+const RECONNECT = 'r  reconnect  the selected target';
+const SECRET = 's  secret     type the missing secret';
+const settle = async (world) => {
+  await new Promise((resolve) => { setImmediate(resolve); });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+};
+
+test('? in the log opens the box more in the middle, dimmed behind, with h and a; ? and Esc close it with nothing done', () => {
+  const world = moreWorld({ env: {} });
+  const before = world.text();
+  for (const close of ['?', 'esc']) {
+    world.key('?');
+    assert.deepEqual(boxRows(world).map((line) => /[╭│╰].*[╮│╯]/.exec(line)[0]), [
+      `╭─ more ${'─'.repeat(25)}╮`,
+      '│ h  history    earlier runs     │',
+      '│ a  agent      connect an agent │',
+      `╰─ ? or Esc close ${'─'.repeat(15)}╯`,
+    ]);
+    assert.ok(world.lines()[0].startsWith('\u001b[2m'));
+    assert.equal(world.lines().at(-1).replace(/\u001b\[[0-9;]*m/g, ''), ' ? or Esc close');
+    world.key(close);
+    assert.equal(world.text(), before);
+  }
+  assert.deepEqual(world.sent, []);
+});
+
+test('the box of ? is as wide as its longest line, in the middle of the screen', () => {
+  const world = moreWorld({ rows: 24 });
+  world.key('?');
+  const rows = world.lines();
+  const top = rows.findIndex((line) => line.includes('╭'));
+  assert.equal(top, 10);
+  assert.equal(rows[top].indexOf('╭'), (80 - 34) / 2);
+  assert.deepEqual(boxed(world), [
+    `╭─ more ${'─'.repeat(25)}╮`, `│ ${HISTORY.padEnd(30)} │`, `│ ${AGENT.padEnd(30)} │`, `╰─ ? or Esc close ${'─'.repeat(15)}╯`,
+  ]);
+});
+
+test('the box of ? in the table names r, and s only for a target that waits for a secret', () => {
+  const world = moreWorld();
+  const names = () => boxBody(world).map((line) => line.trimEnd());
+  world.key('tab', '?');
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT]);
+  world.key('esc');
+  skipped(world);
+  world.key('down', '?');
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT, SECRET]);
+  assert.equal(placesIn(boxed(world)[0]), placesIn(SECRET) + 4);
+  // The box follows the target while it is open.
+  world.screen.rows.record({ entry: up('db1', 'pg', '1 rule'), project: null });
+  world.clock.flush();
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT]);
+});
+
+test('h, a and r in the box of ? close it and do what the key does from the screen', () => {
+  const world = moreWorld();
+  world.key('?');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+  world.key('h');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('no earlier rows in the log'));
+  world.key('?', 'a');
+  assert.ok(boxRows(world)[0].includes('Connect an agent'));
+  world.key('a', 'tab', '?', 'r');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('web1 is up: reconnect? y/n'));
+  world.key('y');
+  assert.deepEqual(world.sent, ['web1']);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1', message: 'down' }, project: null });
+  world.key('?', 'r');
+  assert.deepEqual(world.sent, ['web1', 'web1']);
+});
+
+test('s in the box of ? closes it and asks for the secret, as s does from the screen', async () => {
+  const world = moreWorld();
+  skipped(world);
+  world.key('tab', 'down', '?');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+  world.key('s');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('DB_PASSWORD (typed hidden): '));
+  world.key('x', 'enter');
+  await settle(world);
+  assert.deepEqual(world.stored, [['secret', 'DB_PASSWORD', 'x']]);
+});
+
+test('any other key in the box of ? is nothing, r and s too while the box does not name them', () => {
+  const world = moreWorld();
+  world.key('?');
+  const open = world.text();
+  world.key('r', 's', 'v', 'c', 'q', 'n', 'y', 't', 'f', '/', 'tab', 'enter', 'space', 'up', 'down', 'pagedown', 'end', { paste: 'ha?' });
+  assert.equal(world.text(), open);
+  world.key('esc', 'tab', '?');
+  const inTable = world.text();
+  world.key('s', 'down');
+  assert.equal(world.text(), inTable);
+  assert.deepEqual(world.sent, []);
+});
+
+test('? does nothing in another box or a question, and is a letter where text is typed', async () => {
+  const world = moreWorld();
+  world.row(1, call(), 'row one');
+  for (const key of ['v', 'a']) {
+    world.key(key);
+    const open = world.text();
+    world.key('?');
+    assert.equal(world.text(), open);
+    world.key('esc');
+  }
+  world.key('q', '?');
+  assert.ok(!world.text().includes('╭'));
+  world.key('/', '?');
+  assert.ok(world.text().includes(' / ?▌'));
+  world.key('esc');
+  const answer = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  world.key('?', 'enter');
+  assert.deepEqual(await answer, { value: '?' });
+});
+
+test('the box of ? in a small window: smaller, its lines cut with …, scrolled when it is too low, none below 20 by 5', () => {
+  const size = (world, columns, rows) => {
+    world.term.size = { columns, rows };
+    world.term.handlers.onResize(world.term.size);
+    world.clock.flush();
+  };
+  const world = moreWorld();
+  world.key('?');
+  size(world, 24, 16);
+  assert.deepEqual(boxBody(world), ['h  history    earli…', 'a  agent      conne…']);
+  assert.equal(placesIn(boxRows(world)[0]), 24);
+  size(world, 80, 5);
+  assert.ok(boxRows(world)[0].includes(' 1-1 of 2 '));
+  assert.ok(boxRows(world).at(-1).includes('╰─ ↑↓ scroll · ? or Esc close ─'));
+  world.key('down');
+  assert.ok(boxRows(world)[0].includes(' 2-2 of 2 '));
+  size(world, 19, 16);
+  assert.ok(!world.text().includes('╭'));
+  world.key('?');
+  size(world, 80, 16);
+  assert.ok(!world.text().includes('╭'));
 });
 
 // A target whose rules are longer than the box of a screen of 24 rows.
