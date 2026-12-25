@@ -764,6 +764,10 @@ fn set_handler(signal: i32, handler: libc::sighandler_t) {
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
@@ -771,7 +775,7 @@ mod tests {
     use std::process::{Child, Command, Stdio};
 
     fn new_env(name: &str) -> Env {
-        let dir = std::env::temp_dir().join(format!("ksp-started-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-started-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         Env::from([("KSPROXY_STATE_DIR".into(), dir.join("st").to_str().unwrap().into())])

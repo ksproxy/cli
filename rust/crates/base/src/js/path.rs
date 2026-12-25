@@ -162,6 +162,10 @@ fn segments(path: &str, absolute: bool) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use serde_json::Value;
 
@@ -229,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_working_folder_that_is_gone_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("ksp-path-gone-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-path-gone-{}", tmp_names::tag()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["js::path::tests::helper_without_a_folder", "--exact"])

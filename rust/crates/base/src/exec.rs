@@ -824,6 +824,10 @@ async fn run_program(file: &str, args: &[&str], mut options: Options<'_>) -> Ran
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers;
     use crate::session::{pid_gone, signal};
@@ -882,7 +886,7 @@ mod tests {
     // test/local-exec.test.js: the folder of a program.
     #[tokio::test]
     async fn a_program_starts_in_its_folder_or_in_that_of_ksproxy() {
-        let dir = std::env::temp_dir().join(format!("ksp-exec-cwd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-exec-cwd-{}", tmp_names::tag()));
         std::fs::create_dir_all(&dir).unwrap();
         let dir = std::fs::canonicalize(&dir).unwrap();
         let env = minimal_env(
@@ -1372,7 +1376,7 @@ mod tests {
     #[tokio::test]
     async fn standard_error_goes_to_a_file() {
         let env = env();
-        let file = std::env::temp_dir().join(format!("ksp-exec-{}-err", std::process::id()));
+        let file = std::env::temp_dir().join(format!("ksp-exec-{}-err", tmp_names::tag()));
         std::fs::write(&file, "before ").unwrap();
         let file = file.to_str().unwrap();
         let ran = script(
@@ -1404,7 +1408,7 @@ mod tests {
     #[tokio::test]
     async fn a_run_that_is_dropped_leaves_nothing() {
         let env = env();
-        let file = std::env::temp_dir().join(format!("ksp-exec-{}-pid", std::process::id()));
+        let file = std::env::temp_dir().join(format!("ksp-exec-{}-pid", tmp_names::tag()));
         let line = format!("echo $$ > {}; exec sleep 30", file.display());
         let dropped = tokio::time::timeout(Duration::from_millis(2000), script(&line, Options::new(&env))).await;
         assert!(dropped.is_err());
@@ -1455,7 +1459,7 @@ mod tests {
     fn a_run_that_the_runtime_drops_leaves_nothing_below_it() {
         for round in 0..8 {
             let env = env();
-            let file = std::env::temp_dir().join(format!("ksp-exec-{}-below-{round}", std::process::id()));
+            let file = std::env::temp_dir().join(format!("ksp-exec-{}-below-{round}", tmp_names::tag()));
             std::fs::remove_file(&file).ok();
             let line = format!("sleep 25 >/dev/null 2>&1 & echo $! > {}; wait", file.display());
             let runtime = tokio::runtime::Builder::new_multi_thread()

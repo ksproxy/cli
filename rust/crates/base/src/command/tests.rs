@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::answers;
 use serde_json::Value;
@@ -12,7 +16,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ksp-command-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-command-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(dir.join("home")).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();

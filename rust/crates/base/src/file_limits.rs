@@ -480,6 +480,10 @@ fn url_paths(word: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers::{self, Thrown};
     use serde_json::Value;
@@ -493,7 +497,7 @@ mod tests {
     }
 
     fn world(name: &str, state: &str) -> World {
-        let dir = std::env::temp_dir().join(format!("ksp-limits-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-limits-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(dir.join("proj")).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();

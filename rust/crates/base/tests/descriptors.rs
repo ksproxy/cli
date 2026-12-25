@@ -1,5 +1,9 @@
 // Starting programs with many descriptors open and under load. A test binary of its own: it raises a limit of the
 // process and fills its table of descriptors.
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec};
 use std::net::ToSocketAddrs;
 use std::os::fd::AsRawFd;
@@ -55,7 +59,7 @@ fn a_program_gets_none_of_thousands_of_descriptors() {
 #[test]
 fn a_program_that_cannot_start_says_why() {
     let _turn = turn();
-    let file = std::env::temp_dir().join(format!("ksp-no-x-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("ksp-no-x-{}", tmp_names::tag()));
     std::fs::write(&file, "#!/bin/sh\n").unwrap();
     let no_x = file.to_str().unwrap().to_owned();
     let env = Env::new();

@@ -78,6 +78,10 @@ pub fn read_limited_file(file: &str, pipes: bool, max_bytes: u64) -> Result<Vec<
 // test/trust.test.js: readLimitedFile
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use std::io::Write;
     use std::os::fd::AsRawFd;
@@ -90,7 +94,7 @@ mod tests {
 
     #[test]
     fn only_a_regular_file_is_read_and_only_up_to_the_limit() {
-        let dir = std::env::temp_dir().join(format!("ksp-trust-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-trust-{}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.to_str().unwrap();
@@ -150,7 +154,7 @@ mod tests {
     fn the_read_stops_past_the_limit_whatever_size_the_file_says_and_the_file_is_closed() {
         assert_eq!(std::fs::metadata("/proc/self/maps").unwrap().len(), 0);
         assert_eq!(read("/proc/self/maps", false, 10), Err("is larger than 10 B".into()));
-        let file = std::env::temp_dir().join(format!("ksp-trust-closed-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("ksp-trust-closed-{}", tmp_names::tag()));
         std::fs::write(&file, "0123456789ab").unwrap();
         let file = std::fs::canonicalize(file).unwrap();
         let open = || {

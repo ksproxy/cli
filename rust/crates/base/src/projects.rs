@@ -127,11 +127,15 @@ pub fn live_sessions(env: &Env) -> Vec<LiveSession> {
 // test/projects.test.js
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use std::os::unix::fs::symlink;
 
     fn world(name: &str) -> (String, Env) {
-        let dir = std::env::temp_dir().join(format!("ksp-projects-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-projects-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
