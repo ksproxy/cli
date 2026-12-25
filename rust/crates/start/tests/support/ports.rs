@@ -6,10 +6,12 @@
 #![allow(dead_code)]
 
 use std::fs::{File, OpenOptions, Permissions};
-use std::net::TcpListener;
+use std::io::ErrorKind;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 const FIRST: u32 = 20000;
 const COUNT: u32 = 12000;
@@ -37,13 +39,21 @@ pub fn free_port() -> u16 {
         while claimed.next < claimed.end {
             let port = u16::try_from(claimed.next).expect("a port");
             claimed.next += 1;
-            // Something else of this machine may listen on it.
-            if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            if nobody_listens(port) {
                 return port;
             }
         }
         claim(&mut claimed);
     }
+}
+
+// Whether nothing else of this machine listens at it. Asked by a connection, never by listening there for a moment: a
+// child that another thread forks in that moment holds the listening socket until it becomes its program, and the port
+// stays taken until then.
+fn nobody_listens(port: u16) -> bool {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let asked = TcpStream::connect_timeout(&address, Duration::from_secs(1));
+    matches!(asked, Err(error) if error.kind() == ErrorKind::ConnectionRefused)
 }
 
 // Locks a block that no other program holds, and no other copy of this file in this program.
@@ -77,6 +87,19 @@ pub fn lock_block(path: &str) -> Option<File> {
     let file = made.or_else(|_| File::open(path)).ok()?;
     // SAFETY: flock takes a number and a flag; the descriptor is open.
     (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(file)
+}
+
+/// A listener at a port whose last holder has just closed it. A child that another thread started just before that may
+/// hold the socket a moment longer, until it has become its program.
+pub fn once_free(port: u16) -> TcpListener {
+    let began = Instant::now();
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return listener,
+            Err(error) => assert!(began.elapsed() < Duration::from_secs(10), "{port} stays taken: {error}"),
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The sockets with which this program listens at a port that the product chose itself. After a close, "nothing answers
