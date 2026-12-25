@@ -1,6 +1,10 @@
 //! The words of the tunnels (src/kinds/engines/tunnel.js) against the Node version on routes made at random
 //! (random/make-tunnels.mjs), and what the tests of the JavaScript say about them beyond the recorded answers.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec, js};
 use ksp_ssh::shared::{SharedMasters, TunnelRoute};
 use ksp_ssh::tunnel::{TUNNEL_DESTINATION, isolation_args, run_args, stream_args};
@@ -154,7 +158,7 @@ async fn a_real_ssh_whose_socket_is_gone_reaches_no_host() {
         println!("no ssh client on this machine");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("ksp-real-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-real-{}", tmp_names::tag()));
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.to_str().unwrap();
     let server = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

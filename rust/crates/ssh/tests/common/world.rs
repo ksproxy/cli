@@ -2,6 +2,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::{AskLogin, AskResult, Askpass, Boxed, Stop};
 use ksp_base::{Env, Object, exec, js, paths};
 use ksp_ssh::askpass::{Answered, AskpassServer, Question, Questions, ServerOptions};
@@ -27,7 +31,7 @@ pub struct Scratch {
 impl Scratch {
     pub fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!("ksp-w{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let name = format!("ksp-w{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::Relaxed));
         // As the tests of the JavaScript: the temporary folder of a Mac is too long for a socket.
         let dir = std::path::Path::new("/tmp").join(name);
         fs::create_dir_all(&dir).expect("a scratch folder");
