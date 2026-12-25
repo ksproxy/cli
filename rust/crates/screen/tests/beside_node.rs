@@ -402,7 +402,12 @@ fn a_terminal_that_is_closed() {
 fn the_box_of_a_with_view() {
     // The process of the page is the program itself: the test as the program has none.
     if std::env::var_os("KSC_PROGRAM").is_none() {
-        eprintln!("the_box_of_a_with_view: set KSC_PROGRAM to compare it");
+        // Straight to the descriptor, so that a passing test says it too: rust/tools/compared.sh fails on this line.
+        std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"beside Node: skipped: the_box_of_a_with_view, KSC_PROGRAM is not set\n",
+        )
+        .ok();
         return;
     }
     beside_with("view", &two_servers(), false, &["--view"], |run| {
