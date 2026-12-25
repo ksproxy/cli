@@ -5,6 +5,8 @@ mod fake;
 #[path = "support/tunnelled.rs"]
 mod tunnelled;
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -95,6 +97,9 @@ impl One {
         let (kind, steer) = Tunnelled::of(TunnelWay::None);
         let dir = folder.at("session");
         std::fs::create_dir_all(&dir).expect("the session folder");
+        // As the one that start makes: under a umask of 0002 it could be written by the group, and no private file
+        // is written into such a folder.
+        std::fs::set_permissions(&dir, Permissions::from_mode(0o700)).expect("closed to others");
         let files = Arc::new(PrivateFiles::new(&dir, folder.env()).expect("private files"));
         One {
             stopping: false,
