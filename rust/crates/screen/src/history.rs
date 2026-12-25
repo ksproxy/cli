@@ -57,8 +57,11 @@ fn shown_entry(entry: &Object) -> Object {
 
 // `Date.parse(entry.ts)`: the date is read of the text of `ts`. None for no date, and where Node throws.
 fn date_of(entry: &Object) -> Option<i64> {
-    let text = js::try_to_text(entry.get("ts")?)?;
-    time::date_ms(&Value::String(text))
+    match entry.get("ts")? {
+        // As it is: every line of the logs comes here.
+        ts @ Value::String(_) => time::date_ms(ts),
+        other => time::date_ms(&Value::String(js::try_to_text(other)?)),
+    }
 }
 
 // Whether Node can make the box of the row, `rowBox`: it writes some values of a call that the line does not, and leaves

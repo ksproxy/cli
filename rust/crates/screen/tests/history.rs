@@ -465,3 +465,75 @@ fn a_port_of_portforward_is_no_earlier_row() {
     ]);
     assert_eq!(world.lines(Asked::default()), OLD_ROWS);
 }
+
+#[test]
+fn a_call_and_a_call_start_keep_their_message() {
+    let world = World::new();
+    let with = json!({ "message": "kept" });
+    let mut start = call(&at(22, 10, 0, 0), with.clone());
+    start["event"] = "call_start".into();
+    let mut old = call(&at(22, 10, 0, 1), with.clone());
+    old.as_object_mut().expect("an object").shift_remove("event");
+    world.log(&[start, old, call(&at(22, 10, 0, 2), with)]);
+    let rows = world.rows(Asked::default());
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row.entry["message"], "kept", "{}", row.line);
+    }
+}
+
+#[test]
+fn an_odd_value_that_the_box_does_not_write_leaves_the_row() {
+    let odd = || json!({ "toString": 1 });
+    // With a place, the box shows the rule of the history, not `rule`; the reason is that of a refusal only.
+    for extra in [
+        json!({ "ruleAt": "allow[0]", "rule": odd() }),
+        json!({ "reason": odd() }),
+    ] {
+        let world = World::new();
+        world.log(&[call(&at(22, 10, 0, 0), extra.clone())]);
+        assert_eq!(world.lines(Asked::default()).len(), 1, "{extra}");
+    }
+}
+
+#[test]
+fn a_started_call_whose_box_cannot_be_made_is_left_out() {
+    let world = World::new();
+    world.log(&[call(
+        &at(22, 10, 0, 0),
+        json!({ "event": "call_start", "rule": { "toString": 1 } }),
+    )]);
+    assert!(world.lines(Asked::default()).is_empty());
+}
+
+#[test]
+fn the_name_column_is_as_wide_as_the_longest_project_and_target() {
+    let world = World::new();
+    let long = "a-much-longer-project";
+    world.log(&[call(&at(22, 10, 0, 0), json!({ "command": "c" }))]);
+    world.log_in(&[call(&at(22, 11, 0, 0), json!({ "command": "c" }))], Some(long), None);
+    let asked = Asked {
+        projects: &[None, Some(long)],
+        several: true,
+        ..Asked::default()
+    };
+    assert_eq!(
+        world.lines(asked),
+        [
+            "          2026-12-22 10:00:00  ssh   default/web1                ok          1.2s  c",
+            "          2026-12-22 11:00:00  ssh   a-much-longer-project/web1  ok          1.2s  c",
+        ]
+    );
+}
+
+// `Date.parse` and `new Date` read the number 2026 as a year and as milliseconds: the row is earlier, its date 1970.
+#[test]
+fn a_ts_that_is_a_number_of_four_digits_is_read_as_node_reads_it() {
+    let world = World::new();
+    let mut entry = call("", json!({ "command": "c" }));
+    entry["ts"] = 2026.into();
+    world.log(&[entry]);
+    let lines = world.lines(Asked::default());
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].starts_with("          1970-01-01 "), "{}", lines[0]);
+}
