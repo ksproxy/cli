@@ -99,12 +99,14 @@ pub fn earlier_rows(kinds: &Kinds, env: &Env, projects: &[Project], options: Opt
             },
         );
         let shows = |entry: &Object| {
-            let port = entry.get("event").and_then(Value::as_str);
-            let earlier = date_of(entry).is_some_and(|at| at < options.before);
-            earlier
-                && !port.is_some_and(|event| event == PORT_OPEN_EVENT || event == PORT_CLOSE_EVENT)
-                && has_box(&shown_entry(entry))
-                && printer.line(&shown_entry(entry), whole).is_some()
+            let event = entry.get("event").and_then(Value::as_str);
+            if date_of(entry).is_none_or(|at| at >= options.before)
+                || event.is_some_and(|event| event == PORT_OPEN_EVENT || event == PORT_CLOSE_EVENT)
+            {
+                return false;
+            }
+            let shown = shown_entry(entry);
+            has_box(&shown) && printer.line(&shown, whole).is_some()
         };
         let env = paths::with_project(env, project.project.as_deref());
         let rows = last_rows(&env, HISTORY_ROWS, shows);

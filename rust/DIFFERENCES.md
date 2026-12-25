@@ -156,3 +156,4 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 ksproxy never writes what these need.
 
 - **A target of an edited `session.json`** that no inventory gives (a list of rules that is a text and not `"any"`, a rule that is a number, a port or host of the wrong form, a local target without a folder, a `block` or `bootstrap` of another kind) can be refused here where Node goes on with what it holds, or fails with an error of its own. Rust writes the refusal to the log. Example: `"allow": "w"` on an ssh target refuses the command `w` here and not in Node. What is listed for the agent from such a target can differ too.
+- **An earlier row of `start -i` (key `h`) of a log line whose `ts` is a number** is left out here. Node reads some numbers as a date and shows the row: `"ts": 7` shows with the date 1970-01-01. A `ts` that is a list holding one date shows `----------` and `--:--:--` here, and the date and time in Node.
