@@ -301,7 +301,7 @@
   },
   "audit.js readAuditEntries": {
    "kept": 1,
-   "dropped": 126,
+   "dropped": 127,
    "notRecorded": []
   },
   "audit.js rotateAudit": {
@@ -695,7 +695,7 @@
   },
   "inventory.js loadInventory": {
    "kept": 2,
-   "dropped": 125,
+   "dropped": 126,
    "notRecorded": []
   },
   "inventory.js oldFieldWarnings": {
@@ -2133,12 +2133,12 @@
    ]
   },
   "kinds/kubernetes/index.js default.passwordWay": {
-   "kept": 36,
+   "kept": 35,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.ports": {
-   "kept": 72,
+   "kept": 71,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2162,7 +2162,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.ruleWarnings": {
-   "kept": 286,
+   "kept": 285,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2173,12 +2173,12 @@
    "tooLong": 655
   },
   "kinds/kubernetes/index.js default.secretFiles": {
-   "kept": 93,
+   "kept": 92,
    "dropped": 2,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.secrets": {
-   "kept": 136,
+   "kept": 135,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2190,7 +2190,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.sshMayAsk": {
-   "kept": 34,
+   "kept": 33,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2203,7 +2203,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.validate": {
-   "kept": 216,
+   "kept": 215,
    "dropped": 25,
    "notRecorded": []
   },
@@ -2430,7 +2430,7 @@
   },
   "kinds/local/index.js default.validate": {
    "kept": 300,
-   "dropped": 10,
+   "dropped": 11,
    "notRecorded": []
   },
   "kinds/local/index.js default.wordPlaces": {
@@ -3700,7 +3700,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.validate": {
-   "kept": 180,
+   "kept": 179,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4787,7 +4787,7 @@
    ]
   },
   "raw-inventory.js repeatedKeyProblem": {
-   "kept": 271,
+   "kept": 272,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5179,7 +5179,8 @@
   "session.js processStartTime": {
    "kept": 1,
    "dropped": 3,
-   "notRecorded": []
+   "notRecorded": [],
+   "droppedElsewhere": 1
   },
   "session.js psEnv": {
    "kept": 2,
@@ -5189,7 +5190,8 @@
   "session.js readSession": {
    "kept": 2,
    "dropped": 2,
-   "notRecorded": []
+   "notRecorded": [],
+   "droppedElsewhere": 1
   },
   "session.js writeSession": {
    "kept": 171,
@@ -5370,9 +5372,10 @@
    "notRecorded": []
   },
   "start-screen/view.js placesIn": {
-   "kept": 129,
+   "kept": 3003,
    "dropped": 0,
-   "notRecorded": []
+   "notRecorded": [],
+   "overLimit": 3304
   },
   "start-screen/view.js popupWidth": {
    "kept": 5,
@@ -5387,7 +5390,7 @@
    ]
   },
   "start-screen/view.js tableLines": {
-   "kept": 6,
+   "kept": 9,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5881,7 +5884,7 @@
    ]
   },
   "vault.js itemFile": {
-   "kept": 53,
+   "kept": 54,
    "dropped": 0,
    "notRecorded": [
     "args"
