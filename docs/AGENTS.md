@@ -139,15 +139,17 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
 - **Your folders:** if you set `KSPROXY_CONFIG_DIR`, `KSPROXY_STATE_DIR` or `XDG_CONFIG_HOME`, name them in the entry:
 
   ```toml
-  env_vars = ["KSPROXY_CONFIG_DIR", "KSPROXY_STATE_DIR"]
+  env_vars = ["KSPROXY_CONFIG_DIR", "KSPROXY_STATE_DIR", "XDG_CONFIG_HOME"]
   ```
+
+- **Add it again:** `codex mcp add` with the same name rewrites the entry and drops `env_vars`. Add the line again after each run.
 
 - **Models:** OpenAI models. A DeepSeek or Llama model needs a server with OpenAI's Responses API. Codex has Ollama and LM Studio built in.
 - **Tried:** Codex CLI 0.180.0 added and listed the entry. Its app server, which needs no login for this, listed the tools. It ran `list_targets` and an allowed `local_exec` call, and got a refusal for a call outside the rules.
 
 ## Gemini CLI
 
-1. Trust your folder: run `gemini` in it and accept the question about trust.
+1. Go to your project folder, not your home folder. Run `gemini` there and accept the question about trust.
 2. Print the command:
 
    ```
@@ -206,7 +208,7 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
 - **Config file of the CLI:** `~/.cline/data/settings/cline_mcp_settings.json`. The variable `CLINE_MCP_SETTINGS_PATH` names another one.
 - **Two forms:** `cline mcp add` writes `command` and `args` inside `"transport"`. The `json` entry works too.
 - **Models:** pick the provider in Cline. DeepSeek, Ollama, LM Studio and any OpenAI-compatible API are among them.
-- **Tried:** Cline CLI 3.0.77 added and listed the entry. On a prompt it started `ksproxy mcp` and asked for the tools. The model call then failed without a login. Cline in VS Code was not tried.
+- **Tried:** Cline CLI 3.0.77 added and listed the entry. On a prompt it started `ksproxy mcp` and asked for the tools. The model call then failed here. Cline in VS Code was not tried.
 
 ## Continue
 
