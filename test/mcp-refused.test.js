@@ -4,7 +4,7 @@ import mcp, {
   REFUSED_REASONS, limits, refusedText,
 } from '../src/kinds/mcp/index.js';
 import { LOGIN_ENDED } from '../src/kinds/mcp/login.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { checkKind } from './kind-contract.js';
 import { KINDS } from '../src/kinds/index.js';
 import { startHttpStandIn } from './fixtures/mcp-server.js';

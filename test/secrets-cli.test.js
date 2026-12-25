@@ -5,12 +5,12 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { makeTerminal } from '../src/terminal.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { main } from '../src/cli/cli.js';
+import { makeTerminal } from '../src/cli/terminal.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import { tempDir } from './temp.js';
 import { fakeProcess } from './start-helpers.js';
-import { HINT_MIN, hintOf, secretsCommand } from '../src/secrets-cli.js';
+import { HINT_MIN, hintOf, secretsCommand } from '../src/secrets/secrets-cli.js';
 import { loopbackFetch, startAuthStandIn } from './fixtures/mcp-server.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');

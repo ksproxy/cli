@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { InventoryError, loadInventory, validateInventory } from '../src/inventory.js';
+import { InventoryError, loadInventory, validateInventory } from '../src/inventory/inventory.js';
 import { tempDir } from './temp.js';
 
 function rejects(extraCaFiles, message) {

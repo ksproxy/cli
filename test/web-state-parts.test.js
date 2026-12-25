@@ -7,8 +7,8 @@ import {
 } from '../src/web/lines.js';
 import { spawnSync } from 'node:child_process';
 import { readProjects } from '../src/web/data.js';
-import { listenDir } from '../src/paths.js';
-import { newToken, tokenPath } from '../src/token.js';
+import { listenDir } from '../src/inventory/paths.js';
+import { newToken, tokenPath } from '../src/server/token.js';
 import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
 import { sessionForwards, tokenDates } from '../src/web/read.js';
 import {
@@ -327,7 +327,7 @@ test('pathsLine takes node and bin field by field, and clips or nulls what is no
 test('every unmatched refusal of the allowlist has a short that ruleOf knows', () => {
   const root = new URL('../src/', import.meta.url);
   const known = new Map([['TOO_SLOW_SHORT', 'regex rule too slow'], ...NO_RULE_SHORTS.map((s) => [`'${s}'`, s])]);
-  const text = fs.readFileSync(new URL('allowlist.js', root), 'utf8');
+  const text = fs.readFileSync(new URL('rules/allowlist.js', root), 'utf8');
   const seen = [];
   for (let at = text.indexOf('unmatched: true'); at !== -1; at = text.indexOf('unmatched: true', at + 1)) {
     const start = text.lastIndexOf('return {', at);

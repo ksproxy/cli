@@ -4,9 +4,9 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { marked } from '../src/allowlist.js';
+import { marked } from '../src/rules/allowlist.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { ruleAtOf } from '../src/rules-id.js';
+import { ruleAtOf } from '../src/rules/rules-id.js';
 import { tempDir } from './temp.js';
 
 let base;

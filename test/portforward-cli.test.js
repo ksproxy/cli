@@ -8,13 +8,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PORT_CLOSE_EVENT, PORT_OPEN_EVENT, appendAudit, logFields,
-} from '../src/audit.js';
-import { main } from '../src/cli.js';
+} from '../src/log/audit.js';
+import { main } from '../src/cli/cli.js';
 import {
   ALL_OR_NAMES, LEAVE_RUNNING, NAMES_OF_ONE, NEEDS_TERMINAL, NONE_HERE, NOTHING_ANYWHERE, NOTHING_OPENED, NOT_HERE, PORT_GONE,
   parsePortforwardArgs, portInUse, portforwardCommand,
-} from '../src/portforward-cli.js';
-import { callTool } from '../src/tools.js';
+} from '../src/cli/portforward-cli.js';
+import { callTool } from '../src/server/tools.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { HIDDEN, forwardWorld, ping } from './portforward-world.js';
 import {
@@ -336,7 +336,7 @@ test('a route that stops answering is DOWN, says to run again, and UP once it an
 
 // A run of the command in a process of its own, with a terminal as its input, as the owner runs it: { child, out }.
 function ownProcess(w) {
-  const command = fileURLToPath(new URL('../src/portforward-cli.js', import.meta.url));
+  const command = fileURLToPath(new URL('../src/cli/portforward-cli.js', import.meta.url));
   const code = `import { EventEmitter } from 'node:events';
 import(${JSON.stringify(command)}).then(({ portforwardCommand }) => {
   const proc = Object.assign(new EventEmitter(), {
@@ -457,7 +457,7 @@ test('an output that closes stops the run with 0; a socket path that is too long
 test('two processes that append to one access log at once lose no line and break none', async () => {
   const w = await world();
   const file = path.join(w.base, 'audit.log');
-  const script = fileURLToPath(new URL('../src/audit.js', import.meta.url));
+  const script = fileURLToPath(new URL('../src/log/audit.js', import.meta.url));
   const code = `import(${JSON.stringify(script)}).then(({ appendAudit }) => { for (let i = 0; i < 2000; i += 1) appendAudit(process.argv[1], { event: 'portforward_open', port: 'p' + process.argv[2] + '-' + i, pid: process.pid, pad: 'x'.repeat(i % 300) }); })`;
   const children = ['a', 'b'].map((tag) => spawn(process.execPath, ['-e', code, file, tag], { stdio: 'ignore' }));
   await Promise.all(children.map((child) => new Promise((resolve) => { child.once('exit', resolve); })));

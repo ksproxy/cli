@@ -2,19 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { InventoryError } from '../src/checks.js';
-import { credentialRefs, secretNameOf } from '../src/credentials.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { credentialRefs, secretNameOf } from '../src/secrets/credentials.js';
 import {
   credentialFiles, credentialVariables, oldFieldWarnings, referencesOf, routeKeyFiles, sharedOldFieldWarnings, tunnelRoute,
   validateInventory,
-} from '../src/inventory.js';
+} from '../src/inventory/inventory.js';
 import { hideSecrets } from '../src/kinds/engines/http.js';
 import { wayOutOf } from '../src/kinds/ssh/password-login.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { forwardCluster, forwardsOf } from '../src/portforward.js';
-import { everySecretFile } from '../src/projects.js';
-import { secretSources } from '../src/secret-sources.js';
-import { loginMemory } from '../src/start.js';
+import { forwardCluster, forwardsOf } from '../src/ports/portforward.js';
+import { everySecretFile } from '../src/inventory/projects.js';
+import { secretSources } from '../src/secrets/secret-sources.js';
+import { loginMemory } from '../src/start/start.js';
 import { readProjects } from '../src/web/data.js';
 import { itemsOf, secretsLineOf } from '../src/web/project-lines.js';
 import { newTally } from '../src/web/tally.js';

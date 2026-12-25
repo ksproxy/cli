@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { callTool } from '../src/tools.js';
-import { pidGone } from '../src/session.js';
+import { main } from '../src/cli/cli.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { callTool } from '../src/server/tools.js';
+import { pidGone } from '../src/server/session.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith, waitFor,

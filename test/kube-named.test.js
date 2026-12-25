@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { withCaseGroups } from '../src/allowlist.js';
+import { withCaseGroups } from '../src/rules/allowlist.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import {
   REJECT_PATHS, hardRefusalDetail, proxyArgs, rejectPaths,

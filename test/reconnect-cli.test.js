@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { startControlServer } from '../src/control.js';
+import { main } from '../src/cli/cli.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { startControlServer } from '../src/server/control.js';
 import {
   controlSocketPath, ensureDir, sessionDir, socketDir, withProject,
-} from '../src/paths.js';
-import { writeSession } from '../src/session.js';
+} from '../src/inventory/paths.js';
+import { writeSession } from '../src/server/session.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

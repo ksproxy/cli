@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readHidden, makeTerminal, QUESTIONS_STOPPED } from '../src/terminal.js';
+import { readHidden, makeTerminal, QUESTIONS_STOPPED } from '../src/cli/terminal.js';
 
 const PROMPT = 'NAME for shop (hidden, Enter to skip): ';
 

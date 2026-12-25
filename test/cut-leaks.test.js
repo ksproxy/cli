@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS } from '../src/kinds/index.js';
-import { decide, tokenizeSshCommand } from '../src/allowlist.js';
-import { answerCall } from '../src/tools.js';
+import { decide, tokenizeSshCommand } from '../src/rules/allowlist.js';
+import { answerCall } from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 // What the end of a brokered stream and the read limit may tell about a hidden text: nothing. A stream that ended on

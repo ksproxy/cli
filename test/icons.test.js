@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PORT_GLYPH, PORT_KIND } from '../src/audit.js';
-import { ICON_NAMES, ICONS } from '../src/icons.js';
+import { PORT_GLYPH, PORT_KIND } from '../src/log/audit.js';
+import { ICON_NAMES, ICONS } from '../src/kinds/icons.js';
 import { KINDS } from '../src/kinds/index.js';
 
 // The font of ksproxy's own icons (src/start-screen/icons.ttf), which scripts/build-icons.py makes from assets/icons/*.svg.

@@ -1,4 +1,4 @@
-import { TOO_SLOW_SHORT } from '../src/allowlist.js';
+import { TOO_SLOW_SHORT } from '../src/rules/allowlist.js';
 
 // A regex rule must match within 100 ms (MATCH_TIME_MS of src/allowlist.js), and a busy machine can hold even a quick
 // pattern past that. The decision then says so: TOO_SLOW_SHORT, or for a block rule a block that counts the rule as

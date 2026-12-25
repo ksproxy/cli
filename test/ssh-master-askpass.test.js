@@ -8,7 +8,7 @@ import {
   HELPER_NO_ANSWER, MAX_ASK_CONNECTIONS, NOT_ANSWERED, RECONNECT_CANNOT, afterItGotText, askpassServer, refusedText,
 } from '../src/kinds/ssh/askpass.js';
 import { masterArgs, noQuestionEnv, openMaster } from '../src/kinds/ssh/master.js';
-import { socketDir } from '../src/paths.js';
+import { socketDir } from '../src/inventory/paths.js';
 import { tempDir } from './temp.js';
 
 // openMaster with a saved ssh password (askpass): the trial, the arguments, the environment, the signals and the texts,

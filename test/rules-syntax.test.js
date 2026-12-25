@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowWarnings, caseGroupProblem, decide as decideOnce, isRegexRule, matchNamed, matchRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
-} from '../src/allowlist.js';
-import { blockRefusal } from '../src/block.js';
+} from '../src/rules/allowlist.js';
+import { blockRefusal } from '../src/rules/block.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubeKind from '../src/kinds/kubernetes/index.js';
 import { steady } from './steady.js';

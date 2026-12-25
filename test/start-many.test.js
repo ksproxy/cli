@@ -9,17 +9,17 @@ import vault from './fixtures/kind-brokered.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import { importOf, inBash } from './substitution.js';
 import { KINDS } from '../src/kinds/index.js';
-import { validateInventory } from '../src/inventory.js';
-import { main, takeProject } from '../src/cli.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { main, takeProject } from '../src/cli/cli.js';
 import {
   PROJECT_KEY, PROJECT_RULE, withProject,
-} from '../src/paths.js';
-import { writeSession } from '../src/session.js';
+} from '../src/inventory/paths.js';
+import { writeSession } from '../src/server/session.js';
 import {
   LineStream, servedEnvs, startMany, wrapProcess,
-} from '../src/start-many.js';
-import { projectUrl } from '../src/listener-lines.js';
-import { callTool } from '../src/tools.js';
+} from '../src/start/start-many.js';
+import { projectUrl } from '../src/server/listener-lines.js';
+import { callTool } from '../src/server/tools.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, freePorts, listenerTotal, makeStream, makeWorld, waitFor,
 } from './start-helpers.js';
@@ -542,7 +542,7 @@ test('a session that stops on its own stops the others', async () => {
 // A script for inBash that reads its two arguments as --tls-cert and --tls-key with readTls and prints the error, or ok
 // with the size of each file read.
 const READ_TLS = [
-  importOf(['readTls'], 'listener-lines.js'),
+  importOf(['readTls'], 'server/listener-lines.js'),
   'const read = readTls({ cert: process.argv[1], key: process.argv[2] });',
   'console.log(read.error ?? `ok ${read.tls.cert.length} ${read.tls.key.length}`);',
 ].join('\n');

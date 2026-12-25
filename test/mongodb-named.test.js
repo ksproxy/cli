@@ -7,7 +7,7 @@ import mongodb from '../src/kinds/mongodb/index.js';
 import {
   FORBIDDEN_KEYS, FORBIDDEN_STAGES, JOIN_STAGES, NEVER_COMMANDS, WRITE_COMMANDS, boundCommand, closedRefusal, judgeCommand,
 } from '../src/kinds/mongodb/document.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import { cleanupAll, trackDir } from './start-helpers.js';
 import { steady } from './steady.js';
 

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { callTool, scrubOutput } from '../src/tools.js';
+import { callTool, scrubOutput } from '../src/server/tools.js';
 import localKind from '../src/kinds/local/index.js';
-import { run } from '../src/exec.js';
-import { writeSession } from '../src/session.js';
+import { run } from '../src/server/exec.js';
+import { writeSession } from '../src/server/session.js';
 import {
   FOLDER_HOLDS_PROTECTED as HOLDS, cleanPath, localFolderProblem, realish, sessionProtected, valueProblem,
 } from '../src/kinds/local/folder.js';

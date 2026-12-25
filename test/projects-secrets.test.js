@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { validateInventory } from '../src/inventory.js';
-import { withProject } from '../src/paths.js';
-import { everySecretFile, otherInventories, otherSecretFiles } from '../src/projects.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { withProject } from '../src/inventory/paths.js';
+import { everySecretFile, otherInventories, otherSecretFiles } from '../src/inventory/projects.js';
+import { callTool } from '../src/server/tools.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,

@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import {
   MAX_JUMP_CONNECTIONS, MAX_LISTENER_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, STDERR_CAP, openListener, openStream, sharedMasters, streamArgs,
 } from '../src/kinds/engines/tunnel.js';
-import { socketDir } from '../src/paths.js';
-import { commandLine } from '../src/session.js';
-import { endListed, openList } from '../src/started.js';
+import { socketDir } from '../src/inventory/paths.js';
+import { commandLine } from '../src/server/session.js';
+import { endListed, openList } from '../src/start/started.js';
 import { alive } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { closed, pidsOf, streamWorld, until } from './tunnel-helpers.js';

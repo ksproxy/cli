@@ -5,17 +5,17 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { listenPath } from '../src/listen.js';
-import { readListener } from '../src/listen-status.js';
+import { main } from '../src/cli/cli.js';
+import { listenPath } from '../src/server/listen.js';
+import { readListener } from '../src/server/listen-status.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
-import { PROJECT_KEY } from '../src/paths.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
 import {
   newToken, revokeToken, tokenPath, tokenState,
-} from '../src/token.js';
+} from '../src/server/token.js';
 import { KINDS } from '../src/kinds/index.js';
-import { handleMessage } from '../src/mcp.js';
-import { answerCall, callTool } from '../src/tools.js';
+import { handleMessage } from '../src/server/mcp.js';
+import { answerCall, callTool } from '../src/server/tools.js';
 import { listenerLine } from '../src/web/lines.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {

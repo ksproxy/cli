@@ -1,4 +1,4 @@
-import { sqlcmdBin } from '../../paths.js';
+import { sqlcmdBin } from '../../inventory/paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
@@ -7,7 +7,7 @@ import {
 } from '../engines/sql.js';
 import { cleanStdout, newMarker, passed } from './marker.js';
 import { secondStatements, statementsAt } from './statements.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const DIALECT = 'tsql';
 // The first version of Microsoft's Go sqlcmd with --server-name, which a connection through a tunnel needs.

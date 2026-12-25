@@ -11,13 +11,13 @@ import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { SESSION_BUDGET, toolsFileText } from '../src/kinds/mcp/export.js';
 import {
   LIST_POLL_MS, handleMessage, listWatch, listedTools, serve,
-} from '../src/mcp.js';
-import { startListener } from '../src/listen.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
-import { clearSession, processStartTime, writeSession } from '../src/session.js';
-import { MAX_TOOLS_FILE_BYTES, readSessionTools, toolsStamp } from '../src/session-tools.js';
-import { newToken } from '../src/token.js';
-import { callTool, directTools, toolDefinitions } from '../src/tools.js';
+} from '../src/server/mcp.js';
+import { startListener } from '../src/server/listen.js';
+import { PROJECT_KEY, withProject } from '../src/inventory/paths.js';
+import { clearSession, processStartTime, writeSession } from '../src/server/session.js';
+import { MAX_TOOLS_FILE_BYTES, readSessionTools, toolsStamp } from '../src/server/session-tools.js';
+import { newToken } from '../src/server/token.js';
+import { callTool, directTools, toolDefinitions } from '../src/server/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

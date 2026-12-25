@@ -1,11 +1,11 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import redisKind from '../src/kinds/redis/index.js';
-import { matchRule, withCaseGroups } from '../src/allowlist.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { matchRule, withCaseGroups } from '../src/rules/allowlist.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import { regexRuleCase, regexRuleWord } from '../src/kinds/redis/words.js';
-import { reviewRoute } from '../src/tools.js';
-import { agentMdText } from '../src/agent-md.js';
+import { reviewRoute } from '../src/server/tools.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import { respServer } from './fixtures/resp-server.js';
 import { steady } from './steady.js';
 

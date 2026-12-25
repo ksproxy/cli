@@ -8,8 +8,8 @@ import { startHttpStandIn } from './fixtures/mcp-server.js';
 import { KINDS } from '../src/kinds/index.js';
 import { LOGIN_ENDED } from '../src/kinds/mcp/login.js';
 import { REFUSED_REASONS, limits } from '../src/kinds/mcp/index.js';
-import { startFollower } from '../src/log-follow.js';
-import { callTool } from '../src/tools.js';
+import { startFollower } from '../src/log/log-follow.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';

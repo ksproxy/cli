@@ -11,10 +11,10 @@ import { tlsFailure } from '../src/kinds/engines/sql-service.js';
 import { STRING_TEXTS, optionRefused, otherScheme } from '../src/kinds/engines/connection-string.js';
 import { jsonForms } from '../src/kinds/shared.js';
 import { KINDS } from '../src/kinds/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { askControl } from '../src/control.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { askControl } from '../src/server/control.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import { checkKind } from './kind-contract.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {

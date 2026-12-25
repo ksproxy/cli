@@ -7,11 +7,11 @@ import path from 'node:path';
 import {
   TUNNEL_STEP_MS, checkRouteSockets, closeTarget, openFirstServers, openTarget, routeText,
   routesOf, tunnelChecked, tunnelGoneText,
-} from '../src/start.js';
-import { validateInventory } from '../src/inventory.js';
+} from '../src/start/start.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { openMaster } from '../src/kinds/ssh/master.js';
 import { KINDS } from '../src/kinds/index.js';
-import { holdTunnel, keepTunnel, tunnelControl } from '../src/tools.js';
+import { holdTunnel, keepTunnel, tunnelControl } from '../src/server/tools.js';
 import { checkKind } from './kind-contract.js';
 import {
   resetSteer, startService, steer, tunnelledKind,

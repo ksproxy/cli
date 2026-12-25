@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vault from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

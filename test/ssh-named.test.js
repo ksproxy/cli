@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import {
   AllowError, checkRawSshCommand, decide as decideWords, tokenizeSshCommand,
-} from '../src/allowlist.js';
-import { run } from '../src/exec.js';
-import { validateInventory } from '../src/inventory.js';
+} from '../src/rules/allowlist.js';
+import { run } from '../src/server/exec.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import { zshEqualsWord } from '../src/kinds/ssh/master.js';
 import { steady } from './steady.js';

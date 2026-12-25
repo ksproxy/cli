@@ -8,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 import vault from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
-import { NODE_FLAGS, agentMdText, mcpConfig } from '../src/agent-md.js';
-import { handleMessage, instructionsFor } from '../src/mcp.js';
-import { PROJECT_KEY, PROJECT_RULE, withProject } from '../src/paths.js';
-import { processStartTime } from '../src/session.js';
-import { start } from '../src/start.js';
-import { callTool, noSessionText } from '../src/tools.js';
+import { NODE_FLAGS, agentMdText, mcpConfig } from '../src/cli/agent-md.js';
+import { handleMessage, instructionsFor } from '../src/server/mcp.js';
+import { PROJECT_KEY, PROJECT_RULE, withProject } from '../src/inventory/paths.js';
+import { processStartTime } from '../src/server/session.js';
+import { start } from '../src/start/start.js';
+import { callTool, noSessionText } from '../src/server/tools.js';
 import {
   alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

@@ -4,7 +4,7 @@
 // itself: a timer of the server that is left keeps it alive for the whole requestTimeoutMs.
 //   node broker-child.js SOCKET SCENARIO   with SCENARIO close (the server closes first) or leave (the client leaves first)
 import net from 'node:net';
-import { startCallServer } from '../../src/broker.js';
+import { startCallServer } from '../../src/server/broker.js';
 
 const [socket, scenario] = process.argv.slice(2);
 const until = async (ready) => {

@@ -6,11 +6,11 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import vault, { control } from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
-import { InventoryError, checkSecretVariable } from '../src/checks.js';
-import { validateInventory } from '../src/inventory.js';
-import { serve } from '../src/mcp.js';
-import { callTool } from '../src/tools.js';
-import { writeSession } from '../src/session.js';
+import { InventoryError, checkSecretVariable } from '../src/inventory/checks.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { serve } from '../src/server/mcp.js';
+import { callTool } from '../src/server/tools.js';
+import { writeSession } from '../src/server/session.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

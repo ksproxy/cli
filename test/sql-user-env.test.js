@@ -7,12 +7,12 @@ import postgres, { psqlInvocation } from '../src/kinds/postgres/index.js';
 import mysql, { mysqlInvocation } from '../src/kinds/mysql/index.js';
 import { NO_CONNECTION, connectionOf } from '../src/kinds/engines/sql-connection.js';
 import { KINDS } from '../src/kinds/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { readSecrets } from '../src/start.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
-import { vaultAccess } from '../src/vault-access.js';
-import { makeTerminal } from '../src/terminal.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { readSecrets } from '../src/start/start.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import { checkKind } from './kind-contract.js';
 import { TLS_TEXT } from './sql-fixed.js';
 import {

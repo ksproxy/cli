@@ -5,15 +5,15 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import vault, { control as vaultControl } from './fixtures/kind-brokered.js';
-import { clock } from '../src/audit.js';
-import { main } from '../src/cli.js';
+import { clock } from '../src/log/audit.js';
+import { main } from '../src/cli/cli.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
-import { listenPath } from '../src/listen.js';
+import { listenPath } from '../src/server/listen.js';
 import {
   PROJECT_KEY, STATE_FOLDER, configDir, listenDir, logDir, rootStateDir, sessionDir, socketDir, socketPath, stateDir,
   withProject,
-} from '../src/paths.js';
-import { writeSession } from '../src/session.js';
+} from '../src/inventory/paths.js';
+import { writeSession } from '../src/server/session.js';
 import {
   cleanupAll, fakeProcess, listenerTotal, makeWorld, waitFor,
 } from './start-helpers.js';

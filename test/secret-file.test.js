@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   PRIVATE_FOLDER, checkKubeconfig, fetchPrivate, isSecretRef, leftSecretFiles, removeSecretFiles, secretFiles,
-} from '../src/secret-file.js';
-import { run } from '../src/exec.js';
+} from '../src/secrets/secret-file.js';
+import { run } from '../src/server/exec.js';
 
 // A stand-in for kubectl config view -o json: it prints the file that --kubeconfig names, so a test gives the JSON as
 // the value. FAKE_VIEW_EXIT makes it fail as kubectl does, quoting the file and its path; FAKE_VIEW_SLEEP waits that

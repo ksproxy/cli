@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   commandLine, readSession, isLive, pidGone, psEnv, parseLstart, processStartTime,
-} from '../src/session.js';
+} from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 function tmp() {

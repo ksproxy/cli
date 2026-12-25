@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { ensureDir, socketDir } from '../src/paths.js';
+import { main } from '../src/cli/cli.js';
+import { ensureDir, socketDir } from '../src/inventory/paths.js';
 import { openStream, sharedMasters, streamArgs } from '../src/kinds/engines/tunnel.js';
-import { openTarget, openTunnel } from '../src/start.js';
+import { openTarget, openTunnel } from '../src/start/start.js';
 import { alive, fakeProcess, fakeSsh } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

@@ -13,7 +13,7 @@ import mysql from '../src/kinds/mysql/index.js';
 import mongodb from '../src/kinds/mongodb/index.js';
 import kafka from '../src/kinds/kafka/index.js';
 import { httpVerdict, shown } from '../src/kinds/engines/doctor.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { respServer } from './fixtures/resp-server.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';

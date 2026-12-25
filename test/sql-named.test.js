@@ -11,7 +11,7 @@ import { READ_ONLY_NEEDS } from '../src/kinds/engines/sql-service.js';
 import {
   MYSQL_CLIENT_WORDS, judgeFindings, matchSqlWords, namedStatementWords, readStatement, splitRule, wordStarts,
 } from '../src/kinds/engines/sql.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { MY_FIXED, PG_FIXED } from './sql-fixed.js';
 import { FIXED, sqliteWorld } from './sqlite-helpers.js';
 import { steady } from './steady.js';

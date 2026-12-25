@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { secretToolBin, securityBin } from '../src/paths.js';
+import { secretToolBin, securityBin } from '../src/inventory/paths.js';
 import {
   KEYCHAIN_MS, KEYCHAIN_SERVICE, keychainLoad, keychainProgram, keychainSave,
-} from '../src/keychain.js';
+} from '../src/secrets/keychain.js';
 import { tempDir } from './temp.js';
 
 const SECURITY_KEY = ['KSPROXY', 'SECURITY'].join('_');

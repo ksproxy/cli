@@ -4,10 +4,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { reapDoctorFolders } from '../src/doctor-folder.js';
+import { main } from '../src/cli/cli.js';
+import { reapDoctorFolders } from '../src/cli/doctor-folder.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
-import { processStartTime } from '../src/session.js';
+import { processStartTime } from '../src/server/session.js';
 import {
   alive, cleanupAll, fakeProcess, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

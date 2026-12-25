@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 
 after(cleanupAll);

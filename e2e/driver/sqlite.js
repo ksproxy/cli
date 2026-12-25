@@ -9,7 +9,7 @@
 // machine directly, and at those of app1 over its own ssh to web1 and the jump that web1 holds for app1, as tunnels.js
 // asks web1. No read-only file changes, and no refused statement leaves a file on app1. The texts of the refusals, and
 // the short texts that the audit log keeps, are those of the code: sqliteRefusal and decide in
-// src/kinds/sqlite/index.js, and decide in src/allowlist.js.
+// src/kinds/sqlite/index.js, and decide in src/rules/allowlist.js.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -34,7 +34,7 @@ const READ_ONLY_DB = 'attempt to write a readonly database';
 const ROUTE_WORDS = /web1|app1|app_key|opsuser/;
 
 // The texts of the refusals: sqliteRefusal and the read-only check of decide in src/kinds/sqlite/index.js, and decide
-// in src/allowlist.js.
+// in src/rules/allowlist.js.
 const DOT_COMMAND = 'a line that starts with "." is a command of the sqlite3 client, not SQL';
 const ATTACH = '"attach" opens or closes another database file';
 const VACUUM = '"vacuum" rewrites the database file, and VACUUM INTO writes a new file';

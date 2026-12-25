@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   fontsFolder, iconBytes, installIcons, ICON_ASSET, ICON_FILE,
-} from '../src/start-screen/install-icons.js';
+} from '../src/start/screen/install-icons.js';
 import { tempDir } from './temp.js';
 
 // ksproxy start --interactive copies its font of icons into the fonts folder of the user. Every home here is a folder of

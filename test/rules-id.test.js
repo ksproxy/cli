@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ID_RE, blockList, canonicalJson, ruleAtOf, ruleAtPlace, rulesId, targetRulesId,
-} from '../src/rules-id.js';
+} from '../src/rules/rules-id.js';
 
 test('canonicalJson: keys sorted at every depth, nothing cut, a value with no JSON text written null', () => {
   assert.equal(canonicalJson({ b: 1, a: { d: [true, null], c: 'x' } }), '{"a":{"c":"x","d":[true,null]},"b":1}');

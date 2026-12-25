@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FIELDS } from '../src/log-format.js';
+import { FIELDS } from '../src/log/log-format.js';
 import { KINDS, cliName, flaggedKinds } from '../src/kinds/index.js';
 import {
   COMMANDS, GROUPS, commandCopy, commandText, flagsOf, matchCommands,

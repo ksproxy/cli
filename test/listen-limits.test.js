@@ -6,12 +6,12 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import vault from './fixtures/kind-brokered.js';
-import { startCallServer } from '../src/broker.js';
+import { startCallServer } from '../src/server/broker.js';
 import { KINDS } from '../src/kinds/index.js';
-import { LISTEN_LIMITS, clientBook, startListener } from '../src/listen.js';
-import { PROJECT_KEY, callSocketPath, sessionDir } from '../src/paths.js';
-import { writeSession } from '../src/session.js';
-import { newToken } from '../src/token.js';
+import { LISTEN_LIMITS, clientBook, startListener } from '../src/server/listen.js';
+import { PROJECT_KEY, callSocketPath, sessionDir } from '../src/inventory/paths.js';
+import { writeSession } from '../src/server/session.js';
+import { newToken } from '../src/server/token.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

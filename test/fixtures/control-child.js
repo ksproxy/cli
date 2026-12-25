@@ -4,7 +4,7 @@
 // by itself: a timer of the server that is left keeps it alive for the whole requestTimeoutMs.
 //   node control-child.js SOCKET SCENARIO   with SCENARIO close (the server closes first) or leave (the client leaves first)
 import net from 'node:net';
-import { askControl, startControlServer } from '../../src/control.js';
+import { askControl, startControlServer } from '../../src/server/control.js';
 
 const [socket, scenario] = process.argv.slice(2);
 const until = async (ready) => {

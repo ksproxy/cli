@@ -11,11 +11,11 @@ import { judgeFindings, readStatement } from '../src/kinds/engines/sql.js';
 import {
   KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf,
 } from '../src/kinds/index.js';
-import { mysqlBin, psqlBin } from '../src/paths.js';
+import { mysqlBin, psqlBin } from '../src/inventory/paths.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { reviewRoute, toolDefinitions } from '../src/tools.js';
-import { agentMdText } from '../src/agent-md.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { reviewRoute, toolDefinitions } from '../src/server/tools.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
 
 // The refusal of the fixed list of a kind when no rule names a word.

@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localScope, reviewProblem } from '../src/kinds/local/folder.js';
 import localKind from '../src/kinds/local/index.js';
-import { callTool } from '../src/tools.js';
-import { writeSession } from '../src/session.js';
+import { callTool } from '../src/server/tools.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const decideLocal = localKind.decide;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { signPlaces } from '../src/start-screen/places.js';
+import { signPlaces } from '../src/start/screen/places.js';
 
 test('signPlaces: box drawing and block elements take one place, other signs those of placesOf', () => {
   for (const sign of ['─', '│', '┌', '┘', '▌', '\u2500', '\u259f']) assert.equal(signPlaces(sign), 1, sign);

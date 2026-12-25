@@ -1,4 +1,4 @@
-import { logFields } from '../src/audit.js';
+import { logFields } from '../src/log/audit.js';
 import {
   countsLine, forwardLine, helloLine, listenerLine, logLine, pathsLine, projectLine, projectsLine, recordLine, rememberedLine, secretsLine, targetLine,
 } from '../src/web/lines.js';

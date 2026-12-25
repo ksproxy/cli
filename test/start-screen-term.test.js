@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeTerm, fitRow, DRAW_PACE_MS } from '../src/start-screen/term.js';
-import { ESC_WAIT_MS } from '../src/start-screen/keys.js';
+import { makeTerm, fitRow, DRAW_PACE_MS } from '../src/start/screen/term.js';
+import { ESC_WAIT_MS } from '../src/start/screen/keys.js';
 import {
   makeGrid, fakeInput, fakeProcess, fakeClock, listeners, until, cameBack,
 } from './start-screen-grid.js';

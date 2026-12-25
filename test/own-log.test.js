@@ -4,13 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ruleShown } from '../src/audit.js';
+import { ruleShown } from '../src/log/audit.js';
 import { KINDS } from '../src/kinds/index.js';
 import { keepKinds, ownKind } from '../src/kinds/own.js';
-import { lineSubjects, selectionOf } from '../src/log-read.js';
-import { askReview, startReviewServer } from '../src/review.js';
-import { recordRules, ruleTextAt, rulesHistoryPath } from '../src/rules-history.js';
-import { rulesId } from '../src/rules-id.js';
+import { lineSubjects, selectionOf } from '../src/log/log-read.js';
+import { askReview, startReviewServer } from '../src/rules/review.js';
+import { recordRules, ruleTextAt, rulesHistoryPath } from '../src/rules/rules-history.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import localKind from '../src/kinds/local/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { reviewRoute } from '../src/tools.js';
-import { agentMdText } from '../src/agent-md.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { reviewRoute } from '../src/server/tools.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 

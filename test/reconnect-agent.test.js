@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import http from 'node:http';
-import { main } from '../src/cli.js';
-import { startListener } from '../src/listen.js';
-import { callSocketPath } from '../src/paths.js';
-import { processStartTime, writeSession } from '../src/session.js';
-import { CONNECTING_WHY, callTool } from '../src/tools.js';
-import { newToken } from '../src/token.js';
+import { main } from '../src/cli/cli.js';
+import { startListener } from '../src/server/listen.js';
+import { callSocketPath } from '../src/inventory/paths.js';
+import { processStartTime, writeSession } from '../src/server/session.js';
+import { CONNECTING_WHY, callTool } from '../src/server/tools.js';
+import { newToken } from '../src/server/token.js';
 import {
   fakeProcess, fakeSsh, freePorts,
 } from './start-helpers.js';

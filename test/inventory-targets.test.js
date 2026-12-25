@@ -1,25 +1,25 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { caseGroupProblem, withCaseGroups } from '../src/allowlist.js';
+import { caseGroupProblem, withCaseGroups } from '../src/rules/allowlist.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { readProjects } from '../src/web/data.js';
 import {
   InventoryError, credentialVariables, loadInventory, routeKeyFiles, sampleInventory, tunnelRoute, validateInventory,
-} from '../src/inventory.js';
+} from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
-import { withProject } from '../src/paths.js';
-import { forwardOfTarget, forwardsOf } from '../src/portforward.js';
+import { withProject } from '../src/inventory/paths.js';
+import { forwardOfTarget, forwardsOf } from '../src/ports/portforward.js';
 import {
   everyCredential, everySecretFile, otherInventories, portProblem, readableInventories, usedPorts,
-} from '../src/projects.js';
+} from '../src/inventory/projects.js';
 import {
   forwardItems, placesOfForms, rawItems, repeatedKeyProblem,
-} from '../src/raw-inventory.js';
+} from '../src/inventory/raw-inventory.js';
 import { FULL, MINIMAL } from './web-fixtures.js';
 import { rowRe } from './start-rows.js';
 import {

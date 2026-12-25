@@ -5,10 +5,10 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   ensureDir, kubectlBin, socketDir as socketDirOf, socketPath, writeFileAtomic,
-} from '../../paths.js';
-import { fetchPrivate } from '../../secret-file.js';
-import { processStartTime } from '../../session.js';
-import { noted } from '../../started.js';
+} from '../../inventory/paths.js';
+import { fetchPrivate } from '../../secrets/secret-file.js';
+import { processStartTime } from '../../server/session.js';
+import { noted } from '../../start/started.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { keyAloneText, lookedUpLogin } from '../ssh/password-login.js';
 import { portHeld, portListening, tunnelPortInUse } from './cluster.js';
@@ -301,7 +301,7 @@ export async function openForwardProxy(cluster, places, {
     }
     const { child } = handle;
     child.on('error', () => {});
-    // In the list of this process (src/started.js) while it runs.
+    // In the list of this process (src/start/started.js) while it runs.
     child.on('exit', noted(child.pid, { program: kubectlBin(env), group: true, startedAt: spawnedAt }));
     if (Number.isInteger(child.pid)) {
       const pidFile = path.join(dir, `fwd-${cluster.name}.pid`);

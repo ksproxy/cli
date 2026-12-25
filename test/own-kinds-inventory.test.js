@@ -3,12 +3,12 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { InventoryError, credentialVariables, loadInventory, sampleInventory, validateInventory } from '../src/inventory.js';
+import { InventoryError, credentialVariables, loadInventory, sampleInventory, validateInventory } from '../src/inventory/inventory.js';
 import { kindsOf } from '../src/kinds/own.js';
-import { everyCredential } from '../src/projects.js';
-import { chooseTargets } from '../src/start.js';
-import { LEAVE_RUNNING } from '../src/portforward-cli.js';
-import { main } from '../src/cli.js';
+import { everyCredential } from '../src/inventory/projects.js';
+import { chooseTargets } from '../src/start/start.js';
+import { LEAVE_RUNNING } from '../src/cli/portforward-cli.js';
+import { main } from '../src/cli/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { forwardWorld } from './portforward-world.js';
 import {

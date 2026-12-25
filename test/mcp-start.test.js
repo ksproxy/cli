@@ -6,17 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { limits } from '../src/kinds/mcp/index.js';
 import { startHttpStandIn } from './fixtures/mcp-server.js';
-import { main } from '../src/cli.js';
-import { clip } from '../src/text.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { clip } from '../src/cli/text.js';
+import { PROJECT_KEY, withProject } from '../src/inventory/paths.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { NO_LATE_OPENING, openingsOf, rowRe } from './start-rows.js';
-import { makeStartTable } from '../src/start-table.js';
-import { ruleTextAt } from '../src/rules-history.js';
+import { makeStartTable } from '../src/start/start-table.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
 
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const SECRET = 'S3cr3t-mcp-start-value-0077';

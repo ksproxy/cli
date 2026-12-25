@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { InventoryError } from '../src/checks.js';
-import { validateInventory } from '../src/inventory.js';
-import { callTool } from '../src/tools.js';
-import { writeSession } from '../src/session.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { callTool } from '../src/server/tools.js';
+import { writeSession } from '../src/server/session.js';
 import mcp from '../src/kinds/mcp/index.js';
 import {
   allowingRule, blockedCall as blockedCallOnce, blocksTool, checkMcpAllow, checkMcpBlock, decideCall as decideCallOnce, describeRule, mcpBlockWarnings,

@@ -1,7 +1,7 @@
-import { tokenizeSshCommand } from '../../allowlist.js';
-import { minimalEnv, run } from '../../exec.js';
-import { sshBin } from '../../paths.js';
-import { clip } from '../../text.js';
+import { tokenizeSshCommand } from '../../rules/allowlist.js';
+import { minimalEnv, run } from '../../server/exec.js';
+import { sshBin } from '../../inventory/paths.js';
+import { clip } from '../../cli/text.js';
 import { isolationArgs } from '../engines/tunnel.js';
 import { jumpPrefix, zshEqualsWord } from './master.js';
 
@@ -78,7 +78,7 @@ export function initCheckArgs({
 
 // The first line of text that is not empty, trimmed and cut to 200 characters, or null. The text of the server is not
 // cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through
-// logFields of src/audit.js, which the printer of src/log-format.js uses, and the lines of ksproxy reconnect through
+// logFields of src/log/audit.js, which the printer of src/log/log-format.js uses, and the lines of ksproxy reconnect through
 // sanitizeForTerminal.
 function firstLine(text) {
   const line = text.split('\n').find((one) => one.trim() !== '');

@@ -5,8 +5,8 @@ import path from 'node:path';
 import live from './fixtures/kind-live.js';
 import { liveKind } from './fixtures/kind-live.js';
 import { KINDS } from '../src/kinds/index.js';
-import { main } from '../src/cli.js';
-import { PROJECT_KEY } from '../src/paths.js';
+import { main } from '../src/cli/cli.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';

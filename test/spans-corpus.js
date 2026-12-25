@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRegexRule, ruleSample } from '../src/allowlist.js';
+import { isRegexRule, ruleSample } from '../src/rules/allowlist.js';
 import { splitRule as splitHttpRule } from '../src/kinds/engines/http.js';
 import { ruleStatement, splitRule as splitSqlRule } from '../src/kinds/engines/sql.js';
 import { kindByKey } from '../src/kinds/index.js';

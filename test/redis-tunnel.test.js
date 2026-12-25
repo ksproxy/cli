@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import redisKind from '../src/kinds/redis/index.js';
 import { streamConnector } from '../src/kinds/engines/resp.js';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {

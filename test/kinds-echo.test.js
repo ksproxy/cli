@@ -5,10 +5,10 @@ import path from 'node:path';
 import echo from './fixtures/kind-echo.js';
 import { KINDS, kindByFlag, kindByKey, kindByTool } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, sampleInventory, validateInventory } from '../src/inventory.js';
-import { handleMessage } from '../src/mcp.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { InventoryError, sampleInventory, validateInventory } from '../src/inventory/inventory.js';
+import { handleMessage } from '../src/server/mcp.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';

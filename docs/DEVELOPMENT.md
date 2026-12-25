@@ -24,11 +24,19 @@ src/kinds/index.js          the ordered list of kinds
 src/kinds/<name>/index.js   one kind: ssh, kubernetes, local or one of the service kinds
 src/kinds/<name>/*.js       the mechanics of that kind (master.js, cluster.js, folder.js)
 src/kinds/engines/*.js      what several kinds share, such as http, command, sql, connection-string, tunnel and doctor
-src/start-live.js           the ids of the rows of start and the STARTED rows that become their result
-src/start-screen/*.js       the screen of ksproxy start --interactive (see START-INTERACTIVE.md)
+src/cli/*.js                the command line: the entry, the commands, doctor, validate and the terminal
+src/inventory/*.js          the inventory and the projects: read, check, paths and trust
+src/rules/*.js              what a call may do: allowlist, block, review and the rules history
+src/secrets/*.js            credentials, the keychain, the store and the secrets command
+src/server/*.js             the MCP server, the tools, the session and the network listener
+src/start/*.js              ksproxy start; start-live.js holds the ids of its rows and the STARTED rows that become their result
+src/start/screen/*.js       the screen of ksproxy start --interactive (see START-INTERACTIVE.md)
+src/log/*.js                the audit log: write, follow, format and read
+src/ports/*.js              port forwards and the ports of the owner
 src/web/*.js                the web page of ksproxy start --view: process, server and state (see WEB-PAGE.md)
 src/web/page/*              the files that the browser loads
-src/*.js                    the core: inventory, start, tools, review, audit, cli
+src/ssh-askpass.js          the ssh password helper; a running start keeps this path
+src/start-screen/icons.ttf  the font of the icons; a running start reads it at this path
 test/fixtures/kind-echo.js  a test-only kind, the smallest example
 test/fixtures/kind-again.js a test-only brokered kind for the tests of a target that is connected again (see below)
 ```
@@ -62,7 +70,7 @@ No test of `npm test` contacts a real server or cluster. `ssh` and `kubectl` are
 - **A stand-in for the screen of `start --interactive`.** `screen-start.js` runs `start` inside its own process with a stand-in for the host option `screen`, and `test/kube-group.test.js` starts it in a process group of its own: a SIGINT to that group stands for a Ctrl-C at the terminal, and the proxy of its cluster must not get it. It says on stdout the pid of the proxy, `ready`, `sigint` and the exit code of `start`; `stop` on its stdin stops the start, and the argument `fail-at-up` makes the start fail as soon as its cluster is up.
 - **A list of tools that changes.** `mcp-server.js` takes the option `toolsFile`, a file that holds a list of tool definitions (as `tools` does): each `tools/list` reads the list from that file again, so that a test rewrites the file while the server runs. It wins over `tools`.
 - **No test touches your home folder.** Each test passes its own environment with `KSPROXY_CONFIG_DIR` and `KSPROXY_STATE_DIR` pointing into a fresh directory under `/tmp`. `test/guard.js` makes sure of it. It gives the process of every test file an empty home folder, and stand-ins for the keychain programs. A test file that uses one of them by mistake fails. `npm test` loads the guard with `--import ./test/guard.js`. Give that option too when you run one test file that imports neither `temp.js` nor `start-helpers.js`.
-- **Who can change the inventory.** `inspectFiles` of `src/inventory-access.js` takes its file system and the user id as arguments, so `test/inventory-access.test.js` tests the owner, the mode, the sticky bit and the links with stand-ins (a test cannot change the owner of a real file), and a few tests use real files. `test/guard.js` sets the umask of every test process to 022, so that a machine with a umask of 002 does not make every test inventory group-writable and refused.
+- **Who can change the inventory.** `inspectFiles` of `src/inventory/inventory-access.js` takes its file system and the user id as arguments, so `test/inventory-access.test.js` tests the owner, the mode, the sticky bit and the links with stand-ins (a test cannot change the owner of a real file), and a few tests use real files. `test/guard.js` sets the umask of every test process to 022, so that a machine with a umask of 002 does not make every test inventory group-writable and refused.
 - **Real programs in temporary folders.** The local-target tests run real programs (`cat`, `ls`, `env` and small node scripts) in temporary folders.
 - **The browser login on loopback only.** `mcp-server.js` also holds the servers of the browser login of a remote MCP server, each on `127.0.0.1` at a free port in the test's own process. `startHttpStandIn({ oauth: { authServer, accept, resourceMetadata, challenge } })` answers each request to `/mcp` without a bearer token that `accept(token)` takes with `401` (or `403` for `insufficient_scope`) and a `WWW-Authenticate: Bearer resource_metadata="..."` header, and serves its resource metadata, which names `authServer`. `startAuthStandIn(options)` is the authorization server: its metadata at the well-known place of its issuer (which may have a path), `/register`, `/authorize` (a `302` back to the redirect address with `code`, `state` and `iss`), `/token` (a code once, with its S256 proof; a refresh token once, with a new one at each renewal; `refuse` answers `invalid_grant`) and `/revoke`, with a `log` of every request and its form, and `issued()`, every token it gave, for the tests that look for a token where it must not be. Every request of these tests goes through `loopbackFetch`, which throws for any host but `127.0.0.1` and never follows a redirect, as its guard sees the first address only: a caller that asks for `redirect: 'manual'` gets the redirect itself, and any other request that gets one fails. So a test of the login never reaches another machine. `playUser(address, { change })` stands in for the browser: it asks the authorization address with `redirect: 'manual'`, reads its `Location` itself, lets the test change the address it is sent back to, and calls it, so that no test opens a browser. A test that runs `start` or `doctor` with an `oauth` target sets `connectors.fetch` of the `mcp` kind to `loopbackFetch` and gives `host.openBrowser` (`playUser`, or a stand-in that records the address), so that no test starts the real `open` or `xdg-open`; `test/mcp-oauth-start.test.js` holds these tests.
 
@@ -74,7 +82,7 @@ The end-to-end tests run ksproxy against real programs and real servers, each in
 scripts/e2e.sh
 ```
 
-With the Linux program file (see [LOGIC.md](LOGIC.md#srcselfjs)) in place of `node bin/ksproxy.js`, on an x64 machine (on arm64 the file is `dist/ksproxy-linux-arm64`):
+With the Linux program file (see [LOGIC.md](LOGIC.md#srccliselfjs)) in place of `node bin/ksproxy.js`, on an x64 machine (on arm64 the file is `dist/ksproxy-linux-arm64`):
 
 ```
 npm ci --ignore-scripts && node scripts/build-binary.mjs

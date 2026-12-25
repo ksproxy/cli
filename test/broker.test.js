@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ACK_LINE, CALL_FAILED, GO_LINE, MAX_ACK_WAIT_MS, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CONNECTIONS, STOP_GO_WAIT_MS, askCall, callRefusal,
   callSocketOpen, sendAndClose, startCallServer,
-} from '../src/broker.js';
+} from '../src/server/broker.js';
 import { tempDir } from './temp.js';
 
 const call = (extra = {}) => ({

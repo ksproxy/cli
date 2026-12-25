@@ -1,11 +1,11 @@
 import net from 'node:net';
 import {
   AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchRule, readerTrace,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable,
-} from '../../checks.js';
+} from '../../inventory/checks.js';
 import { REVIEWED } from '../shared.js';
 import { DOCTOR_MAX_BYTES, hiddenOf, respVerdict } from '../engines/doctor.js';
 import { escapeText, exchange, streamConnector } from '../engines/resp.js';
@@ -13,7 +13,7 @@ import {
   commandRefusal, matchCommandNamed, normalizeWords, readCommand, regexRuleCase, regexRuleNeeds, regexRuleWord,
 } from './words.js';
 import { withUri } from './connection.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
 // The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.

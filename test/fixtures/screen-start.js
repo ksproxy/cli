@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { start } from '../../src/start.js';
-import { DEFAULT_FORMAT } from '../../src/log-format.js';
+import { start } from '../../src/start/start.js';
+import { DEFAULT_FORMAT } from '../../src/log/log-format.js';
 
 // A stand-in for the screen of start --interactive, for the tests of the process group of a cluster proxy: one
 // process that runs start inside itself, with a stand-in process for that start and a stand-in host.screen,

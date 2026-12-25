@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { minimalEnv, run } from '../src/exec.js';
+import { minimalEnv, run } from '../src/server/exec.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
 const node = process.execPath;

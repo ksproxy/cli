@@ -1,6 +1,6 @@
 import { hideSecrets } from '../engines/http.js';
 import { shownText } from '../engines/mcp-client.js';
-import { isObject } from '../../checks.js';
+import { isObject } from '../../inventory/checks.js';
 import {
   blockOf, blocksTool, ruleArguments, ruleTool,
 } from './rules.js';

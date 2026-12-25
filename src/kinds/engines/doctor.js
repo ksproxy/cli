@@ -1,4 +1,4 @@
-import { clip } from '../../text.js';
+import { clip } from '../../cli/text.js';
 import { hideSecrets } from './http.js';
 
 // The answers of the doctor checks of the brokered kinds, kept in one place: how a result of an engine becomes

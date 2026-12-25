@@ -8,8 +8,8 @@ import mcp, {
   connectors, limits, serverEnv, tailLines,
 } from '../src/kinds/mcp/index.js';
 import { KINDS, kindByCliName, kindByKey, kindByTool } from '../src/kinds/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
 import { answerOf } from '../src/kinds/mcp/answer.js';
 import { hideSecrets } from '../src/kinds/engines/http.js';
 import { checkKind } from './kind-contract.js';

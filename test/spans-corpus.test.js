@@ -10,11 +10,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   groupPlaces, isRegexRule, marked, regexSource, splitCommand,
-} from '../src/allowlist.js';
+} from '../src/rules/allowlist.js';
 import { readRequest, requestWords } from '../src/kinds/engines/http.js';
 import { readStatement } from '../src/kinds/engines/sql.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { MAX_SPANS, SPAN_ROLES, spansOf } from '../src/spans.js';
+import { MAX_SPANS, SPAN_ROLES, spansOf } from '../src/rules/spans.js';
 import {
   corpusCases, corpusFolders, decideCase, outcome, tidied,
 } from './spans-corpus.js';

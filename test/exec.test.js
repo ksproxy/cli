@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { run } from '../src/exec.js';
+import { run } from '../src/server/exec.js';
 import { tempDir } from './temp.js';
 
 const node = process.execPath;

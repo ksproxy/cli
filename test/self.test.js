@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PARTS, runEntry } from '../src/entry.js';
-import { IN_PROGRAM, PART_VARIABLE, ownFile } from '../src/self.js';
+import { PARTS, runEntry } from '../src/cli/entry.js';
+import { IN_PROGRAM, PART_VARIABLE, ownFile } from '../src/cli/self.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -86,5 +86,5 @@ test('the parts that runEntry loads are those of ksproxy', async () => {
 
 test('bin/ksproxy.js hands the process to runEntry, after the listener of SIGUSR1', () => {
   const text = fs.readFileSync(path.join(ROOT, 'bin', 'ksproxy.js'), 'utf8');
-  assert.match(text, /process\.on\('SIGUSR1'[\s\S]*await import\('\.\.\/src\/entry\.js'\)[\s\S]*await runEntry\(process\)/);
+  assert.match(text, /process\.on\('SIGUSR1'[\s\S]*await import\('\.\.\/src\/cli\/entry\.js'\)[\s\S]*await runEntry\(process\)/);
 });

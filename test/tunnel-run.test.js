@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   MAX_JUMP_CONNECTIONS, MAX_TARGET_JUMP_CONNECTIONS, RUN_FAILED, TUNNEL_DESTINATION, quieted, runArgs, sharedMasters, streamArgs,
 } from '../src/kinds/engines/tunnel.js';
-import { run as exec } from '../src/exec.js';
+import { run as exec } from '../src/server/exec.js';
 import { HOLD_WORDS, RUN_WORDS, echoed } from './fixtures/kind-tunnelled.js';
 import { alive } from './start-helpers.js';
 import { closed, pidsOf, sshWorld, until } from './tunnel-helpers.js';

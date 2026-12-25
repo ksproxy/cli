@@ -11,7 +11,7 @@ import {
 } from '../src/kinds/kubernetes/forward.js';
 import { reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
 import { REASONS, findPod } from '../src/kinds/engines/pod-stream.js';
-import { pidGone } from '../src/session.js';
+import { pidGone } from '../src/server/session.js';
 import { stillRuns, waitFor } from './start-helpers.js';
 
 // The programs that the proxies of these tests started, for a test that fails before they end.

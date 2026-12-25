@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { kindByKey } from '../src/kinds/index.js';
-import { recordRules } from '../src/rules-history.js';
-import { rulesId } from '../src/rules-id.js';
+import { recordRules } from '../src/rules/rules-history.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import {
   EXAMPLES_BUDGET_MS, FAILED_REASON, HIDDEN_REASON, MAX_EXAMPLES, MAX_INPUT, RATE_PER_SECOND, SAMPLERS, TEST_ERRORS, TEST_MODES, TO_REVIEWER, WHY,
   answerTest, byOf, cleanReason, exactInput, failure, hiddenValues, inputSize, inputTyped, makeTestRouter, readTestMessage,
   requestSample, ruleTextOf,
-} from '../src/rule-tester.js';
+} from '../src/rules/rule-tester.js';
 import { tempDir } from './temp.js';
 
 const NOW = new Date('2026-12-17T10:00:00.000Z');

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { askCall } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
-import { callSocketPath, controlSocketPath } from '../src/paths.js';
+import { askCall } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
+import { callSocketPath, controlSocketPath } from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

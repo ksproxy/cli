@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   MAX_CONTROL_CONNECTIONS, MAX_CONTROL_LINE_BYTES, MAX_CONTROL_REQUEST_BYTES, askControl, startControlServer,
-} from '../src/control.js';
+} from '../src/server/control.js';
 import { tempDir } from './temp.js';
 
 const TIMEOUT = { timeout: 15000 };

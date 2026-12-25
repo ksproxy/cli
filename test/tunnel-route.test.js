@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { InventoryError } from '../src/checks.js';
-import { run } from '../src/exec.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { run } from '../src/server/exec.js';
 import {
   TUNNEL_DESTINATION, checkTunnel, isolationArgs, streamArgs,
 } from '../src/kinds/engines/tunnel.js';

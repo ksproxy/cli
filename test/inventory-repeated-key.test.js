@@ -3,9 +3,9 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { InventoryError, loadInventory } from '../src/inventory.js';
-import { otherInventories } from '../src/projects.js';
-import { main } from '../src/cli.js';
+import { InventoryError, loadInventory } from '../src/inventory/inventory.js';
+import { otherInventories } from '../src/inventory/projects.js';
+import { main } from '../src/cli/cli.js';
 import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

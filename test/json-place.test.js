@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jsonErrorPlace, repeatedKey } from '../src/json-place.js';
+import { jsonErrorPlace, repeatedKey } from '../src/inventory/json-place.js';
 
 const at = (line, column) => ({ line, column });
 

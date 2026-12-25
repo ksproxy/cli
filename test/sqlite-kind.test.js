@@ -17,8 +17,8 @@ import {
 } from '../src/kinds/index.js';
 import {
   InventoryError, sampleInventory, tunnelRoute, validateInventory,
-} from '../src/inventory.js';
-import { sqlite3Bin } from '../src/paths.js';
+} from '../src/inventory/inventory.js';
+import { sqlite3Bin } from '../src/inventory/paths.js';
 import { REVIEWED } from '../src/kinds/shared.js';
 import { alive, waitFor } from './start-helpers.js';
 import {

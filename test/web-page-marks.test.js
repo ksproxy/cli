@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_MARKS, ROLES, segmentsOf } from '../src/web/page/marks.js';
-import { SPAN_ROLES } from '../src/spans.js';
+import { SPAN_ROLES } from '../src/rules/spans.js';
 
 // The pieces of a text that marks cover (src/web/page/marks.js).
 

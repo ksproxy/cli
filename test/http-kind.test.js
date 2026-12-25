@@ -6,13 +6,13 @@ import path from 'node:path';
 import httpKind from '../src/kinds/http/index.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
-import { handleMessage } from '../src/mcp.js';
-import { agentMdText } from '../src/agent-md.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
+import { handleMessage } from '../src/server/mcp.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import { logLine } from './log-line.js';
-import { main } from '../src/cli.js';
-import { askCall } from '../src/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askCall } from '../src/server/broker.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

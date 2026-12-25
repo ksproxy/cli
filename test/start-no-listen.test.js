@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { cleanupAll, fakeProcess, makeWorld } from './start-helpers.js';
 
 // start, doctor and portforward serve nothing to the network any more: ksproxy expose does.

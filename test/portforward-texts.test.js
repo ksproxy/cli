@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { REASONS } from '../src/kinds/engines/pod-stream.js';
-import { hideRoute, routeSaid } from '../src/portforward.js';
-import { forwardGoneText, goneTextOf, routeText } from '../src/start.js';
+import { hideRoute, routeSaid } from '../src/ports/portforward.js';
+import { forwardGoneText, goneTextOf, routeText } from '../src/start/start.js';
 
 // What a port forward may show of its route: a text about it keeps its plain words and hides each host, address and
 // path, and the word after one that names a place; the texts of start name the port forward, never its server.

@@ -7,11 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import postgres, { psqlInvocation } from '../src/kinds/postgres/index.js';
 import mysql, { mysqlInvocation } from '../src/kinds/mysql/index.js';
 import { tlsFailure } from '../src/kinds/engines/sql-service.js';
-import { validateInventory } from '../src/inventory.js';
-import { withProject } from '../src/paths.js';
-import { BUNDLE_FILE, bundleText, removeBundle, writeBundle } from '../src/trust.js';
-import { main } from '../src/cli.js';
-import { callTool } from '../src/tools.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { withProject } from '../src/inventory/paths.js';
+import { BUNDLE_FILE, bundleText, removeBundle, writeBundle } from '../src/inventory/trust.js';
+import { main } from '../src/cli/cli.js';
+import { callTool } from '../src/server/tools.js';
 import { caOf, fakeTls as makeFakeTls } from './trust-helpers.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor,

@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import {
   AllowError, blockMarks, decide, decideNamed, groupPlaces, marked, markedWith, plainWordsRefusal, readerTrace, refusalTrace, splitCommand,
   wordMarks, withAt,
-} from '../src/allowlist.js';
-import { blockRefusal } from '../src/block.js';
+} from '../src/rules/allowlist.js';
+import { blockRefusal } from '../src/rules/block.js';
 import { kindByKey } from '../src/kinds/index.js';
 import {
   MAX_SPANS, argsPlaces, commandPlaces, requestPlaces, spansOf, statementPlaces,
-} from '../src/spans.js';
+} from '../src/rules/spans.js';
 
 const ssh = kindByKey('ssh');
 const kube = kindByKey('kubernetes');

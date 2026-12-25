@@ -2,7 +2,7 @@ import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { askControl } from '../src/control.js';
+import { askControl } from '../src/server/control.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';

@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import commandKind from '../src/kinds/command/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import { fieldsOf, jsonOf } from '../src/web/fields.js';
-import { askControl } from '../src/control.js';
-import { controlSocketPath } from '../src/paths.js';
-import { main } from '../src/cli.js';
+import { askControl } from '../src/server/control.js';
+import { controlSocketPath } from '../src/inventory/paths.js';
+import { main } from '../src/cli/cli.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

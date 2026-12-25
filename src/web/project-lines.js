@@ -1,17 +1,17 @@
-import { PROJECT_DEFAULT } from '../paths.js';
-import { isSecretRef } from '../secret-file.js';
+import { PROJECT_DEFAULT } from '../inventory/paths.js';
+import { isSecretRef } from '../secrets/secret-file.js';
 import { WORDS, inventoryOf, writtenOf } from './data.js';
-import { tunnelRoute } from '../inventory.js';
+import { tunnelRoute } from '../inventory/inventory.js';
 import {
   FORWARD_KEY, forwardCluster, forwardsOf, newClusters,
-} from '../portforward.js';
+} from '../ports/portforward.js';
 import { fieldsOf, jsonOf, rulesOf } from './fields.js';
 import { kindByKey } from '../kinds/index.js';
-import { PORT_KIND } from '../audit.js';
+import { PORT_KIND } from '../log/audit.js';
 import {
   forwardLine, projectLine, secretsLine, targetLine,
 } from './lines.js';
-import { secretNameOf } from '../credentials.js';
+import { secretNameOf } from '../secrets/credentials.js';
 
 // The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
 // start told: never from a raw entry of a file. Settings, rules and the JSON view come only from fieldsOf, rulesOf and jsonOf of

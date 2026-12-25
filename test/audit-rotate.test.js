@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   adoptOldLogs, MAX_LOG_BYTES, moveToRotated, pruneRotated, ROTATED_KEEP, rotatedLogs, rotateAudit,
-} from '../src/audit.js';
+} from '../src/log/audit.js';
 import { tempDir } from './temp.js';
 
 function tmp() {

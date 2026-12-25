@@ -5,10 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   closeTarget, openTunnel,
-} from '../src/start.js';
+} from '../src/start/start.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
 import { KINDS } from '../src/kinds/index.js';
-import { holdTunnel, tunnelControl } from '../src/tools.js';
+import { holdTunnel, tunnelControl } from '../src/server/tools.js';
 import { checkKind } from './kind-contract.js';
 import { alive } from './start-helpers.js';
 import {

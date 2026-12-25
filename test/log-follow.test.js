@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { rotateAudit } from '../src/audit.js';
+import { rotateAudit } from '../src/log/audit.js';
 import {
   MAX_LINE_BYTES, READ_BYTES, eachLine, renamedFile, startFollower,
-} from '../src/log-follow.js';
+} from '../src/log/log-follow.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   readKeys, flushKeys, KEYS_START, ESC_WAIT_MS,
-} from '../src/start-screen/keys.js';
+} from '../src/start/screen/keys.js';
 
 // The keys of all chunks, read one after the other, and the state at the end.
 function readAll(chunks, state = KEYS_START) {

@@ -9,11 +9,11 @@ import kafkaKind from '../src/kinds/kafka/index.js';
 import { KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf } from '../src/kinds/index.js';
 import { WORK_FOLDER } from '../src/kinds/engines/command.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { agentMdText } from '../src/agent-md.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { main } from '../src/cli/cli.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,

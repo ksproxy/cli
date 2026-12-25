@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { main } from '../src/cli.js';
-import { listenerLines, readListener } from '../src/listen-status.js';
-import { processStartTime, writeSession } from '../src/session.js';
-import { newToken, revokeToken, tokenPath } from '../src/token.js';
+import { main } from '../src/cli/cli.js';
+import { listenerLines, readListener } from '../src/server/listen-status.js';
+import { processStartTime, writeSession } from '../src/server/session.js';
+import { newToken, revokeToken, tokenPath } from '../src/server/token.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable } from '../../src/checks.js';
+import { InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable } from '../../src/inventory/checks.js';
 import { liveKind } from './kind-live.js';
 
 const AGAIN_KEYS = ['name', 'tokenEnv', 'description', 'allow', 'needs', 'review'];

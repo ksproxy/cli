@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import localKind from '../src/kinds/local/index.js';
-import { withProject } from '../src/paths.js';
+import { withProject } from '../src/inventory/paths.js';
 import { tempDir } from './temp.js';
 
 const decideLocal = localKind.decide;

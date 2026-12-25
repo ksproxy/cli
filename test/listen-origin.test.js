@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vault from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { logLine } from './log-line.js';
-import { askCall, startCallServer } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { callSocketPath } from '../src/paths.js';
+import { askCall, startCallServer } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { callSocketPath } from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

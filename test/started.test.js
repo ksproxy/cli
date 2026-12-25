@@ -4,8 +4,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { run } from '../src/exec.js';
+import { main } from '../src/cli/cli.js';
+import { run } from '../src/server/exec.js';
 import { openStream } from '../src/kinds/engines/tunnel.js';
 import { connectStdio } from '../src/kinds/engines/mcp-client.js';
 import { openCluster, closeCluster } from '../src/kinds/kubernetes/cluster.js';
@@ -16,17 +16,17 @@ import { closeMaster, openMaster } from '../src/kinds/ssh/master.js';
 import { openBrowser } from '../src/kinds/mcp/browser-login.js';
 import {
   bornOf, commandLine, machineMark, processStartTime,
-} from '../src/session.js';
+} from '../src/server/session.js';
 import {
   endLeftovers, endListed, noted, openList,
-} from '../src/started.js';
+} from '../src/start/started.js';
 import {
   alive, cleanupAll, fakeKubectl, fakeProcess, fakeSsh, freePorts, launch, makeWorld, ready, stillRuns, stopWith, waitFor,
 } from './start-helpers.js';
 import { tempDir } from './temp.js';
 
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
-const STARTED = fileURLToPath(new URL('../src/started.js', import.meta.url));
+const STARTED = fileURLToPath(new URL('../src/start/started.js', import.meta.url));
 const STAND_IN = fileURLToPath(new URL('./fixtures/mcp-server.js', import.meta.url));
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
@@ -599,7 +599,7 @@ test('start of several projects ends what was left once; portforward ends it too
 });
 
 test('runEntry opens the list for the part cli: bin/ksproxy.js ends its programs by it', () => {
-  const text = fs.readFileSync(fileURLToPath(new URL('../src/entry.js', import.meta.url)), 'utf8');
+  const text = fs.readFileSync(fileURLToPath(new URL('../src/cli/entry.js', import.meta.url)), 'utf8');
   assert.match(text, /openList\(proc\.env, proc\)/);
 });
 

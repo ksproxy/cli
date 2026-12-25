@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { sanitizeForTerminal } from '../../audit.js';
-import { askSocketPath } from '../../paths.js';
-import { PART_VARIABLE, ownFile } from '../../self.js';
+import { sanitizeForTerminal } from '../../log/audit.js';
+import { askSocketPath } from '../../inventory/paths.js';
+import { PART_VARIABLE, ownFile } from '../../cli/self.js';
 import { MAX_ASK_LINE_BYTES, fitsOneLine } from '../../ssh-askpass.js';
 import {
   CANNOT_SHOW, HELPER_NO_ANSWER, NOT_ANSWERED, NO_TERMINAL, RECONNECT_CANNOT, refusedText,
@@ -96,6 +96,7 @@ export function programText(node, helper) {
   ].join('\n');
 }
 
+// A running start keeps this path: the program file for ssh holds it.
 const HELPER = ownFile(new URL('../../ssh-askpass.js', import.meta.url));
 
 // Written through a temporary file and a rename, with mode 0700: writeFileAtomic gives 0600.

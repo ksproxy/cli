@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Internal: the source files under `src/` are now grouped in folders. There is no change in behaviour.
+
 ## [0.32.0] - 2026-12-25
 
 ### Changed

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { logFields } from '../src/audit.js';
+import { logFields } from '../src/log/audit.js';
 import {
   DEFAULT_FORMAT, FIELDS, ID_WIDTH, idOf, makeLogPrinter, parseLogFormat,
-} from '../src/log-format.js';
+} from '../src/log/log-format.js';
 
 const at = (h, m, s) => new Date(2026, 11, 14, h, m, s).toISOString();
 const TS = at(19, 0, 59);

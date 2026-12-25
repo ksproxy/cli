@@ -6,11 +6,11 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { againControl, againKind } from './fixtures/kind-again.js';
 import { KINDS } from '../src/kinds/index.js';
-import { askCall } from '../src/broker.js';
-import { askControl, startControlServer } from '../src/control.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { stopSignals } from '../src/start.js';
-import { callTool } from '../src/tools.js';
+import { askCall } from '../src/server/broker.js';
+import { askControl, startControlServer } from '../src/server/control.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { stopSignals } from '../src/start/start.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

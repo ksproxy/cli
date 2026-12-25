@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
-import { marked } from '../src/allowlist.js';
-import { validateInventory } from '../src/inventory.js';
+import { marked } from '../src/rules/allowlist.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { workRoot } from '../src/kinds/engines/command.js';
 import oracle, {
   oracleCleanStdout, oracleInvocation, oraclePassed, oracleProgramEnv,

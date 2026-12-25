@@ -1,5 +1,5 @@
-import { AllowError } from '../../allowlist.js';
-import { clip } from '../../text.js';
+import { AllowError } from '../../rules/allowlist.js';
+import { clip } from '../../cli/text.js';
 
 // The command document of the mongodb kind: the strict reader, the closed things that only a rule that names them
 // opens, the words the rules see, the bounds set before a document is sent, and the password parts of a connection

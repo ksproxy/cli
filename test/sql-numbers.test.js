@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import postgres from '../src/kinds/postgres/index.js';
 import mysql, { mysqlFindings } from '../src/kinds/mysql/index.js';
-import { AllowError } from '../src/allowlist.js';
-import { validateInventory } from '../src/inventory.js';
+import { AllowError } from '../src/rules/allowlist.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import {
   MAX_STATEMENT_BYTES, headWords, heldStart, judgeFindings, readStatement, splitRule, wordStarts,
 } from '../src/kinds/engines/sql.js';

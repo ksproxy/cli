@@ -8,11 +8,11 @@ import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { allProjects } from '../src/all-projects.js';
-import { startCallServer } from '../src/broker.js';
-import { serveAll } from '../src/mcp-all.js';
-import { PROJECT_KEY } from '../src/paths.js';
-import { clearSession, processStartTime, writeSession } from '../src/session.js';
+import { allProjects } from '../src/inventory/all-projects.js';
+import { startCallServer } from '../src/server/broker.js';
+import { serveAll } from '../src/server/mcp-all.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
+import { clearSession, processStartTime, writeSession } from '../src/server/session.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

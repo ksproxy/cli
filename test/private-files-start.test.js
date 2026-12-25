@@ -2,11 +2,11 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { askCall } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
-import { callSocketPath, controlSocketPath } from '../src/paths.js';
-import { callTool } from '../src/tools.js';
+import { askCall } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
+import { callSocketPath, controlSocketPath } from '../src/inventory/paths.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, freePorts, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

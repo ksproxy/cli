@@ -2,10 +2,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import {
   loginMemory, openAskpass, openTarget, readSecrets, sshTooOld, wayOutOf,
-} from '../src/start.js';
+} from '../src/start/start.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, withoutOldFields,
 } from './start-helpers.js';

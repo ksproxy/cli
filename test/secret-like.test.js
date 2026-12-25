@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addressHidden, headerGroup, nameLooksSecret, queryValues, secretLike, secretStrength,
   shownAddress, targetWarnings,
-} from '../src/checks.js';
+} from '../src/inventory/checks.js';
 import { echoForms } from '../src/kinds/shared.js';
 
 const UUID = '550e8400-e29b-41d4-a716-446655440000';

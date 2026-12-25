@@ -7,13 +7,13 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { serveAll } from '../src/mcp-all.js';
-import { serve } from '../src/mcp.js';
-import { PROJECT_KEY } from '../src/paths.js';
+import { serveAll } from '../src/server/mcp-all.js';
+import { serve } from '../src/server/mcp.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
 import {
   SESSION_FILE, clearSession, processStartTime, writeSession,
-} from '../src/session.js';
-import { callTool } from '../src/tools.js';
+} from '../src/server/session.js';
+import { callTool } from '../src/server/tools.js';
 import { alive, waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

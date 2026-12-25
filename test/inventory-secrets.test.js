@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError, credentialVariables, validateInventory } from '../src/inventory.js';
+import { InventoryError, credentialVariables, validateInventory } from '../src/inventory/inventory.js';
 
 const CLOUD = 'CLOUDFLARE_API_TOKEN';
 const JIRA = 'JIRA_TOKEN';

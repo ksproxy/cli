@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentMdText } from '../src/agent-md.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 
 const LOCAL = {
   kind: 'local',

@@ -5,9 +5,9 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { portListening, reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
-import { processStartTime } from '../src/session.js';
+import { processStartTime } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 import { openingsOf, rowRe } from './start-rows.js';
 

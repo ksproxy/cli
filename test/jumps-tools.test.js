@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import sshKind from '../src/kinds/ssh/index.js';
-import { writeSession } from '../src/session.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const decideSsh = sshKind.decide;

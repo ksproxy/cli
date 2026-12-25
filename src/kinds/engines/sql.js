@@ -1,6 +1,6 @@
 import {
   AllowError, isRegexRule, matchNamed, regexSource, ruleWarning, withAt,
-} from '../../allowlist.js';
+} from '../../rules/allowlist.js';
 
 // The SQL reader: one statement of plain SQL turned into words, or an AllowError for what it cannot judge.
 // dialect is 'postgres', 'mysql', 'sqlite', 'cql' (Cassandra, through cqlsh), 'tsql' (SQL Server, through sqlcmd) or
@@ -639,7 +639,7 @@ export function matchStatementRule(words, rule, dialect) {
   return matchSqlWords(words, splitRule(rule, dialect), dialect) !== null;
 }
 
-// What a * of a rule is in the test of cover (ruleCovers of src/block.js): one value, which no word of the reader is,
+// What a * of a rule is in the test of cover (ruleCovers of src/rules/block.js): one value, which no word of the reader is,
 // so that only another * covers it, and a * never covers a literal word.
 const VALUE_TOKEN = '* value';
 

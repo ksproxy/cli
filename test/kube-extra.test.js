@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import {
   closeCluster, hardRefusal, hardRefusalDetail, openCluster, portListening, probeVersion, reapStaleProxies,
 } from '../src/kinds/kubernetes/cluster.js';
-import { commandLine, processStartTime } from '../src/session.js';
+import { commandLine, processStartTime } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 function tmp() {

@@ -1,15 +1,15 @@
 import path from 'node:path';
 import {
   allowWarnings, decideNamed, describeAllow, fieldWarnings, markedWith, matchNamed, ruleSample,
-} from '../../allowlist.js';
-import { argsPlaces } from '../../spans.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { argsPlaces } from '../../rules/spans.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkPort, checkReview, isObject,
-} from '../../checks.js';
-import { minimalEnv } from '../../exec.js';
-import { kubectlBin, socketPath } from '../../paths.js';
-import { isSecretRef } from '../../secret-file.js';
+} from '../../inventory/checks.js';
+import { minimalEnv } from '../../server/exec.js';
+import { kubectlBin, socketPath } from '../../inventory/paths.js';
+import { isSecretRef } from '../../secrets/secret-file.js';
 import { checkSshOptions, knownHostsFiles } from '../ssh/master.js';
 import { checkPasswordEnv } from '../ssh/index.js';
 import { keyAloneText, notNeeded } from '../ssh/password-login.js';
@@ -19,11 +19,11 @@ import {
   reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 // The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
-// (src/portforward.js). kubeConnection checks them for both.
+// (src/ports/portforward.js). kubeConnection checks them for both.
 export const KUBE_CONNECTION_KEYS = Object.freeze(['kubeconfig', 'tunnel', 'credentials']);
 // Every key of a kubernetes target.
 export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunnel', 'manifestRoots', 'description', 'allow', 'block', 'review', 'credentials']);
@@ -203,7 +203,7 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
-  // A kubeconfig and a key file of the tunnel from a source (src/credentials.js), and the saved password of the login of
+  // A kubeconfig and a key file of the tunnel from a source (src/secrets/credentials.js), and the saved password of the login of
   // its tunnel (tunnel.passwordEnv): each value is looked up and, but a file, asked for by start as any other secret. A
   // password goes only to the ssh of that tunnel, never to kubectl. With an
   // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect), as for an ssh target.

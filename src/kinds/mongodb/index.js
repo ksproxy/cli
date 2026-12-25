@@ -1,12 +1,12 @@
 import {
   AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchNamed, readerTrace, validateRule,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject,
-} from '../../checks.js';
-import { mongoshBin } from '../../paths.js';
-import { clip } from '../../text.js';
+} from '../../inventory/checks.js';
+import { mongoshBin } from '../../inventory/paths.js';
+import { clip } from '../../cli/text.js';
 import { REVIEWED, jsonForms } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from '../engines/command.js';
@@ -17,7 +17,7 @@ import {
   passwordParts, readCommand, serviceAddress, throughTunnel,
 } from './document.js';
 import { CLIENT_ARGS } from './script.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const MONGODB_KEYS = ['name', 'uriEnv', 'database', 'writes', 'joins', 'description', 'allow', 'block', 'review'];
 const DATABASE_BAD = /[/\\. "$*<>:|?\p{Cc}]/u;

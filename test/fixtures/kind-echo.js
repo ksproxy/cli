@@ -1,6 +1,6 @@
-import { AllowError, decide, describeAllow, tokenizeSshCommand } from '../../src/allowlist.js';
-import { checkAllow, checkKeys } from '../../src/checks.js';
-import { minimalEnv } from '../../src/exec.js';
+import { AllowError, decide, describeAllow, tokenizeSshCommand } from '../../src/rules/allowlist.js';
+import { checkAllow, checkKeys } from '../../src/inventory/checks.js';
+import { minimalEnv } from '../../src/server/exec.js';
 
 const ECHO_KEYS = ['name', 'description', 'allow'];
 const PRINT_WORDS = 'console.log(process.argv.slice(1).join(" "))';

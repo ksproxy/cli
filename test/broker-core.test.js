@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS } from '../src/kinds/index.js';
-import { decide, tokenizeSshCommand } from '../src/allowlist.js';
-import { answerCall } from '../src/tools.js';
+import { decide, tokenizeSshCommand } from '../src/rules/allowlist.js';
+import { answerCall } from '../src/server/tools.js';
 import { runClient } from '../src/kinds/engines/command.js';
 import { tempDir } from './temp.js';
 

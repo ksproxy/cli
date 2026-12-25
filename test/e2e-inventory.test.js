@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tunnelRoute, validateInventory } from '../src/inventory.js';
+import { tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
 import { CASSANDRA_PROJECT, inventory } from '../e2e/driver/inventory.js';
 import { PROJECT_INVENTORY as TUNNEL_PROJECT } from '../e2e/driver/tunnels.js';
 import { PROJECT_INVENTORY as PASSWORD_PROJECT } from '../e2e/driver/ssh-password.js';

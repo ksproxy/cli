@@ -2,12 +2,12 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { allowWarnings } from '../src/allowlist.js';
-import { agentMdText } from '../src/agent-md.js';
-import { main } from '../src/cli.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { writeSession } from '../src/session.js';
-import { callTool, reviewRoute } from '../src/tools.js';
+import { allowWarnings } from '../src/rules/allowlist.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { main } from '../src/cli/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { writeSession } from '../src/server/session.js';
+import { callTool, reviewRoute } from '../src/server/tools.js';
 import localKind from '../src/kinds/local/index.js';
 import {
   covers, isPath, pathsOf, reviewProblem,

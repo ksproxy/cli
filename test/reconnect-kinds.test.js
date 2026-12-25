@@ -7,13 +7,13 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { askControl } from '../src/control.js';
+import { askControl } from '../src/server/control.js';
 import { closeCluster } from '../src/kinds/kubernetes/cluster.js';
 import { SESSION_BUDGET } from '../src/kinds/mcp/export.js';
-import { listWatch, listedTools } from '../src/mcp.js';
-import { sessionDir, withProject } from '../src/paths.js';
-import { processStartTime, writeSession } from '../src/session.js';
-import { CONNECTING_WHY, callTool } from '../src/tools.js';
+import { listWatch, listedTools } from '../src/server/mcp.js';
+import { sessionDir, withProject } from '../src/inventory/paths.js';
+import { processStartTime, writeSession } from '../src/server/session.js';
+import { CONNECTING_WHY, callTool } from '../src/server/tools.js';
 import {
   alive, cleanupAll, fakeKubectl, freePorts, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

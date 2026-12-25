@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { liveKind } from './fixtures/kind-live.js';
-import { readAuditEntries } from '../src/audit.js';
+import { readAuditEntries } from '../src/log/audit.js';
 import { KINDS } from '../src/kinds/index.js';
 import { REFUSED_REASONS } from '../src/kinds/mcp/index.js';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
-import { PROJECT_KEY, auditLogPath, controlSocketPath, withProject } from '../src/paths.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
+import { PROJECT_KEY, auditLogPath, controlSocketPath, withProject } from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';

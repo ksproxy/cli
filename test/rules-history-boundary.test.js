@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
-const HISTORY = path.join(SRC, 'rules-history.js');
+const HISTORY = path.join(SRC, 'rules', 'rules-history.js');
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
 
 // The files of the code under a folder, every depth.
@@ -38,7 +38,7 @@ function reach(root) {
   return chains;
 }
 
-const DECIDING = [path.join(SRC, 'allowlist.js'), path.join(SRC, 'block.js'), path.join(SRC, 'tools.js'), ...filesUnder(path.join(SRC, 'kinds'))];
+const DECIDING = [path.join(SRC, 'rules', 'allowlist.js'), path.join(SRC, 'rules', 'block.js'), path.join(SRC, 'server', 'tools.js'), ...filesUnder(path.join(SRC, 'kinds'))];
 
 test('no module that decides imports the rules history, directly or through another module', () => {
   assert.ok(DECIDING.length > 40, `${DECIDING.length} files`);
@@ -49,8 +49,8 @@ test('no module that decides imports the rules history, directly or through anot
 });
 
 test('the walk finds an import of the history where there is one, and tools.js reaches the pure id', () => {
-  assert.ok(reach(path.join(SRC, 'start.js')).has(HISTORY));
-  assert.ok(reach(path.join(SRC, 'cli.js')).has(HISTORY));
-  assert.ok(reach(path.join(SRC, 'tools.js')).has(path.join(SRC, 'rules-id.js')));
-  assert.ok(!reach(path.join(SRC, 'rules-id.js')).has(HISTORY));
+  assert.ok(reach(path.join(SRC, 'start', 'start.js')).has(HISTORY));
+  assert.ok(reach(path.join(SRC, 'cli', 'cli.js')).has(HISTORY));
+  assert.ok(reach(path.join(SRC, 'server', 'tools.js')).has(path.join(SRC, 'rules', 'rules-id.js')));
+  assert.ok(!reach(path.join(SRC, 'rules', 'rules-id.js')).has(HISTORY));
 });

@@ -5,19 +5,19 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
   dropDataVolume, ensureDir, kubectlBin, MAC_STARTS, rootStateDir, socketDir as socketDirOf, socketPath, writeFileAtomic,
-} from '../../paths.js';
-import { clip } from '../../text.js';
+} from '../../inventory/paths.js';
+import { clip } from '../../cli/text.js';
 import {
   decideNamed, isRegexRule, namedInPattern, regexSource, ruleSample, withAt,
-} from '../../allowlist.js';
-import { blockWarnings } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockWarnings } from '../../rules/block.js';
 import {
   commandLine, isProxyCommand, pidGone, processStartTime,
-} from '../../session.js';
-import { noted } from '../../started.js';
+} from '../../server/session.js';
+import { noted } from '../../start/started.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { savedPasswordLogin } from '../ssh/password-login.js';
-import { limitsChecker } from '../../secret-file.js';
+import { limitsChecker } from '../../secrets/secret-file.js';
 import { fileRootsRefusal } from '../engines/file-roots.js';
 
 // The verbs that work on no resource, so that a secret word after them reads no secret.
@@ -1153,7 +1153,7 @@ export function hardRefusal(args, manifestRoots, options) {
 // closed again at once. It makes no connection, so a program that holds the port, such as a start, a ksproxy
 // portforward or the ssh tunnel of either, is not reached. Any other error gives false: the listen, or the connection
 // that follows, says it. A program on 0.0.0.0 holds the port on Linux; on macOS the bind works, and only a connection
-// tells (portListening, portAnswers of src/owner-ports.js).
+// tells (portListening, portAnswers of src/ports/owner-ports.js).
 export const portHeld = (port) => new Promise((resolve) => {
   const server = net.createServer();
   server.once('error', (err) => resolve(err.code === 'EADDRINUSE'));
@@ -1434,7 +1434,7 @@ export async function openCluster(target, {
     // when open gives a proxy that runs: from then on closeCluster ends it.
     stop?.addEventListener('abort', onStop);
     let exited = false;
-    // In the list of this process (src/started.js) while it runs.
+    // In the list of this process (src/start/started.js) while it runs.
     // Without a group also when it has one: what it started, such as the browser of a login, is not ended (closeCluster).
     const unlist = noted(child.pid, { program: kubectlBin(env), group: false });
     child.on('error', () => {

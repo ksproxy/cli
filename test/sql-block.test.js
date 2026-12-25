@@ -5,7 +5,7 @@ import path from 'node:path';
 import postgres from '../src/kinds/postgres/index.js';
 import mysql from '../src/kinds/mysql/index.js';
 import sqlite from '../src/kinds/sqlite/index.js';
-import { blockWarnings } from '../src/block.js';
+import { blockWarnings } from '../src/rules/block.js';
 import {
   blockedStatement, blockRuleWarnings, checkSqlBlock,
 } from '../src/kinds/engines/sql-service.js';
@@ -13,9 +13,9 @@ import {
   CAPITALS_WARNING, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, NUMBER_NAME_WARNING, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
   matchSqlWords, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, readStatement, splitRule, statementTokens,
 } from '../src/kinds/engines/sql.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { reviewRoute } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { reviewRoute } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import { fakeProcess } from './start-helpers.js';
 import { CONFIG_KEY, sqliteWorld } from './sqlite-helpers.js';
 import { steady } from './steady.js';

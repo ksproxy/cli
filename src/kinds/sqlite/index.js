@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { describeAllow, markedWith, readerTrace } from '../../allowlist.js';
-import { statementPlaces } from '../../spans.js';
-import { InventoryError, checkKeys, checkReview } from '../../checks.js';
-import { sqlite3Bin } from '../../paths.js';
+import { describeAllow, markedWith, readerTrace } from '../../rules/allowlist.js';
+import { statementPlaces } from '../../rules/spans.js';
+import { InventoryError, checkKeys, checkReview } from '../../inventory/checks.js';
+import { sqlite3Bin } from '../../inventory/paths.js';
 import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import {
@@ -17,7 +17,7 @@ import {
 import {
   LINE_ENDS, calledFunction, calledFunctions, plainName, readStatement, sqlRuleWarnings, wordStarts,
 } from '../engines/sql.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 // The sqlite kind: a SQLite database file, on this machine or on the last server of a route (tunnelRuns), read by the
 // sqlite3 client with fixed arguments. The agent's statement goes to sqlite3 on standard input only, exactly as

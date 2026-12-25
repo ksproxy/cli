@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { directName, fullName, parseName } from '../src/all-projects.js';
+import { directName, fullName, parseName } from '../src/inventory/all-projects.js';
 import { KINDS } from '../src/kinds/index.js';
 import { MAX_NAME } from '../src/kinds/mcp/export.js';
-import { toolDefinitions } from '../src/tools.js';
+import { toolDefinitions } from '../src/server/tools.js';
 
 test('parseName takes PROJECT/TARGET, and default is the default project', () => {
   assert.deepEqual(parseName('shop/web1'), { project: 'shop', target: 'web1' });

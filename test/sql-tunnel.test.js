@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres, { psqlInvocation } from '../src/kinds/postgres/index.js';
 import mysql, { mysqlInvocation, mysqlTunnelProblem } from '../src/kinds/mysql/index.js';
-import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { testCertificate } from './fixtures/self-signed.js';
 import {

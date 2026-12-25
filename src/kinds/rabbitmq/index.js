@@ -2,7 +2,7 @@ import {
   firstRefusal, fixedItem, httpServiceKind, plainSegment,
 } from '../engines/http-service.js';
 import { OVERRIDE_ENDINGS, OVERRIDE_NAMES_NOTE } from '../http/index.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const ADMIN_AREAS = [
   'users', 'permissions', 'topic-permissions', 'user-limits', 'vhost-limits', 'parameters', 'global-parameters', 'policies',

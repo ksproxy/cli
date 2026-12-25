@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import sshKind from '../src/kinds/ssh/index.js';
-import { writeSession } from '../src/session.js';
-import { agentMdText } from '../src/agent-md.js';
-import { callTool, reviewRoute } from '../src/tools.js';
+import { writeSession } from '../src/server/session.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { callTool, reviewRoute } from '../src/server/tools.js';
 import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 

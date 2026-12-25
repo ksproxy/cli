@@ -2,9 +2,9 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runCli } from '../src/cli.js';
-import { callTool, targetState } from '../src/tools.js';
-import { writeSession } from '../src/session.js';
+import { runCli } from '../src/cli/cli.js';
+import { callTool, targetState } from '../src/server/tools.js';
+import { writeSession } from '../src/server/session.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

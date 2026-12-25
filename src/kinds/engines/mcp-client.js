@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { noted } from '../../started.js';
+import { noted } from '../../start/started.js';
 import { parseChallenge } from '../mcp/oauth-http.js';
 import { hideSecrets, reachReason } from './http.js';
 import pkg from '../../../package.json' with { type: 'json' };

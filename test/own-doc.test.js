@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { validateInventory } from '../src/inventory.js';
-import { listedTools } from '../src/mcp.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { listedTools } from '../src/server/mcp.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';
