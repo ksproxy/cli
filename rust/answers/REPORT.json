@@ -253,8 +253,9 @@
   },
   "audit.js appendAudit": {
    "kept": 0,
-   "dropped": 130,
-   "notRecorded": []
+   "dropped": 131,
+   "notRecorded": [],
+   "droppedElsewhere": 1
   },
   "audit.js clipEntry": {
    "kept": 1,
@@ -2132,12 +2133,12 @@
    ]
   },
   "kinds/kubernetes/index.js default.passwordWay": {
-   "kept": 35,
+   "kept": 36,
    "dropped": 0,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.ports": {
-   "kept": 71,
+   "kept": 72,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2161,7 +2162,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.ruleWarnings": {
-   "kept": 285,
+   "kept": 286,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2172,12 +2173,12 @@
    "tooLong": 655
   },
   "kinds/kubernetes/index.js default.secretFiles": {
-   "kept": 92,
+   "kept": 93,
    "dropped": 2,
    "notRecorded": []
   },
   "kinds/kubernetes/index.js default.secrets": {
-   "kept": 135,
+   "kept": 136,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2189,7 +2190,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.sshMayAsk": {
-   "kept": 33,
+   "kept": 34,
    "dropped": 0,
    "notRecorded": []
   },
@@ -2202,7 +2203,7 @@
    ]
   },
   "kinds/kubernetes/index.js default.validate": {
-   "kept": 215,
+   "kept": 216,
    "dropped": 25,
    "notRecorded": []
   },
@@ -3699,7 +3700,7 @@
    "notRecorded": []
   },
   "kinds/redis/index.js default.validate": {
-   "kept": 179,
+   "kept": 180,
    "dropped": 0,
    "notRecorded": []
   },
@@ -4332,9 +4333,10 @@
    "notRecorded": []
   },
   "log-read.js bare": {
-   "kept": 120,
+   "kept": 139,
    "dropped": 0,
-   "notRecorded": []
+   "notRecorded": [],
+   "tooLong": 5
   },
   "log-read.js lineSubjects": {
    "kept": 1,
@@ -4451,7 +4453,7 @@
    "notRecorded": []
   },
   "paths.js auditLogPath": {
-   "kept": 20,
+   "kept": 24,
    "dropped": 1,
    "notRecorded": []
   },
@@ -4516,7 +4518,7 @@
    "notRecorded": []
   },
   "paths.js logDir": {
-   "kept": 8,
+   "kept": 12,
    "dropped": 2,
    "notRecorded": []
   },
@@ -4616,7 +4618,7 @@
    "notRecorded": []
   },
   "paths.js withProject": {
-   "kept": 103,
+   "kept": 107,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5352,8 +5354,13 @@
     "args"
    ]
   },
+  "start-screen/view.js boxKeys": {
+   "kept": 4,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "start-screen/view.js boxOver": {
-   "kept": 47,
+   "kept": 48,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5363,7 +5370,12 @@
    "notRecorded": []
   },
   "start-screen/view.js placesIn": {
-   "kept": 91,
+   "kept": 129,
+   "dropped": 0,
+   "notRecorded": []
+  },
+  "start-screen/view.js popupWidth": {
+   "kept": 5,
    "dropped": 0,
    "notRecorded": []
   },
@@ -5639,7 +5651,8 @@
    "dropped": 3,
    "notRecorded": [
     "args"
-   ]
+   ],
+   "droppedElsewhere": 1
   },
   "token.js expiryWarning": {
    "kept": 1,
@@ -5923,7 +5936,7 @@
   },
   "web/data.js readProjects": {
    "kept": 1,
-   "dropped": 137,
+   "dropped": 136,
    "notRecorded": []
   },
   "web/data.js sessionTargets": {
