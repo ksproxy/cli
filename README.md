@@ -2,6 +2,7 @@
 
 One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
 
+- **Your agent never needs your secret to connect.** The password, key or token stays with ksproxy, which logs in for it. The agent only acts on the connection that ksproxy has opened.
 - **One MCP entry for everything.** Give each agent `ksproxy mcp` in place of a server, a key and a config for each tool. `ksproxy mcp --all-projects` serves every project.
 - **One place for your secrets.** ksproxy's encrypted store, where you type one once, a variable, a file or a command of your password manager. No agent config, `.mcp.json` or `.env` needs to hold it. `ksproxy secrets` lists the store by name, never by value.
 - **Default deny.** Every call is checked against the allow list of its target. Anything not allowed is refused.
