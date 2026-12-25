@@ -293,7 +293,7 @@ async fn stream(kinds: &Kinds, one: &Value) -> ((String, Vec<String>), (String, 
 }
 
 // The version of package.json when the streams were recorded: a new recording changes it.
-const RECORDED: &str = "0.29.0";
+const RECORDED: &str = "0.30.0";
 
 // Node wrote it into the answer of initialize; Rust writes that of the package.
 fn of_this_version(line: &str) -> String {
