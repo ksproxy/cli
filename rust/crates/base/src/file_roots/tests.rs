@@ -95,7 +95,12 @@ impl Base {
 
 impl Drop for Base {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        // `remove_dir_all` keeps a descriptor for each level, and the tree of one test is deeper than a low limit of
+        // open files allows: `rm` takes that away.
+        if fs::remove_dir_all(&self.0).is_err() {
+            let mut remove = crate::exec::command("rm", &crate::Env::from_process());
+            crate::started::spawn_alone(|| remove.arg("-rf").arg(&self.0).status()).ok();
+        }
     }
 }
 
