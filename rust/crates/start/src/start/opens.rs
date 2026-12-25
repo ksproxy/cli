@@ -36,6 +36,7 @@ use super::state::{Facts, Record, Refusal, Run, Slot, SlotState, down_entry, ent
 use super::{Begin, targets_of_kind};
 use crate::askpass::{AskpassWanted, open_askpass};
 use crate::live::Which;
+use crate::many::Turn;
 use crate::open::{
     OpenRequest, OpenResult, Prepared, TargetContext, TunnelWanted, health_every, open_target, prepare_targets,
 };
@@ -1356,6 +1357,7 @@ async fn session_part(
     // The wait for the table begins here, not when the task does: the table writes its summary at that call, before
     // any line that follows.
     let holder = run.clone();
+    let turn = begin.last_lines.take();
     let mut finished: Boxed<'static, ()> = Box::pin(async move { holder.finish_table().await });
     let waits = {
         let mut at_once = std::task::Context::from_waker(std::task::Waker::noop());
@@ -1363,7 +1365,7 @@ async fn session_part(
     };
     let finished = waits.then_some(finished);
     let last_lines = tokio::spawn(last_lines(
-        finished,
+        (finished, turn),
         Arc::downgrade(run),
         run.stopped(),
         released,
@@ -1446,7 +1448,8 @@ async fn session_part(
 }
 
 async fn last_lines(
-    finished: Option<Boxed<'static, ()>>,
+    // The wait for the table, and the turn of these lines among those of the other sessions.
+    (finished, mut turn): (Option<Boxed<'static, ()>>, Turn),
     run: Weak<Run>,
     mut stopped: Stop,
     mut released: watch::Receiver<Option<(Object, Vec<Object>)>>,
@@ -1464,6 +1467,7 @@ async fn last_lines(
     let Ok(said) = released.wait_for(Option::is_some).await.map(|said| said.clone()) else {
         return;
     };
+    turn.come().await;
     let (Some(run), Some((ready, downs))) = (run.upgrade(), said) else {
         return;
     };

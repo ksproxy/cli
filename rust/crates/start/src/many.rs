@@ -4,8 +4,11 @@
 //! the others go on; with a list both stop the start.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::task::{Context, Poll};
 
 use ksp_agent::agent_md::{connect_command, connect_hint};
 use ksp_base::text::sanitize_for_terminal;
@@ -19,7 +22,7 @@ use ksp_inventory::select::Item;
 use ksp_secrets::vault_access::VaultAccess;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::{self, error::TryRecvError};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
 
 use crate::io::{Io, Stream};
@@ -81,6 +84,40 @@ pub(crate) struct Session {
     pub ending: Arc<dyn Fn(bool) -> bool + Send + Sync>,
     /// The stop of the run of this session: `start_many` turns it true when it stops the session.
     pub halt: watch::Sender<bool>,
+    /// The turns of the last lines of the sessions of this run.
+    pub last_lines: Turns,
+}
+
+/// The order of the last lines. In Node they wait for the table, and go on in the order in which they began to wait.
+/// Here each is a task of its own, and the threads that wake them have no order: each takes a turn when it begins to
+/// wait, and says its lines once the turn before it is over. A turn waits only for earlier ones.
+#[derive(Clone, Default)]
+pub(crate) struct Turns(Arc<Mutex<Option<oneshot::Receiver<()>>>>);
+
+/// One turn: it is over when this goes.
+pub(crate) struct Turn {
+    before: Option<oneshot::Receiver<()>>,
+    _over: oneshot::Sender<()>,
+}
+
+impl Turns {
+    pub(crate) fn take(&self) -> Turn {
+        let (over, after) = oneshot::channel();
+        Turn {
+            before: lock(&self.0).replace(after),
+            _over: over,
+        }
+    }
+}
+
+impl Turn {
+    /// Ready once the turn before is over.
+    pub(crate) async fn come(&mut self) {
+        if let Some(before) = self.before.take() {
+            // Nothing is sent: the sender goes with its turn.
+            let _ = before.await;
+        }
+    }
 }
 
 /// The page that `start_many` opened.
@@ -568,6 +605,50 @@ fn code_of(signal: Signal) -> Option<i32> {
     }
 }
 
+/// The start of a session, polled in place. A panic of it gives None: it is caught as a rejection of the JavaScript is.
+struct Caught(Boxed<'static, Result<i32, String>>);
+
+impl Future for Caught {
+    type Output = Option<Result<i32, String>>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        // Not polled again after a panic: this is ready then.
+        match std::panic::catch_unwind(AssertUnwindSafe(|| self.0.as_mut().poll(context))) {
+            Ok(Poll::Pending) => Poll::Pending,
+            Ok(Poll::Ready(done)) => Poll::Ready(Some(done)),
+            Err(_) => Poll::Ready(None),
+        }
+    }
+}
+
+/// The sessions of a run, all on the task of `start_many`, as Node has them on its one event loop: whenever one of them
+/// can go on, each is polled in the order of the projects. So the screen gets the targets, and the table and the log their
+/// rows, in that order, and a project comes later only when it has to wait. What they open runs side by side: each
+/// waits for its programs and sockets without holding up the others. A task for each would run on threads of their own,
+/// and whichever came first would be first.
+#[derive(Default)]
+struct Sessions(Vec<Option<Boxed<'static, i32>>>);
+
+impl Sessions {
+    /// The code of the next session that ends; None once none is left. A future that is dropped loses nothing.
+    fn next(&mut self) -> impl Future<Output = Option<i32>> + '_ {
+        std::future::poll_fn(|context| {
+            let mut left = false;
+            for slot in &mut self.0 {
+                let Some(session) = slot else { continue };
+                match session.as_mut().poll(context) {
+                    Poll::Ready(code) => {
+                        *slot = None;
+                        return Poll::Ready(Some(code));
+                    }
+                    Poll::Pending => left = true,
+                }
+            }
+            if left { Poll::Pending } else { Poll::Ready(None) }
+        })
+    }
+}
+
 // One session, from its start to what is said when it is over.
 async fn session(
     start: Boxed<'static, Result<i32, String>>,
@@ -579,12 +660,9 @@ async fn session(
     page: Option<SharedPage>,
 ) -> i32 {
     let [out, err] = streams;
-    // A panic of a start is caught here as a rejection of the JavaScript is.
-    let mut work = JoinSet::new();
-    work.spawn(start);
-    let code = match work.join_next().await {
-        Some(Ok(Ok(code))) => code,
-        Some(Ok(Err(message))) => {
+    let code = match Caught(start).await {
+        Some(Ok(code)) => code,
+        Some(Err(message)) => {
             let _ = err.write(&format!("ksproxy: {message}\n"));
             1
         }
@@ -804,12 +882,13 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         every_ready: watch::Sender::new(false),
         settled: watch::Sender::new(false),
     });
-    // Dropped with this future: the tasks of the sessions and of the signals end then.
-    let mut sessions = JoinSet::new();
+    // Dropped with this future: the sessions and the task of the signals end then.
+    let mut sessions = Sessions::default();
     let mut signals = JoinSet::new();
     let mut settled = run.settled.subscribe();
     let mut parts = Vec::new();
-    // Before any session is spawned too: a write of one that fails is the error of the stream for all.
+    let last_lines = Turns::default();
+    // Before any session runs too: a write of one that fails is the error of the stream for all.
     let (mut broken, to_stop) = (rows.broken(), Arc::downgrade(&run));
     signals.spawn(async move {
         if broken.wait_for(|broken| *broken).await.is_ok()
@@ -886,6 +965,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             ended,
             ending,
             halt: run.halts[at].clone(),
+            last_lines: last_lines.clone(),
         };
         let mut own = Host::new(
             host.kinds.clone(),
@@ -919,7 +999,7 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             streams,
             web.clone(),
         );
-        sessions.spawn(over);
+        sessions.0.push(Some(Box::pin(over)));
         parts.push(project);
     }
     // A signal reaches every session by itself; here a question that is open ends. The open that this frees finds the
@@ -942,7 +1022,15 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         }
     });
 
-    let _ = settled.wait_for(|settled| *settled).await;
+    // The sessions run while this waits for them.
+    let mut all_well = true;
+    loop {
+        tokio::select! {
+            biased;
+            _ = settled.wait_for(|settled| *settled) => break,
+            Some(code) = sessions.next() => all_well &= code == 0,
+        }
+    }
     let opened: HashMap<(), usize> = {
         let progress = lock(&run.progress);
         [((), parts.iter().filter(|p| !progress.left_out.contains(*p)).count())].into()
@@ -978,7 +1066,6 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     }
     // The screen's own work can fail while the projects run: every project stops then, as at an open that fails.
     let mut screen_failed = host.screen.as_ref().map(|screen| screen.failed());
-    let mut all_well = true;
     loop {
         let failed = async {
             match &mut screen_failed {
@@ -992,8 +1079,8 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
                 lock(&run.progress).failed = true;
                 run.stop_all(&format!("error: {words}"));
             }
-            code = sessions.join_next() => match code {
-                Some(code) => all_well &= code.is_ok_and(|code| code == 0),
+            code = sessions.next() => match code {
+                Some(code) => all_well &= code == 0,
                 None => break,
             },
         }
