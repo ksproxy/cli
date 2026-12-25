@@ -21,11 +21,11 @@ const clean = (text) => sanitizeForTerminal(String(text ?? ''));
 const keyOf = (project, name) => JSON.stringify([project ?? null, name]);
 
 // The targets with this status: what the header and the line under the list count.
-export const countOf = (targets, status) => targets.filter((target) => target.status === status).length;
+export const countStatus = (targets, status) => targets.filter((target) => target.status === status).length;
 
 // The counts of the header, such as "4 targets: 3 up, 1 down".
 export function summaryOf(targets) {
-  const count = (status) => countOf(targets, status);
+  const count = (status) => countStatus(targets, status);
   const parts = [[count('UP'), 'up'], [count('DOWN'), 'down'], [count('SKIPPED'), 'skipped'], [count('WARN'), 'with a warning'], [count(OPENING), 'opening']]
     .filter(([number]) => number > 0).map(([number, word]) => `${number} ${word}`);
   const total = `${targets.length} target${targets.length === 1 ? '' : 's'}`;

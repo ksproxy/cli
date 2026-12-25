@@ -675,7 +675,7 @@ test('every kind of ksproxy declares the glyph of its logo, and the ports of the
   for (const glyph of Object.values(LOGOS)) assert.equal(placesIn(glyph), 1);
 });
 
-test('tableLines: the logo, a blank, a space and the letters; a kind you define has two blanks in place of the logo', () => {
+test('tableLines: the logo, a blank, a space and the letters; a kind you define has three blanks before the letters', () => {
   const api = build({ targets: ofKind(['ssh', 'kube', 'cmd', 'fwd']) });
   assert.deepEqual(tableLines(api.s.targets, -1, 80), [
     ' KIND     STATUS    NAME  DESCRIPTION  ALLOWED',

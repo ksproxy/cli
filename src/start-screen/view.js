@@ -1,7 +1,7 @@
 import { PORT_GLYPH, PORT_KIND, statusColor } from '../audit.js';
 import { KINDS } from '../kinds/index.js';
 import { signPlaces } from './places.js';
-import { countOf, summaryOf } from './state.js';
+import { countStatus, summaryOf } from './state.js';
 
 // The rows of the screen of ksproxy start --interactive, from the state of state.js and the size of the terminal: pure.
 // Every row is at most `columns` places wide. The only codes in them are REVERSE, the colours of a status, KEY, QUIT_KEY, DIM
@@ -148,7 +148,7 @@ export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, 
 // down, then the divider. In a narrow window the up count goes first, then the range, and then the rest is cut. With colour a
 // count above 0 is in the colour of its status.
 function listDivider(range, targets, columns, color) {
-  const [up, down] = ['UP', 'DOWN'].map((status) => ({ number: countOf(targets, status), code: statusColor(status) }));
+  const [up, down] = ['UP', 'DOWN'].map((status) => ({ number: countStatus(targets, status), code: statusColor(status) }));
   up.words = `${up.number} up`;
   down.words = `${down.number} down`;
   const forms = [[range, up.words, down.words], [range, down.words], [down.words]].map((parts) => ` ${parts.filter(Boolean).join(' · ')} `);
