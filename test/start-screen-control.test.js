@@ -1149,16 +1149,16 @@ test('a box scrolls by a row, by the rows in view, to the end and back; the list
   world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
   const behind = () => [s.tableSel, s.sel, s.follow];
   const before = behind();
-  assert.equal(countOf(world), '1-20 of 28');
-  for (const [key, count] of [['down', '2-21 of 28'], ['down', '3-22 of 28'], ['up', '2-21 of 28'], ['pagedown', '9-28 of 28'], ['down', '9-28 of 28'],
-    ['pageup', '1-20 of 28'], ['up', '1-20 of 28'], ['end', '9-28 of 28'], ['up', '8-27 of 28'], ['home', '1-20 of 28'], ['x', '1-20 of 28']]) {
+  assert.equal(countOf(world), '1-15 of 28');
+  for (const [key, count] of [['down', '2-16 of 28'], ['down', '3-17 of 28'], ['up', '2-16 of 28'], ['pagedown', '14-28 of 28'], ['down', '14-28 of 28'],
+    ['pageup', '1-15 of 28'], ['up', '1-15 of 28'], ['end', '14-28 of 28'], ['up', '13-27 of 28'], ['home', '1-15 of 28'], ['x', '1-15 of 28']]) {
     world.key(key);
     assert.equal(countOf(world), count, key);
   }
   // Several keys before a draw, as one swipe of the wheel gives them: each one counts.
   for (const key of ['end', 'up', 'up']) world.term.handlers.onKey(key);
   world.clock.flush();
-  assert.equal(countOf(world), '7-26 of 28');
+  assert.equal(countOf(world), '12-26 of 28');
   assert.deepEqual(behind(), before);
 });
 
@@ -1180,12 +1180,12 @@ test('a resize with a box open cuts its text anew and keeps the place; a screen 
   };
   world.key('end');
   size(80, 10);
-  assert.equal(countOf(world), '9-14 of 28');
+  assert.equal(countOf(world), '14-19 of 28');
   size(80, 50);
-  assert.equal(countOf(world), undefined);
+  assert.equal(countOf(world), '14-28 of 28', 'a taller window shows 15 lines at most, and fills them');
   assert.ok(boxRows(world).some((line) => line.includes('  nproc')));
   size(40, 12);
-  assert.equal(countOf(world), '1-8 of 30', 'all was in view just before, and here the long rules are two lines');
+  assert.equal(countOf(world), '14-21 of 30', 'the long rules are two lines here');
   size(19, 12);
   assert.ok(!world.text().includes('╭'));
   size(40, 4);
@@ -1198,10 +1198,10 @@ test('a resize with a box open cuts its text anew and keeps the place; a screen 
 test('the keys bar under a box words the keys as the bottom line of the box does', () => {
   const world = longBox();
   const words = () => {
-    const bottom = boxRows(world).at(-1);
+    const bottom = boxRows(world).at(-1).trim();
     return ` ${/^╰─ (.*?) ─*╯$/.exec(bottom)[1]}`;
   };
-  for (const [columns, rows, keys] of [[80, 24, ' ↑↓ PgUp PgDn scroll · v or Esc close'], [40, 12, ' ↑↓ scroll · v or Esc close'], [80, 50, ' v or Esc close']]) {
+  for (const [columns, rows, keys] of [[80, 24, ' ↑↓ PgUp PgDn scroll · v or Esc close'], [40, 12, ' ↑↓ scroll · v or Esc close'], [80, 50, ' ↑↓ PgUp PgDn scroll · v or Esc close']]) {
     world.term.size = { columns, rows };
     world.term.handlers.onResize(world.term.size);
     world.clock.flush();
@@ -1248,7 +1248,8 @@ test('a box dims the screen behind it with colour, and not with NO_COLOR or TERM
     world.key('v');
     assert.equal(world.lines()[0].startsWith('\u001b[2m'), dimmed, JSON.stringify(env));
     assert.equal(world.lines().at(-1).startsWith('\u001b[2m'), dimmed);
-    assert.ok(boxRows(world).every((line) => !line.includes('\u001b')));
+    // The box itself has no code; the screen beside it is dimmed.
+    assert.ok(boxRows(world).every((line) => !/[╭│╰].*[╮│╯]/.exec(line)[0].includes('\u001b')));
     world.key('v');
     assert.ok(!world.text().includes('\u001b[2m'));
   }
@@ -1258,33 +1259,28 @@ test('a box dims the screen behind it with colour, and not with NO_COLOR or TERM
 test('the box of a target with a long rule list, scrolled to the middle, on 80 by 24', () => {
   const world = longBox();
   world.key('down', 'down', 'down', 'down');
-  assert.deepEqual(boxRows(world), [
-    '╭─ ssh  web1 ───────────────────────────────────────────────────── 5-24 of 28 ─╮',
-    '│ allow:                                                                      ░│',
-    '│   uptime                                                                    ░│',
-    '│   df -h                                                                     ░│',
-    '│   free -m                                                                   █│',
-    '│   whoami                                                                    █│',
-    '│   hostname                                                                  █│',
-    '│   date                                                                      █│',
-    '│   uname -a                                                                  █│',
-    '│   ls /var/log                                                               █│',
-    '│   ls /srv                                                                   █│',
-    '│   cat /etc/os-release                                                       █│',
-    '│   tail -n 200 /var/log/nginx/error.log                                      █│',
-    '│   tail -n 200 /var/log/nginx/access.log                                     █│',
-    '│   systemctl status nginx                                                    █│',
-    '│   systemctl status ssh                                                      █│',
-    '│   journalctl -u nginx -n 100                                                █│',
-    '│   du -sh /srv                                                               █│',
-    '│   ps aux                                                                    ░│',
-    '│   ss -tln                                                                   ░│',
-    '│   id                                                                        ░│',
-    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  assert.deepEqual(boxRows(world).map((line) => line.trim()), [
+    '╭─ ssh  web1 ───────────────────────────────────────────── 5-19 of 28 ─╮',
+    '│ allow:                                                              ░│',
+    '│   uptime                                                            ░│',
+    '│   df -h                                                             █│',
+    '│   free -m                                                           █│',
+    '│   whoami                                                            █│',
+    '│   hostname                                                          █│',
+    '│   date                                                              █│',
+    '│   uname -a                                                          █│',
+    '│   ls /var/log                                                       █│',
+    '│   ls /srv                                                           █│',
+    '│   cat /etc/os-release                                               ░│',
+    '│   tail -n 200 /var/log/nginx/error.log                              ░│',
+    '│   tail -n 200 /var/log/nginx/access.log                             ░│',
+    '│   systemctl status nginx                                            ░│',
+    '│   systemctl status ssh                                              ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯',
   ]);
 });
 
-test('the box of a row of the log, short, with no bar', () => {
+test('the box of a row of the log, short: the same size, with blank lines and no bar', () => {
   const world = fixture({ rows: 24, targets: TARGETS });
   ready(world);
   world.screen.rows.record({
@@ -1293,38 +1289,46 @@ test('the box of a row of the log, short, with no bar', () => {
   world.screen.rows.text('stderr', '14:20:10  mcp   docs        DOWN\n', true);
   world.clock.flush();
   world.key('v');
-  assert.deepEqual(boxRows(world), [
-    '╭─ 14:20:10  mcp  docs ────────────────────────────────────────────────────────╮',
-    '│ 14:20:10  mcp   docs        DOWN                                             │',
-    '│ reason: the MCP server did not answer server/discover                        │',
-    '╰─ v or Esc close ─────────────────────────────────────────────────────────────╯',
+  assert.deepEqual(boxRows(world).map((line) => line.trim()), [
+    '╭─ 14:20:10  mcp  docs ────────────────────────────────────────────────╮',
+    '│ 14:20:10  mcp   docs        DOWN                                     │',
+    '│ reason: the MCP server did not answer server/discover                │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '╰─ v or Esc close ─────────────────────────────────────────────────────╯',
   ]);
 });
 
 test('the box of the same target on 80 by 24 and on 40 by 12', () => {
-  assert.deepEqual(boxRows(longBox()), [
-    '╭─ ssh  web1 ───────────────────────────────────────────────────── 1-20 of 28 ─╮',
-    '│ status: UP                                                                  █│',
-    '│ description: web servers                                                    █│',
-    '│ allowed: 22 rules                                                           █│',
-    '│                                                                             █│',
-    '│ allow:                                                                      █│',
-    '│   uptime                                                                    █│',
-    '│   df -h                                                                     █│',
-    '│   free -m                                                                   █│',
-    '│   whoami                                                                    █│',
-    '│   hostname                                                                  █│',
-    '│   date                                                                      █│',
-    '│   uname -a                                                                  █│',
-    '│   ls /var/log                                                               █│',
-    '│   ls /srv                                                                   █│',
-    '│   cat /etc/os-release                                                       ░│',
-    '│   tail -n 200 /var/log/nginx/error.log                                      ░│',
-    '│   tail -n 200 /var/log/nginx/access.log                                     ░│',
-    '│   systemctl status nginx                                                    ░│',
-    '│   systemctl status ssh                                                      ░│',
-    '│   journalctl -u nginx -n 100                                                ░│',
-    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  assert.deepEqual(boxRows(longBox()).map((line) => line.trim()), [
+    '╭─ ssh  web1 ───────────────────────────────────────────── 1-15 of 28 ─╮',
+    '│ status: UP                                                          █│',
+    '│ description: web servers                                            █│',
+    '│ allowed: 22 rules                                                   █│',
+    '│                                                                     █│',
+    '│ allow:                                                              █│',
+    '│   uptime                                                            █│',
+    '│   df -h                                                             █│',
+    '│   free -m                                                           █│',
+    '│   whoami                                                            ░│',
+    '│   hostname                                                          ░│',
+    '│   date                                                              ░│',
+    '│   uname -a                                                          ░│',
+    '│   ls /var/log                                                       ░│',
+    '│   ls /srv                                                           ░│',
+    '│   cat /etc/os-release                                               ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯',
   ]);
   assert.deepEqual(boxRows(longBox({ columns: 40, rows: 12 })), [
     '╭─ ssh  web1 ────────────── 1-8 of 30 ─╮',

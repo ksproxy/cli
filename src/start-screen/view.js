@@ -205,9 +205,12 @@ export function screenLines(api, { columns, rows }) {
   return out.slice(0, rows);
 }
 
-// The box of the key v is at most BOX_WIDTH wide, that of the key a wider when a line needs it (popupWidth). A smaller
-// screen than these shows no box.
-const BOX_WIDTH = 100;
+// The box of the key v is always BOX_WIDTH wide with BOX_TEXT rows of text, less in a smaller window. That of the key a
+// grows with its text: popupWidth wide, at least CONNECT_WIDTH, and as high as its lines. A smaller screen than these
+// shows no box.
+const BOX_WIDTH = 72;
+const BOX_TEXT = 15;
+const CONNECT_WIDTH = 100;
 const BOX_MIN_COLUMNS = 20;
 const BOX_MIN_ROWS = 5;
 // The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
@@ -221,19 +224,20 @@ const EMOJI_FORM = /\ufe0f/g;
 
 const boxWidth = (columns) => Math.min(columns, BOX_WIDTH);
 const boxFits = ({ columns, rows }) => columns >= BOX_MIN_COLUMNS && rows >= BOX_MIN_ROWS;
-// The places of the text in a row of a box, and the rows of text that a box of a screen of `rows` rows has at most.
+// The places of the text in a row of the box of v, and the rows of text that a box of a screen of `rows` rows has at most:
+// with `grows`, the box of the key a, as many as the window has.
 export const boxInner = (columns) => boxWidth(columns) - 4;
-export const boxRoom = (rows) => Math.max(1, rows - 4);
-// The width of a box whose lines are not to be wrapped: that of the box of v, or as much more as the longest line needs,
-// up to the window.
-export const popupWidth = (lines, columns) => Math.min(columns, Math.max(BOX_WIDTH, ...lines.map((line) => placesIn(line) + 4)));
+export const boxRoom = (rows, grows = false) => Math.max(1, Math.min(rows - 4, grows ? Infinity : BOX_TEXT));
+// The width of a box whose lines are not to be wrapped: CONNECT_WIDTH, or as much more as the longest line needs, up to
+// the window.
+export const popupWidth = (lines, columns) => Math.min(columns, Math.max(CONNECT_WIDTH, ...lines.map((line) => placesIn(line) + 4)));
 // The first line shown: not before the first one, and not so far that the box ends below the last one.
-export const boxScroll = (scroll, total, rows) => Math.max(0, Math.min(scroll, total - boxRoom(rows)));
+export const boxScroll = (scroll, total, rows, grows = false) => Math.max(0, Math.min(scroll, total - boxRoom(rows, grows)));
 
 // The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen too
 // small for a box scrolls nothing that shows.
-export function boxKeys(total, size, close = 'v', width = boxWidth(size.columns)) {
-  const keys = boxFits(size) && total > boxRoom(size.rows) ? scrollKeys(close) : [closeKeys(close)];
+export function boxKeys(total, size, close = 'v', width = boxWidth(size.columns), grows = false) {
+  const keys = boxFits(size) && total > boxRoom(size.rows, grows) ? scrollKeys(close) : [closeKeys(close)];
   return keys.find((text) => placesIn(text) <= width - 5) ?? keys.at(-1);
 }
 
@@ -273,22 +277,22 @@ const dim = (text) => (text.trim() === '' ? text : `${DIM}${text}${RESET}`);
 export function boxOver(base, shown, { columns, rows, color = false }) {
   if (!boxFits({ columns, rows })) return base.slice(0, rows);
   const {
-    title, lines, scroll, close, width = boxWidth(columns),
+    title, lines, scroll, close, width = boxWidth(columns), grows = false,
   } = shown;
-  const height = Math.min(rows - 2, lines.length + 2);
-  const room = height - 2;
-  const start = boxScroll(scroll, lines.length, rows);
+  const room = grows ? Math.min(rows - 4, lines.length) : boxRoom(rows);
+  const height = room + 2;
+  const start = boxScroll(scroll, lines.length, rows, grows);
   const scrolls = lines.length > room;
   const bar = scrolls ? scrollBar(lines.length, start, room) : [];
   let count = scrolls ? ` ${start + 1}-${start + room} of ${lines.length} ─` : '';
   if (placesIn(count) > width - 7) count = '';
   const name = title.replace(EMOJI_FORM, '');
   const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));
-  const keys = ` ${boxKeys(lines.length, { columns, rows }, close, width)} `;
+  const keys = ` ${boxKeys(lines.length, { columns, rows }, close, width, grows)} `;
   const inner = width - 4;
   const box = [
     `╭─${heading}${'─'.repeat(width - 3 - placesIn(heading) - placesIn(count))}${count}╮`,
-    ...lines.slice(start, start + room).map((line, i) => `│ ${cutPad(line.replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),
+    ...Array.from({ length: room }, (_, i) => `│ ${cutPad((lines[start + i] ?? '').replace(EMOJI_FORM, ''), inner)}${bar[i] ?? ' '}│`),
     `╰─${keys}${'─'.repeat(width - 3 - placesIn(keys))}╯`,
   ];
   const left = Math.floor((columns - width) / 2);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeState } from '../src/start-screen/state.js';
 import {
-  screenLines, tableLines, boxOver, boxKeys, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
+  screenLines, tableLines, boxOver, boxKeys, boxRoom, boxScroll, boxInner, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_TABLE_SECRET, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
 } from '../src/start-screen/view.js';
 import * as audit from '../src/audit.js';
 import { KINDS } from '../src/kinds/index.js';
@@ -323,17 +323,82 @@ const DIM = '\u001b[2m';
 const dim = (text) => `${DIM}${text}${RESET}`;
 const numbered = (count) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
 
-test('boxOver: rounded corners, the title in the top line, the keys in the bottom line; a text that fits has no bar and no count', () => {
+// The rows of a box from its top edge to its bottom edge, without what stands left and right of it.
+const framed = (out) => {
+  const top = out.findIndex((line) => line.includes('╭'));
+  const from = out[top].indexOf('╭');
+  const bottom = out.findIndex((line) => line.includes('╰'));
+  return out.slice(top, bottom + 1).map((line) => line.slice(from, line.lastIndexOf(line.includes('│') ? '│' : line.includes('╮') ? '╮' : '╯') + 1));
+};
+const screenOf = (columns, rows) => Array.from({ length: rows }, () => '');
+
+test('boxOver: rounded corners, the title in the top line, the keys in the bottom line; a short text leaves the rest of the box blank, with no bar and no count', () => {
   const base = Array.from({ length: 12 }, (_, i) => `base ${i}`);
   const out = boxOver(base, { title: 'web1', lines: ['one', 'two'], scroll: 0 }, { columns: 40, rows: 12 });
   assert.deepEqual(out, [
-    'base 0', 'base 1', 'base 2', 'base 3',
-    topRow('web1', 40), textRow('one', 40), textRow('two', 40), bottomRow(CLOSE_KEYS, 40),
-    'base 8', 'base 9', 'base 10', 'base 11',
+    'base 0',
+    topRow('web1', 40), textRow('one', 40), textRow('two', 40), ...Array.from({ length: 6 }, () => textRow('', 40)), bottomRow(CLOSE_KEYS, 40),
+    'base 11',
   ]);
-  assert.equal(out[4], `╭─ web1 ${'─'.repeat(31)}╮`);
-  assert.deepEqual(out.slice(4, 8).map(placesIn), [40, 40, 40, 40]);
-  assert.equal(base[4], 'base 4');
+  assert.equal(out[1], `╭─ web1 ${'─'.repeat(31)}╮`);
+  assert.ok(out.slice(1, 11).every((line) => placesIn(line) === 40));
+  assert.equal(base[1], 'base 1');
+});
+
+test('boxOver: the box is 17 rows by 72 columns for a short and for a long text, in the middle of the screen', () => {
+  const size = { columns: 100, rows: 30 };
+  for (const count of [0, 1, 15, 16, 31]) {
+    const out = boxOver(screenOf(100, 30), { title: 'web1', lines: numbered(count), scroll: 0 }, size);
+    // 28 rows between the header and the keys bar: 5 above the box, 6 below; 14 columns left of it and 14 right.
+    assert.equal(out.findIndex((line) => line.includes('╭')), 6, `${count}`);
+    assert.equal(out.findIndex((line) => line.includes('╰')), 22, `${count}`);
+    assert.ok(out.slice(6, 23).every((line) => line.startsWith(' '.repeat(14)) && placesIn(line) === 86), `${count}`);
+    const box = framed(out);
+    assert.equal(box.length, 17);
+    assert.ok(box.every((line) => placesIn(line) === 72));
+  }
+  const short = framed(boxOver(screenOf(100, 30), { title: 'web1', lines: ['one'], scroll: 0 }, size));
+  assert.deepEqual(short, [topRow('web1', 72), textRow('one', 72), ...Array.from({ length: 14 }, () => textRow('', 72)), bottomRow(CLOSE_KEYS, 72)]);
+  const long = framed(boxOver(screenOf(100, 30), { title: 'web1', lines: numbered(31), scroll: 0 }, size));
+  assert.deepEqual(long, [
+    topRow('web1', 72, '1-15 of 31'), ...numbered(15).map((line, i) => textRow(line, 72, i < 7 ? '█' : '░')), bottomRow(SCROLL_KEYS, 72),
+  ]);
+});
+
+test('boxRoom, boxScroll and boxInner: at most 15 lines of text in a box of 72 columns; the box of a keeps the whole window', () => {
+  assert.deepEqual([50, 30, 24, 19, 18, 12, 5].map((rows) => boxRoom(rows)), [15, 15, 15, 15, 14, 8, 1]);
+  assert.deepEqual([50, 30, 5].map((rows) => boxRoom(rows, true)), [46, 26, 1]);
+  assert.equal(boxScroll(Infinity, 31, 30), 16);
+  assert.equal(boxScroll(Infinity, 31, 30, true), 5);
+  assert.equal(boxScroll(Infinity, 15, 30), 0);
+  assert.deepEqual([140, 72, 71, 20].map(boxInner), [68, 68, 67, 16]);
+  assert.equal(boxKeys(16, { columns: 100, rows: 30 }), SCROLL_KEYS);
+  assert.equal(boxKeys(15, { columns: 100, rows: 30 }), CLOSE_KEYS);
+  assert.equal(boxKeys(16, { columns: 100, rows: 30 }, 'a', 100, true), 'a or Esc close');
+});
+
+test('boxOver: a smaller terminal makes the box smaller, and below 20 columns or 5 rows there is none', () => {
+  const shape = (columns, rows) => {
+    const out = boxOver(screenOf(columns, rows), { title: 't', lines: ['x'], scroll: 0 }, { columns, rows });
+    const box = out.some((line) => line.includes('╭')) ? framed(out) : [];
+    return [box.length, box.length === 0 ? 0 : placesIn(box[0])];
+  };
+  assert.deepEqual(shape(100, 30), [17, 72]);
+  assert.deepEqual(shape(80, 24), [17, 72]);
+  assert.deepEqual(shape(60, 12), [10, 60]);
+  assert.deepEqual(shape(30, 8), [6, 30]);
+  assert.deepEqual(shape(20, 5), [3, 20]);
+  assert.deepEqual(shape(19, 30), [0, 0]);
+  assert.deepEqual(shape(100, 4), [0, 0]);
+});
+
+test('boxOver: the box of a is as high as its text and as wide as it is told, as before', () => {
+  const lines = ['Web page:', '  http://127.0.0.1:52144/#k=4fa9', '', 'This machine:'];
+  const out = boxOver(screenOf(120, 30), {
+    title: 'Connect an agent', lines, scroll: 0, width: 100, close: 'a', grows: true,
+  }, { columns: 120, rows: 30 });
+  assert.deepEqual(framed(out), [topRow('Connect an agent', 100), ...lines.map((line) => textRow(line, 100)), bottomRow('a or Esc close', 100)]);
+  assert.equal(out.findIndex((line) => line.includes('╭')), 12);
 });
 
 test('boxOver: a text longer than the box has a bar in the right edge and the place in the top line', () => {
@@ -402,26 +467,27 @@ test('boxOver: as many rows above the box as below it, one more below when they 
     assert.equal(out.length, rows);
     return [out.findIndex((line) => line.startsWith('╭')), rows - 1 - out.findIndex((line) => line.startsWith('╰'))];
   };
-  assert.deepEqual(place(2, 12), [4, 4]);
-  assert.deepEqual(place(3, 12), [3, 4]);
-  assert.deepEqual(place(7, 12), [1, 2]);
-  assert.deepEqual(place(8, 12), [1, 1]);
-  // The header and the keys bar stay in sight, however long the text is.
+  assert.deepEqual(place(2, 19), [1, 1]);
+  assert.deepEqual(place(2, 20), [1, 2]);
+  assert.deepEqual(place(2, 21), [2, 2]);
+  assert.deepEqual(place(50, 24), [3, 4]);
+  // The header and the keys bar stay in sight in a small window.
   assert.deepEqual(place(50, 12), [1, 1]);
 });
 
-test('boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 100 wide', () => {
+test('boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 72 wide', () => {
   const row = `${REVERSE}>${'b'.repeat(119)}${RESET}`;
   const base = [`\u001b[32mUP\u001b[0m header`, row, row, row, row, '', `${KEY}q${RESET} quit`];
   const out = boxOver(base, { title: 't', lines: ['x'], scroll: 0 }, { columns: 120, rows: 7, color: true });
-  const side = dim(`${'b'.repeat(10)}`);
+  const left = dim(`>${'b'.repeat(23)}`);
+  const side = dim(`${'b'.repeat(24)}`);
   assert.deepEqual(out, [
     dim('UP header'),
-    dim(`>${'b'.repeat(119)}`),
-    `${dim(`>${'b'.repeat(9)}`)}${topRow('t', 100)}${side}`,
-    `${dim(`>${'b'.repeat(9)}`)}${textRow('x', 100)}${side}`,
-    `${dim(`>${'b'.repeat(9)}`)}${bottomRow(CLOSE_KEYS, 100)}${side}`,
-    '',
+    `${left}${topRow('t', 72)}${side}`,
+    `${left}${textRow('x', 72)}${side}`,
+    `${left}${textRow('', 72)}${side}`,
+    `${left}${textRow('', 72)}${side}`,
+    `${' '.repeat(24)}${bottomRow(CLOSE_KEYS, 72)}${' '.repeat(24)}`,
     dim('q quit'),
   ]);
   // Rows that the screen behind does not have are blank beside the box.
@@ -429,14 +495,14 @@ test('boxOver with colour: the screen behind is dimmed, without its own codes, a
   // Without colour nothing is dimmed, and the rows of the box have blanks beside it.
   const plain = boxOver(base, { title: 't', lines: ['x'], scroll: 0 }, { columns: 120, rows: 7 });
   assert.equal(plain[0], base[0]);
-  assert.equal(plain[2], `${' '.repeat(10)}${topRow('t', 100)}`);
+  assert.equal(plain[1], `${' '.repeat(24)}${topRow('t', 72)}`);
 });
 
 test('boxOver: wide signs keep the edges of the box in their places, in the text and behind the box', () => {
   const wide = '\u4e2d'.repeat(60);
   const base = [wide, wide, `a${wide}`, `a${wide}`, wide];
-  const out = boxOver(base, { title: '\u4e2d', lines: ['\u4e2d'.repeat(48), 'e\ufe0f'], scroll: 0 }, { columns: 102, rows: 6, color: true });
-  for (const line of out.slice(1, 5)) assert.equal(widthOf(line.split(DIM).join('')), 102, JSON.stringify(line));
+  const out = boxOver(base, { title: '\u4e2d', lines: ['\u4e2d'.repeat(34), 'e\ufe0f'], scroll: 0 }, { columns: 74, rows: 6, color: true });
+  for (const line of out.slice(1, 5)) assert.equal(widthOf(line.split(DIM).join('')), 74, JSON.stringify(line));
   assert.ok(out[1].startsWith(' ╭─ \u4e2d '), out[1]);
   // A wide sign that the edge of the box would cut is a blank there; no emoji form sign is left, which a terminal may draw wider.
   assert.ok(out[2].startsWith(`${dim('a')}│ `), out[2]);
@@ -543,7 +609,7 @@ test('screenLines: the selected target is on the screen in a window of any heigh
   }
 });
 
-test('popupWidth: that of the box of v, wider when a line needs it, never wider than the window', () => {
+test('popupWidth: 100 places, wider when a line needs it, never wider than the window', () => {
   const lines = (places) => ['x', 'y'.repeat(places)];
   assert.equal(popupWidth(lines(10), 80), 80);
   assert.equal(popupWidth(lines(10), 120), 100);
@@ -560,7 +626,7 @@ test('boxOver and boxKeys: a box with its own width and closing key, and a bar t
   assert.equal(boxKeys(20, { columns: 24, rows: 8 }, 'a', 24), 'a or Esc close');
   const base = Array.from({ length: 8 }, () => '');
   const out = boxOver(base, {
-    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a',
+    title: 't', lines: ['x'], scroll: 0, width: 110, close: 'a', grows: true,
   }, size);
   assert.equal(out[2], `     ${topRow('t', 110)}`);
   assert.equal(out[4], `     ${bottomRow('a or Esc close', 110)}`);

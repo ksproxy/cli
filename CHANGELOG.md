@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The box of `v` in `start --interactive` has one size:** 72 columns wide with 15 lines of text, smaller in a small terminal. A short text leaves the rest blank; a longer one scrolls inside. See [the box](docs/START-INTERACTIVE.md#the-box).
+
 ## [0.31.1] - 2026-12-25
 
 ### Changed

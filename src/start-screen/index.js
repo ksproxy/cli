@@ -89,25 +89,25 @@ export function makeScreen({
   state.canSecret = () => s.focus === 'table' && secretVarOf(state.selectedTarget()) !== null;
 
   // The text of a box, cut to the width of a box of this screen: wrapped, or for a box of whole lines (wide), which is as
-  // wide as they need, cut with an ellipsis.
+  // wide and as high as they need (grows), cut with an ellipsis.
   function boxText(mode, size) {
     const { title, lines } = mode.make();
     if (!mode.wide) return { title, lines: lines.flatMap((line) => wrapText(line, boxInner(size.columns))) };
     const width = popupWidth(lines, size.columns);
     return {
-      title, lines: lines.map((line) => fit(line, width - 4)), width, close: mode.close,
+      title, lines: lines.map((line) => fit(line, width - 4)), width, close: mode.close, grows: true,
     };
   }
 
   // The keys that move the text of a box: by a row, by the rows in view, to the start or to the end.
   function scrollBox(mode, key) {
     const size = term.size;
-    const page = boxRoom(size.rows);
+    const page = boxRoom(size.rows, mode.wide);
     const to = {
       up: -1, down: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity,
     };
     if (!Object.hasOwn(to, key)) return;
-    mode.scroll = boxScroll(mode.scroll + to[key], boxText(mode, size).lines.length, size.rows);
+    mode.scroll = boxScroll(mode.scroll + to[key], boxText(mode, size).lines.length, size.rows, mode.wide);
   }
 
   // The lines of the screen now, with the box or the question over them.
@@ -115,10 +115,10 @@ export function makeScreen({
     const size = term.size;
     s.mode?.refresh?.();
     const box = s.mode?.type === 'box' ? boxText(s.mode, size) : null;
-    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size, box.close, box.width)}`;
+    if (box !== null) s.mode.keys = ` ${boxKeys(box.lines.length, size, box.close, box.width, box.grows)}`;
     let lines = screenLines(state, size);
     if (box !== null) {
-      s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows);
+      s.mode.scroll = boxScroll(s.mode.scroll, box.lines.length, size.rows, box.grows);
       lines = boxOver(lines, { ...box, scroll: s.mode.scroll }, { ...size, color: s.color });
     }
     return lines;

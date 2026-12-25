@@ -218,22 +218,29 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 
 ## The box
 
-`v` opens a box in the middle of the screen. The screen behind it is dimmed.
+`v` opens a box in the middle of the screen. The screen behind it is dimmed. The box is always 72 columns wide and shows 15 lines of text, with its edges 17 rows.
 
 > [!NOTE]
 > An example. Names and rules here are made up.
 
 ```
-╭─ mcp  docs ──────────────────────── 1-8 of 23 ─╮
-│ status: DOWN                                  █│
-│ reason: the MCP server did not answer …       █│
-│ description: The docs server                  ░│
-│ allowed: 12 of 41 tools                       ░│
-│                                               ░│
-│ allow:                                        ░│
-│   search *                                    ░│
-│   read *                                      ░│
-╰─ ↑↓ PgUp PgDn scroll · v or Esc close ─────────╯
+╭─ ssh  web1 ───────────────────────────────────────────── 1-15 of 31 ─╮
+│ status: UP                                                          █│
+│ description: web server, read-only diagnostics                      █│
+│ allowed: 23 rules                                                   █│
+│                                                                     █│
+│ allow:                                                              █│
+│   uptime                                                            █│
+│   df -h                                                             █│
+│   free -m                                                           ░│
+│   whoami                                                            ░│
+│   hostname                                                          ░│
+│   date                                                              ░│
+│   uname -a                                                          ░│
+│   ls /var/log                                                       ░│
+│   ls /srv                                                           ░│
+│   cat /etc/os-release                                               ░│
+╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯
 ```
 
 | Key | What it does |
@@ -244,15 +251,15 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 | `v`, `esc` | Close the box. |
 
 - **Only the box moves.** The keys scroll its text, never the table or the log behind it. The log goes on there.
-- **The bar.** A text longer than the box has a bar at the right: `█` for the part in view, `░` for the rest. The top line says `1-8 of 23`.
-- **A short text** has no bar and no count, and the bottom line says `v or Esc close`.
-- **Long lines** are wrapped to the width of the box. The box is at most 100 columns wide.
-- **A small terminal** makes the box smaller. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
+- **The bar.** A text longer than the box has a bar at the right: `█` for the part in view, `░` for the rest. The top line says `1-15 of 31`.
+- **A short text** leaves the rest of the box blank. It has no bar and no count, and the bottom line says `v or Esc close`.
+- **Long lines** are wrapped to the width of the box.
+- **A small terminal** makes the box smaller: it is as wide as the window at most, and it leaves the first and the last row of the screen in sight. Below 20 columns or 5 rows no box shows; `v` or `esc` still closes it.
 - **No colour.** With `NO_COLOR` or `TERM=dumb` nothing is dimmed.
 
 ## The box to connect
 
-`a` opens a box over the screen, which looks like [the box of `v`](#the-box).
+`a` opens a box over the screen, which looks like [the box of `v`](#the-box). Its size follows its text.
 
 > [!NOTE]
 > An example. The port and the key here are made up.
@@ -281,8 +288,8 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 - **Without `--view`** the web page says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
 - **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
 - **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
-- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is as wide as the box of `v`, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
-- **A small terminal** is as for the box of `v`: a longer text scrolls with the same keys, and below 20 columns or 5 rows no box shows.
+- **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is 100 columns wide, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
+- **A small terminal** makes the box smaller: a text longer than the window scrolls with the keys of the box of `v`, and below 20 columns or 5 rows no box shows.
 
 > [!WARNING]
 > The box shows the address of the web page with its key. Do not press `a` while you share your screen. `start --view` also prints this address before the screen opens, so it stays in the scrollback of your terminal.
