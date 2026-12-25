@@ -13,6 +13,7 @@ const PAGES = {
   'README.md': 3,
   'SECURITY.md': 2,
   'docs/AGENT-SETUP.md': 2,
+  'docs/AGENTS.md': 2,
   'docs/COMMANDS.md': 2,
   'docs/DEVELOPMENT.md': 2,
   'docs/DOCTOR.md': 2,

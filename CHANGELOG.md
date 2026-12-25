@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **More agent programs:** `ksproxy mcp-template codex`, `gemini` and `cline` print the add command of Codex CLI, Gemini CLI and Cline CLI, beside `claude` and `json`. The new page [docs/AGENTS.md](docs/AGENTS.md) says how to set up each agent program.
+
 ## [0.30.0] - 2026-12-25
 
 ### Changed

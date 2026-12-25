@@ -83,7 +83,7 @@ npm install -g @ksproxy/cli
    ksproxy start --ssh web1
    ```
 
-4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, or `claude mcp add ksproxy -- <path to ksproxy> mcp` with the program file) to copy or pipe to your shell. `ksproxy mcp-template json` prints the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
+4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, or `claude mcp add ksproxy -- <path to ksproxy> mcp` with the program file) to copy or pipe to your shell. `ksproxy mcp-template codex`, `gemini` or `cline` prints the add command of that program, and `ksproxy mcp-template json` prints the `mcpServers` JSON for any other. The steps for each program: [docs/AGENTS.md](docs/AGENTS.md). All of them take `--project NAME` or `--all-projects`, and none needs a running session.
 5. **Press Ctrl-C to stop.** It closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 <details>

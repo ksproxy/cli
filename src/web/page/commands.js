@@ -138,7 +138,7 @@ export const COMMANDS = Object.freeze([
     options: [PROJECT_OPTION, option('--all-projects', 'Every project that has an inventory file.')],
     examples: ['ksproxy mcp', 'ksproxy mcp --all-projects'],
   }),
-  command('mcp-template', 'Agents', 'mcp-template', 'mcp-template <claude|json> [--project NAME | --all-projects]', 'Prints the command, or the JSON, that adds ksproxy to your agent.', {
+  command('mcp-template', 'Agents', 'mcp-template', 'mcp-template <claude|codex|gemini|cline|json> [--project NAME | --all-projects]', 'Prints the command, or the JSON, that adds ksproxy to your agent.', {
     options: [PROJECT_OPTION, option('--all-projects', 'Every project that has an inventory file.')],
     examples: ['ksproxy mcp-template claude', 'ksproxy mcp-template json --all-projects'],
   }),
