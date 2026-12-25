@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 mod tests;
+mod unnamed;
 
 fn event_is(entry: &Object, event: &str) -> bool {
     entry.get("event").and_then(Value::as_str) == Some(event)
@@ -21,10 +22,16 @@ pub fn is_call(entry: &Object) -> bool {
     !entry.contains_key("event") || event_is(entry, "call")
 }
 
-/// An entry of the log as the web page shows it: an OPENING line without its text, which says where the target leads,
-/// so that the page shows no connection, and a search does not find one. Every other entry as it is.
+/// An entry of the log as a screen or the web page shows it: an OPENING line without its text, which says where the
+/// target leads, so that neither shows a connection, and a search does not find one; and no server named in a message
+/// or in the reason of a refusal. Everything else as it is. ksproxy log and the file keep the whole line.
 pub fn bare(entry: &Object) -> Object {
     let mut shown = entry.clone();
+    for key in ["message", "reason", "short"] {
+        if let Some(Value::String(text)) = shown.get_mut(key) {
+            *text = unnamed::unnamed(text);
+        }
+    }
     if event_is(entry, "target_opening") {
         shown.shift_remove("message");
     }
