@@ -13285,7 +13285,7 @@ flowchart TD
 
 ## src/start-screen/history.js
 
-`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It writes them as `ksproxy log` does, in the layout `DATED_FORMAT`, from the entries that `lastRows` of `src/log-read.js` gives. Each entry goes through `shownEntry`: first `bare`, and one of a target or of `CLOSING` then loses its text (except an `UP` row, which keeps its description and count, with `-v` and in its box), so no row and no box says where a target leads. The rows of `ksproxy portforward` are left out, and so is an entry whose line or box cannot be made. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
+`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It writes them as `ksproxy log` does, in the layout `DATED_FORMAT`, from the entries that `lastRows` of `src/log-read.js` gives. Each entry goes through `shownEntry`: first `bare`, and one of a target or of `CLOSING` then loses its text (except the `UP` row of an open, which keeps its description and count, with `-v` and in its box), so no row and no box says where a target leads. The rows of `ksproxy portforward` are left out, and so is an entry whose line or box cannot be made. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
 
 ```mermaid
 flowchart TD

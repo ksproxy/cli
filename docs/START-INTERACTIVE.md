@@ -157,7 +157,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 
 - **What they are.** The last 500 rows of the log files from before this `start`, of every project that it runs. Several projects are merged by time.
 - **How they read.** As the rows of this run, with the date before the time.
-- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it. An `UP` row is the exception: it keeps its description and count (with `-v`, and in its box).
+- **No text of a target.** An earlier row of a target or of `CLOSING` ends after its word, also with `-v`, and its box has no `reason:`. Such a text can name a server. `ksproxy log` shows it. The `UP` row of an open is the exception: it keeps its description and count (with `-v`, and in its box).
 - **Not shown.** The ports of `ksproxy portforward`, and a line with a field of a wrong type.
 - **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `/#` pass it by. A search keeps it and does not count it.
 - **The other keys** work on an earlier row as on any row. The box of an earlier call shows what the log file holds. The box of every earlier row has the date in its title.
