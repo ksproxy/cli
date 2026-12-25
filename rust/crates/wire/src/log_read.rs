@@ -38,6 +38,15 @@ pub fn bare(entry: &Object) -> Object {
     shown
 }
 
+fn call_id(entry: &Object) -> Option<&str> {
+    entry.get("callId").and_then(Value::as_str)
+}
+
+// Whether an entry is the start of a call whose end is among `ended`.
+fn has_ended(entry: &Object, ended: &HashSet<String>) -> bool {
+    event_is(entry, "call_start") && call_id(entry).is_some_and(|id| ended.contains(id))
+}
+
 /// Which rows `log_rows` gives.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RowOptions<'a> {
@@ -60,29 +69,53 @@ pub fn log_rows(
     ended: &mut HashSet<String>,
 ) -> Vec<(Object, String)> {
     let mut rows = read_audit_entries(file);
-    let id = |entry: &Object| entry.get("callId").and_then(Value::as_str).map(str::to_owned);
     ended.extend(
         rows.iter()
             .filter(|(entry, _)| is_call(entry))
-            .filter_map(|(entry, _)| id(entry)),
+            .filter_map(|(entry, _)| call_id(entry).map(str::to_owned)),
     );
     rows.retain(|(entry, _)| {
         let refused = || is_call(entry) && entry.get("decision").and_then(Value::as_str) == Some("refused");
-        let has_ended = || event_is(entry, "call_start") && id(entry).is_some_and(|id| ended.contains(&id));
         (!options.denied || refused())
             && options
                 .from
                 .is_none_or(|from| entry.get("from").and_then(Value::as_str) == Some(from))
-            && (options.json || (!has_ended() && printer.line(entry, LineOptions::default()).is_some()))
+            && (options.json || (!has_ended(entry, ended) && printer.line(entry, LineOptions::default()).is_some()))
     });
     rows
 }
 
 /// The newest `count` entries of the log of `env` that `shows` takes, oldest first: the current file, then older files
-/// while there are not enough, each walked from its end.
-// Port of 0.30.0: `lastRows`.
-pub fn last_rows(_env: &Env, _count: usize, _shows: impl FnMut(&Object) -> bool) -> Vec<Object> {
-    Vec::new()
+/// while there are not enough, each walked from its end. A call_start whose end was walked already is left out, as
+/// `log_rows` does.
+pub fn last_rows(env: &Env, count: usize, mut shows: impl FnMut(&Object) -> bool) -> Vec<Object> {
+    // Without a state folder there is no log.
+    let (Ok(dir), Ok(current)) = (paths::log_dir(env), paths::audit_log_path(env)) else {
+        return Vec::new();
+    };
+    let older = rotated_logs(&dir)
+        .into_iter()
+        .map(|name| js::path::join(&[&dir, &name]));
+    let mut ended = HashSet::new();
+    let mut found = Vec::new();
+    for file in std::iter::once(current).chain(older) {
+        if found.len() == count {
+            break;
+        }
+        for (entry, _) in read_audit_entries(&file).into_iter().rev() {
+            if found.len() == count {
+                break;
+            }
+            if is_call(&entry) {
+                ended.extend(call_id(&entry).map(str::to_owned));
+            }
+            if !has_ended(&entry, &ended) && shows(&entry) {
+                found.push(entry);
+            }
+        }
+    }
+    found.reverse();
+    found
 }
 
 /// The entries since the session started: the current file, and older files while none of them holds the start.

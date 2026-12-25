@@ -478,3 +478,83 @@ fn a_long_line_of_near_matches_takes_no_long_time() {
         assert!(from.elapsed().as_millis() < 1000, "{words}: {:?}", from.elapsed());
     }
 }
+
+fn last(env: &Env, count: usize) -> Vec<String> {
+    let rows = last_rows(env, count, |entry| !event_is(entry, "mystery"));
+    let word = |entry: &Object| entry["command"].as_str().unwrap().to_owned();
+    rows.iter().map(word).collect()
+}
+
+#[test]
+fn the_last_rows_come_from_the_newest_files() {
+    let (_dir, env, logs) = world();
+    assert!(last(&env, 500).is_empty());
+    let many = |from: usize, count: usize| -> Vec<Value> {
+        (from..from + count)
+            .map(|n| json!({"event": "call", "command": format!("n{n}")}))
+            .collect()
+    };
+    put(&logs, "audit-20261220-100000.log", &many(0, 10));
+    put(&logs, "audit-20261221-100000.log", &many(10, 300));
+    put(&logs, "audit-old.log", &many(900, 9));
+    let expected = |from: usize, to: usize| -> Vec<String> { (from..to).map(|n| format!("n{n}")).collect() };
+    // There need be no current file.
+    assert_eq!(last(&env, 500), expected(0, 310));
+    put(&logs, "audit.log", &many(310, 300));
+    assert_eq!(last(&env, 500), expected(110, 610));
+    assert_eq!(last(&env, 300), expected(310, 610));
+    assert_eq!(last(&env, 1), ["n609"]);
+    assert!(last(&env, 0).is_empty());
+}
+
+#[test]
+fn the_last_rows_have_no_start_of_a_call_that_ended() {
+    let (_dir, env, logs) = world();
+    let start = |id: Value| json!({"event": "call_start", "command": format!("start {id}"), "callId": id});
+    let end = |id: Value| json!({"event": "call", "command": format!("end {id}"), "callId": id});
+    put(
+        &logs,
+        "audit-20261221-100000.log",
+        &[start("a".into()), start("b".into()), start(7.into())],
+    );
+    let hidden = json!({"event": "mystery", "callId": "b"});
+    put(
+        &logs,
+        "audit.log",
+        &[
+            end("a".into()),
+            hidden,
+            end(7.into()),
+            end("c".into()),
+            start("c".into()),
+        ],
+    );
+    let all = [
+        "start \"b\"",
+        "start 7",
+        "end \"a\"",
+        "end 7",
+        "end \"c\"",
+        "start \"c\"",
+    ];
+    assert_eq!(last(&env, 9), all);
+    // A row that `shows` does not take is not counted, and the end of a call that it does not take still counts.
+    let starts = last_rows(&env, 2, |entry| event_is(entry, "call_start"));
+    assert_eq!(
+        starts.iter().map(|entry| &entry["callId"]).collect::<Vec<_>>(),
+        [&json!(7), &json!("c")]
+    );
+}
+
+#[test]
+fn no_row_is_asked_for_past_the_count() {
+    let (_dir, env, logs) = world();
+    put(&logs, "audit-20261221-100000.log", &[call(1)]);
+    put(&logs, "audit.log", &[call(2), call(3), call(4)]);
+    let mut asked = 0;
+    let rows = last_rows(&env, 2, |_| {
+        asked += 1;
+        true
+    });
+    assert_eq!((rows.len(), asked), (2, 2));
+}
