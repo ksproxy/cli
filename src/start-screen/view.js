@@ -1,6 +1,6 @@
 import { statusColor } from '../audit.js';
 import { signPlaces } from './places.js';
-import { summaryOf } from './state.js';
+import { countOf, summaryOf } from './state.js';
 
 // The rows of the screen of ksproxy start --interactive, from the state of state.js and the size of the terminal: pure.
 // Every row is at most `columns` places wide. The only codes in them are REVERSE, the colours of a status, KEY, QUIT_KEY, DIM
@@ -137,6 +137,21 @@ export function tableLines(targets, selected, columns, color = false, bar = null
 // selected one is not cut off.
 export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, Math.floor((rows - 4) / 2)), Math.max(1, rows - 2));
 
+// The line under the list: the targets in view of a list that scrolls (`range`, else ''), then how many targets are up and
+// down, then the divider. In a narrow window the up count goes first, then the range, and then the rest is cut. With colour a
+// count above 0 is in the colour of its status.
+function listDivider(range, targets, columns, color) {
+  const [up, down] = ['UP', 'DOWN'].map((status) => ({ number: countOf(targets, status), code: statusColor(status) }));
+  up.words = `${up.number} up`;
+  down.words = `${down.number} down`;
+  const forms = [[range, up.words, down.words], [range, down.words], [down.words]].map((parts) => ` ${parts.filter(Boolean).join(' · ')} `);
+  const full = forms.find((form) => placesIn(form) <= columns) ?? forms.at(-1);
+  const text = fit(full, columns);
+  // The down count is painted first: it stands last, so its codes do not move the place of the up count.
+  const painted = [down, up].reduce((out, { number, words, code }) => (color && number > 0 && full.includes(words) ? paintWord(out, full.indexOf(words), words.length, code) : out), text);
+  return `${painted}${'─'.repeat(columns - placesIn(text))}`;
+}
+
 // The whole screen as rows. What is not given (no terminal size) is the caller's concern: columns and rows are positive.
 // `bottom` is the text of the bottom line when a question or an input holds it, else null for the bar of keys.
 export function screenLines(api, { columns, rows }) {
@@ -144,18 +159,18 @@ export function screenLines(api, { columns, rows }) {
   const out = [];
   const states = summaryOf(s.targets);
   out.push(fit(` ksproxy  ${s.label}  running  ${states}`, columns));
-  // The line under the table: with a list that scrolls, the targets in view stand at its left.
-  let count = '';
+  let divider = '─'.repeat(columns);
   if (!s.hideTable && s.targets.length > 0) {
     const total = s.targets.length;
     const size = listSize(total, rows);
     // The window follows the selection.
     const first = Math.max(0, Math.min(s.tableSel - size + 1, total - size));
     const bar = size < total ? scrollBar(total, first, size) : null;
-    if (bar !== null) count = fit(` ${first + 1}-${first + size} of ${total} `, columns);
+    const range = bar === null ? '' : `${first + 1}-${first + size} of ${total}`;
+    divider = listDivider(range, s.targets, columns, s.color);
     out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color, bar, s.targets));
   }
-  out.push(`${count}${'─'.repeat(columns - placesIn(count))}`);
+  out.push(divider);
   const height = Math.max(1, rows - out.length - 2);
   const { list, top, at } = api.windowFor(height);
   const needle = s.search.text;
@@ -170,8 +185,7 @@ export function screenLines(api, { columns, rows }) {
     else out.push(s.color && list[i].paint !== undefined ? paintWord(text, list[i].paint.at, list[i].paint.len, list[i].paint.code) : text);
   }
   while (out.length < rows - 2) out.push('');
-  const divider = api.dividerText();
-  const right = ` ${divider}`;
+  const right = ` ${api.dividerText()}`;
   out.push(`${'─'.repeat(Math.max(0, columns - placesIn(right)))}${fit(right, columns)}`);
   const boxed = s.mode?.type === 'box';
   let bar = BAR_LOG;

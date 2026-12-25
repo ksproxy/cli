@@ -39,7 +39,7 @@ ksproxy start --all --interactive
  pg    UP       db1     orders database    1 rule
  mcp   UP       github  GitHub, one repo   12 of 41 tools
  mcp   DOWN     wiki    team wiki          5 of 9 tools
- ──────────────────────────────────────────────────────────────────────────────
+ 3 up · 1 down ────────────────────────────────────────────────────────────────
   3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime
             14:20:03  mcp   wiki    DOWN
   8e21d0f4  14:20:05  pg    db1     ok          1.2s  select count(*) from orders
@@ -52,6 +52,11 @@ ksproxy start --all --interactive
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
 - **A long list.** It shows at most 10 targets, and never takes more than half of the window. See [a long list](#a-long-list).
+- **Under the list.** The line says how many targets are up and down: `21 up · 2 down`.
+  - Both counts are those of the header, and both show also at `0`.
+  - `skipped`, `opening` and `with a warning` show only in the header.
+  - With colour, `up` is green and `down` is red when the count is above 0.
+  - In a narrow window the up count goes first, then the range of a long list. The down count stays longest.
 - **Log.** One row per line of `start`, newest at the bottom. A row is cut with `…` at the window width, so there is no sideways scroll. The last 5,000 rows are kept.
 - **Divider.** `following`, `paused, N new lines`, or `search "TEXT": N of M lines`.
 - **Colour.** A status is in colour as in plain `start`, in the table and in the log. On the keys bar each key is bold cyan, `q` bold red, and the words stay plain. A question, a note or an input on the bottom line has no colour. The hint of an empty search line is dim. The selected row stays in reverse video. With `NO_COLOR` or `TERM=dumb` there is no colour.
@@ -101,12 +106,12 @@ When the list cannot show every target, it scrolls, and the selection stays in v
  mongo  UP        docs1    catalogue     1 rule                                ░
  http   UP        api1     payments      3 rules                               ░
 >kafka  UP        events1  click stream  2 rules                               ░
- 3-12 of 23 ────────────────────────────────────────────────────────────────────
+ 3-12 of 23 · 21 up · 2 down ───────────────────────────────────────────────────
 ```
 
 - **The bar.** At the right of the targets: `█` for the part in view, `░` for the rest.
-- **The count.** The line under the list says which targets show, such as `3-12 of 23`.
-- **A list that fits** has no bar and no count.
+- **The range.** The line under the list says first which targets show, such as `3-12 of 23`.
+- **A list that fits** has no bar and no range. The line shows only the counts, such as `21 up · 2 down`.
 
 ## Keys in the log
 

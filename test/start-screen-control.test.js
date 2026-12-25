@@ -147,7 +147,7 @@ test('the main screen: header, table, divider, log rows with the newest selected
     ' KIND  STATUS    NAME  DESCRIPTION      ALLOWED',
     ' ssh   UP        web1  web servers      2 rules',
     ' pg    UP        db1   orders database  1 rule',
-    '─'.repeat(80),
+    ` 2 up · 0 down ${'─'.repeat(65)}`,
     '  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime',
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
