@@ -120,7 +120,36 @@ const COLUMNS: [usize; 22] = [
     10, 11, 14, 19, 20, 21, 24, 30, 40, 47, 60, 69, 70, 76, 77, 79, 80, 100, 101, 120, 200, 300,
 ];
 const ROWS: [usize; 18] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 20, 23, 24, 40, 60];
-const KINDS: [&str; 6] = ["ssh", "pg", "mcp", "kubernetes", "中", "a-very-long-kind"];
+// Every label with a logo, `cmd`, labels of own kinds, and labels that no kind can have, of odd widths.
+const KINDS: [&str; 27] = [
+    "ssh",
+    "kube",
+    "loc",
+    "http",
+    "es",
+    "mq",
+    "pg",
+    "my",
+    "sqlt",
+    "ora",
+    "cass",
+    "ms",
+    "rds",
+    "mgo",
+    "kfk",
+    "mcp",
+    "fwd",
+    "cmd",
+    "db-1",
+    "x",
+    "kubernetes",
+    "中",
+    "Ａ中",
+    "k\u{2764}\u{fe0f}",
+    "e\u{301}",
+    "",
+    "a-very-long-kind",
+];
 
 fn size(dice: &mut Dice) -> (usize, usize) {
     let columns = if dice.chance(70) {
@@ -584,7 +613,7 @@ async fn session(node: Node, seed: u64) -> (Node, bool) {
         ts: BEGAN,
         next: 0,
         calls: Vec::new(),
-        targets,
+        targets: targets.clone(),
         asked: Vec::new(),
         asking: false,
         queued: std::collections::VecDeque::new(),
@@ -611,6 +640,33 @@ async fn session(node: Node, seed: u64) -> (Node, bool) {
     let reply = both.node.step(&json!({"op": "open"}));
     both.w.screen.open().expect("open");
     let mut same = both.compare(&reply, &json!("open"));
+    // The targets get their status, one mix for each session: all of one, or each its own, some none at all.
+    let events = [
+        "target_up",
+        "target_down",
+        "target_skipped",
+        "target_opening",
+        "target_warn",
+    ];
+    let mix = dice.below(events.len() + 3);
+    for target in &targets {
+        let event = match events.get(mix) {
+            Some(event) => event,
+            None if mix == events.len() => continue,
+            None if dice.chance(15) => continue,
+            None => dice.pick(&events),
+        };
+        let (mut info, mut row) = both.info(&mut dice);
+        let entry = json!({"ts": ksp_base::time::iso_string(both.ts), "event": event, "kind": "ssh",
+            "target": target, "message": "no key", "count": "1 rule"});
+        info["entry"] = entry.clone();
+        info["project"] = Value::Null;
+        row.entry = Some(object(entry));
+        row.project = None;
+        both.node.step(&json!({"op": "record", "info": info}));
+        both.w.core().observe(row);
+        both.w.draw();
+    }
     // Some rows of the run first, so that the keys have something to move on.
     let before = dice.below(30);
     for _ in 0..before {
