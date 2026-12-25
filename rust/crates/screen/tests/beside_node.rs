@@ -50,16 +50,6 @@ impl Run<'_> {
         self.seen.push((name.to_owned(), Seen::Picture(screen)));
     }
 
-    // The rows of the table of the last picture, in the order of their text: with several projects the order in which
-    // `start` hands the targets to the screen is that of its starts.
-    fn sorted(&mut self) {
-        if let Some((_, Seen::Picture(rows))) = self.seen.last_mut()
-            && let Some(table) = rows.get_mut(2..5)
-        {
-            table.sort();
-        }
-    }
-
     // All lines of the end, in the order of their text.
     fn sorted_end(&mut self) {
         let end = self.seen.iter_mut().find(|(what, _)| what == "the end");
@@ -299,22 +289,17 @@ fn a_resize_while_calls_run() {
 fn two_projects() {
     beside("projects", &two_servers(), true, |run| {
         run.until("3 targets: 3 up");
-        // The rows of the table are compared as a set: see `sorted`.
         run.picture("both projects");
-        run.sorted();
         let entry = json!({"ts": "2026-01-02T03:04:05.000Z", "kind": "ssh", "target": "shop1", "decision": "allowed",
             "callId": C1, "command": "ls", "exitCode": 0, "durationMs": 7});
         run.call_of("p/shop/", &entry);
         run.until("shop/shop1");
         run.picture("a call of the project");
-        run.sorted();
-        // Without the table, whose rows the box would cut and whose order differs from run to run.
+        // Without the table, whose rows the box would cut.
         run.press("tv", "status:");
         run.picture("the box of a call of the project");
-        run.sorted();
         run.press("va", "a or Esc close");
         run.picture("the box to connect of two projects");
-        run.sorted();
         run.press("\u{1b}", "3 targets");
         run.press("qy", "CLOSING");
         run.ended();

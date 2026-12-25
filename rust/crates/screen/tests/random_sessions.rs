@@ -398,20 +398,79 @@ impl Side {
             .expect("a name")
             .to_string_lossy()
             .into_owned();
+        let ids = self.call_ids();
         let vt = &self.session.vt;
         let screen = if whole && !vt.alternate {
             vt.normal_text()
         } else {
             vt.screen()
         };
-        screen.iter().map(|line| mask(line, &dir)).collect()
+        screen.iter().map(|line| mask(line, &dir, &ids)).collect()
+    }
+
+    // The callId of each entry of the logs of this side.
+    fn call_ids(&self) -> Vec<String> {
+        let logs = ["s/logs/audit.log", "s/p/shop/logs/audit.log"];
+        let text = logs.map(|log| fs::read_to_string(self.world.file(log)).unwrap_or_default());
+        let entries = text
+            .iter()
+            .flat_map(|log| log.lines())
+            .filter_map(|line| js::parse(line).ok());
+        entries
+            .filter_map(|entry| entry["callId"].as_str().map(str::to_owned))
+            .collect()
     }
 }
 
-// Ids of calls, times, durations, sizes of outputs, process ids and the folder of the run.
-fn mask(line: &str, dir: &str) -> String {
+// The signs of a line that take a place, with where each is in the line: not the marks of the looks, `«…»`.
+fn placed(line: &str) -> Vec<(usize, char)> {
+    let mut inside = false;
+    let shown = line.char_indices().filter(|&(_, sign)| {
+        let mark = inside || sign == '«';
+        inside = mark && sign != '»';
+        !mark
+    });
+    shown.collect()
+}
+
+// The `#` that stands for an id, which is as wide in both versions, with the blanks that keep the width of the line.
+fn hidden_id(run: &str) -> String {
+    format!("#{}", " ".repeat(run.len() - 1))
+}
+
+// The same for a measured value, which may be wider in one version: after two or more blanks it is aligned to the right,
+// and its `#` stands at the right end of its places.
+fn hidden_value(out: &str, run: &str) -> String {
+    let blanks = placed(out).iter().rev().take_while(|(_, sign)| *sign == ' ').count();
+    match blanks >= 2 {
+        true => format!("{}#", " ".repeat(run.len() - 1)),
+        false => hidden_id(run),
+    }
+}
+
+// What a box left of the id of a call: 1 to 7 signs at place 2 of a row, before the side or a corner of the box. Only
+// signs that begin an id of this side's own log are one.
+fn without_cut_id(line: &str, ids: &[String]) -> String {
+    let signs = placed(line);
+    let run: String = signs
+        .iter()
+        .skip(2)
+        .map(|(_, sign)| *sign)
+        .take_while(char::is_ascii_hexdigit)
+        .collect();
+    let boxed = signs.get(2 + run.len()).is_some_and(|(_, sign)| "│╭╰".contains(*sign));
+    if !(1..=7).contains(&run.len()) || !boxed || !ids.iter().any(|id| id.starts_with(&run)) {
+        return line.to_owned();
+    }
+    let (from, to) = (signs[2].0, signs[1 + run.len()].0 + 1);
+    format!("{}{}{}", &line[..from], hidden_id(&run), &line[to..])
+}
+
+// Ids of calls, times, durations, sizes of outputs, process ids and the folder of the run. `ids`: the callId of each
+// entry of the logs of this side.
+fn mask(line: &str, dir: &str, ids: &[String]) -> String {
     let same = format!("{}X", &dir[..dir.len() - 1]);
-    let line = masked(&line.replace(dir, &same));
+    let line = without_cut_id(&masked(&line.replace(dir, &same)), ids);
     let mut out = String::new();
     let mut run = String::new();
     let mut rest = line.chars().peekable();
@@ -420,8 +479,11 @@ fn mask(line: &str, dir: &str) -> String {
         let cut = next == Some('…') && run.chars().all(|c| c.is_ascii_hexdigit());
         let number = run.chars().next().is_some_and(|c| c.is_ascii_digit());
         let measured = number && (run.ends_with('s') || run.ends_with('B') || next == Some('…'));
-        if !run.is_empty() && (id || cut || measured) {
-            out.push('#');
+        if !run.is_empty() && measured {
+            let stands = hidden_value(out, run);
+            out.push_str(&stands);
+        } else if !run.is_empty() && (id || cut) {
+            out.push_str(&hidden_id(run));
         } else {
             out.push_str(run);
         }
@@ -438,6 +500,23 @@ fn mask(line: &str, dir: &str) -> String {
     }
     end_run(&mut run, &mut out, None);
     out
+}
+
+#[test]
+fn a_mask_keeps_the_width_and_hides_only_what_differs() {
+    let ids = ["1a2b3c4d5e6f7a8b".to_owned()];
+    let line = |text: &str| mask(text, "/tmp/kscb-1-r1-n", &ids);
+    assert_eq!(line("> 1a2b3│ rule"), "> #    │ rule");
+    assert_eq!(line("«2 »  1«»╭─"), "«2 »  #«»╭─");
+    assert_eq!(line("  1a2b3c4╰──"), "  #      ╰──");
+    // Not the start of an id of this log, not at place 2, not before a box.
+    assert_eq!(line("  9f│"), "  9f│");
+    assert_eq!(line("   1a│"), "   1a│");
+    assert_eq!(line("  1a2 x"), "  1a2 x");
+    // A value that is aligned to the right, and one that is not.
+    assert_eq!(line("ok   12ms  10B│"), "ok      #    #│");
+    assert_eq!(line("ok 1.5s after"), "ok #    after");
+    assert_eq!(line("> 1a2b3c4d  12:00:00"), "> #         tt:tt:tt");
 }
 
 // Waits until neither version writes any more.
@@ -462,16 +541,11 @@ fn differ(sides: &mut [Side; 2], sorted: bool) -> Option<(Vec<String>, Vec<Strin
             (node.picture(sorted), rust.picture(sorted))
         };
         if sorted {
-            // With two projects the rows of the table come in the order of their starts, which differs from run to run.
+            // The lines that each start prints on the normal screen come as each gets on. The rows of the table of the
+            // full screen are compared in their order.
             for (screen, side) in [&mut both.0, &mut both.1].into_iter().zip(sides.iter()) {
-                // So do the lines that each start prints on the normal screen.
                 if !side.session.vt.alternate {
                     screen.sort();
-                    continue;
-                }
-                let rule = screen.iter().position(|line| line.contains("────")).unwrap_or(0);
-                if let Some(rows) = screen.get_mut(2..rule.max(2)) {
-                    rows.sort();
                 }
             }
         }
@@ -499,8 +573,9 @@ fn after(side: &mut Side, sorted: bool) -> (Vec<String>, Flags, Flags, i32) {
         .expect("a name")
         .to_string_lossy()
         .into_owned();
+    let ids = side.call_ids();
     let vt = &side.session.vt;
-    let mut normal: Vec<String> = vt.normal_text().iter().map(|line| mask(line, &dir)).collect();
+    let mut normal: Vec<String> = vt.normal_text().iter().map(|line| mask(line, &dir, &ids)).collect();
     if sorted {
         normal.sort();
     }
