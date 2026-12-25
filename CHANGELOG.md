@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Icons in `start --interactive`:** the icons of the kinds are ksproxy's own and no longer need a Nerd Font. At the start of the screen ksproxy copies its small font into your fonts folder and says so on one line. Open your terminal again to see them. See [the icons](docs/START-INTERACTIVE.md#the-icons).
+
 ## [0.31.0] - 2026-12-25
 
 ### Changed

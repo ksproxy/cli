@@ -16,10 +16,10 @@ function build({ targets = [], rows = [], label = 'default' } = {}) {
   for (const [i, text] of rows.entries()) api.addRow({ id: i + 1, text: ` ${text}`, project: null });
   return api;
 }
-// The logo of a kind before its letters in the list of targets: a glyph of a Nerd Font, one cell, then one blank cell.
-const LOGOS = {
-  ssh: '\u{E8B1}', kube: '\u{E81D}', loc: '\u{EA85}', http: '\u{F059F}', es: '\u{E7CA}', mq: '\u{E882}', pg: '\u{E76E}', my: '\u{E704}', sqlt: '\u{E7C4}', ora: '\u{E859}', cass: '\u{E789}', ms: '\u{E82E}', rds: '\u{E76D}', mgo: '\u{E7A4}', kfk: '\u{E72E}', mcp: '\u{F0FD8}', fwd: '\u{F04E1}',
-};
+// The logo of a kind before its letters in the list of targets: ksproxy's own icon, one cell, then one blank cell.
+const LOGOS = Object.fromEntries([
+  'ssh', 'kube', 'loc', 'http', 'es', 'mq', 'pg', 'my', 'sqlt', 'ora', 'cass', 'ms', 'rds', 'mgo', 'kfk', 'mcp', 'fwd',
+].map((label, i) => [label, String.fromCodePoint(0x100000 + i)]));
 const SSH = LOGOS.ssh;
 const WEB = { target: 'web1', kind: 'ssh', description: 'web box' };
 const DB = { target: 'db1', kind: 'postgres', description: '' };
@@ -664,7 +664,7 @@ test('a hidden table and a screen without targets have the plain line', () => {
   assert.equal(screenLines(build(), { columns: 40, rows: 8 })[1], '─'.repeat(40));
 });
 
-const PRIVATE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}]/u;
+const PRIVATE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 const ofKind = (kinds) => kinds.map((kind, i) => ({ target: `t${i + 1}`, kind, description: 'd' }));
 
 test('every kind of ksproxy declares the glyph of its logo, and the ports of the owner have one', () => {

@@ -266,3 +266,45 @@ test('start --interactive: h shows the earlier rows of the log, written with -v 
     assert.equal(await done, 0);
   }
 });
+
+const INSTALLED = 'installed the font for the icons: ';
+
+test('start --interactive installs the font of the icons once, says so on one line before the screen, and not again', async () => {
+  const world = await makeWorld();
+  const file = path.join(world.env.HOME, '.local', 'share', 'fonts', 'ksproxy-icons.ttf');
+  const run = async () => {
+    const proc = terminalProcess();
+    const done = main(['start', '--all', '-i'], world.env, { process: proc, platform: 'linux' });
+    try {
+      await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    } finally {
+      proc.stdin.emit('data', Buffer.from('\u0003'));
+      assert.equal(await done, 0);
+    }
+    return proc.stderr.text;
+  };
+  const first = await run();
+  assert.equal(first.split(INSTALLED).length, 2);
+  assert.ok(first.includes(`${INSTALLED}${file}\n`), first);
+  assert.ok(first.indexOf(INSTALLED) < first.indexOf(FULL));
+  assert.ok(fs.statSync(file).isFile());
+  assert.ok(!(await run()).includes(INSTALLED));
+});
+
+test('only start --interactive installs the font: plain start, list, status, doctor, mcp-template and a refused start do not', async () => {
+  const world = await makeWorld();
+  const local = path.join(world.env.HOME, '.local');
+  const library = path.join(world.env.HOME, 'Library');
+  for (const args of [['list'], ['status'], ['doctor'], ['mcp-template', 'claude'], ['start', '--all', '-i', '--log-format', 'json'], ['start', '--all', '-i']]) {
+    const proc = fakeProcess();
+    await main(args, world.env, { process: proc, platform: 'linux' });
+    assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED), args.join(' '));
+  }
+  const proc = fakeProcess();
+  const done = main(['start', '--all'], world.env, { process: proc, platform: 'linux' });
+  await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'start to be ready');
+  proc.emit('SIGINT');
+  assert.equal(await done, 0);
+  assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED));
+  assert.ok(!fs.existsSync(local) && !fs.existsSync(library));
+});

@@ -17,6 +17,7 @@ import {
 import {
   LINE_ENDS, calledFunction, calledFunctions, plainName, readStatement, sqlRuleWarnings, wordStarts,
 } from '../engines/sql.js';
+import { ICONS } from '../../icons.js';
 
 // The sqlite kind: a SQLite database file, on this machine or on the last server of a route (tunnelRuns), read by the
 // sqlite3 client with fixed arguments. The agent's statement goes to sqlite3 on standard input only, exactly as
@@ -246,7 +247,7 @@ function writeWord(words) {
 export default {
   key: KEY,
   label: 'sqlt',
-  glyph: '\u{E7C4}',
+  glyph: ICONS.sqlt,
   word: 'sqlite',
   noun: NOUN,
   countNoun: 'sqlite target(s)',

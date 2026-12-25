@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ICON_ASSET, ICON_SOURCE } from '../src/start-screen/install-icons.js';
 import { ASSET_PREFIX, PAGE_DIR, pageFiles } from '../src/web/page-process.js';
 
 export const NODE_VERSION = '26.15.1';
@@ -35,9 +36,10 @@ export function checkedSum(data, sums, name) {
 }
 
 // The config of node --build-sea. The flag of the shebang of bin/ksproxy.js goes into the program, and NODE_OPTIONS
-// stays read, as by node. The assets are the page files, under the names that assetFiles reads.
+// stays read, as by node. The assets are the page files, under the names that assetFiles reads, and the font of the icons.
 export function seaConfig({ main, output, executable }) {
   const assets = Object.fromEntries(Object.keys(pageFiles()).map((name) => [`${ASSET_PREFIX}${name}`, path.join(PAGE_DIR, ...name.split('/'))]));
+  assets[ICON_ASSET] = ICON_SOURCE;
   return {
     main, mainFormat: 'module', output, executable, useCodeCache: true,
     execArgv: ['--disable-sigusr1'], execArgvExtension: 'env', disableExperimentalSEAWarning: true, assets,

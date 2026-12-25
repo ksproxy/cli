@@ -7,6 +7,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 - [The program file](#the-program-file)
 - [What you need](#what-you-need)
 - [Update and remove](#update-and-remove)
+- [The font of the icons](#the-font-of-the-icons)
 - [With npm](#with-npm)
 - [If it does not run](#if-it-does-not-run)
 
@@ -52,6 +53,14 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 
 > [!TIP]
 > Moving from npm? First run `npm uninstall -g @ksproxy/cli`, then the install line. Then connect your agent again: `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints. For another agent program, see [AGENTS.md](AGENTS.md).
+
+## The font of the icons
+
+`ksproxy start --interactive` copies one font, `ksproxy-icons.ttf`, into your fonts folder. [The icons](START-INTERACTIVE.md#the-icons) says where, and how to remove it.
+
+```
+ksproxy start --all --interactive
+```
 
 ## With npm
 

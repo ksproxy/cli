@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ARCHIVE_FILES, NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
 } from '../scripts/build-binary.mjs';
+import { ICON_ASSET } from '../src/start-screen/install-icons.js';
 import { pageFiles } from '../src/web/page-process.js';
 import { tempDir } from './temp.js';
 
@@ -39,15 +40,17 @@ test('checkedSum: the file must have the sum that SHASUMS256.txt gives for its n
   assert.throws(() => checkedSum(data, sums, 'node-v26.15.1-darwin-x64.tar.gz'), /not named/);
 });
 
-test('seaConfig: an ES module, the flag of the bin inside, NODE_OPTIONS read, and each page file as an asset', () => {
+test('seaConfig: an ES module, the flag of the bin inside, NODE_OPTIONS read, and each page file and the font of the icons as an asset', () => {
   const config = seaConfig({ main: '/b/ksproxy.mjs', output: '/o/ksproxy', executable: '/n/node' });
   const { assets, ...rest } = config;
   assert.deepEqual(rest, {
     main: '/b/ksproxy.mjs', mainFormat: 'module', output: '/o/ksproxy', executable: '/n/node', useCodeCache: true,
     execArgv: ['--disable-sigusr1'], execArgvExtension: 'env', disableExperimentalSEAWarning: true,
   });
-  assert.deepEqual(Object.keys(assets).sort(), Object.keys(pageFiles()).map((name) => `page/${name}`).sort());
+  assert.deepEqual(Object.keys(assets).sort(), [...Object.keys(pageFiles()).map((name) => `page/${name}`), ICON_ASSET].sort());
+  assert.equal(assets[ICON_ASSET], path.join(ROOT, 'src', 'start-screen', 'icons.ttf'));
   for (const [key, file] of Object.entries(assets)) {
+    if (key === ICON_ASSET) continue;
     assert.equal(file, path.join(ROOT, 'src', 'web', ...key.split('/')), key);
     assert.ok(fs.statSync(file).isFile(), file);
   }

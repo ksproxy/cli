@@ -145,8 +145,8 @@ test('the main screen: header, table, divider, log rows with the newest selected
   assert.equal(world.text(), [
     ' ksproxy  default  running  2 targets: 2 up',
     ' KIND    STATUS    NAME  DESCRIPTION      ALLOWED',
-    ' \u{E8B1}  ssh  UP        web1  web servers      2 rules',
-    ' \u{E76E}  pg   UP        db1   orders database  1 rule',
+    ' \u{100000}  ssh  UP        web1  web servers      2 rules',
+    ' \u{100006}  pg   UP        db1   orders database  1 rule',
     ` 2 up · 0 down ${'─'.repeat(65)}`,
     '  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime',
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
@@ -172,9 +172,9 @@ test('tab moves the selection between the table and the log, each with its bar; 
   ready(world);
   world.key('tab');
   assert.ok(world.text().includes('↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit'));
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{E8B1}  ssh`)));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100000}  ssh`)));
   world.key('down');
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{E76E}  pg`)));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100006}  pg`)));
   world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
   world.clock.flush();
   world.key('tab', 'tab');
@@ -923,7 +923,7 @@ test('colours: the status of a row of the log and of the table is written in col
   assert.ok(world.text().includes(`ssh  ${green('UP')}`));
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>`) && !line.includes('\u001b[32m')));
   world.key('tab', 'down');
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{E76E}  pg`)));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100006}  pg`)));
   world.screen.rows.started('stdout', {
     callId: 'ffffffffffffffff', id: 3, text: `${PAD(3)}  14:20:00  ssh   web1    STARTED           x`, ts: NOW,
   });

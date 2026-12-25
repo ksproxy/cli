@@ -42,6 +42,7 @@ import {
 import { startMany } from './start-many.js';
 import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
+import { installIcons } from './start-screen/install-icons.js';
 import { makeTerminal } from './terminal.js';
 import { validate } from './validate.js';
 import { vaultAccess } from './vault-access.js';
@@ -789,6 +790,8 @@ export async function main(argv, env = process.env, host = {}) {
       let screen = null;
       if (parsed.options.interactive === true) {
         if (proc.stdin.isTTY !== true || proc.stderr.isTTY !== true || env.TERM === 'dumb') return usageError(ctx, INTERACTIVE_NEEDS_TERMINAL);
+        const font = installIcons({ env, platform: host.platform ?? process.platform });
+        if (font !== null) ctx.err(`installed the font for the icons: ${sanitizeForTerminal(font)}`);
         screen = makeScreen({
           process: proc,
           env,

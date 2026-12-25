@@ -5,6 +5,7 @@ import { sqlServiceKind } from '../engines/sql-service.js';
 import {
   calledFunctions, headWords, plainName, withFirst,
 } from '../engines/sql.js';
+import { ICONS } from '../../icons.js';
 
 const OBJECT_VERBS = ['create', 'alter', 'drop'];
 // Objects that run code, hold rights, reach outside the database or change the server.
@@ -196,7 +197,7 @@ export default sqlServiceKind({
   key: 'postgres',
   flag: 'pg',
   label: 'pg',
-  glyph: '\u{E76E}',
+  glyph: ICONS.pg,
   word: 'postgres',
   noun: 'postgres target',
   countNoun: 'postgres target(s)',

@@ -27,7 +27,7 @@ const MAX_DESCRIPTION = 40;
 // The most rows of targets that the list shows at once.
 const LIST_ROWS = 10;
 const STATUS_WIDTH = 8;
-// The logo of a kind in the list of targets, by the label of the kind: a glyph of a Nerd Font, one place.
+// The logo of a kind in the list of targets, by the label of the kind: an icon of ksproxy's own font, one place.
 const GLYPHS = new Map([...KINDS.map((kind) => [kind.label, kind.glyph]), [PORT_KIND, PORT_GLYPH]]);
 // The kind of a row of the list: its logo, one blank place that a wide drawing of the glyph may cover, a space and the
 // letters. A kind that the owner defines has no logo, and a blank in its place.

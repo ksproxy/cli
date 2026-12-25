@@ -5,6 +5,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 **Contents**
 
 - [The screen](#the-screen)
+- [The icons](#the-icons)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
 - [Earlier runs](#earlier-runs)
@@ -30,7 +31,7 @@ ksproxy start --all --interactive
 - **Options.** `--all`, the kind flags, `--project`, `--all-projects`, `-v`, `--view`, `--extra-ca-file` and `--portforward` all work. With several projects, the log names a target as `PROJECT/TARGET`.
 
 > [!NOTE]
-> An example. Names and numbers here are made up. The logos are left blank: this page has no Nerd Font.
+> An example. Names and numbers here are made up. The icon cells are left blank: this page does not have the font of ksproxy.
 
 ```
  ksproxy  default  running  4 targets: 3 up, 1 down
@@ -51,11 +52,7 @@ ksproxy start --all --interactive
 
 - **Header.** The project (or `all projects`), `running`, and the targets counted by state.
 - **Table.** The columns and texts of the table of `start`. STATUS changes in place.
-- **Logos.** In this table, KIND shows the logo of the kind before the letters.
-  - The logos need a Nerd Font in your terminal. Another font shows an empty box or a blank there. The letters stay.
-  - `cmd` and a kind that you define have no logo, only a blank there.
-  - They show without colour too. No option turns them off.
-  - The log, the boxes, `start`, `list`, `status` and the web page have no logos.
+- **Icons.** In this table, KIND shows the [icon](#the-icons) of the kind before the letters. They show without colour too.
 - **A long list.** It shows at most 10 targets, and never takes more than half of the window. See [a long list](#a-long-list).
 - **Under the list.** The line says how many targets are up and down: `21 up · 2 down`.
   - Both counts are those of the header, and both show also at `0`.
@@ -75,6 +72,46 @@ ksproxy start --all --interactive
 | `a` | Open the [box to connect](#the-box-to-connect): the address of the web page and the lines for an agent. |
 | `q` | Ask `stop ksproxy and close every target? y/n`. `y` stops, any other key cancels. |
 | Ctrl-C | Stop at once, without asking. |
+
+## The icons
+
+ksproxy brings its own small font, `ksproxy icons`, with one drawing for each kind. You need no other font.
+
+| KIND | Icon |
+|---|---|
+| `ssh` | a key |
+| `kube` | a ship wheel |
+| `loc` | a prompt |
+| `http` | a globe |
+| `es` | a search glass |
+| `mq` | a queue |
+| `pg` | an elephant |
+| `my` | a fin over water |
+| `sqlt` | a feather |
+| `ora` | a ring |
+| `cass` | an eye |
+| `ms` | a database |
+| `rds` | a stack |
+| `mgo` | a leaf |
+| `kfk` | linked nodes |
+| `mcp` | a plug |
+| `fwd` | two arrows |
+
+- **No icon.** `cmd` and a kind that you define have only a blank there.
+- **Only here.** The log, the boxes, `start`, `list`, `status` and the web page have no icons. No option turns them off.
+- **Where the font goes.** `start --interactive` writes it before the screen opens, and prints `installed the font for the icons: PATH`.
+  - macOS: `~/Library/Fonts/ksproxy-icons.ttf`.
+  - Linux: `$XDG_DATA_HOME/fonts/ksproxy-icons.ttf` when that variable is an absolute path, else `~/.local/share/fonts/ksproxy-icons.ttf`.
+- **Only when needed.** A file with the same bytes stays as it is, with no line. ksproxy replaces other bytes under that name.
+- **What it leaves alone.** A link or a folder of that name stays. When the font cannot be written, the screen opens as usual, with no message.
+- **A terminal that is already open** shows the icons after you close it and open it again.
+- **Boxes or blanks still.** A few terminals do not look for other fonts by themselves. Choose `ksproxy icons` there as a fallback font. The letters stay readable.
+- **Over ssh,** the font must be on the machine that draws your terminal, not on the one that runs ksproxy.
+- **To remove it,** delete the file. The next `start --interactive` writes it again:
+
+  ```
+  rm ~/.local/share/fonts/ksproxy-icons.ttf
+  ```
 
 ## Keys in the table
 
@@ -97,7 +134,7 @@ ksproxy start --all --interactive
 When the list cannot show every target, it scrolls, and the selection stays in view.
 
 > [!NOTE]
-> An example. Names and rules here are made up. The logos are left blank, as above.
+> An example. Names and rules here are made up. The icon cells are left blank, as above.
 
 ```
  KIND     STATUS    NAME     DESCRIPTION   ALLOWED

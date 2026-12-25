@@ -20,6 +20,7 @@ import {
 import { REVIEWED } from '../shared.js';
 import { commandPlaces } from '../../spans.js';
 import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js';
+import { ICONS } from '../../icons.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
 // (src/portforward.js). sshConnection checks them for both.
@@ -441,7 +442,7 @@ export default {
   key: 'ssh',
   flag: 'ssh',
   label: 'ssh',
-  glyph: '\u{E8B1}',
+  glyph: ICONS.ssh,
   word: 'ssh',
   noun: 'ssh server',
   countNoun: 'server(s)',

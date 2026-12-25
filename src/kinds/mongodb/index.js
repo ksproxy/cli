@@ -17,6 +17,7 @@ import {
   passwordParts, readCommand, serviceAddress, throughTunnel,
 } from './document.js';
 import { CLIENT_ARGS } from './script.js';
+import { ICONS } from '../../icons.js';
 
 const MONGODB_KEYS = ['name', 'uriEnv', 'database', 'writes', 'joins', 'description', 'allow', 'block', 'review'];
 const DATABASE_BAD = /[/\\. "$*<>:|?\p{Cc}]/u;
@@ -359,7 +360,7 @@ export default {
   key: 'mongodb',
   flag: 'mongo',
   label: 'mgo',
-  glyph: '\u{E7A4}',
+  glyph: ICONS.mgo,
   word: 'mongodb',
   noun: 'mongodb target',
   countNoun: 'mongodb target(s)',

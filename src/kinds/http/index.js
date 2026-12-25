@@ -17,6 +17,7 @@ import {
   endingProblem, extraHeaders, headerNameProblem, headerNameWarnings, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem,
   secretHeadersProblem, send, splitRule, trimmedForms, urlAddress, validateBaseUrl,
 } from '../engines/http.js';
+import { ICONS } from '../../icons.js';
 
 const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review', 'headers', 'secretHeaders'];
 const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv'], ['scheme', 'tokenEnv']];
@@ -116,7 +117,7 @@ export default {
   key: 'http',
   flag: 'http',
   label: 'http',
-  glyph: '\u{F059F}',
+  glyph: ICONS.http,
   word: 'http',
   noun: 'http target',
   countNoun: 'http target(s)',
