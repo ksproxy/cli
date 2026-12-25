@@ -105,6 +105,7 @@ For users of ksproxy: each entry says what the Node version does and what the Ru
 - **The window is resized, with output and errors on two terminals.** `start` rewrites a STARTED row in place only while its window was not resized. Rust cannot tell which window was, so it writes the result as a new row on both.
 - **A stop while several projects fail.** When two projects fail at the same moment, Rust can stop the second before it wrote the `SKIPPED` row of its target, so its reason is not shown. The `CLOSING` rows of the projects come in any order. Example: `start --project shop,ops --all` with both servers down.
 - **A port of your own with no free file descriptor:** a new connection waits and is served once one is free; Node closes it at once. Example: `ulimit -n 64` with every descriptor taken.
+- **A byte that is never valid UTF-8, typed last in a piece of the input of `start -i`** (`C0`, `C1`, `F5` to `F7`): Rust shows `U+FFFD` for it at once, Node with the next byte. Only a text search shows it. Example: `/` and then the byte `C0` alone.
 - **An `mssql` target whose working folder cannot be made** (a state folder that cannot be written), at open or in `doctor`: Node gives the system's error, Rust says `this sqlcmd is not Microsoft's Go sqlcmd 1.10.0 or newer`.
 
 ### The web page

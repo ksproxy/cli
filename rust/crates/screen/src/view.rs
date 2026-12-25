@@ -10,17 +10,18 @@ use crate::state::{Focus, Mode, State, Target, summary_of};
 
 pub const REVERSE: &str = "\u{1b}[7m";
 pub const RESET: &str = "\u{1b}[0m";
-// The screen behind a box, with colour.
+// The screen behind a box and the hint of an input, with colour.
 const DIM: &str = "\u{1b}[2m";
 // A key of the keys bar in bold cyan, the key that quits in bold red.
 const KEY_CODE: &str = "1;36";
 const QUIT_CODE: &str = "1;31";
 pub const KEY: &str = "\u{1b}[1;36m";
 pub const QUIT_KEY: &str = "\u{1b}[1;31m";
-pub const BAR_TABLE: &str = " ↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit";
+pub const BAR_TABLE: &str = " ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit";
 pub const BAR_TABLE_SECRET: &str =
-    " ↑↓ select  r reconnect  s secret  v view  c connect  tab switch  t hide table  q quit";
-pub const BAR_LOG: &str = " ↑↓ select  v view  / search  g id  f follow  c connect  tab switch  t hide table  q quit";
+    " ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit";
+pub const BAR_LOG: &str =
+    " ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit";
 pub const BAR_BOX: &str = " ↑↓ PgUp PgDn scroll · v or Esc close";
 
 /// The size of the terminal.
@@ -33,19 +34,14 @@ pub struct Size {
 const GAP: &str = "  ";
 const MAX_NAME: usize = 40;
 const MAX_DESCRIPTION: usize = 40;
+// The most rows of targets that the list shows at once.
+const LIST_ROWS: usize = 10;
 const STATUS_WIDTH: usize = 8;
-// The box of the key v is at most BOX_WIDTH wide. A smaller screen than these shows no box.
+// The box of the key v is at most BOX_WIDTH wide, that of the key a wider when a line needs it (popup_width). A smaller
+// screen than these shows no box.
 const BOX_WIDTH: usize = 100;
 const BOX_MIN_COLUMNS: usize = 20;
 const BOX_MIN_ROWS: usize = 5;
-// The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
-// the box is scrolled.
-const SCROLL_KEYS: [&str; 3] = [
-    "↑↓ PgUp PgDn scroll · v or Esc close",
-    "↑↓ scroll · v or Esc close",
-    CLOSE_KEYS,
-];
-const CLOSE_KEYS: &str = "v or Esc close";
 // The emoji form selector: some terminals draw the sign before it two places wide, which would move the edge of a box.
 const EMOJI_FORM: char = '\u{fe0f}';
 
@@ -107,10 +103,21 @@ fn paint_word(text: &str, at: usize, len: usize, code: &str) -> String {
     )
 }
 
-// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words.
-fn short_bar(bar: &str) -> String {
-    bar.replacen("↑↓ select", "↑↓", 1)
-        .replacen("t hide table", "t table", 1)
+// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. The bar of
+// the log, with its h, has two steps more for a window below 80 places: h hist, then tab.
+fn short_bar(bar: &str, columns: usize) -> String {
+    let short = bar
+        .replacen("↑↓ select", "↑↓", 1)
+        .replacen("t hide table", "t table", 1);
+    if places_in(&short) <= columns || !short.contains("h history") {
+        return short;
+    }
+    let shorter = short.replacen("h history", "h hist", 1);
+    if places_in(&shorter) <= columns {
+        shorter
+    } else {
+        shorter.replacen("tab switch", "tab", 1)
+    }
 }
 
 // The keys of a bar, each as its place and length in UTF-16 units: what stands after the first space of the bar, or
@@ -151,9 +158,9 @@ fn box_keys_in(bar: &str) -> Vec<(usize, usize, bool)> {
         let rest = bar.get(at..).unwrap_or_default();
         let before = bar.get(..at).unwrap_or_default();
         let alone = !word(before.chars().next_back()) && !word(rest.chars().nth(1));
-        let key = ["↑↓", "PgUp", "PgDn", "v", "Esc"]
+        let key = ["↑↓", "PgUp", "PgDn", "a", "v", "Esc"]
             .into_iter()
-            .find(|key| rest.starts_with(key) && (*key != "v" || alone));
+            .find(|key| rest.starts_with(key) && (!matches!(*key, "a" | "v") || alone));
         if let Some(key) = key {
             keys.push((js::len(before), js::len(key), false));
             skip = at + key.len();
@@ -168,7 +175,7 @@ fn key_bar(full: &str, columns: usize, color: bool, keys: fn(&str) -> Vec<(usize
     let bar = if places_in(full) <= columns {
         full.to_owned()
     } else {
-        short_bar(full)
+        short_bar(full, columns)
     };
     let text = fit(&bar, columns as i64);
     if !color {
@@ -177,6 +184,18 @@ fn key_bar(full: &str, columns: usize, color: bool, keys: fn(&str) -> Vec<(usize
     keys(&bar).iter().rev().fold(text, |out, &(at, len, quits)| {
         paint_word(&out, at, len, if quits { QUIT_CODE } else { KEY_CODE })
     })
+}
+
+// The bottom line of an input with its hint behind it, cut to the width, the hint dim with colour.
+fn hinted(held: &str, hint: &str, columns: usize, color: bool) -> String {
+    let line = fit(&format!("{held}{GAP} {hint}"), columns as i64);
+    let from = js::len(held) + GAP.len() + 1;
+    let length = js::len(&line);
+    if !color || length <= from {
+        return line;
+    }
+    let part = |start: usize, end: usize| js::slice(&line, start as i64, Some(end as i64));
+    format!("{}{DIM}{}{RESET}", part(0, from), part(from, length))
 }
 
 // The text with every place of `needle` (any case) in reverse video.
@@ -204,14 +223,24 @@ fn width_of<'a>(least: usize, texts: impl Iterator<Item = &'a str>) -> usize {
     texts.map(places_in).fold(least, usize::max)
 }
 
-/// The table: its header and one row per target. The columns are as wide as their longest text (the name and the
-/// description at most 40), the last column is never padded. `selected` is -1 for none.
-pub fn table_lines(targets: &[Target], selected: i64, columns: usize, color: bool) -> Vec<String> {
-    let kind = width_of(4, targets.iter().map(|t| &*t.kind));
-    let name = MAX_NAME.min(width_of(4, targets.iter().map(|t| &*t.name)));
-    let description = MAX_DESCRIPTION.min(width_of(11, targets.iter().map(|t| &*t.description)));
-    let with_description = targets.iter().any(|t| !t.description.is_empty());
-    let line = |marker: char, k: &str, status: &str, n: &str, d: &str, last: &str| {
+/// The table: its header and one row per target. The columns are as wide as their longest text among `all`, the whole
+/// list, of which `targets` may be the rows in view, so that they do not move while it scrolls (the name and the
+/// description at most 40), the last column is never padded. With a bar (a sign for each target) the rows of the
+/// targets are cut one place earlier and the sign stands in the last column, outside the reverse video of the selected
+/// row. `selected` is -1 for none.
+pub fn table_lines(
+    targets: &[Target],
+    selected: i64,
+    columns: usize,
+    color: bool,
+    bar: Option<&[char]>,
+    all: &[Target],
+) -> Vec<String> {
+    let kind = width_of(4, all.iter().map(|t| &*t.kind));
+    let name = MAX_NAME.min(width_of(4, all.iter().map(|t| &*t.name)));
+    let description = MAX_DESCRIPTION.min(width_of(11, all.iter().map(|t| &*t.description)));
+    let with_description = all.iter().any(|t| !t.description.is_empty());
+    let line = |marker: char, k: &str, status: &str, n: &str, d: &str, last: &str, width: i64| {
         let middle = if with_description {
             format!("{}{GAP}", pad(&fit(d, description as i64), description))
         } else {
@@ -223,23 +252,40 @@ pub fn table_lines(targets: &[Target], selected: i64, columns: usize, color: boo
             pad(status, STATUS_WIDTH),
             pad(&fit(n, name as i64), name)
         );
-        fit(js::trim_end(&row), columns as i64)
+        fit(js::trim_end(&row), width)
     };
-    let mut lines = vec![line(' ', "KIND", "STATUS", "NAME", "DESCRIPTION", "ALLOWED")];
+    let header = line(' ', "KIND", "STATUS", "NAME", "DESCRIPTION", "ALLOWED", columns as i64);
+    let mut lines = vec![header];
+    let width = columns as i64 - i64::from(bar.is_some());
     for (i, t) in targets.iter().enumerate() {
         let chosen = i64::try_from(i) == Ok(selected);
         let status = t.status.unwrap_or_default();
         let last = if t.text.is_empty() { &t.count } else { &t.text };
         let marker = if chosen { '>' } else { ' ' };
-        let text = line(marker, &t.kind, status, &t.name, &t.description, last);
+        let text = line(marker, &t.kind, status, &t.name, &t.description, last, width);
         let code = t.status.filter(|_| color).and_then(status_color);
-        lines.push(match code {
+        let row = match code {
             _ if chosen => reverse(&text),
             Some(code) => paint_word(&text, 1 + kind + GAP.len(), js::len(status), code),
-            None => text,
+            None => text.clone(),
+        };
+        lines.push(match bar {
+            None => row,
+            Some(bar) => {
+                let blanks = " ".repeat((width - places_in(&text) as i64).max(0) as usize);
+                format!("{row}{blanks}{}", bar.get(i).copied().unwrap_or(' '))
+            }
         });
     }
     lines
+}
+
+/// The rows of targets that the list shows on a screen of `rows` rows: at most `LIST_ROWS`, and never more than half
+/// of the rows, so that the log keeps its place; at least two, but no more than stand below the header of the table, so
+/// that the selected one is not cut off.
+pub fn list_size(total: usize, rows: usize) -> usize {
+    let half = 2.max(rows.saturating_sub(4) / 2);
+    total.min(LIST_ROWS).min(half).min(rows.saturating_sub(2).max(1))
 }
 
 /// The whole screen as rows. What is not given (no terminal size) is the caller's concern: columns and rows are positive.
@@ -249,40 +295,56 @@ pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
     let mut out = Vec::new();
     let states = summary_of(&s.targets);
     out.push(fit(&format!(" ksproxy  {}  running  {states}", s.label), wide));
+    // The line under the table: with a list that scrolls, the targets in view stand at its left.
+    let mut count = String::new();
     if !s.hide_table && !s.targets.is_empty() {
-        // The table never takes more than half of the rows: the others are one line, and the window follows the
-        // selection.
-        let count = s.targets.len();
-        let room = 2.max(rows.saturating_sub(4) / 2);
-        let shown = if count > room { room - 1 } else { count };
-        let first = (s.table_sel + 1).saturating_sub(shown).min(count - shown);
+        let total = s.targets.len();
+        let shown = list_size(total, rows);
+        // The window follows the selection.
+        let first = (s.table_sel + 1).saturating_sub(shown).min(total - shown);
+        let bar = (shown < total).then(|| scroll_bar(total, first, shown));
+        if bar.is_some() {
+            count = fit(&format!(" {}-{} of {total} ", first + 1, first + shown), wide);
+        }
         let window = s.targets.get(first..first + shown).unwrap_or_default();
         let selected = if s.focus == Focus::Table {
             s.table_sel as i64 - first as i64
         } else {
             -1
         };
-        out.extend(table_lines(window, selected, columns, s.color));
-        if shown < count {
-            out.push(fit(&format!("   … {} more targets", count - shown), wide));
-        }
+        out.extend(table_lines(
+            window,
+            selected,
+            columns,
+            s.color,
+            bar.as_deref(),
+            &s.targets,
+        ));
     }
-    out.push("─".repeat(columns));
+    let line = "─".repeat(columns.saturating_sub(places_in(&count)));
+    out.push(format!("{count}{line}"));
     let height = rows.saturating_sub(out.len() + 2).max(1);
     let (list, top, at) = s.window_for(height);
     for (place, &index) in list.iter().enumerate().skip(top).take(height) {
-        let Some(row) = s.rows.get(index) else {
+        let Some(row) = s.row_at(index) else {
             continue;
         };
         let marked = s.focus == Focus::Log && at == Some(place);
+        // The marker line of the key h is filled to the width, and a search marks nothing in it.
+        let whole = if row.marker {
+            let filled = "─".repeat(columns.saturating_sub(places_in(&row.text)));
+            format!("{}{filled}", row.text)
+        } else {
+            row.text.clone()
+        };
         if marked {
-            let rest = js::slice(&row.text, 1, None);
+            let rest = js::slice(&whole, 1, None);
             out.push(reverse(&fit(&format!(">{rest}"), wide)));
             continue;
         }
-        let text = fit(&row.text, wide);
+        let text = fit(&whole, wide);
         out.push(match &row.paint {
-            _ if !s.search.is_empty() => highlight(&text, &s.search),
+            _ if !s.search.is_empty() && !row.marker => highlight(&text, &s.search),
             Some(paint) if s.color => paint_word(&text, paint.at, paint.len, &paint.code),
             _ => text,
         });
@@ -303,7 +365,10 @@ pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
     let held = s.mode.as_ref().and_then(Mode::bottom).map(str::to_owned);
     let held = held.or_else(|| (!s.note.is_empty()).then(|| format!(" {}", s.note)));
     out.push(match held {
-        Some(held) => fit(&held, wide),
+        Some(held) => match s.mode.as_ref().and_then(Mode::hint) {
+            Some(hint) => hinted(&held, hint, columns, s.color),
+            None => fit(&held, wide),
+        },
         None => key_bar(bar, columns, s.color, if boxed { box_keys_in } else { keys_in }),
     });
     out.truncate(rows);
@@ -334,19 +399,29 @@ pub fn box_scroll(scroll: i64, total: usize, rows: usize) -> usize {
     usize::try_from(scroll.min(last)).unwrap_or(0)
 }
 
-/// The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen
-/// too small for a box scrolls nothing that shows.
-pub fn box_keys(total: usize, size: Size) -> &'static str {
-    let scrolls = box_fits(size) && total > box_room(size.rows);
-    let room = box_width(size.columns) as i64 - 5;
-    SCROLL_KEYS
-        .into_iter()
-        .filter(|_| scrolls)
-        .find(|keys| places_in(keys) as i64 <= room)
-        .unwrap_or(CLOSE_KEYS)
+/// The width of a box whose lines are not to be wrapped: that of the box of v, or as much more as the longest line
+/// needs, up to the window.
+pub fn popup_width(lines: &[String], columns: usize) -> usize {
+    let longest = lines.iter().map(|line| places_in(line) + 4);
+    longest.fold(BOX_WIDTH, usize::max).min(columns)
 }
 
-// The bar in the right edge of a box: █ on the part of the text in view, ░ on the rest, always at least one █. It touches
+/// The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen
+/// too small for a box scrolls nothing that shows. `close` is the key that opened the box and closes it too, `v` without
+/// one; `width` the width of the box, that of the box of `v` without one.
+pub fn box_keys(total: usize, size: Size, close: Option<char>, width: Option<usize>) -> String {
+    let scrolls = box_fits(size) && total > box_room(size.rows);
+    let room = width.unwrap_or_else(|| box_width(size.columns)) as i64 - 5;
+    let close = format!("{} or Esc close", close.unwrap_or('v'));
+    let long = [format!("↑↓ PgUp PgDn scroll · {close}"), format!("↑↓ scroll · {close}")];
+    long.into_iter()
+        .chain([close.clone()])
+        .filter(|_| scrolls)
+        .find(|keys| places_in(keys) as i64 <= room)
+        .unwrap_or(close)
+}
+
+// The bar in the right edge of a box or of the list: █ on the part in view, ░ on the rest, always at least one █. It touches
 // the bottom only when the last line is in view, and with three rows or more the top only when the first one is; a bar of
 // two rows shows the top until the end, and a bar of one row is █. `total` is more than `room`.
 fn scroll_bar(total: usize, start: usize, room: usize) -> Vec<char> {
@@ -410,17 +485,34 @@ pub(crate) fn without_colour(line: &str) -> String {
     out + rest
 }
 
+/// What a box shows: its title, its lines (cut by `wrap_text` or `fit` to the width less 4) and the row it starts at.
+/// `close` is the key that closes it, and `width` its width, both of the box of `v` without one.
+pub struct BoxView<'a> {
+    pub title: &'a str,
+    pub lines: &'a [String],
+    pub scroll: i64,
+    pub close: Option<char>,
+    pub width: Option<usize>,
+}
+
 /// A box in the middle of the screen, over the rows of `base`: the title in its top line, the keys in its bottom line,
-/// the text of `lines` (cut to `box_inner` by `wrap_text`) scrolled by `scroll` rows, and, when the text is longer than
+/// the text of its lines scrolled by its `scroll` rows, and, when the text is longer than
 /// the box, a bar in its right edge and the lines in view in the top line. The first and the last row of the screen, the
 /// header and the keys bar, stay in sight. With `color` the screen behind is dimmed. A screen too small for a box is
 /// `base` as it is.
-pub fn box_over(base: &[String], title: &str, lines: &[String], scroll: i64, size: Size, color: bool) -> Vec<String> {
+pub fn box_over(base: &[String], shown: &BoxView, size: Size, color: bool) -> Vec<String> {
     let Size { columns, rows } = size;
     if !box_fits(size) {
         return base.iter().take(rows).cloned().collect();
     }
-    let width = box_width(columns);
+    let &BoxView {
+        title,
+        lines,
+        scroll,
+        close,
+        ..
+    } = shown;
+    let width = shown.width.unwrap_or_else(|| box_width(columns));
     let height = (rows - 2).min(lines.len() + 2);
     let room = height - 2;
     let start = box_scroll(scroll, lines.len(), rows);
@@ -445,8 +537,8 @@ pub fn box_over(base: &[String], title: &str, lines: &[String], scroll: i64, siz
         let taken = places_in(&count) + usize::from(!count.is_empty());
         fit(&format!(" {name} "), width as i64 - 3 - taken as i64)
     };
-    let keys = format!(" {} ", box_keys(lines.len(), size));
-    let inner = box_inner(columns);
+    let keys = format!(" {} ", box_keys(lines.len(), size, close, Some(width)));
+    let inner = width as i64 - 4;
     let rule = |taken: usize| "─".repeat((width - 3).saturating_sub(taken));
     let top_rule = rule(places_in(&heading) + places_in(&count));
     let mut framed = vec![format!("╭─{heading}{top_rule}{count}╮")];
@@ -456,7 +548,7 @@ pub fn box_over(base: &[String], title: &str, lines: &[String], scroll: i64, siz
         format!("│ {text}{}│", bar.get(i).copied().unwrap_or(' '))
     }));
     framed.push(format!("╰─{keys}{}╯", rule(places_in(&keys))));
-    let left = (columns - width) / 2;
+    let left = columns.saturating_sub(width) / 2;
     let behind: Vec<String> = base
         .iter()
         .map(|line| without_colour(line).replace(EMOJI_FORM, ""))
@@ -473,7 +565,7 @@ pub fn box_over(base: &[String], title: &str, lines: &[String], scroll: i64, siz
         }
         let under = behind.get(top + i).map_or("", String::as_str);
         let (before, after) = if color {
-            let right = (columns - left - width) as i64;
+            let right = columns as i64 - left as i64 - width as i64;
             (
                 dim(&cut_pad(under, left as i64)),
                 dim(&cut_pad(&skip(under, left + width), right)),

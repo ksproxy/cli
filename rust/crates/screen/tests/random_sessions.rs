@@ -1,4 +1,4 @@
-//! Whole random sessions of the program `ksproxy start -i` beside Node 0.29.0: each on a terminal of its own, with the
+//! Whole random sessions of the program `ksproxy start -i` beside Node 0.30.0: each on a terminal of its own, with the
 //! same keys, pastes, resizes and reconnects, and made-up agents that call through `ksproxy mcp`. The screens are
 //! compared after each quiet moment, and what the terminal holds after the end.
 //!
@@ -100,7 +100,9 @@ fn key(dice: &mut Dice, kind: Kind, searching: &mut bool) -> String {
     const NAMED: [&str; 10] = [
         "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[5~", "\x1b[6~", "\x1b[H", "\x1b[F", "\r", "\x1b", "\x7f",
     ];
-    const PLAIN: [&str; 14] = ["q", "n", "v", "/", "t", "c", "r", "y", "s", "u", " ", "Y", "x", "p"];
+    const PLAIN: [&str; 17] = [
+        "q", "n", "v", "/", "t", "c", "a", "h", "g", "r", "y", "s", "u", " ", "Y", "x", "p",
+    ];
     const TYPED: [&str; 8] = ["u", "p", "t", "o", "m", "w", "s", " "];
     if dice.below(12) == 0 {
         let text: String = (0..dice.below(6)).map(|_| *dice.pick(&TYPED)).collect();
@@ -111,13 +113,13 @@ fn key(dice: &mut Dice, kind: Kind, searching: &mut bool) -> String {
         3 => "\x1b[A".to_owned(),
         4 if kind != Kind::Projects => "\t".to_owned(),
         // The id of a row differs: the input of one is only opened and left.
-        5 if dice.below(3) == 0 => "g".to_owned(),
+        5 if dice.below(3) == 0 => "/#".to_owned(),
         _ if *searching => (*dice.pick(&TYPED)).to_owned(),
         6 if !*searching => "f".to_owned(),
         _ => (*dice.pick(&PLAIN)).to_owned(),
     };
     match chosen.as_str() {
-        "/" | "g" => *searching = true,
+        "/" | "/#" => *searching = true,
         "\r" | "\x1b" => *searching = false,
         _ => {}
     }

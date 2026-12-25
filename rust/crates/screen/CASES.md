@@ -69,7 +69,18 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines: the table has the focus, its bars and its selected row; the log shows no selected row | view::tests::a_focused_table_has_its_bar_and_the_selected_row |
 | screenLines: the bottom line is the question or input of the mode, else the note, else the bar | view::tests::the_bottom_line_is_the_mode_else_the_note_else_the_bar |
 | screenLines: the divider tells paused lines and the search; a hidden or empty table leaves the room to the log | view::tests::the_divider_and_a_hidden_table |
-| screenLines: a table of many targets takes at most half of the rows, follows the selection and tells the rest | view::tests::a_long_table_takes_at_most_half_and_follows_the_selection |
+| screenLines: more than 10 targets show 10 rows, with a bar in the last column and the count in the divider | view::tests::more_than_10_targets_show_10_rows_with_a_bar_and_the_count_in_the_divider |
+| screenLines: the thumb of the list touches the top at the first row and the bottom at the last | view::tests::the_thumb_of_the_list_touches_the_top_at_the_first_row_and_the_bottom_at_the_last |
+| screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and a plain divider | view::tests::a_list_of_10_or_fewer_that_fit_has_no_bar_and_a_plain_divider |
+| screenLines: the list takes at most half of the rows, and scrolls with its bar when not all targets fit | view::tests::the_list_takes_at_most_half_of_the_rows_and_scrolls_with_its_bar |
+| screenLines: a row is cut one place earlier so that the bar does not cover its text | view::tests::a_row_is_cut_one_place_earlier_so_that_the_bar_does_not_cover_it |
+| screenLines: with colour the bar is plain signs, and the status keeps its colour | view::tests::with_colour_the_bar_is_plain_and_the_status_keeps_its_colour |
+| screenLines: a list that grows while the screen runs keeps the selection in view | view::tests::a_list_that_grows_while_the_screen_runs_keeps_the_selection_in_view |
+| screenLines: the columns are as wide as the longest text of all targets, so they do not move while the list scrolls | view::tests::the_columns_do_not_move_while_the_list_scrolls |
+| screenLines: the selected target is on the screen in a window of any height that shows a target | view::tests::the_selected_target_is_on_the_screen_in_a_window_of_any_height |
+| screenLines: the hint of an input is dim with colour, plain without, and cut with the line | view::tests::the_hint_of_an_input_is_dim_with_colour_and_cut_with_the_line |
+| popupWidth: that of the box of v, wider when a line needs it, never wider than the window | view::tests::popup_width_is_that_of_the_box_of_v_wider_when_a_line_needs_it |
+| boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key | view::tests::a_box_with_its_own_width_and_closing_key |
 | screenLines: the log scrolls to keep the selected row, with its > and reverse video | view::tests::the_log_scrolls_to_keep_the_selected_row |
 | screenLines: a search match is in reverse video, in any case, every place of it; the text is the same | view::tests::a_search_match_is_in_reverse_video |
 | screenLines: a row whose lower case has another length is shown without highlight | view::tests::a_row_whose_lower_case_has_another_length_is_not_highlighted |
@@ -83,11 +94,11 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | boxOver: as many rows above the box as below it, one more below when they are odd | view::tests::a_box_has_as_many_rows_above_as_below |
 | boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 100 wide | view::tests::with_colour_the_screen_behind_a_box_is_dimmed |
 | boxOver: wide signs keep the edges of the box in their places, in the text and behind the box | view::tests::wide_signs_keep_the_edges_of_a_box_in_their_places |
-| the keys bars: v view and c connect in all three, and the box has its own keys | view::tests::the_keys_bars |
-| a window too narrow for a keys bar gets its short form, so that every key fits in 80 places | view::tests::a_narrow_window_gets_the_short_bar |
+| the keys bars: v view and a agent in all three, and the box has its own keys | view::tests::the_keys_bars |
+| a window too narrow for a keys bar gets its short form, so that every key fits in 80 places | view::tests::a_narrow_window_gets_the_short_bar, view::tests::the_keys_bar_of_the_log_has_two_shorter_steps |
 | screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text | view::tests::every_key_of_a_bar_is_painted |
 | screenLines: a cut bar is the cut plain text, and a key that the cut touched stays plain | view::tests::a_cut_bar_keeps_a_cut_key_plain |
-| screenLines: a question, a note, a search and an id input on the bottom line stay plain, also with a box open | view::tests::a_question_a_note_and_an_input_stay_plain |
+| screenLines: a question, a note, and a search on the bottom line stay plain, also with a box open | view::tests::a_question_a_note_and_an_input_stay_plain |
 
 ## start-screen-term.test.js (`src/term/tests.rs`, with the grid of `src/testing.rs`; recorded: `fitRow`; random rows against Node: `tests/pictures.rs`)
 
@@ -109,20 +120,13 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | close: each step is tried, a terminal that is gone does not stop the rest | term::tests::a_terminal_that_is_gone_does_not_stop_the_close |
 | the real clock is the default: a held draw is written after the pace, a lone esc after its time | `Term` has no clock of its own; the controller, which has, is tested in `lib` |
 | fitRow: box drawing and block signs take one place each, as the full screen draws them | term::tests::box_signs_take_one_place_each |
-| page: the normal screen for plain lines, whole however long they are; back paints the full screen again | term::tests::a_page_shows_plain_lines_whole_and_back_paints_again |
-| page: a close during it leaves the lines alone, and before or after the full screen it is nothing | term::tests::a_page_is_nothing_before_and_after_the_full_screen |
-| page: a write that throws ends the screen, on the way to it and on the way back | term::tests::a_write_that_fails_ends_the_screen_on_the_way_to_a_page_and_back |
-| page: a paste on the page comes as a paste, not as keys | term::tests::a_paste_on_the_page_comes_as_a_paste |
-| page: back paints every row again, with no resize and no SIGCONT in between | term::tests::back_paints_every_row_again |
-| page: after back, a SIGCONT writes the modes of the full screen and a close leaves it | term::tests::after_back_a_stop_writes_the_modes_and_a_close_leaves |
-| page: a close whose write throws, with the page shown, still turns raw mode off | term::tests::a_close_with_the_page_shown_whose_write_fails_turns_raw_mode_off |
 
 ## start-screen-connect.test.js (`src/connect.rs`; recorded: `connectLines`)
 
 | Case | Rust test |
 | --- | --- |
-| connectLines: the web page, this machine, and the command that serves other machines | connect::tests::the_web_page_this_machine_and_other_machines |
-| connectLines: without --view the first line says so, and a page that has ended says ended | connect::tests::without_view_and_after_the_page_ended |
+| connectLines: the web page, this machine, and the command that serves other machines, each value on a line of its own | connect::tests::each_value_on_a_line_of_its_own |
+| connectLines: without --view the web page says so, and a page that has ended says ended | connect::tests::without_view_and_after_the_page_ended |
 | connectLines: the command for other machines has the flags of the projects of this start | connect::tests::the_flags_of_the_projects_of_this_start |
 
 ## start-screen-boxes.test.js (`src/boxes/tests.rs`; recorded: `rowBox`, `targetBox`. A status of a target is one of five words here, so the recorded calls with another text as status have that line made up in the test)
@@ -158,8 +162,12 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | f during a scroll that has not reached the top goes to the newest row too, and f that pauses holds no up back | tests::follow_in_a_scroll_below_the_top_and_f_that_pauses |
 | up pauses the log and counts the new rows; f and End follow again; PgUp, PgDn and Home move | tests::up_pauses_and_f_and_end_follow_again |
 | search: only rows that contain the text, any case, over the whole row, with the match marked; enter keeps it, esc clears it | tests::search_keeps_only_the_rows_with_the_text |
-| g goes to the newest row whose id starts with the characters typed, and says when there is none | tests::g_goes_to_a_row_by_the_start_of_its_id |
-| g with a search on: a row that the search hides is not found | tests::g_does_not_find_a_row_that_the_search_hides |
+| /# goes to the newest row whose id starts with the characters typed, and says when there is none | tests::hash_goes_to_the_newest_row_whose_id_starts_with_the_characters_typed |
+| backspace over the # is a text search again | tests::backspace_over_the_hash_is_a_text_search_again |
+| a # that is not first is text, also in a kept search opened again | tests::a_hash_that_is_not_first_is_text_also_in_a_kept_search |
+| a paste works like typing: an id after the #, or a pasted # and id into the empty line | tests::a_paste_works_like_typing_an_id |
+| the empty search line says the two ways, until the first character | tests::the_empty_search_line_says_the_two_ways_until_the_first_character |
+| the key g does nothing | tests::the_key_g_does_nothing |
 | the log keeps the last 5000 rows: the id of a row that is gone is not found | tests::the_id_of_a_row_that_is_gone_is_not_found |
 | v on a log row opens a box with the call, scrolls, closes with esc, and a STARTED row updates in it | tests::v_opens_the_box_of_a_row_and_a_started_row_updates_in_it |
 | v on a row that is no longer kept says so; v on an empty log does nothing | tests::v_on_a_row_that_is_gone_says_so_and_on_an_empty_log_does_nothing |
@@ -197,11 +205,16 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | v closes the box of a row and the box of a target, as esc does, and the bottom line shows the keys of the box | tests::v_and_esc_close_both_boxes |
 | a question over a box keeps the bottom line, and the box and its keys come back | tests::a_question_over_a_box_and_the_box_comes_back |
 | colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=dumb | tests::the_keys_of_the_bar_are_in_colour_but_not_with_no_color_or_dumb |
-| c opens the page of what an agent and a browser need, in the table and in the log; enter, esc and c go back | tests::c_opens_the_page_and_enter_esc_and_c_go_back |
-| c: the key of the page is painted as those of the bar | tests::the_key_of_the_page_is_painted |
-| c is a letter where text is typed, and nothing in a box or a question | tests::c_is_a_letter_where_text_is_typed |
-| the page of c: rows that come meanwhile are on the screen after it, a question ends it, and Ctrl-C stops | tests::rows_and_questions_end_the_page |
-| the page of c: when the way back ends the screen, the question that ended the page is cancelled | tests::a_way_back_that_ends_the_screen_cancels_the_question |
+| a opens the box of what an agent and a browser need, in the table and in the log; a and Esc close it | tests::a_opens_the_box_to_connect_and_a_and_esc_close_it |
+| c does nothing on the screen | tests::c_does_nothing_on_the_screen |
+| a is a letter where text is typed, and nothing in a box of v or a question | tests::a_is_a_letter_where_text_is_typed_and_nothing_in_a_box_or_a_question |
+| the box of a: the page that ends while it is open says ended there | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open |
+| the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped | tests::the_box_of_a_is_as_wide_as_the_window_needs_and_cuts_a_long_line |
+| the box of a: longer than the window it scrolls as the box of v does, and a window too small for a box shows none | tests::the_box_of_a_scrolls_and_a_small_window_shows_none |
+| the box of a: rows that come meanwhile are on the screen after it, a question takes its place until the answer, and Ctrl-C stops | tests::a_question_takes_the_place_of_the_box_of_a_until_the_answer |
+| in the list PgUp and PgDn move by the rows it shows, Home and End to the first and the last target | tests::in_the_list_pages_home_and_end_move_the_selection |
+| the list keys do nothing without a target, and in the log PgUp, Home and End still move the log | tests::the_list_keys_do_nothing_without_a_target_and_the_log_keeps_its_keys |
+| t hides a long list with its bar and shows it again with the selection, and v opens the box of the chosen target | tests::t_hides_a_long_list_and_v_opens_the_box_of_the_chosen_target |
 | a box scrolls by a row, by the rows in view, to the end and back; the list and the log behind stay where they are | tests::a_box_scrolls_by_a_row_by_the_rows_in_view_and_to_its_ends |
 | PgUp and PgDn move a box by the rows it shows, so that no line is passed over | tests::pgup_and_pgdn_move_a_box_by_the_rows_it_shows |
 | a resize with a box open cuts its text anew and keeps the place; a screen too small for it shows no box, and v closes it | tests::a_resize_cuts_the_text_of_a_box_anew_and_a_small_screen_shows_none |
@@ -212,6 +225,51 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | the box of a target with a long rule list, scrolled to the middle, on 80 by 24 | tests::the_box_of_a_target_with_a_long_rule_list_scrolled_to_the_middle |
 | the box of a row of the log, short, with no bar | tests::the_box_of_a_row_of_the_log_short_with_no_bar |
 | the box of the same target on 80 by 24 and on 40 by 12 | tests::the_box_of_the_same_target_on_80_by_24_and_on_40_by_12 |
+
+## start-screen-history.test.js, the cases of the key `h` (`src/tests/earlier.rs`)
+
+The cases of `earlierRows` are of the leaf history, those of `bare` and `lastRows` of the leaf log.
+
+| Case | Rust test |
+| --- | --- |
+| h puts the earlier rows of the log file above the rows of this run, and selects the marker line between them | tests::earlier::h_puts_the_earlier_rows_above_and_selects_the_marker; from a log file: from_the_log_h_shows_the_rows_of_the_log_file |
+| h again takes the earlier rows away, and the screen is as before | tests::earlier::h_again_takes_them_away_and_the_screen_is_as_before |
+| h again from an earlier row gives back the paused row that was selected before | tests::earlier::h_again_from_an_earlier_row_gives_back_the_paused_row |
+| h again from a row of this run keeps that row | tests::earlier::h_again_from_a_row_of_this_run_keeps_that_row |
+| only entries written before this start began are earlier rows | tests::earlier::from_the_log_h_shows_the_rows_of_the_log_file |
+| the walk up from the marker: up and PgUp, Home, and End follows the newest row again | tests::earlier::the_walk_up_from_the_marker |
+| the marker is in the middle of the window, earlier rows above it and this run below | tests::earlier::the_marker_is_in_the_middle_of_the_window |
+| while the history shows, new rows arrive below and f follows | tests::earlier::new_rows_arrive_below_and_f_follows |
+| h again keeps following when the user went back to following with the history shown | tests::earlier::h_keeps_following_when_the_user_went_back_to_following |
+| the last 500 earlier rows, from the current file and the older ones | the leaf history |
+| the 500 earlier rows drop no row of this run | tests::earlier::the_earlier_rows_drop_no_row_of_this_run |
+| v opens the box of an earlier row with what the log file holds, the date in its title | tests::earlier::v_opens_the_box_of_an_earlier_row_with_the_date_in_its_title |
+| v on the marker line opens nothing | tests::earlier::v_on_the_marker_opens_nothing |
+| a search looks through the earlier rows too and does not count or mark the marker line | tests::earlier::a_search_looks_through_the_earlier_rows_and_does_not_count_the_marker |
+| /# goes to the id of an earlier row | tests::earlier::hash_goes_to_the_id_of_an_earlier_row_and_passes_the_marker |
+| /# passes the marker line by: an id that no row has leaves the selection on it | tests::earlier::hash_goes_to_the_id_of_an_earlier_row_and_passes_the_marker |
+| h does nothing while the box of a is open | tests::earlier::h_does_nothing_while_the_box_of_a_is_open_and_a_search_takes_it_as_a_letter |
+| h from the table does the same, and the focus moves to the log | tests::earlier::h_from_the_table_moves_the_focus_to_the_log |
+| a box, a search input and a question take h first | tests::earlier::h_does_nothing_while_the_box_of_a_is_open_and_a_search_takes_it_as_a_letter (a question: tests/beside.rs) |
+| h with no log file, an empty one, one that cannot be read, or with no earlier line: a note, and nothing else changes | tests::earlier::h_with_nothing_to_show_says_so_and_changes_nothing_else |
+| several projects: the rows of each, merged by time, named PROJECT/TARGET | tests::earlier::from_the_log_the_rows_of_several_projects_are_merged_by_time |
+| an earlier row is written as start writes it: the rule of a call with -v, with its text | tests::earlier::from_the_log_the_rule_of_a_call_shows_with_its_text |
+| an earlier row has its status in colour, as a row of this run | tests::earlier::from_the_log_an_earlier_row_has_its_status_in_colour |
+| an earlier OPENING row never says where the target leads: not in the row, not in its box, not to a search | tests::earlier::from_the_log_an_earlier_opening_row_never_says_where_the_target_leads |
+| h twice gives the same screen in a log longer than the window | tests::earlier::h_twice_gives_the_same_screen_in_a_long_log |
+| h again with a row of this run selected keeps the window on it, also with a search | tests::earlier::h_again_with_a_row_of_this_run_selected_keeps_the_window_on_it |
+| h twice with no draw between gives the same screen | tests::earlier::h_twice_with_no_draw_between_gives_the_same_screen |
+| after h the window moves only as the selection needs | tests::earlier::after_h_the_window_moves_only_as_the_selection_needs |
+| h back to following counts no old new lines at the next pause | tests::earlier::h_back_to_following_counts_no_old_new_lines |
+| search and the box see a command past the width of a plain line | tests::earlier::search_and_the_box_see_a_command_past_the_width_of_the_window |
+| a search marks nothing in the marker line (of the case of the search) | tests::earlier::a_search_marks_no_text_in_the_marker_line |
+| `-v` reaches the earlier rows | tests::earlier::from_the_log_v_keeps_the_text_of_an_earlier_line |
+| the box of an earlier row asks the rules of its project | tests::earlier::from_the_log_the_box_of_an_earlier_row_asks_the_rules_of_its_project |
+| a project that registers again keeps its place (no case of Node: its `Map`) | tests::earlier::a_project_that_registers_again_keeps_its_place |
+
+## Random steps beside Node (`src/tests/beside.rs`, `tests/keys.mjs`)
+
+Keys, pastes, rows, resizes (1 to 60 rows, 10 to 300 columns), questions and 0 to 60 targets, on both controllers; the rows are compared after each step. The earlier rows are those of Node, until the leaf history is in. `KSC_SEQUENCES` and `KSC_SEED` run more.
 
 ## start-screen.test.js (the controller with a real `start`)
 
@@ -229,10 +287,11 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | start --interactive through startMany: the screen opens once, q then y stops it | **Root** `ksproxy/tests/start_interactive.rs`: through_start_many_the_screen_opens_once_and_q_then_y_stops |
 | a terminal that cannot be used makes start end with the reason and exit 1 | tests::a_terminal_that_cannot_be_opened_is_an_error (on a real terminal raw mode cannot be made to fail; the exit of `start` is that of `ksp-start`) |
 | what start tells the screen: the validated target of a name it has, nothing for one it has not, and the reconnect handle | **Root** `ksproxy/tests/start_interactive.rs`: the_screen_has_the_target_and_the_command_for_this_machine (what of it shows on the screen; the calls themselves are of `ksp-start`) |
-| start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_view_and_the_lines_of_a_named_project; `ended`: tests::c_opens_the_page_and_enter_esc_and_c_go_back |
-| start -i --all-projects --view: c shows the page of every project, and no token | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_page_of_every_project_and_no_token; `ended`: tests::c_opens_the_page_and_enter_esc_and_c_go_back |
-| start --view of one project tells the screen the address of the page, and ended once the page ends by itself | tests::c_opens_the_page_and_enter_esc_and_c_go_back (the screen takes `Connect::Web` and `WebEnded`; that `start` sends them is of `ksp-start`) |
-| start -i of a list of projects and of the default: c shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: c_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
+| start -i --view of a named project: a shows the address of its page, the command for this project and the expose line, and ended once the page has ended | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_page_of_view_and_the_lines_of_a_named_project; `ended`: the same test |
+| start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_page_of_every_project_and_no_token; `ended`: the same test |
+| start --view of one project tells the screen the address of the page, and ended once the page ends by itself | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open (the screen takes `Connect::Web` and `WebEnded`; that `start` sends them is of `ksp-start`) |
+| start -i of a list of projects and of the default: a shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
+| start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them | **Root** `ksproxy/tests/start_interactive.rs`: h_shows_the_earlier_rows_of_the_log_written_with_v |
 
 ## secret-texts.test.js (its screen part)
 
@@ -261,7 +320,7 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | SIGTERM at the passphrase question on the bottom line: the same | login::a_sigterm_at_the_passphrase_question_on_the_bottom_line_says_no_up |
 | a SIGTERM alone ends no question of the screen's terminal before it opens: the stop of start does | a_sigterm_alone_ends_no_question_of_the_screens_terminal |
 
-## Beside Node 0.29.0 (`tests/beside_node.rs`)
+## Beside Node 0.30.0 (`tests/beside_node.rs`)
 
 Each version on a real terminal of its own, with the same keys; the screens are compared cell by cell with their colours, and at the end the normal screen, the modes and settings of the terminal and the exit code. Times and process ids are masked. Nothing is compared without Node 24 or without `src/`.
 
@@ -270,14 +329,14 @@ Each version on a real terminal of its own, with the same keys; the screens are 
 | reconnect with `r` | a_reconnect_with_r |
 | a secret and a new passphrase asked over the screen, `q` `y` | a_password_question_over_the_screen |
 | the end with a box open | a_box_open_at_the_end |
-| a stop (Ctrl-C, SIGINT, SIGHUP) at the log, table, search, id, row box, question, page of `c`, hidden table | a_stop_at_each_view |
+| a stop (Ctrl-C, SIGINT, SIGHUP) at the log, table, search, id, row box, question, box of `a`, hidden table | a_stop_at_each_view |
 | resizes, down to 20 by 8, while calls run | a_resize_while_calls_run |
 | two projects (the order of the starts is not compared) | two_projects |
-| the page of `c` | the_page_of_c |
+| the box of `a`, also one that scrolls | the_box_of_a |
 | the box of a call with the text of its rule | the_box_of_a_call_with_its_rule |
 | a terminal that is closed: exit code and log | a_terminal_that_is_closed |
 
-The page of `c` with `--view` waits for `ksp_web::page`: the Root tests have it.
+The box of `a` with `--view` needs the program (`KSC_PROGRAM`): the_box_of_a_with_view.
 
 ## What Node does with an error that nothing caught
 
