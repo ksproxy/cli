@@ -367,3 +367,15 @@ fn a_file_of_the_same_size_with_other_bytes_is_replaced() {
     assert_eq!(world.install(BYTES), Some(world.linux()));
     assert_eq!(fs::read(world.linux()).expect("the file"), BYTES);
 }
+
+// In /proc a folder is "not there" although the one above it is: without the stop for that the steps never end, and
+// `start -i` would hang before its screen. The call runs in a thread of its own, so that a hang fails the test.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_home_in_proc_ends_with_nothing() {
+    let made = fs::create_dir("/proc/.local");
+    assert_eq!(made.map_err(|e| e.kind()), Err(io::ErrorKind::NotFound));
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(install(&env_of(&[("HOME", "/proc")]), "linux", BYTES)));
+    assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(None), "no end");
+}
