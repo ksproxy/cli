@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-25
+
+### Changed
+
+- **Model review has settings per provider:** [docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md#settings-per-provider) gives the reviewer settings for OpenAI, DeepSeek and a Llama on your own computer (Ollama, llama.cpp, LM Studio), and says which of them were tried.
+
 ### Added
 
 - **More agent programs:** `ksproxy mcp-template codex`, `gemini` and `cline` print the add command of Codex CLI, Gemini CLI and Cline CLI, beside `claude` and `json`. The new page [docs/AGENTS.md](docs/AGENTS.md) says how to set up each agent program.
@@ -697,6 +703,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.31.0]: https://github.com/ksproxy/cli/releases/tag/v0.31.0
 [0.30.0]: https://github.com/ksproxy/cli/releases/tag/v0.30.0
 [0.29.0]: https://github.com/ksproxy/cli/releases/tag/v0.29.0
 [0.28.0]: https://github.com/ksproxy/cli/releases/tag/v0.28.0
