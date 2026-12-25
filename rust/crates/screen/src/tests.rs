@@ -1994,6 +1994,17 @@ async fn the_box_of_a_is_as_wide_as_the_window_needs_and_cuts_a_long_line() {
 }
 
 #[tokio::test]
+async fn the_box_of_a_is_100_wide_in_a_wide_window_also_with_short_lines() {
+    let mut w = connect_world(Setup {
+        columns: 140,
+        rows: 24,
+        ..Setup::default()
+    });
+    w.typed("a");
+    assert_eq!(places_in(js::trim(&box_rows(&w)[0])), 100);
+}
+
+#[tokio::test]
 async fn the_box_of_a_scrolls_and_a_small_window_shows_none() {
     let mut w = connect_world(tall(10));
     w.typed("a");

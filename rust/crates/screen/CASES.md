@@ -227,6 +227,7 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | a is a letter where text is typed, and nothing in a box of v or a question | tests::a_is_a_letter_where_text_is_typed_and_nothing_in_a_box_or_a_question |
 | the box of a: the page that ends while it is open says ended there | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open |
 | the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped | tests::the_box_of_a_is_as_wide_as_the_window_needs_and_cuts_a_long_line |
+| popupWidth: the box of a is 100 places wide in a wider window, also with short lines | tests::the_box_of_a_is_100_wide_in_a_wide_window_also_with_short_lines |
 | the box of a: longer than the window it scrolls as the box of v does, and a window too small for a box shows none | tests::the_box_of_a_scrolls_and_a_small_window_shows_none |
 | the box of a: rows that come meanwhile are on the screen after it, a question takes its place until the answer, and Ctrl-C stops | tests::a_question_takes_the_place_of_the_box_of_a_until_the_answer |
 | in the list PgUp and PgDn move by the rows it shows, Home and End to the first and the last target | tests::in_the_list_pages_home_and_end_move_the_selection |
