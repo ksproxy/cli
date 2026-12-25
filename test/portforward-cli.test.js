@@ -24,7 +24,7 @@ import { rowRe } from './start-rows.js';
 import { noChildLeft } from './tunnel-helpers.js';
 
 // ksproxy portforward: the ports for yourself of one project or several, opened without a start, in the foreground,
-// through the four forms of a port forward of src/portforward.js (the world of ./portforward-world.js). Nothing of it
+// through the four forms of a port forward of src/ports/portforward.js (the world of ./portforward-world.js). Nothing of it
 // reaches an agent; it runs beside a start of the same project and beside another ksproxy portforward.
 
 const key = (...parts) => ['KSPROXY', ...parts].join('_');

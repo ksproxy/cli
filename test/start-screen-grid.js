@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream';
 const ESC = '\u001b';
 const VARIATION = 0xfe0f;
 
-// The cells that one sign takes on this model, by a table of its own, not the one of src/log-format.js: combining
+// The cells that one sign takes on this model, by a table of its own, not the one of src/log/log-format.js: combining
 // marks none, the wide signs of CJK, Hangul, full-width forms and two blocks of emoji two, any other sign one.
 const WIDE = [
   [0x1100, 0x115f], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60],
@@ -142,7 +142,7 @@ export function makeGrid({ columns = 80, rows = 24, unsure = 1 } = {}) {
         else screens.normal = blank();
         return true;
       }
-      // The picker of start (src/select.js) draws itself again: the cursor up N rows, then the screen cleared from the
+      // The picker of start (src/inventory/select.js) draws itself again: the cursor up N rows, then the screen cleared from the
       // cursor to its end.
       if (final === 'A' && /^\d*$/.test(params)) {
         cursor = { row: clamp(cursor.row - Number(params || 1), grid.rows), col: cursor.col };

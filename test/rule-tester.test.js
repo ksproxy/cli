@@ -1,4 +1,4 @@
-// The rule test on the side of start (src/rule-tester.js): the one message type, the router, and the answers of try, line
+// The rule test on the side of start (src/rules/rule-tester.js): the one message type, the router, and the answers of try, line
 // and examples, decided by the real kinds, with no field of a connection in any answer, and never a program, an audit
 // entry or the reviewer.
 import test from 'node:test';

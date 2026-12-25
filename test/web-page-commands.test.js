@@ -22,7 +22,7 @@ import { NOW, manyProjects, noProject, panelEnv } from './page-world.js';
 const GOLDEN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'golden', 'usage.txt');
 
 // The help text: the stdout of the first block of the golden file (`### --help`), which test/golden.test.js keeps equal to what
-// ksproxy prints. (The usage function of src/cli.js is not exported, and the golden file is the text as a person sees it.)
+// ksproxy prints. (The usage function of src/cli/cli.js is not exported, and the golden file is the text as a person sees it.)
 function helpText() {
   const found = /^### --help\ncode: 0\n--- stdout\n([\s\S]*?)--- stderr\n/m.exec(fs.readFileSync(GOLDEN, 'utf8'));
   assert.notEqual(found, null);

@@ -1,4 +1,4 @@
-// The ruleAt of a call entry (src/rules-id.js ruleAtOf) from the marked decision of each kind, as tools.js makes it:
+// The ruleAt of a call entry (src/rules/rules-id.js ruleAtOf) from the marked decision of each kind, as tools.js makes it:
 // allow[N] and block[N] are the index in the target's own lists, also for local, which decides on its usable rules only.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';

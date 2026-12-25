@@ -1,4 +1,4 @@
-// The rules history of a project (src/rules-history.js): what start writes, what a reader finds, what is ignored, and
+// The rules history of a project (src/rules/rules-history.js): what start writes, what a reader finds, what is ignored, and
 // the compaction. Only allow and block go in, never a field of the connection.
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// Start writes the rules history of its project (src/rules-history.js), once, after its inventory is read: every target
+// Start writes the rules history of its project (src/rules/rules-history.js), once, after its inventory is read: every target
 // of the inventory, opened or not. The id that the process deciding a call (here ksproxy mcp, for ssh and local) gives
 // its call entry is the id start wrote, and the readers find the text of the rule there. A history that cannot be
 // written is one WARN, and the start goes on.

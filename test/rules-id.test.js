@@ -1,4 +1,4 @@
-// The version id of the rules of a target and the place of the rule that decided a call (src/rules-id.js): fixed
+// The version id of the rules of a target and the place of the rule that decided a call (src/rules/rules-id.js): fixed
 // vectors, so that ksproxy mcp, start and the readers that hash the same lists always get the same id.
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,4 +1,4 @@
-// The marks of src/allowlist.js and src/block.js, and the mapping of src/spans.js from marks to places in a call as
+// The marks of src/rules/allowlist.js and src/rules/block.js, and the mapping of src/rules/spans.js from marks to places in a call as
 // the log keeps it: unit tests with example targets.
 import test from 'node:test';
 import assert from 'node:assert/strict';

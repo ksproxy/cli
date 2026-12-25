@@ -465,7 +465,7 @@ test('after a hard kill the next start reaps the leftover proxy', async () => {
 
     second = launch(['--all'], s.env);
     await waitFor(() => second.out.stdout.includes('Ctrl-C'), 20000, 'the second summary');
-    // The killed start listed its proxy (src/started.js), which ends it before the reap of the kind.
+    // The killed start listed its proxy (src/start/started.js), which ends it before the reap of the kind.
     assert.ok(second.out.stderr.includes(`ended 1 program that an earlier run left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
     await waitFor(() => !alive(oldPid), 10000, 'the old proxy to be gone');
     const fresh = recordedPids(second.socketDir);

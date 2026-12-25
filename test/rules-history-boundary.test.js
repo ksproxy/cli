@@ -1,6 +1,6 @@
-// The rules history (src/rules-history.js) is only shown, never used to decide: nothing that decides a call imports it,
+// The rules history (src/rules/rules-history.js) is only shown, never used to decide: nothing that decides a call imports it,
 // directly or through another module. The deciding code is allowlist.js, block.js, tools.js and every file of
-// src/kinds; they may import the pure id of src/rules-id.js, which reads no file.
+// src/kinds; they may import the pure id of src/rules/rules-id.js, which reads no file.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

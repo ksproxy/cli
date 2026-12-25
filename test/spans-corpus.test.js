@@ -1,4 +1,4 @@
-// The corpus of decisions (test/spans-corpus.js) for the marks of src/allowlist.js: a decision made with marking off
+// The corpus of decisions (test/spans-corpus.js) for the marks of src/rules/allowlist.js: a decision made with marking off
 // is the one the code of 0.19.1 made, and a marked decision is the same decision with one more field, trace, whose
 // verdict follows the order of the checks and whose marks lie in the words of the call, as the log keeps them.
 import test, { before } from 'node:test';
