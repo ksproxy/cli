@@ -69,9 +69,9 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines: the table has the focus, its bars and its selected row; the log shows no selected row | view::tests::a_focused_table_has_its_bar_and_the_selected_row |
 | screenLines: the bottom line is the question or input of the mode, else the note, else the bar | view::tests::the_bottom_line_is_the_mode_else_the_note_else_the_bar |
 | screenLines: the divider tells paused lines and the search; a hidden or empty table leaves the room to the log | view::tests::the_divider_and_a_hidden_table |
-| screenLines: more than 10 targets show 10 rows, with a bar in the last column and the count in the divider | view::tests::more_than_10_targets_show_10_rows_with_a_bar_and_the_count_in_the_divider |
+| screenLines: more than 10 targets show 10 rows, with a bar in the last column and the range in the divider | view::tests::more_than_10_targets_show_10_rows_with_a_bar_and_the_count_in_the_divider |
 | screenLines: the thumb of the list touches the top at the first row and the bottom at the last | view::tests::the_thumb_of_the_list_touches_the_top_at_the_first_row_and_the_bottom_at_the_last |
-| screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and a plain divider | view::tests::a_list_of_10_or_fewer_that_fit_has_no_bar_and_a_plain_divider |
+| screenLines: with 10 targets or fewer that all fit, the list is as before, with no bar and no range in the divider | view::tests::a_list_of_10_or_fewer_that_fit_has_no_bar_and_a_plain_divider |
 | screenLines: the list takes at most half of the rows, and scrolls with its bar when not all targets fit | view::tests::the_list_takes_at_most_half_of_the_rows_and_scrolls_with_its_bar |
 | screenLines: a row is cut one place earlier so that the bar does not cover its text | view::tests::a_row_is_cut_one_place_earlier_so_that_the_bar_does_not_cover_it |
 | screenLines: with colour the bar is plain signs, and the status keeps its colour | view::tests::with_colour_the_bar_is_plain_and_the_status_keeps_its_colour |
@@ -99,6 +99,19 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text | view::tests::every_key_of_a_bar_is_painted |
 | screenLines: a cut bar is the cut plain text, and a key that the cut touched stays plain | view::tests::a_cut_bar_keeps_a_cut_key_plain |
 | screenLines: a question, a note, and a search on the bottom line stay plain, also with a box open | view::tests::a_question_a_note_and_an_input_stay_plain |
+| the line under a list that scrolls: the range, then the counts of up and down | view::tests::the_line_under_a_list_that_scrolls_has_the_range_then_the_counts |
+| the line under a list that fits: the counts without a range, both also when 0 | view::tests::the_line_under_a_list_that_fits_has_the_counts_without_a_range |
+| the line under the list counts as the top line does: skipped, opening and warn are neither up nor down | view::tests::skipped_opening_and_warn_are_neither_up_nor_down_under_the_list |
+| the counts under the list follow a target that goes down and comes back | view::tests::the_counts_under_the_list_follow_a_target_that_goes_down_and_comes_back |
+| a narrow window: the up count goes first, then the range, the down count stays longest, then it is cut | view::tests::a_narrow_window_drops_the_up_count_then_the_range_and_then_cuts |
+| with colour: up in green and down in red when above 0, else plain, the same text | view::tests::with_colour_up_is_green_and_down_is_red_when_above_0 |
+| the line under the list is never wider than the columns, from 10 to 140 | view::tests::the_line_under_the_list_is_as_wide_as_the_columns_with_and_without_colour |
+| a hidden table and a screen without targets have the plain line | view::tests::a_hidden_table_and_a_screen_without_targets_have_the_plain_line |
+| every kind of ksproxy declares the glyph of its logo, and the ports of the owner have one | view::tests::the_table_of_logos_holds_just_those_of_src, view::tests::every_logo_takes_one_place |
+| tableLines: the logo, a blank, a space and the letters; a kind you define has three blanks before the letters | view::tests::the_logo_stands_before_the_letters_and_a_kind_without_one_has_a_blank |
+| tableLines: the column of a kind you define stands in line also when no kind in the list has a logo | view::tests::the_column_of_an_own_kind_stands_in_line_without_any_logo_in_the_list |
+| tableLines with colour: the status keeps its colour after a logo of two code units | view::tests::the_status_keeps_its_colour_after_a_logo_of_two_code_units |
+| screenLines: the logos stand only in the list of targets, also without colour, and no line is too wide | view::tests::the_logos_stand_only_in_the_list_of_targets_and_no_line_is_too_wide |
 
 ## start-screen-term.test.js (`src/term/tests.rs`, with the grid of `src/testing.rs`; recorded: `fitRow`; random rows against Node: `tests/pictures.rs`)
 

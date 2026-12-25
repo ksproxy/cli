@@ -433,10 +433,10 @@ async fn the_main_screen() {
     w.row(2, ls, "14:20:03  ssh   web1    ok          0.1s  ls");
     let expected = [
         " ksproxy  default  running  2 targets: 2 up".to_owned(),
-        " KIND  STATUS    NAME  DESCRIPTION      ALLOWED".to_owned(),
-        " ssh   UP        web1  web servers      2 rules".to_owned(),
-        " pg    UP        db1   orders database  1 rule".to_owned(),
-        "─".repeat(80),
+        " KIND    STATUS    NAME  DESCRIPTION      ALLOWED".to_owned(),
+        " \u{E8B1}  ssh  UP        web1  web servers      2 rules".to_owned(),
+        " \u{E76E}  pg   UP        db1   orders database  1 rule".to_owned(),
+        format!(" 2 up · 0 down {}", "─".repeat(65)),
         "  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime".to_owned(),
         reversed("> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls"),
         String::new(),
@@ -478,9 +478,9 @@ async fn tab_moves_between_table_and_log() {
     w.ready();
     w.keys(&[Key::Tab]);
     assert!(w.has("↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit"));
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>ssh"))));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{E8B1}  ssh"))));
     w.keys(&[Key::Down]);
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>pg"))));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{E76E}  pg"))));
     w.record(entry("target_skipped", "db1", "DB_PASSWORD is not set"), None);
     w.keys(&[Key::Tab, Key::Tab]);
     assert!(w.has("r reconnect  s secret  v view"));
@@ -1792,10 +1792,10 @@ async fn the_status_of_a_row_is_in_colour_but_not_with_no_color() {
         &format!("14:19:59  ssh   web1    {}          0.4s  ls", green("ok")),
     );
     assert!(w.has(&format!("web1    {}", green("ok"))));
-    assert!(w.has(&format!("ssh   {}", green("UP"))));
+    assert!(w.has(&format!("ssh  {}", green("UP"))));
     assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>")) && !line.contains("\u{1b}[32m")));
     w.keys(&[Key::Tab, Key::Down]);
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>pg"))));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{E76E}  pg"))));
     w.started(
         "ffffffffffffffff",
         3,

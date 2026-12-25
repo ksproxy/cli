@@ -184,9 +184,7 @@ impl World {
     // The rows of the log, between the rule above it and the divider below it, without the empty ones at the end.
     fn log_rows(&self) -> Vec<String> {
         let lines = self.plain();
-        let from = lines
-            .iter()
-            .position(|line| !line.is_empty() && line.chars().all(|c| c == '─'));
+        let from = lines.iter().position(|line| is_rule(line));
         let from = from.map_or(0, |at| at + 1);
         let mut out = lines[from..lines.len() - 2].to_vec();
         while out.last().is_some_and(String::is_empty) {
@@ -733,4 +731,18 @@ async fn from_the_log_the_box_of_an_earlier_row_asks_the_rules_of_its_project() 
     w.typed("h");
     w.key(&[Key::Up, Key::Sign('v')]);
     assert!(w.text().contains("rule: allow[0] of the shop"), "{}", w.text());
+}
+
+// What stands after the counts of up and down of the line under the list.
+fn after_counts(line: &str) -> Option<&str> {
+    let (up, rest) = line.strip_prefix(' ')?.split_once(" up · ")?;
+    let (down, rest) = rest.split_once(" down ")?;
+    let number = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    (number(up) && number(down)).then_some(rest)
+}
+
+// The line under the list, with or without its counts.
+fn is_rule(line: &str) -> bool {
+    let rule = after_counts(line).unwrap_or(line);
+    !rule.is_empty() && rule.chars().all(|c| c == '─')
 }

@@ -6,7 +6,7 @@ use ksp_base::audit::status_color;
 use ksp_base::js::{self, Units};
 
 use crate::places::sign_places;
-use crate::state::{Focus, Mode, State, Target, summary_of};
+use crate::state::{Focus, Mode, State, Target, count_status, summary_of};
 
 pub const REVERSE: &str = "\u{1b}[7m";
 pub const RESET: &str = "\u{1b}[0m";
@@ -31,6 +31,28 @@ pub struct Size {
     pub rows: usize,
 }
 
+// The logo of a kind in the list of targets, by the label of the kind: a glyph of a Nerd Font, one place. Node takes each
+// from its kind (the `glyph` of src/kinds/*/index.js, PORT_GLYPH of src/audit.js for the ports of the owner); a test
+// holds this table to them. `cmd` and the kinds that the owner defines have none.
+const LOGOS_OF_KINDS: [(&str, &str); 17] = [
+    ("cass", "\u{E789}"),
+    ("es", "\u{E7CA}"),
+    ("fwd", "\u{F04E1}"),
+    ("http", "\u{F059F}"),
+    ("kfk", "\u{E72E}"),
+    ("kube", "\u{E81D}"),
+    ("loc", "\u{EA85}"),
+    ("mcp", "\u{F0FD8}"),
+    ("mgo", "\u{E7A4}"),
+    ("mq", "\u{E882}"),
+    ("ms", "\u{E82E}"),
+    ("my", "\u{E704}"),
+    ("ora", "\u{E859}"),
+    ("pg", "\u{E76E}"),
+    ("rds", "\u{E76D}"),
+    ("sqlt", "\u{E7C4}"),
+    ("ssh", "\u{E8B1}"),
+];
 const GAP: &str = "  ";
 const MAX_NAME: usize = 40;
 const MAX_DESCRIPTION: usize = 40;
@@ -218,6 +240,13 @@ fn highlight(text: &str, needle: &str) -> String {
     out + &units.text(from, units.len())
 }
 
+// The kind of a row of the list: its logo, one blank place that a wide drawing of the glyph may cover, a space and the
+// letters. A kind without a logo has a blank in its place.
+fn kind_cell(label: &str) -> String {
+    let logo = LOGOS_OF_KINDS.iter().find(|(kind, _)| *kind == label);
+    format!("{}  {label}", logo.map_or(" ", |&(_, glyph)| glyph))
+}
+
 // The width of a column: at least `least` places, as wide as its longest text.
 fn width_of<'a>(least: usize, texts: impl Iterator<Item = &'a str>) -> usize {
     texts.map(places_in).fold(least, usize::max)
@@ -236,7 +265,8 @@ pub fn table_lines(
     bar: Option<&[char]>,
     all: &[Target],
 ) -> Vec<String> {
-    let kind = width_of(4, all.iter().map(|t| &*t.kind));
+    let cells: Vec<String> = all.iter().map(|t| kind_cell(&t.kind)).collect();
+    let kind = width_of(4, cells.iter().map(String::as_str));
     let name = MAX_NAME.min(width_of(4, all.iter().map(|t| &*t.name)));
     let description = MAX_DESCRIPTION.min(width_of(11, all.iter().map(|t| &*t.description)));
     let with_description = all.iter().any(|t| !t.description.is_empty());
@@ -262,11 +292,13 @@ pub fn table_lines(
         let status = t.status.unwrap_or_default();
         let last = if t.text.is_empty() { &t.count } else { &t.text };
         let marker = if chosen { '>' } else { ' ' };
-        let text = line(marker, &t.kind, status, &t.name, &t.description, last, width);
+        let cell = kind_cell(&t.kind);
+        let text = line(marker, &cell, status, &t.name, &t.description, last, width);
         let code = t.status.filter(|_| color).and_then(status_color);
         let row = match code {
             _ if chosen => reverse(&text),
-            Some(code) => paint_word(&text, 1 + kind + GAP.len(), js::len(status), code),
+            // The place of the status in UTF-16 units: a logo can take two of them for its one place.
+            Some(code) => paint_word(&text, 1 + js::len(&pad(&cell, kind)) + GAP.len(), js::len(status), code),
             None => text.clone(),
         };
         lines.push(match bar {
@@ -288,6 +320,37 @@ pub fn list_size(total: usize, rows: usize) -> usize {
     total.min(LIST_ROWS).min(half).min(rows.saturating_sub(2).max(1))
 }
 
+// The line under the list: the targets in view of a list that scrolls (`range`, else empty), then how many targets are up
+// and down, then the divider. In a narrow window the up count goes first, then the range, and then the rest is cut. With
+// colour a count above 0 is in the colour of its status.
+fn list_divider(range: &str, targets: &[Target], columns: usize, color: bool) -> String {
+    let [up, down] = [("UP", "up"), ("DOWN", "down")].map(|(status, word)| {
+        let number = count_status(targets, status);
+        (number, format!("{number} {word}"), status_color(status))
+    });
+    let form = |parts: &[&str]| {
+        let shown: Vec<&str> = parts.iter().copied().filter(|part| !part.is_empty()).collect();
+        format!(" {} ", shown.join(" · "))
+    };
+    let longer = [form(&[range, &up.1, &down.1]), form(&[range, &down.1])];
+    let fitting = longer.into_iter().find(|form| places_in(form) <= columns);
+    let full = fitting.unwrap_or_else(|| form(&[&down.1]));
+    let text = fit(&full, columns as i64);
+    // The down count is painted first: it stands last, so its codes do not move the place of the up count.
+    let painted = [&down, &up]
+        .into_iter()
+        .fold(text.clone(), |out, (number, words, code)| {
+            match (full.find(words.as_str()), code) {
+                (Some(at), Some(code)) if color && *number > 0 => {
+                    let at = js::len(full.get(..at).unwrap_or_default());
+                    paint_word(&out, at, js::len(words), code)
+                }
+                _ => out,
+            }
+        });
+    format!("{painted}{}", "─".repeat(columns.saturating_sub(places_in(&text))))
+}
+
 /// The whole screen as rows. What is not given (no terminal size) is the caller's concern: columns and rows are positive.
 pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
     let Size { columns, rows } = size;
@@ -295,17 +358,17 @@ pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
     let mut out = Vec::new();
     let states = summary_of(&s.targets);
     out.push(fit(&format!(" ksproxy  {}  running  {states}", s.label), wide));
-    // The line under the table: with a list that scrolls, the targets in view stand at its left.
-    let mut count = String::new();
+    let mut divider = "─".repeat(columns);
     if !s.hide_table && !s.targets.is_empty() {
         let total = s.targets.len();
         let shown = list_size(total, rows);
         // The window follows the selection.
         let first = (s.table_sel + 1).saturating_sub(shown).min(total - shown);
         let bar = (shown < total).then(|| scroll_bar(total, first, shown));
-        if bar.is_some() {
-            count = fit(&format!(" {}-{} of {total} ", first + 1, first + shown), wide);
-        }
+        let range = bar
+            .as_ref()
+            .map(|_| format!("{}-{} of {total}", first + 1, first + shown));
+        divider = list_divider(&range.unwrap_or_default(), &s.targets, columns, s.color);
         let window = s.targets.get(first..first + shown).unwrap_or_default();
         let selected = if s.focus == Focus::Table {
             s.table_sel as i64 - first as i64
@@ -321,8 +384,7 @@ pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
             &s.targets,
         ));
     }
-    let line = "─".repeat(columns.saturating_sub(places_in(&count)));
-    out.push(format!("{count}{line}"));
+    out.push(divider);
     let height = rows.saturating_sub(out.len() + 2).max(1);
     let (list, top, at) = s.window_for(height);
     for (place, &index) in list.iter().enumerate().skip(top).take(height) {

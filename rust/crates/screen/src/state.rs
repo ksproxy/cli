@@ -188,6 +188,11 @@ fn status_of(event: &str) -> Option<&'static str> {
     })
 }
 
+/// The targets with this status: what the header and the line under the list count.
+pub fn count_status(targets: &[Target], status: &str) -> usize {
+    targets.iter().filter(|target| target.status == Some(status)).count()
+}
+
 /// The counts of the header, such as "4 targets: 3 up, 1 down".
 pub fn summary_of(targets: &[Target]) -> String {
     let words = [
@@ -200,7 +205,7 @@ pub fn summary_of(targets: &[Target]) -> String {
     let parts: Vec<String> = words
         .iter()
         .filter_map(|&(status, word)| {
-            let number = targets.iter().filter(|target| target.status == Some(status)).count();
+            let number = count_status(targets, status);
             (number > 0).then(|| format!("{number} {word}"))
         })
         .collect();
