@@ -231,9 +231,9 @@ async fn world(keychain: bool) -> W {
     }));
     let scratch = World::new(&json!({}));
     let notes = scratch.folder.script("notes", agent::MCP);
-    let world = World::new(&inventory_of(&server.url, &notes));
+    let mut world = World::new(&inventory_of(&server.url, &notes));
     // The program of notes lives as long as the test.
-    std::mem::forget(scratch);
+    world.keep(scratch);
     let mut env = world.env.clone();
     env.insert("NO_COLOR".into(), "1".into());
     env.insert("KSPROXY_HEALTH_MS".into(), "200".into());

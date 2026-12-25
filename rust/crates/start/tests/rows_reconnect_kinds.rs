@@ -123,11 +123,11 @@ fn cluster(world: &World, more: Value) -> (Value, u16) {
 fn kube_world(more: Value, extra: &[(&str, &str)]) -> (World, Env, u16) {
     let scratch = World::new(&json!({}));
     let (lab, port) = cluster(&scratch, more);
-    let world = World::new(&json!({"kubernetes": [lab]}));
+    let mut world = World::new(&json!({"kubernetes": [lab]}));
     let mut env = env_of(&world, extra);
     kubectl::with_kubectl(&world.folder, &mut env);
     // The kubeconfig lives as long as the test.
-    std::mem::forget(scratch);
+    world.keep(scratch);
     (world, env, port)
 }
 

@@ -10,20 +10,13 @@ use ksp_base::exec;
 use super::*;
 use crate::history::Earlier;
 
+use crate::node_beside;
+
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const BEGAN: i64 = 1_790_000_000_000;
 
 fn node() -> Option<String> {
-    let named = std::env::var("KSC_NODE").ok();
-    let found = named
-        .into_iter()
-        .chain(["/opt/node24/bin/node".to_owned(), "node".to_owned()])
-        .find(|node| {
-            let env: Env = std::env::vars().collect();
-            let version = exec::command(node, &env).arg("--version").output();
-            version.is_ok_and(|out| out.stdout.starts_with(b"v24.") || out.stdout.starts_with(b"v26."))
-        });
-    found.filter(|_| std::fs::metadata(format!("{ROOT}/src/cli.js")).is_ok())
+    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli.js"))
 }
 
 struct Node {

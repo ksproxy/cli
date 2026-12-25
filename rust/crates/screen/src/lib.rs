@@ -48,6 +48,9 @@ pub mod connect;
 pub mod history;
 pub mod install_icons;
 pub mod keys;
+#[cfg(test)]
+#[path = "../tests/beside/node.rs"]
+mod node_beside;
 pub mod places;
 pub mod state;
 pub mod term;

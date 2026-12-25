@@ -2,7 +2,7 @@
 //! version runs in one and `install_icons` in the other, each in a process of its own with the variables and the umask of
 //! the world. After both, the answer and the whole tree are compared: names, kinds, modes, bytes, link targets, and
 //! which files and folders were written to. Without Node 24 or later, or without src/, nothing is compared. More worlds,
-//! or one again: `KSI_WORLDS=2000 KSI_SEED=1 KSI_NODE=/path/to/node cargo test -p ksp-screen beside_node`.
+//! or one again: `KSI_WORLDS=2000 KSI_SEED=1 KSC_NODE=/path/to/node cargo test -p ksp-screen beside_node`.
 //!
 //! Run as a user who is not root: root passes over the modes.
 
@@ -16,6 +16,8 @@ use std::os::unix::net::UnixListener;
 use ksp_base::js;
 
 use super::*;
+
+use crate::node_beside;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const CHILD: &str = "KSI_CHILD";
@@ -32,15 +34,8 @@ fn child() {
 }
 
 fn node() -> Option<String> {
-    let named = std::env::var("KSI_NODE").ok();
-    let found = named
-        .into_iter()
-        .chain(["/opt/node24/bin/node".to_owned(), "node".to_owned()])
-        .find(|node| {
-            let version = exec::command(node, &Env::from_process()).arg("--version").output();
-            version.is_ok_and(|out| out.stdout.starts_with(b"v24.") || out.stdout.starts_with(b"v26."))
-        });
-    found.filter(|_| fs::metadata(format!("{ROOT}/src/start-screen/install-icons.js")).is_ok())
+    let source = format!("{ROOT}/src/start-screen/install-icons.js");
+    node_beside::chosen(&["KSI_NODE", "KSC_NODE"], &source)
 }
 
 struct Dice(u64);

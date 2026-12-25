@@ -24,6 +24,9 @@ use ksp_start::signals::ProcessSignals;
 use ksp_start::start::{Host, StartOptions, start};
 use serde_json::{Value, json};
 
+#[path = "node.rs"]
+mod node_beside;
+
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 // Generous: only so that a fault fails the test instead of hanging it.
 pub const DEADLINE: Duration = Duration::from_secs(90);
@@ -112,16 +115,7 @@ pub enum Version {
 }
 
 pub fn node() -> Option<String> {
-    let named = std::env::var("KSC_NODE").ok();
-    let found = named
-        .into_iter()
-        .chain(["/opt/node24/bin/node".to_owned(), "node".to_owned()])
-        .find(|node| {
-            let env: Env = std::env::vars().collect();
-            let version = exec::command(node, &env).arg("--version").output();
-            version.is_ok_and(|output| output.stdout.starts_with(b"v24.") || output.stdout.starts_with(b"v26."))
-        });
-    found.filter(|_| fs::metadata(format!("{ROOT}/src/cli.js")).is_ok())
+    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli.js"))
 }
 
 // The folders of one run. Both versions get the same path, one after the other.
