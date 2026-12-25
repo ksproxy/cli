@@ -807,6 +807,10 @@ pub(crate) fn reads(verb: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::{named, real_path};
 
     // src/kinds/kubernetes/cluster.js, realpathOrNull
@@ -829,7 +833,7 @@ mod tests {
     // realpathOrNull takes a path as it is written, as `fs.realpathSync.native` does: nothing tidies it first
     #[test]
     fn a_path_is_taken_as_it_is_written() {
-        let dir = std::env::temp_dir().join(format!("ksp-kube-real-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-kube-real-{}", tmp_names::tag()));
         std::fs::create_dir_all(dir.join("far/inner")).expect("folders");
         std::os::unix::fs::symlink(dir.join("far/inner"), dir.join("link")).expect("a link");
         std::fs::write(dir.join("far/file"), "x").expect("a file");

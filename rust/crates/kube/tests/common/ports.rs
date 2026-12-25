@@ -11,11 +11,10 @@ const BLOCK: usize = 100;
 /// system lets it go at the end, and a program that is started does not get the file.
 fn claim(first: usize) -> (File, usize) {
     for base in (first..(first + 8_000).min(32_700)).step_by(BLOCK) {
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(format!("/tmp/ksp-kube-test-ports-{base}"));
+        let path = format!("/tmp/ksp-kube-test-ports-{base}");
+        let made = OpenOptions::new().create(true).truncate(false).write(true).open(&path);
+        // The file of a run of another user cannot be written: it is locked all the same, by reading.
+        let file = made.or_else(|_| File::open(&path));
         if let Ok(file) = file
             && file.try_lock().is_ok()
         {
