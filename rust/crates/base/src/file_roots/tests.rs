@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::answers::{self, is_undefined};
 use crate::local_folder::FOLDER_HOLDS_PROTECTED;
@@ -51,7 +55,7 @@ struct Base(String);
 
 impl Base {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ksp-roots-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-roots-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("data")).unwrap();
         Base(fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned())
@@ -91,7 +95,12 @@ impl Base {
 
 impl Drop for Base {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        // `remove_dir_all` keeps a descriptor for each level, and the tree of one test is deeper than a low limit of
+        // open files allows: `rm` takes that away.
+        if fs::remove_dir_all(&self.0).is_err() {
+            let mut remove = crate::exec::command("rm", &crate::Env::from_process());
+            crate::started::spawn_alone(|| remove.arg("-rf").arg(&self.0).status()).ok();
+        }
     }
 }
 
@@ -293,7 +302,7 @@ fn only_a_regular_file_or_a_folder_without_links_directly_in_it_may_be_named() {
     let roots = [base.at("")];
     assert_eq!(base.check(&base.at("odd/pipe"), &roots), short(NEITHER));
     // A socket path is short, so it lies in a folder of its own near the root.
-    let near = format!("/tmp/ksp-roots-{}", std::process::id());
+    let near = format!("/tmp/ksp-roots-{}", tmp_names::tag());
     fs::create_dir_all(&near).unwrap();
     let socket = format!("{near}/s");
     let listener = UnixListener::bind(&socket).unwrap();

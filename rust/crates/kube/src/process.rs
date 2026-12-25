@@ -186,6 +186,10 @@ impl Drop for Proxy {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
 
     #[tokio::test]
@@ -245,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_signalled_once_the_exit_was_seen() {
         let env = Env::from_iter([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
-        let log = format!("/tmp/ksp-kube-left-{}", std::process::id());
+        let log = format!("/tmp/ksp-kube-left-{}", tmp_names::tag());
         let proxy = script(&env, "sleep 60 & echo $!", &log);
         assert!(proxy.wait(Duration::from_secs(20)).await);
         let left: i32 = ksp_base::js::trim(&std::fs::read_to_string(&log).unwrap())
@@ -276,7 +280,7 @@ mod tests {
     // Without a look from its owner: it is waited for, and leaves the list that ends programs at the end of ksproxy.
     #[tokio::test]
     async fn a_proxy_that_ends_by_itself_is_waited_for_and_leaves_the_list() {
-        let state = format!("/tmp/ksp-kube-list-{}", std::process::id());
+        let state = format!("/tmp/ksp-kube-list-{}", tmp_names::tag());
         let env = Env::from_iter(
             [("PATH", "/usr/bin:/bin"), ("KSPROXY_STATE_DIR", &state)].map(|(k, v)| (k.to_owned(), v.to_owned())),
         );

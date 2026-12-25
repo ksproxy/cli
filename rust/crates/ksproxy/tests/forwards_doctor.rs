@@ -2,6 +2,10 @@
 //! test/portforward-cluster-start.test.js, with the program as a process of its own and the JavaScript stand-ins of ssh
 //! and of kubectl.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
@@ -47,7 +51,7 @@ impl World {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let base = format!(
             "/tmp/ks-fd-{}-{}",
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let _ = std::fs::remove_dir_all(&base);

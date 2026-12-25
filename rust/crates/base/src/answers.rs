@@ -378,6 +378,10 @@ fn replayed_under(
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
 
     #[test]
@@ -395,7 +399,7 @@ mod tests {
 
     /// A folder with the answers of one module `m`.
     fn folder(name: &str, lines: &[Value]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ksp-answers-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-answers-{}-{name}", tmp_names::tag()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = std::fs::File::create(dir.join("m.jsonl.gz")).unwrap();
         let mut gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
@@ -702,7 +706,7 @@ mod tests {
     // A replay asks the real disk about recorded paths: a failure says when one of the folders is another user's.
     #[test]
     fn a_folder_of_another_user_is_named() {
-        let folder = std::env::temp_dir().join(format!("ksp-answers-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("ksp-answers-{}", tmp_names::tag()));
         std::fs::create_dir(&folder).unwrap();
         let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&folder).unwrap());
         let (mine, other) = (

@@ -2,6 +2,10 @@
 //! check of a target at a time, and the timer and the probe that runs end with their entry, at a reconnect and at a
 //! stop. The kind is a stand-in whose ping the test steers; a hung one is a real program.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -250,7 +254,7 @@ impl Session {
         second: Duration,
         kinds: impl FnOnce(Arc<Board>) -> Kinds,
     ) -> Session {
-        let folder = PathBuf::from(format!("/tmp/kspr-{}-{test}", std::process::id()));
+        let folder = PathBuf::from(format!("/tmp/kspr-{}-{test}", tmp_names::tag()));
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(folder.join("c")).expect("a folder");
         let folder = folder.canonicalize().expect("its real path");

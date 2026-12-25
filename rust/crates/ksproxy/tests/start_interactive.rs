@@ -3,6 +3,10 @@
 // openpty and the window size are libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -28,7 +32,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let base = PathBuf::from(format!("/tmp/ks-si-{}-{name}", std::process::id()));
+        let base = PathBuf::from(format!("/tmp/ks-si-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&base).ok();
         std::fs::create_dir(&base).expect("the folder");
         let base = base.canonicalize().expect("a real path");

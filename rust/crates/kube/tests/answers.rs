@@ -1,5 +1,9 @@
 //! The recorded answers of the Node version for src/kinds/kubernetes/index.js and cluster.js.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::allowlist;
 use ksp_base::answers::{self, Thrown};
 use ksp_base::traits::Kind;
@@ -34,7 +38,7 @@ struct Cwd(std::path::PathBuf);
 impl Cwd {
     fn new() -> Cwd {
         let tmp = std::fs::canonicalize("/tmp").expect("/tmp");
-        let top = tmp.join(format!("ksp-kube-cwd-{}", std::process::id()));
+        let top = tmp.join(format!("ksp-kube-cwd-{}", tmp_names::tag()));
         let mut folder = top.clone();
         // The names beside the "/" at the front.
         while folder.components().count() < 1 + 4 {

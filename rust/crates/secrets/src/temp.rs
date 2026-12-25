@@ -1,5 +1,9 @@
 //! A folder for one test, removed at its end.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -10,7 +14,7 @@ impl Temp {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let name = format!(
             "ks-secrets-{}-{}",
-            std::process::id(),
+            tmp_names::tag(),
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
         // The real path: /tmp is a link on a Mac.

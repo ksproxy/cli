@@ -2,6 +2,10 @@
 //! test/expose-command.test.js and test/expose-run.test.js. The targets are local folders, so that no ssh and no cluster
 //! is needed.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -35,7 +39,7 @@ impl Drop for World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/kre-{}-{name}", std::process::id());
+        let folder = format!("/tmp/kre-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         std::fs::create_dir_all(format!("{folder}/work")).unwrap();

@@ -3,6 +3,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -33,11 +37,7 @@ impl World {
     // An inventory, and an ssh that only fails: nothing ever connects.
     pub fn new(inventory: &str) -> World {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let folder = format!(
-            "/tmp/kswr-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        );
+        let folder = format!("/tmp/kswr-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
         std::fs::create_dir_all(format!("{folder}/c")).unwrap();
         std::fs::create_dir_all(format!("{folder}/s")).unwrap();
         std::fs::write(format!("{folder}/c/inventory.json"), inventory).unwrap();

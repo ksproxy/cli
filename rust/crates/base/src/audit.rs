@@ -710,6 +710,10 @@ fn log_fields_with(kinds: &Kinds, entry: &Object, options: FieldOptions, local: 
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers::{self, Thrown, is_undefined, undefined};
     use crate::js;
@@ -802,7 +806,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("ksp-audit-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-audit-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_str().unwrap().to_owned()

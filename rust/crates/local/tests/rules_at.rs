@@ -1,6 +1,10 @@
 //! test/rules-at-kinds.test.js: the `ruleAt` of a call entry from the marked decision of the kind, as the core makes
 //! it. allow[N] and block[N] are places in the target's own lists, and marking changes no decision.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::Kind;
 use ksp_base::{Env, allowlist, js, rules_id};
 use ksp_local::LocalKind;
@@ -22,7 +26,7 @@ fn rule_at(kind: &dyn Kind, target: &Value, input: &Value, env: &Env) -> String 
 
 #[test]
 fn the_place_is_in_allow_not_in_the_usable_rules_and_programs_and_reader() {
-    let base = std::env::temp_dir().join(format!("ksp-rules-at-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("ksp-rules-at-{}", tmp_names::tag()));
     for folder in ["work", "st", "cfg", "home"] {
         std::fs::create_dir_all(base.join(folder)).expect("a folder");
     }

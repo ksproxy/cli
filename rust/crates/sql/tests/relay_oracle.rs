@@ -2,6 +2,10 @@
 //! of the kind oracle. The stand-in does what the listener does: it takes the first bytes of the client, answers with a
 //! RESEND packet and starts a new TLS session on the same TCP connection.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::{Kind, Opened};
 use ksp_base::{Env, Object};
 use ksp_sql::engines::sql_service::relay::{self, Relay};
@@ -113,7 +117,7 @@ async fn listener(script: Script) -> (u16, Arc<Seen>) {
 
 /// A relay with the CA of the test, and a client of it.
 async fn client(port: u16, name: &str) -> (Relay, TcpStream) {
-    let ca = std::env::temp_dir().join(format!("ksp-ora-ca-{}-{name}.pem", std::process::id()));
+    let ca = std::env::temp_dir().join(format!("ksp-ora-ca-{}-{name}.pem", tmp_names::tag()));
     std::fs::write(&ca, pem("root", "pem")).unwrap();
     let (_send, stop) = tokio::sync::watch::channel(false);
     let opened = relay::open(relay::Server {

@@ -2,6 +2,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::allowlist;
 use ksp_base::traits::{CheckCtx, CommandCtx, Decided, ForCheckCtx, Kind, OpenCtx, Opened, RecordCtx, ValidateCtx};
 use ksp_base::{Env, Object, answers, js, stand_ins};
@@ -276,7 +280,7 @@ impl Scratch {
     /// system and `/private/tmp` on macOS.
     pub fn of_length(name: &str, length: usize) -> Self {
         let tmp = fs::canonicalize("/tmp").expect("/tmp");
-        let mut path = format!("{}/kl-{}-{name}", tmp.to_str().expect("UTF-8"), std::process::id());
+        let mut path = format!("{}/kl-{}-{name}", tmp.to_str().expect("UTF-8"), tmp_names::tag());
         path.extend(std::iter::repeat_n('x', length.saturating_sub(path.len())));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("a scratch folder");

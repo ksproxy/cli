@@ -1,6 +1,10 @@
 //! The second kubectl proxy of a cluster, the one of its port forwards (test/kube-forward.test.js), with a stand-in
 //! kubectl that serves a fake API server on the socket file.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::password_login::{Found, NotFound};
 use ksp_base::traits::PlaceFile;
 use ksp_base::traits::{AskLogin, Askpass, Boxed, Master, MasterOpen, OpenFailed, SecretFiles, SshConnections};
@@ -131,7 +135,7 @@ impl World {
         let dir = format!(
             "{}/kf-{}-{}",
             tmp.display(),
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let _ = fs::remove_dir_all(&dir);

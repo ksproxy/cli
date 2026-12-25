@@ -1,6 +1,10 @@
 // test/doctor-leftovers.test.js, the parts that call reapDoctorFolders: the runs of doctor and start are of the parts
 // commands and start.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use ksp_base::stand_ins::EchoKind;
 use ksp_base::traits::{Boxed, Decided, Kind, Names, OpenCtx, OpenFailed, Opened, RecordCtx, Tool, ValidateCtx};
@@ -85,7 +89,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let dir = std::env::temp_dir().join(format!("ksp-doctor-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-doctor-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).unwrap();
         let base = fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();

@@ -575,6 +575,10 @@ pub(crate) async fn expose(host: &Host, choice: Choice, plan: ExposeArgs, env: &
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use std::sync::Mutex;
 
     use super::*;
@@ -595,7 +599,7 @@ mod tests {
 
     #[test]
     fn no_project_is_served_with_a_credential_variable_of_any_inventory() {
-        let base = format!("/tmp/ksc-envs-{}", std::process::id());
+        let base = format!("/tmp/ksc-envs-{}", tmp_names::tag());
         std::fs::create_dir_all(format!("{base}/cfg/projects")).unwrap();
         let write = |file: &str, key: &str| {
             let reviewer = json!({"baseUrl": "https://review.example.com/v1", "model": "test-model", "keyEnv": key});

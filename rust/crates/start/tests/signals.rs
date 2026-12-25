@@ -1,5 +1,9 @@
 //! The signals of the process (`ksp_start::signals`). One test binary, one test: signals are one for the process.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::os::unix::process::ExitStatusExt;
 use std::time::Duration;
 
@@ -28,7 +32,7 @@ fn signals_come_as_one_stream_and_the_claim_is_given_back() {
     if std::env::var_os(CHILD).is_some() {
         return child();
     }
-    let dir = std::env::temp_dir().join(format!("ksp-start-signals-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-start-signals-{}", tmp_names::tag()));
     let status = std::process::Command::new(std::env::current_exe().expect("the program"))
         .args([
             "signals_come_as_one_stream_and_the_claim_is_given_back",

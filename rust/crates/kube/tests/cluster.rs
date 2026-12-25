@@ -1,6 +1,10 @@
 //! A cluster that is open: its tunnel, its proxy, the checks through it and what is left behind. The kubectl is a
 //! stand-in (common/fake-kubectl.sh), the ssh connections too.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "common/ports.rs"]
 mod ports;
 
@@ -151,7 +155,7 @@ impl World {
         let dir = format!(
             "{}/kc-{}-{}",
             tmp.display(),
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let _ = fs::remove_dir_all(&dir);

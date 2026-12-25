@@ -8,6 +8,10 @@
 //! that of an error of the module that is no refusal. A store of the system that cannot be read is made with
 //! `SSL_CERT_FILE`.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "support/fake.rs"]
 mod fake;
 #[path = "said_support/mod.rs"]
@@ -40,7 +44,7 @@ fn in_child(name: &str, more: &[(&str, &str)]) -> bool {
     if std::env::var(CASE).is_ok_and(|case| case == name) {
         return true;
     }
-    let home = std::env::temp_dir().join(format!("ksp-trust-home-{}-{name}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("ksp-trust-home-{}-{name}", tmp_names::tag()));
     std::fs::create_dir_all(home.join("certs")).expect("a home");
     let home = std::fs::canonicalize(home).expect("its real path");
     let mut env: Env = std::env::vars().collect();

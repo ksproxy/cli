@@ -528,6 +528,10 @@ pub fn encode_form(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
 
     fn table(text: &str) -> Value {
@@ -767,7 +771,7 @@ mod tests {
                 text
             })
             .collect();
-        let dir = std::env::temp_dir().join(format!("ksp-js-order-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-js-order-{}", tmp_names::tag()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = |name: &str| dir.join(name).to_str().unwrap().to_owned();
         std::fs::write(file("in"), texts.join("\n")).unwrap();

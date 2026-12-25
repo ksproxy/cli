@@ -1,6 +1,10 @@
 //! Each inventory that the JavaScript tests give (cases/record.sh), and inventories with one random change
 //! (cases/mutate.mjs), against what Node answers, text for text. KSP_RANDOM_FILES names a larger run of make.mjs.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common;
 
 use common::{Recorded, beyond_the_parser, kinds, lines, outcome};
@@ -16,7 +20,7 @@ fn compare(path: &str) -> (usize, usize) {
     let mut lines = lines(path);
     let attrs = lines.next().expect("the kinds")["attrs"].clone();
     let kinds = kinds(&attrs, &recorded);
-    let folder = std::env::temp_dir().join(format!("ksp-replay-{}-{}", std::process::id(), path.len()));
+    let folder = std::env::temp_dir().join(format!("ksp-replay-{}-{}", tmp_names::tag(), path.len()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let file = folder.join("inventory.json");
     let file = file.to_str().expect("a path");

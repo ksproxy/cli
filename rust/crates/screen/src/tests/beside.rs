@@ -2,6 +2,10 @@
 //! (tests/keys.mjs), with the rows of both compared after each step. Without Node 24 or later, or without src/, nothing
 //! is compared. More sessions, or one again: `KSC_SEQUENCES=5000 KSC_SEED=1 cargo test -p ksp-screen beside`.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
@@ -563,7 +567,7 @@ async fn session(node: Node, seed: u64) -> (Node, bool) {
         })
         .collect();
     let targets: Vec<String> = chosen.iter().map(|one| one.target.clone()).collect();
-    let state_dir = std::env::temp_dir().join(format!("ksp-screen-b-{}-{seed}", std::process::id()));
+    let state_dir = std::env::temp_dir().join(format!("ksp-screen-b-{}-{seed}", tmp_names::tag()));
     std::fs::remove_dir_all(&state_dir).ok();
     std::fs::create_dir_all(&state_dir).expect("a folder");
     let state_dir = state_dir.to_string_lossy().into_owned();

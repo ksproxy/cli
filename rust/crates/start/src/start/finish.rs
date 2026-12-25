@@ -231,6 +231,10 @@ impl Drop for Remains {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::{Remains, bounded, empty_directory};
     use ksp_base::{Env, paths};
     use std::sync::Arc;
@@ -239,7 +243,7 @@ mod tests {
 
     #[test]
     fn a_panic_in_the_clean_up_still_removes_the_session_file_and_the_sockets() {
-        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-remains", std::process::id()));
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-remains", tmp_names::tag()));
         let at = |name: &str| format!("{}/{name}", folder.display());
         let env: Env = [("KSPROXY_STATE_DIR".to_owned(), at("s"))].into_iter().collect();
         let sockets = paths::socket_dir(&env).expect("sockets");
@@ -290,7 +294,7 @@ mod tests {
     // test/start-units.test.js: emptyDirectory.
     #[test]
     fn a_folder_is_emptied_of_everything_and_a_missing_one_is_left() {
-        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-empty", std::process::id()));
+        let folder = std::path::PathBuf::from(format!("/tmp/ksl-{}-empty", tmp_names::tag()));
         std::fs::create_dir_all(folder.join("sub/deep")).expect("made");
         std::fs::write(folder.join("sub/deep/f"), "3").expect("written");
         std::fs::write(folder.join("drop"), "2").expect("written");

@@ -1,6 +1,10 @@
 //! Folders of several projects, made at random (cases/world.mjs), against what Node says that the files and sessions of
 //! the other projects keep from a command. KSP_RANDOM_WORLDS names a larger run.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common;
 
 use common::{Recorded, beyond_the_parser, kinds, lines};
@@ -64,7 +68,7 @@ fn what_other_projects_keep_is_what_node_says() {
     let mut lines = lines(large.as_deref().unwrap_or(&own));
     let attrs = lines.next().expect("the kinds")["attrs"].clone();
     let kinds = kinds(&attrs, &recorded);
-    let base = std::env::temp_dir().join(format!("ksp-worlds-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("ksp-worlds-{}", tmp_names::tag()));
     let base = base.to_str().expect("a path");
     let (mut count, mut stricter, mut wrong) = (0, 0, Vec::new());
     for line in lines {

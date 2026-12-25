@@ -2,6 +2,10 @@
 //! takes for one file. A rule takes the platform of the program, so the answers of a Mac are asserted on a Mac, on its
 //! own file system, and those of Node on Linux for the same words on Linux.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::BTreeSet;
 
 use ksp_base::traits::ValidateCtx;
@@ -20,7 +24,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let base = std::env::temp_dir().join(format!("ksp-mac-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ksp-mac-{name}-{}", tmp_names::tag()));
         std::fs::create_dir_all(&base).expect("the folder");
         let base = base.canonicalize().expect("the path").to_string_lossy().into_owned();
         let key = format!("{base}/{name}/session/private/web1.identityFile");

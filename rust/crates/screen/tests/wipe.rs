@@ -6,6 +6,10 @@
 // openpty is libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::hint::black_box;
 use std::io::Write;
@@ -157,7 +161,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     drop(wide);
     assert_eq!(copies(&mut search), 0, "before");
 
-    let folder = std::env::temp_dir().join(format!("ksw-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksw-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&folder).ok();
     std::fs::create_dir_all(&folder).expect("a folder");
     let folder = folder.to_str().expect("UTF-8").to_owned();

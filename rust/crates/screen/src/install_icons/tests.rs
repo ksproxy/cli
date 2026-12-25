@@ -2,6 +2,10 @@
 //! `XDG_DATA_HOME` of this process: each gives an environment of its own. The two cases that set a umask are those of
 //! crates/ksproxy/tests/icons_install.rs, with the program; the runs beside Node are in beside.rs.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::{self, Permissions};
 use std::io::Write;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink};
@@ -27,7 +31,7 @@ impl World {
     fn new() -> World {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let at = NEXT.fetch_add(1, Ordering::Relaxed);
-        let home = std::env::temp_dir().join(format!("ksp-font-{}-{at}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("ksp-font-{}-{at}", tmp_names::tag()));
         remove(&home);
         fs::create_dir(&home).expect("the folder");
         let home = text(&home.canonicalize().expect("a real path"));

@@ -391,6 +391,10 @@ fn in_state(env: &Env, name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers::{self, Thrown, is_undefined, undefined};
     use serde_json::Value;
@@ -538,7 +542,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("ksp-paths-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-paths-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_str().unwrap().to_owned()

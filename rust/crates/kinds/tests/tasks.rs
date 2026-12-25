@@ -2,6 +2,10 @@
 //! the functions that a task calls panic, and then asks for what has to go on. tokio catches the panic: the program
 //! lives, and the standard hook writes the panic to stderr.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -33,7 +37,7 @@ struct Folder(std::path::PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Folder {
-        let dir = std::path::PathBuf::from(format!("/tmp/ksp-t{}{name}", std::process::id()));
+        let dir = std::path::PathBuf::from(format!("/tmp/ksp-t{}{name}", tmp_names::tag()));
         std::fs::create_dir_all(dir.join("s")).expect("a folder");
         Folder(dir)
     }

@@ -232,6 +232,10 @@ pub(crate) fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers;
     use serde_json::json;
@@ -317,7 +321,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("ksp-session-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-session-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_str().unwrap().to_owned()

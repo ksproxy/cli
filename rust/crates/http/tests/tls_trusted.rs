@@ -1,6 +1,10 @@
 //! https with the root of the test added as an extra CA, as `start` and `doctor` add one: every way a kind connects,
 //! directly, through a tunnel and through the proxy of the environment. A certificate for another name stays refused.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common;
 mod tls;
 
@@ -17,7 +21,7 @@ use tokio::net::{TcpListener, TcpStream};
 fn trust() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let file = std::env::temp_dir().join(format!("ksp-http-root-{}.pem", std::process::id()));
+        let file = std::env::temp_dir().join(format!("ksp-http-root-{}.pem", tmp_names::tag()));
         std::fs::write(&file, pem("root", "pem")).expect("the file");
         let path = file.to_str().expect("a path").to_owned();
         let files = [CaFile {

@@ -1,6 +1,10 @@
 //! The stream to a port of a pod (test/pod-stream.test.js), against the stand-in of tests/common/api.rs, with an echo
 //! service as the far end of a forwarded port.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "common/api.rs"]
 mod api;
 
@@ -25,7 +29,7 @@ const NS: &str = "/api/v1/namespaces/billing";
 const LIMIT: Duration = Duration::from_secs(10);
 
 fn dir(name: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("ksp-pod-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-pod-{}-{name}", tmp_names::tag()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir.to_string_lossy().into_owned()

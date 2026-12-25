@@ -1,6 +1,10 @@
 //! Random file systems (cases/access.mjs), made up and on this machine, against what Node's check says of them.
 //! KSP_RANDOM_MADE and KSP_RANDOM_REAL name larger runs.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "common/standin.rs"]
 mod standin;
 
@@ -85,7 +89,7 @@ fn folders_and_links_of_this_machine_are_judged_as_node_judges_them() {
     let mut count = 0;
     for line in lines("access_real.jsonl.gz", "KSP_RANDOM_REAL") {
         count += 1;
-        let root = temp.join(format!("ksp-tree-{}-{count}", std::process::id()));
+        let root = temp.join(format!("ksp-tree-{}-{count}", tmp_names::tag()));
         std::fs::remove_dir_all(&root).ok();
         std::fs::create_dir(&root).expect("a folder");
         let text = root.to_str().expect("a path").to_owned();
