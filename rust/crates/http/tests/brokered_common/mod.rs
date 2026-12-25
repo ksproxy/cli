@@ -1,5 +1,9 @@
 //! One brokered call as `start` makes it, with the real kind: ksp-agent's `answer_call` on an opened target.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_agent::tools::{BrokerContext, OpenState, OpenTarget, Review, answer_call};
 use ksp_base::traits::{Kind, Kinds, Opened, Reviewed};
 use ksp_base::{Env, js};
@@ -14,7 +18,7 @@ pub struct State {
 
 impl State {
     pub fn new(name: &str) -> State {
-        let root = std::env::temp_dir().join(format!("ksp-brokered-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("ksp-brokered-{name}-{}", tmp_names::tag()));
         let at = |folder: &str| {
             let folder = root.join(folder);
             std::fs::create_dir_all(&folder).expect("a folder");
