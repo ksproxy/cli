@@ -167,14 +167,17 @@ impl Drop for Start {
 
 // What the check gives, once it gives something.
 pub fn wait<T>(mut check: impl FnMut() -> Option<T>) -> Option<T> {
-    let steps = LIMIT.as_millis() / 20;
-    for _ in 0..steps {
+    // By the clock: one check may itself take long.
+    let began = std::time::Instant::now();
+    loop {
         if let Some(found) = check() {
             return Some(found);
         }
+        if began.elapsed() >= LIMIT {
+            return None;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    None
 }
 
 // How long the page may take until it says what is asked for.
