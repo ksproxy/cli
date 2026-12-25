@@ -1,5 +1,5 @@
 //! The cases of the key h of test/start-screen-history.test.js. Those that give the screen its earlier rows as
-//! `history::earlier_rows` does pass alone; those that write a log file wait for the leaves `history` and `log`.
+//! `history::earlier_rows` does need no file; the others write a log file.
 
 use std::sync::atomic::AtomicUsize;
 
@@ -44,6 +44,7 @@ struct Want {
     columns: usize,
     rows: usize,
     colour: bool,
+    verbose: bool,
 }
 
 impl Default for Want {
@@ -52,6 +53,7 @@ impl Default for Want {
             columns: 110,
             rows: 14,
             colour: false,
+            verbose: false,
         }
     }
 }
@@ -69,6 +71,7 @@ fn world_of(want: Want) -> World {
         },
         state_dir: Some(state),
         began: at_ms(24, 9, 0, 0),
+        verbose: want.verbose,
         ..Setup::default()
     };
     let w = setup.make(vec![chosen("web1", "ssh", "")]);
@@ -334,7 +337,8 @@ async fn the_marker_is_in_the_middle_of_the_window() {
         .iter()
         .position(|line| line.starts_with(">──"))
         .expect("the marker");
-    assert!(at >= 2 && rows.len() - at > 2, "{rows:?}");
+    // Both logs are longer than the window, so every row of it is filled: the marker has half of them above it.
+    assert_eq!(at, rows.len() / 2, "{rows:?}");
     assert!(rows[at - 1].contains("old 19"));
     assert!(rows[at + 1].contains("run 1"));
 }
@@ -595,7 +599,7 @@ async fn search_and_the_box_see_a_command_past_the_width_of_the_window() {
     assert!(w.text().contains("tailword"));
 }
 
-// The cases below read log files: they wait for `history::earlier_rows` and `log_read::last_rows`.
+// The cases below read log files.
 
 #[tokio::test]
 async fn from_the_log_h_shows_the_rows_of_the_log_file() {
@@ -688,4 +692,45 @@ async fn from_the_log_the_rule_of_a_call_shows_with_its_text() {
     w.typed("h");
     w.key(&[Key::Up, Key::Sign('v')]);
     assert!(w.text().contains("rule: allow[0] uptime *"), "{}", w.text());
+}
+
+#[tokio::test]
+async fn a_search_marks_no_text_in_the_marker_line() {
+    let mut w = two();
+    w.h();
+    w.typed("/run");
+    // With the table selected, the marker line is not the selected one.
+    w.key(&[Key::Enter, Key::Tab]);
+    let line = w.w.lines.iter().find(|line| line.contains("earlier runs above"));
+    assert_eq!(line, Some(&mark(110)));
+}
+
+#[tokio::test]
+async fn from_the_log_v_keeps_the_text_of_an_earlier_line() {
+    let mut w = world_of(Want {
+        columns: 140,
+        verbose: true,
+        ..Want::default()
+    });
+    w.log(&[call_at(&at(22, 10, 0, 1), json!({"ruleAt": "allow[0]"}))], None);
+    w.open();
+    w.register(None, Some("uptime *"));
+    w.typed("h");
+    w.key(&[Key::Up]);
+    assert!(w.selected().ends_with("(rule: allow[0] uptime *)"), "{}", w.selected());
+}
+
+#[tokio::test]
+async fn from_the_log_the_box_of_an_earlier_row_asks_the_rules_of_its_project() {
+    let mut w = world_of(Want::default());
+    w.log(
+        &[call_at(&at(22, 10, 0, 0), json!({"ruleAt": "allow[0]"}))],
+        Some("shop"),
+    );
+    w.open();
+    w.register(None, Some("of the default"));
+    w.register(Some("shop"), Some("of the shop"));
+    w.typed("h");
+    w.key(&[Key::Up, Key::Sign('v')]);
+    assert!(w.text().contains("rule: allow[0] of the shop"), "{}", w.text());
 }

@@ -228,15 +228,15 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 
 ## start-screen-history.test.js, the cases of the key `h` (`src/tests/earlier.rs`)
 
-The cases of `earlierRows` are of the leaf history, those of `bare` and `lastRows` of the leaf log. A test marked **waits** passes once both are merged.
+The cases of `earlierRows` are of the leaf history, those of `bare` and `lastRows` of the leaf log.
 
 | Case | Rust test |
 | --- | --- |
-| h puts the earlier rows of the log file above the rows of this run, and selects the marker line between them | tests::earlier::h_puts_the_earlier_rows_above_and_selects_the_marker; from a log file: from_the_log_h_shows_the_rows_of_the_log_file (**waits**) |
+| h puts the earlier rows of the log file above the rows of this run, and selects the marker line between them | tests::earlier::h_puts_the_earlier_rows_above_and_selects_the_marker; from a log file: from_the_log_h_shows_the_rows_of_the_log_file |
 | h again takes the earlier rows away, and the screen is as before | tests::earlier::h_again_takes_them_away_and_the_screen_is_as_before |
 | h again from an earlier row gives back the paused row that was selected before | tests::earlier::h_again_from_an_earlier_row_gives_back_the_paused_row |
 | h again from a row of this run keeps that row | tests::earlier::h_again_from_a_row_of_this_run_keeps_that_row |
-| only entries written before this start began are earlier rows | tests::earlier::from_the_log_h_shows_the_rows_of_the_log_file (**waits**) |
+| only entries written before this start began are earlier rows | tests::earlier::from_the_log_h_shows_the_rows_of_the_log_file |
 | the walk up from the marker: up and PgUp, Home, and End follows the newest row again | tests::earlier::the_walk_up_from_the_marker |
 | the marker is in the middle of the window, earlier rows above it and this run below | tests::earlier::the_marker_is_in_the_middle_of_the_window |
 | while the history shows, new rows arrive below and f follows | tests::earlier::new_rows_arrive_below_and_f_follows |
@@ -252,16 +252,19 @@ The cases of `earlierRows` are of the leaf history, those of `bare` and `lastRow
 | h from the table does the same, and the focus moves to the log | tests::earlier::h_from_the_table_moves_the_focus_to_the_log |
 | a box, a search input and a question take h first | tests::earlier::h_does_nothing_while_the_box_of_a_is_open_and_a_search_takes_it_as_a_letter (a question: tests/beside.rs) |
 | h with no log file, an empty one, one that cannot be read, or with no earlier line: a note, and nothing else changes | tests::earlier::h_with_nothing_to_show_says_so_and_changes_nothing_else |
-| several projects: the rows of each, merged by time, named PROJECT/TARGET | tests::earlier::from_the_log_the_rows_of_several_projects_are_merged_by_time (**waits**) |
-| an earlier row is written as start writes it: the rule of a call with -v, with its text | tests::earlier::from_the_log_the_rule_of_a_call_shows_with_its_text (**waits**) |
-| an earlier row has its status in colour, as a row of this run | tests::earlier::from_the_log_an_earlier_row_has_its_status_in_colour (**waits**) |
-| an earlier OPENING row never says where the target leads: not in the row, not in its box, not to a search | tests::earlier::from_the_log_an_earlier_opening_row_never_says_where_the_target_leads (**waits**) |
+| several projects: the rows of each, merged by time, named PROJECT/TARGET | tests::earlier::from_the_log_the_rows_of_several_projects_are_merged_by_time |
+| an earlier row is written as start writes it: the rule of a call with -v, with its text | tests::earlier::from_the_log_the_rule_of_a_call_shows_with_its_text |
+| an earlier row has its status in colour, as a row of this run | tests::earlier::from_the_log_an_earlier_row_has_its_status_in_colour |
+| an earlier OPENING row never says where the target leads: not in the row, not in its box, not to a search | tests::earlier::from_the_log_an_earlier_opening_row_never_says_where_the_target_leads |
 | h twice gives the same screen in a log longer than the window | tests::earlier::h_twice_gives_the_same_screen_in_a_long_log |
 | h again with a row of this run selected keeps the window on it, also with a search | tests::earlier::h_again_with_a_row_of_this_run_selected_keeps_the_window_on_it |
 | h twice with no draw between gives the same screen | tests::earlier::h_twice_with_no_draw_between_gives_the_same_screen |
 | after h the window moves only as the selection needs | tests::earlier::after_h_the_window_moves_only_as_the_selection_needs |
 | h back to following counts no old new lines at the next pause | tests::earlier::h_back_to_following_counts_no_old_new_lines |
 | search and the box see a command past the width of a plain line | tests::earlier::search_and_the_box_see_a_command_past_the_width_of_the_window |
+| a search marks nothing in the marker line (of the case of the search) | tests::earlier::a_search_marks_no_text_in_the_marker_line |
+| `-v` reaches the earlier rows | tests::earlier::from_the_log_v_keeps_the_text_of_an_earlier_line |
+| the box of an earlier row asks the rules of its project | tests::earlier::from_the_log_the_box_of_an_earlier_row_asks_the_rules_of_its_project |
 | a project that registers again keeps its place (no case of Node: its `Map`) | tests::earlier::a_project_that_registers_again_keeps_its_place |
 
 ## Random steps beside Node (`src/tests/beside.rs`, `tests/keys.mjs`)
@@ -288,7 +291,7 @@ Keys, pastes, rows, resizes (1 to 60 rows, 10 to 300 columns), questions and 0 t
 | start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_page_of_every_project_and_no_token; `ended`: the same test |
 | start --view of one project tells the screen the address of the page, and ended once the page ends by itself | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open (the screen takes `Connect::Web` and `WebEnded`; that `start` sends them is of `ksp-start`) |
 | start -i of a list of projects and of the default: a shows the expose line for those projects | **Root** `ksproxy/tests/start_interactive.rs`: a_shows_the_expose_line_of_a_list_of_projects_and_of_the_default |
-| start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them | **Root** `ksproxy/tests/start_interactive.rs`: h_shows_the_earlier_rows_of_the_log_written_with_v (**waits** for the leaves `history` and `log`) |
+| start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them | **Root** `ksproxy/tests/start_interactive.rs`: h_shows_the_earlier_rows_of_the_log_written_with_v |
 
 ## secret-texts.test.js (its screen part)
 
@@ -329,11 +332,11 @@ Each version on a real terminal of its own, with the same keys; the screens are 
 | a stop (Ctrl-C, SIGINT, SIGHUP) at the log, table, search, id, row box, question, box of `a`, hidden table | a_stop_at_each_view |
 | resizes, down to 20 by 8, while calls run | a_resize_while_calls_run |
 | two projects (the order of the starts is not compared) | two_projects |
-| the box of `a`, also one that scrolls (the name is that of the trunk) | the_page_of_c |
+| the box of `a`, also one that scrolls | the_box_of_a |
 | the box of a call with the text of its rule | the_box_of_a_call_with_its_rule |
 | a terminal that is closed: exit code and log | a_terminal_that_is_closed |
 
-The box of `a` with `--view` needs the program (`KSC_PROGRAM`): the_page_of_c_with_view.
+The box of `a` with `--view` needs the program (`KSC_PROGRAM`): the_box_of_a_with_view.
 
 ## What Node does with an error that nothing caught
 

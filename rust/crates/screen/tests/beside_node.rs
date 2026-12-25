@@ -322,9 +322,8 @@ fn two_projects() {
     });
 }
 
-// The box of the key a, which took the place of the page of c in 0.30.0.
 #[test]
-fn the_page_of_c() {
+fn the_box_of_a() {
     beside("page", &two_servers(), false, |run| {
         run.until("2 targets: 2 up");
         run.press("a", "a or Esc close");
@@ -399,10 +398,10 @@ fn a_terminal_that_is_closed() {
 }
 
 #[test]
-fn the_page_of_c_with_view() {
+fn the_box_of_a_with_view() {
     // The process of the page is the program itself: the test as the program has none.
     if std::env::var_os("KSC_PROGRAM").is_none() {
-        eprintln!("the_page_of_c_with_view: set KSC_PROGRAM to compare it");
+        eprintln!("the_box_of_a_with_view: set KSC_PROGRAM to compare it");
         return;
     }
     beside_with("view", &two_servers(), false, &["--view"], |run| {
