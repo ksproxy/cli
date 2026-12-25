@@ -1,5 +1,10 @@
 {
  "report": {
+  "agent-md.js agentCommand": {
+   "kept": 36,
+   "dropped": 0,
+   "notRecorded": []
+  },
   "agent-md.js agentMdText": {
    "kept": 46,
    "dropped": 3,
@@ -301,7 +306,7 @@
   },
   "audit.js readAuditEntries": {
    "kept": 1,
-   "dropped": 127,
+   "dropped": 126,
    "notRecorded": []
   },
   "audit.js rotateAudit": {
@@ -5179,8 +5184,7 @@
   "session.js processStartTime": {
    "kept": 1,
    "dropped": 3,
-   "notRecorded": [],
-   "droppedElsewhere": 1
+   "notRecorded": []
   },
   "session.js psEnv": {
    "kept": 2,
@@ -5884,7 +5888,7 @@
    ]
   },
   "vault.js itemFile": {
-   "kept": 54,
+   "kept": 53,
    "dropped": 0,
    "notRecorded": [
     "args"
