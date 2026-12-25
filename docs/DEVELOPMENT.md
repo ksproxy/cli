@@ -21,6 +21,7 @@ npm test
 
 ```
 src/kinds/index.js          the ordered list of kinds
+src/kinds/*.js              beside the list: the kinds of the owner (own.js), shared helpers and the icons
 src/kinds/<name>/index.js   one kind: ssh, kubernetes, local or one of the service kinds
 src/kinds/<name>/*.js       the mechanics of that kind (master.js, cluster.js, folder.js)
 src/kinds/engines/*.js      what several kinds share, such as http, command, sql, connection-string, tunnel and doctor

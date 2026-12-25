@@ -119,7 +119,7 @@ test('the kind flags of start are the flags of the kinds, and the names that che
   assert.ok(!start.rows.some((k) => k.flag === '--sqlite' || k.flag === '--mcp'));
 });
 
-test('the fields of --log-format are the fields of src/log-format.js, and the word json', () => {
+test('the fields of --log-format are the fields of src/log/log-format.js, and the word json', () => {
   const formatted = COMMANDS.filter((one) => one.formats !== null);
   assert.deepEqual(formatted.map((one) => one.id), ['start-log-format', 'log-format']);
   for (const one of formatted) {

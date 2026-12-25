@@ -7,7 +7,7 @@ import { SPAN_ROLES } from '../src/rules/spans.js';
 
 const piece = (text, roles = [], g = null) => ({ text, roles, g });
 
-test('the roles are those of src/spans.js, in the same order', () => {
+test('the roles are those of src/rules/spans.js, in the same order', () => {
   assert.deepEqual([...ROLES], [...SPAN_ROLES]);
   assert.equal(MAX_MARKS, 32);
 });
