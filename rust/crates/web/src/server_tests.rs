@@ -376,7 +376,7 @@ impl Tab {
     }
 
     // Reads on until the body holds what the check wants, or the server closes.
-    async fn read_until(&mut self, check: impl Fn(&[u8]) -> bool) {
+    async fn read_until(&mut self, mut check: impl FnMut(&[u8]) -> bool) {
         let mut buffer = vec![0; 1 << 16];
         while !check(&self.text) && !self.ended {
             let read = tokio::time::timeout(Duration::from_secs(60), self.socket.read(&mut buffer))
@@ -393,8 +393,15 @@ impl Tab {
     }
 
     async fn lines(&mut self, count: usize) -> Vec<Value> {
-        self.read_until(|text| text.iter().filter(|b| **b == b'\n').count() >= count)
-            .await;
+        // Each byte is looked at once. The server runs on the thread of its test and gets no turn while the tab
+        // counts: a count of all of it after every read is long enough that the server cuts the tab.
+        let (mut seen, mut found) = (0, 0);
+        self.read_until(|text| {
+            found += text[seen..].iter().filter(|b| **b == b'\n').count();
+            seen = text.len();
+            found >= count
+        })
+        .await;
         let text = String::from_utf8_lossy(&self.text).into_owned();
         text.split_inclusive('\n')
             .filter(|l| l.ends_with('\n'))
