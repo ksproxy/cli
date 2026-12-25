@@ -33,8 +33,9 @@ fn fonts_folder(platform: &str, env: &Env) -> Option<String> {
     })
 }
 
-/// `mkdirSync(folder, { recursive: true })` in the steps of Node, which `create_dir_all` does not take: whether a folder
-/// was made. A path that is "not there" a second time, its parent looked at, ends it, as in Node (`HOME=/proc`).
+/// `mkdirSync(folder, { recursive: true })`: whether a folder was made, which `create_dir_all` does not say and on which
+/// the chmod hangs. The steps are those of Node: upwards until a folder is there, and an end when a path is "not there" a
+/// second time (`HOME=/proc`).
 fn make_folder(folder: &str) -> io::Result<bool> {
     let mut open = vec![folder.to_owned()];
     let mut missing: Vec<String> = Vec::new();
