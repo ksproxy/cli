@@ -537,7 +537,7 @@ async fn h_with_nothing_to_show_says_so_and_changes_nothing_else() {
         assert_eq!(w.w.bottom(), " no earlier rows in the log", "{make}");
         assert_eq!(w.w.lines[..w.w.lines.len() - 1], before, "{make}");
         w.key(&[Key::Down]);
-        assert!(w.w.bottom().contains("h history"));
+        assert!(w.w.bottom().contains("? more"));
     }
 }
 

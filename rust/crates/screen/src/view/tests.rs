@@ -4,27 +4,27 @@ use ksp_base::answers;
 use ksp_start::table::ChosenName;
 use serde_json::{Value, json};
 
-// The logo of a kind before its letters in the list of targets: a glyph of a Nerd Font, one cell, then one blank cell.
+// The logo of a kind before its letters in the list of targets: ksproxy's own icon, one cell, then one blank cell.
 const LOGOS: [(&str, &str); 17] = [
-    ("ssh", "\u{E8B1}"),
-    ("kube", "\u{E81D}"),
-    ("loc", "\u{EA85}"),
-    ("http", "\u{F059F}"),
-    ("es", "\u{E7CA}"),
-    ("mq", "\u{E882}"),
-    ("pg", "\u{E76E}"),
-    ("my", "\u{E704}"),
-    ("sqlt", "\u{E7C4}"),
-    ("ora", "\u{E859}"),
-    ("cass", "\u{E789}"),
-    ("ms", "\u{E82E}"),
-    ("rds", "\u{E76D}"),
-    ("mgo", "\u{E7A4}"),
-    ("kfk", "\u{E72E}"),
-    ("mcp", "\u{F0FD8}"),
-    ("fwd", "\u{F04E1}"),
+    ("ssh", "\u{100000}"),
+    ("kube", "\u{100001}"),
+    ("loc", "\u{100002}"),
+    ("http", "\u{100003}"),
+    ("es", "\u{100004}"),
+    ("mq", "\u{100005}"),
+    ("pg", "\u{100006}"),
+    ("my", "\u{100007}"),
+    ("sqlt", "\u{100008}"),
+    ("ora", "\u{100009}"),
+    ("cass", "\u{10000A}"),
+    ("ms", "\u{10000B}"),
+    ("rds", "\u{10000C}"),
+    ("mgo", "\u{10000D}"),
+    ("kfk", "\u{10000E}"),
+    ("mcp", "\u{10000F}"),
+    ("fwd", "\u{100010}"),
 ];
-const SSH: &str = "\u{E8B1}";
+const SSH: &str = "\u{100000}";
 
 fn logo_of(label: &str) -> &'static str {
     LOGOS
@@ -104,6 +104,7 @@ fn box_over_answers_as_node() {
             scroll: box_of["scroll"].as_i64().ok_or("no scroll")?,
             close: box_of["close"].as_str().and_then(|close| close.chars().next()),
             width: box_of["width"].as_u64().map(|width| width as usize),
+            grows: box_of["grows"] == true,
         };
         Ok(box_over(&lines_of(&args[0]), &shown, size_of(&args[2]), color).into())
     });
@@ -127,7 +128,8 @@ fn box_keys_answers_as_node() {
 fn popup_width_answers_as_node() {
     answers::check("start-screen.view", "popupWidth", |args| {
         let columns = args[1].as_u64().ok_or("no columns")? as usize;
-        Ok((popup_width(&lines_of(&args[0]), columns) as u64).into())
+        let least = args.get(2).and_then(Value::as_u64).map_or(100, |least| least as usize);
+        Ok((popup_width(&lines_of(&args[0]), columns, least) as u64).into())
     });
 }
 
@@ -319,10 +321,7 @@ fn a_screen_has_header_table_log_divider_and_bar() {
         ]
     );
     assert_eq!(lines[10], format!("{} following", line(80 - " following".len())));
-    assert_eq!(
-        lines[11],
-        BAR_LOG.replace(" select", "").replace("t hide table", "t table")
-    );
+    assert_eq!(lines[11], BAR_LOG, "the whole bar at 80 places");
 }
 
 #[test]
@@ -336,10 +335,6 @@ fn a_focused_table_has_its_bar_and_the_selected_row() {
     assert_eq!(last(&lines), BAR_TABLE);
     assert!(lines.iter().skip(5).all(|line| !line.contains(REVERSE)));
     assert!(lines.iter().all(|line| !line.starts_with('>')));
-    s.can_secret = Some(|_| true);
-    assert_eq!(last(&screen(&mut s, 120, 12)), BAR_TABLE_SECRET);
-    s.can_secret = Some(|_| false);
-    assert_eq!(last(&screen(&mut s, 120, 12)), BAR_TABLE);
     s.focus = Focus::Log;
     assert_eq!(last(&screen(&mut s, 120, 12)), BAR_LOG);
 }
@@ -567,13 +562,16 @@ fn the_selected_target_is_on_the_screen_in_a_window_of_any_height() {
 }
 
 #[test]
-fn popup_width_is_that_of_the_box_of_v_wider_when_a_line_needs_it() {
+fn popup_width_is_100_places_wider_when_a_line_needs_it() {
     let lines = |places: usize| vec!["x".to_owned(), "y".repeat(places)];
-    assert_eq!(popup_width(&lines(10), 80), 80);
-    assert_eq!(popup_width(&lines(10), 120), 100);
-    assert_eq!(popup_width(&lines(96), 120), 100);
-    assert_eq!(popup_width(&lines(97), 120), 101);
-    assert_eq!(popup_width(&lines(200), 120), 120);
+    assert_eq!(popup_width(&lines(10), 80, 100), 80);
+    assert_eq!(popup_width(&lines(10), 120, 100), 100);
+    assert_eq!(popup_width(&lines(96), 120, 100), 100);
+    assert_eq!(popup_width(&lines(97), 120, 100), 101);
+    assert_eq!(popup_width(&lines(200), 120, 100), 120);
+    // The box of ? has no least width: it is as wide as its longest line.
+    assert_eq!(popup_width(&lines(30), 120, 0), 34);
+    assert_eq!(popup_width(&lines(30), 25, 0), 25);
 }
 
 #[test]
@@ -596,6 +594,7 @@ fn a_box_with_its_own_width_and_closing_key() {
         scroll: 0,
         close: Some('a'),
         width: Some(110),
+        grows: true,
     };
     let out = box_over(&vec![String::new(); 8], &shown, size8, false);
     assert_eq!(out[2], format!("     {}", top_row("t", 110, "")));
@@ -619,23 +618,6 @@ fn the_hint_of_an_input_is_dim_with_colour_and_cut_with_the_line() {
     assert_eq!(bottom(80, false), " / ▌   text to search");
     assert_eq!(bottom(12, true), " / ▌   \u{1b}[2mtext…\u{1b}[0m");
     assert_eq!(bottom(4, true), " / …");
-}
-
-#[test]
-fn the_keys_bar_of_the_log_has_two_shorter_steps() {
-    let bottom = |columns: usize| {
-        let mut s = build(&[], &NONE);
-        last(&screen(&mut s, columns, 6)).to_owned()
-    };
-    let short = " ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit";
-    assert_eq!(bottom(80), short);
-    let shorter = " ↑↓  v view  / search  h hist  f follow  a agent  tab switch  t table  q quit";
-    assert_eq!(bottom(79), shorter);
-    assert_eq!(bottom(77), shorter);
-    let shortest = " ↑↓  v view  / search  h hist  f follow  a agent  tab  t table  q quit";
-    assert_eq!(bottom(76), shortest);
-    assert_eq!(bottom(70), shortest);
-    assert_eq!(bottom(places_in(BAR_LOG)), BAR_LOG);
 }
 
 #[test]
@@ -745,6 +727,7 @@ fn shown<'a>(title: &'a str, lines: &'a [String], scroll: i64) -> BoxView<'a> {
         scroll,
         close: None,
         width: None,
+        grows: false,
     }
 }
 
@@ -792,17 +775,102 @@ fn numbered(count: usize) -> Vec<String> {
 fn a_box_has_rounded_corners_the_title_on_top_and_the_keys_below() {
     let base: Vec<String> = (0..12).map(|i| format!("base {i}")).collect();
     let out = box_over(&base, &shown("web1", &strings(&["one", "two"]), 0), size(40, 12), false);
-    let mut expected: Vec<String> = base[..4].to_vec();
-    expected.extend([
-        top_row("web1", 40, ""),
-        text_row("one", 40, " "),
-        text_row("two", 40, " "),
-        bottom_row(CLOSE_KEYS, 40),
-    ]);
-    expected.extend_from_slice(&base[8..]);
+    let mut expected = vec![base[0].clone(), top_row("web1", 40, "")];
+    expected.extend([text_row("one", 40, " "), text_row("two", 40, " ")]);
+    expected.extend(std::iter::repeat_n(text_row("", 40, " "), 6));
+    expected.extend([bottom_row(CLOSE_KEYS, 40), base[11].clone()]);
     assert_eq!(out, expected);
-    assert_eq!(out[4], format!("╭─ web1 {}╮", line(31)));
-    assert!(out[4..8].iter().all(|row| places_in(row) == 40));
+    assert_eq!(out[1], format!("╭─ web1 {}╮", line(31)));
+    assert!(out[1..11].iter().all(|row| places_in(row) == 40));
+}
+
+// The rows of a box from its top edge to its bottom edge, without what stands left and right of it.
+fn framed(out: &[String]) -> Vec<String> {
+    let top = out.iter().position(|line| line.contains('╭')).expect("a top");
+    let bottom = out.iter().position(|line| line.contains('╰')).expect("a bottom");
+    let from = out[top].find('╭').unwrap_or(0);
+    let cut = |line: &String| {
+        let rest = &line[from..];
+        let end = ['│', '╮', '╯']
+            .iter()
+            .find_map(|&edge| rest.rfind(edge).map(|at| at + edge.len_utf8()));
+        rest[..end.unwrap_or(rest.len())].to_owned()
+    };
+    out[top..=bottom].iter().map(cut).collect()
+}
+
+fn at_line(out: &[String], sign: char) -> usize {
+    out.iter().position(|line| line.contains(sign)).expect("an edge")
+}
+
+#[test]
+fn a_box_of_v_is_17_rows_by_72_columns_for_a_short_and_a_long_text() {
+    let base = base(30, "");
+    for count in [0, 1, 15, 16, 31] {
+        let out = box_over(&base, &shown("web1", &numbered(count), 0), size(100, 30), false);
+        assert_eq!((at_line(&out, '╭'), at_line(&out, '╰')), (6, 22), "{count}");
+        assert!(
+            out[6..23]
+                .iter()
+                .all(|line| line.starts_with(&" ".repeat(14)) && places_in(line) == 86),
+            "{count}"
+        );
+        let boxed = framed(&out);
+        assert_eq!(boxed.len(), 17);
+        assert!(boxed.iter().all(|line| places_in(line) == 72));
+    }
+    let boxed = |lines: &[String]| framed(&box_over(&base, &shown("web1", lines, 0), size(100, 30), false));
+    let mut short = vec![top_row("web1", 72, ""), text_row("one", 72, " ")];
+    short.extend(std::iter::repeat_n(text_row("", 72, " "), 14));
+    short.push(bottom_row(CLOSE_KEYS, 72));
+    assert_eq!(boxed(&strings(&["one"])), short);
+    let mut long = vec![top_row("web1", 72, "1-15 of 31")];
+    long.extend((1..=15).map(|i| text_row(&format!("line {i}"), 72, if i <= 7 { "█" } else { "░" })));
+    long.push(bottom_row(SCROLL_KEYS, 72));
+    assert_eq!(boxed(&numbered(31)), long);
+}
+
+#[test]
+fn a_smaller_terminal_makes_the_box_of_v_smaller_and_below_20_by_5_there_is_none() {
+    let shape = |columns: usize, rows: usize| {
+        let out = box_over(
+            &base(rows, ""),
+            &shown("t", &strings(&["x"]), 0),
+            size(columns, rows),
+            false,
+        );
+        if !out.iter().any(|line| line.contains('╭')) {
+            return (0, 0);
+        }
+        let boxed = framed(&out);
+        (boxed.len(), places_in(&boxed[0]))
+    };
+    assert_eq!(shape(100, 30), (17, 72));
+    assert_eq!(shape(80, 24), (17, 72));
+    assert_eq!(shape(60, 12), (10, 60));
+    assert_eq!(shape(30, 8), (6, 30));
+    assert_eq!(shape(20, 5), (3, 20));
+    assert_eq!(shape(19, 30), (0, 0));
+    assert_eq!(shape(100, 4), (0, 0));
+}
+
+#[test]
+fn a_box_that_grows_is_as_high_as_its_text_and_as_wide_as_told() {
+    let lines = strings(&["Web page:", "  http://127.0.0.1:52144/#k=4fa9", "", "This machine:"]);
+    let shown = BoxView {
+        title: "Connect an agent",
+        lines: &lines,
+        scroll: 0,
+        close: Some('a'),
+        width: Some(100),
+        grows: true,
+    };
+    let out = box_over(&base(30, ""), &shown, size(120, 30), false);
+    let mut expected = vec![top_row("Connect an agent", 100, "")];
+    expected.extend(lines.iter().map(|line| text_row(line, 100, " ")));
+    expected.push(bottom_row("a or Esc close", 100));
+    assert_eq!(framed(&out), expected);
+    assert_eq!(at_line(&out, '╭'), 12);
 }
 
 #[test]
@@ -907,10 +975,10 @@ fn a_box_has_as_many_rows_above_as_below() {
         let bottom = out.iter().position(|line| line.starts_with('╰')).unwrap_or(0);
         (top, rows - 1 - bottom)
     };
-    assert_eq!(place(2, 12), (4, 4));
-    assert_eq!(place(3, 12), (3, 4));
-    assert_eq!(place(7, 12), (1, 2));
-    assert_eq!(place(8, 12), (1, 1));
+    assert_eq!(place(2, 19), (1, 1));
+    assert_eq!(place(2, 20), (1, 2));
+    assert_eq!(place(2, 21), (2, 2));
+    assert_eq!(place(50, 24), (3, 4));
     assert_eq!(place(50, 12), (1, 1));
 }
 
@@ -922,17 +990,18 @@ fn with_colour_the_screen_behind_a_box_is_dimmed() {
     base.push(String::new());
     base.push(format!("{KEY}q{RESET} quit"));
     let out = box_over(&base, &shown("t", &strings(&["x"]), 0), size(120, 7), true);
-    let left = dim(&format!(">{}", "b".repeat(9)));
-    let side = dim(&"b".repeat(10));
+    let left = dim(&format!(">{}", "b".repeat(23)));
+    let side = dim(&"b".repeat(24));
+    let blank = " ".repeat(24);
     assert_eq!(
         out,
         [
             dim("UP header"),
-            dim(&format!(">{}", "b".repeat(119))),
-            format!("{left}{}{side}", top_row("t", 100, "")),
-            format!("{left}{}{side}", text_row("x", 100, " ")),
-            format!("{left}{}{side}", bottom_row(CLOSE_KEYS, 100)),
-            String::new(),
+            format!("{left}{}{side}", top_row("t", 72, "")),
+            format!("{left}{}{side}", text_row("x", 72, " ")),
+            format!("{left}{}{side}", text_row("", 72, " ")),
+            format!("{left}{}{side}", text_row("", 72, " ")),
+            format!("{blank}{}{blank}", bottom_row(CLOSE_KEYS, 72)),
             dim("q quit"),
         ]
     );
@@ -942,17 +1011,17 @@ fn with_colour_the_screen_behind_a_box_is_dimmed() {
     // Without colour nothing is dimmed, and the rows of the box have blanks beside it.
     let plain = box_over(&base, &shown("t", &strings(&["x"]), 0), size(120, 7), false);
     assert_eq!(plain[0], base[0]);
-    assert_eq!(plain[2], format!("{}{}", " ".repeat(10), top_row("t", 100, "")));
+    assert_eq!(plain[1], format!("{}{}", " ".repeat(24), top_row("t", 72, "")));
 }
 
 #[test]
 fn wide_signs_keep_the_edges_of_a_box_in_their_places() {
     let wide = "\u{4e2d}".repeat(60);
     let base = vec![wide.clone(), wide.clone(), format!("a{wide}"), format!("a{wide}"), wide];
-    let lines = ["\u{4e2d}".repeat(48), "e\u{fe0f}".to_owned()];
-    let out = box_over(&base, &shown("\u{4e2d}", &lines, 0), size(102, 6), true);
+    let lines = ["\u{4e2d}".repeat(34), "e\u{fe0f}".to_owned()];
+    let out = box_over(&base, &shown("\u{4e2d}", &lines, 0), size(74, 6), true);
     for line in &out[1..5] {
-        assert_eq!(width_of(&line.replace(DIM, "")), 102, "{line:?}");
+        assert_eq!(width_of(&line.replace(DIM, "")), 74, "{line:?}");
     }
     assert!(out[1].starts_with(" ╭─ \u{4e2d} "), "{}", out[1]);
     // A wide sign that the edge of the box would cut is a blank there; no emoji form sign is left.
@@ -966,12 +1035,19 @@ fn the_keys_of_a_box_say_what_fits_and_what_scrolls() {
     use crate::view::{box_inner, box_keys, box_room, box_scroll};
     assert_eq!(box_keys(28, size(80, 24), None, None), SCROLL_KEYS);
     assert_eq!(box_keys(28, size(40, 12), None, None), "↑↓ scroll · v or Esc close");
-    assert_eq!(box_keys(20, size(80, 24), None, None), CLOSE_KEYS);
+    assert_eq!(box_keys(15, size(80, 24), None, None), CLOSE_KEYS);
     assert_eq!(box_keys(28, size(19, 24), None, None), CLOSE_KEYS);
     assert_eq!(box_keys(28, size(10, 24), None, None), CLOSE_KEYS);
-    assert_eq!((box_inner(120), box_inner(40), box_inner(2)), (96, 36, -2));
-    assert_eq!((box_room(24), box_room(5), box_room(1)), (20, 1, 1));
-    assert_eq!(box_scroll(100, 28, 24), 8);
+    assert_eq!([140, 72, 71, 20, 2].map(box_inner), [68, 68, 67, 16, -2]);
+    assert_eq!(
+        [50, 30, 24, 19, 18, 12, 5, 1].map(box_room),
+        [15, 15, 15, 15, 14, 8, 1, 1]
+    );
+    assert_eq!(box_keys(16, size(100, 30), None, None), SCROLL_KEYS);
+    assert_eq!(box_keys(15, size(100, 30), None, None), CLOSE_KEYS);
+    assert_eq!(box_scroll(i64::MAX, 31, 30), 16);
+    assert_eq!(box_scroll(i64::MAX, 15, 30), 0);
+    assert_eq!(box_scroll(100, 28, 24), 13);
     assert_eq!(box_scroll(-3, 28, 24), 0);
     assert_eq!(box_scroll(5, 3, 24), 0);
 }
@@ -980,15 +1056,11 @@ fn the_keys_of_a_box_say_what_fits_and_what_scrolls() {
 fn the_keys_bars() {
     assert_eq!(
         BAR_TABLE,
-        " ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit"
-    );
-    assert_eq!(
-        BAR_TABLE_SECRET,
-        " ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit"
+        " ↑↓ select  v view  tab switch  t hide table  ? more  q quit"
     );
     assert_eq!(
         BAR_LOG,
-        " ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit"
+        " ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit"
     );
     assert_eq!(BAR_BOX, " ↑↓ PgUp PgDn scroll · v or Esc close");
 }
@@ -1005,7 +1077,6 @@ fn red(key: &str) -> String {
 struct Bar {
     plain: bool,
     table: bool,
-    secret: bool,
     mode: Option<Mode>,
     note: &'static str,
 }
@@ -1017,7 +1088,6 @@ fn bar_of(columns: usize, bar: Bar) -> String {
     }
     s.mode = bar.mode;
     s.note = bar.note.to_owned();
-    s.can_secret = if bar.secret { Some(|_| true) } else { Some(|_| false) };
     last(&screen(&mut s, columns, 8)).to_owned()
 }
 
@@ -1029,34 +1099,22 @@ fn plain_bar() -> Bar {
 }
 
 #[test]
-fn a_narrow_window_gets_the_short_bar() {
-    assert_eq!(
-        bar_of(80, plain_bar()),
-        " ↑↓  v view  / search  h history  f follow  a agent  tab switch  t table  q quit"
-    );
-    assert_eq!(
-        bar_of(
-            80,
-            Bar {
-                table: true,
-                ..plain_bar()
-            }
-        ),
-        BAR_TABLE
-    );
-    assert_eq!(
-        bar_of(
-            80,
-            Bar {
-                table: true,
-                secret: true,
-                ..plain_bar()
-            }
-        ),
-        " ↑↓  r reconnect  s secret  v view  a agent  tab switch  t table  q quit"
-    );
-    assert_eq!(bar_of(places_in(BAR_LOG), plain_bar()), BAR_LOG);
-    assert!(bar_of(80, Bar::default()).ends_with(&format!("{} table  {} quit", cyan("t"), red("q"))));
+fn a_window_too_narrow_for_a_bar_gets_its_short_form() {
+    let at = |columns: usize, table: bool| bar_of(columns, Bar { table, ..plain_bar() });
+    let short = " ↑↓  v view  / search  f follow  tab switch  t table  ? more  q quit";
+    let shortest = " ↑↓  v view  / search  f follow  tab  t table  ? more  q quit";
+    assert_eq!(at(80, false), BAR_LOG);
+    assert_eq!(at(79, false), short);
+    assert_eq!(at(68, false), short);
+    assert_eq!(at(67, false), shortest);
+    assert_eq!(at(61, false), shortest);
+    assert!(at(60, false).ends_with("q qu…"), "{}", at(60, false));
+    assert_eq!(at(60, true), BAR_TABLE);
+    assert_eq!(at(59, true), " ↑↓  v view  tab switch  t table  ? more  q quit");
+    assert_eq!(at(47, true), " ↑↓  v view  tab  t table  ? more  q quit");
+    assert_eq!(at(41, true), " ↑↓  v view  tab  t table  ? more  q quit");
+    assert!(at(40, true).ends_with('…'));
+    assert!(bar_of(61, Bar::default()).ends_with(&format!("{} more  {} quit", cyan("?"), red("q"))));
 }
 
 #[test]
@@ -1066,15 +1124,14 @@ fn every_key_of_a_bar_is_painted() {
     assert_eq!(
         bar_of(100, Bar::default()),
         format!(
-            " {} select  {} view  {} search  {} history  {} follow  {} agent  {} switch  {} hide table  {} quit",
+            " {} select  {} view  {} search  {} follow  {} switch  {} hide table  {} more  {} quit",
             cyan("↑↓"),
             cyan("v"),
             cyan("/"),
-            cyan("h"),
             cyan("f"),
-            cyan("a"),
             cyan("tab"),
             cyan("t"),
+            cyan("?"),
             red("q")
         )
     );
@@ -1087,34 +1144,12 @@ fn every_key_of_a_bar_is_painted() {
             }
         ),
         format!(
-            " {} select  {} reconnect  {} view  {} agent  {} switch  {} hide table  {} quit",
+            " {} select  {} view  {} switch  {} hide table  {} more  {} quit",
             cyan("↑↓"),
-            cyan("r"),
             cyan("v"),
-            cyan("a"),
             cyan("tab"),
             cyan("t"),
-            red("q")
-        )
-    );
-    assert_eq!(
-        bar_of(
-            100,
-            Bar {
-                table: true,
-                secret: true,
-                ..Bar::default()
-            }
-        ),
-        format!(
-            " {} select  {} reconnect  {} secret  {} view  {} agent  {} switch  {} hide table  {} quit",
-            cyan("↑↓"),
-            cyan("r"),
-            cyan("s"),
-            cyan("v"),
-            cyan("a"),
-            cyan("tab"),
-            cyan("t"),
+            cyan("?"),
             red("q")
         )
     );
@@ -1134,6 +1169,21 @@ fn every_key_of_a_bar_is_painted() {
             cyan("v"),
             cyan("Esc")
         )
+    );
+    let more = Mode::Box {
+        of: crate::state::BoxOf::Row(1),
+        scroll: 0,
+        keys: Some(" ? or Esc close".into()),
+    };
+    assert_eq!(
+        bar_of(
+            100,
+            Bar {
+                mode: Some(more),
+                ..Bar::default()
+            }
+        ),
+        format!(" {} or {} close", cyan("?"), cyan("Esc"))
     );
     // The controller gives the words that the box itself shows.
     let words = Mode::Box {
@@ -1418,6 +1468,24 @@ fn the_column_of_an_own_kind_stands_in_line_without_any_logo_in_the_list() {
     );
 }
 
+// An own kind has no sign, also when its name is the start of a label with a sign, or starts with one.
+#[test]
+fn an_own_kind_whose_name_is_near_that_of_a_kind_with_a_sign_has_a_blank() {
+    let s = build(&of_kind(&["ss", "kub", "sshx", "ssh", "p", "esx"]), &NONE);
+    let lines = table_lines(&s.targets, -1, 80, false, None, &s.targets);
+    assert_eq!(
+        lines[1..],
+        [
+            "    ss              t1    d".to_owned(),
+            "    kub             t2    d".to_owned(),
+            "    sshx            t3    d".to_owned(),
+            format!(" {SSH}  ssh             t4    d"),
+            "    p               t5    d".to_owned(),
+            "    esx             t6    d".to_owned(),
+        ]
+    );
+}
+
 #[test]
 fn the_status_keeps_its_colour_after_a_logo_of_two_code_units() {
     let mut s = build(&of_kind(&["http", "ssh", "mcp"]), &NONE);
@@ -1433,7 +1501,7 @@ fn the_status_keeps_its_colour_after_a_logo_of_two_code_units() {
 
 fn private(line: &str) -> bool {
     line.chars()
-        .any(|c| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}'))
+        .any(|c| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}'))
 }
 
 #[test]
@@ -1479,7 +1547,8 @@ fn the_logos_stand_only_in_the_list_of_targets_and_no_line_is_too_wide() {
 
 #[test]
 fn every_logo_takes_one_place() {
-    for (_, glyph) in LOGOS {
+    // The width of the column of the kinds is taken without building its texts: every sign has one place.
+    for (_, glyph) in LOGOS_OF_KINDS.into_iter().chain(LOGOS) {
         assert_eq!(places_in(glyph), 1);
         assert_eq!(glyph.chars().count(), 1);
     }
@@ -1494,45 +1563,96 @@ fn field<'a>(file: &'a str, name: &str) -> Option<&'a str> {
     found.split('\'').next()
 }
 
-// A glyph as src writes it: \u{XXXX}.
-fn written(glyph: &str) -> String {
-    let code = glyph.strip_prefix("\\u{").and_then(|code| code.strip_suffix('}'));
-    let sign = code.and_then(|code| char::from_u32(u32::from_str_radix(code, 16).ok()?));
-    sign.expect("a glyph written as \\u{XXXX}").to_string()
+// Every .js file below a folder.
+fn scripts(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("a folder") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            scripts(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "js") {
+            found.push(path);
+        }
+    }
+}
+
+// The word `glyph` in a line that is no comment.
+fn says_glyph(line: &str) -> bool {
+    let part = |sign: Option<char>| sign.is_some_and(|sign| sign.is_alphanumeric() || sign == '_');
+    !ksp_base::js::trim_start(line).starts_with("//")
+        && line
+            .match_indices("glyph")
+            .any(|(at, word)| !part(line[..at].chars().next_back()) && !part(line[at + word.len()..].chars().next()))
+}
+
+// The signs of src/icons.js: each name of ICON_NAMES and its sign.
+fn icons(src: &str) -> std::collections::BTreeMap<String, String> {
+    let text = std::fs::read_to_string(format!("{src}/icons.js")).expect("src/icons.js");
+    let part = |from: &str, to: &str| {
+        let (_, rest) = text
+            .split_once(from)
+            .unwrap_or_else(|| panic!("src/icons.js has no {from}"));
+        rest.split_once(to).expect("its end").0.to_owned()
+    };
+    let first = part("const FIRST = 0x", ";");
+    let first = u32::from_str_radix(&first, 16).expect("the first code");
+    assert!(
+        text.contains("ICON_NAMES.map((name, i) => [name, String.fromCodePoint(FIRST + i)])"),
+        "src/icons.js gives its signs another way"
+    );
+    let names = part("export const ICON_NAMES = Object.freeze([", "]");
+    let names = names.split(',').map(ksp_base::js::trim).filter(|name| !name.is_empty());
+    let sign = |at: usize| char::from_u32(first + at as u32).expect("a sign").to_string();
+    names
+        .enumerate()
+        .map(|(at, name)| (name.trim_matches('\'').to_owned(), sign(at)))
+        .collect()
 }
 
 #[test]
 fn the_table_of_logos_holds_just_those_of_src() {
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src");
+    let icons = icons(src);
+    let sign = |name: &str| icons.get(name).unwrap_or_else(|| panic!("no icon {name}")).clone();
     let mut declared = std::collections::BTreeMap::new();
-    let mut kinds = 0;
-    for dir in std::fs::read_dir(format!("{src}/kinds")).expect("src/kinds") {
-        let index = dir.expect("an entry").path().join("index.js");
-        let Ok(file) = std::fs::read_to_string(&index) else {
-            continue;
-        };
-        let label = field(&file, "label");
-        let Some(label) = label else {
-            assert!(!file.contains("glyph:"), "a glyph without a label: {index:?}");
-            continue;
-        };
-        kinds += 1;
-        match field(&file, "glyph") {
-            Some(glyph) => assert!(declared.insert(label.to_owned(), written(glyph)).is_none(), "{label}"),
-            None => assert!(!file.contains("glyph:"), "a glyph that was not read: {index:?}"),
+    let mut files = Vec::new();
+    scripts(std::path::Path::new(&format!("{src}/kinds")), &mut files);
+    for path in files {
+        let file = std::fs::read_to_string(&path).expect("a file");
+        for line in file.lines().filter(|line| says_glyph(line)) {
+            // The engines hand on the sign that a kind gave them. Any other way to write it fails here.
+            if ksp_base::js::trim(line) == "glyph: spec.glyph," {
+                continue;
+            }
+            let name = ksp_base::js::trim(line)
+                .strip_prefix("glyph: ICONS.")
+                .and_then(|rest| rest.strip_suffix(','));
+            let name = name.unwrap_or_else(|| panic!("{path:?}: a sign that this test cannot read: {line}"));
+            let label = field(&file, "label").unwrap_or_else(|| panic!("{path:?}: a sign without a label"));
+            assert!(declared.insert(label.to_owned(), sign(name)).is_none(), "{label}");
         }
     }
-    assert!(kinds >= 17, "{kinds} kinds read");
     let audit = std::fs::read_to_string(format!("{src}/audit.js")).expect("src/audit.js");
-    let export = |name: &str| {
-        let start = format!("export const {name} = '");
-        let found = audit.lines().find_map(|line| line.strip_prefix(&start));
-        found.and_then(|rest| rest.split('\'').next()).expect("an export")
-    };
-    declared.insert(export("PORT_KIND").to_owned(), written(export("PORT_GLYPH")));
-    let table = LOGOS_OF_KINDS
+    assert!(
+        audit.lines().any(|line| line == "export const PORT_GLYPH = ICONS.fwd;"),
+        "PORT_GLYPH"
+    );
+    declared.insert(field_of_export(&audit, "PORT_KIND"), sign("fwd"));
+    let table: std::collections::BTreeMap<String, String> = LOGOS_OF_KINDS
         .iter()
-        .map(|(label, glyph)| ((*label).to_owned(), (*glyph).to_owned()));
-    assert_eq!(LOGOS_OF_KINDS.len(), declared.len());
-    assert_eq!(table.collect::<std::collections::BTreeMap<_, _>>(), declared);
+        .map(|(label, glyph)| ((*label).to_owned(), (*glyph).to_owned()))
+        .collect();
+    assert_eq!(table, declared, "the table of signs is not that of src");
+    assert_eq!(LOGOS_OF_KINDS.len(), table.len(), "a label stands twice");
+    let mut signs: Vec<&String> = table.values().collect();
+    let mut named: Vec<&String> = icons.values().collect();
+    signs.sort();
+    named.sort();
+    assert_eq!(signs, named, "each icon of src/icons.js has one label");
+}
+
+fn field_of_export(file: &str, name: &str) -> String {
+    let start = format!("export const {name} = '");
+    let found = file.lines().find_map(|line| line.strip_prefix(&start));
+    let found = found.and_then(|rest| rest.split('\'').next());
+    found.expect("an export").to_owned()
 }

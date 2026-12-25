@@ -288,8 +288,8 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     shows(&kept, "(hidden, Enter to skip): ").await;
     typing.write_all(b"\r").expect("typed");
     shows(&kept, " following").await;
-    typing.write_all(b"\t\x1b[B").expect("typed");
-    shows(&kept, "s secret").await;
+    typing.write_all(b"\t\x1b[B?").expect("typed");
+    shows(&kept, "type the missing secret").await;
     typing.write_all(b"s").expect("typed");
     shows(&kept, "API_TOKEN (typed hidden): ").await;
     paste(&mut typing);

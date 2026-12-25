@@ -145,6 +145,13 @@ impl World {
                 json!({ "targets": { "ssh": [{ "name": "shop1", "host": "shop1.example.com", "allow": ["ls"] }] } });
             fs::write(at("c/projects/shop.json"), js::stringify(&other)).expect("the inventory");
         }
+        // The font of the icons is there already, so that Node writes nothing and says nothing about it: the program
+        // here has no command line, and so no `beforeOpen` to install it.
+        let font = fs::read(format!("{ROOT}/src/start-screen/icons.ttf")).expect("the font");
+        for fonts in [".local/share/fonts", "Library/Fonts"] {
+            fs::create_dir_all(at(fonts)).expect("the folder of the fonts");
+            fs::write(at(&format!("{fonts}/ksproxy-icons.ttf")), &font).expect("the font");
+        }
         let ssh = at("ssh");
         // No program is started while this one is open for writing.
         started::spawn_alone(|| {

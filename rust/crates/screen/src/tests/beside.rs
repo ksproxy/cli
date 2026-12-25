@@ -236,9 +236,9 @@ fn key(dice: &mut Dice) -> (Value, Key) {
         ("esc", Key::Esc),
         ("backspace", Key::Backspace),
     ];
-    const SIGNS: [&str; 24] = [
+    const SIGNS: [&str; 27] = [
         "a", "c", "v", "q", "y", "n", "r", "s", "t", "f", "h", "g", "/", "#", "0", "3", "8", "a", "F", "x", "中", "😀",
-        "e", "ß",
+        "e", "ß", "?", "?", "?",
     ];
     match dice.below(100) {
         0..38 => {
@@ -261,7 +261,7 @@ fn key(dice: &mut Dice) -> (Value, Key) {
 }
 
 // Keys that lead somewhere that single random keys seldom reach.
-const MACROS: [&[&str]; 9] = [
+const MACROS: [&[&str]; 18] = [
     &["esc", "tab", "s"],
     &["esc", "tab", "down", "s"],
     &["esc", "tab", "r"],
@@ -271,6 +271,16 @@ const MACROS: [&[&str]; 9] = [
     &["esc", "h", "up", "up", "v"],
     &["esc", "tab", "pagedown", "pagedown", "up", "t", "t"],
     &["esc", "/", "w", "enter", "h", "home", "h"],
+    // The box of ?, in the log and in the table, its keys, and ? with another box open.
+    &["esc", "?", "?"],
+    &["esc", "?", "h", "up", "?", "h"],
+    &["esc", "?", "a", "?", "a"],
+    &["esc", "tab", "?", "r", "y"],
+    &["esc", "tab", "down", "?", "s", "x", "enter"],
+    &["esc", "tab", "end", "?", "down", "pagedown", "s", "esc"],
+    &["esc", "v", "?"],
+    &["esc", "tab", "v", "?", "esc", "?", "v", "q"],
+    &["esc", "/", "?", "enter", "?", "tab", "r", "h"],
 ];
 
 fn key_of(word: &str) -> (Value, Key) {
@@ -657,8 +667,13 @@ async fn session(node: Node, seed: u64) -> (Node, bool) {
             None => dice.pick(&events),
         };
         let (mut info, mut row) = both.info(&mut dice);
+        let message = if event == "target_skipped" && dice.chance(50) {
+            "secrets API_TOKEN is not set; run ksproxy secrets set API_TOKEN"
+        } else {
+            "no key"
+        };
         let entry = json!({"ts": ksp_base::time::iso_string(both.ts), "event": event, "kind": "ssh",
-            "target": target, "message": "no key", "count": "1 rule"});
+            "target": target, "message": message, "count": "1 rule"});
         info["entry"] = entry.clone();
         info["project"] = Value::Null;
         row.entry = Some(object(entry));

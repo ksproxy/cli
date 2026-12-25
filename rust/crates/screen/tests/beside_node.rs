@@ -195,7 +195,7 @@ fn a_password_question_over_the_screen() {
     beside("secret", &inventory, false, |run| {
         run.until("API_TOKEN for api (hidden, Enter to skip):");
         run.press("\r", "1 skipped");
-        run.press("\t\u{1b}[B", "s secret");
+        run.press("\t\u{1b}[B?", "type the missing secret");
         run.picture("the skipped target");
         run.press("s", "API_TOKEN (typed hidden):");
         run.picture("the question of the secret");
@@ -269,7 +269,7 @@ fn a_resize_while_calls_run() {
         run.picture("a call that runs");
         run.session.resize(60, 14);
         // Each size is waited for by what only its own drawing has: the old one, cut by the terminal, lacks it.
-        run.until("h hist  f");
+        run.until("f follow  tab  t");
         run.picture("small");
         run.call(&call(
             C2,
@@ -280,7 +280,7 @@ fn a_resize_while_calls_run() {
         run.until("0.4s");
         run.picture("one call ended");
         run.session.resize(130, 30);
-        run.until("t hide table  q quit");
+        run.until("t hide table  ? more  q quit");
         run.picture("wide");
         run.session.resize(20, 8);
         // The ellipsis is of the new drawing: the old one, cut by the terminal itself, has none.
@@ -289,7 +289,7 @@ fn a_resize_while_calls_run() {
         run.session.resize(100, 24);
         // The narrow drawing ends in "following" too: these words are only of a new one. A key before it would be
         // answered at the old width, which cuts "CLOSING" off.
-        run.until("t hide table  q quit");
+        run.until("t hide table  ? more  q quit");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });
@@ -308,7 +308,8 @@ fn two_projects() {
         run.until("shop/shop1");
         run.picture("a call of the project");
         run.sorted();
-        run.press("v", "status:");
+        // Without the table, whose rows the box would cut and whose order differs from run to run.
+        run.press("tv", "status:");
         run.picture("the box of a call of the project");
         run.sorted();
         run.press("va", "a or Esc close");

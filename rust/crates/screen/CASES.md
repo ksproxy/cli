@@ -79,23 +79,27 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | screenLines: the columns are as wide as the longest text of all targets, so they do not move while the list scrolls | view::tests::the_columns_do_not_move_while_the_list_scrolls |
 | screenLines: the selected target is on the screen in a window of any height that shows a target | view::tests::the_selected_target_is_on_the_screen_in_a_window_of_any_height |
 | screenLines: the hint of an input is dim with colour, plain without, and cut with the line | view::tests::the_hint_of_an_input_is_dim_with_colour_and_cut_with_the_line |
-| popupWidth: that of the box of v, wider when a line needs it, never wider than the window | view::tests::popup_width_is_that_of_the_box_of_v_wider_when_a_line_needs_it |
+| popupWidth: 100 places, wider when a line needs it, never wider than the window | view::tests::popup_width_is_100_places_wider_when_a_line_needs_it |
 | boxOver and boxKeys: a box with its own width and closing key, and a bar that paints that key | view::tests::a_box_with_its_own_width_and_closing_key |
 | screenLines: the log scrolls to keep the selected row, with its > and reverse video | view::tests::the_log_scrolls_to_keep_the_selected_row |
 | screenLines: a search match is in reverse video, in any case, every place of it; the text is the same | view::tests::a_search_match_is_in_reverse_video |
 | screenLines: a row whose lower case has another length is shown without highlight | view::tests::a_row_whose_lower_case_has_another_length_is_not_highlighted |
 | screenLines: no row is wider than the columns, whatever the size, wide signs and long texts | view::tests::no_row_is_wider_than_the_columns |
 | screenLines: a text with escape codes shows no raw code; the only codes are reverse and reset | view::tests::a_text_with_escape_codes_shows_no_raw_code |
-| boxOver: rounded corners, the title in the top line, the keys in the bottom line; a text that fits has no bar and no count | view::tests::a_box_has_rounded_corners_the_title_on_top_and_the_keys_below |
+| boxOver: rounded corners, the title in the top line, the keys in the bottom line; a short text leaves the rest of the box blank, with no bar and no count | view::tests::a_box_has_rounded_corners_the_title_on_top_and_the_keys_below |
+| boxOver: the box is 17 rows by 72 columns for a short and for a long text, in the middle of the screen | view::tests::a_box_of_v_is_17_rows_by_72_columns_for_a_short_and_a_long_text |
+| boxRoom, boxScroll and boxInner: at most 15 lines of text in a box of 72 columns | view::tests::the_keys_of_a_box_say_what_fits_and_what_scrolls |
+| boxOver: a smaller terminal makes the box smaller, and below 20 columns or 5 rows there is none | view::tests::a_smaller_terminal_makes_the_box_of_v_smaller_and_below_20_by_5_there_is_none |
+| boxOver: the box of a is as high as its text and as wide as it is told, as before | view::tests::a_box_that_grows_is_as_high_as_its_text_and_as_wide_as_told |
 | boxOver: a text longer than the box has a bar in the right edge and the place in the top line | view::tests::a_text_longer_than_the_box_has_a_bar_and_the_place_on_top |
 | boxOver: the bar is as long as the part in view, and touches an end only when the text is there | view::tests::the_bar_is_as_long_as_the_part_in_view_and_touches_an_end_only_there |
 | boxOver: a narrow box has fewer words in its bottom line, a count that does not fit is left out, a long title is cut | view::tests::a_narrow_box_has_fewer_words_and_leaves_out_a_count_that_does_not_fit |
 | boxOver: the smallest screen is 20 columns by 5 rows; a smaller one shows the screen as it is | view::tests::the_smallest_screen_of_a_box_is_20_by_5 |
 | boxOver: as many rows above the box as below it, one more below when they are odd | view::tests::a_box_has_as_many_rows_above_as_below |
-| boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 100 wide | view::tests::with_colour_the_screen_behind_a_box_is_dimmed |
+| boxOver with colour: the screen behind is dimmed, without its own codes, also beside a box that is at most 72 wide | view::tests::with_colour_the_screen_behind_a_box_is_dimmed |
 | boxOver: wide signs keep the edges of the box in their places, in the text and behind the box | view::tests::wide_signs_keep_the_edges_of_a_box_in_their_places |
-| the keys bars: v view and a agent in all three, and the box has its own keys | view::tests::the_keys_bars |
-| a window too narrow for a keys bar gets its short form, so that every key fits in 80 places | view::tests::a_narrow_window_gets_the_short_bar, view::tests::the_keys_bar_of_the_log_has_two_shorter_steps |
+| the keys bars: ? more stands before q quit, h, a, r and s are in the box of ?, and a box has its own keys | view::tests::the_keys_bars |
+| a window too narrow for a keys bar gets its short form, so that every key fits: the log bar from 61 places, the table bar from 41 | view::tests::a_window_too_narrow_for_a_bar_gets_its_short_form |
 | screenLines with colour: every key of a bar in bold cyan, q in bold red, the words plain, the same text | view::tests::every_key_of_a_bar_is_painted |
 | screenLines: a cut bar is the cut plain text, and a key that the cut touched stays plain | view::tests::a_cut_bar_keeps_a_cut_key_plain |
 | screenLines: a question, a note, and a search on the bottom line stay plain, also with a box open | view::tests::a_question_a_note_and_an_input_stay_plain |
@@ -223,6 +227,7 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | a is a letter where text is typed, and nothing in a box of v or a question | tests::a_is_a_letter_where_text_is_typed_and_nothing_in_a_box_or_a_question |
 | the box of a: the page that ends while it is open says ended there | tests::the_box_of_a_says_ended_when_the_page_ends_while_it_is_open |
 | the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped | tests::the_box_of_a_is_as_wide_as_the_window_needs_and_cuts_a_long_line |
+| popupWidth: the box of a is 100 places wide in a wider window, also with short lines | tests::the_box_of_a_is_100_wide_in_a_wide_window_also_with_short_lines |
 | the box of a: longer than the window it scrolls as the box of v does, and a window too small for a box shows none | tests::the_box_of_a_scrolls_and_a_small_window_shows_none |
 | the box of a: rows that come meanwhile are on the screen after it, a question takes its place until the answer, and Ctrl-C stops | tests::a_question_takes_the_place_of_the_box_of_a_until_the_answer |
 | in the list PgUp and PgDn move by the rows it shows, Home and End to the first and the last target | tests::in_the_list_pages_home_and_end_move_the_selection |
@@ -236,8 +241,17 @@ Recorded: `summaryOf` (`summary_of_answers_as_node`).
 | after a box, a scroll to the top of the log and f still selects the newest row | tests::after_a_box_f_still_selects_the_newest_row |
 | a box dims the screen behind it with colour, and not with NO_COLOR or TERM=dumb | tests::a_box_dims_the_screen_behind_it_with_colour_only |
 | the box of a target with a long rule list, scrolled to the middle, on 80 by 24 | tests::the_box_of_a_target_with_a_long_rule_list_scrolled_to_the_middle |
-| the box of a row of the log, short, with no bar | tests::the_box_of_a_row_of_the_log_short_with_no_bar |
+| the box of a row of the log, short: the same size, with blank lines and no bar | tests::the_box_of_a_row_of_the_log_short_is_of_the_same_size_with_blank_lines |
 | the box of the same target on 80 by 24 and on 40 by 12 | tests::the_box_of_the_same_target_on_80_by_24_and_on_40_by_12 |
+| ? in the log opens the box more in the middle, dimmed behind, with h and a; ? and Esc close it with nothing done | tests::the_key_of_more_opens_its_box_with_h_and_a_and_it_and_esc_close_it_with_nothing_done |
+| the box of ? is as wide as its longest line, in the middle of the screen | tests::the_box_of_more_is_as_wide_as_its_longest_line_in_the_middle_of_the_screen |
+| the box of ? in the table names r, and s only for a target that waits for a secret | tests::the_box_of_more_in_the_table_names_r_and_s_only_for_a_target_that_waits_for_a_secret |
+| ? in the log names no r and no s; ? in an empty table names no r | tests::the_box_of_more_in_the_log_and_of_an_empty_table_names_no_r_and_no_s |
+| h, a and r in the box of ? close it and do what the key does from the screen | tests::h_a_and_r_in_the_box_of_more_close_it_and_do_what_the_key_does |
+| s in the box of ? closes it and asks for the secret | tests::s_in_the_box_of_more_closes_it_and_asks_for_the_secret |
+| any other key in the box of ? is nothing, r and s too while the box does not name them | tests::any_other_key_in_the_box_of_more_is_nothing |
+| ? does nothing in another box or a question, and is a letter where text is typed | tests::the_key_of_more_does_nothing_in_another_box_or_a_question_and_is_a_letter_where_text_is_typed |
+| the box of ? in a small window: cut with …, scrolled, none below 20 by 5 | tests::the_box_of_more_in_a_small_window_is_cut_and_scrolls_and_below_20_by_5_is_none |
 
 ## start-screen-history.test.js, the cases of the key `h` (`src/tests/earlier.rs`)
 

@@ -17,11 +17,8 @@ const KEY_CODE: &str = "1;36";
 const QUIT_CODE: &str = "1;31";
 pub const KEY: &str = "\u{1b}[1;36m";
 pub const QUIT_KEY: &str = "\u{1b}[1;31m";
-pub const BAR_TABLE: &str = " ↑↓ select  r reconnect  v view  a agent  tab switch  t hide table  q quit";
-pub const BAR_TABLE_SECRET: &str =
-    " ↑↓ select  r reconnect  s secret  v view  a agent  tab switch  t hide table  q quit";
-pub const BAR_LOG: &str =
-    " ↑↓ select  v view  / search  h history  f follow  a agent  tab switch  t hide table  q quit";
+pub const BAR_TABLE: &str = " ↑↓ select  v view  tab switch  t hide table  ? more  q quit";
+pub const BAR_LOG: &str = " ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit";
 pub const BAR_BOX: &str = " ↑↓ PgUp PgDn scroll · v or Esc close";
 
 /// The size of the terminal.
@@ -31,27 +28,28 @@ pub struct Size {
     pub rows: usize,
 }
 
-// The logo of a kind in the list of targets, by the label of the kind: a glyph of a Nerd Font, one place. Node takes each
-// from its kind (the `glyph` of src/kinds/*/index.js, PORT_GLYPH of src/audit.js for the ports of the owner); a test
-// holds this table to them. `cmd` and the kinds that the owner defines have none.
+// The logo of a kind in the list of targets, by the label of the kind: a sign of ksproxy's own font, one place. Node
+// takes each from its kind (the `glyph` of src/kinds/*/index.js, which names one of src/icons.js; PORT_GLYPH of
+// src/audit.js for the ports of the owner); a test holds this table to them. `cmd` and the kinds that the owner defines
+// have none.
 const LOGOS_OF_KINDS: [(&str, &str); 17] = [
-    ("cass", "\u{E789}"),
-    ("es", "\u{E7CA}"),
-    ("fwd", "\u{F04E1}"),
-    ("http", "\u{F059F}"),
-    ("kfk", "\u{E72E}"),
-    ("kube", "\u{E81D}"),
-    ("loc", "\u{EA85}"),
-    ("mcp", "\u{F0FD8}"),
-    ("mgo", "\u{E7A4}"),
-    ("mq", "\u{E882}"),
-    ("ms", "\u{E82E}"),
-    ("my", "\u{E704}"),
-    ("ora", "\u{E859}"),
-    ("pg", "\u{E76E}"),
-    ("rds", "\u{E76D}"),
-    ("sqlt", "\u{E7C4}"),
-    ("ssh", "\u{E8B1}"),
+    ("cass", "\u{10000A}"),
+    ("es", "\u{100004}"),
+    ("fwd", "\u{100010}"),
+    ("http", "\u{100003}"),
+    ("kfk", "\u{10000E}"),
+    ("kube", "\u{100001}"),
+    ("loc", "\u{100002}"),
+    ("mcp", "\u{10000F}"),
+    ("mgo", "\u{10000D}"),
+    ("mq", "\u{100005}"),
+    ("ms", "\u{10000B}"),
+    ("my", "\u{100007}"),
+    ("ora", "\u{100009}"),
+    ("pg", "\u{100006}"),
+    ("rds", "\u{10000C}"),
+    ("sqlt", "\u{100008}"),
+    ("ssh", "\u{100000}"),
 ];
 const GAP: &str = "  ";
 const MAX_NAME: usize = 40;
@@ -59,9 +57,12 @@ const MAX_DESCRIPTION: usize = 40;
 // The most rows of targets that the list shows at once.
 const LIST_ROWS: usize = 10;
 const STATUS_WIDTH: usize = 8;
-// The box of the key v is at most BOX_WIDTH wide, that of the key a wider when a line needs it (popup_width). A smaller
-// screen than these shows no box.
-const BOX_WIDTH: usize = 100;
+// The box of the key v is always BOX_WIDTH wide with BOX_TEXT rows of text, less in a smaller window. Those of the key a
+// and that of the key ? grow with their text: popup_width wide (that of a at least CONNECT_WIDTH) and as high as their
+// lines. A smaller screen than these shows no box.
+const BOX_WIDTH: usize = 72;
+const BOX_TEXT: usize = 15;
+pub const CONNECT_WIDTH: usize = 100;
 const BOX_MIN_COLUMNS: usize = 20;
 const BOX_MIN_ROWS: usize = 5;
 // The emoji form selector: some terminals draw the sign before it two places wide, which would move the edge of a box.
@@ -125,20 +126,16 @@ fn paint_word(text: &str, at: usize, len: usize, code: &str) -> String {
     )
 }
 
-// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. The bar of
-// the log, with its h, has two steps more for a window below 80 places: h hist, then tab.
+// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. A window too
+// narrow for that too gets tab without switch.
 fn short_bar(bar: &str, columns: usize) -> String {
     let short = bar
         .replacen("↑↓ select", "↑↓", 1)
         .replacen("t hide table", "t table", 1);
-    if places_in(&short) <= columns || !short.contains("h history") {
-        return short;
-    }
-    let shorter = short.replacen("h history", "h hist", 1);
-    if places_in(&shorter) <= columns {
-        shorter
+    if places_in(&short) <= columns {
+        short
     } else {
-        shorter.replacen("tab switch", "tab", 1)
+        short.replacen("tab switch", "tab", 1)
     }
 }
 
@@ -180,7 +177,7 @@ fn box_keys_in(bar: &str) -> Vec<(usize, usize, bool)> {
         let rest = bar.get(at..).unwrap_or_default();
         let before = bar.get(..at).unwrap_or_default();
         let alone = !word(before.chars().next_back()) && !word(rest.chars().nth(1));
-        let key = ["↑↓", "PgUp", "PgDn", "a", "v", "Esc"]
+        let key = ["↑↓", "PgUp", "PgDn", "?", "a", "v", "Esc"]
             .into_iter()
             .find(|key| rest.starts_with(key) && (!matches!(*key, "a" | "v") || alone));
         if let Some(key) = key {
@@ -265,8 +262,9 @@ pub fn table_lines(
     bar: Option<&[char]>,
     all: &[Target],
 ) -> Vec<String> {
-    let cells: Vec<String> = all.iter().map(|t| kind_cell(&t.kind)).collect();
-    let kind = width_of(4, cells.iter().map(String::as_str));
+    // Each sign takes one place (a test holds that), so no text of a cell is built for the width: the sign or the blank,
+    // two spaces and the letters.
+    let kind = all.iter().map(|t| 3 + places_in(&t.kind)).fold(4, usize::max);
     let name = MAX_NAME.min(width_of(4, all.iter().map(|t| &*t.name)));
     let description = MAX_DESCRIPTION.min(width_of(11, all.iter().map(|t| &*t.description)));
     let with_description = all.iter().any(|t| !t.description.is_empty());
@@ -420,9 +418,8 @@ pub fn screen_lines(s: &mut State, size: Size) -> Vec<String> {
     let boxed = matches!(s.mode, Some(Mode::Box { .. }));
     let bar = match &s.mode {
         Some(Mode::Box { keys, .. }) => keys.as_deref().unwrap_or(BAR_BOX),
-        _ if s.focus != Focus::Table => BAR_LOG,
-        _ if s.can_secret.is_some_and(|can| can(s)) => BAR_TABLE_SECRET,
-        _ => BAR_TABLE,
+        _ if s.focus == Focus::Table => BAR_TABLE,
+        _ => BAR_LOG,
     };
     let held = s.mode.as_ref().and_then(Mode::bottom).map(str::to_owned);
     let held = held.or_else(|| (!s.note.is_empty()).then(|| format!(" {}", s.note)));
@@ -445,14 +442,14 @@ fn box_fits(size: Size) -> bool {
     size.columns >= BOX_MIN_COLUMNS && size.rows >= BOX_MIN_ROWS
 }
 
-/// The places of the text in a row of a box of a screen of `columns` columns.
+/// The places of the text in a row of the box of `v` of a screen of `columns` columns.
 pub fn box_inner(columns: usize) -> i64 {
     box_width(columns) as i64 - 4
 }
 
 /// The rows of text that a box of a screen of `rows` rows has at most.
 pub fn box_room(rows: usize) -> usize {
-    rows.saturating_sub(4).max(1)
+    rows.saturating_sub(4).clamp(1, BOX_TEXT)
 }
 
 /// The first line shown: not before the first one, and not so far that the box ends below the last one.
@@ -461,11 +458,10 @@ pub fn box_scroll(scroll: i64, total: usize, rows: usize) -> usize {
     usize::try_from(scroll.min(last)).unwrap_or(0)
 }
 
-/// The width of a box whose lines are not to be wrapped: that of the box of v, or as much more as the longest line
-/// needs, up to the window.
-pub fn popup_width(lines: &[String], columns: usize) -> usize {
+/// The width of a box whose lines are not to be wrapped: as the longest line needs, at least `least`, up to the window.
+pub fn popup_width(lines: &[String], columns: usize, least: usize) -> usize {
     let longest = lines.iter().map(|line| places_in(line) + 4);
-    longest.fold(BOX_WIDTH, usize::max).min(columns)
+    longest.fold(least, usize::max).min(columns)
 }
 
 /// The words for the keys of a box whose text has `total` lines, as its bottom line and the keys bar say them. A screen
@@ -555,6 +551,8 @@ pub struct BoxView<'a> {
     pub scroll: i64,
     pub close: Option<char>,
     pub width: Option<usize>,
+    /// The box is as high as its text, else as high as the window allows up to 15 rows of text.
+    pub grows: bool,
 }
 
 /// A box in the middle of the screen, over the rows of `base`: the title in its top line, the keys in its bottom line,
@@ -572,11 +570,16 @@ pub fn box_over(base: &[String], shown: &BoxView, size: Size, color: bool) -> Ve
         lines,
         scroll,
         close,
+        grows,
         ..
     } = shown;
     let width = shown.width.unwrap_or_else(|| box_width(columns));
-    let height = (rows - 2).min(lines.len() + 2);
-    let room = height - 2;
+    let room = if grows {
+        (rows - 4).min(lines.len())
+    } else {
+        box_room(rows)
+    };
+    let height = room + 2;
     let start = box_scroll(scroll, lines.len(), rows);
     let scrolls = lines.len() > room;
     let bar = if scrolls {
@@ -604,8 +607,9 @@ pub fn box_over(base: &[String], shown: &BoxView, size: Size, color: bool) -> Ve
     let rule = |taken: usize| "─".repeat((width - 3).saturating_sub(taken));
     let top_rule = rule(places_in(&heading) + places_in(&count));
     let mut framed = vec![format!("╭─{heading}{top_rule}{count}╮")];
-    let inside = lines.iter().skip(start).take(room).enumerate();
-    framed.extend(inside.map(|(i, line)| {
+    framed.extend((0..room).map(|i| {
+        // A text shorter than the box leaves the rest of it blank.
+        let line = lines.get(start + i).map_or("", String::as_str);
         let text = cut_pad(&line.replace(EMOJI_FORM, ""), inner);
         format!("│ {text}{}│", bar.get(i).copied().unwrap_or(' '))
     }));
