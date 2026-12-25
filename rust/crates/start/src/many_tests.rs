@@ -1432,3 +1432,38 @@ async fn a_signal_before_the_first_step_of_the_sessions_reaches_every_one_of_the
         assert!(row.ends_with("Ctrl-C"), "{project}: {err}");
     }
 }
+
+// A signal that comes while the sessions are polled, here from within the poll of the first: the second, polled right
+// after it, has not heard it yet, so that the first is still the first to act on it, as in the one handler of Node.
+#[tokio::test]
+async fn a_signal_that_comes_between_two_sessions_is_first_of_neither() {
+    let sent = Arc::new(AtomicBool::new(false));
+    let early = Arc::new(AtomicBool::new(false));
+    let start: StartOne = {
+        let (sent, early) = (sent.clone(), early.clone());
+        Arc::new(move |_, env: Env, host: Host, given: Option<Session>| {
+            let (sent, early) = (sent.clone(), early.clone());
+            let first = env.get("KSPROXY_PROJECT").is_some_and(|name| name == "shop");
+            Box::pin(async move {
+                let mut given = given.expect("a session");
+                let [mut heard, _] = given.signals.take().expect("the signals");
+                if first {
+                    host.signals.send(Signal::Interrupt);
+                    sent.store(true, Ordering::SeqCst);
+                } else {
+                    assert!(sent.load(Ordering::SeqCst), "polled after the first");
+                    early.store(heard.try_recv().is_ok(), Ordering::SeqCst);
+                }
+                // Taken already where it was heard too early.
+                if !early.load(Ordering::SeqCst) {
+                    assert_eq!(heard.recv().await.ok(), Some(Signal::Interrupt));
+                }
+                Ok(0)
+            })
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], Arc::default(), all(), Some(start));
+    got.ended().await;
+    assert!(!early.load(Ordering::SeqCst), "heard before the relay");
+}

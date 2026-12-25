@@ -38,6 +38,8 @@ use crate::targets::{
     running_session, without_variables,
 };
 
+// The signals that stop, held until the sessions have taken them.
+const SIGNALS_HELD: usize = 16;
 pub(crate) const ANOTHER_STOPPED: &str = "another project stopped";
 const OUTPUT_CLOSED: &str = "output closed";
 const NOTHING_ANYWHERE: &str = "no project has anything to open";
@@ -60,7 +62,8 @@ pub(crate) struct Session {
     pub label: String,
     pub several: bool,
     /// The signals, taken from before the session began: two receivers in place of the two of
-    /// `host.signals.subscribe()`. A start takes them out.
+    /// `host.signals.subscribe()`. A start takes them out. The first, at which the run stops, gets a signal from the
+    /// relay of `start_many`, so that every session has it before any of them acts on it; the second gets it at once.
     pub signals: Option<[broadcast::Receiver<Signal>; 2]>,
     /// A close reason of `start_many` (`host.stop`).
     pub stop: watch::Receiver<Option<String>>,
@@ -626,15 +629,20 @@ impl Future for Caught {
 /// rows, in that order, and a project comes later only when it has to wait. What they open runs side by side: each
 /// waits for its programs and sockets without holding up the others. A task for each would run on threads of their own,
 /// and whichever came first would be first.
-#[derive(Default)]
-struct Sessions(Vec<Option<Boxed<'static, i32>>>);
+struct Sessions {
+    /// What a signal does to all sessions, as the one handler of Node: polled before them in every pass, and once more
+    /// when the last one is over, so that a signal that ended them was also heard here. It never ends.
+    relay: Boxed<'static, ()>,
+    list: Vec<Option<Boxed<'static, i32>>>,
+}
 
 impl Sessions {
     /// The code of the next session that ends; None once none is left. A future that is dropped loses nothing.
     fn next(&mut self) -> impl Future<Output = Option<i32>> + '_ {
         std::future::poll_fn(|context| {
+            let _ = self.relay.as_mut().poll(context);
             let mut left = false;
-            for slot in &mut self.0 {
+            for slot in &mut self.list {
                 let Some(session) = slot else { continue };
                 match session.as_mut().poll(context) {
                     Poll::Ready(code) => {
@@ -644,7 +652,11 @@ impl Sessions {
                     Poll::Pending => left = true,
                 }
             }
-            if left { Poll::Pending } else { Poll::Ready(None) }
+            if left {
+                return Poll::Pending;
+            }
+            let _ = self.relay.as_mut().poll(context);
+            Poll::Ready(None)
         })
     }
 }
@@ -857,9 +869,11 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
     // The receivers of the sessions and of the task of the signals, made before the last look: a signal that comes
     // after that look is in each of them, also one that comes before a session takes its first step.
     let mut asked = host.signals.subscribe();
+    // What the relay below hands to the sessions.
+    let (to_sessions, _) = broadcast::channel(SIGNALS_HELD);
     let receivers: Vec<[broadcast::Receiver<Signal>; 2]> = chosen
         .iter()
-        .map(|_| [host.signals.subscribe(), host.signals.subscribe()])
+        .map(|_| [to_sessions.subscribe(), host.signals.subscribe()])
         .collect();
     // One that came between the steps above.
     while let Ok(signal) = heard.try_recv() {
@@ -882,8 +896,33 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
         every_ready: watch::Sender::new(false),
         settled: watch::Sender::new(false),
     });
-    // Dropped with this future: the sessions and the task of the signals end then.
-    let mut sessions = Sessions::default();
+    // As the handler of Node: a signal goes to every session, and then a question that is open ends. The open that this
+    // frees finds the stop of its session.
+    let relay = {
+        let (terminal, run) = (terminal.clone(), Arc::downgrade(&run));
+        async move {
+            loop {
+                match asked.recv().await {
+                    // A window that changed its size is nothing to a session.
+                    Ok(signal @ (Signal::Interrupt | Signal::Terminate | Signal::HangUp)) => {
+                        if let Some(run) = run.upgrade() {
+                            run.halt(None);
+                        }
+                        // None listens once every session is over.
+                        let _ = to_sessions.send(signal);
+                        terminal.stop();
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return std::future::pending().await,
+                }
+            }
+        }
+    };
+    // Dropped with this future: the sessions and the task of the rows end then.
+    let mut sessions = Sessions {
+        relay: Box::pin(relay),
+        list: Vec::new(),
+    };
     let mut signals = JoinSet::new();
     let mut settled = run.settled.subscribe();
     let mut parts = Vec::new();
@@ -999,29 +1038,9 @@ async fn run_many(plan: Plan, env: Env, host: Host, hooks: Hooks) -> Result<i32,
             streams,
             web.clone(),
         );
-        sessions.0.push(Some(Box::pin(over)));
+        sessions.list.push(Some(Box::pin(over)));
         parts.push(project);
     }
-    // A signal reaches every session by itself; here a question that is open ends. The open that this frees finds the
-    // stop of its session, as Node has fired the signals of every session before it stops the terminal.
-    signals.spawn({
-        let (terminal, run) = (terminal.clone(), Arc::downgrade(&run));
-        async move {
-            loop {
-                match asked.recv().await {
-                    Ok(Signal::Interrupt | Signal::Terminate | Signal::HangUp) => {
-                        if let Some(run) = run.upgrade() {
-                            run.halt(None);
-                        }
-                        terminal.stop();
-                    }
-                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(broadcast::error::RecvError::Closed) => return,
-                }
-            }
-        }
-    });
-
     // The sessions run while this waits for them.
     let mut all_well = true;
     loop {
