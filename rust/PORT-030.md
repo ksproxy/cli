@@ -20,7 +20,7 @@ The rules of a leaf are those of section 7 of the plan: its own branch from `rus
 | `rust-030-history` | Sonnet | `start-screen/history.js` | `screen/src/history.rs` and a new `screen/src/history/` | `earlier_rows`: the logs of each project, what keeps its text, merged by time, ids of the columns, lines of `Format::Dated` |
 | `rust-030-screen` | Sonnet, Opus review | `start-screen/boxes.js`, `connect.js`, `index.js`, `state.js`, `term.js`, `view.js` | `screen/` but `src/history.rs` and `src/history/` | `a` opens a box of whole lines in place of the page of `c` (`Term::page` and `back` go); `g` goes, `/#` goes to an id, the hint of the empty `/`, pastes; the list of targets scrolls (10 rows, `PgUp`, `PgDn`, `Home`, `End`); `h` with the marker row, `show_history`, `hide_history`; the date in the box of an earlier row |
 
-No leaf for `web`: the wording of an older line comes from `bare`, which `web/src/state.rs` calls already.
+`web` has no leaf: `log` changes `bare`, and the merge of it changes `web/src/state.rs` as well, where `cells_of` called `bare` for an OPENING line only; Node calls it for every entry (`src/web/state.js`, `cellsOf`), so the lines of the page named a server until then.
 
 ## Between leaves
 

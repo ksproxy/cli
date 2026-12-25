@@ -184,8 +184,9 @@ pub fn parse_lossy(text: &str) -> Result<Value, NotJson> {
 /// holds (`1e400`), 128 levels of arrays and objects or more, and half a surrogate pair.
 pub fn parse(text: &str) -> Result<Value, NotJson> {
     // serde_json stops at 128 levels, so that neither it nor what walks the value can run out of stack.
-    let value: Value = serde_json::from_str(text).map_err(|_| NotJson)?;
-    Ok(one_form(value))
+    let mut value: Value = serde_json::from_str(text).map_err(|_| NotJson)?;
+    one_form(&mut value);
+    Ok(value)
 }
 
 /// A number as `parse` gives it, for one that is made here. NaN and the infinities are null, as JSON writes them.
@@ -345,16 +346,23 @@ fn in_ranges(ranges: &[(u32, u32)], c: char) -> bool {
         .is_some_and(|&(_, last)| c <= last)
 }
 
-// Each number and each object of a value that was just read.
-fn one_form(value: Value) -> Value {
+// Each number and each object of a value that was just read, in place: a log of many lines is read with this.
+fn one_form(value: &mut Value) {
     match value {
-        Value::Number(read) => read.as_f64().map_or(Value::Null, number),
-        Value::Array(items) => items.into_iter().map(one_form).collect(),
+        Value::Number(read) => *value = read.as_f64().map_or(Value::Null, number),
+        Value::Array(items) => items.iter_mut().for_each(one_form),
         // preserve_order gives of two equal keys the last value in the place of the first, as Node does.
-        Value::Object(object) => Value::Object(object_order(
-            object.into_iter().map(|(k, v)| (k, one_form(v))).collect(),
-        )),
-        other => other,
+        Value::Object(object) => {
+            object.values_mut().for_each(one_form);
+            // Only a key that starts with a digit can be an array index, which JavaScript puts first.
+            if object
+                .keys()
+                .any(|key| key.as_bytes().first().is_some_and(u8::is_ascii_digit))
+            {
+                *object = object_order(std::mem::take(object));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -666,6 +674,115 @@ mod tests {
         for row in table(include_str!("../tests/data/js-parse.json")).as_array().unwrap() {
             let text = row[0].as_str().unwrap();
             assert_eq!(stringify(&parse(text).unwrap()), row[1].as_str().unwrap(), "{text}");
+        }
+    }
+
+    // Objects written as text, with keys that JavaScript puts first and keys that only look like them, some twice.
+    fn drawn_object(next: &mut impl FnMut(usize) -> usize, depth: usize, keys: usize, out: &mut String) {
+        const KEYS: [&str; 27] = [
+            "0",
+            "00",
+            "1",
+            "01",
+            "2",
+            "9",
+            "10",
+            "1e3",
+            "-1",
+            "-0",
+            "+1",
+            "1.0",
+            " 1",
+            "1 ",
+            "1a",
+            "a1",
+            "a",
+            "b",
+            "z",
+            "",
+            "4294967293",
+            "4294967294",
+            "4294967295",
+            "4294967296",
+            "99999999999999999999",
+            "__proto__",
+            "\u{e9}",
+        ];
+        const VALUES: [&str; 12] = [
+            "0",
+            "1",
+            "1.0",
+            "-0",
+            "1e2",
+            "1.5",
+            "9007199254740993",
+            "true",
+            "null",
+            "\"\"",
+            "\"a\"",
+            "[]",
+        ];
+        out.push('{');
+        for i in 0..keys {
+            if i > 0 {
+                out.push(',');
+            }
+            let key = match next(4) {
+                0 => next(20_000).to_string(),
+                _ => KEYS[next(KEYS.len())].to_owned(),
+            };
+            out.push_str(&stringify(&Value::from(key)));
+            out.push(':');
+            match next(10) {
+                0 if depth < 4 => {
+                    let keys = next(6);
+                    drawn_object(next, depth + 1, keys, out);
+                }
+                1 if depth < 4 => {
+                    out.push('[');
+                    let keys = next(5);
+                    drawn_object(next, depth + 1, keys, out);
+                    out.push_str(",2]");
+                }
+                _ => out.push_str(VALUES[next(VALUES.len())]),
+            }
+        }
+        out.push('}');
+    }
+
+    #[test]
+    fn what_is_read_keeps_the_order_of_node_for_objects_made_at_random() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        let texts: Vec<String> = (0..100_000)
+            .map(|i| {
+                let keys = if i % 20_000 == 0 { 10_000 } else { next(9) };
+                let mut text = String::new();
+                drawn_object(&mut next, 0, keys, &mut text);
+                text
+            })
+            .collect();
+        let dir = std::env::temp_dir().join(format!("ksp-js-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+        std::fs::write(file("in"), texts.join("\n")).unwrap();
+        let script = "const fs = require('fs'); const [from, to] = process.argv.slice(1); \
+            fs.writeFileSync(to, fs.readFileSync(from, 'utf8').split('\\n').map((t) => JSON.stringify(JSON.parse(t))).join('\\n'));";
+        let env = crate::Env::from_process();
+        let args = ["-e", script, &file("in"), &file("out")];
+        let ran = crate::exec::run_sync("node", &args, &env, std::time::Duration::from_secs(300));
+        assert_eq!(ran.unwrap().0, Some(0), "node");
+        let node = std::fs::read_to_string(file("out")).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        let node: Vec<&str> = node.split('\n').collect();
+        assert_eq!(node.len(), texts.len());
+        for (text, want) in texts.iter().zip(node) {
+            assert_eq!(stringify(&parse(text).unwrap()), want, "{}", slice(text, 0, Some(500)));
         }
     }
 

@@ -9,8 +9,10 @@ use ksp_base::{Env, Object, checks, js, paths};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+mod backwards;
 #[cfg(test)]
 mod tests;
+mod unnamed;
 
 fn event_is(entry: &Object, event: &str) -> bool {
     entry.get("event").and_then(Value::as_str) == Some(event)
@@ -21,14 +23,29 @@ pub fn is_call(entry: &Object) -> bool {
     !entry.contains_key("event") || event_is(entry, "call")
 }
 
-/// An entry of the log as the web page shows it: an OPENING line without its text, which says where the target leads,
-/// so that the page shows no connection, and a search does not find one. Every other entry as it is.
+/// An entry of the log as a screen or the web page shows it: an OPENING line without its text, which says where the
+/// target leads, so that neither shows a connection, and a search does not find one; and no server named in a message
+/// or in the reason of a refusal. Everything else as it is. ksproxy log and the file keep the whole line.
 pub fn bare(entry: &Object) -> Object {
     let mut shown = entry.clone();
+    for key in ["message", "reason", "short"] {
+        if let Some(Value::String(text)) = shown.get_mut(key) {
+            *text = unnamed::unnamed(text);
+        }
+    }
     if event_is(entry, "target_opening") {
         shown.shift_remove("message");
     }
     shown
+}
+
+fn call_id(entry: &Object) -> Option<&str> {
+    entry.get("callId").and_then(Value::as_str)
+}
+
+// Whether an entry is the start of a call whose end is among `ended`.
+fn has_ended(entry: &Object, ended: &HashSet<String>) -> bool {
+    event_is(entry, "call_start") && call_id(entry).is_some_and(|id| ended.contains(id))
 }
 
 /// Which rows `log_rows` gives.
@@ -53,29 +70,53 @@ pub fn log_rows(
     ended: &mut HashSet<String>,
 ) -> Vec<(Object, String)> {
     let mut rows = read_audit_entries(file);
-    let id = |entry: &Object| entry.get("callId").and_then(Value::as_str).map(str::to_owned);
     ended.extend(
         rows.iter()
             .filter(|(entry, _)| is_call(entry))
-            .filter_map(|(entry, _)| id(entry)),
+            .filter_map(|(entry, _)| call_id(entry).map(str::to_owned)),
     );
     rows.retain(|(entry, _)| {
         let refused = || is_call(entry) && entry.get("decision").and_then(Value::as_str) == Some("refused");
-        let has_ended = || event_is(entry, "call_start") && id(entry).is_some_and(|id| ended.contains(&id));
         (!options.denied || refused())
             && options
                 .from
                 .is_none_or(|from| entry.get("from").and_then(Value::as_str) == Some(from))
-            && (options.json || (!has_ended() && printer.line(entry, LineOptions::default()).is_some()))
+            && (options.json || (!has_ended(entry, ended) && printer.line(entry, LineOptions::default()).is_some()))
     });
     rows
 }
 
 /// The newest `count` entries of the log of `env` that `shows` takes, oldest first: the current file, then older files
-/// while there are not enough, each walked from its end.
-// Port of 0.30.0: `lastRows`.
-pub fn last_rows(_env: &Env, _count: usize, _shows: impl FnMut(&Object) -> bool) -> Vec<Object> {
-    Vec::new()
+/// while there are not enough, each walked from its end. A call_start whose end was walked already is left out, as
+/// `log_rows` does.
+pub fn last_rows(env: &Env, count: usize, mut shows: impl FnMut(&Object) -> bool) -> Vec<Object> {
+    // Without a state folder there is no log.
+    let (Ok(dir), Ok(current)) = (paths::log_dir(env), paths::audit_log_path(env)) else {
+        return Vec::new();
+    };
+    let older = rotated_logs(&dir)
+        .into_iter()
+        .map(|name| js::path::join(&[&dir, &name]));
+    let mut ended = HashSet::new();
+    let mut found = Vec::new();
+    for file in std::iter::once(current).chain(older) {
+        if found.len() == count {
+            break;
+        }
+        for entry in backwards::entries(&file) {
+            if found.len() == count {
+                break;
+            }
+            if is_call(&entry) {
+                ended.extend(call_id(&entry).map(str::to_owned));
+            }
+            if !has_ended(&entry, &ended) && shows(&entry) {
+                found.push(entry);
+            }
+        }
+    }
+    found.reverse();
+    found
 }
 
 /// The entries since the session started: the current file, and older files while none of them holds the start.
