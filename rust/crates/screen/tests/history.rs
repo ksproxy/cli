@@ -357,7 +357,7 @@ fn ready_closed_exposed_and_an_up_row_keep_their_text() {
         assert!(row.line.ends_with(message), "{event}: {}", row.line);
     }
     assert!(
-        rows[4].line.ends_with("UP                  Docs, 1 of 2 tools"),
+        rows[4].line.ends_with("UP                Docs, 1 of 2 tools"),
         "{}",
         rows[4].line
     );
