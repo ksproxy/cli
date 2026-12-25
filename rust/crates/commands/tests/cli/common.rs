@@ -1,5 +1,9 @@
 //! A made-up machine for a test: a configuration folder, a state folder and the two streams of the command line.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -153,7 +157,7 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 impl World {
     pub fn new() -> World {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let dir = format!("/tmp/ksc-{}-{count}", std::process::id());
+        let dir = format!("/tmp/ksc-{}-{count}", tmp_names::tag());
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir(&dir).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
