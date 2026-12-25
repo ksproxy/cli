@@ -22,7 +22,7 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 - `audit.js` needs nothing outside `screen/`: the logos are its table.
 - Stub `ksp_screen::install_icons::install_icons(env, platform) -> Option<String>`: writes nothing.
 
-## Left: two leaves, which can start at once
+## Leaves: both merged
 
 | Branch | Model | JavaScript | Rust files it owns |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 - `rust-032-icons`: the font is `src/start-screen/icons.ttf`, taken into the program (`include_bytes!`, as `web/src/page_files.rs` takes the page); `scripts/build-binary.mjs` and `build-icons.py` have nothing to port. Its tests: `test/install-icons.test.js`, the answers of `start-screen.install-icons`, and the four tests of the font in `test/start-interactive-cli.test.js` against the program.
 - From the merge of `rust-032-icons` on, a `start -i` writes into the home folder: every test world that opens the screen needs a `HOME` of its own and no `XDG_DATA_HOME` (`test/guard.js` does the same for Node).
 
-## Red on the trunk: 15 tests, all in `ksp-screen`, all for `rust-032-screen`
+## Red on the trunk before the leaves: 15 tests, all in `ksp-screen`, all for `rust-032-screen`
 
 - `tests/beside_node.rs`: `a_box_open_at_the_end`, `a_password_question_over_the_screen`, `a_reconnect_with_r`, `a_resize_while_calls_run`, `a_stop_at_each_view`, `the_box_of_a`, `the_box_of_a_call_with_its_rule`, `two_projects`.
 - `tests/pictures.rs`: `random_states_are_drawn_as_node_draws_them`.
@@ -45,4 +45,5 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 - `tests/beside_node.rs` `the_box_of_a_with_view` is red too: it compares only with `KSC_PROGRAM` set, and without it only says so and passes.
 - `ksproxy/tests/start_interactive.rs` takes `XDG_DATA_HOME` out of its world, so that no font goes into the folder of who runs the tests.
 - `commands` `expose_process::a_pipe_that_is_closed_ends_it_with_1` failed once under load for the reviewer, then passed twice.
+- `screen/tests/pictures.mjs` still sets `canSecret`, which the screen no longer reads. It is left on purpose and can go at the next recording.
 - `origin/main` has moved on (`da9c5dbd` moves `install-icons.js` to `src/start/screen/`). It is not merged here: 0.32.0 is finished first.

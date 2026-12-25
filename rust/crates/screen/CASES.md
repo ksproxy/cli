@@ -347,7 +347,7 @@ No case of Node of their own: they drive `Screen::new` with `ksp_start::start` a
 | SIGTERM at the passphrase question on the bottom line: the same | login::a_sigterm_at_the_passphrase_question_on_the_bottom_line_says_no_up |
 | a SIGTERM alone ends no question of the screen's terminal before it opens: the stop of start does | a_sigterm_alone_ends_no_question_of_the_screens_terminal |
 
-## Beside Node 0.30.0 (`tests/beside_node.rs`)
+## Beside Node 0.32.0 (`tests/beside_node.rs`)
 
 Each version on a real terminal of its own, with the same keys; the screens are compared cell by cell with their colours, and at the end the normal screen, the modes and settings of the terminal and the exit code. Times and process ids are masked. Nothing is compared without Node 24 or without `src/`.
 
