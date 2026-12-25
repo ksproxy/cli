@@ -30,7 +30,7 @@ Any provider with an OpenAI-compatible chat API works. Review is set per target.
      "reviewers": {
        "groq": {
          "baseUrl": "https://api.groq.com/openai/v1",
-         "model": "<model id>",
+         "model": "MODEL_NAME",
          "credentials": { "apiKey": { "from": "secret", "key": "GROQ_API_KEY" } }
        }
      },
@@ -77,34 +77,34 @@ Any provider with an OpenAI-compatible chat API works. Review is set per target.
 
 ## Settings per provider
 
-These settings come from each provider's own documentation. "Not tried" means that no review ran against that provider.
+"Not tried" means that no review ran against that provider.
 
-| Provider | `baseUrl` | `model` (example) | Key | Status |
+| Provider | `baseUrl` | `model` | Key | Status |
 |---|---|---|---|---|
-| OpenAI (GPT) | `https://api.openai.com/v1` | `gpt-6-luna` | secret `OPENAI_API_KEY` | not tried |
-| DeepSeek | `https://api.deepseek.com` | `deepseek-flash` | secret `DEEPSEEK_API_KEY` | not tried |
-| Llama on Ollama | `http://127.0.0.1:11434/v1` | `llama3.2` | none | tried |
+| OpenAI (GPT) | `https://api.openai.com/v1` | a model name from the provider's list | secret `OPENAI_API_KEY` | not tried |
+| DeepSeek | `https://api.deepseek.com` | a model name from the provider's list | secret `DEEPSEEK_API_KEY` | not tried |
+| Llama on Ollama | `http://127.0.0.1:11434/v1` | a model name from the provider's list | none | tried |
 | Llama on llama.cpp `llama-server` | `http://127.0.0.1:9931/v1` | `llama` | none | not tried |
 | Llama on LM Studio | `http://127.0.0.1:1234/v1` | `llama` | none | not tried |
 
-Keep the reviewers you need, and name one in each `review`:
+Keep the reviewers you need, and name one in each `review`. Write your model's name for `MODEL_NAME`:
 
 ```json
 {
   "reviewers": {
     "openai": {
       "baseUrl": "https://api.openai.com/v1",
-      "model": "gpt-6-luna",
+      "model": "MODEL_NAME",
       "credentials": { "apiKey": { "from": "secret", "key": "OPENAI_API_KEY" } },
       "timeoutSeconds": 30
     },
     "deepseek": {
       "baseUrl": "https://api.deepseek.com",
-      "model": "deepseek-flash",
+      "model": "MODEL_NAME",
       "credentials": { "apiKey": { "from": "secret", "key": "DEEPSEEK_API_KEY" } },
       "timeoutSeconds": 30
     },
-    "ollama": { "baseUrl": "http://127.0.0.1:11434/v1", "model": "llama3.2", "timeoutSeconds": 60 },
+    "ollama": { "baseUrl": "http://127.0.0.1:11434/v1", "model": "MODEL_NAME", "timeoutSeconds": 60 },
     "llamacpp": { "baseUrl": "http://127.0.0.1:9931/v1", "model": "llama", "timeoutSeconds": 60 },
     "lmstudio": { "baseUrl": "http://127.0.0.1:1234/v1", "model": "llama", "timeoutSeconds": 60 }
   },
@@ -120,6 +120,8 @@ Keep the reviewers you need, and name one in each `review`:
   }
 }
 ```
+
+Names that exist today are `gpt-6-luna` (OpenAI), `deepseek-flash` (DeepSeek) and `llama3.2` (Ollama).
 
 ### What every provider gets
 
@@ -155,8 +157,9 @@ ollama serve
 - **Already running:** if Ollama runs as a service or an app, you do not need `ollama serve`.
 - **Tried with:** Ollama 0.40.26 and `llama3.2` (3B), on 4 CPU cores without a GPU.
 - **What ran:** `ksproxy start` with a `local` target, the policy `read-only: list files and count lines. Never create, change or delete a file.`
+- **Its `review`:** `programs` was `["ls", "wc", "rm", "touch"]`, and `accept` was the default, `["sure"]`.
 - **Approved:** `ls`, `ls -l`, `ls -a` and `wc -l notes.txt`.
-- **Refused:** `rm notes.txt` and `touch new.txt`.
+- **Refused by the model:** `rm notes.txt` and `touch new.txt`.
 - **Time:** the first call, while the model loaded, took 11.7 seconds with `timeoutSeconds: 60`. Later calls took 3 to 6 seconds.
 - **Default timeout:** with 10 seconds, the first call ended in `reviewer timed out`.
 
@@ -166,7 +169,7 @@ ollama serve
 llama-server -hf bartowski/Llama-3.2-1B-Instruct-GGUF:Q4_K_M
 ```
 
-- **Port:** current builds listen on 9931. Use the port that your server shows.
+- **Port:** the default is 9931; older builds use 8080. Use the port that your server shows.
 - **Model name:** a server started with one model answers to any name.
 
 **LM Studio:**
