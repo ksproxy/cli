@@ -475,7 +475,10 @@ fn a_long_line_of_near_matches_takes_no_long_time() {
         let message = words.repeat((1 << 20) / words.len());
         let from = std::time::Instant::now();
         shown(&message);
-        assert!(from.elapsed().as_millis() < 1000, "{words}: {:?}", from.elapsed());
+        let took = from.elapsed();
+        println!("{took:?}: {words}");
+        // Milliseconds in a release build. The limit is wide for a busy machine: without the bounds it takes hours.
+        assert!(took.as_secs() < 5, "{words}: {took:?}");
     }
 }
 
