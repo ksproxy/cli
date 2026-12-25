@@ -2,6 +2,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use serde_json::Value;
 
 pub fn text(value: &Value) -> &str {
@@ -113,7 +117,7 @@ pub struct Scratch {
 
 impl Scratch {
     pub fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ksp-data-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-data-{}-{name}", tmp_names::tag()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let real = std::fs::canonicalize(&dir).expect("its real path");
@@ -128,7 +132,7 @@ impl Scratch {
         // In /tmp, as the temporary folder of a Mac is too long for the recorded lengths; and the real folder, whose
         // length is what counts, as /tmp of a Mac is a link to /private/tmp.
         let tmp = std::fs::canonicalize("/tmp").expect("/tmp");
-        let mut name = format!("k{}-{n}-", std::process::id());
+        let mut name = format!("k{}-{n}-", tmp_names::tag());
         let short = length.saturating_sub(tmp.as_os_str().len() + 1 + name.len());
         name.push_str(&"x".repeat(short));
         let dir = tmp.join(name);

@@ -1,6 +1,10 @@
 //! The brokered calls of test/hidden-forms.test.js (redis and mongodb), through ksp-agent: the escaped redis password
 //! and the decoded mongodb password are hidden before any cut, so that a piece of one is never shown.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "../../http/tests/brokered_common/mod.rs"]
 mod brokered_common;
 use brokered_common::{State, answer, answer_within};
@@ -186,7 +190,7 @@ async fn the_decoded_mongodb_password_past_a_limit_is_never_shown_in_part() {
     const PASSWORD: &str = "Pa55%2Fw0rd-FORMS-UNMISTAKABLE-7f3e";
     const DECODED: &str = "Pa55/w0rd-FORMS-UNMISTAKABLE-7f3e";
     let state = State::new("mongodb");
-    let folder = std::env::temp_dir().join(format!("ksp-brokered-mongosh-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksp-brokered-mongosh-{}", tmp_names::tag()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let at = |name: &str| folder.join(name).to_str().expect("UTF-8").to_owned();
     // The stand-in for mongosh. Its mode file says "repeat N": N times x, then the decoded password over and over, far
