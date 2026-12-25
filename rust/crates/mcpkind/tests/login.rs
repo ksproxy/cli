@@ -1,6 +1,10 @@
 //! The cases of test/mcp-login.test.js: the login of a browser login, its store, its renewals and their lock, against
 //! the stand-ins of an authorization server and of an MCP server on loopback, with a stand-in of the store in memory.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common {
     pub mod auth;
     pub mod http;
@@ -50,7 +54,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let name = format!(
             "ksp-login-t-{}-{}",
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let path = std::env::temp_dir().join(name);

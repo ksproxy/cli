@@ -1,6 +1,10 @@
 //! The cases of test/browser-login.test.js: steps 3 to 7 of the browser login against the stand-in of an authorization
 //! server, all on loopback. The browser is played by the test: no test starts a program that opens one.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common {
     pub mod auth;
     pub mod http;
@@ -288,7 +292,7 @@ fn state_env() -> (Env, StateDir) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "ksp-browser-{}-{}",
-        std::process::id(),
+        tmp_names::tag(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     );
     let path = std::env::temp_dir().join(name);
