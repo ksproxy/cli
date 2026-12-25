@@ -244,9 +244,10 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 
 /// Starts one program while no other one is being started: `spawn` is the call of the standard library or of tokio,
 /// which returns once the program runs its own file, or failed to. Until then the child holds the pipes that were open
-/// when it was forked, those of a neighbour too, whose output would not end; a Mac can take long over it. A child that
-/// hangs before that, as with a program or a folder on a dead network share, holds up every other start and
-/// `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
+/// when it was forked, those of a neighbour too, whose output would not end; a Mac can take long over it. On Linux
+/// `posix_spawn` returns before the child has closed its CLOEXEC descriptors, so another child can still hold one for a
+/// moment after the spawn returns. A child that hangs before that, as with a program or a folder on a dead network share,
+/// holds up every other start and `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
 pub fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T {
     let _no_other = lock(&SPAWNING);
     spawn()
