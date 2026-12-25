@@ -4,6 +4,10 @@
 //!
 //! The calls are in tests/data/spans-corpus.jsonl.gz, written by the JavaScript (tests/data/make-spans-corpus.mjs).
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::sync::OnceLock;
@@ -60,7 +64,7 @@ fn folders(base: &str) -> Env {
 }
 
 fn load() -> Corpus {
-    let dir = std::env::temp_dir().join(format!("ksp-spans-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-spans-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).expect("a folder");
     let base = std::fs::canonicalize(&dir).expect("its real path");
