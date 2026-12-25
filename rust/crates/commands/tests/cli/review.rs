@@ -1,7 +1,6 @@
 //! The points of the review of the part commands.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ksp_base::traits::Boxed;
 use ksp_commands::run_with;
@@ -149,12 +148,12 @@ async fn sigint_in_the_picker_of_portforward_ends_it() {
     let words = vec!["portforward".to_owned()];
     let env = w.env.clone();
     let done = tokio::spawn(async move { run_with(words, env, made).await });
-    // The command listens before it asks.
-    for _ in 0..50 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    // One that comes before the command listens is lost: it is sent until the command ends.
+    until("the end", || {
         signals.send(Signal::Interrupt);
-    }
-    until("the end", || done.is_finished()).await;
+        done.is_finished()
+    })
+    .await;
     assert_eq!(done.await.unwrap(), 130);
     assert!(!w.exists("st"));
 }

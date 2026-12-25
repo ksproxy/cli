@@ -1243,9 +1243,7 @@ async fn each_project_lists_and_routes_only_its_own_tools_through_the_listener()
         let env = ksp_base::paths::with_project(&world.env, Some(project));
         sessions.push(started(&env, real_kinds(), |_| {}).await);
     }
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let port = taken.local_addr().expect("a port").port();
-    drop(taken);
+    let port = crate::ports::free_port();
     let out = Arc::new(Keep {
         tty: true,
         ..Keep::default()

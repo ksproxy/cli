@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 mod common;
-use common::diff_kinds;
+use common::{diff_kinds, only_one_in};
 
 const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
@@ -200,6 +200,7 @@ async fn call(kinds: &Kinds, env: &Env, platform: &str, one: &Value) -> (String,
 async fn random_calls_answer_as_node() {
     // One test, as both use the folder of make.mjs. Each recording is that of Node under the platform it names, so
     // both run on each machine.
+    let _folder = only_one_in(W);
     match std::env::var("KSP_DIFF") {
         Ok(file) => {
             compare(

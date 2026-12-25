@@ -2,9 +2,10 @@
 //! nothing of the agent's side uses this file.
 
 use crate::unix::{Incoming, NoLine, PIECE, Private, Server, gone, hang_up};
-use ksp_base::traits::{Boxed, Stop};
+use ksp_base::traits::{Boxed, Stop, stopped};
 use ksp_base::{checks, js};
 use serde_json::json;
+use std::io::{Read, Write};
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -73,13 +74,14 @@ impl Message {
 
 /// Sends messages to the client of one request.
 #[derive(Clone)]
-pub struct ControlSend(mpsc::UnboundedSender<String>);
+pub struct ControlSend(mpsc::UnboundedSender<String>, Stop);
 
 impl ControlSend {
-    /// False when the message was not sent: it is over the limit, or the client is gone. It never waits.
+    /// False when the message was not sent: it is over the limit, the client is gone or the server closes. It never
+    /// waits. What was taken is written also when the server closes right after.
     pub fn send(&self, message: &Message) -> bool {
         let line = message.line();
-        line.len() <= MAX_CONTROL_LINE_BYTES && self.0.send(line).is_ok()
+        !*self.1.borrow() && line.len() <= MAX_CONTROL_LINE_BYTES && self.0.send(line).is_ok()
     }
 }
 
@@ -95,34 +97,57 @@ fn request_name(line: &str) -> Option<String> {
     checks::is_target_name(name).then(|| name.to_owned())
 }
 
-// One connection: one request line within the time limit, then the messages of the handler. What follows the first line
-// is ignored. The connection ends once all is written; a client that does not read is dropped `limit` after the end.
+// One connection, until all is written or the server closes. At a close what was taken for the client is still written,
+// as Node has written it by then.
 async fn serve(mut stream: UnixStream, handle: Handle, stop: Stop, limit: Duration) {
+    let (send, mut lines) = mpsc::unbounded_channel();
+    let mut out = Vec::new();
+    let send = ControlSend(send, stop.clone());
+    let all_written = tokio::select! {
+        biased;
+        () = stopped(stop.clone()) => None,
+        all = converse(&mut stream, handle, send, stop, limit, &mut lines, &mut out) => Some(all),
+    };
+    match all_written {
+        Some(true) => hang_up(stream).await,
+        Some(false) => {}
+        None => write_at_close(stream, lines, out),
+    }
+}
+
+// One request line within the time limit, then the messages of the handler. What follows the first line is ignored.
+// True once all is written; a client that does not read is dropped `limit` after the end.
+async fn converse(
+    stream: &mut UnixStream,
+    handle: Handle,
+    send: ControlSend,
+    stop: Stop,
+    limit: Duration,
+    lines: &mut mpsc::UnboundedReceiver<String>,
+    out: &mut Vec<u8>,
+) -> bool {
     let (mut incoming, mut buffer) = (Incoming::default(), vec![0; PIECE]);
     let reading = incoming.line(
-        &mut stream,
+        stream,
         &mut buffer,
         MAX_CONTROL_REQUEST_BYTES,
         MAX_CONTROL_REQUEST_BYTES,
     );
     let name = match tokio::time::timeout(limit, reading).await {
-        Err(_) | Ok(Err(NoLine::Ended)) => return,
+        Err(_) | Ok(Err(NoLine::Ended)) => return false,
         Ok(Err(NoLine::TooLong)) => None,
         Ok(Ok(line)) => request_name(&line),
     };
     // The handler has a task of its own: it goes on when its client leaves and when the server closes.
-    let (send, mut lines) = mpsc::unbounded_channel();
     let mut work = tokio::spawn(async move {
         match name {
-            Some(name) => handle(name, ControlSend(send), stop).await,
+            Some(name) => handle(name, send, stop).await,
             None => {
-                let refusal = Message::Error("the request could not be read".into());
-                ControlSend(send).send(&refusal);
+                send.send(&Message::Error("the request could not be read".into()));
             }
         }
     });
     let (mut reader, mut writer) = stream.split();
-    let mut out = Vec::new();
     // Whether the handler ended, and every line that it sent was taken.
     let (mut ended, mut drained, mut failed) = (false, false, false);
     let mut late = pin!(tokio::time::sleep(limit));
@@ -139,27 +164,47 @@ async fn serve(mut stream: UnixStream, handle: Handle, stop: Stop, limit: Durati
                 (ended, failed) = (true, done.is_err());
                 late.as_mut().reset(tokio::time::Instant::now() + limit);
             }
-            wrote = writer.write(&out), if !out.is_empty() => {
+            wrote = writer.write(out), if !out.is_empty() => {
                 let Ok(count @ 1..) = wrote else {
-                    return;
+                    return false;
                 };
                 out.drain(..count);
             }
-            () = &mut late, if ended => return,
+            () = &mut late, if ended => return false,
             // A client that ends its side ends the connection: later messages are not sent, as `send` says.
-            () = gone(&mut reader), if !ended => return,
+            () = gone(&mut reader), if !ended => return false,
         }
         if ended && drained && std::mem::take(&mut failed) {
             out.extend_from_slice(Message::End(false).line().as_bytes());
         }
     }
-    hang_up(stream).await;
+    true
+}
+
+// Writes what the socket takes at once and closes: what it has no room for is lost, as at the close of Node.
+fn write_at_close(stream: UnixStream, mut lines: mpsc::UnboundedReceiver<String>, mut out: Vec<u8>) {
+    lines.close();
+    while let Ok(line) = lines.try_recv() {
+        out.extend_from_slice(line.as_bytes());
+    }
+    // As a plain socket, which does not wait either: it is asked without the word of the runtime that it has room.
+    let Ok(mut stream) = stream.into_std() else {
+        return;
+    };
+    let mut rest = out.as_slice();
+    while let Ok(count @ 1..) = stream.write(rest) {
+        rest = rest.get(count..).unwrap_or_default();
+    }
+    // What is unread at the close would break the connection for a client that did not read its answer yet.
+    let mut buffer = [0; 4096];
+    while stream.read(&mut buffer).is_ok_and(|read| read > 0) {}
 }
 
 async fn finish(listening: Private, mut open: JoinSet<()>, stop: watch::Sender<bool>) {
     stop.send(true).ok();
     drop(listening);
-    open.shutdown().await;
+    // Each connection ends at the stop, without waiting for its client.
+    while open.join_next().await.is_some() {}
 }
 
 /// The server of the control socket. Its drop ends it as `close` does, without waiting.

@@ -10,6 +10,11 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+// One copy for each test file that asks for a port: the locks keep them apart.
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../../start/tests/support/ports.rs"]
+mod ports;
+
 const MODULE: &str = "kinds.engines.http";
 
 /// What a server does after it read a request.
@@ -303,10 +308,7 @@ async fn a_reply_that_is_no_answer_counts_as_no_reply() {
     assert_eq!(answer(&sent), NO_REPLY);
     assert_eq!(sent.reason, Some("the connection was closed by the other side"));
 
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let port = ports::free_port();
     let sent = run(&options(port), get()).await;
     assert_eq!(answer(&sent), NO_REPLY);
     assert_eq!(sent.reason, Some("the connection was refused"));

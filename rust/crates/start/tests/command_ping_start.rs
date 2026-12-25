@@ -79,6 +79,18 @@ impl Shop {
         text.lines().map(str::to_owned).collect()
     }
 
+    /// When the runs were that left a file `at.PID`, the first first.
+    fn times(&self) -> Vec<std::time::SystemTime> {
+        let files = std::fs::read_dir(&self.dir).expect("the folder");
+        let mut times: Vec<_> = files
+            .filter_map(Result::ok)
+            .filter(|file| file.file_name().to_string_lossy().starts_with("at."))
+            .filter_map(|file| file.metadata().ok()?.modified().ok())
+            .collect();
+        times.sort();
+        times
+    }
+
     fn clear(&self) {
         std::fs::remove_file(format!("{}/runs", self.dir)).ok();
     }
@@ -262,12 +274,16 @@ async fn a_target_without_ping_runs_nothing() {
 async fn the_ping_is_asked_at_ping_every_not_at_the_health_round() {
     let mut shop = shop(json!({}));
     shop.world.env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
+    // Each run leaves a file of its own, whose time is that of the run.
+    shop.mode(": > \"$dir/at.$$\"");
     // Every 5 seconds of 400 ms: due after 2 s.
     let running = shop.launch(400);
     running.ready().await;
-    wait(1200).await;
-    assert_eq!(shop.runs().len(), 1);
-    until("the ping of the timer", || shop.runs().len() >= 2).await;
+    until("the ping of the timer", || shop.times().len() >= 2).await;
+    let times = shop.times();
+    let between = times[1].duration_since(times[0]).expect("the second run is later");
+    // At the round it would have come after 200 ms. A slow machine makes it later, never earlier.
+    assert!(between >= Duration::from_millis(1800), "{between:?}");
     assert_eq!(running.stop().await.0, Ok(0));
 }
 
@@ -316,11 +332,18 @@ async fn after_three_reconnects_one_timer_pings_the_target() {
     for _ in 0..3 {
         assert!(shop.reconnect().await.0);
     }
+    let began = Instant::now();
     shop.clear();
-    // One timer of 500 ms gives at most 5 pings in 2.4 seconds; four timers would give about 16.
+    // One timer of 500 ms gives a ping in each 500 ms that went by, and one more; four timers would give four times as
+    // many. A busy machine takes longer than asked, so the time that went by is measured.
     wait(2400).await;
+    until("a ping", || !shop.runs().is_empty()).await;
     let count = shop.runs().len();
-    assert!((1..=6).contains(&count), "{count} pings");
+    let most = began.elapsed().as_millis() / 500 + 2;
+    assert!(
+        u128::try_from(count).expect("a count") <= most,
+        "{count} pings, at most {most}"
+    );
     assert_eq!(running.stop().await.0, Ok(0));
 }
 

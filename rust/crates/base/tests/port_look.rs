@@ -6,10 +6,14 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
+
 #[test]
 fn a_free_port_stays_free_while_programs_start() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
+    // A port that no other test of this machine gets: the look below is for one that nothing holds.
+    let port = ports::free_port();
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
     assert!(started::port_is_held(port));
     drop(listener);
     let env = Env::from([("PATH".into(), "/usr/bin:/bin".into())]);

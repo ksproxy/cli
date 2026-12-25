@@ -63,6 +63,12 @@ async fn connect(socket: &str, text: &str) -> UnixStream {
     stream
 }
 
+async fn rest_of(stream: &mut UnixStream) -> String {
+    let mut got = Vec::new();
+    stream.read_to_end(&mut got).await.ok();
+    String::from_utf8(got).unwrap()
+}
+
 async fn raw(socket: &str, text: &str) -> String {
     let mut got = String::new();
     connect(socket, text).await.read_to_string(&mut got).await.ok();
@@ -293,6 +299,35 @@ async fn a_close_tells_the_handler_and_drops_the_connection() {
     assert!(names_in(&world.dir.0).is_empty());
     assert_eq!(told.recv().await, Some("ended"));
     assert_eq!(ask(&world.socket).await, (Asked::Refused, vec![]));
+}
+
+// Node writes a message at once, so the close that comes right after it takes nothing back: the wait of a reconnect
+// reaches its command also when the stop comes before the task of the connection ran again.
+#[tokio::test]
+async fn a_message_that_was_taken_before_a_close_reaches_the_client() {
+    let (give, mut taken) = mpsc::unbounded_channel();
+    let world = serve(move |_, send, stop| {
+        let give = give.clone();
+        async move {
+            give.send(send).unwrap();
+            ksp_base::traits::stopped(stop).await;
+        }
+    });
+    let World {
+        dir: _dir,
+        socket,
+        server,
+        ..
+    } = world;
+    let mut client = connect(&socket, ASK).await;
+    let send = taken.recv().await.unwrap();
+    // One thread runs all of this: the drop wakes the server and the send wakes the connection, in this order, and
+    // neither runs before this test waits.
+    drop(server);
+    assert!(send.send(&Message::Wait));
+    assert_eq!(rest_of(&mut client).await, "{\"wait\":\"passphrase\"}\n");
+    // What is sent once the stop is there goes nowhere.
+    assert!(!send.send(&line("too late")));
 }
 
 #[tokio::test]

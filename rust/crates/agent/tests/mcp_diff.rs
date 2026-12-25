@@ -17,7 +17,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, ReadBuf};
 
 mod common;
-use common::{diff_kinds, recorded_kinds};
+use common::{diff_kinds, only_one_in, recorded_kinds};
 
 const NO_KEY: fn(&ksp_base::Env) -> Option<String> = |_| None;
 
@@ -321,6 +321,7 @@ fn difference(got: &[&str], want: &[&str]) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn random_request_lines_are_answered_as_node() {
     // One test, as both use the folder of make.mjs.
+    let _folder = only_one_in(W);
     match std::env::var("KSP_LINES") {
         Ok(file) => compare(&file).await,
         Err(_) => {

@@ -17,11 +17,16 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{sleep, timeout};
 
 mod common;
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
+#[path = "../../start/tests/support/room.rs"]
+mod room;
 #[path = "common/tunnels.rs"]
 mod tunnels;
 #[path = "common/world.rs"]
 mod world;
-use tunnels::{LINGER, Service, all_gone, last_call, many_bytes, pids, streams, words};
+use ports::Listening;
+use tunnels::{LINGER, Service, all_gone, last_call, many_bytes, pids, words};
 use world::{Fake, Soon, env_of, until, without_shell};
 
 #[test]
@@ -477,15 +482,10 @@ async fn is_closed(socket: &mut TcpStream) {
         .expect("the end of the connection");
 }
 
-/// Waits until nothing answers at the port: another program can have it for a moment, and a drop closes it a little later.
-async fn is_shut(port: u16) {
-    for _ in 0..1000 {
-        if TcpStream::connect((HOST, port)).soon().await.is_err() {
-            return;
-        }
-        sleep(Duration::from_millis(10)).await;
-    }
-    panic!("port {port} still answers");
+/// Waits until the listening socket is closed, which a drop does a little later. Not until nothing answers at its port:
+/// the system can give that to another test at once.
+async fn is_shut(listened: Listening) {
+    until("the port to be closed", || listened.is_shut()).await;
 }
 
 async fn says(socket: &mut TcpStream, text: &str) {
@@ -544,6 +544,7 @@ async fn a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close(
         others.push(client(&listener).soon().await);
     }
     until("three connections", || service.open() == 3).await;
+    let listened = Listening::at(listener.port());
     let closing = tokio::spawn(listener.close());
     says(&mut others[0], "x").soon().await;
     assert!(!closing.is_finished(), "it waits for the hold");
@@ -554,7 +555,7 @@ async fn a_mebibyte_passes_through_the_port_and_nothing_is_left_after_the_close(
     for other in &mut others {
         is_closed(other).soon().await;
     }
-    is_shut(listener.port()).await;
+    is_shut(listened).await;
     listener.close().soon().await;
 }
 
@@ -722,14 +723,14 @@ async fn a_port_that_is_dropped_leaves_nothing() {
     let service = Service::echo().soon().await;
     let fake = streams(Some(&service), &[]);
     let listener = listener(&fake).soon().await;
-    let port = listener.port();
+    let listened = Listening::at(listener.port());
     let hold = listener.hold();
     let mut socket = client(&listener).soon().await;
     says(&mut socket, "ping").soon().await;
     drop(listener);
     is_closed(&mut socket).soon().await;
     until("the end of the ssh", || all_gone(&fake)).await;
-    is_shut(port).await;
+    is_shut(listened).await;
     drop(hold);
 }
 
@@ -936,8 +937,18 @@ impl AsyncWrite for Pod {
     }
 }
 
+// Descriptors kept free for each test that runs, under a low limit of open files.
+const EACH: u64 = 128;
+
+// As `tunnels::streams`, once this test has its place.
+fn streams(service: Option<&Service>, settings: &[(&str, &str)]) -> Fake {
+    room::take(EACH);
+    tunnels::streams(service, settings)
+}
+
 /// A port whose streams end in this process: the other side of each, and what is behind it.
 async fn pods() -> (Listener, mpsc::UnboundedReceiver<(DuplexStream, Arc<Far>)>) {
+    room::take(EACH);
     let (give, given) = mpsc::unbounded_channel();
     let connect = move || {
         let (near, other) = tokio::io::duplex(4096);

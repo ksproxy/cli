@@ -12,6 +12,9 @@ use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
+#[path = "../../../../start/tests/support/ports.rs"]
+mod ports;
+
 const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 const PONG: &str = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
 const CALL: &str = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call"}"#;
@@ -140,6 +143,13 @@ impl World {
         Listener::start(self.options(limits)).await.unwrap()
     }
 
+    // For a test that asks after the end whether the port refuses: no other test gets this one.
+    async fn start_claimed(&self, limits: Limits) -> Listener {
+        let mut options = self.options(limits);
+        options.addresses = vec![address("127.0.0.1", ports::free_port())];
+        Listener::start(options).await.unwrap()
+    }
+
     fn token(&self) -> Token {
         new_token(&self.env, time::now_ms()).unwrap()
     }
@@ -158,7 +168,7 @@ async fn until(what: &str, done: impl FnMut() -> bool) {
     tokio::task::block_in_place(|| wait_for(what, done));
 }
 
-// Nothing listens on the port any more. Another test may have been given it meanwhile, and lets it go again.
+// Nothing listens on the port any more. It is one of `claimed`, so that no other test gets it.
 async fn refuses(port: u16) {
     until("the port to be closed", || {
         TcpStream::connect(("127.0.0.1", port)).is_err()
@@ -580,7 +590,7 @@ async fn listen_json_shows_the_clients_and_goes_at_the_close() {
     let world = world();
     let token = world.token();
     let listener = world
-        .start(Limits {
+        .start_claimed(Limits {
             listen_write: ms(20),
             ..Limits::default()
         })
@@ -996,7 +1006,7 @@ async fn a_listener_that_is_dropped_ends() {
     let world = world();
     let token = world.token();
     let listener = world
-        .start(Limits {
+        .start_claimed(Limits {
             close_wait: ms(50),
             ..Limits::default()
         })

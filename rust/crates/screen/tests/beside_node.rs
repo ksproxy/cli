@@ -287,7 +287,9 @@ fn a_resize_while_calls_run() {
         run.until("default  …");
         run.picture("narrow");
         run.session.resize(100, 24);
-        run.until("following");
+        // The narrow drawing ends in "following" too: these words are only of a new one. A key before it would be
+        // answered at the old width, which cuts "CLOSING" off.
+        run.until("t hide table  q quit");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });

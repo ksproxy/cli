@@ -70,8 +70,9 @@ async fn echo(mut socket: TcpStream) {
 
 async fn ping(port: u16) -> Vec<u8> {
     let mut client = TcpStream::connect((HOST, port)).await.unwrap();
-    client.write_all(b"ping").await.unwrap();
-    client.shutdown().await.unwrap();
+    // The relay may close before all is written.
+    client.write_all(b"ping").await.ok();
+    client.shutdown().await.ok();
     let mut answer = Vec::new();
     client.read_to_end(&mut answer).await.ok();
     answer
@@ -292,8 +293,15 @@ async fn at_most_sixteen_connections_are_open_at_once_and_any_other_is_closed_at
     }
     assert_eq!(ping(relay.port()).await, b"");
     held.pop();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(ping(relay.port()).await, b"pong ping");
+    // The place is free once the relay saw the end of that connection; until then it closes each new one at once.
+    let again = async {
+        while ping(relay.port()).await != b"pong ping" {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), again)
+        .await
+        .expect("a place is free again");
 }
 
 #[tokio::test]

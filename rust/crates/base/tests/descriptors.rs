@@ -19,18 +19,20 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 fn a_program_gets_none_of_thousands_of_descriptors() {
     let _turn = turn();
     let (from, _to) = std::io::pipe().unwrap();
+    // 3,000, or as many as the limit of this run has room for beside what is open already.
     // SAFETY: getrlimit writes one rlimit, and setrlimit reads it.
-    unsafe {
+    let count = unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit), 0);
         if limit.rlim_cur < 4096 {
             limit.rlim_cur = limit.rlim_max.min(4096);
             assert_eq!(libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit), 0);
         }
-    }
+        i32::try_from(limit.rlim_cur.saturating_sub(100).min(3000)).unwrap()
+    };
     // SAFETY: F_DUPFD and F_DUPFD_CLOEXEC make a descriptor of an open one.
     let copy = |how: libc::c_int| unsafe { libc::fcntl(from.as_raw_fd(), how, 3) };
-    let mut many: Vec<i32> = (0..3000).map(|_| copy(libc::F_DUPFD_CLOEXEC)).collect();
+    let mut many: Vec<i32> = (0..count).map(|_| copy(libc::F_DUPFD_CLOEXEC)).collect();
     // The last one, above all of them, without the mark.
     let top = copy(libc::F_DUPFD);
     many.push(top);
@@ -42,7 +44,7 @@ fn a_program_gets_none_of_thousands_of_descriptors() {
         // SAFETY: made above, and nothing else holds it.
         unsafe { libc::close(*descriptor) };
     }
-    assert!(many.iter().all(|&descriptor| descriptor >= 0) && top > 3000, "{top}");
+    assert!(many.iter().all(|&descriptor| descriptor >= 0) && top > count, "{top}");
     let seen = String::from_utf8_lossy(&started.unwrap().stdout).into_owned();
     // Without the marks of `keep_inherited_from_programs` Linux hands the unmarked one over, as Node does there.
     if cfg!(target_os = "macos") {

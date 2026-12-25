@@ -12,6 +12,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::free_port;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FAKE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ssh/tests/common/fake-ssh.sh");
 
@@ -58,11 +63,6 @@ fn fake_kubectl() {
         );
         stream.write_all(answer.as_bytes()).ok();
     }
-}
-
-fn free_port() -> u16 {
-    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    taken.local_addr().unwrap().port()
 }
 
 // A world with ssh web1 and the cluster lab behind an ssh tunnel, in the default inventory.

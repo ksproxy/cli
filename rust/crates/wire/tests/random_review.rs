@@ -183,8 +183,18 @@ async fn random_reviews_answer_as_node() {
     );
     // Those that never end their line wait for the time limit, all at once.
     let mut open = tokio::task::JoinSet::new();
+    // Each takes two descriptors here, one at each end; fewer at a time under a low limit of open files.
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes the two numbers.
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+    let at_once = usize::try_from(limit.rlim_cur.saturating_sub(64) / 4)
+        .unwrap_or(usize::MAX)
+        .min(200);
     for line in requests {
-        while open.len() >= 200 {
+        while open.len() >= at_once {
             open.join_next().await.unwrap().unwrap();
         }
         open.spawn(send(socket.clone(), line));

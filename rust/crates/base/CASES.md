@@ -53,7 +53,7 @@ Each test of the JavaScript files that the recorded answers do not cover, and th
 | test/started.test.js | born, and where no born can be read | `started::born_speaks_before_the_start_time` |
 | test/started.test.js | a file that cannot be taken over is left | `started::a_list_that_cannot_be_taken_over_is_left_with_its_programs`; it shows nothing as root, so it ends at once there |
 | test/started.test.js | a helper that ps cannot list; when ps cannot tell | `started::a_helper_that_ps_cannot_list_is_not_said`, `started::without_a_ps_nothing_is_ended` |
-| test/started.test.js | the one that removes the old list has it | not written: the removal would have to succeed and fail at once |
+| test/started.test.js | the one that removes the old list has it | `started::the_one_that_removes_the_old_list_has_it` (Linux: a lease on the old list holds the clean-up between its read and its removal) |
 | test/started.test.js | run of exec lists the group | `exec` tests |
 | test/started.test.js | tunnel, MCP server, ssh master, kubectl proxies, browser, local target, doctor, portforward, start | for the crates that start those programs |
 | test/exec.test.js | stdout, stderr and the exit code; maxBytes; arguments and no shell; spawn failure; onSpawn | `exec::output_and_the_exit_code_are_captured`, `exec::the_output_is_cut_at_the_limit_and_the_tail_is_kept`, `exec::a_program_that_cannot_start_is_reported`, `exec::on_spawn_gets_the_pid_in_every_mode` |

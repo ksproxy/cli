@@ -631,6 +631,18 @@ fn the_real_parts_are_tested_before_the_parts_as_given() {
     assert_eq!(got, secret("real.env"));
 }
 
+// The processor time that this thread has used.
+fn thread_time() -> std::time::Duration {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: clock_gettime writes the one struct.
+    assert_eq!(
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) },
+        0
+    );
+    let seconds = u64::try_from(time.tv_sec).expect("seconds");
+    std::time::Duration::new(seconds, u32::try_from(time.tv_nsec).expect("nanoseconds"))
+}
+
 #[test]
 fn a_path_of_very_many_parts_is_checked_quickly_and_the_last_part_is_still_tested() {
     // A Mac opens no path of more than 1,023 bytes, Linux of 4,095.
@@ -647,9 +659,11 @@ fn a_path_of_very_many_parts_is_checked_quickly_and_the_last_part_is_still_teste
     let via = base.at(&format!("{half}/b/{}/f.txt", parts(long / 2 - 1)));
     let root = base.at("root");
     let roots = std::slice::from_ref(&root);
-    let started = std::time::Instant::now();
+    // The work of this thread, not the time on the clock: a machine that is busy with other things takes longer.
+    let started = thread_time();
     assert_eq!(base.check(&base.at(&format!("{deep}/f.txt")), roots), None);
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    let took = thread_time() - started;
+    assert!(took.as_secs() < 2, "{took:?}");
     assert_eq!(base.check(&via, roots), None);
     let got = base.check_with(&base.at(&format!("{deep}/.env")), roots, Some(&[]));
     assert_eq!(got, secret(".env"));

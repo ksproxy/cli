@@ -8,13 +8,9 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 
 use ksp_base::exec;
-use web::{Start, World, get, wait};
+use web::{Start, World, get, gone, wait};
 
 const TOOL: &str = r#"{"command":[{"name":"tool","program":"/bin/echo","allow":["hello"]}]}"#;
-
-fn gone(port: u16) -> bool {
-    wait(|| TcpStream::connect(("127.0.0.1", port)).is_err().then_some(())).is_some()
-}
 
 fn until(start: &Start, wanted: &str) {
     wait(|| start.said().contains(wanted).then_some(()))
@@ -35,17 +31,17 @@ fn the_line_of_the_page_comes_before_the_first_target_and_the_page_ends_with_sta
     let picture = get(port, "/api/stream", &key, "\"tool\"");
     assert!(picture.contains("default"), "{picture}");
     start.stop();
-    assert!(gone(port), "the page outlived start");
+    assert!(gone(port, &key), "the page outlived start");
 }
 
 #[test]
 fn an_early_end_ends_the_page() {
     let world = World::new(r#"{"ssh":[{"name":"web1","host":"web1.example.com","allow":["uptime"]}]}"#);
     let mut start = Start::new(&world, &["start", "--all", "--view"]);
-    let (port, _) = start.page();
+    let (port, key) = start.page();
     until(&start, "nothing could be opened");
     assert!(wait(|| start.child.try_wait().unwrap()).is_some_and(|status| status.code() == Some(1)));
-    assert!(gone(port), "the page outlived start");
+    assert!(gone(port, &key), "the page outlived start");
 }
 
 #[test]
@@ -89,14 +85,14 @@ fn children(parent: u32) -> Vec<i32> {
 fn a_page_that_ends_by_itself_is_one_warn_and_start_goes_on() {
     let world = World::new(TOOL);
     let mut start = Start::new(&world, &["start", "--all", "--view"]);
-    let (port, _) = start.page();
+    let (port, key) = start.page();
     until(&start, "1 target: 1 up");
     let pages = children(start.child.id());
     assert_eq!(pages.len(), 1, "the page alone: {pages:?}");
     // SAFETY: the page that the start of this test began.
     unsafe { libc::kill(pages[0], libc::SIGKILL) };
     until(&start, "WARN the web page has ended");
-    assert!(gone(port));
+    assert!(gone(port, &key));
     assert!(start.child.try_wait().unwrap().is_none(), "start runs on");
     start.stop();
     let said = start.said();

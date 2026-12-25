@@ -4,11 +4,19 @@ use ksp_base::{Env, paths};
 use std::fs;
 use std::path::Path;
 
+#[path = "../../start/tests/support/room.rs"]
+pub mod room;
+
+// Descriptors kept free for each test that runs, under a low limit of open files.
+pub const EACH: u64 = 48;
+
 /// A folder of one test, by its real path (`/tmp` is a link on macOS). It is removed when it is dropped.
 pub struct Dir(pub String);
 
 impl Dir {
     pub fn new(name: &str) -> Dir {
+        // Nearly every test that opens sockets makes its folder first.
+        room::take(EACH);
         let root = fs::canonicalize("/tmp").unwrap();
         let dir = format!("{}/kw-{name}-{}", root.display(), paths::random_hex(4).unwrap());
         fs::create_dir(&dir).unwrap();

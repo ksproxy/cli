@@ -482,8 +482,9 @@ async fn a_kubectl_that_cannot_be_started_and_a_log_that_cannot_be_made_are_said
 #[tokio::test]
 async fn a_proxy_that_never_answers_probes_as_fail_and_a_closed_port_too() {
     // A listener that takes the connection and says nothing.
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    let port = listener.local_addr().expect("an address").port();
+    // A port that no other test gets, so that nothing answers there after the listener is gone.
+    let port = free_port();
+    let listener = TcpListener::bind(("127.0.0.1", port)).expect("a port");
     assert_eq!(cluster::probe_version(port, Duration::from_millis(100)).await, "fail");
     drop(listener);
     assert_eq!(cluster::probe_version(port, Duration::from_secs(4)).await, "fail");

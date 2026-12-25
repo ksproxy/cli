@@ -436,12 +436,16 @@ fn a_line_that_only_node_reads_is_a_parse_error() {
 /// A reviewer that never answers; it ends only when the caller leaves.
 struct Silent;
 
+/// Told once the silent reviewer is asked.
+static ASKED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 impl SessionLink for Silent {
     fn call<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, _: CallOptions<'a>) -> Boxed<'a, CallAnswer> {
         Box::pin(std::future::pending())
     }
     fn review<'a>(&'a self, _: &'a str, _: &'a Value, _: Duration, leave: Option<Stop>) -> Boxed<'a, Reviewed> {
         Box::pin(async {
+            ASKED.notify_one();
             ksp_base::traits::stopped(leave.expect("a server on stdin and stdout leaves")).await;
             Reviewed::Not {
                 short: "review not available".to_owned(),
@@ -471,7 +475,7 @@ async fn a_signal_ends_the_wait_for_the_reviewer() {
     client.write_all(line.as_bytes()).await.unwrap();
     let (send, mut signals) = mpsc::unbounded_channel();
     let stop = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        ASKED.notified().await;
         send.send(libc::SIGINT).unwrap();
     };
     let watch = ListWatch::new(Never);

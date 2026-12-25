@@ -12,6 +12,8 @@ pub fn unpack(data: &[u8]) -> String {
     text
 }
 
+mod folder;
+pub use folder::only_one_in;
 mod agent_md_fake;
 pub use agent_md_fake::agent_md_kinds;
 mod world;
