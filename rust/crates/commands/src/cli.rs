@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use ksp_agent::agent_md::{claude_command, mcp_config};
+use ksp_agent::agent_md::{ADD_AGENTS, agent_command, mcp_config};
 use ksp_agent::mcp::SERVER_VERSION;
 use ksp_agent::stdio::Signals;
 use ksp_base::http::{Fetch, NodeFetch};
@@ -264,7 +264,7 @@ pub fn usage(kinds: &Kinds) -> String {
         format!("  check {PROJECT_USAGE}\n{START_INDENT}{checked}\n{START_INDENT}<name> <command...>"),
         format!("{indent}say whether a command would be allowed"),
         format!("  mcp [--project NAME | {ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)"),
-        format!("  mcp-template <claude|json> [--project NAME | {ALL_PROJECTS}]"),
+        format!("  mcp-template <claude|codex|gemini|cline|json> [--project NAME | {ALL_PROJECTS}]"),
         format!("{indent}print the command or the JSON that adds ksproxy to your agent"),
         "  token                                     show when the network token was made, expires and was last used".to_owned(),
         "  token revoke                              revoke the network token at once".to_owned(),
@@ -668,22 +668,23 @@ pub async fn main(argv: &[String], env: Env, host: &Host) -> Result<i32, String>
         "mcp-template" => {
             let mut words = taken.rest.iter().map(String::as_str);
             let agent = words.next();
+            let known = |name: &str| name == "json" || ADD_AGENTS.contains(&name);
             let wrong = match (agent, words.next()) {
-                (Some("claude" | "json"), None) => None,
-                (Some("claude" | "json"), Some(more)) => {
+                (Some(agent), None) if known(agent) => None,
+                (Some(agent), Some(more)) if known(agent) => {
                     Some(format!("unexpected word: {}", text::sanitize_for_terminal(more)))
                 }
                 (Some(agent), _) => Some(format!("unknown agent: {}", text::sanitize_for_terminal(agent))),
                 (None, _) => Some("no agent given".into()),
             };
             if let Some(wrong) = wrong {
-                return Ok(host.usage_error(&format!("{wrong}: use claude or json")));
+                let names = ADD_AGENTS.join(", ");
+                return Ok(host.usage_error(&format!("{wrong}: use {names} or json")));
             }
             let (project, every) = (taken.project(), taken.all_projects);
-            host.out(&if agent == Some("claude") {
-                claude_command(&host.exec_path, None, project, every)
-            } else {
-                js::stringify_pretty(&mcp_config(&host.exec_path, None, project, every))
+            host.out(&match agent {
+                Some("json") | None => js::stringify_pretty(&mcp_config(&host.exec_path, None, project, every)),
+                Some(agent) => agent_command(agent, &host.exec_path, None, project, every),
             });
             Ok(0)
         }

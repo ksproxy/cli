@@ -40,12 +40,28 @@ pub fn shell_word(word: &str) -> String {
     }
 }
 
-/// The command that adds the MCP server to Claude Code; with `every`, the one entry for every project, at user scope.
-pub fn claude_command(node: &str, bin: Option<&str>, project: Option<&str>, every: bool) -> String {
+/// The agent programs with an add command of their own, as `mcp-template` takes their names.
+pub const ADD_AGENTS: [&str; 4] = ["claude", "codex", "gemini", "cline"];
+
+/// The command that adds the MCP server to `agent`, one of `ADD_AGENTS`; with `every`, the one entry for every project.
+/// Claude Code and Gemini CLI add to one folder, so that entry is added at user scope.
+pub fn agent_command(agent: &str, node: &str, bin: Option<&str>, project: Option<&str>, every: bool) -> String {
     let mut words = vec![shell_word(node)];
     words.extend(server_args(bin, project, every).into_iter().map(shell_word));
+    let words = words.join(" ");
     let scope = if every { "-s user " } else { "" };
-    format!("claude mcp add {scope}ksproxy -- {}", words.join(" "))
+    match agent {
+        "codex" => format!("codex mcp add ksproxy -- {words}"),
+        // No -- here: gemini takes every word after the program as its arguments.
+        "gemini" => format!("gemini mcp add {scope}ksproxy {words}"),
+        "cline" => format!("cline mcp add ksproxy --yes -- {words}"),
+        _ => format!("claude mcp add {scope}ksproxy -- {words}"),
+    }
+}
+
+/// The command for Claude Code, which the web page mirrors.
+pub fn claude_command(node: &str, bin: Option<&str>, project: Option<&str>, every: bool) -> String {
+    agent_command("claude", node, bin, project, every)
 }
 
 /// The hint at the end of start.

@@ -252,6 +252,30 @@ async fn mcp_template_claude_prints_one_line() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn mcp_template_codex_gemini_and_cline_print_the_add_command_of_that_program() {
+    let words = "/opt/ksproxy/ksproxy mcp";
+    for (agent, start, user) in [
+        ("codex", "codex mcp add ksproxy --", "codex mcp add ksproxy --"),
+        ("gemini", "gemini mcp add ksproxy", "gemini mcp add -s user ksproxy"),
+        (
+            "cline",
+            "cline mcp add ksproxy --yes --",
+            "cline mcp add ksproxy --yes --",
+        ),
+    ] {
+        said(&template(&[agent]).await, 0, &format!("{start} {words}\n"), "");
+        assert_eq!(
+            template(&[agent, "--project", "shop"]).await.out,
+            format!("{start} {words} --project shop\n")
+        );
+        assert_eq!(
+            template(&[agent, "--all-projects"]).await.out,
+            format!("{user} {words} --all-projects\n")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mcp_template_json_prints_the_object() {
     for (args, more) in [
         (&["json"][..], &[][..]),
@@ -312,14 +336,30 @@ async fn mcp_template_checks_the_project_and_the_agent() {
             &["claude", "--project", "a,b"],
             "a list of projects works only with start",
         ),
-        (&[], "no agent given: use claude or json"),
-        (&["--project", "shop"], "no agent given: use claude or json"),
-        (&["cursor"], "unknown agent: cursor: use claude or json"),
-        (&["\u{1b}[31mred"], "unknown agent: \\u001b[31mred: use claude or json"),
-        (&["claude", "json"], "unexpected word: json: use claude or json"),
+        (&[], "no agent given: use claude, codex, gemini, cline or json"),
+        (
+            &["--project", "shop"],
+            "no agent given: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["cursor"],
+            "unknown agent: cursor: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["\u{1b}[31mred"],
+            "unknown agent: \\u001b[31mred: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["claude", "json"],
+            "unexpected word: json: use claude, codex, gemini, cline or json",
+        ),
+        (
+            &["constructor"],
+            "unknown agent: constructor: use claude, codex, gemini, cline or json",
+        ),
         (
             &["json", "\u{1b}[2Jx"],
-            "unexpected word: \\u001b[2Jx: use claude or json",
+            "unexpected word: \\u001b[2Jx: use claude, codex, gemini, cline or json",
         ),
     ] {
         let ran = template(args).await;
