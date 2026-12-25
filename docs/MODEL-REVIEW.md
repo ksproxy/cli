@@ -5,6 +5,7 @@ Let a model approve a command that no rule matches: when no allow rule matches a
 **Contents**
 
 - [Setting it up](#setting-it-up)
+- [Settings per provider](#settings-per-provider)
 - [How a command is handled](#how-a-command-is-handled)
 - [What is checked before the model is asked](#what-is-checked-before-the-model-is-asked)
 - [What the agent is told](#what-the-agent-is-told)
@@ -73,6 +74,106 @@ Any provider with an OpenAI-compatible chat API works. Review is set per target.
 
 > [!WARNING]
 > TLS is your choice, and a reviewer gets no warning for plain `http`: anyone on the way can read the request and the answer.
+
+## Settings per provider
+
+These settings come from each provider's own documentation. "Not tried" means that no review ran against that provider.
+
+| Provider | `baseUrl` | `model` (example) | Key | Status |
+|---|---|---|---|---|
+| OpenAI (GPT) | `https://api.openai.com/v1` | `gpt-6-luna` | secret `OPENAI_API_KEY` | not tried |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-flash` | secret `DEEPSEEK_API_KEY` | not tried |
+| Llama on Ollama | `http://127.0.0.1:11434/v1` | `llama3.2` | none | not tried |
+| Llama on llama.cpp `llama-server` | `http://127.0.0.1:9931/v1` | `llama` | none | not tried |
+| Llama on LM Studio | `http://127.0.0.1:1234/v1` | `llama` | none | not tried |
+
+Keep the reviewers you need, and name one in each `review`:
+
+```json
+{
+  "reviewers": {
+    "openai": {
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-6-luna",
+      "credentials": { "apiKey": { "from": "secret", "key": "OPENAI_API_KEY" } },
+      "timeoutSeconds": 30
+    },
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "credentials": { "apiKey": { "from": "secret", "key": "DEEPSEEK_API_KEY" } },
+      "timeoutSeconds": 30
+    },
+    "ollama": { "baseUrl": "http://127.0.0.1:11434/v1", "model": "llama3.2", "timeoutSeconds": 60 },
+    "llamacpp": { "baseUrl": "http://127.0.0.1:9931/v1", "model": "llama", "timeoutSeconds": 60 },
+    "lmstudio": { "baseUrl": "http://127.0.0.1:1234/v1", "model": "llama", "timeoutSeconds": 60 }
+  },
+  "targets": {
+    "local": [
+      {
+        "name": "infra",
+        "cwd": "~/projects/infra",
+        "allow": ["git status"],
+        "review": { "reviewer": "ollama", "policy": "read-only", "programs": ["ls", "wc"] }
+      }
+    ]
+  }
+}
+```
+
+### What every provider gets
+
+- **The request:** `model` and two `messages`, sent to `baseUrl` plus `/chat/completions`. You cannot add fields.
+- **The key:** sent as `Authorization: Bearer`, only when the reviewer has `credentials`.
+- **The answer:** ksproxy reads `choices[0].message.content`. It must hold the JSON object that the request asks for.
+- **Time:** a model that thinks first, or that still has to load, can pass the default 10 seconds. `timeoutSeconds` goes up to 60.
+- **Size:** an answer over 65536 bytes is refused. Thinking text that comes with the answer counts too.
+
+### OpenAI and DeepSeek
+
+1. Create an API key on the provider's site.
+2. Remember it, hidden, in your own terminal:
+
+   ```
+   ksproxy secrets set OPENAI_API_KEY
+   ksproxy secrets set DEEPSEEK_API_KEY
+   ```
+
+- **Model names:** they change. Check the provider's model list.
+
+### Llama on your own computer
+
+Start one of these servers, then start ksproxy.
+
+**Ollama:**
+
+```
+ollama pull llama3.2
+ollama serve
+```
+
+- **Already running:** if Ollama runs as a service or an app, you do not need `ollama serve`.
+
+**llama.cpp:**
+
+```
+llama-server -hf bartowski/Llama-3.2-1B-Instruct-GGUF:Q4_K_M
+```
+
+- **Port:** current builds listen on 9931. Use the port that your server shows.
+- **Model name:** a server started with one model answers to any name.
+
+**LM Studio:**
+
+```
+lms get llama-3.1-8b
+lms load <model key> --identifier llama
+lms server start --port 1234
+```
+
+- **Model key:** `lms ls` lists the keys of your models.
+
+If you turn on a key in llama.cpp or LM Studio, add `credentials` to that reviewer.
 
 ## How a command is handled
 
