@@ -312,7 +312,7 @@ async fn all_opens_each_port_for_yourself_logs_each_open_and_close_and_leaves_no
     }
     assert_eq!(w.folders(), Vec::<String>::new());
     for port in &w.ports {
-        assert!(TcpStream::connect(("127.0.0.1", *port)).is_err(), "{port}");
+        crate::ports::once_closed(*port);
     }
     let log = w.run(&["log", "-n", "20"]).await;
     let pid = std::process::id();
@@ -528,7 +528,7 @@ async fn ctrl_c_while_a_route_opens_ends_at_once_with_0_and_opens_no_other_proje
     assert_eq!((code, out.as_str()), (0, ""), "{err}");
     assert!(err.contains("Ctrl-C\n") && err.ends_with("0 ports closed\n"), "{err}");
     assert!(!err.contains("ops-db"), "{err}");
-    assert!(TcpStream::connect(("127.0.0.1", w.ports[0])).is_err());
+    crate::ports::once_closed(w.ports[0]);
     assert_eq!(w.entries(), Vec::<String>::new());
     assert_eq!(w.folders(), Vec::<String>::new());
 }
