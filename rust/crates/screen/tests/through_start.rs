@@ -225,6 +225,7 @@ fn run_with(world: &World, kinds: Kinds, adjust: impl FnOnce(&mut Host)) -> Runn
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io, input, signals.clone());
@@ -426,6 +427,7 @@ async fn the_screen_closes_and_drops_without_a_start() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     // A line of a program before the screen shows is one of the normal screen.
@@ -775,6 +777,7 @@ async fn a_sigterm_alone_ends_no_question_of_the_screens_terminal() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     let asks = screen.terminal();

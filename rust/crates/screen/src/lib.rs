@@ -44,6 +44,7 @@ use crate::view::{
 
 pub mod boxes;
 pub mod connect;
+pub mod history;
 pub mod keys;
 pub mod places;
 pub mod state;
@@ -77,6 +78,8 @@ pub struct ScreenOptions {
     pub several: bool,
     /// The flags with which `expose` serves those projects.
     pub serves: String,
+    /// `-v`: the earlier rows of the key h keep their texts.
+    pub verbose: bool,
     /// The kinds of target, for the box of a row of the log.
     pub kinds: Arc<Kinds>,
 }
@@ -118,6 +121,7 @@ struct Parts {
     label: String,
     several: bool,
     serves: String,
+    verbose: bool,
 }
 
 type Write = Arc<dyn Fn(String, String) -> Boxed<'static, Result<(), String>> + Send + Sync>;
@@ -195,6 +199,9 @@ struct Core {
     kinds: Arc<Kinds>,
     several: bool,
     serves: String,
+    // Port of 0.30.0: read by the key h.
+    #[allow(dead_code)]
+    verbose: bool,
     wake: Arc<Notify>,
     // One block of questions at a time, as the real terminal holds it.
     turn: Arc<tokio::sync::Mutex<()>>,
@@ -1359,6 +1366,7 @@ impl Screen {
             label,
             several,
             serves,
+            verbose,
             kinds,
         } = options;
         let origin = Instant::now();
@@ -1374,6 +1382,7 @@ impl Screen {
             label,
             several,
             serves,
+            verbose,
         };
         let mut rows = None;
         let mut screen = Screen::assemble(parts, |observe| {
@@ -1426,6 +1435,7 @@ impl Screen {
             kinds: parts.kinds,
             several: parts.several,
             serves: parts.serves,
+            verbose: parts.verbose,
             wake: Arc::default(),
             turn: Arc::default(),
         });

@@ -193,6 +193,7 @@ impl Setup {
                 label: "default".into(),
                 several: false,
                 serves: "--all".into(),
+                verbose: false,
             },
             |_| (Box::new(rows.clone()), real.clone()),
         );
@@ -1034,6 +1035,7 @@ fn the_rows_tell_the_screen_of_each_row() {
             label: "default".into(),
             several: false,
             serves: "--all".into(),
+            verbose: false,
         },
         |observe| {
             *lock(&into) = Some(observe);

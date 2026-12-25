@@ -182,6 +182,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     screen.open().expect("open");
@@ -271,6 +272,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io, input, signals.clone());

@@ -517,6 +517,7 @@ async fn start_command(host: &Host, taken: &Taken, env: &Env) -> Result<i32, Str
             label,
             several,
             serves: expose_all_flags(taken),
+            verbose: parsed.verbose,
             kinds: host.kinds.clone(),
         }))
     });

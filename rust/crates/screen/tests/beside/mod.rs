@@ -73,6 +73,7 @@ async fn program(every_project: bool, env: Env) -> i32 {
         label: label.to_owned(),
         several: every_project,
         serves: serves.to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io.clone(), input, signals);

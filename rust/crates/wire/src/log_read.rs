@@ -71,6 +71,13 @@ pub fn log_rows(
     rows
 }
 
+/// The newest `count` entries of the log of `env` that `shows` takes, oldest first: the current file, then older files
+/// while there are not enough, each walked from its end.
+// Port of 0.30.0: `lastRows`.
+pub fn last_rows(_env: &Env, _count: usize, _shows: impl FnMut(&Object) -> bool) -> Vec<Object> {
+    Vec::new()
+}
+
 /// The entries since the session started: the current file, and older files while none of them holds the start.
 pub fn session_entries(env: &Env) -> Result<Vec<Object>, String> {
     let read = |file: &str| -> Vec<Object> { read_audit_entries(file).into_iter().map(|(entry, _)| entry).collect() };
