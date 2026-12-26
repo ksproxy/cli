@@ -13,6 +13,7 @@ import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';
 import { rowRe } from './start-rows.js';
+import { tempDir } from './temp.js';
 import { entry } from './tunnel-helpers.js';
 
 // The saved password (passwordEnv) of the tunnels, through test/fixtures/fake-ssh.js, which asks every -M through
@@ -664,4 +665,62 @@ test('a secret shared by a reviewer and a port forward: start and doctor name th
   await main(['doctor'], w.env, { process: proc, vault: storeVault(null) });
   assert.match(proc.stdout.text, /fwd +orders +FAIL +credentials\.password: secrets PW is not set/);
   assert.doesNotMatch(proc.stdout.text, /apiKey: secrets PW is not set[^\n]*orders|orders +FAIL +credentials\.apiKey/);
+});
+
+// A secret that a reviewer shares with a port forward or its cluster: start, reconnect and doctor each name the field of
+// the place that the line is about.
+const freePort = () => new Promise((resolve) => {
+  const probe = net.createServer().listen(0, '127.0.0.1', () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
+const SHARED = { from: 'secret', key: 'PW' };
+
+async function namedByAll(portforwards, name, field) {
+  const w = await world({ targets: [entry('a', { host: 'bastion2' })], portforwards, value: null });
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const reviewers = { main: { baseUrl: 'https://api.example.com/v1', model: 'm', credentials: { apiKey: SHARED } } };
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), reviewers }));
+  const row = new RegExp(`(^|: )${field.replaceAll('.', '\\.')}: secrets PW is not set; run ksproxy secrets set PW`);
+  const run = await begin(w, { vault: storeVault(null) });
+  assert.match(said(w, 'target_skipped', name), row, 'start');
+  await waitFor(() => fs.existsSync(w.controlSocket), 20000, 'the control socket');
+  const messages = [];
+  await askControl(w.controlSocket, name, (message) => messages.push(message));
+  assert.match(messages.map((one) => one.line ?? one.error ?? '').join('\n'), new RegExp(`SKIPPED .*${field.replaceAll('.', '\\.')}: secrets PW`), 'reconnect');
+  run.proc.emit('SIGINT');
+  await run.done;
+  const proc = fakeProcess();
+  await main(['doctor'], w.env, { process: proc, vault: storeVault(null) });
+  assert.match(proc.stdout.text, new RegExp(`fwd +${name} +FAIL .*${field.replaceAll('.', '\\.')}: secrets PW`), 'doctor');
+}
+
+test('a shared secret of a port forward: its reconnect names the field of the port forward', LIMIT, async () => {
+  await namedByAll({
+    ssh: [{
+      name: 'orders', to: 'db1.example.com:5432', host: 'bastion1', localPort: await freePort(), credentials: { password: SHARED },
+    }],
+  }, 'orders', 'credentials.password');
+});
+
+test('a shared secret of the kubeconfig of a port forward cluster: each line names its field', LIMIT, async () => {
+  await namedByAll({
+    kubernetes: [{
+      name: 'cache', to: 'cache.billing.svc:6379', localPort: await freePort(), credentials: { kubeconfig: SHARED },
+    }],
+  }, 'cache', 'credentials.kubeconfig');
+});
+
+test('a shared secret of the tunnel of a port forward cluster: each line names its field', LIMIT, async () => {
+  const kubeconfig = path.join(tempDir('ks-sf-'), 'cache.yaml');
+  fs.writeFileSync(kubeconfig, 'apiVersion: v1\n', { mode: 0o600 });
+  await namedByAll({
+    kubernetes: [{
+      name: 'cache', to: 'cache.billing.svc:6379', localPort: await freePort(), kubeconfig,
+      tunnel: {
+        host: 'bastion1', localPort: await freePort(), remote: '127.0.0.1:6443', credentials: { password: SHARED },
+      },
+    }],
+  }, 'cache', 'tunnel.credentials.password');
 });

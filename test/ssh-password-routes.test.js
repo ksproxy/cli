@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  InventoryError, credentialVariables, tunnelRoute, validateInventory,
+  InventoryError, credentialVariables, referencesOf, tunnelRoute, validateInventory,
 } from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { notLookedUp, sharedMasters } from '../src/kinds/engines/tunnel.js';
@@ -744,4 +744,24 @@ test('the question for a secret names a port forward as it is printed', async ()
   });
   await sources.lookup('PW', forwardAbout('orders'));
   assert.deepEqual(asked, ['PW for port forward orders (hidden, Enter to skip): ']);
+});
+
+test('the names that a field is recorded under, for each place of a file', () => {
+  const inventory = validateInventory({
+    ssh: [{ name: 'web1', host: 'bastion3', credentials: { password: { from: 'secret', key: 'PW' } } }],
+    postgres: [{
+      ...pg('a', { host: 'bastion1', credentials: { password: { from: 'secret', key: 'PW' } } }),
+    }],
+    portforwards: {
+      ssh: [{
+        name: 'orders', to: 'db1.example.com:5432', host: 'bastion2', localPort: 18101, credentials: { password: { from: 'secret', key: 'PW' } },
+      }],
+      kubernetes: [{
+        name: 'cache', to: 'cache.billing.svc:6379', localPort: 18102, credentials: { kubeconfig: { from: 'secret', key: 'PW' } },
+      }],
+    },
+  });
+  assert.deepEqual([...referencesOf(inventory).get('secret PW').fields.keys()].sort(), [
+    'portforward cache', 'portforward orders', 'the tunnel of a', 'the tunnel of cache', 'web1',
+  ]);
 });

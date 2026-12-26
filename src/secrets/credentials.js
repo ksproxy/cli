@@ -163,6 +163,8 @@ export function credentialRefs(commands = {}) {
     function place(source, field, targets, tunnel = false, whole = false) {
       // A lookup of a tunnel asks under its own name: that of a port forward is its own already (firstServerLabel of start).
       const ref = add(source, field, tunnel && !about.startsWith(FORWARD_ABOUT) ? tunnelAbout(about) : about, whole);
+      // The proxy of a port forward's new cluster asks as the tunnel of that cluster, which has the name of the entry.
+      if (kind === 'kubernetes' && about.startsWith(FORWARD_ABOUT)) refs.get(ref).fields.set(tunnelAbout(about.slice(FORWARD_ABOUT.length)), field);
       placeholders += 1;
       let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
       if (whole) placeholder = `/KSREF_${placeholders}`;

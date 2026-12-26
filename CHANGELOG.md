@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A reconnect logs `you asked to connect this target again` (or `this port`). `WARN the web page has ended` is `WARN the web page stopped`, a program of an earlier run is `stopped` not `ended`, and a check that `start` runs through a tunnel and that takes too long `timed out after` its seconds.
   - `start` and `expose` say `nothing chosen` in place of `nothing selected`, and the server behind a tunnel is called `server`, not `service`. One of a thing is written as one: `1 call`, `1 target`.
 
+### Fixed
+
+- Name the field of a shared secret for a port forward's cluster and a port's reconnect.
+
 ## [0.32.0] - 2026-12-25
 
 ### Changed

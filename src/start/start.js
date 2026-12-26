@@ -2353,6 +2353,8 @@ export async function start(options, startEnv = process.env, host = {}) {
         });
         return {
           lookup: (name) => fresh.lookup(name, t.name),
+          // For a port forward: under the name that the connection or the cluster asks with, as at start.
+          asked: (name, about) => fresh.lookup(name, about),
           login: { ...login, vault: store, showAddress: (address) => send({ login: address }) },
           origins: () => fresh.origins(userNames),
           clear: () => fresh.clear(),
@@ -2617,7 +2619,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           const signal = signals.signal();
           const fresh = credentialsOf({ name }, signal, send);
           const again = {
-            lookup: fresh.lookup, say: (text) => send({ error: text }), name: firstServerLabel(`${FORWARD_KEY}:${name}`),
+            lookup: fresh.asked, say: (text) => send({ error: text }), name: firstServerLabel(`${FORWARD_KEY}:${name}`),
           };
           let answer;
           try {
