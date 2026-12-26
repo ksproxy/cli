@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0]
+
+### Changed
+
+- **ksproxy is written in Rust:** it is one program that does not run in Node.js. [rust/DIFFERENCES.md](rust/DIFFERENCES.md) lists where it answers otherwise than the Node.js version.
+- **With npm:** Node.js 22.14 or later (on Node.js 23: 23.7 or later) starts the program, where Node.js 24 was needed. The program comes in a package for your system, so do not leave optional packages out. See [with npm](docs/INSTALL.md#with-npm).
+- **The agent line with npm:** `ksproxy mcp-template` now names the `ksproxy` program itself. The line that you added before goes on working.
+- **More systems for `install.sh`:** macOS 11.0 or later on Apple silicon and 10.12 or later on Intel, and it no longer refuses Linux with musl, such as Alpine. See [what you need](docs/INSTALL.md#what-you-need).
+- **Breaking: the web page on Linux needs kernel 5.13 or later with Landlock.** Without it there is no page, and `start` works as usual.
+- **Breaking: some certificates and TLS servers are refused,** such as a certificate that names the host only in its common name, and six public CAs are not built in: name one in `extraCaFiles`. `NODE_TLS_REJECT_UNAUTHORIZED` and TLS options in `NODE_OPTIONS` change nothing. See [http and TLS](rust/DIFFERENCES.md#http-and-tls).
+- **Breaking: no SOCKS proxy for MCP servers, logins and reviewers:** with a `socks://` or `socks5://` proxy variable their requests are refused. The `http` kinds go direct, as before.
+- **Linux names and times:** some name lookups and time zone names answer otherwise. See [what you need](docs/INSTALL.md#what-you-need).
+
 ### Changed
 
 - Internal: the source files under `src/` are now grouped in folders. There is no change in behaviour.
@@ -723,6 +736,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.33.0]: https://github.com/ksproxy/cli/releases/tag/v0.33.0
 [0.32.0]: https://github.com/ksproxy/cli/releases/tag/v0.32.0
 [0.31.1]: https://github.com/ksproxy/cli/releases/tag/v0.31.1
 [0.31.0]: https://github.com/ksproxy/cli/releases/tag/v0.31.0
