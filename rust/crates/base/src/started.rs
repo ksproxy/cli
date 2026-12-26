@@ -1065,8 +1065,9 @@ mod tests {
             busy.await.unwrap();
             assert_eq!(found, Ok(Vec::new()));
         });
-        // The list of the owner that is gone went, the other one stays.
-        assert!(std::path::Path::new(&running).exists() && !std::path::Path::new(&gone).exists());
+        // The list of the owner that is gone went, also the one that took it over, and the other one stays.
+        assert!(!std::path::Path::new(&gone).exists());
+        assert_eq!(files(&env), [path::basename(&running, None)]);
     }
 
     // test/started.test.js: the leftovers of a ksproxy that is gone

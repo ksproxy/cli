@@ -9,6 +9,8 @@ use std::time::Duration;
 use ksp_base::{paths, session, trust};
 use serde_json::Value;
 
+use ksp_kube::routes::Masters;
+
 use super::output::lock;
 use super::state::{Run, SlotState, entry};
 
@@ -96,7 +98,16 @@ impl Run {
         if let Some(owners) = self.owners.get() {
             owners.close_all().await;
         }
-        if let Some(masters) = self.masters.get() {
+        // Every proxy of the forwards is of a cluster that a route goes through. Without such a route there is none to
+        // close, and nothing is waited for, as Node waits for nothing then: else the other sessions of start_many would
+        // go on in the middle of the end of one that opened nothing.
+        let proxies = self
+            .facts
+            .get()
+            .is_some_and(|facts| facts.routes.iter().any(|(_, route)| route.contains_key("kubernetes")));
+        if let Some(masters) = self.masters.get()
+            && proxies
+        {
             masters.close_forwards().await;
         }
         if let Some(facts) = self.facts.get() {
@@ -120,7 +131,10 @@ impl Run {
             }
         }
         if let Some(masters) = self.masters.get() {
-            masters.close_all().await;
+            match proxies {
+                true => masters.close_all().await,
+                false => masters.masters().close_all().await,
+            }
         }
         // Whatever private file is still there, and nothing is written from now on.
         if let Some(files) = self.private_files.get() {

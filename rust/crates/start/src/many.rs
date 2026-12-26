@@ -630,8 +630,8 @@ impl Future for Caught {
 /// waits for its programs and sockets without holding up the others. A task for each would run on threads of their own,
 /// and whichever came first would be first.
 struct Sessions {
-    /// What a signal does to all sessions, as the one handler of Node: polled before them in every pass, and once more
-    /// when the last one is over, so that a signal that ended them was also heard here. It never ends.
+    /// What a signal does to all sessions, as the one handler of Node: polled before them in every pass, also in the one
+    /// that finds none left, so that a signal that ended them was heard here too. It never ends.
     relay: Boxed<'static, ()>,
     list: Vec<Option<Boxed<'static, i32>>>,
 }
@@ -652,11 +652,7 @@ impl Sessions {
                     Poll::Pending => left = true,
                 }
             }
-            if left {
-                return Poll::Pending;
-            }
-            let _ = self.relay.as_mut().poll(context);
-            Poll::Ready(None)
+            if left { Poll::Pending } else { Poll::Ready(None) }
         })
     }
 }
