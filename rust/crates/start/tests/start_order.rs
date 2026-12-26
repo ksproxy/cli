@@ -86,8 +86,13 @@ struct Shown {
     table: String,
 }
 
+// One start at a time, as in the program: `start` waits its turn at the leftovers of earlier runs with every other one
+// of its process, which would let a later project go first.
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 // One start of the projects, until all are ready, and its end by Ctrl-C.
 async fn once(env: &Env, count: usize, every: bool, shape: Shape) -> Shown {
+    let _one = ONE.lock().await;
     let projects: Vec<Option<&str>> = std::iter::once(None)
         .chain(PROJECTS[..count - 1].iter().copied().map(Some))
         .collect();
@@ -266,5 +271,22 @@ async fn a_project_that_is_left_out_changes_no_order() {
             names(&["default", "bee"]),
             "{out}"
         );
+    }
+}
+
+// The lines of a project that fails at once come after the header of the table and before the first row of the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_project_that_fails_at_once_is_said_between_the_header_and_the_rows() {
+    let world = world(3);
+    let env = env_of(&world, &[("KSPROXY_HEALTH_MS", "60000")]);
+    for start in 0..10 {
+        // A file where the session folder of ant belongs.
+        ksp_base::paths::ensure_dir(&world.state("p/ant")).expect("the folder");
+        fs::write(world.state("p/ant/session"), "x").expect("in the way");
+        let shown = once(&env, 3, true, plain()).await;
+        let table = &shown.table;
+        let at = |what: &str| table.find(what).unwrap_or_else(|| panic!("no {what}: {table}"));
+        assert!(at("KIND") < at("[ant] ksproxy:"), "start {start}: {table}");
+        assert!(at("[ant] nothing to open") < at("OPENING"), "start {start}: {table}");
     }
 }

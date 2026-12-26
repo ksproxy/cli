@@ -893,6 +893,9 @@ async fn opened(
             run.out.write(Which::Stderr, &format!("{header}\n"), true);
         }
     }
+    // Node waits a few times between the header and the first OPENING row (the helper of the passwords, the turn at the
+    // terminal), and the other projects of start_many go on meanwhile: one that fails at once says so before that row.
+    tokio::task::yield_now().await;
     let chosen: Vec<Value> = lock(&run.slots)
         .iter()
         .map(|slot| Value::Object(slot.target.clone()))

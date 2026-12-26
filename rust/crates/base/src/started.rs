@@ -366,9 +366,13 @@ impl Drop for Claim {
 pub async fn end_leftovers(env: &Env, pid: i32, grace: Option<Duration>) -> Vec<String> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
-    let env = env.clone();
+    // The look itself waits for nothing, as that of Node: only the end of a program takes a thread.
+    let found = look_at_lists(env, pid);
+    if found.programs.is_empty() {
+        return end_each(found, Duration::ZERO);
+    }
     let grace = grace.unwrap_or(GRACE);
-    tokio::task::spawn_blocking(move || end_each(&env, pid, grace))
+    tokio::task::spawn_blocking(move || end_each(found, grace))
         .await
         .unwrap_or_default()
 }
@@ -583,16 +587,22 @@ fn is_list_name(name: &str) -> bool {
         })
 }
 
-// One look at the lists: those of a ksproxy that is gone are taken over, their programs ended at the same time, and the
-// new lists removed. A program that two lists name, as a clean-up that was killed while it took one over leaves them, is
-// ended once.
-fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
+// What a look at the lists found: the lists that were taken over, and the programs that they name.
+#[derive(Default)]
+struct Found {
+    files: Vec<String>,
+    programs: Vec<(String, i32, Value)>,
+}
+
+// One look at the lists: those of a ksproxy that is gone are taken over. A program that two lists name, as a clean-up
+// that was killed while it took one over leaves them, is named once.
+fn look_at_lists(env: &Env, own: i32) -> Found {
     let Ok(root) = root_state_dir(env) else {
-        return Vec::new();
+        return Found::default();
     };
     let dir = path::join(&[&root, FOLDER]);
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Vec::new();
+        return Found::default();
     };
     let mut entries: Vec<_> = entries
         .flatten()
@@ -634,6 +644,12 @@ fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
             }
         }
     }
+    Found { files, programs }
+}
+
+// Ends the programs of a look at the same time, and removes the new lists.
+fn end_each(found: Found, grace: Duration) -> Vec<String> {
+    let Found { files, programs } = found;
     let results: Vec<Ended> = std::thread::scope(|scope| {
         let running: Vec<_> = programs
             .iter()
@@ -1026,6 +1042,31 @@ mod tests {
         assert!(programs.gone(led) && programs.gone(alone) && programs.gone(master));
         assert!(programs.runs(other));
         assert!(files(&env).is_empty());
+    }
+
+    // Node looks without waiting for anything else, so that of several projects each goes on at once where nothing is to
+    // end. Here: with no thread left for blocking work, the look is over all the same.
+    #[test]
+    fn a_look_with_nothing_to_end_waits_for_no_other_thread() {
+        let env = new_env("nothing");
+        let parent = std::os::unix::process::parent_id() as i32;
+        let running = leftover_of(&env, parent, None, &[], json!({}));
+        let gone = leftover_of(&env, dead_pid(), None, &[], json!({}));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || held.recv().ok());
+            let found = tokio::time::timeout(Duration::from_secs(30), look(&env, 300)).await;
+            release.send(()).unwrap();
+            busy.await.unwrap();
+            assert_eq!(found, Ok(Vec::new()));
+        });
+        // The list of the owner that is gone went, the other one stays.
+        assert!(std::path::Path::new(&running).exists() && !std::path::Path::new(&gone).exists());
     }
 
     // test/started.test.js: the leftovers of a ksproxy that is gone
