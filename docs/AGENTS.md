@@ -26,7 +26,7 @@ ksproxy works with agent programs, not with models. A model such as DeepSeek or 
 | [LM Studio](#lm-studio) | local models, such as Llama and DeepSeek | not tried |
 
 - **Tried** means the program itself ran with the ksproxy entry, on Linux, without a login or a model. Each section says how far it got.
-- **Those runs** were of ksproxy 0.31.0, before it was written in Rust. They were not repeated with this program.
+- **Those runs** were of ksproxy before it was written in Rust. They were not repeated with this program.
 - **Not tried** means the entry comes from the program's own documents or source. Nobody ran it.
 
 **Print your entry.** It holds the full paths on your machine, so the program finds ksproxy without your `PATH`:

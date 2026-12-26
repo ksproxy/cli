@@ -11,7 +11,7 @@
 main() {
   set -eu
 
-  npm_line='The npm install works (it needs Node.js 24 or later): npm install -g @ksproxy/cli'
+  npm_line='The npm install works (it needs Node.js 22.14 or later, on Node.js 23: 23.7 or later): npm install -g @ksproxy/cli'
   tmp=
   new=
 
@@ -75,7 +75,10 @@ main() {
   musl=
   if [ "$os" = linux ]; then
     case $(ldd --version 2>&1 || true) in
-      *musl*) musl=1 ;;
+      *musl*)
+        musl=1
+        npm_line='The npm install works (it needs Node.js 22.14 or later, on Node.js 23: 23.7 or later, and GNU coreutils: apk add coreutils): npm install -g @ksproxy/cli'
+        ;;
     esac
   else
     macos=$(sw_vers -productVersion)

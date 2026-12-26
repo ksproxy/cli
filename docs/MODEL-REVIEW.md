@@ -156,6 +156,7 @@ ollama serve
 
 - **Already running:** if Ollama runs as a service or an app, you do not need `ollama serve`.
 - **Tried with:** Ollama 0.40.26 and `llama3.2` (3B), on 4 CPU cores without a GPU.
+- **That run** was of ksproxy before it was written in Rust. It was not repeated with this program.
 - **What ran:** `ksproxy start` with a `local` target, the policy `read-only: list files and count lines. Never create, change or delete a file.`
 - **Its `review`:** `programs` was `["ls", "wc", "rm", "touch"]`, and `accept` was the default, `["sure"]`.
 - **Approved:** `ls`, `ls -l`, `ls -a` and `wc -l notes.txt`.
