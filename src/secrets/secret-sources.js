@@ -1,7 +1,7 @@
 import {
   InventoryError, absolutePath, isObject, isSecretName, sessionVariable,
 } from '../inventory/checks.js';
-import { secretNameOf } from './credentials.js';
+import { secretNameOf, shownAbout } from './credentials.js';
 import {
   SECRET_MAX_BYTES, UNUSABLE_VALUE, runSecretCommand, valueOf,
 } from './secret-command.js';
@@ -135,7 +135,7 @@ export function secretSources({
     if (!ask || !terminal.canAsk) return signal?.aborted ? { missing: true } : { missing: true, unasked: true };
     return terminal.exclusive(async () => {
       if (signal?.aborted) return { missing: true };
-      const answer = await terminal.ask(`${label}${name} for ${about} (hidden, Enter to skip): `);
+      const answer = await terminal.ask(`${label}${name} for ${shownAbout(about)} (hidden, Enter to skip): `);
       return answer.cancelled || answer.value === '' ? { missing: true } : { value: answer.value, from: 'typed' };
     });
   }

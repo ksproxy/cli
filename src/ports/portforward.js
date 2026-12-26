@@ -7,6 +7,7 @@ import { KUBE_CONNECTION_KEYS, checkKubeconfigPath, kubeConnection } from '../ki
 import { SSH_CONNECTION_KEYS, sshConnection } from '../kinds/ssh/index.js';
 import { knownHostsFiles } from '../kinds/ssh/master.js';
 import { notSetName } from '../secrets/secret-sources.js';
+import { forwardAbout } from '../secrets/credentials.js';
 
 // The section of the port forwards: "portforwards" at the top level of an inventory file, beside "targets" or the kinds,
 // with a list for each kind that a port forward goes through. An entry goes through an existing target of its kind
@@ -158,7 +159,7 @@ function checkEntry(kindKey, entry, where, {
   // A new server or cluster takes credentials as a target of its kind does: check gets the entry with them written
   // into its fields.
   const taken = () => {
-    const own = credentials.take(kindKey, entry, where, `portforward ${entry.name}`);
+    const own = credentials.take(kindKey, entry, where, forwardAbout(entry.name));
     credentials.keep(`portforward:${entry.name}`, own.warnings);
     return own;
   };

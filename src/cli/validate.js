@@ -21,6 +21,7 @@ import { loadProject, nameOf } from '../start/start-many.js';
 import { stopSignals, withoutVariables } from '../start/start.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from '../secrets/vault-access.js';
+import { forwardAbout, reviewerAbout } from '../secrets/credentials.js';
 
 // ksproxy validate: whether every value from a secret or a variable is provided and the inventory file is well formed,
 // without contacting anything, without running a program of the inventory and without reading a file of a credential.
@@ -214,7 +215,7 @@ export async function validate(plan, env, host) {
     });
     for (const [name, reviewer] of Object.entries(inventory.reviewers)) {
       const items = reviewer.keyEnv === null ? [] : [{ label: 'apiKey', name: reviewer.keyEnv }];
-      await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(`the reviewer ${name}`));
+      await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(reviewerAbout(name)));
     }
     for (const kind of kindsOf(inventory)) {
       for (const target of inventory[kind.key]) {
@@ -241,7 +242,7 @@ export async function validate(plan, env, host) {
         ...loginItems(route, ''),
         ...(cluster === null ? [] : [fileItem('kubeconfig', cluster.kubeconfig), ...loginItems(cluster.tunnel ?? {}, 'tunnel.')]),
       ];
-      await entry(OWNER_LABEL, `${prefix}${forward.name}`, items, oldFieldWarnings(inventory, FORWARD_KEY, forward.name), context(`portforward ${forward.name}`));
+      await entry(OWNER_LABEL, `${prefix}${forward.name}`, items, oldFieldWarnings(inventory, FORWARD_KEY, forward.name), context(forwardAbout(forward.name)));
     }
   };
 

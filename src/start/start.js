@@ -13,7 +13,9 @@ import { checkAccess, checkNamed } from '../inventory/inventory-access.js';
 import {
   InventoryError, credentialVariables, loadInventory, oldFieldWarnings, referencesOf, sharedOldFieldWarnings, tunnelRoute,
 } from '../inventory/inventory.js';
-import { secretNameOf, shownRef } from '../secrets/credentials.js';
+import {
+  forwardAbout, reviewerAbout, secretNameOf, shownRef, tunnelAbout,
+} from '../secrets/credentials.js';
 import { openListener, sharedMasters } from '../kinds/engines/tunnel.js';
 import {
   clusterForwards, forwardsAgain, openMayAsk, placesThrough, routeAsks, routeMasters,
@@ -534,11 +536,12 @@ export function checkRouteSockets(routes, masters) {
   for (const route of routes.values()) masters.socketFor(route.host);
 }
 
-// What the lines and the questions of the login of a first server name: the first route to it, by its key KIND:NAME,
-// as the tunnel of that target, or the port forward. Never the host.
+// The name under which the login of a first server asks for its secrets: that of the first route to it, by its key
+// KIND:NAME, as the tunnel of that target, or the port forward. Its lines and questions print it by shownAbout. Never the
+// host.
 export function firstServerLabel(key) {
   const name = key.slice(key.indexOf(':') + 1);
-  return key.startsWith(`${FORWARD_KEY}:`) ? sayText('portForwardLabel', { name }) : sayText('tunnelLabel', { name });
+  return key.startsWith(`${FORWARD_KEY}:`) ? forwardAbout(name) : tunnelAbout(name);
 }
 
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
@@ -2119,7 +2122,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         let key = null;
         if (reviewer.keyEnv !== null) {
           // Looked up once per name; nothing checks a key at start, so a typed one is remembered at once.
-          const got = await sources.lookup(reviewer.keyEnv, sayText('reviewerLabel', { name: reviewer.name }));
+          const got = await sources.lookup(reviewer.keyEnv, reviewerAbout(reviewer.name));
           // A stop asked by the time of the answer: no other key is looked up, and no line shows that answer.
           if (stopping) break;
           reviewerKeys.set(reviewer.name, got);

@@ -1,5 +1,6 @@
 import { InventoryError, headerPlace, isObject } from '../inventory/checks.js';
 import { checkSource } from './secret-sources.js';
+import { sayText } from '../texts/say.js';
 
 // The object credentials of an entry, the same keys in every kind, and a source object { from, key } or { from, args }
 // as a value of env of a command target and of a local mcp server. Before the kind checks an entry, each key is written
@@ -77,6 +78,26 @@ export function secretNameOf(ref) {
 // Whether a reference stands for a plain user name of credentials, which is no secret.
 export const isPlainUser = (ref) => ref.startsWith('user (');
 
+// The names under which a lookup asks for the secrets of a port forward, of the tunnel of a target and of a reviewer:
+// refs finds the field of each place by them, so they are code values and are never reworded. What a person reads in
+// their place is made by shownAbout.
+const FORWARD_ABOUT = 'portforward ';
+const TUNNEL_ABOUT = 'the tunnel of ';
+const REVIEWER_ABOUT = 'the reviewer ';
+export const forwardAbout = (name) => `${FORWARD_ABOUT}${name}`;
+export const tunnelAbout = (name) => `${TUNNEL_ABOUT}${name}`;
+export const reviewerAbout = (name) => `${REVIEWER_ABOUT}${name}`;
+
+// A lookup name as it is printed, from the list of texts; any other name, that of a target, is printed as it is. A name of
+// the inventory holds no space, so none of the three is the name of a target.
+export function shownAbout(about) {
+  const after = (head) => (about.startsWith(head) ? about.slice(head.length) : null);
+  if (after(FORWARD_ABOUT) !== null) return sayText('portForwardLabel', { name: after(FORWARD_ABOUT) });
+  if (after(TUNNEL_ABOUT) !== null) return sayText('tunnelLabel', { name: after(TUNNEL_ABOUT) });
+  if (after(REVIEWER_ABOUT) !== null) return sayText('reviewerLabel', { name: after(REVIEWER_ABOUT) });
+  return about;
+}
+
 // What a text calls the value of the key of credentials that stands in a field: the name of an old field as it is, else
 // the key with the source, never a path or the line of bash, such as credentials.password (secret WEB1_PASSWORD).
 export function shownRef(key, ref) {
@@ -140,8 +161,8 @@ export function credentialRefs(commands = {}) {
     // and env, so that a rule about the name holds, else a name of no variable. A whole file stands in a field of a
     // path, so its placeholder is one.
     function place(source, field, targets, tunnel = false, whole = false) {
-      // A lookup of a tunnel asks under its label: that of a port forward is its own name (firstServerLabel of start).
-      const ref = add(source, field, tunnel && !about.startsWith('portforward ') ? `the tunnel of ${about}` : about, whole);
+      // A lookup of a tunnel asks under its own name: that of a port forward is its own already (firstServerLabel of start).
+      const ref = add(source, field, tunnel && !about.startsWith(FORWARD_ABOUT) ? tunnelAbout(about) : about, whole);
       placeholders += 1;
       let placeholder = source.from === 'secret' || source.from === 'env' ? source.key : `KSREF_${placeholders}`;
       if (whole) placeholder = `/KSREF_${placeholders}`;

@@ -8,6 +8,8 @@ import { FIXED_LINES } from './language-words.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { main } from '../src/cli/cli.js';
+import { hideRoute } from '../src/ports/portforward.js';
+import { feedTally, newTally } from '../src/web/tally.js';
 import { sayText, TEXTS } from '../src/texts/say.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 
@@ -218,4 +220,15 @@ test('ksproxy log prints a log that 0.32.0 wrote, each old sentence as it was wr
   }
   // The word for who approved is of the reader, not of the file.
   assert.match(proc.stdout.text, /uptime {2}\(reviewer: only reads\)/);
+});
+
+// Code reads two texts of the list: a rewording of one must move with its reader.
+test('the web page and the hiding of routes still read the texts of the list that they match', () => {
+  const tally = newTally();
+  feedTally(tally, {
+    event: 'target_warn', kind: 'pg', target: 'db1', message: sayText('reviewOff', { why: 'env PW is not set' }),
+  });
+  assert.deepEqual([...tally.missing], [['pg:db1 review', 'env PW']]);
+  const behind = sayText('forwardsProblem', { name: 'k8s-dev', why: 'ssh tunnel: env PW is not set' });
+  assert.equal(hideRoute(behind), behind);
 });

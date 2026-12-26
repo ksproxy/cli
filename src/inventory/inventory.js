@@ -3,7 +3,7 @@ import {
   DEFAULT_OUTPUT_KIB, InventoryError, MAX_OUTPUT_KIB, NAME_RE, SECRET_VARIABLE_RE, absolutePath, checkCommon, checkFileRoots,
   checkInteger, checkKeys, checkSecretVariable, checkServiceUrl, isObject,
 } from './checks.js';
-import { credentialRefs, secretNameOf } from '../secrets/credentials.js';
+import { credentialRefs, reviewerAbout, secretNameOf } from '../secrets/credentials.js';
 import { isSecretRef } from '../secrets/secret-file.js';
 import { jsonErrorPlace } from './json-place.js';
 import { sanitizeForTerminal } from '../cli/text.js';
@@ -73,7 +73,7 @@ function checkReviewers(raw, credentials) {
     const where = `reviewer "${name}"`;
     if (!NAME_RE.test(name)) throw new InventoryError(`${where}: name: must match ${NAME_RE}`);
     if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
-    const taken = credentials.take('reviewer', entry, where, `the reviewer ${name}`);
+    const taken = credentials.take('reviewer', entry, where, reviewerAbout(name));
     credentials.keep(`reviewer:${name}`, taken.warnings);
     checkKeys(taken.entry, REVIEWER_KEYS, where);
     const url = checkServiceUrl(entry.baseUrl, `${where}: baseUrl`);

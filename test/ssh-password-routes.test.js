@@ -18,6 +18,10 @@ import {
 } from '../src/kinds/ssh/password-login.js';
 import { forwardCluster } from '../src/ports/portforward.js';
 import {
+  forwardAbout, reviewerAbout, shownAbout, tunnelAbout,
+} from '../src/secrets/credentials.js';
+import { secretSources } from '../src/secrets/secret-sources.js';
+import {
   clustersOf, firstServerLabel, keptValues, loginMemory, openAskpass, openFirstServers, passwordWanted,
 } from '../src/start/start.js';
 
@@ -144,7 +148,7 @@ test('passwordWanted, clustersOf and firstServerLabel', () => {
   const routes = new Map([['postgres:a', { host: 'kubernetes:lab', kubernetes: 'lab' }], ['postgres:b', { host: 'kubernetes:lab', kubernetes: 'lab' }], ['postgres:c', { host: 'bastion1' }]]);
   assert.deepEqual(clustersOf(inventory, routes).map((cluster) => cluster.name), ['lab']);
   assert.equal(firstServerLabel('postgres:a'), 'the tunnel of a');
-  assert.equal(firstServerLabel('portforward:orders'), 'port forward orders');
+  assert.equal(firstServerLabel('portforward:orders'), 'portforward orders');
 });
 
 test('openFirstServers gives masters the label of the first route to each server', async () => {
@@ -152,7 +156,7 @@ test('openFirstServers gives masters the label of the first route to each server
   const masters = { open: async (...args) => seen.push(args) };
   const one = { host: 'bastion1', jumps: [] };
   await openFirstServers(new Map([['portforward:orders', one], ['postgres:a', one], ['postgres:b', { host: 'kubernetes:lab', jumps: [] }]]), masters, () => false);
-  assert.deepEqual(seen, [['bastion1', one, 'port forward orders']]);
+  assert.deepEqual(seen, [['bastion1', one, 'portforward orders']]);
 });
 
 test('refusedByServer, notNeeded and wayOutOf', () => {
@@ -711,4 +715,33 @@ test('openForwardProxy: at a reconnect an own tunnel with an identityFile whose 
   } finally {
     await run.close();
   }
+});
+
+// The name that a lookup is made under is a code value, and what a person reads is made from it.
+test('a lookup name keeps its form, and is printed by the list', () => {
+  assert.deepEqual(
+    [forwardAbout('orders'), tunnelAbout('a'), reviewerAbout('main')],
+    ['portforward orders', 'the tunnel of a', 'the reviewer main'],
+  );
+  assert.deepEqual(
+    ['portforward orders', 'the tunnel of a', 'the reviewer main', 'web1'].map(shownAbout),
+    ['port forward orders', 'the tunnel of a', 'the reviewer main', 'web1'],
+  );
+});
+
+test('the question for a secret names a port forward as it is printed', async () => {
+  const asked = [];
+  const terminal = {
+    canAsk: true,
+    exclusive: (fn) => fn(),
+    async ask(prompt) {
+      asked.push(prompt);
+      return { cancelled: true };
+    },
+  };
+  const sources = secretSources({
+    held: new Map(), commands: {}, refs: new Map(), commandEnv: {}, vault: { read: async () => ({ missing: true }) }, terminal, ask: true,
+  });
+  await sources.lookup('PW', forwardAbout('orders'));
+  assert.deepEqual(asked, ['PW for port forward orders (hidden, Enter to skip): ']);
 });

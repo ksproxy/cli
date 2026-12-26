@@ -5,6 +5,7 @@ import { wayOutOf } from '../ssh/password-login.js';
 import {
   FORWARD_START_MS, closeForwardProxy, forwardHealth, openForwardProxy,
 } from './forward.js';
+import { shownAbout, tunnelAbout } from '../../secrets/credentials.js';
 import { sayText } from '../../texts/say.js';
 
 // The routes through a cluster: a port forward through a cluster, and a target that uses one, reach its service over a
@@ -114,15 +115,15 @@ export function clusterForwards({
     const tunnelOwned = (ownTunnel || found.own === true) && found.target.tunnel?.passwordEnv !== undefined;
     const askpass = tunnelOwned && access !== undefined ? passwords?.askpass() ?? null : null;
     if (askpass === null) return undefined;
-    const label = sayText('tunnelLabel', { name });
-    return { askpass, name: label, lookup: (secret) => access.lookup(secret, label) };
+    const label = tunnelAbout(name);
+    return { askpass, name: shownAbout(label), lookup: (secret) => access.lookup(secret, label) };
   };
 
   // What a proxy of name needs for a kubeconfig or a key from a source (openForwardProxy), or undefined for a run
   // without private files: the lookup of access, the lookup and say of a reconnect or passwords at the begin.
   const keysOf = (name, access) => (passwords?.privateFiles === undefined ? undefined : {
     files: passwords.privateFiles,
-    lookup: access?.lookup === undefined ? undefined : (ref) => access.lookup(ref, sayText('tunnelLabel', { name })),
+    lookup: access?.lookup === undefined ? undefined : (ref) => access.lookup(ref, tunnelAbout(name)),
   });
 
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,

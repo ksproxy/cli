@@ -633,3 +633,35 @@ test('without the helper a route with passwordEnv opens nothing: start, doctor a
   assert.equal(asked(pf).length, 1);
   assertNoLeak(pf, [refused.stderr.text, run.proc.stderr.text]);
 });
+
+// A secret that two places of the file name under two field names: each line says the field of its own place. The
+// reviewer comes first in the file, so a lookup under a name that matches no place gives the reviewer's field.
+test('a secret shared by a reviewer and a port forward: start and doctor name the field of the port forward', LIMIT, async () => {
+  const localPort = await new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  // The target behind another server makes start open the first servers, the one of the port forward among them.
+  const w = await world({
+    targets: [entry('a', { host: 'bastion2' })],
+    portforwards: {
+      ssh: [{
+        name: 'orders', to: 'db1.example.com:5432', host: 'bastion1', localPort, credentials: { password: { from: 'secret', key: 'PW' } },
+      }],
+    },
+    value: null,
+  });
+  const file = path.join(w.env[key('CONFIG_DIR')], 'inventory.json');
+  const reviewers = { main: { baseUrl: 'https://api.example.com/v1', model: 'm', credentials: { apiKey: { from: 'secret', key: 'PW' } } } };
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), reviewers }));
+  const run = await begin(w, { vault: storeVault(null) });
+  assert.match(said(w, 'target_skipped', 'orders'), /^credentials\.password: secrets PW is not set; run ksproxy secrets set PW$/);
+  run.proc.emit('SIGINT');
+  await run.done;
+  const proc = fakeProcess();
+  await main(['doctor'], w.env, { process: proc, vault: storeVault(null) });
+  assert.match(proc.stdout.text, /fwd +orders +FAIL +credentials\.password: secrets PW is not set/);
+  assert.doesNotMatch(proc.stdout.text, /apiKey: secrets PW is not set[^\n]*orders|orders +FAIL +credentials\.apiKey/);
+});

@@ -18,6 +18,7 @@ import {
   keyAloneText, lookedUpLogin, notNeeded, wayOutOf,
 } from '../ssh/password-login.js';
 import { runClient } from './command.js';
+import { forwardAbout, shownAbout } from '../../secrets/credentials.js';
 
 // The service tunnels: one ssh child per connection to a service, each a plain byte stream (-W) over a shared
 // connection (a ControlMaster) to the first server, through the jumps of the route when it has some. The same route
@@ -548,7 +549,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
     const r = await lookedUpLogin({
       askpass,
       way: {
-        name: label, host: master.host, options, passwordEnv,
+        name: shownAbout(label), host: master.host, options, passwordEnv,
       },
       lookup: (name) => access.lookup(name, label),
       reconnect,
@@ -557,7 +558,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
       ...(identityFile !== undefined ? { withoutValue: keyAlone } : {}),
     }, open);
     if (r.gaveSecret !== undefined) access.say(wayOutOf(r.gaveSecret, r.from), label);
-    else if (r.unusedSecrets !== undefined) access.say(`${label}: ${notNeeded(passwordEnv)}`, label);
+    else if (r.unusedSecrets !== undefined) access.say(`${shownAbout(label)}: ${notNeeded(passwordEnv)}`, label);
     else if (r.ok && !reconnect) await passwords.remember([passwordEnv]);
     return r;
   };
@@ -633,7 +634,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
     open(host, setting = {}, label = undefined) {
       const { master, result } = reach(host);
       if (master === undefined) return Promise.resolve(result);
-      const named = label ?? (setting.forward === undefined ? undefined : `portforward ${setting.forward}`);
+      const named = label ?? (setting.forward === undefined ? undefined : forwardAbout(setting.forward));
       if (master.opening === null) begin(master, () => opened(master, setting, {}, passwords, named));
       return master.opening;
     },
