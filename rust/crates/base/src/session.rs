@@ -181,13 +181,17 @@ pub fn kill_again(leaders: &[i32]) {
 const ONLY_DEAD: Duration = Duration::from_millis(10);
 
 fn repeat_kill(leaders: &[i32], mut kill_group: impl FnMut(i32) -> io::Result<()>) {
-    let mut left = leaders.to_vec();
-    let began = Instant::now();
-    while !left.is_empty() && began.elapsed() < Duration::from_millis(100) {
+    // Each with the time of its first EPERM.
+    let mut left: Vec<(i32, Option<Instant>)> = leaders.iter().map(|&leader| (leader, None)).collect();
+    let until = Instant::now() + Duration::from_millis(100);
+    while !left.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(1));
-        left.retain(|&leader| match kill_group(leader) {
+        left.retain_mut(|(leader, dead_since)| match kill_group(*leader) {
             Ok(()) => true,
-            Err(error) => error.raw_os_error() == Some(libc::EPERM) && began.elapsed() < ONLY_DEAD,
+            Err(error) => {
+                error.raw_os_error() == Some(libc::EPERM)
+                    && dead_since.get_or_insert_with(Instant::now).elapsed() < ONLY_DEAD
+            }
         });
     }
 }
@@ -526,6 +530,24 @@ mod tests {
             }
         });
         assert_eq!(asked, [77; 3]);
+    }
+
+    // The 10 ms count from the first EPERM, also when the group said long before that something of it lives.
+    #[test]
+    fn eperm_is_asked_again_also_late_in_the_repeats() {
+        let mut asked = 0;
+        repeat_kill(&[77], |_| {
+            asked += 1;
+            match asked {
+                1 => {
+                    std::thread::sleep(ONLY_DEAD + Duration::from_millis(5));
+                    Ok(())
+                }
+                2 => Err(io::Error::from_raw_os_error(libc::EPERM)),
+                _ => Err(io::Error::from_raw_os_error(libc::ESRCH)),
+            }
+        });
+        assert_eq!(asked, 3);
     }
 
     // A group that only ever holds its dead leader is let go after a short time.
