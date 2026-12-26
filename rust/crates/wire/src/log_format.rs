@@ -99,6 +99,9 @@ pub enum Format {
     /// Time, kind, name, status, duration and command, two spaces apart. Only this one gets the id column of a terminal
     /// on its own; a pattern shows an id where it names {id}, also one that is written as the default.
     Default,
+    /// The default lines with the date before the time and the id first: the earlier rows of the screen of
+    /// `start --interactive`.
+    Dated,
     /// One JSON object for each line.
     Json,
     Pattern(Vec<Part>),
@@ -112,6 +115,20 @@ static DEFAULT_PARTS: LazyLock<Vec<Part>> = LazyLock::new(|| {
 static ID_PARTS: LazyLock<Vec<Part>> = LazyLock::new(|| {
     use Field::{Command, Duration, Id, Kind, Name, Status, Time};
     spaced(&[Id, Time, Kind, Name, Status, Duration, Command])
+});
+
+// The id, the date and the time one space apart, then the rest as the default.
+static DATED_PARTS: LazyLock<Vec<Part>> = LazyLock::new(|| {
+    use Field::{Date, Id, Time};
+    let mut parts = vec![
+        Part::Field(Id),
+        Part::Text("  ".into()),
+        Part::Field(Date),
+        Part::Text(" ".into()),
+    ];
+    debug_assert_eq!(DEFAULT_PARTS.first(), Some(&Part::Field(Time)));
+    parts.extend_from_slice(&DEFAULT_PARTS);
+    parts
 });
 
 fn spaced(fields: &[Field]) -> Vec<Part> {
@@ -458,10 +475,14 @@ impl LogPrinter {
         let parts = match &self.format {
             Format::Json => return Some(self.json_line(audit::clip_entry(entry))),
             Format::Default => default_parts(how.show_id),
+            Format::Dated => &DATED_PARTS,
             Format::Pattern(parts) => parts,
         };
         let event = entry.get("event").and_then(Value::as_str);
-        if !self.verbose && self.format == Format::Default && event.is_some_and(|event| BARE_EVENTS.contains(&event)) {
+        if !self.verbose
+            && matches!(self.format, Format::Default | Format::Dated)
+            && event.is_some_and(|event| BARE_EVENTS.contains(&event))
+        {
             fields.command.clear();
         }
         let max = how.width.filter(|width| *width >= 2).unwrap_or(audit::DEFAULT_WIDTH);

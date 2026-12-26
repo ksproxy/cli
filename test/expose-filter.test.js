@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleMessage, listedTools, oneProject } from '../src/mcp.js';
-import { exposedOf, parseExpose } from '../src/expose.js';
-import { processStartTime, writeSession } from '../src/session.js';
+import { handleMessage, listedTools, oneProject } from '../src/server/mcp.js';
+import { exposedOf, parseExpose } from '../src/server/expose.js';
+import { processStartTime, writeSession } from '../src/server/session.js';
 import {
   callTool, directTools, listedTargets, toolDefinitions,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));

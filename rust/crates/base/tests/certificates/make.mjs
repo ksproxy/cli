@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readExtraCas } from '../../../../../src/trust.js';
+import { readExtraCas } from '../../../../../src/inventory/trust.js';
 
 const [out, seed, count] = process.argv.slice(2);
 let state = [...seed].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0;

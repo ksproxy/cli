@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { startFollower } from '../src/log-follow.js';
+import { main } from '../src/cli/cli.js';
+import { startFollower } from '../src/log/log-follow.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, freePorts, makeWorld, registerRun, waitFor,

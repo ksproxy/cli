@@ -1,6 +1,10 @@
 //! The brokered calls of test/hidden-forms.test.js (redis and mongodb), through ksp-agent: the escaped redis password
 //! and the decoded mongodb password are hidden before any cut, so that a piece of one is never shown.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "../../http/tests/brokered_common/mod.rs"]
 mod brokered_common;
 use brokered_common::{State, answer, answer_within};
@@ -186,7 +190,7 @@ async fn the_decoded_mongodb_password_past_a_limit_is_never_shown_in_part() {
     const PASSWORD: &str = "Pa55%2Fw0rd-FORMS-UNMISTAKABLE-7f3e";
     const DECODED: &str = "Pa55/w0rd-FORMS-UNMISTAKABLE-7f3e";
     let state = State::new("mongodb");
-    let folder = std::env::temp_dir().join(format!("ksp-brokered-mongosh-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksp-brokered-mongosh-{}", tmp_names::tag()));
     std::fs::create_dir_all(&folder).expect("a folder");
     let at = |name: &str| folder.join(name).to_str().expect("UTF-8").to_owned();
     // The stand-in for mongosh. Its mode file says "repeat N": N times x, then the decoded password over and over, far
@@ -233,14 +237,23 @@ async fn the_decoded_mongodb_password_past_a_limit_is_never_shown_in_part() {
 // answers SIGTERM with an exit code of its own never gets to. Many calls at once, as the two timers race.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_call_that_runs_into_its_time_limit_is_killed() {
-    const CALLS: usize = 200;
+    // As many as the limit of open files has room for, beside the other tests of this program.
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes the two numbers.
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+    let room = usize::try_from(limit.rlim_cur.saturating_sub(96) / 5).unwrap_or(usize::MAX);
+    let calls_at_once = room.min(200);
+    assert!(calls_at_once >= 20, "too few open files: {}", limit.rlim_cur);
     let target = json!({
         "kind": "command", "name": "slow", "description": "", "program": "/bin/sh",
         "args": ["-c", "trap 'exit 5' TERM; sleep 30 & wait"], "env": {}, "allow": ["go"],
     });
     let state = Arc::new(State::new("command-limit"));
     let mut calls = tokio::task::JoinSet::new();
-    for _ in 0..CALLS {
+    for _ in 0..calls_at_once {
         let (state, target) = (state.clone(), target.clone());
         calls.spawn(async move {
             let entry = target.as_object().expect("a target").clone();
@@ -251,14 +264,14 @@ async fn every_call_that_runs_into_its_time_limit_is_killed() {
     let answers = calls.join_all().await;
     let audit = state.audit();
     let ends: Vec<&str> = audit.lines().filter(|line| line.contains("\"timedOut\"")).collect();
-    assert_eq!(ends.len(), CALLS, "{}", answers[0]);
+    assert_eq!(ends.len(), calls_at_once, "{}", answers[0]);
     let other: Vec<&&str> = ends
         .iter()
         .filter(|line| !line.contains("\"exitCode\":null") || !line.contains("\"timedOut\":true"))
         .collect();
     assert!(
         other.is_empty(),
-        "{} of {CALLS} ended otherwise, as {}",
+        "{} of {calls_at_once} ended otherwise, as {}",
         other.len(),
         other[0]
     );

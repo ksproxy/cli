@@ -4,6 +4,7 @@
 use super::*;
 use crate::keys::Key;
 use crate::testing::{Grid, Pad};
+use crate::view::without_colour;
 use crate::view::{REVERSE, places_in};
 use ksp_base::traits::{Boxed, stopped};
 use ksp_wire::log_format::id_of;
@@ -126,6 +127,14 @@ struct Setup {
     // No signal can come: the channel of them is gone.
     deaf: bool,
     env: Vec<(&'static str, &'static str)>,
+    // The folder of the logs.
+    state_dir: Option<String>,
+    // When this start began, in milliseconds since 1970.
+    began: i64,
+    label: &'static str,
+    several: bool,
+    serves: &'static str,
+    verbose: bool,
 }
 
 impl Default for Setup {
@@ -135,6 +144,12 @@ impl Default for Setup {
             rows: 16,
             deaf: false,
             env: vec![("NO_COLOR", "1")],
+            state_dir: None,
+            began: 0,
+            label: "default",
+            several: false,
+            serves: "--all",
+            verbose: false,
         }
     }
 }
@@ -168,7 +183,10 @@ impl Setup {
         let real = Arc::new(Real::default());
         let (signals, heard) = broadcast::channel(64);
         let clock = Arc::new(AtomicU64::new(0));
-        let env: Env = self.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut env: Env = self.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        if let Some(dir) = &self.state_dir {
+            env.insert("KSPROXY_STATE_DIR".to_owned(), dir.clone());
+        }
         let (send, listen, time) = (signals.clone(), signals.clone(), clock.clone());
         let over = Arc::new(AtomicBool::new(false));
         let (seen_over, shown) = (over.clone(), output.clone());
@@ -190,9 +208,11 @@ impl Setup {
                 clock: Box::new(move || Duration::from_millis(time.load(Ordering::SeqCst))),
                 kinds: Arc::new(ksp_kinds::all()),
                 env,
-                label: "default".into(),
-                several: false,
-                serves: "--all".into(),
+                label: self.label.into(),
+                several: self.several,
+                serves: self.serves.into(),
+                verbose: self.verbose,
+                began: self.began,
             },
             |_| (Box::new(rows.clone()), real.clone()),
         );
@@ -414,10 +434,10 @@ async fn the_main_screen() {
     w.row(2, ls, "14:20:03  ssh   web1    ok          0.1s  ls");
     let expected = [
         " ksproxy  default  running  2 targets: 2 up".to_owned(),
-        " KIND  STATUS    NAME  DESCRIPTION      ALLOWED".to_owned(),
-        " ssh   UP        web1  web servers      2 rules".to_owned(),
-        " pg    UP        db1   orders database  1 rule".to_owned(),
-        "─".repeat(80),
+        " KIND    STATUS    NAME  DESCRIPTION      ALLOWED".to_owned(),
+        " \u{100000}  ssh  UP        web1  web servers      2 rules".to_owned(),
+        " \u{100006}  pg   UP        db1   orders database  1 rule".to_owned(),
+        format!(" 2 up · 0 down {}", "─".repeat(65)),
         "  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime".to_owned(),
         reversed("> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls"),
         String::new(),
@@ -428,7 +448,7 @@ async fn the_main_screen() {
         String::new(),
         String::new(),
         format!("{} following", "─".repeat(70)),
-        " ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit".to_owned(),
+        " ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit".to_owned(),
     ];
     assert_eq!(w.lines, expected);
 }
@@ -458,13 +478,10 @@ async fn tab_moves_between_table_and_log() {
     let mut w = fixture();
     w.ready();
     w.keys(&[Key::Tab]);
-    assert!(w.has("↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit"));
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>ssh"))));
+    assert!(w.has("↑↓ select  v view  tab switch  t hide table  ? more  q quit"));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{100000}  ssh"))));
     w.keys(&[Key::Down]);
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>pg"))));
-    w.record(entry("target_skipped", "db1", "DB_PASSWORD is not set"), None);
-    w.keys(&[Key::Tab, Key::Tab]);
-    assert!(w.has("r reconnect  s secret  v view"));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{100006}  pg"))));
     w.keys(&[Key::Tab]);
     assert!(w.has("/ search"));
 }
@@ -609,7 +626,7 @@ async fn search_keeps_only_the_rows_with_the_text() {
     assert!(w.has("search \"pushfile\": 1 of 2 lines"));
     w.keys(&[Key::Enter]);
     assert!(w.has("search \"pushfile\": 1 of 2 lines"));
-    assert!(w.has("↑↓  v view"));
+    assert!(w.has("v view  / search"));
     w.row(3, call(json!({})), "14:20:02  ssh   web1    ok  0.4s  PUSHFILE again");
     assert!(w.has("search \"pushfile\": 2 of 3 lines"));
     w.keys(&[Key::Up]);
@@ -620,8 +637,35 @@ async fn search_keeps_only_the_rows_with_the_text() {
     assert!(w.has("paused"));
 }
 
+// The line of / with # first, then these signs.
+fn hash(text: &str) -> Vec<Key> {
+    "/#".chars().chain(text.chars()).map(Key::Sign).collect()
+}
+
+fn go_to(w: &mut Fixture, text: &str) {
+    w.keys(&hash(text));
+    w.keys(&[Key::Enter]);
+}
+
+// Two calls of two ids.
+fn two_calls() -> Fixture {
+    let mut w = fixture();
+    w.ready();
+    w.row(
+        2,
+        call(json!({"callId": "3f9a1c0b00000001"})),
+        "14:20:00  ssh   web1    ok  0.4s  uptime",
+    );
+    w.row(
+        3,
+        call(json!({"callId": "8e21d0f400000002"})),
+        "14:20:01  ssh   web1    ok  0.4s  ls",
+    );
+    w
+}
+
 #[tokio::test]
-async fn g_goes_to_a_row_by_the_start_of_its_id() {
+async fn hash_goes_to_the_newest_row_whose_id_starts_with_the_characters_typed() {
     let mut w = fixture();
     w.ready();
     w.text(Which::Stdout, "a note nobody asked for\n", false);
@@ -636,10 +680,15 @@ async fn g_goes_to_a_row_by_the_start_of_its_id() {
         "14:20:01  ssh   web1    ok  0.4s  ls",
     );
     w.row(6, up("web1", "ssh", "2 rules"), "14:20:02  ssh   web1    UP");
-    w.typed("g");
-    assert!(w.has(" id: ▌"));
-    w.typed("x9Fg");
-    w.keys(&[Key::Backspace, Key::Backspace, Key::Backspace]);
+    w.typed("/#");
+    assert_eq!(w.bottom(), " /# ▌");
+    // Only 0-9 and a-f, either case, up to the 8 characters of an id: nothing else is taken, and the log is not
+    // filtered.
+    w.typed("x9Fg#");
+    w.keys(&[Key::Space]);
+    assert_eq!(w.bottom(), " /# 9f▌");
+    assert!(w.has("uptime") && w.has("following"));
+    w.keys(&[Key::Backspace, Key::Backspace]);
     w.typed("3F9A");
     w.keys(&[Key::Enter]);
     assert!(w.has("paused"));
@@ -648,44 +697,93 @@ async fn g_goes_to_a_row_by_the_start_of_its_id() {
         "{}",
         w.selected()
     );
-    w.typed("g3f9a1");
-    w.keys(&[Key::Enter]);
+    go_to(&mut w, "3f9a1");
     assert!(w.selected().contains("3f9a1c0b") && w.selected().ends_with("uptime"));
-    w.typed("g4");
-    w.keys(&[Key::Enter]);
+    go_to(&mut w, "4");
     assert!(w.has("no row with an id that starts with 4"));
-    w.typed("g3f9a2");
-    w.keys(&[Key::Enter]);
+    go_to(&mut w, "3f9a2");
     assert!(w.has("no row with an id that starts with 3f9a2"));
-    w.keys(&[Key::Sign('g'), Key::Esc, Key::Sign('g'), Key::Enter]);
-    assert!(w.has("↑↓  v view"));
-    w.typed("g3f9ab0007");
-    w.keys(&[Key::Enter]);
+    // Esc leaves, and Enter on # alone does nothing.
+    w.keys(&hash("8"));
+    w.keys(&[Key::Esc]);
+    assert!(w.has("v view  / search"));
+    go_to(&mut w, "");
+    assert!(w.has("v view  / search"));
+    assert!(w.selected().ends_with("uptime"));
+    // The most that an id shows: 8 characters; more are not taken.
+    go_to(&mut w, "3f9ab0007");
     assert!(w.selected().contains("3f9ab000") && w.selected().ends_with("ls"));
 }
 
 #[tokio::test]
-async fn g_does_not_find_a_row_that_the_search_hides() {
+async fn backspace_over_the_hash_is_a_text_search_again() {
+    let mut w = two_calls();
+    w.keys(&hash("3"));
+    w.keys(&[Key::Backspace]);
+    assert_eq!(w.bottom(), " /# ▌");
+    w.keys(&[Key::Backspace]);
+    assert!(w.bottom().starts_with(" / ▌"));
+    w.typed("ls");
+    assert_eq!(w.bottom(), " / ls▌");
+    assert!(w.has("search \"ls\": 1 of 2 lines"));
+}
+
+#[tokio::test]
+async fn a_hash_that_is_not_first_is_text_also_in_a_kept_search() {
+    let mut w = two_calls();
+    w.typed("/a#");
+    assert_eq!(w.bottom(), " / a#▌");
+    w.keys(&[Key::Enter]);
+    w.typed("/#");
+    assert_eq!(w.bottom(), " / a##▌");
+}
+
+#[tokio::test]
+async fn a_paste_works_like_typing_an_id() {
+    let mut w = two_calls();
+    w.keys(&hash(""));
+    w.keys(&[Key::Paste(" 3F9a-1c0b77\n".into())]);
+    assert_eq!(w.bottom(), " /# 3f9a1c0b▌");
+    w.keys(&[Key::Enter]);
+    assert!(w.selected().ends_with("uptime"));
+    w.typed("/");
+    w.keys(&[Key::Paste("#8e21".into())]);
+    assert_eq!(w.bottom(), " /# 8e21▌");
+    assert!(w.has("uptime"), "the log is not filtered");
+    w.keys(&[Key::Enter]);
+    assert!(w.selected().ends_with("ls"));
+    // A paste goes behind the characters of an id that are there, typed or pasted.
+    w.keys(&hash("3"));
+    w.keys(&[Key::Paste("f9a".into())]);
+    assert_eq!(w.bottom(), " /# 3f9a▌");
+    w.keys(&[Key::Paste("1c".into())]);
+    assert_eq!(w.bottom(), " /# 3f9a1c▌");
+    w.keys(&[Key::Esc]);
+    w.typed("/a");
+    w.keys(&[Key::Paste("#b".into())]);
+    assert_eq!(w.bottom(), " / a#b▌");
+}
+
+#[tokio::test]
+async fn the_empty_search_line_says_the_two_ways_until_the_first_character() {
     let mut w = fixture();
     w.ready();
-    w.row(
-        2,
-        call(json!({"callId": "3f9a1c0b00000001"})),
-        "14:20:00  ssh   web1    ok  0.4s  uptime",
-    );
-    w.row(
-        3,
-        call(json!({"callId": "8e21d0f400000002"})),
-        "14:20:01  ssh   web1    ok  0.4s  ls",
-    );
-    w.typed("/ls");
-    w.keys(&[Key::Enter]);
-    w.typed("g3f");
-    w.keys(&[Key::Enter]);
-    assert!(w.has("no row with an id that starts with 3f"));
-    w.typed("g8e");
-    w.keys(&[Key::Enter]);
-    assert!(w.selected().contains("8e21d0f4") && w.selected().ends_with("ls"));
+    w.typed("/");
+    assert_eq!(w.bottom(), " / ▌   text to search, or #id to go to a call");
+    w.typed("d");
+    assert_eq!(w.bottom(), " / d▌");
+    w.keys(&[Key::Backspace]);
+    assert_eq!(w.bottom(), " / ▌   text to search, or #id to go to a call");
+}
+
+#[tokio::test]
+async fn the_key_g_does_nothing() {
+    let mut w = two_calls();
+    let before = w.all();
+    w.typed("g");
+    assert_eq!(w.all(), before);
+    w.typed("/");
+    assert!(w.bottom().starts_with(" / ▌"), "no id input took the keys");
 }
 
 #[tokio::test]
@@ -697,11 +795,9 @@ async fn the_id_of_a_row_that_is_gone_is_not_found() {
         w.info(id, call);
         w.core().text(Which::Stdout, &format!("{id:08x}  c{id}\n"), true);
     }
-    w.typed("g00000001");
-    w.keys(&[Key::Enter]);
+    go_to(&mut w, "00000001");
     assert!(w.has("no row with an id that starts with 00000001"));
-    w.typed("g0000138a");
-    w.keys(&[Key::Enter]);
+    go_to(&mut w, "0000138a");
     assert!(w.has("paused"));
 }
 
@@ -1034,6 +1130,8 @@ fn the_rows_tell_the_screen_of_each_row() {
             label: "default".into(),
             several: false,
             serves: "--all".into(),
+            verbose: false,
+            began: 0,
         },
         |observe| {
             *lock(&into) = Some(observe);
@@ -1692,10 +1790,10 @@ async fn the_status_of_a_row_is_in_colour_but_not_with_no_color() {
         &format!("14:19:59  ssh   web1    {}          0.4s  ls", green("ok")),
     );
     assert!(w.has(&format!("web1    {}", green("ok"))));
-    assert!(w.has(&format!("ssh   {}", green("UP"))));
+    assert!(w.has(&format!("ssh  {}", green("UP"))));
     assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>")) && !line.contains("\u{1b}[32m")));
     w.keys(&[Key::Tab, Key::Down]);
-    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>pg"))));
+    assert!(w.line(|line| line.starts_with(&format!("{REVERSE}>\u{100006}  pg"))));
     w.started(
         "ffffffffffffffff",
         3,
@@ -1725,8 +1823,8 @@ async fn v_and_esc_close_both_boxes() {
     w.ready();
     w.row(1, call(json!({})), "14:20:00  ssh   web1    ok  0.4s  uptime");
     for (focus, bar) in [
-        (None, "↑↓  v view  / search"),
-        (Some(Key::Tab), "↑↓ select  r reconnect  v view"),
+        (None, "↑↓ select  v view  / search"),
+        (Some(Key::Tab), "↑↓ select  v view  tab"),
     ] {
         focus.into_iter().for_each(|key| w.keys(&[key]));
         for close in [Key::Sign('v'), Key::Esc] {
@@ -1772,120 +1870,242 @@ async fn the_keys_of_the_bar_are_in_colour_but_not_with_no_color_or_dumb() {
     }
 }
 
-fn page(w: &Fixture) -> (bool, String) {
-    let model = w.output.model();
-    (!model.alternate, w.output_text(&model.text))
+// The text of the rows of the box, without its edges.
+fn box_body(w: &Fixture) -> Vec<String> {
+    let rows = box_rows(w);
+    let inside = rows.len().saturating_sub(2);
+    rows.iter()
+        .skip(1)
+        .take(inside)
+        .map(|row| {
+            let text = row.split_once('│').map_or("", |(_, text)| text);
+            let text = text.rsplit_once('│').map_or(text, |(text, _)| text);
+            let mut signs: Vec<char> = text.chars().skip(1).collect();
+            signs.pop();
+            js::trim_end(&signs.into_iter().collect::<String>()).to_owned()
+        })
+        .collect()
 }
 
-impl Fixture {
-    // The lines of the last page: what was written after the full screen was left.
-    fn output_text(&self, text: &str) -> String {
-        let after = text
-            .rsplit_once("\u{1b}[?1049l\u{1b}[?2004h")
-            .map_or("", |(_, after)| after);
-        after.split("\u{1b}[?1049h").next().unwrap_or_default().to_owned()
+const WEB: &str = "http://127.0.0.1:52144/#k=4fa9";
+
+fn connect_world(setup: Setup) -> Fixture {
+    let mut w = setup.make(targets());
+    w.ready();
+    w.screen.connect(Connect::Web(WEB.into()));
+    w.screen.connect(Connect::Local("ksproxy mcp-template claude".into()));
+    w
+}
+
+fn tall(rows: usize) -> Setup {
+    Setup {
+        rows,
+        ..Setup::default()
     }
 }
 
 #[tokio::test]
-async fn c_opens_the_page_and_enter_esc_and_c_go_back() {
-    let mut w = fixture();
-    w.ready();
-    w.screen.connect(Connect::Web("http://127.0.0.1:52144/#k=4fa9".into()));
-    w.screen.connect(Connect::Local("ksproxy mcp-template claude".into()));
-    let lines = [
-        "",
-        " Web page:       http://127.0.0.1:52144/#k=4fa9",
-        " This machine:   ksproxy mcp-template claude",
-        " Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal",
-        "",
-        " enter  back to the screen",
-    ];
-    for key in [Key::Enter, Key::Esc, Key::Sign('c')] {
-        w.typed("c");
-        let (on_page, shown) = page(&w);
-        assert!(on_page);
-        assert_eq!(shown, format!("{}\n", lines.join("\n")));
-        w.keys(&[
-            Key::Sign('n'),
-            Key::Sign('y'),
-            Key::Sign('x'),
-            Key::Sign('q'),
-            Key::Tab,
-            Key::Paste("cqy".into()),
-        ]);
-        assert_eq!(page(&w), (true, shown));
+async fn a_opens_the_box_to_connect_and_a_and_esc_close_it() {
+    let mut w = connect_world(tall(24));
+    for key in [Key::Sign('a'), Key::Esc] {
+        w.typed("a");
+        assert!(box_rows(&w)[0].contains("╭─ Connect an agent ─"), "{}", box_rows(&w)[0]);
+        assert_eq!(
+            box_body(&w),
+            [
+                "Web page:",
+                "  http://127.0.0.1:52144/#k=4fa9",
+                "",
+                "This machine:",
+                "  ksproxy mcp-template claude",
+                "",
+                "Other machines:",
+                "  ksproxy expose --all --listen HOST:PORT",
+                "  in a second terminal",
+            ]
+        );
+        assert!(
+            box_rows(&w)
+                .last()
+                .is_some_and(|row| row.contains("╰─ a or Esc close ─"))
+        );
+        assert_eq!(w.bottom(), " a or Esc close");
+        assert!(w.lines[0].starts_with(" ksproxy"), "the screen stays behind");
+        // Every other key is nothing, and a paste.
+        w.keys(&[Key::Enter]);
+        w.typed("cvqny");
+        w.keys(&[Key::Tab, Key::Paste("aqy".into())]);
+        assert_eq!(box_rows(&w).len(), 11);
         w.keys(&[key]);
-        assert!(!page(&w).0);
+        assert!(!w.has("╭"));
         w.keys(&[Key::Tab]);
     }
-    assert!(!w.has("52144"), "the address is on the page only");
-    w.screen.connect(Connect::WebEnded);
-    w.typed("c");
-    assert!(page(&w).1.contains(" Web page:       ended"));
+    assert!(!w.has("52144"), "the address is in the box only");
 }
 
 #[tokio::test]
-async fn the_key_of_the_page_is_painted() {
-    let mut w = colour().make(Vec::new());
-    w.ready();
-    w.screen.connect(Connect::Local("x".into()));
+async fn c_does_nothing_on_the_screen() {
+    let mut w = connect_world(tall(16));
+    let before = w.all();
     w.typed("c");
-    assert!(
-        page(&w)
-            .1
-            .ends_with(" \u{1b}[1;36menter\u{1b}[0m  back to the screen\n")
-    );
+    assert_eq!(w.all(), before);
 }
 
 #[tokio::test]
-async fn c_is_a_letter_where_text_is_typed() {
-    let mut w = fixture();
-    w.ready();
+async fn a_is_a_letter_where_text_is_typed_and_nothing_in_a_box_or_a_question() {
+    let mut w = connect_world(tall(16));
     w.row(1, call(json!({})), "row one");
-    w.typed("/c");
-    assert!(w.has(" / c▌"));
-    w.keys(&[Key::Esc, Key::Sign('v'), Key::Sign('c')]);
-    assert!(!page(&w).0);
-    w.keys(&[Key::Esc, Key::Sign('q'), Key::Sign('c')]);
-    assert!(!page(&w).0);
+    w.typed("/a");
+    assert!(w.has(" / a▌"));
+    w.keys(&[Key::Esc, Key::Sign('v'), Key::Sign('a')]);
+    assert!(!w.has("Connect an agent"));
+    w.keys(&[Key::Esc, Key::Sign('q'), Key::Sign('a')]);
+    assert!(!w.has("Connect an agent"));
 }
 
 #[tokio::test]
-async fn rows_and_questions_end_the_page() {
-    let mut w = fixture();
+async fn the_box_of_a_says_ended_when_the_page_ends_while_it_is_open() {
+    let mut w = connect_world(tall(16));
+    w.typed("a");
+    w.screen.connect(Connect::WebEnded);
+    w.draw();
+    assert_eq!(box_body(&w)[1], "  ended");
+}
+
+#[tokio::test]
+async fn the_box_of_a_is_as_wide_as_the_window_needs_and_cuts_a_long_line() {
+    let local = format!("ksproxy mcp-template claude --project {}", "p".repeat(90));
+    let mut w = Setup {
+        columns: 140,
+        rows: 24,
+        ..Setup::default()
+    }
+    .make(targets());
     w.ready();
-    w.screen.connect(Connect::Local("x".into()));
-    w.typed("c");
+    w.screen.connect(Connect::Local(local.clone()));
+    w.typed("a");
+    assert_eq!(box_body(&w)[4], format!("  {local}"));
+    assert_eq!(places_in(js::trim(&box_rows(&w)[0])), places_in(&local) + 6);
+    resize(&mut w, 80, 24);
+    assert_eq!(places_in(&box_rows(&w)[0]), 80);
+    let cut: String = format!("  {local}").chars().take(75).collect();
+    assert_eq!(box_body(&w)[4], format!("{cut}…"));
+    assert_eq!(box_body(&w).len(), 9);
+}
+
+#[tokio::test]
+async fn the_box_of_a_is_100_wide_in_a_wide_window_also_with_short_lines() {
+    let mut w = connect_world(Setup {
+        columns: 140,
+        rows: 24,
+        ..Setup::default()
+    });
+    w.typed("a");
+    assert_eq!(places_in(js::trim(&box_rows(&w)[0])), 100);
+}
+
+#[tokio::test]
+async fn the_box_of_a_scrolls_and_a_small_window_shows_none() {
+    let mut w = connect_world(tall(10));
+    w.typed("a");
+    assert!(box_rows(&w)[0].contains(" 1-6 of 9 "));
+    assert_eq!(w.bottom(), " ↑↓ PgUp PgDn scroll · a or Esc close");
+    w.keys(&[Key::End]);
+    assert!(box_rows(&w)[0].contains(" 4-9 of 9 "));
+    w.keys(&[Key::Home, Key::Down]);
+    assert!(box_rows(&w)[0].contains(" 2-7 of 9 "));
+    resize(&mut w, 19, 10);
+    assert!(!w.has("╭"));
+    w.typed("q");
+    assert!(!w.has("stop ksproxy"), "the box still takes the keys, as that of v");
+    w.typed("aq");
+    assert!(w.bottom().starts_with(" stop ksproxy"));
+}
+
+#[tokio::test]
+async fn a_question_takes_the_place_of_the_box_of_a_until_the_answer() {
+    let mut w = connect_world(tall(24));
+    w.typed("a");
     w.row(1, call(json!({})), "a row of that time");
-    w.keys(&[Key::Enter]);
+    w.keys(&[Key::Esc]);
     assert!(w.has("a row of that time"));
-    w.typed("c");
+    w.typed("a");
     let answer = ask(&turns(&w), "Passphrase: ", None);
     w.settle().await;
-    assert!(!page(&w).0, "the question is on the full screen");
     assert_eq!(w.bottom(), " Passphrase: ");
+    assert!(!w.has("╭"), "the question is on the screen");
     w.keys(&[Key::Sign('s'), Key::Enter]);
     assert!(text_of(answer).await == typed("s"));
-    assert!(w.bottom().contains("q quit"));
-    w.typed("q");
-    assert!(w.bottom().contains("stop ksproxy"), "{}", w.bottom());
-    w.keys(&[Key::Esc]);
-    w.keys(&[Key::Sign('c'), Key::CtrlC]);
+    w.settle().await;
+    assert!(box_rows(&w)[0].contains("Connect an agent"), "the box is back");
+    assert_eq!(w.bottom(), " a or Esc close");
+    w.keys(&[Key::Esc, Key::Sign('a'), Key::CtrlC]);
     assert_eq!(w.heard(), [Signal::Interrupt]);
-    assert!(!w.core().showing());
+    assert!(!w.output.model().alternate);
+}
+
+// 23 targets web1 to web23.
+fn many_targets() -> Vec<ChosenName> {
+    (1..=23).map(|i| chosen(&format!("web{i}"), "ssh", "")).collect()
+}
+
+fn selected_name(w: &Fixture) -> String {
+    let line = w.selected();
+    let words = js::split_space(&line).into_iter();
+    words
+        .rev()
+        .find(|word| word.starts_with("web"))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 #[tokio::test]
-async fn a_way_back_that_ends_the_screen_cancels_the_question() {
-    let mut w = fixture();
-    w.ready();
-    w.screen.connect(Connect::Local("x".into()));
-    w.typed("c");
-    w.output.fail_next("gone", 1);
-    assert!(text_of(ask(&turns(&w), "Passphrase: ", None)).await == Typed::Cancelled);
-    assert!(!w.core().showing());
-    assert_eq!(w.heard(), [Signal::HangUp]);
+async fn in_the_list_pages_home_and_end_move_the_selection() {
+    let mut w = tall(40).make(many_targets());
+    w.open();
+    w.keys(&[Key::Tab]);
+    for (key, name) in [
+        (Key::PageDown, "web11"),
+        (Key::PageDown, "web21"),
+        (Key::PageDown, "web23"),
+        (Key::PageUp, "web13"),
+        (Key::End, "web23"),
+        (Key::Home, "web1"),
+        (Key::PageUp, "web1"),
+        (Key::Down, "web2"),
+    ] {
+        w.keys(std::slice::from_ref(&key));
+        assert_eq!(selected_name(&w), name, "{key:?}");
+    }
+    // A smaller window shows 8 rows, and a page is 8.
+    resize(&mut w, 80, 20);
+    w.keys(&[Key::Home, Key::PageDown]);
+    assert_eq!(selected_name(&w), "web9");
+}
+
+#[tokio::test]
+async fn the_list_keys_do_nothing_without_a_target_and_the_log_keeps_its_keys() {
+    let mut w = bare();
+    w.open();
+    w.keys(&[Key::Tab, Key::PageDown, Key::PageUp, Key::Home, Key::End]);
+    assert_eq!(lock(&w.core().ui).state.table_sel, 0);
+    let mut other = tall(40).make(many_targets());
+    other.open();
+    other.keys(&[Key::PageDown, Key::End, Key::Home]);
+    assert_eq!(lock(&other.core().ui).state.table_sel, 0);
+}
+
+#[tokio::test]
+async fn t_hides_a_long_list_and_v_opens_the_box_of_the_chosen_target() {
+    let mut w = tall(40).make(many_targets());
+    w.open();
+    w.keys(&[Key::Tab, Key::End, Key::Sign('t')]);
+    assert!(!w.has("░") && !w.has(" of 23 "));
+    w.keys(&[Key::Sign('t'), Key::Tab]);
+    assert_eq!(selected_name(&w), "web23");
+    assert!(w.has(" 14-23 of 23 "));
+    w.typed("v");
+    assert!(w.has("╭─ ssh  web23"));
 }
 
 #[tokio::test]
@@ -2042,7 +2262,7 @@ fn box_scroll(w: &Fixture) -> usize {
 }
 
 #[tokio::test]
-async fn a_box_is_100_wide_has_its_room_and_stops_at_its_end() {
+async fn a_box_is_72_wide_has_its_room_and_stops_at_its_end() {
     let mut w = Setup {
         columns: 140,
         rows: 10,
@@ -2066,14 +2286,14 @@ async fn a_box_is_100_wide_has_its_room_and_stops_at_its_end() {
     };
     // 10 rows: the header and the keys stay, the frame takes two, so 6 lines of the box show.
     assert_eq!(inside(&w).len(), 6, "{:?}", w.lines);
-    assert!(w.lines.iter().any(|line| places_in(line) == 20 + 100), "{:?}", w.lines);
-    // The command is wrapped at the room inside a box of 100: no sign of it is lost at the frame.
+    assert!(w.lines.iter().any(|line| places_in(line) == 34 + 72), "{:?}", w.lines);
+    // The command is wrapped at the room inside a box of 72: no sign of it is lost at the frame.
     let shown = inside(&w)[1..].concat();
     assert!(
         shown.starts_with("command: ") && command.starts_with(&shown["command: ".len()..]),
         "{shown}"
     );
-    assert_eq!(inside(&w)[1].len(), 96);
+    assert_eq!(inside(&w)[1].len(), 68);
     for _ in 0..40 {
         w.keys(&[Key::Down]);
     }
@@ -2300,6 +2520,20 @@ fn box_rows(w: &Fixture) -> Vec<String> {
     }
 }
 
+// A row of a box from its left edge to its right edge, without what stands beside it.
+fn box_of(line: &str) -> &str {
+    let from = line.find(['╭', '│', '╰']).unwrap_or(0);
+    let to = ['╮', '│', '╯']
+        .iter()
+        .filter_map(|&edge| line.rfind(edge).map(|at| at + edge.len_utf8()));
+    line.get(from..to.max().unwrap_or(line.len())).unwrap_or(line)
+}
+
+// The rows of the box, each without what stands beside it.
+fn boxed(w: &Fixture) -> Vec<String> {
+    box_rows(w).iter().map(|line| box_of(line).to_owned()).collect()
+}
+
 // The lines in view and all of them, as the top line of the box says them.
 fn count_of(w: &Fixture) -> String {
     let Some(top) = box_rows(w).first().cloned() else {
@@ -2324,19 +2558,19 @@ async fn a_box_scrolls_by_a_row_by_the_rows_in_view_and_to_its_ends() {
         (ui.state.table_sel, ui.state.sel, ui.state.follow)
     };
     let before = behind(&w);
-    assert_eq!(count_of(&w), "1-20 of 28");
+    assert_eq!(count_of(&w), "1-15 of 28");
     for (key, count) in [
-        (Key::Down, "2-21 of 28"),
-        (Key::Down, "3-22 of 28"),
-        (Key::Up, "2-21 of 28"),
-        (Key::PageDown, "9-28 of 28"),
-        (Key::Down, "9-28 of 28"),
-        (Key::PageUp, "1-20 of 28"),
-        (Key::Up, "1-20 of 28"),
-        (Key::End, "9-28 of 28"),
-        (Key::Up, "8-27 of 28"),
-        (Key::Home, "1-20 of 28"),
-        (Key::Sign('x'), "1-20 of 28"),
+        (Key::Down, "2-16 of 28"),
+        (Key::Down, "3-17 of 28"),
+        (Key::Up, "2-16 of 28"),
+        (Key::PageDown, "14-28 of 28"),
+        (Key::Down, "14-28 of 28"),
+        (Key::PageUp, "1-15 of 28"),
+        (Key::Up, "1-15 of 28"),
+        (Key::End, "14-28 of 28"),
+        (Key::Up, "13-27 of 28"),
+        (Key::Home, "1-15 of 28"),
+        (Key::Sign('x'), "1-15 of 28"),
     ] {
         w.keys(std::slice::from_ref(&key));
         assert_eq!(count_of(&w), count, "{key:?}");
@@ -2346,7 +2580,7 @@ async fn a_box_scrolls_by_a_row_by_the_rows_in_view_and_to_its_ends() {
         w.core().on_key(key);
     }
     w.draw();
-    assert_eq!(count_of(&w), "7-26 of 28");
+    assert_eq!(count_of(&w), "12-26 of 28");
     assert_eq!(behind(&w), before);
 }
 
@@ -2365,13 +2599,14 @@ async fn a_resize_cuts_the_text_of_a_box_anew_and_a_small_screen_shows_none() {
     let mut w = long_box(80, 24);
     w.keys(&[Key::End]);
     resize(&mut w, 80, 10);
-    assert_eq!(count_of(&w), "9-14 of 28");
+    assert_eq!(count_of(&w), "14-19 of 28");
     resize(&mut w, 80, 50);
-    assert_eq!(count_of(&w), "");
+    // A taller window shows 15 lines at most, and fills them.
+    assert_eq!(count_of(&w), "14-28 of 28");
     assert!(box_rows(&w).iter().any(|line| line.contains("  nproc")));
-    // All was in view just before, and here the long rules are two lines.
+    // The long rules are two lines here.
     resize(&mut w, 40, 12);
-    assert_eq!(count_of(&w), "1-8 of 30");
+    assert_eq!(count_of(&w), "14-21 of 30");
     resize(&mut w, 19, 12);
     assert!(!w.has("╭"));
     resize(&mut w, 40, 4);
@@ -2393,7 +2628,7 @@ async fn the_keys_bar_under_a_box_words_the_keys_as_the_box_does() {
     for (columns, rows, keys) in [
         (80, 24, " ↑↓ PgUp PgDn scroll · v or Esc close"),
         (40, 12, " ↑↓ scroll · v or Esc close"),
-        (80, 50, " v or Esc close"),
+        (80, 50, " ↑↓ PgUp PgDn scroll · v or Esc close"),
     ] {
         resize(&mut w, columns, rows);
         assert_eq!(words(&w), keys);
@@ -2455,13 +2690,8 @@ async fn a_box_dims_the_screen_behind_it_with_colour_only() {
         w.typed("v");
         assert_eq!(w.lines[0].starts_with("\u{1b}[2m"), dimmed, "{env:?}");
         assert_eq!(w.bottom().starts_with("\u{1b}[2m"), dimmed);
-        assert!(box_rows(&w).iter().all(|line| {
-            let inside = line.split_once('│').map_or(line.as_str(), |(_, rest)| rest);
-            !inside
-                .split_once('│')
-                .map_or(inside, |(text, _)| text)
-                .contains('\u{1b}')
-        }));
+        // The box itself has no code; the screen beside it is dimmed.
+        assert!(box_rows(&w).iter().all(|line| !box_of(line).contains('\u{1b}')));
         w.typed("v");
         assert!(!w.has("\u{1b}[2m"));
     }
@@ -2473,59 +2703,49 @@ async fn the_box_of_a_target_with_a_long_rule_list_scrolled_to_the_middle() {
     let mut w = long_box(80, 24);
     w.keys(&[Key::Down, Key::Down, Key::Down, Key::Down]);
     let expected = [
-        "╭─ ssh  web1 ───────────────────────────────────────────────────── 5-24 of 28 ─╮",
-        "│ allow:                                                                      ░│",
-        "│   uptime                                                                    ░│",
-        "│   df -h                                                                     ░│",
-        "│   free -m                                                                   █│",
-        "│   whoami                                                                    █│",
-        "│   hostname                                                                  █│",
-        "│   date                                                                      █│",
-        "│   uname -a                                                                  █│",
-        "│   ls /var/log                                                               █│",
-        "│   ls /srv                                                                   █│",
-        "│   cat /etc/os-release                                                       █│",
-        "│   tail -n 200 /var/log/nginx/error.log                                      █│",
-        "│   tail -n 200 /var/log/nginx/access.log                                     █│",
-        "│   systemctl status nginx                                                    █│",
-        "│   systemctl status ssh                                                      █│",
-        "│   journalctl -u nginx -n 100                                                █│",
-        "│   du -sh /srv                                                               █│",
-        "│   ps aux                                                                    ░│",
-        "│   ss -tln                                                                   ░│",
-        "│   id                                                                        ░│",
-        "╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯",
+        "╭─ ssh  web1 ───────────────────────────────────────────── 5-19 of 28 ─╮",
+        "│ allow:                                                              ░│",
+        "│   uptime                                                            ░│",
+        "│   df -h                                                             █│",
+        "│   free -m                                                           █│",
+        "│   whoami                                                            █│",
+        "│   hostname                                                          █│",
+        "│   date                                                              █│",
+        "│   uname -a                                                          █│",
+        "│   ls /var/log                                                       █│",
+        "│   ls /srv                                                           █│",
+        "│   cat /etc/os-release                                               ░│",
+        "│   tail -n 200 /var/log/nginx/error.log                              ░│",
+        "│   tail -n 200 /var/log/nginx/access.log                             ░│",
+        "│   systemctl status nginx                                            ░│",
+        "│   systemctl status ssh                                              ░│",
+        "╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯",
     ];
-    assert_eq!(box_rows(&w), expected);
+    assert_eq!(boxed(&w), expected);
 }
 
 #[tokio::test]
 async fn the_box_of_the_same_target_on_80_by_24_and_on_40_by_12() {
     let wide = [
-        "╭─ ssh  web1 ───────────────────────────────────────────────────── 1-20 of 28 ─╮",
-        "│ status: UP                                                                  █│",
-        "│ description: web servers                                                    █│",
-        "│ allowed: 22 rules                                                           █│",
-        "│                                                                             █│",
-        "│ allow:                                                                      █│",
-        "│   uptime                                                                    █│",
-        "│   df -h                                                                     █│",
-        "│   free -m                                                                   █│",
-        "│   whoami                                                                    █│",
-        "│   hostname                                                                  █│",
-        "│   date                                                                      █│",
-        "│   uname -a                                                                  █│",
-        "│   ls /var/log                                                               █│",
-        "│   ls /srv                                                                   █│",
-        "│   cat /etc/os-release                                                       ░│",
-        "│   tail -n 200 /var/log/nginx/error.log                                      ░│",
-        "│   tail -n 200 /var/log/nginx/access.log                                     ░│",
-        "│   systemctl status nginx                                                    ░│",
-        "│   systemctl status ssh                                                      ░│",
-        "│   journalctl -u nginx -n 100                                                ░│",
-        "╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯",
+        "╭─ ssh  web1 ───────────────────────────────────────────── 1-15 of 28 ─╮",
+        "│ status: UP                                                          █│",
+        "│ description: web servers                                            █│",
+        "│ allowed: 22 rules                                                   █│",
+        "│                                                                     █│",
+        "│ allow:                                                              █│",
+        "│   uptime                                                            █│",
+        "│   df -h                                                             █│",
+        "│   free -m                                                           █│",
+        "│   whoami                                                            ░│",
+        "│   hostname                                                          ░│",
+        "│   date                                                              ░│",
+        "│   uname -a                                                          ░│",
+        "│   ls /var/log                                                       ░│",
+        "│   ls /srv                                                           ░│",
+        "│   cat /etc/os-release                                               ░│",
+        "╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯",
     ];
-    assert_eq!(box_rows(&long_box(80, 24)), wide);
+    assert_eq!(boxed(&long_box(80, 24)), wide);
     let narrow = [
         "╭─ ssh  web1 ────────────── 1-8 of 30 ─╮",
         "│ status: UP                          █│",
@@ -2542,7 +2762,7 @@ async fn the_box_of_the_same_target_on_80_by_24_and_on_40_by_12() {
 }
 
 #[tokio::test]
-async fn the_box_of_a_row_of_the_log_short_with_no_bar() {
+async fn the_box_of_a_row_of_the_log_short_is_of_the_same_size_with_blank_lines() {
     let mut w = Setup {
         rows: 24,
         ..Setup::default()
@@ -2564,11 +2784,226 @@ async fn the_box_of_a_row_of_the_log_short_with_no_bar() {
     // The title has the local time of the entry, the text is as it was written.
     let at = ksp_base::time::local(ksp_base::time::date_ms(&NOW.into()).expect("a date"));
     let title = format!("╭─ {:02}:{:02}:{:02}  mcp  docs ", at.hour, at.minute, at.second);
-    let expected = [
-        format!("{title}{}╮", "─".repeat(80 - 1 - places_in(&title))),
-        "│ 14:20:10  mcp   docs        DOWN                                             │".to_owned(),
-        "│ reason: the MCP server did not answer server/discover                        │".to_owned(),
-        "╰─ v or Esc close ─────────────────────────────────────────────────────────────╯".to_owned(),
+    let row = |text: &str| format!("│ {text}{}│", " ".repeat(72 - 3 - places_in(text)));
+    let mut expected = vec![
+        format!("{title}{}╮", "─".repeat(72 - 1 - places_in(&title))),
+        row("14:20:10  mcp   docs        DOWN"),
+        row("reason: the MCP server did not answer server/discover"),
     ];
-    assert_eq!(box_rows(&w), expected);
+    expected.extend(std::iter::repeat_n(row(""), 13));
+    expected.push(format!("╰─ v or Esc close {}╯", "─".repeat(72 - 2 - 17)));
+    assert_eq!(boxed(&w), expected);
+}
+
+// The box of the key ?: the keys that the bar does not name.
+const HISTORY: &str = "h  history    earlier runs";
+const AGENT: &str = "a  agent      connect an agent";
+const RECONNECT: &str = "r  reconnect  the selected target";
+const SECRET: &str = "s  secret     type the missing secret";
+
+fn more_world() -> Fixture {
+    let mut w = fixture();
+    w.register(ReconnectFails::No, None);
+    w.ready();
+    w
+}
+
+fn top_of_more() -> String {
+    format!("╭─ more {}╮", "─".repeat(25))
+}
+
+#[tokio::test]
+async fn the_key_of_more_opens_its_box_with_h_and_a_and_it_and_esc_close_it_with_nothing_done() {
+    let mut w = Setup {
+        env: Vec::new(),
+        ..Setup::default()
+    }
+    .make(targets());
+    w.ready();
+    let before = w.all();
+    for close in [Key::Sign('?'), Key::Esc] {
+        w.typed("?");
+        assert_eq!(
+            boxed(&w),
+            [
+                top_of_more(),
+                "│ h  history    earlier runs     │".to_owned(),
+                "│ a  agent      connect an agent │".to_owned(),
+                format!("╰─ ? or Esc close {}╯", "─".repeat(15)),
+            ]
+        );
+        assert!(w.lines[0].starts_with("\u{1b}[2m"));
+        assert_eq!(without_colour(w.bottom()), " ? or Esc close");
+        w.keys(&[close]);
+        assert_eq!(w.all(), before);
+    }
+    assert!(lock(&w.sent).is_empty());
+}
+
+#[tokio::test]
+async fn the_box_of_more_is_as_wide_as_its_longest_line_in_the_middle_of_the_screen() {
+    let mut w = Setup {
+        rows: 24,
+        ..Setup::default()
+    }
+    .make(targets());
+    w.ready();
+    w.typed("?");
+    let top = w.lines.iter().position(|line| line.contains('╭')).expect("a box");
+    assert_eq!(top, 10);
+    let row = without_colour(&w.lines[top]);
+    assert_eq!(row.chars().position(|sign| sign == '╭'), Some((80 - 34) / 2));
+    assert_eq!(box_body(&w), [HISTORY, AGENT]);
+}
+
+#[tokio::test]
+async fn the_box_of_more_in_the_table_names_r_and_s_only_for_a_target_that_waits_for_a_secret() {
+    let mut w = more_world();
+    w.keys(&[Key::Tab, Key::Sign('?')]);
+    assert_eq!(box_body(&w), [HISTORY, AGENT, RECONNECT]);
+    w.keys(&[Key::Esc]);
+    skipped(&mut w);
+    w.keys(&[Key::Down, Key::Sign('?')]);
+    assert_eq!(box_body(&w), [HISTORY, AGENT, RECONNECT, SECRET]);
+    assert_eq!(places_in(&boxed(&w)[0]), places_in(SECRET) + 4);
+    // The box follows the target while it is open.
+    w.record(up("db1", "pg", "1 rule"), None);
+    assert_eq!(box_body(&w), [HISTORY, AGENT, RECONNECT]);
+}
+
+#[tokio::test]
+async fn the_box_of_more_in_the_log_and_of_an_empty_table_names_no_r_and_no_s() {
+    let mut w = more_world();
+    skipped(&mut w);
+    w.keys(&[Key::Tab, Key::Down, Key::Tab, Key::Sign('?')]);
+    assert_eq!(box_body(&w), [HISTORY, AGENT]);
+    w.typed("s");
+    assert!(boxed(&w)[0].contains("╭─ more "));
+    let mut empty = bare();
+    empty.open();
+    empty.keys(&[Key::Tab, Key::Sign('?')]);
+    assert_eq!(box_body(&empty), [HISTORY, AGENT]);
+}
+
+#[tokio::test]
+async fn h_a_and_r_in_the_box_of_more_close_it_and_do_what_the_key_does() {
+    let mut w = more_world();
+    w.typed("?");
+    assert!(boxed(&w)[0].contains("╭─ more "));
+    w.typed("h");
+    assert!(!w.has("╭"));
+    w.settle().await;
+    assert!(w.has("no earlier rows in the log"));
+    w.typed("?a");
+    assert!(boxed(&w)[0].contains("Connect an agent"));
+    w.keys(&[Key::Sign('a'), Key::Tab, Key::Sign('?'), Key::Sign('r')]);
+    assert!(!w.has("╭"));
+    assert!(w.has("web1 is up: reconnect? y/n"));
+    w.typed("y");
+    w.settle().await;
+    assert_eq!(*lock(&w.sent), ["web1"]);
+    w.record(entry("target_down", "web1", "down"), None);
+    w.typed("?r");
+    w.settle().await;
+    assert_eq!(*lock(&w.sent), ["web1", "web1"]);
+}
+
+#[tokio::test]
+async fn s_in_the_box_of_more_closes_it_and_asks_for_the_secret() {
+    let mut w = more_world();
+    skipped(&mut w);
+    w.keys(&[Key::Tab, Key::Down, Key::Sign('?')]);
+    assert!(boxed(&w)[0].contains("╭─ more "));
+    w.typed("s");
+    assert!(!w.has("╭"));
+    assert!(w.has("DB_PASSWORD (typed hidden): "));
+    w.keys(&[Key::Sign('x'), Key::Enter]);
+    w.settle().await;
+    assert_eq!(*lock(&w.stored), [("DB_PASSWORD".to_owned(), "x".to_owned())]);
+}
+
+#[tokio::test]
+async fn any_other_key_in_the_box_of_more_is_nothing() {
+    let mut w = more_world();
+    w.typed("?");
+    let open = w.all();
+    w.typed("rsvcqnytf/");
+    w.keys(&[
+        Key::Tab,
+        Key::Enter,
+        Key::Space,
+        Key::Up,
+        Key::Down,
+        Key::PageDown,
+        Key::End,
+    ]);
+    w.keys(&[Key::Paste("ha?".into())]);
+    assert_eq!(w.all(), open);
+    w.keys(&[Key::Esc, Key::Tab, Key::Sign('?')]);
+    let in_table = w.all();
+    w.keys(&[Key::Sign('s'), Key::Down]);
+    assert_eq!(w.all(), in_table);
+    assert!(lock(&w.sent).is_empty());
+}
+
+#[tokio::test]
+async fn the_key_of_more_does_nothing_in_another_box_or_a_question_and_is_a_letter_where_text_is_typed() {
+    let mut w = more_world();
+    w.row(1, call(json!({})), "row one");
+    for key in ["v", "a"] {
+        w.typed(key);
+        let open = w.all();
+        w.typed("?");
+        assert_eq!(w.all(), open);
+        w.keys(&[Key::Esc]);
+    }
+    w.typed("q?");
+    assert!(!w.has("╭"));
+    w.typed("/?");
+    assert!(w.has(" / ?▌"));
+    w.keys(&[Key::Esc]);
+    let answer = ask(&turns(&w), "secret: ", None);
+    w.settle().await;
+    w.keys(&[Key::Sign('?'), Key::Enter]);
+    assert!(text_of(answer).await == typed("?"));
+}
+
+#[tokio::test]
+async fn the_box_of_more_in_a_small_window_is_cut_and_scrolls_and_below_20_by_5_is_none() {
+    let mut w = more_world();
+    w.typed("?");
+    resize(&mut w, 24, 16);
+    assert_eq!(box_body(&w), ["h  history    earli…", "a  agent      conne…"]);
+    assert_eq!(places_in(&boxed(&w)[0]), 24);
+    resize(&mut w, 80, 5);
+    assert!(boxed(&w)[0].contains(" 1-1 of 2 "));
+    assert!(
+        boxed(&w)
+            .last()
+            .is_some_and(|row| row.contains("╰─ ↑↓ scroll · ? or Esc close ─"))
+    );
+    w.keys(&[Key::Down]);
+    assert!(boxed(&w)[0].contains(" 2-2 of 2 "));
+    resize(&mut w, 19, 16);
+    assert!(!w.has("╭"));
+    w.typed("?");
+    resize(&mut w, 80, 16);
+    assert!(!w.has("╭"));
+}
+
+mod beside;
+mod earlier;
+
+// `beforeOpen`: once, while the normal screen still shows.
+#[tokio::test]
+async fn what_runs_before_the_screen_opens_runs_once_on_the_normal_screen() {
+    let mut w = fixture();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (noted, output) = (seen.clone(), w.output.clone());
+    w.screen
+        .before_open(Box::new(move || noted.lock().unwrap().push(output.model().alternate)));
+    w.open();
+    w.open();
+    assert_eq!(*seen.lock().unwrap(), [false]);
+    assert!(w.output.model().alternate);
 }

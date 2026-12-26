@@ -7,7 +7,7 @@ import { beforeEach } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const { KSP_TREE: tree, KSP_OUT: out, TMPDIR: root } = process.env;
-const real = pathToFileURL(path.join(tree, 'src/inventory.js')).href;
+const real = pathToFileURL(path.join(tree, 'src/inventory/inventory.js')).href;
 const file = path.basename(process.argv.find((a) => a.endsWith('.test.js')) ?? '');
 let test = '';
 beforeEach((t) => { test = t.name; });

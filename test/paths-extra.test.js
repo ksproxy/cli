@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeFileAtomic } from '../src/paths.js';
+import { writeFileAtomic } from '../src/inventory/paths.js';
 import { tempDir } from './temp.js';
 
 test('writeFileAtomic reports the error and leaves no temporary file behind', () => {

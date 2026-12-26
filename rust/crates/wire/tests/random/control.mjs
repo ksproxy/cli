@@ -7,7 +7,7 @@ import {
   dice, pack, temp, tree,
 } from './random.mjs';
 
-const { askControl, startControlServer } = await import(pathToFileURL(path.join(tree, 'src/control.js')));
+const { askControl, startControlServer } = await import(pathToFileURL(path.join(tree, 'src/server/control.js')));
 const { below, one, chance } = dice(20260107);
 const lines = [];
 const dir = temp('kw-');

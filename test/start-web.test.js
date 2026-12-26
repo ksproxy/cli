@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { WEB_NEEDS_TERMINAL, main } from '../src/cli.js';
-import { WEB_ENDED, openWebPage, webFailed, webLine } from '../src/start.js';
+import { WEB_NEEDS_TERMINAL, main } from '../src/cli/cli.js';
+import { WEB_ENDED, openWebPage, webFailed, webLine } from '../src/start/start.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

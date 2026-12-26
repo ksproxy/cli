@@ -1,22 +1,22 @@
 import path from 'node:path';
-import { logFields, ruleShown } from '../audit.js';
-import { isObject } from '../checks.js';
+import { logFields, ruleShown } from '../log/audit.js';
+import { isObject } from '../inventory/checks.js';
 import { KINDS } from '../kinds/index.js';
 import { ownNameOfTool } from '../kinds/own.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView,
 } from './data.js';
-import { readListener } from '../listen-status.js';
-import { startFollower } from '../log-follow.js';
-import { bare, isCall } from '../log-read.js';
+import { readListener } from '../server/listen-status.js';
+import { startFollower } from '../log/log-follow.js';
+import { bare, isCall } from '../log/log-read.js';
 import {
   PROJECT_DEFAULT, auditLogPath, sessionDir, withProject,
-} from '../paths.js';
-import { ownFile } from '../self.js';
-import { forwardsOf } from '../portforward.js';
-import { SESSION_FILE, pidAlive } from '../session.js';
-import { ruleLookup, ruleTextAt } from '../rules-history.js';
-import { targetRulesId } from '../rules-id.js';
+} from '../inventory/paths.js';
+import { ownFile } from '../cli/self.js';
+import { forwardsOf } from '../ports/portforward.js';
+import { SESSION_FILE, pidAlive } from '../server/session.js';
+import { ruleLookup, ruleTextAt } from '../rules/rules-history.js';
+import { targetRulesId } from '../rules/rules-id.js';
 import {
   countsLine, helloLine, listenerLine, logLine, pathsLine, projectsLine, recordLine, rememberedLine, unlogLine,
 } from './lines.js';

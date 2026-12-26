@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
+
 const KEY: &str = "abababababababababababababababababababababababababababababababab";
 const AT: &str = "1:2:3";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
@@ -373,7 +376,7 @@ impl Tab {
     }
 
     // Reads on until the body holds what the check wants, or the server closes.
-    async fn read_until(&mut self, check: impl Fn(&[u8]) -> bool) {
+    async fn read_until(&mut self, mut check: impl FnMut(&[u8]) -> bool) {
         let mut buffer = vec![0; 1 << 16];
         while !check(&self.text) && !self.ended {
             let read = tokio::time::timeout(Duration::from_secs(60), self.socket.read(&mut buffer))
@@ -390,8 +393,15 @@ impl Tab {
     }
 
     async fn lines(&mut self, count: usize) -> Vec<Value> {
-        self.read_until(|text| text.iter().filter(|b| **b == b'\n').count() >= count)
-            .await;
+        // Each byte is looked at once. The server runs on the thread of its test and gets no turn while the tab
+        // counts: a count of all of it after every read is long enough that the server cuts the tab.
+        let (mut seen, mut found) = (0, 0);
+        self.read_until(|text| {
+            found += text[seen..].iter().filter(|b| **b == b'\n').count();
+            seen = text.len();
+            found >= count
+        })
+        .await;
         let text = String::from_utf8_lossy(&self.text).into_owned();
         text.split_inclusive('\n')
             .filter(|l| l.ends_with('\n'))
@@ -437,8 +447,8 @@ async fn no_index_html_means_that_the_root_is_404() {
 async fn hostile_paths_are_404() {
     let server = start(&Fake::two());
     for path in [
-        "/../src/cli.js",
-        "/%2e%2e/src/cli.js",
+        "/../src/cli/cli.js",
+        "/%2e%2e/src/cli/cli.js",
         "/%2e%2e/",
         "//",
         "//index.html",
@@ -860,13 +870,13 @@ async fn a_dropped_server_ends_the_open_tabs_and_closes_the_state_once() {
     let mut a = Tab::open(&server).await;
     let mut b = Tab::open(&server).await;
     until(|| server.tabs() == 2).await;
-    let port = server.port();
+    let listened = ports::Listening::at(server.port());
     drop(server);
     a.end().await;
     b.end().await;
     until(|| state.closed.load(Ordering::SeqCst) == 1).await;
-    // Nothing listens there any more.
-    while TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+    // Nothing of the server listens any more.
+    while !listened.is_shut() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(state.closed.load(Ordering::SeqCst), 1);

@@ -1,6 +1,10 @@
 //! The ping of a command target (test/command-ping.test.js): what the kind itself does at open, at doctor and for the
 //! health check. The cases that run `ksproxy start` as a whole are of the part that starts.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::{CheckCtx, Checkup, Kind, OpenCtx, OpenFailed, Opened, ProbeEvery, ValidateCtx};
 use ksp_base::{Env, Object, stand_ins};
 use ksp_data::command::CommandKind;
@@ -21,7 +25,7 @@ impl Temp {
     fn new() -> Temp {
         static MADE: AtomicUsize = AtomicUsize::new(0);
         let n = MADE.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("ksp-ping-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-ping-{}-{n}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir.canonicalize().unwrap())

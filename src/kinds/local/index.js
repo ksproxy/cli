@@ -3,15 +3,15 @@ import path from 'node:path';
 import {
   AllowError, allowWarnings, countRules, decide, decideNamed, describeAllow, isRegexRule, markedWith, plainWordsRefusal, readerTrace,
   refusalTrace, regexSource, splitCommand,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkKeys, checkReview,
-} from '../../checks.js';
-import { minimalEnv } from '../../exec.js';
-import { checkCommand } from '../../paths.js';
-import { commandPlaces } from '../../spans.js';
-import { clip } from '../../text.js';
+} from '../../inventory/checks.js';
+import { minimalEnv } from '../../server/exec.js';
+import { checkCommand } from '../../inventory/paths.js';
+import { commandPlaces } from '../../rules/spans.js';
+import { clip } from '../../cli/text.js';
 import {
   cleanPath, localFolderProblem, localScope, pathsOf, reviewProblem, sessionProtected, wildcardProblem,
   writtenProblem, writtenValues,
@@ -19,7 +19,7 @@ import {
 import {
   BARE_PROGRAM, REFUSED_OPTIONS, listedPathsProblem, programsOf, programsProblem,
 } from './scope.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'block', 'review', 'protect', 'paths', 'programs'];
 const MAX_PROTECT = 50;

@@ -14,12 +14,12 @@ import { selfSigned } from './fixtures/self-signed.js';
 import { KINDS } from '../src/kinds/index.js';
 import {
   LISTEN_LIMITS, allowedHosts, clientBook, clientName, listenPath, parseListen, startListener,
-} from '../src/listen.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
-import { processStartTime } from '../src/session.js';
+} from '../src/server/listen.js';
+import { PROJECT_KEY, withProject } from '../src/inventory/paths.js';
+import { processStartTime } from '../src/server/session.js';
 import {
   newToken, revokeToken, tokenPath, tokenState,
-} from '../src/token.js';
+} from '../src/server/token.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

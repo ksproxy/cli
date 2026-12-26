@@ -33,6 +33,9 @@ fn read_format(line: &Value) -> Format {
     if flag(line, "isDefault") {
         return Format::Default;
     }
+    if flag(line, "isDated") {
+        return Format::Dated;
+    }
     if flag(format, "json") {
         return Format::Json;
     }
@@ -148,7 +151,7 @@ fn what_the_javascript_tests_asked() {
         .iter()
         .map(play)
         .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
-    assert!(sums.0 > 2000 && sums.1 == 2, "{sums:?}");
+    assert!(sums.0 > 2000 && sums.1 == 3, "{sums:?}");
 }
 
 #[test]

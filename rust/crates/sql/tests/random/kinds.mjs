@@ -4,7 +4,7 @@
 //
 //   node kinds.mjs postgres|mysql|sqlite SEED COUNT > OUT.jsonl
 import { once } from 'node:events';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 
 const [kindName, seedText = 'seed', countText = '1000'] = process.argv.slice(2);
 // "~/" in an entry gives a folder that no machine has, which random_kinds.rs reads as its own home folder.

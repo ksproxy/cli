@@ -16,14 +16,19 @@ mod fake;
 mod http;
 #[path = "../../mcpkind/tests/common/mcp.rs"]
 mod mcp;
+#[path = "support/ports.rs"]
+mod ports;
 #[path = "reconnect_support/mod.rs"]
 mod reconnect;
+#[path = "support/room.rs"]
+mod room;
 #[path = "support/session.rs"]
 mod session;
 mod support;
 #[path = "support/term.rs"]
 mod term;
 
+use ports::Listening;
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -214,6 +219,7 @@ fn inventory_of(mcp: &str, notes: &str) -> Value {
 // The stand-ins and the folders of one test. The MCP server takes a token the authorization server issued unless it is
 // in `refused`; keep's token is refused, so it is skipped.
 async fn world(keychain: bool) -> W {
+    room::take(24);
     let auth = auth::AuthServer::new(json!({})).await;
     let tools = json!([{"name": "get_issue", "description": "Get one issue",
         "inputSchema": {"type": "object", "properties": {"issue_key": {"type": "string"}}}}]);
@@ -225,9 +231,9 @@ async fn world(keychain: bool) -> W {
     }));
     let scratch = World::new(&json!({}));
     let notes = scratch.folder.script("notes", agent::MCP);
-    let world = World::new(&inventory_of(&server.url, &notes));
+    let mut world = World::new(&inventory_of(&server.url, &notes));
     // The program of notes lives as long as the test.
-    std::mem::forget(scratch);
+    world.keep(scratch);
     let mut env = world.env.clone();
     env.insert("NO_COLOR".into(), "1".into());
     env.insert("KSPROXY_HEALTH_MS".into(), "200".into());
@@ -497,11 +503,14 @@ fn port_of(address: &str) -> u16 {
     after.split('%').next().expect("a port").parse().expect("a number")
 }
 
-async fn port_free(port: u16) {
-    until("the port of the login to be free", || {
-        std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
-    })
-    .await;
+// The listener of the login, taken while it waits. The system chose its port and can give it to another test once it is
+// closed, so what is asked for is this listener.
+fn listener_of(address: &str) -> Listening {
+    Listening::at(port_of(address))
+}
+
+async fn closed(listener: Listening) {
+    until("the listener of the login to be closed", || listener.is_shut()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -633,12 +642,13 @@ async fn no_answer_within_the_wait_of_the_login_skips_the_target_and_start_runs_
     let (started, _) = w.ended_in_run(true).await;
     let pending = asking(&w.env, "cloudflare", None);
     let address = pending.login().await;
+    let listener = listener_of(&address);
     let why = "mcp cloudflare SKIPPED the browser login failed: no answer from the browser within 5 minutes";
     assert_eq!(
         pending.answer().await,
         (vec![Sent::Login(address.clone()), line(why)], Asked::End(false))
     );
-    port_free(port_of(&address)).await;
+    closed(listener).await;
     assert!(!started.run.err.text().contains("CLOSING"));
     assert_eq!(record(&w.env), None, "out of the session record");
     assert_eq!(started.run.stop().await.0, Ok(0));
@@ -647,7 +657,8 @@ async fn no_answer_within_the_wait_of_the_login_skips_the_target_and_start_runs_
 // A stop at a question or a wait of the login of a reconnect: the command sees the connection close, start ends at once,
 // no line of the target is written after CLOSING, CLOSED is the last line, raw mode is off and the port is free.
 async fn stopped_at(started: Started, pending: Asking, signal: Signal) -> Vec<Sent> {
-    let address = pending.address();
+    // In some cases the browser has answered and the listener is closed already.
+    let listener = pending.address().and_then(|address| Listening::find(port_of(&address)));
     let from = Instant::now();
     started.run.signals.send(signal);
     let (code, _, err) = started.run.ended().await;
@@ -662,8 +673,8 @@ async fn stopped_at(started: Started, pending: Asking, signal: Signal) -> Vec<Se
     );
     assert!(err.lines().last().expect("lines").contains(" CLOSED "), "{err}");
     assert!(!started.tty.raw.load(Ordering::SeqCst));
-    if let Some(address) = address {
-        port_free(port_of(&address)).await;
+    if let Some(listener) = listener {
+        closed(listener).await;
     }
     sent
 }

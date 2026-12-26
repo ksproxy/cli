@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError } from '../src/checks.js';
-import { validateRule } from '../src/allowlist.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { validateRule } from '../src/rules/allowlist.js';
 import {
   MAX_ARGUMENT_BYTES, checkMcpAllow, checkPinned, decideCall as decideCallOnce, describeRule, describeRules, readCall, regexWarnings, sortedJson,
 } from '../src/kinds/mcp/rules.js';

@@ -9,7 +9,7 @@ import * as tlsNamespace from 'node:tls';
 import {
   FileProblem, MAX_CA_FILE_BYTES, MAX_FILE_BYTES, TrustError, applyExtraCas, bundleText, hasExpired, readCaText, readExtraCas,
   readLimitedFile, trustExtraCas, trustLines,
-} from '../src/trust.js';
+} from '../src/inventory/trust.js';
 import { selfSigned, testCertificate } from './fixtures/self-signed.js';
 import { importOf, inBash } from './substitution.js';
 import { tempDir } from './temp.js';
@@ -144,7 +144,7 @@ test('a file that cannot be read, holds no certificate, or holds one that cannot
 // blocks, as the open of a named pipe without O_NONBLOCK would, fails the test instead of hanging the whole run.
 function readInChild(file, written) {
   const script = [
-    `import { readExtraCas } from ${JSON.stringify(new URL('../src/trust.js', import.meta.url).href)};`,
+    `import { readExtraCas } from ${JSON.stringify(new URL('../src/inventory/trust.js', import.meta.url).href)};`,
     `try { readExtraCas([{ written: ${JSON.stringify(written)}, path: ${JSON.stringify(file)} }]); console.log('read'); }`,
     'catch (err) { console.log(err.message); }',
   ].join('\n');
@@ -236,7 +236,7 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
 // A script for inBash that reads each of its arguments with readLimitedFile, pipes allowed or not, and prints the text
 // or the error message of each, as a JSON list.
 const readEach = (pipes) => [
-  importOf(['readLimitedFile'], 'trust.js'),
+  importOf(['readLimitedFile'], 'inventory/trust.js'),
   'const out = [];',
   `for (const file of process.argv.slice(1)) { try { out.push(readLimitedFile(file, { pipes: ${pipes} }).toString()); } catch (err) { out.push(err.message); } }`,
   'console.log(JSON.stringify(out));',
@@ -251,7 +251,7 @@ test('readLimitedFile takes a pipe of a process substitution, <(...), only when 
   // Pipes not allowed, as for the extra CA files: the same pipe is refused before anything is read.
   assert.deepEqual(JSON.parse(inBash(readEach(false), words, { env })), Array(3).fill('is not a regular file'));
   // readCaText keeps that: an extra CA file never comes from a pipe.
-  const ca = [importOf(['readCaText'], 'trust.js'), 'try { readCaText(process.argv[1]); } catch (err) { console.log(err.message); }'].join('\n');
+  const ca = [importOf(['readCaText'], 'inventory/trust.js'), 'try { readCaText(process.argv[1]); } catch (err) { console.log(err.message); }'].join('\n');
   assert.equal(inBash(ca, '<(printf %s "$ONE")', { env }), 'is not a regular file');
 });
 

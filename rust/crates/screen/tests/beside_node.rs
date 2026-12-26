@@ -1,4 +1,4 @@
-//! `start -i` beside Node 0.29.0: each version on a real terminal of its own, with the same keys, and what both show is
+//! `start -i` beside Node 0.32.0: each version on a real terminal of its own, with the same keys, and what both show is
 //! compared cell by cell. `ksproxy` in Rust has no command line yet, so a process of this test does what `commands` does
 //! for `start -i`. Without Node 24 on the machine, or without src/, nothing is compared.
 
@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 enum Seen {
     Picture(Vec<String>),
     Modes(bool, bool, bool, bool, bool),
-    Settings((bool, bool, bool, bool)),
+    Settings(Option<(bool, bool, bool, bool)>),
     Exit(i32),
     Events(Vec<String>),
 }
@@ -48,16 +48,6 @@ impl Run<'_> {
     fn picture(&mut self, name: &str) {
         let screen = self.session.vt.screen().iter().map(|line| masked(line)).collect();
         self.seen.push((name.to_owned(), Seen::Picture(screen)));
-    }
-
-    // The rows of the table of the last picture, in the order of their text: with several projects the order in which
-    // `start` hands the targets to the screen is that of its starts.
-    fn sorted(&mut self) {
-        if let Some((_, Seen::Picture(rows))) = self.seen.last_mut()
-            && let Some(table) = rows.get_mut(2..5)
-        {
-            table.sort();
-        }
     }
 
     // All lines of the end, in the order of their text.
@@ -195,7 +185,7 @@ fn a_password_question_over_the_screen() {
     beside("secret", &inventory, false, |run| {
         run.until("API_TOKEN for api (hidden, Enter to skip):");
         run.press("\r", "1 skipped");
-        run.press("\t\u{1b}[B", "s secret");
+        run.press("\t\u{1b}[B?", "type the missing secret");
         run.picture("the skipped target");
         run.press("s", "API_TOKEN (typed hidden):");
         run.picture("the question of the secret");
@@ -230,10 +220,10 @@ fn a_stop_at_each_view() {
         ("log", "", "following"),
         ("table", "\t", "t hide table"),
         ("search", "/web", " / web"),
-        ("id", "g11", " id: 11"),
+        ("id", "/#11", " /# 11"),
         ("row", "v", "status:"),
         ("confirm", "q", "y/n"),
-        ("page", "c", "back to the screen"),
+        ("page", "a", "a or Esc close"),
         ("hidden", "t", "following"),
     ];
     for (name, keys, shows) in views {
@@ -269,7 +259,7 @@ fn a_resize_while_calls_run() {
         run.picture("a call that runs");
         run.session.resize(60, 14);
         // Each size is waited for by what only its own drawing has: the old one, cut by the terminal, lacks it.
-        run.until("switc…");
+        run.until("f follow  tab  t");
         run.picture("small");
         run.call(&call(
             C2,
@@ -280,14 +270,16 @@ fn a_resize_while_calls_run() {
         run.until("0.4s");
         run.picture("one call ended");
         run.session.resize(130, 30);
-        run.until("t hide table  q quit");
+        run.until("t hide table  ? more  q quit");
         run.picture("wide");
         run.session.resize(20, 8);
         // The ellipsis is of the new drawing: the old one, cut by the terminal itself, has none.
         run.until("default  …");
         run.picture("narrow");
         run.session.resize(100, 24);
-        run.until("following");
+        // The narrow drawing ends in "following" too: these words are only of a new one. A key before it would be
+        // answered at the old width, which cuts "CLOSING" off.
+        run.until("t hide table  ? more  q quit");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });
@@ -297,20 +289,18 @@ fn a_resize_while_calls_run() {
 fn two_projects() {
     beside("projects", &two_servers(), true, |run| {
         run.until("3 targets: 3 up");
-        // The rows of the table are compared as a set: see `sorted`.
         run.picture("both projects");
-        run.sorted();
         let entry = json!({"ts": "2026-01-02T03:04:05.000Z", "kind": "ssh", "target": "shop1", "decision": "allowed",
             "callId": C1, "command": "ls", "exitCode": 0, "durationMs": 7});
         run.call_of("p/shop/", &entry);
         run.until("shop/shop1");
         run.picture("a call of the project");
-        run.sorted();
-        run.press("v", "status:");
+        // Without the table, whose rows the box would cut.
+        run.press("tv", "status:");
         run.picture("the box of a call of the project");
-        run.sorted();
-        run.press("vc", "back to the screen");
-        run.press("\r", "3 targets");
+        run.press("va", "a or Esc close");
+        run.picture("the box to connect of two projects");
+        run.press("\u{1b}", "3 targets");
         run.press("qy", "CLOSING");
         run.ended();
         // The starts of the projects print as each gets on, which differs from run to run.
@@ -319,17 +309,22 @@ fn two_projects() {
 }
 
 #[test]
-fn the_page_of_c() {
+fn the_box_of_a() {
     beside("page", &two_servers(), false, |run| {
         run.until("2 targets: 2 up");
-        run.press("c", "back to the screen");
-        run.picture("the page");
+        run.press("a", "a or Esc close");
+        run.picture("the box");
         run.call(&done(C1));
-        run.press("x", "back to the screen");
-        run.picture("the page while a row came");
+        run.press("xc", "a or Esc close");
+        run.picture("the box while a row came");
         run.press("\u{1b}", "uptime");
         run.picture("back");
-        run.press("c", "back to the screen");
+        run.press("a", "a or Esc close");
+        run.session.resize(130, 12);
+        run.until("↑↓ PgUp PgDn scroll · a");
+        run.picture("a box that scrolls");
+        run.press("\u{1b}[F", "of 9");
+        run.picture("its end");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });
@@ -389,16 +384,21 @@ fn a_terminal_that_is_closed() {
 }
 
 #[test]
-fn the_page_of_c_with_view() {
+fn the_box_of_a_with_view() {
     // The process of the page is the program itself: the test as the program has none.
     if std::env::var_os("KSC_PROGRAM").is_none() {
-        eprintln!("the_page_of_c_with_view: set KSC_PROGRAM to compare it");
+        // Straight to the descriptor, so that a passing test says it too: rust/tools/compared.sh fails on this line.
+        std::io::Write::write_all(
+            &mut std::io::stderr(),
+            b"beside Node: skipped: the_box_of_a_with_view, KSC_PROGRAM is not set\n",
+        )
+        .ok();
         return;
     }
     beside_with("view", &two_servers(), false, &["--view"], |run| {
         run.until("2 targets: 2 up");
-        run.press("c", "back to the screen");
-        run.picture("the page with the address");
+        run.press("a", "a or Esc close");
+        run.picture("the box with the address");
         // The page ends on its own: its process is the one child of this start that stays.
         let pid = run.session.child.id().to_string();
         let env: Env = std::env::vars().collect();
@@ -408,8 +408,8 @@ fn the_page_of_c_with_view() {
             .expect("pkill");
         assert!(killed.success(), "no page process");
         std::thread::sleep(std::time::Duration::from_secs(1));
-        run.press("\rc", "ended");
-        run.picture("the page after it ended");
+        run.until("ended");
+        run.picture("the box after the page ended");
         run.press("\u{3}", "CLOSING");
         run.ended();
     });

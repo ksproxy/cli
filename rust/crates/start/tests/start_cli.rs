@@ -315,6 +315,7 @@ async fn a_timed_out_call_and_one_without_its_program_are_shown_and_counted_as_f
     let mut gone = World {
         folder: fake::Folder::new(),
         env: world.env.clone(),
+        kept: Vec::new(),
     };
     gone.env.insert("KSPROXY_SSH".into(), world.folder.at("no-such-ssh"));
     call(&gone, "ssh_exec", json!({ "server": "web1", "command": "uptime" })).await;

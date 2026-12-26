@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '../../../../..');
-const { main } = await import(path.join(root, 'src/cli.js'));
-const { BIN_PATH } = await import(path.join(root, 'src/start.js'));
+const { main } = await import(path.join(root, 'src/cli/cli.js'));
+const { BIN_PATH } = await import(path.join(root, 'src/start/start.js'));
 const PROGRAM = '/opt/ksproxy/ksproxy';
 const SSH = path.join(here, '../cli/fake-ssh.sh');
 // The one that also makes the shared connections that doctor opens.
@@ -178,7 +178,7 @@ function line() {
     case 'log': return mix(command, maybe(PROJECT), some(LOG, 4));
     case 'status': case 'init': return mix(command, maybe(PROJECT, 0.6));
     case 'token': return mix(command, maybe(['revoke'], 0.5), maybe(PROJECT, 0.1));
-    case 'mcp-template': return mix(command, maybe(['claude', 'json'], 0.9), maybe(PROJECT), maybe(['claude', 'json', 'x'], 0.15));
+    case 'mcp-template': return mix(command, maybe(['claude', 'codex', 'gemini', 'cline', 'json'], 0.9), maybe(PROJECT), maybe(['claude', 'codex', 'gemini', 'cline', 'json', 'x'], 0.15));
     // Only lines that end as a usage error or as the text of the moved options: nothing is opened.
     case 'start': case 'doctor': return [command, ...maybe(PROJECT), ...some(START, 4), '--bogus', '--bogus'];
     case 'open': return ['doctor', ...pick([[], [], ['--project=shop'], ['--project', 'shop,default'], ['--all-projects'], ['--project=live'], ['--project=live,shop'], ['--project=nope']]), ...some(RUN, 3)];

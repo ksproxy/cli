@@ -2,6 +2,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, js};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -23,7 +27,7 @@ pub struct Folder(PathBuf);
 impl Folder {
     pub fn new() -> Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!("ksp-mcp-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst));
+        let name = format!("ksp-mcp-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&path).expect("a folder");
         Folder(std::fs::canonicalize(path).expect("its real path"))

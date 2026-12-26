@@ -300,3 +300,313 @@ fn the_selection_knows_the_own_kinds_that_the_session_names() {
     let session = object(json!({"selected": selected, "targets": []}));
     assert_eq!(selection_of(&given, &session), None);
 }
+
+const HOST: &str = "bastion1.example.com";
+
+fn shown(message: &str) -> String {
+    let out = bare(&object(json!({"event": "target_warn", "message": message})));
+    out["message"].as_str().unwrap().to_owned()
+}
+
+// The cases of test/start-screen-history.test.js on `bare`.
+#[test]
+fn a_server_that_a_line_names_is_left_out() {
+    let cases = [
+        (
+            format!("the shared connection to {HOST} is gone: the target stays down until ksproxy start is run again"),
+            "the shared connection of its tunnel is gone: the target stays down until ksproxy start is run again",
+        ),
+        (
+            format!("the route failed: the shared connection to deploy@{HOST} does not answer"),
+            "the route failed: the shared connection of its tunnel does not answer",
+        ),
+        (
+            format!("the first server {HOST} failed: no answer"),
+            "its first server failed: no answer",
+        ),
+        (
+            format!(
+                "the shared connections to {HOST} and web1 would use the same socket; write one of them in another form"
+            ),
+            "the shared connections of two tunnels would use the same socket; write one of them in another form",
+        ),
+        (
+            format!("url: plain http: anyone on the way to {HOST} can read them; use https"),
+            "url: plain http: anyone on the way to the server can read them; use https",
+        ),
+        (
+            format!("the browser login: anyone on the way to {HOST} and web1.example.com can read them"),
+            "the browser login: anyone on the way to the server can read them",
+        ),
+        (
+            format!("the certificate was checked against the CA in \"caFile\" and the host name {HOST}; check it"),
+            "the certificate was checked against the CA in \"caFile\" and the host name of the server; check it",
+        ),
+        ("the host name was not found".into(), "the host name was not found"),
+    ];
+    for (text, want) in cases {
+        for event in ["target_down", "call"] {
+            let entry = json!({"event": event, "short": text, "message": text, "reason": text, "command": text});
+            let expected = json!({"event": event, "short": want, "message": want, "reason": want, "command": text});
+            // As text: the order of the keys counts too.
+            assert_eq!(js::stringify(&bare(&object(entry)).into()), js::stringify(&expected));
+        }
+    }
+    let odd = object(json!({"event": "call", "reason": {"toString": 1}, "short": 7, "message": null}));
+    assert_eq!(bare(&odd), odd);
+    let opening =
+        object(json!({"event": "target_opening", "message": 7, "reason": format!("the first server {HOST}")}));
+    assert_eq!(
+        Value::from(bare(&opening)),
+        json!({"event": "target_opening", "reason": "its first server"})
+    );
+}
+
+#[test]
+fn a_server_that_a_cut_text_names_is_left_out() {
+    let (a, b) = (&HOST[..7], &HOST[..12]);
+    let cases = [
+        (
+            format!("url: plain http: anyone on the way to {a}…"),
+            "url: plain http: anyone on the way to the server…",
+        ),
+        (
+            format!("url: plain http: anyone on the way to {HOST} can rea…"),
+            "url: plain http: anyone on the way to the server can rea…",
+        ),
+        (format!("and the host name {b}…"), "and the host name of the server…"),
+        (
+            format!("the shared connection to {a}…"),
+            "the shared connection of its tunnel…",
+        ),
+        (
+            format!("the route failed: the shared connection to {HOST} does not an…"),
+            "the route failed: the shared connection of its tunnel does not an…",
+        ),
+        (format!("the first server {a}…"), "its first server…"),
+        (
+            format!("the shared connections to {HOST} and web…"),
+            "the shared connections of two tunnels…",
+        ),
+    ];
+    for (text, want) in cases {
+        assert_eq!(shown(&text), want);
+    }
+    for same in [
+        "anyone on the way to the login server can read them",
+        "anyone on the way to the server can read them",
+        "the shared connection to …",
+        "the first server ",
+    ] {
+        assert_eq!(shown(same), same);
+    }
+}
+
+// What the look-aheads and the bounds of the regexes of Node do at their edges.
+#[test]
+fn the_edges_of_a_named_server() {
+    let long = |n| "a".repeat(n);
+    let way = "anyone on the way to ";
+    let same = [
+        format!("{way}web1 cannot, can_ and can1"),
+        format!("{way}web1\ncan … can"),
+        format!("{way}{} can", long(301)),
+        format!("{way}the server-2 can"),
+        format!("{way} can"),
+        format!("{way}…"),
+        format!("the host name {};", long(301)),
+        // The limit ends inside the pair, so no `;` follows what it took.
+        format!("the host name {}\u{1f600};", long(299)),
+        "the host name of the server-2;".into(),
+        "the host name web1 x;".into(),
+    ];
+    for text in same {
+        assert_eq!(shown(&text), text);
+    }
+    let changed = [
+        (format!("{way}the servers can"), format!("{way}the server can")),
+        (format!("{way}…… can"), format!("{way}the server… can")),
+        (format!("{way}  can"), format!("{way}the server can")),
+        (format!("{way}web1 cannot can"), format!("{way}the server can")),
+        (format!("{way}{} can", long(300)), format!("{way}the server can")),
+        (format!("{way}\n{way}web1 can"), format!("{way}\n{way}the server can")),
+        (format!("the first server {}", long(301)), "its first servera".into()),
+        (
+            "the first server web1\u{feff}x".into(),
+            "its first server\u{feff}x".into(),
+        ),
+        (
+            "the shared connections to web1 and …".into(),
+            "the shared connections of two tunnels and …".into(),
+        ),
+        // The limit counts UTF-16 units, and may cut a pair: Node leaves the half, which is U+FFFD here.
+        (
+            format!("the first server {}\u{1f600}b", long(299)),
+            "its first server\u{fffd}b".into(),
+        ),
+        (
+            format!("the first server {}\u{1f600}b", long(298)),
+            "its first serverb".into(),
+        ),
+        (
+            format!("the shared connections to {}\u{1f600} and x", long(299)),
+            "the shared connections of two tunnels\u{fffd} and x".into(),
+        ),
+        // One regex after the other: what the first one leaves is read by the next.
+        (
+            "the first server the first server web1".into(),
+            "its first server first server web1".into(),
+        ),
+    ];
+    for (text, want) in changed {
+        assert_eq!(shown(&text), want, "{text}");
+    }
+}
+
+#[test]
+fn a_long_line_of_near_matches_takes_no_long_time() {
+    let words = [
+        "anyone on the way to ",
+        "anyone on the way to the server",
+        "anyone on the way to x can",
+        " can",
+        "the host name ",
+        "the host name x",
+        "the shared connection to ",
+        "the shared connections to x and ",
+        "the first server ",
+        "the ",
+    ];
+    for words in words {
+        let message = words.repeat((1 << 20) / words.len());
+        let from = std::time::Instant::now();
+        shown(&message);
+        let took = from.elapsed();
+        println!("{took:?}: {words}");
+        // Milliseconds in a release build. The limit is wide for a busy machine: without the bounds it takes hours.
+        assert!(took.as_secs() < 5, "{words}: {took:?}");
+    }
+}
+
+fn last(env: &Env, count: usize) -> Vec<String> {
+    let rows = last_rows(env, count, |entry| !event_is(entry, "mystery"));
+    let word = |entry: &Object| entry["command"].as_str().unwrap().to_owned();
+    rows.iter().map(word).collect()
+}
+
+#[test]
+fn the_last_rows_come_from_the_newest_files() {
+    let (_dir, env, logs) = world();
+    assert!(last(&env, 500).is_empty());
+    let many = |from: usize, count: usize| -> Vec<Value> {
+        (from..from + count)
+            .map(|n| json!({"event": "call", "command": format!("n{n}")}))
+            .collect()
+    };
+    put(&logs, "audit-20261220-100000.log", &many(0, 10));
+    put(&logs, "audit-20261221-100000.log", &many(10, 300));
+    put(&logs, "audit-old.log", &many(900, 9));
+    let expected = |from: usize, to: usize| -> Vec<String> { (from..to).map(|n| format!("n{n}")).collect() };
+    // There need be no current file.
+    assert_eq!(last(&env, 500), expected(0, 310));
+    put(&logs, "audit.log", &many(310, 300));
+    assert_eq!(last(&env, 500), expected(110, 610));
+    assert_eq!(last(&env, 300), expected(310, 610));
+    assert_eq!(last(&env, 1), ["n609"]);
+    assert!(last(&env, 0).is_empty());
+}
+
+#[test]
+fn the_last_rows_have_no_start_of_a_call_that_ended() {
+    let (_dir, env, logs) = world();
+    let start = |id: Value| json!({"event": "call_start", "command": format!("start {id}"), "callId": id});
+    let end = |id: Value| json!({"event": "call", "command": format!("end {id}"), "callId": id});
+    put(
+        &logs,
+        "audit-20261221-100000.log",
+        &[start("a".into()), start("b".into()), start(7.into())],
+    );
+    let hidden = json!({"event": "mystery", "callId": "b"});
+    put(
+        &logs,
+        "audit.log",
+        &[
+            end("a".into()),
+            hidden,
+            end(7.into()),
+            end("c".into()),
+            start("c".into()),
+        ],
+    );
+    let all = [
+        "start \"b\"",
+        "start 7",
+        "end \"a\"",
+        "end 7",
+        "end \"c\"",
+        "start \"c\"",
+    ];
+    assert_eq!(last(&env, 9), all);
+    // A row that `shows` does not take is not counted, and the end of a call that it does not take still counts.
+    let starts = last_rows(&env, 2, |entry| event_is(entry, "call_start"));
+    assert_eq!(
+        starts.iter().map(|entry| &entry["callId"]).collect::<Vec<_>>(),
+        [&json!(7), &json!("c")]
+    );
+}
+
+#[test]
+fn no_row_is_asked_for_past_the_count() {
+    let (_dir, env, logs) = world();
+    put(&logs, "audit-20261221-100000.log", &[call(1)]);
+    put(&logs, "audit.log", &[call(2), call(3), call(4)]);
+    let mut asked = 0;
+    let rows = last_rows(&env, 2, |_| {
+        asked += 1;
+        true
+    });
+    assert_eq!((rows.len(), asked), (2, 2));
+}
+
+// The entries read from the end are those of the whole file, wherever the parts that are read at once meet.
+#[test]
+fn the_entries_from_the_end_are_those_of_the_whole_file() {
+    let (_dir, _env, logs) = world();
+    let file = format!("{logs}/audit.log");
+    let same = |what: &str| {
+        let mut whole: Vec<Object> = read_audit_entries(&file).into_iter().map(|(entry, _)| entry).collect();
+        whole.reverse();
+        let from_end: Vec<Object> = backwards::entries(&file).collect();
+        assert!(from_end == whole, "{what}: {} of {}", from_end.len(), whole.len());
+        whole.len()
+    };
+    assert_eq!(same("no file"), 0);
+    let step = 128 * 1024;
+    let line = "{\"command\":\"caf\u{e9} \u{1f600} \\ud83d\\ude00 \\ud800 \\uDC00x\"}\n";
+    // Each border between two parts falls on each byte of a line, those of a sign and the line break too.
+    for extra in 0..=line.len() {
+        fs::write(&file, line.repeat(2 * step / line.len() + 2) + &" ".repeat(extra)).unwrap();
+        assert!(same(&format!("{extra} more")) > 2 * step / line.len());
+    }
+    let long = |n: usize| format!("{{\"n\":{n},\"command\":\"{}\"}}", "\u{4e2d}".repeat(n / 3));
+    let mut odd = Vec::new();
+    for n in [1, step - 1, step, step + 1, 3 * step, 10 * step, 5] {
+        odd.extend_from_slice(long(n).as_bytes());
+        odd.extend_from_slice(b"\n\n{\"a\":\"\xe4\xb8\n{\"b\":\"\xff\xf0\x9f\"}\r\n[1]\n");
+    }
+    fs::write(&file, &odd).unwrap();
+    assert_eq!(same("long lines"), 14);
+    // Cut at both ends, so that it begins and ends inside a line.
+    for cut in [1, 7, 40, step / 2, step] {
+        fs::write(&file, &odd[cut..odd.len() - cut.min(30)]).unwrap();
+        same(&format!("cut at {cut}"));
+    }
+    for text in ["", "\n", "{}", "{}\n", "\n{}", "\u{feff}{}"] {
+        fs::write(&file, text).unwrap();
+        same(text);
+    }
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert_eq!(same("a folder"), 0);
+    assert_eq!(backwards::entries("/dev/null").count(), 0);
+}

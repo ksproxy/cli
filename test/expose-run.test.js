@@ -6,7 +6,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { newToken } from '../src/token.js';
+import { newToken } from '../src/server/token.js';
 import {
   cleanupAll, freePorts, makeWorld, waitFor,
 } from './start-helpers.js';

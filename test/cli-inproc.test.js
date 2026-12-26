@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { main, runCli } from '../src/cli.js';
-import { appendAudit } from '../src/audit.js';
-import { writeSession } from '../src/session.js';
-import { sampleInventory } from '../src/inventory.js';
+import { main, runCli } from '../src/cli/cli.js';
+import { appendAudit } from '../src/log/audit.js';
+import { writeSession } from '../src/server/session.js';
+import { sampleInventory } from '../src/inventory/inventory.js';
 import { fakeProcess, fakeSsh, fakeKubectl, freePorts } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

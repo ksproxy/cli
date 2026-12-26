@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   writeSession, readSession, isLive, liveSession, clearSession, processStartTime,
-} from '../src/session.js';
+} from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 function tmp() {

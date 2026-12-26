@@ -20,6 +20,8 @@ use crate::support::{Kept, kept, pipe};
 pub struct World {
     pub folder: Folder,
     pub env: Env,
+    /// Folders of other worlds whose files this one names.
+    pub kept: Vec<Folder>,
 }
 
 impl World {
@@ -29,7 +31,17 @@ impl World {
         let config = folder.at("c");
         ksp_base::paths::ensure_dir(&config).expect("the folder");
         std::fs::write(format!("{config}/inventory.json"), js::stringify(inventory)).expect("written");
-        World { folder, env }
+        World {
+            folder,
+            env,
+            kept: Vec::new(),
+        }
+    }
+
+    /// Keeps the folder of another world as long as this one.
+    pub fn keep(&mut self, other: World) {
+        self.kept.push(other.folder);
+        self.kept.extend(other.kept);
     }
 
     pub fn state(&self, name: &str) -> String {
@@ -129,5 +141,14 @@ impl Running {
     pub async fn stop(self) -> (Result<i32, String>, String, String) {
         self.signals.send(Signal::Interrupt);
         self.ended().await
+    }
+}
+/// Waits until the control socket takes a connection: the last lines of a start are written by a task of their own, so
+/// they can show before the socket is there.
+pub async fn control_up(socket: &str) {
+    let started = Instant::now();
+    while std::os::unix::net::UnixStream::connect(socket).is_err() {
+        assert!(started.elapsed() < Duration::from_secs(60), "no control socket");
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }

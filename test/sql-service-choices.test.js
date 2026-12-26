@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InventoryError } from '../src/checks.js';
-import { credentialRefs } from '../src/credentials.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { credentialRefs } from '../src/secrets/credentials.js';
 import { sqlServiceKind, tlsFailure } from '../src/kinds/engines/sql-service.js';
 import { workRoot } from '../src/kinds/engines/command.js';
-import { cqlshBin, sqlcmdBin, sqlplusBin } from '../src/paths.js';
+import { cqlshBin, sqlcmdBin, sqlplusBin } from '../src/inventory/paths.js';
 import { tempDir } from './temp.js';
 
 // What a kind on sqlServiceKind may choose, proved with kinds that exist only here and a stand-in client; none of them

@@ -1,6 +1,10 @@
 //! The cases of test/start-units.test.js on the follower of the audit log that the tests of ksp-wire do not have: the
 //! follower that `start` shows the calls of a session with.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -16,7 +20,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Folder {
-        let folder = PathBuf::from(format!("/tmp/ksl-{}-follow-{name}", std::process::id()));
+        let folder = PathBuf::from(format!("/tmp/ksl-{}-follow-{name}", tmp_names::tag()));
         fs::remove_dir_all(&folder).ok();
         fs::create_dir_all(&folder).expect("made");
         Folder(folder)

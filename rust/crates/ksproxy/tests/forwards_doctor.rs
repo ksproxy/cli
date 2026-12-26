@@ -2,6 +2,10 @@
 //! test/portforward-cluster-start.test.js, with the program as a process of its own and the JavaScript stand-ins of ssh
 //! and of kubectl.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
@@ -11,6 +15,11 @@ use std::time::{Duration, Instant};
 
 use ksp_base::{Env, exec, js};
 use serde_json::{Value, json};
+
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::ports;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../test/fixtures");
@@ -42,7 +51,7 @@ impl World {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let base = format!(
             "/tmp/ks-fd-{}-{}",
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let _ = std::fs::remove_dir_all(&base);
@@ -155,15 +164,6 @@ fn pong() -> u16 {
         let _ = socket.write_all(b"PONG\n");
         while matches!(socket.read(&mut [0; 256]), Ok(1..)) {}
     })
-}
-
-fn ports(count: usize) -> Vec<u16> {
-    let held: Vec<TcpListener> = (0..count)
-        .map(|_| TcpListener::bind("127.0.0.1:0").expect("a port"))
-        .collect();
-    held.iter()
-        .map(|l| l.local_addr().expect("an address").port())
-        .collect()
 }
 
 fn service_of(api: &mut Value, ns: &str, name: &str, port: u16) {

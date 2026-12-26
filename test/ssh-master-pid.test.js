@@ -8,7 +8,7 @@ import sshKind from '../src/kinds/ssh/index.js';
 import {
   closeMaster, masterPid, openMaster, stopMaster,
 } from '../src/kinds/ssh/master.js';
-import { commandLine, pidAlive } from '../src/session.js';
+import { commandLine, pidAlive } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));

@@ -6,6 +6,7 @@ use serde_json::json;
 fn format_json(format: &Format) -> Value {
     let parts = match format {
         Format::Json => return json!({"json": true}),
+        Format::Dated => unreachable!("no pattern reads as it"),
         Format::Default => default_parts(false),
         Format::Pattern(parts) => parts,
     };

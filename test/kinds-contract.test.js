@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sampleInventory, validateInventory } from '../src/inventory.js';
-import { InventoryError } from '../src/checks.js';
+import { sampleInventory, validateInventory } from '../src/inventory/inventory.js';
+import { InventoryError } from '../src/inventory/checks.js';
 import {
   KINDS, kindByFlag, kindByKey, kindByTool, secretFilesOf,
 } from '../src/kinds/index.js';

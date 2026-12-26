@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import {
   addressHidden, checkServiceUrl, queryValues, shownAddress,
-} from '../../../../../src/checks.js';
+} from '../../../../../src/inventory/checks.js';
 
 const [out, seed, count] = process.argv.slice(2);
 let state = [...seed].reduce((n, c) => Math.imul(n ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0;

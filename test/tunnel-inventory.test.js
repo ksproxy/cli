@@ -7,9 +7,9 @@ import vault from './fixtures/kind-brokered.js';
 import { exchange, startService } from './fixtures/kind-tunnelled.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory.js';
-import { agentMdText } from '../src/agent-md.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
+import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

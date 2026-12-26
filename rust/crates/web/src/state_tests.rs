@@ -1837,6 +1837,52 @@ async fn the_line_of_the_stream_holds_the_cells_of_log_fields() {
     assert_eq!(got, want);
 }
 
+// src/web/state.js, cellsOf: every entry is made bare, so a line of an older log names no server, in the lines that the
+// page starts with and in those that come later. The words are what Node 26.15.1 gives for these entries.
+#[tokio::test]
+async fn the_lines_of_the_page_name_no_server() {
+    let w = world();
+    let text = "the first server bastion.example.com failed: no answer";
+    let entries = || {
+        let said =
+            |event: &str| json!({"ts": ago(10), "event": event, "kind": "ssh", "target": "web1", "message": text});
+        let refused = |key: &str, why: &str| {
+            let base = json!({"command": "uptime", "decision": "refused", "reason": "x"});
+            without(with(call(base), json!({ key: why })), "rule")
+        };
+        [
+            said("target_down"),
+            said("target_warn"),
+            said("target_skipped"),
+            refused("reason", text),
+            refused("short", "the shared connection to bastion.example.com is closed"),
+        ]
+    };
+    let node = [
+        "its first server failed: no answer",
+        "its first server failed: no answer",
+        "its first server failed: no answer",
+        "uptime  [its first server failed: no answer]",
+        "uptime  [the shared connection of its tunnel is closed]",
+    ];
+    let mut want = node.to_vec();
+    want.sort_unstable();
+    w.say(&entries());
+    let s = opened(&w);
+    let sorted = |lines: Vec<Value>| {
+        let mut got: Vec<String> = lines
+            .iter()
+            .map(|l| l["command"].as_str().unwrap().to_string())
+            .collect();
+        got.sort_unstable();
+        got
+    };
+    assert_eq!(sorted(s.picture("log")), want, "the older lines");
+    w.say(&entries());
+    wait_for("the live lines", || s.changed("log").len() == node.len()).await;
+    assert_eq!(sorted(s.changed("log")), want, "the live lines");
+}
+
 // Two targets of one name in a session of another start: the later counts.
 #[tokio::test]
 async fn two_records_of_one_name_in_a_session_are_one_line() {

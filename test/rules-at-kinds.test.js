@@ -1,12 +1,12 @@
-// The ruleAt of a call entry (src/rules-id.js ruleAtOf) from the marked decision of each kind, as tools.js makes it:
+// The ruleAt of a call entry (src/rules/rules-id.js ruleAtOf) from the marked decision of each kind, as tools.js makes it:
 // allow[N] and block[N] are the index in the target's own lists, also for local, which decides on its usable rules only.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { marked } from '../src/allowlist.js';
+import { marked } from '../src/rules/allowlist.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { ruleAtOf } from '../src/rules-id.js';
+import { ruleAtOf } from '../src/rules/rules-id.js';
 import { tempDir } from './temp.js';
 
 let base;

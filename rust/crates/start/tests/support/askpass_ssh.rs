@@ -15,6 +15,64 @@ use crate::session::World;
 
 pub type Test = (&'static str, fn() -> Pin<Box<dyn Future<Output = ()>>>);
 
+/// The arguments of a run of the tests, read as the standard harness reads them.
+#[derive(Default)]
+struct Wanted {
+    filters: Vec<String>,
+    skip: Vec<String>,
+    exact: bool,
+}
+
+impl Wanted {
+    /// None: there is nothing to run, as no test here is ignored and none is listed.
+    fn of(mut args: impl Iterator<Item = String>) -> Option<Self> {
+        let mut wanted = Self::default();
+        // An option that is not known, just before: whether a word after it is its value cannot be told.
+        let mut unknown: Option<String> = None;
+        while let Some(word) = args.next() {
+            let before = unknown.take();
+            if !word.starts_with('-') {
+                assert!(
+                    before.is_none(),
+                    "unknown option {before:?} before {word:?}: its value, or the name of a test?"
+                );
+                wanted.filters.push(word);
+                continue;
+            }
+            let (option, joined) = match word.split_once('=') {
+                Some((option, value)) => (option, Some(value.to_owned())),
+                None => (word.as_str(), None),
+            };
+            match option {
+                "--ignored" | "--list" => return None,
+                "--skip" => wanted.skip.extend(joined.or_else(|| args.next())),
+                "--test-threads" | "--color" | "--format" | "--logfile" | "--shuffle-seed" | "-Z" => {
+                    if joined.is_none() {
+                        args.next();
+                    }
+                }
+                "--exact" => wanted.exact = true,
+                "--nocapture" | "--no-capture" | "--show-output" | "--quiet" | "-q" | "--include-ignored"
+                | "--test" => {}
+                _ if joined.is_none() => unknown = Some(word),
+                _ => {}
+            }
+        }
+        Some(wanted)
+    }
+
+    fn has(&self, name: &str) -> bool {
+        let is = |part: &String| {
+            if self.exact {
+                name == part
+            } else {
+                name.contains(part.as_str())
+            }
+        };
+        (self.filters.is_empty() || self.filters.iter().any(is)) && !self.skip.iter().any(is)
+    }
+}
+
 /// The `main` of such a test file.
 pub fn main(tests: &[Test]) {
     let mut env = Env::from_process();
@@ -32,14 +90,10 @@ pub fn main(tests: &[Test]) {
     if std::env::var_os("CARGO_MANIFEST_DIR").is_none() {
         ksp_base::started::exit(1);
     }
-    let wanted: Vec<String> = std::env::args().skip(1).collect();
-    if wanted.iter().any(|word| word == "--ignored" || word == "--list") {
+    let Some(wanted) = Wanted::of(std::env::args().skip(1)) else {
         return;
-    }
-    let filter: Vec<&String> = wanted.iter().filter(|word| !word.starts_with('-')).collect();
-    let chosen = tests
-        .iter()
-        .filter(|(name, _)| filter.is_empty() || filter.iter().any(|part| name.contains(part.as_str())));
+    };
+    let chosen = tests.iter().filter(|(name, _)| wanted.has(name));
     let (mut passed, mut failed) = (0_u32, 0_u32);
     // One after the other: each starts programs.
     for (name, test) in chosen {

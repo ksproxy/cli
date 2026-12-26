@@ -5,8 +5,8 @@ import path from 'node:path';
 import {
   appendAudit, formatDuration, httpStatusOf, logOptionsFor,
   readAuditEntries, sanitizeForTerminal, statusColor,
-} from '../src/audit.js';
-import { clip } from '../src/text.js';
+} from '../src/log/audit.js';
+import { clip } from '../src/cli/text.js';
 import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 

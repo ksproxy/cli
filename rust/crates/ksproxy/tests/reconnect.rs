@@ -1,6 +1,10 @@
 //! test/reconnect-cli.test.js, the two cases that start the program. "Root": they pass once all four parts of wave 2 are
 //! in, and are ignored until then.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::os::unix::fs::PermissionsExt;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -28,11 +32,7 @@ impl Drop for World {
 // A world with a live session (this process) that selects the name.
 fn world(selected: &str) -> World {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let folder = format!(
-        "/tmp/ksrr-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::SeqCst)
-    );
+    let folder = format!("/tmp/ksrr-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
     std::fs::create_dir_all(format!("{folder}/c")).unwrap();
     let env: Env = [
         ("PATH", "/usr/bin:/bin".to_owned()),

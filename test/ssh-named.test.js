@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import {
   AllowError, checkRawSshCommand, decide as decideWords, tokenizeSshCommand,
-} from '../src/allowlist.js';
-import { run } from '../src/exec.js';
-import { validateInventory } from '../src/inventory.js';
+} from '../src/rules/allowlist.js';
+import { run } from '../src/server/exec.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import { zshEqualsWord } from '../src/kinds/ssh/master.js';
 import { steady } from './steady.js';
@@ -197,7 +197,7 @@ test('the inventory: a regex rule that writes a word that is not plain, on a tar
     assert.deepEqual(sshKind.ruleWarnings(t([rule])).filter((w) => !w.endsWith('this pattern can be very slow on some inputs')), [], rule);
   }
   assert.deepEqual(sshKind.ruleWarnings(t(['regex((a) \\1 \\;)'])), ['allow[0]: this pattern can be very slow on some inputs']);
-  // Each row: the pattern, and whether it warns. The warning follows namedInPattern of src/allowlist.js for each
+  // Each row: the pattern, and whether it warns. The warning follows namedInPattern of src/rules/allowlist.js for each
   // word of the pattern that is not plain. String.raw keeps the backslash: the pattern really holds \; and \|.
   const rows = [
     // A word that touches an open part, or a quantifier, is not written: no warning.
@@ -372,7 +372,7 @@ test('the warnings of a large regex rule: 1000 distinct parts and the same part 
   assert.deepEqual(sshKind.ruleWarnings(t(many(() => String.raw`\S\;0`))), []);
   // A word that stands alone is named: the warning, once.
   assert.deepEqual(sshKind.ruleWarnings(t(many((i) => String.raw`echo \;${i}`))), [WARN]);
-  // (The same word at 1000 places is past the 64 places that src/allowlist.js reads in one alternative, so it is
+  // (The same word at 1000 places is past the 64 places that src/rules/allowlist.js reads in one alternative, so it is
   // not named there: 20 places are.)
   assert.deepEqual(sshKind.ruleWarnings(t(many(() => String.raw`echo \;0`).slice(0, 20))), [WARN]);
   // The one word that stands alone comes last among words that do not.

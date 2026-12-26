@@ -2,8 +2,8 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { inspect } from 'node:util';
-import { AllowError } from '../src/allowlist.js';
-import { InventoryError } from '../src/checks.js';
+import { AllowError } from '../src/rules/allowlist.js';
+import { InventoryError } from '../src/inventory/checks.js';
 import {
   BODY_WORD, MAX_BODY_BYTES, METHODS, authHeader, authProblem, authVariables, buildUrl, encodedForms, headerNameProblem, hideSecrets,
   matchRequestRule, readRequest, requestRefusal, requestWords, reviewWords, send, splitRule, validateBaseUrl,

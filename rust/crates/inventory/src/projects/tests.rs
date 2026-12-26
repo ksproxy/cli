@@ -1,6 +1,10 @@
 // test/projects-ports.test.js and test/projects-secrets.test.js: what a random world (tests/worlds.rs) does not make,
 // and the exact texts.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use ksp_base::stand_ins::kinds;
 use serde_json::json;
@@ -13,7 +17,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let dir = std::env::temp_dir().join(format!("ksp-others-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-others-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();

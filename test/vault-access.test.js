@@ -4,14 +4,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seal, itemFile, unseal } from '../src/vault.js';
+import { seal, itemFile, unseal } from '../src/secrets/vault.js';
 import {
   STORE_NOT_MADE, STORE_NOT_READ, STORE_NOT_WRITTEN, ASK_AGAIN, ASK_NEW_PASSPHRASE, ASK_PASSPHRASE, LOCKED, LOCKED_BAD_FILE, LOCKED_NO_KEY, LOCKED_NO_TERMINAL,
   LOCKED_UNREACHABLE, NEEDS_PASSPHRASE, PASSPHRASES_DIFFER, SCRYPT, WRONG_PASSPHRASE, vaultAccess,
-} from '../src/vault-access.js';
+} from '../src/secrets/vault-access.js';
 import { EventEmitter } from 'node:events';
-import { run } from '../src/exec.js';
-import { makeTerminal } from '../src/terminal.js';
+import { run } from '../src/server/exec.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import { tempDir } from './temp.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
@@ -513,7 +513,7 @@ test('a key.json made by another maker first is unlocked, and this key is droppe
   // second decides to make the store before first has written key.json, so it loses the race at the link.
   const runner = async (file, args, options) => {
     if (args[0] === '-i' && !fs.existsSync(keyFile(env))) await first.write('secret', NAME, 'v1');
-    const { run } = await import('../src/exec.js');
+    const { run } = await import('../src/server/exec.js');
     return run(file, args, options);
   };
   const late = access(env, 'darwin', fakeTerminal(), { runner });
@@ -617,7 +617,7 @@ test('the texts of a store that cannot be written or read', () => {
 
 test('a keychain that took the key but did not give it back: the passphrase store has a new key', async () => {
   const env = setup();
-  const { run } = await import('../src/exec.js');
+  const { run } = await import('../src/server/exec.js');
   const runner = (file, args, options) => (args[0] === 'find-generic-password' ? { exitCode: 36, stdout: '' } : run(file, args, options));
   const vault = access(env, 'darwin', fakeTerminal(['pw', 'pw']), { runner });
   assert.deepEqual(await vault.write('secret', NAME, 'v1'), { ok: true });

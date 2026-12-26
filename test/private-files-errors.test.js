@@ -7,7 +7,7 @@ import kafkaKind from '../src/kinds/kafka/index.js';
 import { openForwardProxy } from '../src/kinds/kubernetes/forward.js';
 import { clusterForwards } from '../src/kinds/kubernetes/routes.js';
 import sshKind from '../src/kinds/ssh/index.js';
-import { secretFiles } from '../src/secret-file.js';
+import { secretFiles } from '../src/secrets/secret-file.js';
 import { tempDir } from './temp.js';
 import './guard.js';
 

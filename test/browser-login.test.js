@@ -7,7 +7,7 @@ import {
   authorizeAddress, browserLogin, challengeOf, listenForAnswer, newState, openBrowser, pkcePair, readTokens, STOPPED, WAIT_MS,
 } from '../src/kinds/mcp/browser-login.js';
 import { discover, MAX_SCOPES } from '../src/kinds/mcp/discover.js';
-import { makeTerminal } from '../src/terminal.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,
 } from './fixtures/mcp-server.js';

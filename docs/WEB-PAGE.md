@@ -206,7 +206,7 @@ The Commands screen (`#/commands`, the last entry of the menu, with a terminal i
 
 An option sentence that is the same word for word as one shown before it on the screen is shown once, at its first place: the options after it show only their flag (13 repeats on the whole screen). The page itself opens with `start --view`. The kind flags of `start` (`--ssh`, `--kube`, `--pg` and the rest) stand in one small table with the icon of each kind; `check` has the same table with the names of the kinds. The two `--log-format` entries list their fields (`{time}`, `{date}`, `{kind}`, `{project}`, `{target}`, `{name}`, `{status}`, `{duration}`, `{command}`) and the word `json`.
 
-The text of the screen lives in `src/web/page/commands.js`. A test compares it with the help text of `test/golden/usage.txt`, the kind flags with the kinds of `src/kinds`, and the log fields with `src/log-format.js`, so that a command that the help gains or loses has to change there too.
+The text of the screen lives in `src/web/page/commands.js`. A test compares it with the help text of `test/golden/usage.txt`, the kind flags with the kinds of `src/kinds`, and the log fields with `src/log/log-format.js`, so that a command that the help gains or loses has to change there too.
 
 </details>
 

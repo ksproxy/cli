@@ -5,14 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   blockRefusal as blockRefusalOnce, blockWarnings, describeBlock, ruleCovers,
-} from '../src/block.js';
+} from '../src/rules/block.js';
 import {
   TOO_SLOW_SHORT, decide as decideOnce, matchRule, ruleTokens,
-} from '../src/allowlist.js';
-import { InventoryError, checkBlock } from '../src/checks.js';
-import { callTool, reviewRoute } from '../src/tools.js';
-import { validateInventory } from '../src/inventory.js';
-import { writeSession } from '../src/session.js';
+} from '../src/rules/allowlist.js';
+import { InventoryError, checkBlock } from '../src/inventory/checks.js';
+import { callTool, reviewRoute } from '../src/server/tools.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { writeSession } from '../src/server/session.js';
 import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 

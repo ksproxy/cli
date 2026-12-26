@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::answers::{self, is_undefined};
 use crate::local_folder::FOLDER_HOLDS_PROTECTED;
@@ -51,7 +55,7 @@ struct Base(String);
 
 impl Base {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ksp-roots-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-roots-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("data")).unwrap();
         Base(fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned())
@@ -91,7 +95,12 @@ impl Base {
 
 impl Drop for Base {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        // `remove_dir_all` keeps a descriptor for each level, and the tree of one test is deeper than a low limit of
+        // open files allows: `rm` takes that away.
+        if fs::remove_dir_all(&self.0).is_err() {
+            let mut remove = crate::exec::command("rm", &crate::Env::from_process());
+            crate::started::spawn_alone(|| remove.arg("-rf").arg(&self.0).status()).ok();
+        }
     }
 }
 
@@ -293,7 +302,7 @@ fn only_a_regular_file_or_a_folder_without_links_directly_in_it_may_be_named() {
     let roots = [base.at("")];
     assert_eq!(base.check(&base.at("odd/pipe"), &roots), short(NEITHER));
     // A socket path is short, so it lies in a folder of its own near the root.
-    let near = format!("/tmp/ksp-roots-{}", std::process::id());
+    let near = format!("/tmp/ksp-roots-{}", tmp_names::tag());
     fs::create_dir_all(&near).unwrap();
     let socket = format!("{near}/s");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -631,6 +640,18 @@ fn the_real_parts_are_tested_before_the_parts_as_given() {
     assert_eq!(got, secret("real.env"));
 }
 
+// The processor time that this thread has used.
+fn thread_time() -> std::time::Duration {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: clock_gettime writes the one struct.
+    assert_eq!(
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) },
+        0
+    );
+    let seconds = u64::try_from(time.tv_sec).expect("seconds");
+    std::time::Duration::new(seconds, u32::try_from(time.tv_nsec).expect("nanoseconds"))
+}
+
 #[test]
 fn a_path_of_very_many_parts_is_checked_quickly_and_the_last_part_is_still_tested() {
     // A Mac opens no path of more than 1,023 bytes, Linux of 4,095.
@@ -647,9 +668,11 @@ fn a_path_of_very_many_parts_is_checked_quickly_and_the_last_part_is_still_teste
     let via = base.at(&format!("{half}/b/{}/f.txt", parts(long / 2 - 1)));
     let root = base.at("root");
     let roots = std::slice::from_ref(&root);
-    let started = std::time::Instant::now();
+    // The work of this thread, not the time on the clock: a machine that is busy with other things takes longer.
+    let started = thread_time();
     assert_eq!(base.check(&base.at(&format!("{deep}/f.txt")), roots), None);
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    let took = thread_time() - started;
+    assert!(took.as_secs() < 2, "{took:?}");
     assert_eq!(base.check(&via, roots), None);
     let got = base.check_with(&base.at(&format!("{deep}/.env")), roots, Some(&[]));
     assert_eq!(got, secret(".env"));

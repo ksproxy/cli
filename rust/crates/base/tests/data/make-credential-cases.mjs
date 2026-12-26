@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import zlib from 'node:zlib';
-import { credentialRefs } from '../../../../../src/credentials.js';
-import { InventoryError } from '../../../../../src/checks.js';
+import { credentialRefs } from '../../../../../src/secrets/credentials.js';
+import { InventoryError } from '../../../../../src/inventory/checks.js';
 
 let seed = 11;
 const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;

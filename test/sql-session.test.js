@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { callTool } from '../src/tools.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { main } from '../src/cli.js';
+import { callTool } from '../src/server/tools.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { main } from '../src/cli/cli.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { MY_FIXED, PG_FIXED, TLS_TEXT } from './sql-fixed.js';
 import {

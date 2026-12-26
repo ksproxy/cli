@@ -11,7 +11,7 @@
 // {"f", "raw": [argument texts], "marked", "want"} or "threw" in place of "want".
 import fs from 'node:fs';
 import path from 'node:path';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 import localKind from '../../../../../src/kinds/local/index.js';
 
 const [out, seedText = 'seed', countText = '4000'] = process.argv.slice(2);

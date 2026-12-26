@@ -39,9 +39,6 @@ const CSI: &str = "\u{1b}[";
 // The modes of the full screen: the cursor hidden, automatic wrapping off, bracketed paste on.
 const FULL_MODES: &str = "\u{1b}[?25l\u{1b}[?7l\u{1b}[?2004h";
 const ENTER_FULL: &str = "\u{1b}[?1049h\u{1b}[?25l\u{1b}[?7l\u{1b}[?2004h";
-// Bracketed paste alone, on and off: the page on the normal screen keeps it, so that a paste there is not typed keys.
-const PASTE_ON: &str = "\u{1b}[?2004h";
-const PASTE_OFF: &str = "\u{1b}[?2004l";
 // The normal screen again: colours reset, bracketed paste off, wrapping on, the cursor shown, the normal screen.
 const LEAVE_FULL: &str = "\u{1b}[0m\u{1b}[?2004l\u{1b}[?7h\u{1b}[?25h\u{1b}[?1049l";
 // The only codes that a row may hold: the reset, dim, reverse video, the three colours of a status and the two of a key
@@ -141,8 +138,6 @@ pub struct Term {
     keys: keys::State,
     held: Vec<u8>,
     full_on: bool,
-    // Whether the plain lines of `page` show instead of the full screen.
-    paged: bool,
     // Raw mode, which ends when this is dropped.
     raw: Option<Box<dyn Any + Send>>,
     end: Option<End>,
@@ -162,7 +157,6 @@ impl Term {
             keys: keys::State::default(),
             held: Vec::new(),
             full_on: false,
-            paged: false,
             raw: None,
             end: None,
         }
@@ -256,38 +250,6 @@ impl Term {
         self.repaint(now);
     }
 
-    /// Plain lines on the normal screen, which the terminal wraps itself, so that a long one is copied whole. The full
-    /// screen is left for them and nothing is painted until `back`, but the keys still come.
-    pub fn page(&mut self, lines: &[String]) {
-        if self.phase != Phase::Full {
-            return;
-        }
-        if self.full_on {
-            self.draw_due = None;
-            if let Err(error) = self.output.write(&format!("{LEAVE_FULL}{PASTE_ON}")) {
-                return self.finish(End::Failed(error.to_string()));
-            }
-            self.full_on = false;
-            self.paged = true;
-        }
-        let whole: Vec<String> = lines.iter().map(|line| fit_row(line, usize::MAX)).collect();
-        let written = self.output.write(&format!("{}\n", whole.join("\n")));
-        self.safely(written);
-    }
-
-    pub fn back(&mut self, now: Duration) {
-        if self.phase != Phase::Full || self.full_on {
-            return;
-        }
-        self.full_on = true;
-        self.paged = false;
-        if let Err(error) = self.output.write(ENTER_FULL) {
-            return self.finish(End::Failed(error.to_string()));
-        }
-        self.drawn.clear();
-        self.repaint(now);
-    }
-
     /// Gives the terminal back: the full screen and raw mode, each step on its own.
     pub fn close(&mut self) {
         if self.phase == Phase::Closed {
@@ -299,9 +261,6 @@ impl Term {
         // A write that fails here is to a terminal that is gone.
         if std::mem::take(&mut self.full_on) {
             self.output.write(LEAVE_FULL).ok();
-        }
-        if std::mem::take(&mut self.paged) {
-            self.output.write(PASTE_OFF).ok();
         }
         self.raw = None;
         self.keys = keys::State::default();
@@ -358,9 +317,6 @@ impl Term {
     fn again(&mut self) -> io::Result<()> {
         if self.full_on {
             self.output.write(FULL_MODES)?;
-        }
-        if self.paged {
-            self.output.write(PASTE_ON)?;
         }
         self.raw = None;
         self.raw = Some(self.console.raw()?);

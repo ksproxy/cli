@@ -2,16 +2,16 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { sampleInventory, validateInventory } from '../src/inventory.js';
+import { main } from '../src/cli/cli.js';
+import { sampleInventory, validateInventory } from '../src/inventory/inventory.js';
 import { kindByKey } from '../src/kinds/index.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
-import { withProject } from '../src/paths.js';
+import { withProject } from '../src/inventory/paths.js';
 import {
   everySecretFile, isProjectFolder, liveSessions, otherInventories, portProblem, portTaken, projectFileNames, projectNames, usedPorts,
-} from '../src/projects.js';
-import { writeSession } from '../src/session.js';
-import { callTool } from '../src/tools.js';
+} from '../src/inventory/projects.js';
+import { writeSession } from '../src/server/session.js';
+import { callTool } from '../src/server/tools.js';
 import {
   alive, cleanupAll, fakeProcess, freePorts, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
@@ -164,7 +164,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
 
 // A script for inBash that prints what otherInventories gives for the env in PROJECT_ENV, as JSON.
 const OTHERS = [
-  importOf(['otherInventories'], 'projects.js'),
+  importOf(['otherInventories'], 'inventory/projects.js'),
   'console.log(JSON.stringify(otherInventories(JSON.parse(process.env.PROJECT_ENV))));',
 ].join('\n');
 

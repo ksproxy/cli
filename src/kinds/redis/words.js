@@ -1,7 +1,7 @@
 import {
   AllowError, isRegexRule, matchNamed, regexSource,
-} from '../../allowlist.js';
-import { clip } from '../../text.js';
+} from '../../rules/allowlist.js';
+import { clip } from '../../cli/text.js';
 
 // The words of a redis command: the reader, the fixed refusals, and how a rule is matched. A fixed refusal opens for
 // a rule that names its words, except the few that the transport needs (one reply for each command). The command

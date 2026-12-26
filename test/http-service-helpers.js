@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { fakeProcess, makeWorld } from './start-helpers.js';
 
 // A stand-in service on the loopback address with a log of every request it got. The reply to a path ending in /echo-headers holds the

@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS } from '../src/kinds/index.js';
-import { decide, tokenizeSshCommand } from '../src/allowlist.js';
-import { answerCall, callTool } from '../src/tools.js';
-import { MAX_ANSWER_BYTES, askCall, startCallServer } from '../src/broker.js';
-import { InventoryError, sampleInventory, validateInventory } from '../src/inventory.js';
-import { outputKiB } from '../src/checks.js';
-import { agentMdText } from '../src/agent-md.js';
-import { writeSession } from '../src/session.js';
+import { decide, tokenizeSshCommand } from '../src/rules/allowlist.js';
+import { answerCall, callTool } from '../src/server/tools.js';
+import { MAX_ANSWER_BYTES, askCall, startCallServer } from '../src/server/broker.js';
+import { InventoryError, sampleInventory, validateInventory } from '../src/inventory/inventory.js';
+import { outputKiB } from '../src/inventory/checks.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 // A target may raise the output limit of one stream from 256 KiB up to 4 MiB with maxOutputKiB. These tests use a

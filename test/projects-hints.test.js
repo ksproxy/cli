@@ -2,10 +2,10 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { PROJECT_RULE, checkCommand, withProject } from '../src/paths.js';
-import { callTool } from '../src/tools.js';
+import { PROJECT_RULE, checkCommand, withProject } from '../src/inventory/paths.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

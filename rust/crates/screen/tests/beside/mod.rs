@@ -3,6 +3,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -23,6 +27,9 @@ use ksp_start::screen_host::ScreenHost;
 use ksp_start::signals::ProcessSignals;
 use ksp_start::start::{Host, StartOptions, start};
 use serde_json::{Value, json};
+
+#[path = "node.rs"]
+mod node_beside;
 
 pub const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 // Generous: only so that a fault fails the test instead of hanging it.
@@ -73,6 +80,7 @@ async fn program(every_project: bool, env: Env) -> i32 {
         label: label.to_owned(),
         several: every_project,
         serves: serves.to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io.clone(), input, signals);
@@ -111,16 +119,7 @@ pub enum Version {
 }
 
 pub fn node() -> Option<String> {
-    let named = std::env::var("KSC_NODE").ok();
-    let found = named
-        .into_iter()
-        .chain(["/opt/node24/bin/node".to_owned(), "node".to_owned()])
-        .find(|node| {
-            let env: Env = std::env::vars().collect();
-            let version = exec::command(node, &env).arg("--version").output();
-            version.is_ok_and(|output| output.stdout.starts_with(b"v24.") || output.stdout.starts_with(b"v26."))
-        });
-    found.filter(|_| fs::metadata(format!("{ROOT}/src/cli.js")).is_ok())
+    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli/cli.js"))
 }
 
 // The folders of one run. Both versions get the same path, one after the other.
@@ -133,7 +132,7 @@ pub struct World {
 
 impl World {
     pub fn new(name: &str, inventory: &Value, shop: bool) -> World {
-        let dir = PathBuf::from(format!("/tmp/kscb-{}-{name}", std::process::id()));
+        let dir = PathBuf::from(format!("/tmp/kscb-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("c/projects")).expect("the folders");
         let dir = dir.canonicalize().expect("its real path");
@@ -143,6 +142,13 @@ impl World {
             let other =
                 json!({ "targets": { "ssh": [{ "name": "shop1", "host": "shop1.example.com", "allow": ["ls"] }] } });
             fs::write(at("c/projects/shop.json"), js::stringify(&other)).expect("the inventory");
+        }
+        // The font of the icons is there already, so that Node writes nothing and says nothing about it: the program
+        // here has no command line, and so no `beforeOpen` to install it.
+        let font = fs::read(format!("{ROOT}/src/start-screen/icons.ttf")).expect("the font");
+        for fonts in [".local/share/fonts", "Library/Fonts"] {
+            fs::create_dir_all(at(fonts)).expect("the folder of the fonts");
+            fs::write(at(&format!("{fonts}/ksproxy-icons.ttf")), &font).expect("the font");
         }
         let ssh = at("ssh");
         // No program is started while this one is open for writing.
@@ -158,6 +164,8 @@ impl World {
             ("PATH", std::env::var("PATH").unwrap_or_default()),
             ("KSPROXY_CONFIG_DIR", at("c")),
             ("KSPROXY_STATE_DIR", at("s")),
+            // No keychain of this machine: a Mac has `security` under any HOME.
+            ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
             ("KSPROXY_SSH", ssh),
             ("TERM", "xterm".to_owned()),
             ("TZ", "UTC".to_owned()),
@@ -206,19 +214,25 @@ pub fn size(columns: usize, rows: usize) -> libc::winsize {
     }
 }
 
-// What of the settings of a terminal raw mode changes.
-pub fn modes(side: &OwnedFd) -> (bool, bool, bool, bool) {
+// What of the settings of a terminal raw mode changes. None on a Mac once the program that had the terminal is gone:
+// macOS takes the terminal back from whoever holds it then, so there these settings are compared with nothing. Linux
+// compares them.
+pub fn modes(side: &OwnedFd) -> Option<(bool, bool, bool, bool)> {
     // SAFETY: a struct of zeros is a value of termios, which tcgetattr fills.
     let mut now: libc::termios = unsafe { std::mem::zeroed() };
     // SAFETY: tcgetattr writes into the struct that the pointer names.
-    assert_eq!(unsafe { libc::tcgetattr(side.as_raw_fd(), &raw mut now) }, 0);
+    let read = unsafe { libc::tcgetattr(side.as_raw_fd(), &raw mut now) };
+    if cfg!(target_os = "macos") && read != 0 {
+        return None;
+    }
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
     let local = |flag| now.c_lflag & flag != 0;
-    (
+    Some((
         local(libc::ECHO),
         local(libc::ICANON),
         local(libc::ISIG),
         now.c_iflag & libc::ICRNL != 0,
-    )
+    ))
 }
 
 impl Session {

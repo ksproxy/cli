@@ -31,7 +31,7 @@ impl Node {
         let mut child = exec::command(&node, &Env::from_process())
             .args([
                 format!("{here}/tests/cases/both.mjs"),
-                format!("{here}/../../../src/vault-access.js"),
+                format!("{here}/../../../src/secrets/vault-access.js"),
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

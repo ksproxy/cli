@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { main, takeProject } from '../src/cli.js';
-import { appendAudit } from '../src/audit.js';
-import { PROJECT_KEY, PROJECT_RULE } from '../src/paths.js';
-import { SECRETS_USAGE } from '../src/secrets-cli.js';
-import { writeSession } from '../src/session.js';
-import { sampleInventory } from '../src/inventory.js';
+import { main, takeProject } from '../src/cli/cli.js';
+import { appendAudit } from '../src/log/audit.js';
+import { PROJECT_KEY, PROJECT_RULE } from '../src/inventory/paths.js';
+import { SECRETS_USAGE } from '../src/secrets/secrets-cli.js';
+import { writeSession } from '../src/server/session.js';
+import { sampleInventory } from '../src/inventory/inventory.js';
 import { fakeProcess, fakeSsh } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

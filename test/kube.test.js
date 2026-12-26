@@ -8,7 +8,7 @@ import {
   REJECT_PATHS, kubeconfigText, proxyArgs, kubectlArgs, hardRefusal, hardRefusalDetail,
   portListening, probeVersion, openCluster, closeCluster,
 } from '../src/kinds/kubernetes/cluster.js';
-import { commandLine, pidAlive } from '../src/session.js';
+import { commandLine, pidAlive } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const fakeKubectl = fileURLToPath(new URL('./fixtures/fake-kubectl.js', import.meta.url));

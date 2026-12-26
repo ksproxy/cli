@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { rootStateDir, vaultDir, withProject } from '../src/paths.js';
+import { rootStateDir, vaultDir, withProject } from '../src/inventory/paths.js';
 import {
   VaultError, itemFile, listItems, readItem, removeItem, seal, unseal, writeItem,
-} from '../src/vault.js';
+} from '../src/secrets/vault.js';
 import { tempDir } from './temp.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');

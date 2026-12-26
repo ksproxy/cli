@@ -1,5 +1,9 @@
 //! `applyExtraCas` of src/trust.js on a real file. A test binary of its own: the extra CAs of a process are set once.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::Env;
 use ksp_base::trust::{CaFile, apply_extra_cas, bundle_text};
 use std::cell::RefCell;
@@ -14,7 +18,7 @@ fn the_extra_cas_of_the_inventory_are_said_and_added_once() {
         .iter()
         .find_map(|case| case["result"][0]["pem"].as_str())
         .unwrap();
-    let path = std::env::temp_dir().join(format!("ksp-trust-apply-{}.pem", std::process::id()));
+    let path = std::env::temp_dir().join(format!("ksp-trust-apply-{}.pem", tmp_names::tag()));
     std::fs::write(&path, pem).unwrap();
     let files = [CaFile {
         written: "ca.pem".into(),

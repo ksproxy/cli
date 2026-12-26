@@ -40,12 +40,16 @@ pub fn read_file_of_store(file: &str) -> Result<Option<Vec<u8>>, &'static str> {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
 
     // test/vault.test.js: what a file of the store may be
     #[test]
     fn only_a_regular_file_of_a_bounded_size_is_read() {
-        let dir = std::env::temp_dir().join(format!("ksp-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-store-{}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();

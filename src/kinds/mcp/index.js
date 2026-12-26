@@ -3,10 +3,10 @@ import path from 'node:path';
 import {
   InventoryError, addressHidden, checkHeaderFields, checkInteger, checkKeys, checkSecretVariable, isObject,
   shownAddress,
-} from '../../checks.js';
-import { minimalEnv } from '../../exec.js';
-import { processStartTime } from '../../session.js';
-import { clip } from '../../text.js';
+} from '../../inventory/checks.js';
+import { minimalEnv } from '../../server/exec.js';
+import { processStartTime } from '../../server/session.js';
+import { clip } from '../../cli/text.js';
 import { echoForms, jsonBodyForms } from '../shared.js';
 import { LOADER_PREFIXES, checkProgram, resolveProgram } from '../command/index.js';
 import { workRoot } from '../engines/command.js';
@@ -28,7 +28,7 @@ import {
   allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
   regexWarnings, sortedJson,
 } from './rules.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 // The mcp kind: an MCP server that ksproxy start runs (command, over stdio) or reaches (url, over HTTP) with the
 // credential it holds. open starts it, lists its tools and keeps the live client in the opened entry; perform calls one

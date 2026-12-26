@@ -9,12 +9,12 @@ import {
 } from '../src/kinds/redis/words.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, reviewRoute, toolDefinitions } from '../src/tools.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { handleMessage } from '../src/mcp.js';
-import { agentMdText } from '../src/agent-md.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, reviewRoute, toolDefinitions } from '../src/server/tools.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { handleMessage } from '../src/server/mcp.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { main } from '../src/cli/cli.js';
 import { respServer } from './fixtures/resp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,

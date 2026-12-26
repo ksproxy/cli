@@ -1,11 +1,11 @@
-import { secretNameOf } from '../../credentials.js';
+import { secretNameOf } from '../../secrets/credentials.js';
 import { refusedText } from './login-texts.js';
 
 // A login with a saved password (passwordEnv) for each ssh that ksproxy opens with one: an ssh target, the shared
 // connection to the first server of a service tunnel, and the tunnel of a cluster. Apart from start.js, so that the
 // tunnels (src/kinds/engines/tunnel.js) and the clusters can use it; it imports only the texts.
 // A way is what a login goes to: { name, host, options, passwordEnv }, name being what the lines and the questions say
-// (the target, or the tunnel of a target), never the host. loginMemory of src/start.js knows a server by the other three.
+// (the target, or the tunnel of a target), never the host. loginMemory of src/start/start.js knows a server by the other three.
 
 // The line that tells how to replace a secret that a server refused, by where its value came from: the store (a
 // stored or a typed value), the variable, or the command of the inventory. Never the value.

@@ -8,7 +8,7 @@ import kind from '../../../../../src/kinds/mongodb/index.js';
 import {
   boundCommand, passwordParts, readCommand, serviceAddress, throughTunnel, uriPieces,
 } from '../../../../../src/kinds/mongodb/document.js';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 
 const [out, seedText, countText] = process.argv.slice(2);
 let state = [...seedText].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) || 1;

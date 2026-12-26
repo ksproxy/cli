@@ -1,5 +1,9 @@
 // What ksproxy inherited must not go on to the programs that it starts. A test of its own binary: the marks are those
 // of the whole process.
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec};
 use std::process::Stdio;
 
@@ -26,7 +30,7 @@ fn a_descriptor_that_ksproxy_inherited_goes_to_no_program() {
         println!("\nown [{own}] program [{}]", read_by_a_program());
         return;
     }
-    let file = std::env::temp_dir().join(format!("ksp-inherited-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("ksp-inherited-{}", tmp_names::tag()));
     std::fs::write(&file, "handed to ksproxy").unwrap();
     let env: Env = [(INSIDE.to_owned(), "1".to_owned())].into_iter().collect();
     let test = std::env::current_exe().unwrap();

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 
 use crate::common::{World, host};
 use crate::doctor::until;
-use crate::ports::free_port;
+use crate::ports::{free_port, once_closed};
 
 const EXPOSE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/expose-ssh.sh");
 const TLS_CRT: &str = include_str!("expose-tls.crt");
@@ -358,7 +358,7 @@ async fn a_list_the_lines_the_log_rows_the_calls_and_ctrl_c() {
     assert_eq!(rows(&world, LOG)[1..], *std::slice::from_ref(&end));
     assert_eq!(rows(&world, STAGING_LOG)[1..], [end]);
     assert!(!world.exists(LISTEN_JSON));
-    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    once_closed(port);
 }
 
 #[tokio::test(flavor = "multi_thread")]

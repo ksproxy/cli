@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { writeSession } from '../src/session.js';
+import { main } from '../src/cli/cli.js';
+import { writeSession } from '../src/server/session.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

@@ -173,11 +173,26 @@ pub fn kill_again(leaders: &[i32]) {
     if !cfg!(target_os = "macos") {
         return;
     }
-    let mut left = leaders.to_vec();
+    repeat_kill(leaders, |leader| signal_group(leader, libc::SIGKILL));
+}
+
+// How long EPERM is asked again. A program that is being forked at that moment may not be counted to its group yet, so
+// "only a dead leader is left" can be said a moment too early.
+const ONLY_DEAD: Duration = Duration::from_millis(10);
+
+fn repeat_kill(leaders: &[i32], mut kill_group: impl FnMut(i32) -> io::Result<()>) {
+    // Each with the time of its first EPERM.
+    let mut left: Vec<(i32, Option<Instant>)> = leaders.iter().map(|&leader| (leader, None)).collect();
     let until = Instant::now() + Duration::from_millis(100);
     while !left.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(1));
-        left.retain(|&leader| signal_group(leader, libc::SIGKILL).is_ok());
+        left.retain_mut(|(leader, dead_since)| match kill_group(*leader) {
+            Ok(()) => true,
+            Err(error) => {
+                error.raw_os_error() == Some(libc::EPERM)
+                    && dead_since.get_or_insert_with(Instant::now).elapsed() < ONLY_DEAD
+            }
+        });
     }
 }
 
@@ -232,6 +247,10 @@ pub(crate) fn ps(args: &[&str]) -> Option<(Option<i32>, Vec<u8>)> {
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers;
     use serde_json::json;
@@ -317,7 +336,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("ksp-session-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-session-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_str().unwrap().to_owned()
@@ -497,6 +516,48 @@ mod tests {
         }
         assert!(signal_group(DEAD, 0).is_err());
     }
+    // What a Mac answers, played here: EPERM, then a program of the group after all, then ESRCH for the empty group.
+    #[test]
+    fn a_group_that_says_only_a_dead_leader_is_left_is_asked_again() {
+        let mut answers = vec![libc::ESRCH, 0, libc::EPERM].into_iter();
+        let mut asked = Vec::new();
+        repeat_kill(&[77], |leader| {
+            asked.push(leader);
+            match answers.next_back() {
+                Some(0) => Ok(()),
+                Some(code) => Err(io::Error::from_raw_os_error(code)),
+                None => panic!("asked after ESRCH"),
+            }
+        });
+        assert_eq!(asked, [77; 3]);
+    }
+
+    // The 10 ms count from the first EPERM, also when the group said long before that something of it lives.
+    #[test]
+    fn eperm_is_asked_again_also_late_in_the_repeats() {
+        let mut asked = 0;
+        repeat_kill(&[77], |_| {
+            asked += 1;
+            match asked {
+                1 => {
+                    std::thread::sleep(ONLY_DEAD + Duration::from_millis(5));
+                    Ok(())
+                }
+                2 => Err(io::Error::from_raw_os_error(libc::EPERM)),
+                _ => Err(io::Error::from_raw_os_error(libc::ESRCH)),
+            }
+        });
+        assert_eq!(asked, 3);
+    }
+
+    // A group that only ever holds its dead leader is let go after a short time.
+    #[test]
+    fn a_dead_leader_alone_is_not_asked_for_long() {
+        let began = Instant::now();
+        repeat_kill(&[77], |_| Err(io::Error::from_raw_os_error(libc::EPERM)));
+        assert!(began.elapsed() < Duration::from_millis(90));
+    }
+
     // A shell that forks a chain of shells, ended at a moment of its forking: nothing of it may hold the pipe.
     #[test]
     fn an_ended_group_leaves_no_program_that_was_being_forked() {

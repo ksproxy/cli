@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FIELDS } from '../src/log-format.js';
+import { FIELDS } from '../src/log/log-format.js';
 import { KINDS, cliName, flaggedKinds } from '../src/kinds/index.js';
 import {
   COMMANDS, GROUPS, commandCopy, commandText, flagsOf, matchCommands,
@@ -22,7 +22,7 @@ import { NOW, manyProjects, noProject, panelEnv } from './page-world.js';
 const GOLDEN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'golden', 'usage.txt');
 
 // The help text: the stdout of the first block of the golden file (`### --help`), which test/golden.test.js keeps equal to what
-// ksproxy prints. (The usage function of src/cli.js is not exported, and the golden file is the text as a person sees it.)
+// ksproxy prints. (The usage function of src/cli/cli.js is not exported, and the golden file is the text as a person sees it.)
 function helpText() {
   const found = /^### --help\ncode: 0\n--- stdout\n([\s\S]*?)--- stderr\n/m.exec(fs.readFileSync(GOLDEN, 'utf8'));
   assert.notEqual(found, null);
@@ -119,7 +119,7 @@ test('the kind flags of start are the flags of the kinds, and the names that che
   assert.ok(!start.rows.some((k) => k.flag === '--sqlite' || k.flag === '--mcp'));
 });
 
-test('the fields of --log-format are the fields of src/log-format.js, and the word json', () => {
+test('the fields of --log-format are the fields of src/log/log-format.js, and the word json', () => {
   const formatted = COMMANDS.filter((one) => one.formats !== null);
   assert.deepEqual(formatted.map((one) => one.id), ['start-log-format', 'log-format']);
   for (const one of formatted) {

@@ -1,16 +1,16 @@
-// The marks of src/allowlist.js and src/block.js, and the mapping of src/spans.js from marks to places in a call as
+// The marks of src/rules/allowlist.js and src/rules/block.js, and the mapping of src/rules/spans.js from marks to places in a call as
 // the log keeps it: unit tests with example targets.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AllowError, blockMarks, decide, decideNamed, groupPlaces, marked, markedWith, plainWordsRefusal, readerTrace, refusalTrace, splitCommand,
   wordMarks, withAt,
-} from '../src/allowlist.js';
-import { blockRefusal } from '../src/block.js';
+} from '../src/rules/allowlist.js';
+import { blockRefusal } from '../src/rules/block.js';
 import { kindByKey } from '../src/kinds/index.js';
 import {
   MAX_SPANS, argsPlaces, commandPlaces, requestPlaces, spansOf, statementPlaces,
-} from '../src/spans.js';
+} from '../src/rules/spans.js';
 
 const ssh = kindByKey('ssh');
 const kube = kindByKey('kubernetes');

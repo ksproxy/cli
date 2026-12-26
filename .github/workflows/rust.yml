@@ -36,14 +36,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+      - name: Name the Node that the tests compare with
+        run: |
+          node="$(command -v node)"
+          printf 'KSC_NODE=%s\nKSI_NODE=%s\nKSPROXY_NODE=%s\n' "$node" "$node" "$node" >> "$GITHUB_ENV"
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - name: Format
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build the program that the tests start
+        run: |
+          cargo build --locked -p ksproxy
+          echo "KSC_PROGRAM=$PWD/target/debug/ksproxy" >> "$GITHUB_ENV"
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Check that every comparison was with that Node
+        run: sh tools/compared.sh "$RUNNER_TEMP/test.log" 26.15.1
       - name: Install cargo-deny
         run: cargo install cargo-deny --version 0.22.3 --locked
       - name: Check licences, advisories and sources
@@ -61,9 +76,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 26.15.1
+      - name: Name the Node that the tests compare with
+        run: |
+          node="$(command -v node)"
+          printf 'KSC_NODE=%s\nKSI_NODE=%s\nKSPROXY_NODE=%s\n' "$node" "$node" "$node" >> "$GITHUB_ENV"
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build the program that the tests start
+        run: |
+          cargo build --locked -p ksproxy
+          echo "KSC_PROGRAM=$PWD/target/debug/ksproxy" >> "$GITHUB_ENV"
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Check that every comparison was with that Node
+        run: sh tools/compared.sh "$RUNNER_TEMP/test.log" 26.15.1

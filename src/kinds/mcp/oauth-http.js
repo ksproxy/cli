@@ -1,4 +1,4 @@
-import { isObject } from '../../checks.js';
+import { isObject } from '../../inventory/checks.js';
 import { reachReason } from '../engines/http.js';
 
 // Every request of the browser login of a remote MCP server: the metadata, the registration, the token address and

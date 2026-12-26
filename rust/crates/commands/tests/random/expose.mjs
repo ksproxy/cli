@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '../../../../..');
-const { main } = await import(path.join(root, 'src/cli.js'));
+const { main } = await import(path.join(root, 'src/cli/cli.js'));
 const { fakeProcess } = await import(path.join(root, 'test/start-helpers.js'));
 const SSH = path.join(here, '../cli/expose-ssh.sh');
 const TLS = { cert: fs.readFileSync(path.join(here, '../cli/expose-tls.crt'), 'utf8'), key: fs.readFileSync(path.join(here, '../cli/expose-tls.key'), 'utf8') };

@@ -15,7 +15,7 @@ import { tempDir } from './temp.js';
 // when it starts, so only a child Node can have it: each case runs one child that trusts the CA file with the real
 // applyExtraCas (or not), then sends one GET with the http engine's send.
 
-const trustModule = new URL('../src/trust.js', import.meta.url).href;
+const trustModule = new URL('../src/inventory/trust.js', import.meta.url).href;
 const engine = new URL('../src/kinds/engines/http.js', import.meta.url).href;
 const { caCert, cert, key } = caSigned('localhost');
 const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };

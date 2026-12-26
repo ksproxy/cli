@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { secretSources } from '../src/secret-sources.js';
+import { secretSources } from '../src/secrets/secret-sources.js';
 
 const CF = 'CLOUDFLARE_API_TOKEN';
 const JIRA = 'JIRA_TOKEN';

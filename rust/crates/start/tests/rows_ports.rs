@@ -507,7 +507,7 @@ async fn all_opens_the_ports_below_the_targets_and_the_agent_never_sees_them() {
     assert_eq!(ping(&mut later), "PONG\n");
     drop(later);
     assert_eq!(run.stop().await.0, Ok(0));
-    assert!(connect(admin_port).is_err());
+    pick::once_closed(admin_port);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -525,7 +525,7 @@ async fn a_project_with_only_ports_starts_and_one_taken_is_skipped() {
     drop(socket);
     assert_eq!(run.stop().await.0, Ok(0));
 
-    let busy = TcpListener::bind(("127.0.0.1", port)).expect("the port is free again");
+    let busy = pick::once_free(port);
     let (code, _, err) = started(&s.env, true, Named::default()).ended().await;
     assert_eq!(code, Ok(1));
     assert_eq!(

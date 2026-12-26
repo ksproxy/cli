@@ -98,7 +98,7 @@ fn world(mut inventory: Value, first: &str) -> (World, Env) {
     let mut world = World::new(&inventory);
     world.env.insert("VALUE_FILE".into(), value);
     // The script lives as long as the world.
-    std::mem::forget(folder);
+    world.keep(folder);
     let env = env_of(&world, &[("KSPROXY_HEALTH_MS", "600000")]);
     (world, env)
 }

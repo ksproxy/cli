@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { InventoryError, loadInventory, validateInventory } from '../src/inventory.js';
+import { InventoryError, loadInventory, validateInventory } from '../src/inventory/inventory.js';
 import { spawnSync } from 'node:child_process';
 import { importOf, inBash } from './substitution.js';
 import { tempDir } from './temp.js';
@@ -58,7 +58,7 @@ test('manifestRoots must be an array of absolute paths', () => {
 // A script for inBash that loads each of its arguments as the inventory and prints the names of its ssh targets or the
 // error message of each, as a JSON list.
 const LOAD_EACH = [
-  importOf(['loadInventory'], 'inventory.js'),
+  importOf(['loadInventory'], 'inventory/inventory.js'),
   'const out = [];',
   'for (const file of process.argv.slice(1)) { try { out.push(loadInventory(file).ssh.map((t) => t.name)); } catch (err) { out.push(err.message); } }',
   'console.log(JSON.stringify(out));',

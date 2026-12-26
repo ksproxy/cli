@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { KINDS, kindByKey } from '../../../../../src/kinds/index.js';
-import { scrubOutput } from '../../../../../src/tools.js';
+import { scrubOutput } from '../../../../../src/server/tools.js';
 
 const from = new URL('../../../../answers/tools.jsonl.gz', import.meta.url);
 const words = {};

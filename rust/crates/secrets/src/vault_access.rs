@@ -270,6 +270,27 @@ impl VaultAccess {
         })
     }
 
+    // A guard for the tests, in debug builds only. Their stores are in temporary folders, and a Mac has `security`
+    // under any HOME, so such a store needs a stand-in named in KSPROXY_SECURITY. Asked on every system, so that a
+    // test that lacks it fails on Linux too.
+    #[cfg(debug_assertions)]
+    fn no_real_keychain_in_a_test(&self) {
+        let own = std::env::temp_dir().to_string_lossy().into_owned();
+        let temporary = [
+            "/tmp/",
+            "/private/tmp/",
+            "/var/folders/",
+            "/private/var/folders/",
+            own.as_str(),
+        ]
+        .iter()
+        .any(|start| self.dir.starts_with(start));
+        assert!(
+            !temporary || self.env.contains_key("KSPROXY_SECURITY"),
+            "a test would reach the real keychain: give its environment KSPROXY_SECURITY, a stand-in or a path with no program"
+        );
+    }
+
     /// True when something is at the place of key.json, also when it cannot be looked at.
     pub fn exists(&self) -> bool {
         fs::symlink_metadata(&self.key_path).map_or_else(|error| error.kind() != ErrorKind::NotFound, |_| true)
@@ -318,6 +339,8 @@ impl VaultAccess {
         account: &str,
         check: &Value,
     ) -> Result<Cleared, &'static str> {
+        #[cfg(debug_assertions)]
+        self.no_real_keychain_in_a_test();
         if keychain_program(&self.env, self.settings.platform) != Some(program) {
             return Err(LOCKED_UNREACHABLE);
         }
@@ -406,6 +429,8 @@ impl VaultAccess {
     // passphrase. When another maker wrote key.json first, this key is dropped and that store is unlocked. Nothing is
     // made after a stop.
     async fn make(&self) -> Result<Cleared, &'static str> {
+        #[cfg(debug_assertions)]
+        self.no_real_keychain_in_a_test();
         let go_on = || if self.terminal.stopped() { Err(LOCKED) } else { Ok(()) };
         let kept = match keychain_program(&self.env, self.settings.platform) {
             Some(program) => {

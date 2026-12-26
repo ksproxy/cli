@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { rowRe } from './start-rows.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,

@@ -1,5 +1,6 @@
-//! src/start-screen/boxes.js: the text of the two boxes of the screen: the box of a row of the log and the box of a
-//! target. Every text is cleaned here. A box shows never the answer of a call, never a connection and never a secret.
+//! src/start-screen/boxes.js: the text of the boxes of the screen: the box of a row of the log, the box of a target and
+//! the box of the key ?. Every text is cleaned here. A box shows never the answer of a call, never a connection and never
+//! a secret.
 
 use ksp_base::audit::{FieldOptions, Fields, RuleText, log_fields, rule_shown};
 use ksp_base::text::sanitize_for_terminal;
@@ -120,7 +121,13 @@ pub fn row_box(row: &Row, kinds: &Kinds, several: bool, rule_text: Option<&RuleT
         || "row".to_owned(),
         |fields| {
             let id = id_of(row.entry.as_ref());
-            let title = format!("{id}  {}  {}  {}", fields.time, fields.kind, fields.name);
+            // An earlier row of the key h says its date, as its line does.
+            let when = if row.earlier {
+                format!("{} {}", fields.date, fields.time)
+            } else {
+                fields.time.clone()
+            };
+            let title = format!("{id}  {when}  {}  {}", fields.kind, fields.name);
             js::trim(&title).to_owned()
         },
     );
@@ -168,6 +175,24 @@ pub fn target_box(target: &Target, item: Option<&Item>) -> Content {
     }
     let title = format!("{}  {}", clean(&target.kind), clean(&target.name));
     Content { title, lines }
+}
+
+/// The box of the key ?: the keys that the keys bar does not name, a line for each, and `keys` of those lines: the box
+/// does what they do from the screen. `reconnect` says that a target of the table is selected, `secret` that it waits for
+/// a secret that can be typed.
+pub fn more_box(reconnect: bool, secret: bool) -> (Content, Vec<char>) {
+    let shown = [
+        (true, 'h', "history", "earlier runs"),
+        (true, 'a', "agent", "connect an agent"),
+        (reconnect, 'r', "reconnect", "the selected target"),
+        (secret, 's', "secret", "type the missing secret"),
+    ];
+    let shown = shown.into_iter().filter(|(named, ..)| *named);
+    let (keys, lines) = shown
+        .map(|(_, key, name, what)| (key, format!("{key}  {name:<11}{what}")))
+        .unzip();
+    let title = "more".to_owned();
+    (Content { title, lines }, keys)
 }
 
 #[cfg(test)]

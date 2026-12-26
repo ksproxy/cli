@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { callTool } from '../src/server/tools.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, trackDir, waitFor,

@@ -1,6 +1,10 @@
 //! A cluster that is open: its tunnel, its proxy, the checks through it and what is left behind. The kubectl is a
 //! stand-in (common/fake-kubectl.sh), the ssh connections too.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "common/ports.rs"]
 mod ports;
 
@@ -151,7 +155,7 @@ impl World {
         let dir = format!(
             "{}/kc-{}-{}",
             tmp.display(),
-            std::process::id(),
+            tmp_names::tag(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
         let _ = fs::remove_dir_all(&dir);
@@ -482,8 +486,9 @@ async fn a_kubectl_that_cannot_be_started_and_a_log_that_cannot_be_made_are_said
 #[tokio::test]
 async fn a_proxy_that_never_answers_probes_as_fail_and_a_closed_port_too() {
     // A listener that takes the connection and says nothing.
-    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
-    let port = listener.local_addr().expect("an address").port();
+    // A port that no other test gets, so that nothing answers there after the listener is gone.
+    let port = free_port();
+    let listener = TcpListener::bind(("127.0.0.1", port)).expect("a port");
     assert_eq!(cluster::probe_version(port, Duration::from_millis(100)).await, "fail");
     drop(listener);
     assert_eq!(cluster::probe_version(port, Duration::from_secs(4)).await, "fail");

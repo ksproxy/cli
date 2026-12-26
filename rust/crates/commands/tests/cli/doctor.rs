@@ -1,6 +1,10 @@
 //! test/doctor.test.js, test/trust-doctor.test.js, the doctor cases of test/trust-cli.test.js and of
 //! test/identity-file-protect.test.js. CASES.md says which test covers what.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -2166,7 +2170,7 @@ async fn start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and
     const NAME: &str = "start_takes_the_flag_in_every_form_after_the_files_of_the_inventory_and_each_file_once";
     // The home folder is made and removed by the first process; the one of the test has it in HOME.
     if std::env::var("KSP_ALONE").map_or(true, |name| name != NAME) {
-        let home = std::env::temp_dir().join(format!("ksp-flag-home-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("ksp-flag-home-{}", tmp_names::tag()));
         std::fs::create_dir_all(home.join("certs")).unwrap();
         let home = std::fs::canonicalize(home).unwrap();
         assert!(alone_with(NAME, &[("HOME", home.to_str().unwrap())]));

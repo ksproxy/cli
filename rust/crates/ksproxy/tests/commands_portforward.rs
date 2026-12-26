@@ -2,6 +2,10 @@
 //! the "Root" cases of test/portforward-cli.test.js. The ssh is the stand-in of the part ssh; the kubectl is this test
 //! program (`fake_kubectl`), which serves the stand-in API of the part kube on the socket of the proxy.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "../../kube/tests/common/api.rs"]
 mod api;
 
@@ -16,6 +20,11 @@ use ksp_base::{Env, exec, js, started};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
+
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::free_port;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FAKE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ssh/tests/common/fake-ssh.sh");
@@ -103,11 +112,6 @@ fn ping(port: u16) -> String {
     String::from_utf8_lossy(&answer).into_owned()
 }
 
-fn free_port() -> u16 {
-    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    taken.local_addr().unwrap().port()
-}
-
 // The ports reports and reports-api of one new cluster behind a new ssh server.
 struct World {
     folder: String,
@@ -118,7 +122,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/krp-{}-{name}", std::process::id());
+        let folder = format!("/tmp/krp-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         let folder = std::fs::canonicalize(&folder).unwrap().to_str().unwrap().to_owned();

@@ -5,7 +5,7 @@ import { ICON_NAMES, KIND_NAMES, icon, kindOf } from '../src/web/page/icons.js';
 import { kindTag } from '../src/web/page/log-table.js';
 import { counted, WORDS } from '../src/web/page/words.js';
 import { KINDS } from '../src/kinds/index.js';
-import { PORT_KIND, logFields } from '../src/audit.js';
+import { PORT_KIND, logFields } from '../src/log/audit.js';
 import { patch } from '../src/web/page/dom.js';
 import { FakeDocument, byTag, nodesWhere } from './page-dom.js';
 

@@ -1,6 +1,10 @@
 //! What only the built program shows: `ksproxy mcp` on the real standard input and output, the helper of a saved ssh
 //! password, which runs the program file, and that `doctor` never makes a login in a browser.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Stdio;
@@ -37,7 +41,7 @@ fn script(file: &str, text: &str) {
 
 impl World {
     fn new(name: &str, inventory: &Value) -> World {
-        let folder = format!("/tmp/krg-{}-{name}", std::process::id());
+        let folder = format!("/tmp/krg-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         let folder = std::fs::canonicalize(&folder).unwrap().to_str().unwrap().to_owned();

@@ -2,8 +2,8 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { callTool, scrubOutput, targetState, toolDefinitions } from '../src/tools.js';
-import { writeSession } from '../src/session.js';
+import { callTool, scrubOutput, targetState, toolDefinitions } from '../src/server/tools.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const TOOLS = toolDefinitions();

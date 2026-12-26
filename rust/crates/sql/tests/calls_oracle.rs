@@ -41,10 +41,9 @@ d='{dir}'
 input=$(cat; echo x); input=${{input%x}}
 printf '%s' "$input" > "$d/input"
 {{ for a in "$@"; do printf '%s\n' "$a"; done; }} > "$d/args"
-env > "$d/env"
 pwd > "$d/cwd"
 ls -A . > "$d/names"
-for f in *; do [ -f "$f" ] && {{ stat -c '%a' "$f" > "$d/mode-$f"; cp "$f" "$d/copy-$f"; }}; done
+for f in *; do [ -f "$f" ] && {{ ls -l "$f" | cut -c1-10 > "$d/mode-$f"; cp "$f" "$d/copy-$f"; }}; done
 statement=$(tail -n 3 "$d/input" | head -n 1)
 mark=$(tail -n 2 "$d/input" | head -n 1); mark=${{mark#PROMPT }}
 connect=$(grep '^CONNECT ' "$d/input")
@@ -64,8 +63,31 @@ esac
 printf '%s\n' "$mark"
 "#
     );
-    fs::write(&client.program, script).expect("the stand-in");
+    let shell = format!("{dir}/stand-in.sh");
+    fs::write(&shell, script).expect("the stand-in");
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).expect("a mode");
+    // The environment is noted by Node, in front of the shell: macOS takes DYLD_* away from /bin/sh, and from
+    // /usr/bin/env, so Node is named by its path.
+    let node = node();
+    let front = format!(
+        r#"#!{node}
+const fs = require('node:fs');
+fs.writeFileSync('{dir}/env', Object.entries(process.env).map(([name, value]) => name + '=' + value + '\n').join(''));
+const ran = require('node:child_process').spawnSync('{shell}', process.argv.slice(2), {{ stdio: 'inherit' }});
+process.exit(ran.status ?? 1);
+"#
+    );
+    fs::write(&client.program, front).expect("the stand-in");
     fs::set_permissions(&client.program, fs::Permissions::from_mode(0o755)).expect("a mode");
+}
+
+// The path of the node of PATH.
+fn node() -> String {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let found = std::env::split_paths(&path)
+        .map(|folder| folder.join("node"))
+        .find(|node| node.is_file());
+    found.expect("node on PATH").to_str().expect("UTF-8").to_owned()
 }
 
 fn world() -> (Client, Env) {
@@ -192,7 +214,7 @@ async fn the_client_runs_with_fixed_options_and_the_login_and_the_statement_go_o
     }
     assert!(!env.contains(PASSWORD) && !read(&client, "args").contains(PASSWORD));
     assert_eq!(read(&client, "names"), "sqlnet.ora\n");
-    assert_eq!(read(&client, "mode-sqlnet.ora"), "600\n");
+    assert_eq!(read(&client, "mode-sqlnet.ora"), "-rw-------\n");
     assert_eq!(
         read(&client, "copy-sqlnet.ora"),
         "NAMES.DIRECTORY_PATH=(EZCONNECT)\nDIAG_ADR_ENABLED=OFF\n"

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
-import { handleMessage, serve } from '../src/mcp.js';
+import { handleMessage, serve } from '../src/server/mcp.js';
 
 test('an error raised while handling a request becomes an internal error response', async () => {
   const request = {

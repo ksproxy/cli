@@ -11,6 +11,11 @@ const MOST_CALLS = 3000; // of one function in one test file
 const MOST_NEW = 200000; // calls past MOST_CALLS that are kept because their answer is a new one
 const MOST_CHARS = 1 << 19; // of one line: above the limit of 64 KiB that ksproxy itself has
 const MOST_DEPTH = 100; // above the limit of 64 levels of ksproxy, and below the 128 that a reader of JSON may have
+// The answers of a file are named by the place it had before src/ was grouped into folders, so that they keep their
+// names (the `check` calls of the Rust tests use them): log/audit.js is audit.js, start/screen/x.js is start-screen/x.js.
+const FOLDERS = /^(cli|inventory|rules|secrets|server|start|log|ports)\//;
+const nameOf = (rel) => (rel === 'kinds/icons.js' ? 'icons.js'
+  : rel.startsWith('start/screen/') ? `start-screen/${rel.slice('start/screen/'.length)}` : rel.replace(FOLDERS, ''));
 const seen = new Set();
 const functions = new Map(); // m and f -> what was written and what was left out
 let lines = [];
@@ -100,7 +105,7 @@ function patch(m, object, name = 'default') {
   }
 }
 
-globalThis.ksproxyRecord = { enc, errorOf, recorded, patch };
+globalThis.ksproxyRecord = { enc, errorOf, recorded, patch, nameOf };
 process.on('exit', () => {
   for (const { m, f, overLimit, tooLong } of functions.values()) {
     for (const [skip, count] of Object.entries({ overLimit, tooLong })) {
@@ -129,7 +134,7 @@ if (process.env.REC_TREE) registerHooks({
     if (!url.endsWith('?rec')) return next(url, context);
     const real = url.slice(0, -4);
     const text = fs.readFileSync(new URL(real), 'utf8');
-    const m = JSON.stringify(real.slice(SRC.length));
+    const m = JSON.stringify(nameOf(real.slice(SRC.length)));
     const names = [...text.matchAll(/^export (?:async )?(?:function\*?|const|let) ([A-Za-z_$][\w$]*)/gm)].map((x) => x[1]);
     const source = [
       `import * as real from ${JSON.stringify(real)};`,

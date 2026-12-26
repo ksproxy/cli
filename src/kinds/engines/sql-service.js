@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, readerTrace,
-} from '../../allowlist.js';
-import { statementPlaces } from '../../spans.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { statementPlaces } from '../../rules/spans.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable,
-} from '../../checks.js';
+} from '../../inventory/checks.js';
 import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
 import { runClient } from './command.js';

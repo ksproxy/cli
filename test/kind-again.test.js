@@ -6,9 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import againKindFor, { againControl, againKind } from './fixtures/kind-again.js';
 import { checkKind } from './kind-contract.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

@@ -1,4 +1,4 @@
-import { InventoryError, checkInteger } from '../../checks.js';
+import { InventoryError, checkInteger } from '../../inventory/checks.js';
 import {
   REDIS_STRINGS, STRING_TEXTS, describe, hiddenParts, readConnectionString, tlsAsked, unusedNote, unusedOptions,
 } from '../engines/connection-string.js';

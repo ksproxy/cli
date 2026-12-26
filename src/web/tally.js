@@ -1,8 +1,8 @@
-import { isCall } from '../log-read.js';
-import { notSetName } from '../secret-sources.js';
+import { isCall } from '../log/log-read.js';
+import { notSetName } from '../secrets/secret-sources.js';
 import { LINE_STATES } from './data.js';
 import { describeRule } from '../kinds/mcp/rules.js';
-import { REVIEW_AT, ruleAtPlace } from '../rules-id.js';
+import { REVIEW_AT, ruleAtPlace } from '../rules/rules-id.js';
 
 // What the web page counts and keeps of the lines of a log, besides the lines themselves: for each project its Tally,
 // what the lines of the session tell of its targets, and for each target its Counts, the calls of the last 24 hours.
@@ -21,9 +21,9 @@ const MINUTE_MS = 60 * 1000;
 const REVIEW_OFF = 'review is off: ';
 // The events that mark where a start is.
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
-// The shorts of a refusal of the reviewer (src/review.js).
+// The shorts of a refusal of the reviewer (src/rules/review.js).
 const REVIEWER_RE = /^(review |model )/;
-// The shorts of a refusal that says no rule of the file allowed the call (src/allowlist.js, src/kinds/local/index.js, src/kinds/mcp/rules.js).
+// The shorts of a refusal that says no rule of the file allowed the call (src/rules/allowlist.js, src/kinds/local/index.js, src/kinds/mcp/rules.js).
 export const NO_RULE_SHORTS = Object.freeze(['not on allowlist', 'allowlist is empty']);
 const BLOCK_RE = /\bblock\[(\d{1,4})\]/;
 

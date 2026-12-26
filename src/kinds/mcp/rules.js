@@ -1,9 +1,9 @@
 import {
   MAX_REGEX_INPUT, TOO_SLOW_SHORT, caseGroupProblem, decide, markedWith, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
-} from '../../allowlist.js';
-import { negativeLook } from '../../block.js';
-import { InventoryError, checkKeys, isObject } from '../../checks.js';
-import { clip } from '../../text.js';
+} from '../../rules/allowlist.js';
+import { negativeLook } from '../../rules/block.js';
+import { InventoryError, checkKeys, isObject } from '../../inventory/checks.js';
+import { clip } from '../../cli/text.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 
 // The rules of an mcp target and its pinned arguments. A rule is a tool name, which allows that tool with any
@@ -179,7 +179,7 @@ function matches(rule, tool, args) {
 export const allowingRule = (allow, tool, args) => allow.find((rule) => matches(rule, tool, args));
 
 const refused = (reason, short) => ({ allowed: false, reason, short });
-// The trace of a decision while marking (src/allowlist.js marked): what decided, and the index of the rule or null.
+// The trace of a decision while marking (src/rules/allowlist.js marked): what decided, and the index of the rule or null.
 // An MCP call has no words, so it has no marks.
 const traceOf = (by, at = null) => ({ by, at, marks: [] });
 
@@ -228,7 +228,7 @@ function dotAll(value) {
 
 // Whether one value of the call matches a value of a block rule: true, false, or SLOW, LONG or UNTRIED, which count
 // as matching. An argument the call leaves out, or sends as null, matches, as the server may then use a value of its
-// own; * matches any value; a regex is tried by decide of src/allowlist.js on the text that allow sees, a text as it
+// own; * matches any value; a regex is tried by decide of src/rules/allowlist.js on the text that allow sees, a text as it
 // is, anything else as compact JSON with sorted keys, not tried when it is longer than MAX_REGEX_INPUT.
 function blockValue(present, actual, expected) {
   if (!present || actual === null || expected === '*') return true;
@@ -290,7 +290,7 @@ export function blocksTool(block, tool) {
 
 // Whether the block rule matches every call that the allow rule allows: the same tool in any letter case, and each
 // argument the block rule names is * or the very value the allow rule names for it, but a regex value with a negative
-// look-around (negativeLook of src/block.js), which a block rule may match less. Unsure is false.
+// look-around (negativeLook of src/rules/block.js), which a block rule may match less. Unsure is false.
 function covers(blockRule, allowRule) {
   const named = ruleArguments(allowRule);
   const same = (name, value) => Object.hasOwn(named, name) && named[name] === value && !negativeLook(value);

@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { handleMessage, SERVER_INFO } from '../src/mcp.js';
-import { mcpConfig } from '../src/agent-md.js';
-import { writeSession } from '../src/session.js';
+import { handleMessage, SERVER_INFO } from '../src/server/mcp.js';
+import { mcpConfig } from '../src/cli/agent-md.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));

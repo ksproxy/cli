@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { InventoryError, sampleInventory, validateInventory } from '../src/inventory.js';
+import { InventoryError, sampleInventory, validateInventory } from '../src/inventory/inventory.js';
 import localKind from '../src/kinds/local/index.js';
 import { tempDir } from './temp.js';
 

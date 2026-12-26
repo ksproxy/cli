@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::js;
 use rustls::ServerConfig;
@@ -220,7 +224,7 @@ fn the_extra_cas_are_set_once_and_each_must_be_a_certificate() {
 #[test]
 fn the_connections_take_of_node_extra_ca_certs_what_node_takes() {
     let cases = crate::js::parse(include_str!("../../../tests/certificates/extra.json")).unwrap();
-    let file = std::env::temp_dir().join(format!("ksp-tls-extra-{}.pem", std::process::id()));
+    let file = std::env::temp_dir().join(format!("ksp-tls-extra-{}.pem", tmp_names::tag()));
     let env = crate::Env::from([("NODE_EXTRA_CA_CERTS".into(), file.display().to_string())]);
     let mut different = Vec::new();
     for case in cases.as_array().unwrap() {

@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { callTool } from '../src/server/tools.js';
 import { CAPITALS_WARNING } from '../src/kinds/engines/sql.js';
 import {
   alive, cleanupAll, escaped, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,

@@ -1,11 +1,11 @@
-import { psqlBin } from '../../paths.js';
+import { psqlBin } from '../../inventory/paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { sqlServiceKind } from '../engines/sql-service.js';
 import {
   calledFunctions, headWords, plainName, withFirst,
 } from '../engines/sql.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const OBJECT_VERBS = ['create', 'alter', 'drop'];
 // Objects that run code, hold rights, reach outside the database or change the server.

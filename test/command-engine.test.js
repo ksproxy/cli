@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { minimalEnv, run } from '../src/exec.js';
+import { minimalEnv, run } from '../src/server/exec.js';
 import { WORK_FOLDER, runClient, workRoot } from '../src/kinds/engines/command.js';
 import commandKind from '../src/kinds/command/index.js';
 import { tempDir } from './temp.js';

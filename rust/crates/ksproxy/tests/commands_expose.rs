@@ -2,6 +2,10 @@
 //! test/expose-command.test.js and test/expose-run.test.js. The targets are local folders, so that no ssh and no cluster
 //! is needed.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,6 +17,9 @@ use ksp_base::{Env, exec, js, started};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
+
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const TLS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
@@ -32,7 +39,7 @@ impl Drop for World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/kre-{}-{name}", std::process::id());
+        let folder = format!("/tmp/kre-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         std::fs::create_dir_all(format!("{folder}/work")).unwrap();
@@ -138,10 +145,7 @@ async fn start(world: &World) -> Running {
 // `ksproxy expose`, with a token that is there before, since a pipe is shown no new one. Its port and the token.
 async fn expose(world: &World, args: &[&str]) -> (Running, u16, String) {
     let token = ksp_wire::token::new_token(&world.env, ksp_base::time::now_ms()).unwrap();
-    let port = {
-        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        taken.local_addr().unwrap().port()
-    };
+    let port = pick::free_port();
     let listen = format!("127.0.0.1:{port}");
     let mut words = vec!["expose"];
     words.extend(args);

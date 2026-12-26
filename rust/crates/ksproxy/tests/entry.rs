@@ -2,6 +2,10 @@
 //! (`KSPROXY_PART`), and what Node does for a process by itself. "Root": the ignored ones pass once all four parts of
 //! wave 2 are in.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::os::unix::fs::PermissionsExt;
 use std::process::Stdio;
 use std::time::Duration;
@@ -22,7 +26,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/ke-{}-{name}", std::process::id());
+        let folder = format!("/tmp/ke-{}-{name}", tmp_names::tag());
         std::fs::create_dir_all(&folder).unwrap();
         let mut env = Env::default();
         for (key, value) in [

@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   callTool, scrubOutput, toolDefinitions,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
-import { writeSession } from '../src/session.js';
-import { withProject } from '../src/paths.js';
-import { rulesId } from '../src/rules-id.js';
+import { writeSession } from '../src/server/session.js';
+import { withProject } from '../src/inventory/paths.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import { tempDir } from './temp.js';
 
 const TOOLS = toolDefinitions();

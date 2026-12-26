@@ -5,7 +5,7 @@ use std::io::Read;
 use ksp_base::js;
 use ksp_screen::state::{Focus, Mode, Paint, Row, State};
 use ksp_screen::term::fit_row;
-use ksp_screen::view::{Size, box_inner, box_over, box_scroll, screen_lines, wrap_text};
+use ksp_screen::view::{BoxView, Size, box_inner, box_over, box_scroll, screen_lines, wrap_text};
 use ksp_start::table::ChosenName;
 use serde_json::Value;
 
@@ -69,7 +69,11 @@ fn mode(value: &Value) -> Option<Mode> {
             scroll: 0,
             keys: value["keys"].as_str().map(str::to_owned),
         },
-        "search" => Mode::Search { bottom },
+        "search" => Mode::Search {
+            id: None,
+            bottom,
+            hint: None,
+        },
         _ => Mode::Confirm {
             bottom,
             yes: ksp_screen::state::Confirm::Quit,
@@ -122,11 +126,6 @@ fn random_states_are_drawn_as_node_draws_them() {
             s.add_row(row(one));
         }
         list(&case["later"]).iter().for_each(|step| make_move(&mut s, step));
-        s.can_secret = if case["canSecret"] == true {
-            Some(|_| true)
-        } else {
-            Some(|_| false)
-        };
         screen_lines(&mut s, size(&case["first"]));
         list(&case["again"]).iter().for_each(|step| make_move(&mut s, step));
         let drawn = screen_lines(&mut s, size(&case["size"]));
@@ -141,7 +140,16 @@ fn random_states_are_drawn_as_node_draws_them() {
                 .collect();
             let scroll = box_scroll(number(&boxed["scroll"]), wrapped.len(), size.rows);
             let color = case["color"] == true;
-            let over = box_over(&drawn, &text(&boxed["title"]), &wrapped, scroll as i64, size, color);
+            let title = text(&boxed["title"]);
+            let shown = BoxView {
+                title: &title,
+                lines: &wrapped,
+                scroll: scroll as i64,
+                close: None,
+                width: None,
+                grows: false,
+            };
+            let over = box_over(&drawn, &shown, size, color);
             assert_eq!(over, texts(&case["over"]), "the box of picture {count}: {line}");
         }
         let columns = size(&case["size"]).columns;

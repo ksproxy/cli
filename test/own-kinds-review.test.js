@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, makeWorld, ready, registerRun, stopWith,
 } from './start-helpers.js';

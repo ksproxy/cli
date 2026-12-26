@@ -64,6 +64,10 @@ pub async fn call_socket_open(socket: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use crate::answers::{self, Thrown};
     use serde_json::Value;
@@ -99,7 +103,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_socket_is_open_only_while_something_listens() {
-        let path = std::env::temp_dir().join(format!("ksp-broker-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ksp-broker-{}", tmp_names::tag()));
         std::fs::remove_file(&path).ok();
         let path = path.to_str().unwrap();
         assert!(!call_socket_open(path).await);

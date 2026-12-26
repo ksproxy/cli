@@ -6,7 +6,7 @@ import {
 } from '../src/kinds/engines/connection-string.js';
 import { checkDbHost, checkDbName } from '../src/kinds/engines/sql-service.js';
 import { checkHostName } from '../src/kinds/redis/index.js';
-import { checkInteger } from '../src/checks.js';
+import { checkInteger } from '../src/inventory/checks.js';
 import { batchForms } from '../src/kinds/mysql/index.js';
 import { escapeText } from '../src/kinds/engines/resp.js';
 import { passwordParts, uriPieces } from '../src/kinds/mongodb/document.js';

@@ -2,10 +2,10 @@ import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { KINDS } from '../src/kinds/index.js';
-import { tunnelGoneText } from '../src/start.js';
-import { callTool } from '../src/tools.js';
+import { tunnelGoneText } from '../src/start/start.js';
+import { callTool } from '../src/server/tools.js';
 import {
   resetSteer, startService, steer, tunnelledKind,
 } from './fixtures/kind-tunnelled.js';

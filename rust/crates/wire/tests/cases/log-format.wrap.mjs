@@ -1,5 +1,5 @@
 // Each printer with what was asked of it, in order.
-import { DEFAULT_FORMAT, makeLogPrinter as real } from './log-format-real.js';
+import { DATED_FORMAT, DEFAULT_FORMAT, makeLogPrinter as real } from './log-format-real.js';
 import { copy, keep } from './note.js';
 
 export * from './log-format-real.js';
@@ -7,7 +7,7 @@ export * from './log-format-real.js';
 export function makeLogPrinter(options) {
   const { ruleText, format, ...rest } = options;
   const note = keep({
-    options: { ...copy(rest), format: copy(format) }, isDefault: format === DEFAULT_FORMAT, calls: [], rules: [],
+    options: { ...copy(rest), format: copy(format) }, isDefault: format === DEFAULT_FORMAT, isDated: format === DATED_FORMAT, calls: [], rules: [],
   });
   const printer = real({
     ...options,

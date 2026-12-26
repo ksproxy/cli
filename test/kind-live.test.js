@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, resetControl } from './fixtures/kind-live.js';
 import { checkKind } from './kind-contract.js';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import {
   KINDS, cliName, flaggedKinds, kindByCliName, kindByFlag, kindByKey,
 } from '../src/kinds/index.js';
-import { start, stopSignals } from '../src/start.js';
+import { start, stopSignals } from '../src/start/start.js';
 import { saidLine } from './log-line.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, waitFor,
@@ -20,7 +20,7 @@ KINDS.push(live);
 after(() => cleanupAll());
 beforeEach(() => resetControl());
 
-// A said line in the default format of src/log-format.js: the name column 10 wide here, as no chosen name is
+// A said line in the default format of src/log/log-format.js: the name column 10 wide here, as no chosen name is
 // longer, two spaces between the columns.
 const startSaid = (target, text) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d  live  ${target} {${30 - target.length}}${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm');
 

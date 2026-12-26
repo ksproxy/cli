@@ -10,7 +10,7 @@ import { STOPPED } from '../src/kinds/mcp/browser-login.js';
 import {
   LOGIN_ENDED, LOGIN_LIMITS, NOT_LOGGED_IN, loginName, openLogin, withLoginLock,
 } from '../src/kinds/mcp/login.js';
-import { LOCKED, vaultAccess } from '../src/vault-access.js';
+import { LOCKED, vaultAccess } from '../src/secrets/vault-access.js';
 import { jsonBodyForms } from '../src/kinds/shared.js';
 import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,

@@ -6,6 +6,11 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 
+// One copy for each test file that asks for a port: the locks keep them apart.
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../../../start/tests/support/ports.rs"]
+mod ports;
+
 async fn head_of(socket: &mut TcpStream) -> String {
     let mut got: Vec<u8> = Vec::new();
     let mut piece = [0; 4096];
@@ -180,10 +185,7 @@ async fn what_fetch_takes_for_no_reply_is_a_failure_with_its_reason() {
     let most = format!("HTTP/1.1 200 {}\r\nx: {}\r\n\r\n", "s".repeat(9000), "v".repeat(16_382));
     let (url, _server) = once(most.as_bytes(), true).await;
     assert_eq!(get(&url).await.map(|r| r.status), Ok(200));
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let port = ports::free_port();
     let refused = get(&format!("http://127.0.0.1:{port}/")).await.err().unwrap();
     assert_eq!(refused.reason, Some("the connection was refused"));
     for url in ["ftp://web1/", "http://u:p@web1/", "http://web1:25/", "no address"] {

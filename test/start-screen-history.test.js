@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { bare } from '../src/log-read.js';
-import { auditLogPath, logDir, withProject } from '../src/paths.js';
-import { makeScreen } from '../src/start-screen/index.js';
-import { KEPT_ROWS } from '../src/start-screen/state.js';
+import { bare } from '../src/log/log-read.js';
+import { auditLogPath, logDir, withProject } from '../src/inventory/paths.js';
+import { makeScreen } from '../src/start/screen/index.js';
+import { KEPT_ROWS } from '../src/start/screen/state.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

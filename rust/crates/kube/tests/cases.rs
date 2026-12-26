@@ -1,6 +1,10 @@
 //! Cases of the JavaScript tests that no recording reaches (CASES.md names each): they call cluster.js on folders that
 //! are gone at a replay, or `validate` through the inventory.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::js;
 use ksp_base::traits::{Kind, ValidateCtx};
 use ksp_base::{Env, Object};
@@ -124,7 +128,7 @@ struct Folders(String);
 impl Folders {
     fn new(name: &str) -> Folders {
         let tmp = fs::canonicalize("/tmp").expect("/tmp");
-        let base = format!("{}/ksp-kube-from-file-{}-{name}", tmp.display(), std::process::id());
+        let base = format!("{}/ksp-kube-from-file-{}-{name}", tmp.display(), tmp_names::tag());
         for folder in ["config/web", "st", "cfg"] {
             fs::create_dir_all(format!("{base}/{folder}")).expect("a folder");
         }
@@ -378,7 +382,7 @@ async fn what_the_kind_says_of_a_target_that_lacks_a_field_or_has_an_empty_one()
 /// its file system also in capitals.
 #[test]
 fn a_relative_path_into_the_state_folder_is_refused_however_it_is_written() {
-    let name = format!("ksp-kube-relative-{}", std::process::id());
+    let name = format!("ksp-kube-relative-{}", tmp_names::tag());
     let base = Folders(format!("/tmp/{name}"));
     let session = format!("{}/st/session/private", base.0);
     fs::create_dir_all(&session).expect("a folder");
@@ -425,7 +429,7 @@ struct Linked(String, Env);
 
 impl Linked {
     fn new(name: &str) -> Linked {
-        let base = std::env::temp_dir().join(format!("ksp-kube-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ksp-kube-{name}-{}", tmp_names::tag()));
         for folder in ["real/x", "real/st", "st"] {
             fs::create_dir_all(base.join(folder)).expect("a folder");
         }
@@ -516,7 +520,7 @@ fn an_empty_manifest_root_is_no_folder() {
 // whatever its fileRoots and manifestRoots.
 #[test]
 fn the_private_files_of_a_session_are_refused_in_from_file_and_f_whatever_the_roots() {
-    let dir = std::env::temp_dir().join(format!("ksp-kube-private-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-kube-private-{}", tmp_names::tag()));
     fs::remove_dir_all(&dir).ok();
     fs::create_dir_all(dir.join("state/session/private")).unwrap();
     fs::create_dir_all(dir.join("proj")).unwrap();

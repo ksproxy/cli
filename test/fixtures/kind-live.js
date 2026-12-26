@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   AllowError, decide, describeAllow, tokenizeSshCommand,
-} from '../../src/allowlist.js';
+} from '../../src/rules/allowlist.js';
 import {
   InventoryError, checkAllow, checkKeys, checkSecretVariable,
-} from '../../src/checks.js';
+} from '../../src/inventory/checks.js';
 
 const LIVE_KEYS = ['name', 'tokenEnv', 'description', 'allow', 'hold', 'say', 'after'];
 const AFTER_MS = 20000;

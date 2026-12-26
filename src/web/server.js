@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { digestOf, sameDigest } from '../token.js';
+import { digestOf, sameDigest } from '../server/token.js';
 
 // The tiny web server of ksproxy start --view. It listens on 127.0.0.1 only, serves a fixed list of files from memory
 // (never from the file system), and gives four answers behind a key: a stream of the picture and its changes, older

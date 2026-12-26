@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::answers::{self, collection, is_undefined};
 use crate::{Env, Object};
@@ -148,7 +152,7 @@ struct Base(String);
 
 impl Base {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("ksp-folder-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-folder-{}-{name}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).unwrap();
         Base(fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned())

@@ -1,14 +1,14 @@
-// The rules history of a project (src/rules-history.js): what start writes, what a reader finds, what is ignored, and
+// The rules history of a project (src/rules/rules-history.js): what start writes, what a reader finds, what is ignored, and
 // the compaction. Only allow and block go in, never a field of the connection.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { rulesId } from '../src/rules-id.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import {
   COMPACT_BYTES, READ_BYTES, RULES_FILE, compacted, historyRecords, latestRules, namedVersions, recordRules, ruleLookup, ruleTextAt,
   rulesAt, rulesHistoryPath,
-} from '../src/rules-history.js';
+} from '../src/rules/rules-history.js';
 import { tempDir } from './temp.js';
 
 const VERSION = '0.19.1';

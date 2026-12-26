@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendAudit } from '../src/audit.js';
-import { makeScreen } from '../src/start-screen/index.js';
+import { appendAudit } from '../src/log/audit.js';
+import { makeScreen } from '../src/start/screen/index.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, stopWith, waitFor,
 } from './start-helpers.js';

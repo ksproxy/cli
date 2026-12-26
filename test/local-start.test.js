@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { callTool } from '../src/tools.js';
-import { readAuditEntries } from '../src/audit.js';
+import { callTool } from '../src/server/tools.js';
+import { readAuditEntries } from '../src/log/audit.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import {
   cleanupAll, escaped, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,

@@ -4,17 +4,17 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import httpKind from '../src/kinds/http/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import {
   checkHeaderFields, headerNameRefusal,
-} from '../src/checks.js';
+} from '../src/inventory/checks.js';
 import {
   authHeader, authProblem, authVariables, encodedForms, extraHeaders, schemePrefix, secretHeadersProblem, send,
 } from '../src/kinds/engines/http.js';
-import { callTool } from '../src/tools.js';
-import { askControl } from '../src/control.js';
-import { controlSocketPath } from '../src/paths.js';
-import { main } from '../src/cli.js';
+import { callTool } from '../src/server/tools.js';
+import { askControl } from '../src/server/control.js';
+import { controlSocketPath } from '../src/inventory/paths.js';
+import { main } from '../src/cli/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

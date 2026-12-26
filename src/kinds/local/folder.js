@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   configDir, dropDataVolume, isCaseInsensitive, rootStateDir,
-} from '../../paths.js';
+} from '../../inventory/paths.js';
 
 const CASE_INSENSITIVE = isCaseInsensitive();
 

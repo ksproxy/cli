@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ICON_ASSET, ICON_SOURCE } from '../src/start-screen/install-icons.js';
+import { ICON_ASSET, ICON_SOURCE } from '../src/start/screen/install-icons.js';
 import { ASSET_PREFIX, PAGE_DIR, pageFiles } from '../src/web/page-process.js';
 
 export const NODE_VERSION = '26.15.1';

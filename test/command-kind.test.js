@@ -10,14 +10,14 @@ import commandKind, {
  } from '../src/kinds/command/index.js';
 import { KINDS, kindByKey, kindByTool } from '../src/kinds/index.js';
 import { WORK_FOLDER } from '../src/kinds/engines/command.js';
-import { askControl } from '../src/control.js';
-import { controlSocketPath, withProject } from '../src/paths.js';
+import { askControl } from '../src/server/control.js';
+import { controlSocketPath, withProject } from '../src/inventory/paths.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { agentMdText } from '../src/agent-md.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { main } from '../src/cli/cli.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

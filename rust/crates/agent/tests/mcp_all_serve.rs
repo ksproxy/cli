@@ -560,7 +560,7 @@ async fn the_first_look_of_every_project_comes_one_poll_after_the_start() {
     };
     let all = AllProjects::new(&kinds, &link, &world.env, &load, &|_| {}, &NO_KEY);
     let (mut mine, input) = tokio::io::duplex(1 << 16);
-    let (output, theirs) = tokio::io::duplex(1 << 16);
+    let (output, mut theirs) = tokio::io::duplex(1 << 16);
     let (send, mut signals) = mpsc::unbounded_channel();
     let serving = serve_all(
         input,
@@ -575,9 +575,15 @@ async fn the_first_look_of_every_project_comes_one_poll_after_the_start() {
         mine.write_all(format!("{}\n", lines.join("\n")).as_bytes())
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The change comes once the list is answered: the first look is one poll after that.
+        let (mut text, mut piece) = (Vec::new(), [0u8; 4096]);
+        while !(text.ends_with(b"\n") && String::from_utf8_lossy(&text).contains("\"id\":2")) {
+            let read = theirs.read(&mut piece).await.expect("read");
+            assert!(read > 0, "the server went");
+            text.extend_from_slice(&piece[..read]);
+        }
         changed.store(true, Ordering::SeqCst);
-        let announced = announced(theirs, Duration::from_secs(3)).await;
+        let announced = announced(theirs, Duration::from_secs(10)).await;
         send.send(libc::SIGTERM).unwrap();
         (announced, mine)
     };

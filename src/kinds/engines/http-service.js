@@ -1,10 +1,10 @@
 import {
   describeAllow, isRegexRule, markedWith, readerTrace,
-} from '../../allowlist.js';
+} from '../../rules/allowlist.js';
 import {
   InventoryError, addressHidden, checkAllow, checkKeys, checkReview, checkSecretVariable,
   shownAddress,
-} from '../../checks.js';
+} from '../../inventory/checks.js';
 import { REVIEWED } from '../shared.js';
 import { DOCTOR_MAX_BYTES, hiddenOf, httpVerdict } from './doctor.js';
 import httpKind, { QUERY_NOTE, endingsNote } from '../http/index.js';

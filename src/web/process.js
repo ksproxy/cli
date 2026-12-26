@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configDir, rootStateDir, vaultDir } from '../paths.js';
+import { configDir, rootStateDir, vaultDir } from '../inventory/paths.js';
 import { isInside, realish } from '../kinds/local/folder.js';
-import { IN_PROGRAM, PART_VARIABLE } from '../self.js';
+import { IN_PROGRAM, PART_VARIABLE } from '../cli/self.js';
 
 // ksproxy start --view: the page runs in a process of its own, which start begins and ends. Nothing here may hold up,
 // end or outlive start: no error of the page becomes an error of start, nothing waits for the page but the one wait

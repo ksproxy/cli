@@ -3,6 +3,10 @@
 // openpty and the window size are libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -28,7 +32,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let base = PathBuf::from(format!("/tmp/ks-si-{}-{name}", std::process::id()));
+        let base = PathBuf::from(format!("/tmp/ks-si-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&base).ok();
         std::fs::create_dir(&base).expect("the folder");
         let base = base.canonicalize().expect("a real path");
@@ -43,6 +47,7 @@ impl World {
         std::fs::write(format!("{config}/inventory.json"), inventory).expect("the inventory");
         let mut env: Env = std::env::vars().collect();
         env.remove("NO_COLOR");
+        env.remove("XDG_DATA_HOME");
         for (name, value) in [
             ("HOME", home),
             ("KSPROXY_CONFIG_DIR", config),
@@ -96,7 +101,7 @@ impl Drop for World {
     }
 }
 
-// The program on a terminal of 100 by 20. What it writes is read all the time, so that it never waits for the reader.
+// The program on a terminal of 100 by 20, or as wide as a test asks. What it writes is read all the time, so that it never waits for the reader.
 struct Session {
     child: Child,
     own: File,
@@ -105,10 +110,14 @@ struct Session {
 
 impl Session {
     fn start(args: &[&str], env: &Env) -> Session {
+        Session::wide(100, args, env)
+    }
+
+    fn wide(columns: u16, args: &[&str], env: &Env) -> Session {
         let (mut own, mut other) = (0, 0);
         let size = libc::winsize {
             ws_row: 20,
-            ws_col: 100,
+            ws_col: columns,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -178,11 +187,25 @@ impl Session {
         self.own.flush().expect("a key");
     }
 
-    // What the terminal got after the full screen was last left.
-    fn page(&self) -> String {
-        let text = self.text();
-        text.rsplit_once(LEAVE)
-            .map_or_else(String::new, |(_, after)| after.to_owned())
+    // Presses a and waits for the text of the box: what the terminal got since then.
+    fn boxed(&mut self, what: &str) -> String {
+        let from = self.text().len();
+        self.press("a");
+        self.wait_for(what, |text| text[from..].contains(what));
+        let since = self.text()[from..].to_owned();
+        assert!(!since.contains(LEAVE), "the full screen stays");
+        since
+    }
+
+    // Ends the process of the page of --view, the one child of this start that stays, and waits until the box of a,
+    // which is open, says so.
+    fn page_ends(&mut self) {
+        let from = self.text().len();
+        let env: Env = std::env::vars().collect();
+        let pid = self.child.id().to_string();
+        let killed = exec::command("pkill", &env).args(["-9", "-P", &pid]).status();
+        assert!(killed.expect("pkill").success(), "no page process");
+        self.wait_for("ended", |text| text[from..].contains("  ended"));
     }
 
     fn end(mut self) -> i32 {
@@ -216,7 +239,7 @@ impl Drop for Session {
 }
 
 fn others(serves: &str) -> String {
-    format!(" Other machines: ksproxy expose {serves} --listen HOST:PORT   in a second terminal\n")
+    format!("  ksproxy expose {serves} --listen HOST:PORT")
 }
 
 #[test]
@@ -319,52 +342,46 @@ fn the_screen_has_the_target_and_the_command_for_this_machine() {
     // The box of the target: what start told of it.
     session.shows("allow:");
     session.press("v");
-    session.press("c");
-    session.shows(" This machine:   ksproxy mcp-template claude\n");
-    assert!(session.page().contains(" Web page:       none (start with --view)\n"));
+    let page = session.boxed("in a second terminal");
+    assert!(page.contains("  ksproxy mcp-template claude"), "{page}");
+    assert!(page.contains("  none (start with --view)"), "{page}");
     session.press("\u{3}");
     assert_eq!(session.end(), 0);
 }
 
 #[test]
-fn c_shows_the_page_of_view_and_the_lines_of_a_named_project() {
+fn a_shows_the_page_of_view_and_the_lines_of_a_named_project() {
     let world = World::new("view");
     world.project("shop");
     let mut session = world.open(&["start", "--all", "-i", "--view", "--project", "shop"]);
     session.shows(FULL);
-    session.press("c");
-    session.shows(&others("--project shop --all"));
-    let page = session.page();
-    assert!(page.contains(" Web page:       http://127.0.0.1:"), "{page}");
+    let page = session.boxed("in a second terminal");
+    assert!(page.contains(&others("--project shop --all")), "{page}");
+    assert!(page.contains("  http://127.0.0.1:"), "{page}");
     assert!(page.contains("/#k="), "{page}");
-    assert!(
-        page.contains(" This machine:   ksproxy mcp-template claude --project shop\n"),
-        "{page}"
-    );
+    assert!(page.contains("  ksproxy mcp-template claude --project shop"), "{page}");
+    session.page_ends();
     session.press("\u{3}");
     assert_eq!(session.end(), 0);
 }
 
 #[test]
-fn c_shows_the_page_of_every_project_and_no_token() {
+fn a_shows_the_page_of_every_project_and_no_token() {
     let world = World::new("all");
     let mut session = world.open(&["start", "--all-projects", "--all", "-i", "--view"]);
     session.shows(FULL);
-    session.press("c");
-    session.shows(&others("--all-projects --all"));
-    let page = session.page();
-    assert!(page.contains(" Web page:       http://127.0.0.1:"), "{page}");
-    assert!(
-        page.contains(" This machine:   ksproxy mcp-template claude --all-projects\n"),
-        "{page}"
-    );
+    let page = session.boxed("in a second terminal");
+    assert!(page.contains(&others("--all-projects --all")), "{page}");
+    assert!(page.contains("  http://127.0.0.1:"), "{page}");
+    assert!(page.contains("  ksproxy mcp-template claude --all-projects"), "{page}");
     assert!(!page.contains("Token") && !page.contains("Bearer"), "{page}");
+    session.page_ends();
     session.press("\u{3}");
     assert_eq!(session.end(), 0);
 }
 
 #[test]
-fn c_shows_the_expose_line_of_a_list_of_projects_and_of_the_default() {
+fn a_shows_the_expose_line_of_a_list_of_projects_and_of_the_default() {
     for (name, flags, serves) in [
         (
             "list",
@@ -377,9 +394,24 @@ fn c_shows_the_expose_line_of_a_list_of_projects_and_of_the_default() {
         world.project("shop");
         let mut session = world.open(&[["start", "--all", "-i"].as_slice(), flags].concat());
         session.shows(FULL);
-        session.press("c");
-        session.shows(&others(serves));
+        session.boxed(&others(serves));
         session.press("\u{3}");
         assert_eq!(session.end(), 0);
     }
+}
+
+// Waits for the leaves history and log.
+#[test]
+fn h_shows_the_earlier_rows_of_the_log_written_with_v() {
+    let world = World::new("earlier");
+    std::fs::create_dir_all(world.file("st/logs")).expect("the folder");
+    let entry = r#"{"ts":"2026-01-02T03:04:05.000Z","kind":"ssh","target":"web1","decision":"allowed","callId":"abababababababab","command":"earlier-call","event":"call","exitCode":0,"rule":"earlier-rule"}"#;
+    std::fs::write(world.file("st/logs/audit.log"), format!("{entry}\n")).expect("the log");
+    let mut session = Session::wide(140, &["start", "--all", "--interactive", "-v"], &world.env);
+    session.shows(FULL);
+    assert!(!session.text().contains("earlier-call"));
+    session.press("h");
+    session.shows("earlier-call  (rule: earlier-rule)");
+    session.press("\u{3}");
+    assert_eq!(session.end(), 0);
 }

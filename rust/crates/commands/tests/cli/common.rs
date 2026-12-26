@@ -1,5 +1,9 @@
 //! A made-up machine for a test: a configuration folder, a state folder and the two streams of the command line.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -146,14 +150,15 @@ pub struct World {
 }
 
 /// The version of Node that made the recordings of tests/random. A new recording changes it.
-pub const RECORDED: &str = "0.29.0";
+pub const RECORDED: &str = "0.31.0";
 
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 impl World {
     pub fn new() -> World {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let dir = format!("/tmp/ksc-{}-{count}", std::process::id());
+        // Short: a socket below it has 83 bytes, also on a Mac, where /tmp is /private/tmp.
+        let dir = format!("/tmp/k{}-{count}", tmp_names::tag());
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir(&dir).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
@@ -161,6 +166,8 @@ impl World {
         env.insert("PATH".into(), std::env::var("PATH").unwrap());
         env.insert("KSPROXY_CONFIG_DIR".into(), format!("{base}/cfg"));
         env.insert("KSPROXY_STATE_DIR".into(), format!("{base}/st"));
+        // No keychain of this machine: a Mac has `security` under any HOME.
+        env.insert("KSPROXY_SECURITY".into(), "/nonexistent/security".into());
         env.insert(
             "KSPROXY_SSH".into(),
             concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/fake-ssh.sh").into(),

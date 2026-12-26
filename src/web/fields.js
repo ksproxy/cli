@@ -1,6 +1,6 @@
-import { DEFAULT_OUTPUT_KIB, SECRET_VARIABLE_RE, isObject } from '../checks.js';
+import { DEFAULT_OUTPUT_KIB, SECRET_VARIABLE_RE, isObject } from '../inventory/checks.js';
 import { describeRule } from '../kinds/mcp/rules.js';
-import { FORWARD_KEY } from '../portforward.js';
+import { FORWARD_KEY } from '../ports/portforward.js';
 
 // The settings of a target as the page of one target shows them: what this file gives is data, never cleaned; the
 // views clean every text before it is shown. The page shows no connection: only the fields of the lists below are

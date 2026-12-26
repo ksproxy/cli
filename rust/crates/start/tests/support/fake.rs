@@ -4,23 +4,20 @@
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ksp_base::{Env, started};
+use ksp_base::{Env, paths, started};
 
 /// A folder of one test, removed at its end. Short, so that the paths of its sockets fit.
 pub struct Folder(PathBuf);
 
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
 impl Folder {
     pub fn new() -> Folder {
-        let next = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/kss-{}-{next}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).expect("a folder");
+        // A name of its own, and made only when nothing is there: a folder that a killed run left, of another user too,
+        // is never taken over.
+        let dir = PathBuf::from(format!("/tmp/kss-{}", paths::random_hex(6).expect("random bytes")));
+        fs::DirBuilder::new().mode(0o700).create(&dir).expect("a new folder");
         Folder(dir.canonicalize().expect("its real path"))
     }
 
@@ -57,6 +54,8 @@ impl Folder {
             // The folders of ksproxy itself: HOME of a test moves neither.
             ("KSPROXY_CONFIG_DIR", self.at("c")),
             ("KSPROXY_STATE_DIR", self.at("s")),
+            // No keychain of this machine: a Mac has `security` under any HOME.
+            ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
         ];
         own.into_iter().map(|(name, value)| (name.to_owned(), value)).collect()
     }

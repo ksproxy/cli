@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mssql from '../../../../../src/kinds/mssql/index.js';
-import { validateInventory } from '../../../../../src/inventory.js';
+import { validateInventory } from '../../../../../src/inventory/inventory.js';
 
 let seed = 1433;
 const next = (n) => {

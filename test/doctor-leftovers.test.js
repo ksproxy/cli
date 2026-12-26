@@ -4,10 +4,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { reapDoctorFolders } from '../src/doctor-folder.js';
+import { main } from '../src/cli/cli.js';
+import { reapDoctorFolders } from '../src/cli/doctor-folder.js';
 import { portListening } from '../src/kinds/kubernetes/cluster.js';
-import { processStartTime } from '../src/session.js';
+import { processStartTime } from '../src/server/session.js';
 import {
   alive, cleanupAll, fakeProcess, killRecordedProxies, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';
@@ -125,7 +125,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
 test('the next doctor stops what a killed doctor of an older version left, with the line of its own clean-up', async () => {
   const w = await world();
   const left = await killedDoctor(w);
-  // An older version listed no program (src/started.js): its .pid file alone tells of its proxy.
+  // An older version listed no program (src/start/started.js): its .pid file alone tells of its proxy.
   fs.rmSync(path.join(w.root, 'started'), { recursive: true });
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
@@ -136,7 +136,7 @@ test('the next doctor stops what a killed doctor of an older version left, with 
 test('the next start stops what a killed doctor of an older version left, one without a list of its programs, with the line of its own clean-up, removes the folder, and opens the cluster on that port', async () => {
   const w = await world();
   const left = await killedDoctor(w);
-  // An older version listed no program (src/started.js): its .pid file alone tells of its proxy.
+  // An older version listed no program (src/start/started.js): its .pid file alone tells of its proxy.
   fs.rmSync(path.join(w.root, 'started'), { recursive: true });
   const run = launch(w, { all: true });
   await ready(run);

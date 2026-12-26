@@ -9,7 +9,7 @@
 // g is that of the narrowest group mark over it (the last of equals), or null. Pieces next to each other with the same
 // roles and group are one.
 
-// The roles of a mark, as src/spans.js has them (a test holds the two lists the same: a page file imports no file but its own).
+// The roles of a mark, as src/rules/spans.js has them (a test holds the two lists the same: a page file imports no file but its own).
 export const ROLES = Object.freeze(['match', 'wild', 'group', 'block', 'refuse']);
 export const MAX_MARKS = 32;
 

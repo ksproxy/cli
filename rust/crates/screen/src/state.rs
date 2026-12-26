@@ -38,6 +38,14 @@ pub struct Paint {
     pub code: String,
 }
 
+/// The id of the line between the earlier rows and the rows of this run: no count of `start` reaches it.
+pub const MARKER_ID: u64 = u64::MAX;
+
+/// The id of the earlier row at this place.
+pub fn earlier_id(at: usize) -> u64 {
+    MARKER_ID - 1 - at as u64
+}
+
 /// A row of the log.
 #[derive(Debug, Clone, Default)]
 pub struct Row {
@@ -47,6 +55,19 @@ pub struct Row {
     pub said: Option<Object>,
     pub project: Option<String>,
     pub paint: Option<Paint>,
+    /// The line between the earlier rows and the rows of this run: `view` fills it to the width.
+    pub marker: bool,
+    /// An earlier row of the key h: its box says its date.
+    pub earlier: bool,
+}
+
+// What the key h put above the rows, with what the selection and the window were before.
+struct History {
+    rows: Vec<Row>,
+    marker: Row,
+    sel: Option<u64>,
+    follow: bool,
+    top: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -69,18 +90,22 @@ pub enum Confirm {
 pub enum BoxOf {
     Row(u64),
     Target(usize),
+    /// The box of the key a.
+    Connect,
+    /// The box of the key ?.
+    More,
 }
 
 /// The one thing that takes the keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
+    /// The line of `/`: a text to search, or the id of a row to go to.
     Search {
+        /// The characters of an id typed after a # that came first, else None: the line is a text search.
+        id: Option<String>,
         bottom: String,
-    },
-    /// The id of a row to go to.
-    Id {
-        text: String,
-        bottom: String,
+        /// Said behind the empty line.
+        hint: Option<&'static str>,
     },
     Confirm {
         bottom: String,
@@ -97,17 +122,22 @@ pub enum Mode {
         bottom: String,
         number: u64,
     },
-    /// The plain lines of the key `c`.
-    Page,
 }
 
 impl Mode {
     /// The text of the bottom line while this mode holds it.
     pub fn bottom(&self) -> Option<&str> {
         match self {
-            Mode::Search { bottom } | Mode::Id { bottom, .. } => Some(bottom),
-            Mode::Confirm { bottom, .. } | Mode::Prompt { bottom, .. } => Some(bottom),
-            Mode::Box { .. } | Mode::Page => None,
+            Mode::Search { bottom, .. } | Mode::Confirm { bottom, .. } | Mode::Prompt { bottom, .. } => Some(bottom),
+            Mode::Box { .. } => None,
+        }
+    }
+
+    /// What stands behind the bottom line, dim.
+    pub fn hint(&self) -> Option<&'static str> {
+        match self {
+            Mode::Search { hint, .. } => *hint,
+            _ => None,
         }
     }
 }
@@ -119,6 +149,9 @@ pub struct State {
     pub color: bool,
     pub targets: Vec<Target>,
     pub rows: VecDeque<Row>,
+    history: Option<History>,
+    // True for one window after h: the marker line goes to the middle of it.
+    center: bool,
     pub focus: Focus,
     pub table_sel: usize,
     /// The id of the selected row of the log; None follows the newest one.
@@ -132,8 +165,6 @@ pub struct State {
     pub mode: Option<Mode>,
     /// A line for the bottom bar, until the next key.
     pub note: String,
-    /// `canSecret`: whether the keys bar of the table offers `s`.
-    pub can_secret: Option<fn(&State) -> bool>,
 }
 
 // A text from a target, a server or the agent, safe on the terminal.
@@ -157,6 +188,11 @@ fn status_of(event: &str) -> Option<&'static str> {
     })
 }
 
+/// The targets with this status: what the header and the line under the list count.
+pub fn count_status(targets: &[Target], status: &str) -> usize {
+    targets.iter().filter(|target| target.status == Some(status)).count()
+}
+
 /// The counts of the header, such as "4 targets: 3 up, 1 down".
 pub fn summary_of(targets: &[Target]) -> String {
     let words = [
@@ -169,7 +205,7 @@ pub fn summary_of(targets: &[Target]) -> String {
     let parts: Vec<String> = words
         .iter()
         .filter_map(|&(status, word)| {
-            let number = targets.iter().filter(|target| target.status == Some(status)).count();
+            let number = count_status(targets, status);
             (number > 0).then(|| format!("{number} {word}"))
         })
         .collect();
@@ -189,6 +225,8 @@ impl State {
             color,
             targets: Vec::new(),
             rows: VecDeque::new(),
+            history: None,
+            center: false,
             focus: Focus::Log,
             table_sel: 0,
             sel: None,
@@ -199,7 +237,6 @@ impl State {
             search: String::new(),
             mode: None,
             note: String::new(),
-            can_secret: None,
         }
     }
 
@@ -207,13 +244,29 @@ impl State {
         needle.is_empty() || js::lower(&row.text).contains(needle)
     }
 
-    /// The indices in `rows` of the rows that the log shows now: all, or those that hold the text searched for, in any
-    /// case, over the whole row.
+    // How many rows stand above those of this run: the earlier ones and the marker.
+    fn above(&self) -> usize {
+        self.history.as_ref().map_or(0, |history| history.rows.len() + 1)
+    }
+
+    /// The row at this place of the list: the earlier rows, the marker line, then the rows of this run.
+    pub fn row_at(&self, at: usize) -> Option<&Row> {
+        match &self.history {
+            Some(history) if at < history.rows.len() => history.rows.get(at),
+            Some(history) if at == history.rows.len() => Some(&history.marker),
+            _ => self.rows.get(at - self.above()),
+        }
+    }
+
+    /// The places in the list (see `row_at`) of the rows that the log shows now: all, or those that hold the text
+    /// searched for, in any case, over the whole row. The marker line shows in a search too.
     pub fn visible(&self) -> Vec<usize> {
         let needle = js::lower(&self.search);
-        let rows = self.rows.iter().enumerate();
-        rows.filter(|(_, row)| self.shows(row, &needle))
-            .map(|(at, _)| at)
+        (0..self.above() + self.rows.len())
+            .filter(|&at| {
+                self.row_at(at)
+                    .is_some_and(|row| row.marker || self.shows(row, &needle))
+            })
             .collect()
     }
 
@@ -221,13 +274,13 @@ impl State {
     fn place_of_sel(&self, list: &[usize]) -> Option<usize> {
         let found = self.sel.and_then(|sel| {
             list.iter()
-                .position(|&at| self.rows.get(at).is_some_and(|row| row.id == sel))
+                .position(|&at| self.row_at(at).is_some_and(|row| row.id == sel))
         });
         found.or_else(|| list.len().checked_sub(1))
     }
 
     fn id_at(&self, list: &[usize], place: usize) -> Option<u64> {
-        list.get(place).and_then(|&at| self.rows.get(at)).map(|row| row.id)
+        list.get(place).and_then(|&at| self.row_at(at)).map(|row| row.id)
     }
 
     /// The targets that start chose: each key once.
@@ -322,7 +375,59 @@ impl State {
     }
 
     pub fn row_of(&self, id: u64) -> Option<&Row> {
-        self.rows.iter().find(|row| row.id == id)
+        (0..self.above() + self.rows.len())
+            .filter_map(|at| self.row_at(at))
+            .find(|row| row.id == id)
+    }
+
+    /// Whether the earlier rows of the key h show.
+    pub fn shows_history(&self) -> bool {
+        self.history.is_some()
+    }
+
+    /// Puts earlier rows above the rows, apart from them, so that they push none of this run out; the selection goes to
+    /// the marker line between the two.
+    pub fn show_history(&mut self, mut rows: Vec<Row>) {
+        for row in &mut rows {
+            row.text = clean(&row.text.replace('\n', " "));
+        }
+        let marker = Row {
+            id: MARKER_ID,
+            text: " ── earlier runs above · this run below ".to_owned(),
+            marker: true,
+            ..Row::default()
+        };
+        self.history = Some(History {
+            rows,
+            marker,
+            sel: self.sel,
+            follow: self.follow,
+            top: self.top,
+        });
+        self.sel = Some(MARKER_ID);
+        self.follow = false;
+        self.center = true;
+    }
+
+    /// Takes them away. A selection on one of them, or on the marker, goes back to what it was before, with the window;
+    /// any other stays where it is in the window, which loses the rows that went.
+    pub fn hide_history(&mut self) {
+        let shown = self.visible().len();
+        let Some(history) = self.history.take() else {
+            return;
+        };
+        self.center = false;
+        let sel = self.sel;
+        if sel != Some(MARKER_ID) && !history.rows.iter().any(|row| Some(row.id) == sel) {
+            self.top = self.top.saturating_sub(shown.saturating_sub(self.visible().len()));
+            return;
+        }
+        self.top = history.top;
+        self.sel = history.sel;
+        self.follow = history.follow;
+        if history.follow {
+            self.fresh = 0;
+        }
     }
 
     /// Follow on: the selection goes to the newest row. Off: the view stays where it is.
@@ -362,7 +467,7 @@ impl State {
     pub fn selected_row(&self) -> Option<&Row> {
         let list = self.visible();
         let at = list.get(self.place_of_sel(&list)?)?;
-        self.rows.get(*at)
+        self.row_at(*at)
     }
 
     pub fn selected_target(&self) -> Option<&Target> {
@@ -373,7 +478,7 @@ impl State {
     /// when none does.
     pub fn select_id_start(&mut self, start: &str) -> bool {
         let found = self.visible().into_iter().rev().find_map(|at| {
-            let row = self.rows.get(at)?;
+            let row = self.row_at(at)?;
             let id = id_of(row.entry.as_ref());
             (!id.is_empty() && id.starts_with(start)).then_some(row.id)
         });
@@ -388,8 +493,11 @@ impl State {
     /// The text of the divider under the log.
     pub fn divider_text(&self) -> String {
         if !self.search.is_empty() {
-            let shown = self.visible().len();
-            return format!("search \"{}\": {shown} of {} lines", self.search, self.rows.len());
+            // The marker line is no line to count.
+            let marker = usize::from(self.history.is_some());
+            let shown = self.visible().len() - marker;
+            let all = self.above() + self.rows.len() - marker;
+            return format!("search \"{}\": {shown} of {all} lines", self.search);
         }
         if self.follow {
             return "following".to_owned();
@@ -404,6 +512,10 @@ impl State {
         let list = self.visible();
         let at = self.place_of_sel(&list);
         let last = list.len().saturating_sub(height);
+        if self.center {
+            self.top = at.unwrap_or(0).saturating_sub(height / 2).min(last);
+            self.center = false;
+        }
         if self.follow || self.sel.is_none() {
             self.top = last;
         } else {

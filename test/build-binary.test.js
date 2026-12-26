@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ARCHIVE_FILES, NODE_VERSION, TARGETS, checkedSum, nodeArchive, ownerFlags, seaConfig, targetOf,
 } from '../scripts/build-binary.mjs';
-import { ICON_ASSET } from '../src/start-screen/install-icons.js';
+import { ICON_ASSET } from '../src/start/screen/install-icons.js';
 import { pageFiles } from '../src/web/page-process.js';
 import { tempDir } from './temp.js';
 

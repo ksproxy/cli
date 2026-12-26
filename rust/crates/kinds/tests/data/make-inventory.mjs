@@ -12,7 +12,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkCommon } from '../../../../../src/checks.js';
+import { checkCommon } from '../../../../../src/inventory/checks.js';
 
 // `~/` is read from the real home folder by the Rust program: no entry and no call here uses it.
 process.env.HOME = '/nonexistent-ks/home';

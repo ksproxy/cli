@@ -2,6 +2,10 @@
 //! program: the "Root" cases of test/doctor-leftovers.test.js. The ssh is the stand-in of the part ssh, the kubectl this
 //! test program (`fake_kubectl`).
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
@@ -11,6 +15,11 @@ use ksp_base::{Env, exec, js, started};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
+
+#[path = "../../start/tests/support/ports.rs"]
+mod pick;
+
+use pick::free_port;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ksproxy");
 const FAKE_SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ssh/tests/common/fake-ssh.sh");
@@ -60,11 +69,6 @@ fn fake_kubectl() {
     }
 }
 
-fn free_port() -> u16 {
-    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    taken.local_addr().unwrap().port()
-}
-
 // A world with ssh web1 and the cluster lab behind an ssh tunnel, in the default inventory.
 struct World {
     folder: String,
@@ -74,7 +78,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> World {
-        let folder = format!("/tmp/krl-{}-{name}", std::process::id());
+        let folder = format!("/tmp/krl-{}-{name}", tmp_names::tag());
         std::fs::remove_dir_all(&folder).ok();
         std::fs::create_dir_all(format!("{folder}/config")).unwrap();
         let folder = std::fs::canonicalize(&folder).unwrap().to_str().unwrap().to_owned();

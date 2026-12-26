@@ -244,9 +244,10 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 
 /// Starts one program while no other one is being started: `spawn` is the call of the standard library or of tokio,
 /// which returns once the program runs its own file, or failed to. Until then the child holds the pipes that were open
-/// when it was forked, those of a neighbour too, whose output would not end; a Mac can take long over it. A child that
-/// hangs before that, as with a program or a folder on a dead network share, holds up every other start and
-/// `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
+/// when it was forked, those of a neighbour too, whose output would not end; a Mac can take long over it. On Linux
+/// `posix_spawn` returns before the child has closed its CLOEXEC descriptors, so another child can still hold one for a
+/// moment after the spawn returns. A child that hangs before that, as with a program or a folder on a dead network share,
+/// holds up every other start and `port_is_held`, and no time limit runs yet: each counts from the end of its own spawn.
 pub fn spawn_alone<T>(spawn: impl FnOnce() -> T) -> T {
     let _no_other = lock(&SPAWNING);
     spawn()
@@ -365,9 +366,13 @@ impl Drop for Claim {
 pub async fn end_leftovers(env: &Env, pid: i32, grace: Option<Duration>) -> Vec<String> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
-    let env = env.clone();
+    // The look itself waits for nothing, as that of Node: only the end of a program takes a thread.
+    let found = look_at_lists(env, pid);
+    if found.programs.is_empty() {
+        return end_each(found, Duration::ZERO);
+    }
     let grace = grace.unwrap_or(GRACE);
-    tokio::task::spawn_blocking(move || end_each(&env, pid, grace))
+    tokio::task::spawn_blocking(move || end_each(found, grace))
         .await
         .unwrap_or_default()
 }
@@ -582,16 +587,22 @@ fn is_list_name(name: &str) -> bool {
         })
 }
 
-// One look at the lists: those of a ksproxy that is gone are taken over, their programs ended at the same time, and the
-// new lists removed. A program that two lists name, as a clean-up that was killed while it took one over leaves them, is
-// ended once.
-fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
+// What a look at the lists found: the lists that were taken over, and the programs that they name.
+#[derive(Default)]
+struct Found {
+    files: Vec<String>,
+    programs: Vec<(String, i32, Value)>,
+}
+
+// One look at the lists: those of a ksproxy that is gone are taken over. A program that two lists name, as a clean-up
+// that was killed while it took one over leaves them, is named once.
+fn look_at_lists(env: &Env, own: i32) -> Found {
     let Ok(root) = root_state_dir(env) else {
-        return Vec::new();
+        return Found::default();
     };
     let dir = path::join(&[&root, FOLDER]);
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Vec::new();
+        return Found::default();
     };
     let mut entries: Vec<_> = entries
         .flatten()
@@ -633,6 +644,12 @@ fn end_each(env: &Env, own: i32, grace: Duration) -> Vec<String> {
             }
         }
     }
+    Found { files, programs }
+}
+
+// Ends the programs of a look at the same time, and removes the new lists.
+fn end_each(found: Found, grace: Duration) -> Vec<String> {
+    let Found { files, programs } = found;
     let results: Vec<Ended> = std::thread::scope(|scope| {
         let running: Vec<_> = programs
             .iter()
@@ -763,6 +780,10 @@ fn set_handler(signal: i32, handler: libc::sighandler_t) {
 #[cfg(test)]
 #[allow(clippy::disallowed_methods)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
@@ -770,7 +791,7 @@ mod tests {
     use std::process::{Child, Command, Stdio};
 
     fn new_env(name: &str) -> Env {
-        let dir = std::env::temp_dir().join(format!("ksp-started-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-started-{}-{name}", tmp_names::tag()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         Env::from([("KSPROXY_STATE_DIR".into(), dir.join("st").to_str().unwrap().into())])
@@ -1027,6 +1048,32 @@ mod tests {
         assert!(files(&env).is_empty());
     }
 
+    // Node looks without waiting for anything else, so that of several projects each goes on at once where nothing is to
+    // end. Here: with no thread left for blocking work, the look is over all the same.
+    #[test]
+    fn a_look_with_nothing_to_end_waits_for_no_other_thread() {
+        let env = new_env("nothing");
+        let parent = std::os::unix::process::parent_id() as i32;
+        let running = leftover_of(&env, parent, None, &[], json!({}));
+        let gone = leftover_of(&env, dead_pid(), None, &[], json!({}));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || held.recv().ok());
+            let found = tokio::time::timeout(Duration::from_secs(30), look(&env, 300)).await;
+            release.send(()).unwrap();
+            busy.await.unwrap();
+            assert_eq!(found, Ok(Vec::new()));
+        });
+        // The list of the owner that is gone went, also the one that took it over, and the other one stays.
+        assert!(!std::path::Path::new(&gone).exists());
+        assert_eq!(files(&env), [path::basename(&running, None)]);
+    }
+
     // test/started.test.js: the leftovers of a ksproxy that is gone
     #[tokio::test]
     async fn leftovers_are_ended_and_said_in_one_line() {
@@ -1214,6 +1261,56 @@ mod tests {
         let other = programs.sleeper(true, false, &[]);
         leftover_of(&env, me(), None, &[entry(other)], json!({"born": "1"}));
         assert_eq!(look(&env, 2000).await.len(), 1);
+    }
+
+    // test/started.test.js: the one that removes the old list has it
+    // A lease holds the clean-up at its open of the old list, which is removed meanwhile, as by another process that came
+    // first: the clean-up reads it all the same, and its own removal fails. Only Linux has leases.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_one_that_removes_the_old_list_has_it() {
+        use std::os::fd::AsRawFd;
+        let env = new_env("late");
+        let mut programs = Programs::default();
+        let pid = programs.sleeper(true, false, &[]);
+        let file = leftover(&env, &[entry(pid)]);
+        let held = std::fs::File::open(&file).unwrap();
+        let lease = |how: libc::c_int, to: libc::c_int| {
+            // SAFETY: fcntl with a number, on a descriptor that is open.
+            unsafe { libc::fcntl(held.as_raw_fd(), how, to) }
+        };
+        // The signal that tells of the open is one that does nothing by itself; SIGIO would end the tests.
+        // F_SETSIG, which the crate libc does not name; 10 on every Linux.
+        assert_eq!(lease(10, libc::SIGURG), 0);
+        assert_eq!(
+            lease(libc::F_SETLEASE, libc::F_WRLCK),
+            0,
+            "{}",
+            std::io::Error::last_os_error()
+        );
+        let other = std::thread::spawn({
+            let env = env.clone();
+            move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(look(&env, 2000))
+            }
+        });
+        let begun = Instant::now();
+        while lease(libc::F_GETLEASE, 0) == libc::F_WRLCK {
+            assert!(begun.elapsed() < Duration::from_secs(20), "the list is never opened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(lease(libc::F_SETLEASE, libc::F_UNLCK), 0);
+        assert!(
+            other.join().unwrap().is_empty(),
+            "the one that came too late takes nothing"
+        );
+        assert!(programs.runs(pid));
+        assert!(files(&env).is_empty(), "{:?}", files(&env));
     }
 
     // test/started.test.js: taken over before the programs are ended; in two lists ended once; two calls at once

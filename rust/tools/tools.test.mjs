@@ -49,10 +49,10 @@ export const markedWith = (d, t) => (marking ? { ...d, trace: t() } : d);
 
 test('an answer that only marking gives is kept with marked: true', () => {
   const w = world({
-    'allowlist.js': MARKING,
-    'm.js': `import { markedWith } from './allowlist.js';\nexport function decide(x) { return markedWith({ x }, () => 'by ' + x); }\n`,
+    'rules/allowlist.js': MARKING,
+    'm.js': `import { markedWith } from './rules/allowlist.js';\nexport function decide(x) { return markedWith({ x }, () => 'by ' + x); }\n`,
   }, `
-    import { marked } from './src/allowlist.js';
+    import { marked } from './src/rules/allowlist.js';
     import { decide } from './src/m.js';
     decide(1);
     marked(() => decide(2));
@@ -63,6 +63,22 @@ test('an answer that only marking gives is kept with marked: true', () => {
   ]);
   w.again({ HOME: w.dir });
   assert.equal(w.answers('m').length, 2);
+});
+
+test('a file in a folder of src/ is recorded under the name its answers have', () => {
+  const one = (name) => `export function ${name}(x) { return x; }\n`;
+  const w = world({ 'log/audit.js': one('a'), 'start/screen/view.js': one('b'), 'start/start.js': one('c'), 'kinds/icons.js': one('d') }, `
+    import { a } from './src/log/audit.js';
+    import { b } from './src/start/screen/view.js';
+    import { c } from './src/start/start.js';
+    import { d } from './src/kinds/icons.js';
+    a(1); b(2); c(3); d(4);
+  `);
+  for (const [file, m] of [['audit', 'audit.js'], ['start-screen.view', 'start-screen/view.js'], ['start', 'start.js'], ['icons', 'icons.js']]) {
+    assert.deepEqual(w.answers(file).map((line) => line.m), [m], file);
+  }
+  w.again({ HOME: w.dir });
+  assert.equal(w.answers('start-screen.view').length, 1);
 });
 
 test('an argument that the call changes is written as it is afterwards too', () => {

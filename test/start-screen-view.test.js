@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeState } from '../src/start-screen/state.js';
+import { makeState } from '../src/start/screen/state.js';
 import {
   screenLines, tableLines, boxOver, boxKeys, boxRoom, boxScroll, boxInner, popupWidth, wrapText, fit, placesIn, REVERSE, RESET, BAR_TABLE, BAR_LOG, BAR_BOX, KEY, QUIT_KEY,
-} from '../src/start-screen/view.js';
-import * as audit from '../src/audit.js';
+} from '../src/start/screen/view.js';
+import * as audit from '../src/log/audit.js';
 import { KINDS } from '../src/kinds/index.js';
 
 const widthOf = (line) => placesIn(line.split(REVERSE).join('').split(RESET).join(''));

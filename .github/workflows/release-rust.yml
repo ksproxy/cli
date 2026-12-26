@@ -22,7 +22,11 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 24
+          node-version: 26.15.1
+      - name: Name the Node that the tests compare with
+        run: |
+          node="$(command -v node)"
+          printf 'KSC_NODE=%s\nKSI_NODE=%s\nKSPROXY_NODE=%s\n' "$node" "$node" "$node" >> "$GITHUB_ENV"
       - name: Check the tag against package.json and Cargo.toml
         env:
           TAG: ${{ github.ref_name }}
@@ -37,9 +41,17 @@ jobs:
       - name: Install the toolchain of rust-toolchain.toml
         working-directory: rust
         run: rustup toolchain install
+      - name: Build the program that the tests start
+        working-directory: rust
+        run: |
+          cargo build --locked -p ksproxy
+          echo "KSC_PROGRAM=$PWD/target/debug/ksproxy" >> "$GITHUB_ENV"
       - name: Test
         working-directory: rust
-        run: cargo test --workspace --locked --no-fail-fast
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Check that every comparison was with that Node
+        run: sh rust/tools/compared.sh "$RUNNER_TEMP/test.log" 26.15.1
 
   build:
     name: build ${{ matrix.target }}

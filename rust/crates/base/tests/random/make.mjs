@@ -7,10 +7,10 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   checkRawSshCommand, decide, decideNamed, isRegexRule, marked, matchNamed, matchRule, matchRuleDetail, namedInPattern, plainWordsRefusal,
   regexSource, ruleSample, ruleTokens, ruleWarning, runWays, splitCommand, tokenizeSshCommand, validateRule, writtenInPattern,
-} from '../../../../../src/allowlist.js';
-import { blockRefusal, blockWarnings, negativeLook, ruleCovers } from '../../../../../src/block.js';
+} from '../../../../../src/rules/allowlist.js';
+import { blockRefusal, blockWarnings, negativeLook, ruleCovers } from '../../../../../src/rules/block.js';
 import { neverBlocksText } from '../../../../../src/kinds/command/block-words.js';
-import { argsPlaces, commandPlaces, requestPlaces, spansOf } from '../../../../../src/spans.js';
+import { argsPlaces, commandPlaces, requestPlaces, spansOf } from '../../../../../src/rules/spans.js';
 
 const [out, seed, count, ...recorded] = process.argv.slice(2);
 

@@ -8,8 +8,8 @@ import {
   expandHome, configDir, inventoryPath, stateDir, sessionDir, logDir, auditLogPath, socketDir, socketPath,
   sshBin, kubectlBin, ensureDir, writeFileAtomic, reviewSocketPath, REVIEW_SOCKET_NAME,
   controlSocketPath, CONTROL_SOCKET_NAME, askSocketPath, ASK_SOCKET_NAME,
-} from '../src/paths.js';
-import { callTool } from '../src/tools.js';
+} from '../src/inventory/paths.js';
+import { callTool } from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 function tmp() {
@@ -128,12 +128,12 @@ function reachedFrom(starts) {
 }
 
 test("the agent's side cannot reach the control socket", async () => {
-  const reached = reachedFrom(['mcp.js', 'tools.js', 'listen.js', 'listen-status.js', 'session-tools.js', 'broker.js'].map((f) => `src/${f}`));
+  const reached = reachedFrom(['server/mcp.js', 'server/tools.js', 'server/listen.js', 'server/listen-status.js', 'server/session-tools.js', 'server/broker.js'].map((f) => `src/${f}`));
   assert.ok(reached.length > 20, `the walk reached ${reached.length} files`);
-  assert.ok(reached.includes('src/paths.js'));
-  assert.ok(!reached.includes('src/control.js'), 'src/control.js is reached');
+  assert.ok(reached.includes('src/inventory/paths.js'));
+  assert.ok(!reached.includes('src/server/control.js'), 'src/server/control.js is reached');
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const naming = reached.filter((file) => file !== 'src/paths.js' && fs.readFileSync(path.join(root, file), 'utf8').includes('controlSocketPath'));
+  const naming = reached.filter((file) => file !== 'src/inventory/paths.js' && fs.readFileSync(path.join(root, file), 'utf8').includes('controlSocketPath'));
   assert.deepEqual(naming, []);
   const env = { KSPROXY_STATE_DIR: tmp(), KSPROXY_CONFIG_DIR: tmp() };
   assert.deepEqual(await callTool('reconnect', { target: 'web1' }, env), { text: 'unknown tool: reconnect', isError: true });

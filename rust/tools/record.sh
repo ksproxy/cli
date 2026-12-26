@@ -11,7 +11,7 @@ if [[ ${1:-} == -o ]]; then
   out=$(cd "$2" && pwd)
   shift 2
 fi
-if (($# == 0)); then set -- 'test/*.test.js'; fi
+if (($# == 0)); then set -- 'test/*.test.js' 'rust/tools/calls/*.test.js'; fi
 
 node_bin=${NODE_BIN:-/opt/node24/bin}
 [[ -x $node_bin/node ]] || node_bin=$(dirname "$(command -v node)")

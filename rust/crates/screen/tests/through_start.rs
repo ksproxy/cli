@@ -4,6 +4,10 @@
 // openpty and the settings of a terminal are libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[cfg(target_os = "linux")]
 #[path = "../../start/tests/support/auth.rs"]
 mod auth;
@@ -156,7 +160,7 @@ static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 impl World {
     fn new(inventory: &Value) -> World {
         let next = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from(format!("/tmp/ksc-{}-{next}", std::process::id()));
+        let dir = PathBuf::from(format!("/tmp/ksc-{}-{next}", tmp_names::tag()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(dir.join("c")).expect("the folders");
         let dir = dir.canonicalize().expect("its real path");
@@ -176,6 +180,8 @@ impl World {
             ("PATH", std::env::var("PATH").unwrap_or_default()),
             ("KSPROXY_CONFIG_DIR", at("c")),
             ("KSPROXY_STATE_DIR", at("s")),
+            // No keychain of this machine: a Mac has `security` under any HOME.
+            ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
             ("KSPROXY_SSH", ssh),
             ("KSPROXY_FAKE_LOG", at("ssh.log")),
             // So that the texts of the screen are whole.
@@ -225,6 +231,7 @@ fn run_with(world: &World, kinds: Kinds, adjust: impl FnOnce(&mut Host)) -> Runn
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io, input, signals.clone());
@@ -344,7 +351,7 @@ async fn s_saves_a_missing_secret_with_the_questions_over_the_screen() {
     running.press("\r", "1 skipped").await;
     running.shows(" following").await;
     // The table, the second target, and the key of a missing secret.
-    running.press("\t\u{1b}[B", "s secret").await;
+    running.press("\t\u{1b}[B?", "type the missing secret").await;
     running.press("s", "API_TOKEN (typed hidden): ").await;
     // The store is new: it asks for its passphrase twice, on the bottom line too.
     running.press("t0ken-value\r", "passphrase").await;
@@ -426,6 +433,7 @@ async fn the_screen_closes_and_drops_without_a_start() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     // A line of a program before the screen shows is one of the normal screen.
@@ -775,6 +783,7 @@ async fn a_sigterm_alone_ends_no_question_of_the_screens_terminal() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     let asks = screen.terminal();

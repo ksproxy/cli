@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 import { splitRule } from '../../../../../src/kinds/engines/sql.js';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);

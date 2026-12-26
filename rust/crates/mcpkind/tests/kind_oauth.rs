@@ -2,6 +2,10 @@
 //! the stand-ins of an authorization server and of an MCP server on loopback, with a store in memory. What `start` does
 //! with these answers (the rows of the table, the session, `doctor`) is the core's.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common {
     pub mod auth;
     pub mod http;
@@ -142,7 +146,7 @@ impl World {
     async fn with(server: Value) -> World {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("ksp-kind-oauth-{}-{n}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ksp-kind-oauth-{}-{n}", tmp_names::tag()));
         std::fs::create_dir_all(&path).unwrap();
         let folder = Folder(std::fs::canonicalize(path).unwrap().to_string_lossy().into_owned());
         let auth = AuthServer::new(json!({})).await;

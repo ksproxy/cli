@@ -120,6 +120,7 @@ fn has(lines: &[String], wanted: &str) {
 
 async fn reconnect(world: &World, name: &str) -> (Asked, Vec<String>) {
     let socket = paths::control_socket_path(&world.env).expect("a socket");
+    crate::session::control_up(&socket).await;
     let said = Mutex::new(Vec::new());
     let end = ksp_wire::control::ask_control(&socket, name, |message| {
         if let Message::Line(text) | Message::Error(text) = message {

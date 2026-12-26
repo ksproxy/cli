@@ -9,10 +9,10 @@ import { readProjects, writtenOf } from '../src/web/data.js';
 import { fieldsOf, jsonOf, rulesOf } from '../src/web/fields.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, listenDir, logDir, sessionDir, socketDir, withProject,
-} from '../src/paths.js';
-import { newToken, tokenPath } from '../src/token.js';
-import { recordRules } from '../src/rules-history.js';
-import { rulesId } from '../src/rules-id.js';
+} from '../src/inventory/paths.js';
+import { newToken, tokenPath } from '../src/server/token.js';
+import { recordRules } from '../src/rules/rules-history.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import {
   MAX_BYTES, MAX_LINES, OLDER_LINES, makeState,
 } from '../src/web/state.js';
@@ -1042,7 +1042,7 @@ test('a project added later with six full log files stays within 64 MB of heap',
   const script = `
     import fs from 'node:fs';
     import path from 'node:path';
-    import { auditLogPath, inventoryPath, withProject } from './src/paths.js';
+    import { auditLogPath, inventoryPath, withProject } from './src/inventory/paths.js';
     import { makeState } from './src/web/state.js';
     const env = JSON.parse(process.argv[1]);
     const s = makeState(env, { sessionMs: 100, followMs: 100 });

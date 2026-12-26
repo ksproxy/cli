@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main, takeProject } from '../src/cli.js';
-import { appendAudit } from '../src/audit.js';
+import { main, takeProject } from '../src/cli/cli.js';
+import { appendAudit } from '../src/log/audit.js';
 import {
   PROJECT_DEFAULT, PROJECT_KEY, listenDir, rootStateDir, withProject,
-} from '../src/paths.js';
-import { liveSessions, otherInventories, usedPorts } from '../src/projects.js';
-import { writeSession } from '../src/session.js';
+} from '../src/inventory/paths.js';
+import { liveSessions, otherInventories, usedPorts } from '../src/inventory/projects.js';
+import { writeSession } from '../src/server/session.js';
 import {
   TOKEN_DAYS, TOKEN_FILE_BYTES, TOKEN_PREFIX, USE_WRITE_MS, WARN_DAYS, checkToken, expiryWarning, newToken, noteUse,
   revokeToken, sameDigest, tokenLines, tokenPath, tokenState,
-} from '../src/token.js';
+} from '../src/server/token.js';
 import { fakeProcess, fakeSsh } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

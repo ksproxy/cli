@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPENING_MS, openingNotice } from '../src/opening-line.js';
-import { makeTerminal } from '../src/terminal.js';
+import { OPENING_MS, openingNotice } from '../src/start/opening-line.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import { waitFor } from './start-helpers.js';
 import './guard.js';
 

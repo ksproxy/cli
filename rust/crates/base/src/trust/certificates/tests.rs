@@ -1,3 +1,7 @@
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use super::*;
 use crate::answers;
 use serde_json::{Value, json};
@@ -148,7 +152,7 @@ fn the_bundle_holds_each_certificate_once_and_answers_as_node() {
 #[test]
 fn a_bundle_is_one_private_file_replaced_whole_and_removed_without_a_word() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("ksp-bundle-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-bundle-{}", tmp_names::tag()));
     std::fs::create_dir_all(&dir).expect("a folder");
     let dir = dir.to_string_lossy().into_owned();
     let names = || -> Vec<String> {

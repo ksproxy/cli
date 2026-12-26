@@ -1,4 +1,4 @@
-// The corpus of decisions (test/spans-corpus.js) for the marks of src/allowlist.js: a decision made with marking off
+// The corpus of decisions (test/spans-corpus.js) for the marks of src/rules/allowlist.js: a decision made with marking off
 // is the one the code of 0.19.1 made, and a marked decision is the same decision with one more field, trace, whose
 // verdict follows the order of the checks and whose marks lie in the words of the call, as the log keeps them.
 import test, { before } from 'node:test';
@@ -10,11 +10,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   groupPlaces, isRegexRule, marked, regexSource, splitCommand,
-} from '../src/allowlist.js';
+} from '../src/rules/allowlist.js';
 import { readRequest, requestWords } from '../src/kinds/engines/http.js';
 import { readStatement } from '../src/kinds/engines/sql.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { MAX_SPANS, SPAN_ROLES, spansOf } from '../src/spans.js';
+import { MAX_SPANS, SPAN_ROLES, spansOf } from '../src/rules/spans.js';
 import {
   corpusCases, corpusFolders, decideCase, outcome, tidied,
 } from './spans-corpus.js';

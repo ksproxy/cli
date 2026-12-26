@@ -1,5 +1,9 @@
 //! test/inventory-access.test.js, with its stand-in file system (common/standin.rs) and with real files.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 #[path = "common/standin.rs"]
 mod standin;
 
@@ -366,7 +370,7 @@ fn a_path_with_a_quote_is_quoted_for_the_fix() {
 
 #[test]
 fn real_files_one_that_only_you_can_write_and_one_that_others_can() {
-    let dir = std::env::temp_dir().join(format!("ksp-access-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-access-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     let dir = std::fs::canonicalize(&dir).unwrap();
@@ -671,7 +675,7 @@ fn the_links_of_macos_pass_and_a_link_that_is_the_file_is_checked_strictly() {
 // The real path as `fs.realpathSync` of Node gives it.
 #[test]
 fn the_real_path_is_the_one_that_node_gives() {
-    let dir = std::env::temp_dir().join(format!("ksp-real-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ksp-real-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(dir.join("other/sub")).unwrap();
     let dir = std::fs::canonicalize(&dir).unwrap();

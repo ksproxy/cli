@@ -1,5 +1,9 @@
 //! Every call that the JavaScript tests make to the modules of this part (cases/record.sh), against what Node answered.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::Kind;
 use ksp_base::{allowlist, js};
 use serde_json::Value;
@@ -31,7 +35,7 @@ fn links_of(case: &Value) -> Option<Vec<(String, Option<String>)>> {
 /// Moves the call into a new folder, every "/tmp/ks" with it, and makes the links there.
 fn relocate(case: &mut Value, links: &[(String, Option<String>)]) -> PathBuf {
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let scratch = std::env::temp_dir().join(format!("ksp-sql-replay-{}-{number}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("ksp-sql-replay-{}-{number}", tmp_names::tag()));
     std::fs::create_dir_all(&scratch).expect("a folder");
     let scratch = scratch.canonicalize().expect("its real path");
     let there = |text: &str| text.replace("/tmp/ks", &format!("{}/ks", scratch.display()));

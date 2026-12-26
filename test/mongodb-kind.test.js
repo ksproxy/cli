@@ -12,13 +12,13 @@ import {
 } from '../src/kinds/mongodb/document.js';
 import { CLIENT_ARGS, FIXED_SCRIPT } from '../src/kinds/mongodb/script.js';
 import { KINDS, kindByFlag, kindByKey, kindByTool } from '../src/kinds/index.js';
-import { mongoshBin } from '../src/paths.js';
+import { mongoshBin } from '../src/inventory/paths.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { agentMdText } from '../src/agent-md.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { main } from '../src/cli/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, waitFor, withoutOldFields,
 } from './start-helpers.js';

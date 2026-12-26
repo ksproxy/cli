@@ -4,6 +4,10 @@
 #![cfg(unix)]
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec, session};
 use ksp_inventory::select::{Item, checkbox};
 use std::io::{Read, Write};
@@ -42,7 +46,7 @@ async fn child() {
 fn command() -> tokio::process::Command {
     let mut env = Env::from_process();
     env.insert(CHILD.into(), "1".into());
-    let state = std::env::temp_dir().join(format!("ksp-picker-{}", std::process::id()));
+    let state = std::env::temp_dir().join(format!("ksp-picker-{}", tmp_names::tag()));
     env.insert("KSPROXY_STATE_DIR".into(), state.to_str().expect("a path").into());
     let program = std::env::current_exe().expect("this program");
     let mut command: tokio::process::Command = exec::command(program.to_str().expect("a path"), &env).into();

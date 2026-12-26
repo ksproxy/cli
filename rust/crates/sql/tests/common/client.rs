@@ -6,6 +6,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::stand_ins::{StandInFiles, StandInSsh};
 use ksp_base::traits::{CallCtx, CheckCtx, OpenCtx, Opened, Say, Stop, Tunnel};
 use ksp_base::{Env, Object, js};
@@ -43,7 +47,7 @@ impl Client {
     pub fn new(name: &str, variable: &str) -> Client {
         let one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("ksp-sql-{}-{number}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ksp-sql-{}-{number}", tmp_names::tag()));
         fs::create_dir_all(dir.join("state")).expect("a folder");
         let dir = dir.to_string_lossy().into_owned();
         let program = format!("{dir}/{name}");

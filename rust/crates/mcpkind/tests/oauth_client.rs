@@ -1,6 +1,10 @@
 //! The cases of test/oauth-client.test.js: the client id, from vault/clients.json or by one registration, against the
 //! stand-in of an authorization server on loopback.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 mod common {
     pub mod auth;
     pub mod http;
@@ -30,11 +34,7 @@ struct State {
 impl State {
     fn new() -> State {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let name = format!(
-            "ksp-login-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        );
+        let name = format!("ksp-login-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&path).expect("a folder");
         let folder = std::fs::canonicalize(path)

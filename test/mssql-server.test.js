@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import mssql from '../src/kinds/mssql/index.js';
 import { readStatement } from '../src/kinds/engines/sql.js';
 import { TSQL } from './fixtures/sql-tsql.js';

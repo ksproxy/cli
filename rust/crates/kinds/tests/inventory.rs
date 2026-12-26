@@ -8,6 +8,10 @@
 //! KSPROXY_RANDOM_KINDS_ALL=/tmp/r cargo test --release -p ksp-kinds --test inventory -- --nocapture
 //! ```
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -56,7 +60,7 @@ impl Folder {
         // whole; the temporary folder of a Mac is too long for that.
         let dir = std::fs::canonicalize("/tmp")
             .expect("the real place of /tmp")
-            .join(format!("ksp-k{}", std::process::id()));
+            .join(format!("ksp-k{}", tmp_names::tag()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         let real = std::fs::canonicalize(&dir).expect("its real path");

@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { inspect } from 'node:util';
-import { AllowError } from '../src/allowlist.js';
+import { AllowError } from '../src/rules/allowlist.js';
 import {
   buildUrl, matchRequestRule, readRequest, requestWords, send, splitRule,
 } from '../src/kinds/engines/http.js';

@@ -7,9 +7,9 @@ import {
   BODY_WORD, matchRequestRule, readRequest, requestWords,
 } from '../src/kinds/engines/http.js';
 import { httpBlockRefusal, httpRuleWarnings } from '../src/kinds/engines/http-block.js';
-import { matchRule } from '../src/allowlist.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { reviewRoute } from '../src/tools.js';
+import { matchRule } from '../src/rules/allowlist.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { reviewRoute } from '../src/server/tools.js';
 import { steady } from './steady.js';
 
 // The three kinds on the http engine, each with a made-up entry, its place in an error and its pathOptions.

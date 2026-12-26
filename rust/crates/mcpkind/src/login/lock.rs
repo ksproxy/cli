@@ -167,11 +167,15 @@ where
 
 #[cfg(test)]
 mod tests {
+    mod tmp_names {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+    }
+
     use super::*;
 
     #[test]
     fn a_stale_lock_that_changed_since_it_was_seen_is_not_removed() {
-        let path = std::env::temp_dir().join(format!("ksp-lock-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ksp-lock-{}", tmp_names::tag()));
         let path = path.to_string_lossy().into_owned();
         std::fs::write(&path, "2147483646 then\n").unwrap();
         let seen = read_lock(&path).unwrap();
@@ -212,7 +216,7 @@ mod tests {
         if unsafe { libc::getuid() } == 0 {
             return ("/proc/sys/kernel/ostype".to_owned(), None);
         }
-        let folder = std::env::temp_dir().join(format!("ksp-lock-kept-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("ksp-lock-kept-{}", tmp_names::tag()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("item.lock").to_string_lossy().into_owned();
         std::fs::write(&path, "2147483646 then\n").unwrap();
@@ -245,7 +249,7 @@ mod tests {
 
     #[test]
     fn only_the_start_of_a_lock_file_is_read() {
-        let path = std::env::temp_dir().join(format!("ksp-lock-long-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("ksp-lock-long-{}", tmp_names::tag()));
         let path = path.to_string_lossy().into_owned();
         std::fs::write(&path, "1 ".repeat(1000)).unwrap();
         assert_eq!(read_lock(&path).unwrap().text.len(), 256);
@@ -254,7 +258,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lock_that_cannot_be_made_for_another_reason_is_not_waited_for() {
-        let file = std::env::temp_dir().join(format!("ksp-lock-file-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("ksp-lock-file-{}", tmp_names::tag()));
         std::fs::write(&file, "").unwrap();
         let path = format!("{}/item.lock", file.to_string_lossy());
         let options = LockOptions {

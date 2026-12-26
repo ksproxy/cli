@@ -4,6 +4,10 @@
 
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::traits::Kind;
 use ksp_base::{Env, allowlist, answers, js};
 use ksp_kube::forward::tail_text;
@@ -46,7 +50,7 @@ impl World {
     fn new() -> World {
         // Written as Node wrote it, also where /tmp is a link to /private/tmp: an answer holds places in texts and cuts
         // texts at a length, so the name of the folder has to be as long, and to start the same.
-        let path = format!("/tmp/ksp-kube-world-{:06}", std::process::id() % 1_000_000);
+        let path = format!("/tmp/ksp-kube-world-{:06}", tmp_names::tag() % 1_000_000);
         let _ = fs::remove_dir_all(&path);
         let parent = |file: &str| {
             let full = std::path::PathBuf::from(format!("{path}/{file}"));

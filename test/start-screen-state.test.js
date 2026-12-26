@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeState, summaryOf, KEPT_ROWS } from '../src/start-screen/state.js';
+import { makeState, summaryOf, KEPT_ROWS } from '../src/start/screen/state.js';
 
 const target = (name, project = null, kind = 'ssh', description = '') => ({
   project, target: name, kind, description,

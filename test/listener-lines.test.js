@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   LISTEN, WARN_MS, checkListen, projectUrl, terminalLines,
-} from '../src/listener-lines.js';
-import { PROJECT_KEY } from '../src/paths.js';
-import { newToken, revokeToken, tokenPath } from '../src/token.js';
+} from '../src/server/listener-lines.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
+import { newToken, revokeToken, tokenPath } from '../src/server/token.js';
 import { tempDir } from './temp.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');

@@ -7,7 +7,7 @@ import {
   dice, pack, temp, tree,
 } from './random.mjs';
 
-const { askReview, judge, parseAnswer, startReviewServer } = await import(pathToFileURL(path.join(tree, 'src/review.js')));
+const { askReview, judge, parseAnswer, startReviewServer } = await import(pathToFileURL(path.join(tree, 'src/rules/review.js')));
 const { below, one, chance } = dice(20260105);
 const lines = [];
 const dir = temp('kw-');

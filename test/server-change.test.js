@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { serverMoved, serverAddressOf } from '../src/server-change.js';
+import { serverMoved, serverAddressOf } from '../src/server/server-change.js';
 
 // The server of a target whose connection comes from a string (uriEnv), kept only in memory on its slot, and the line
 // of a reconnect that uses another server.

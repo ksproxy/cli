@@ -1,5 +1,9 @@
 //! The server side of a reconnect (in src/start.js), with a stand-in run behind the control socket.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,11 +24,7 @@ struct Socket(String);
 impl Socket {
     fn new() -> Socket {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let folder = format!(
-            "/tmp/ksrs-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        );
+        let folder = format!("/tmp/ksrs-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
         std::fs::create_dir_all(&folder).unwrap();
         Socket(folder)
     }

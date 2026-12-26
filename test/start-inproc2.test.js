@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { start } from '../src/start.js';
-import { processStartTime } from '../src/session.js';
+import { start } from '../src/start/start.js';
+import { processStartTime } from '../src/server/session.js';
 import {
   alive, cleanupAll, fakeProcess, fakeSsh, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

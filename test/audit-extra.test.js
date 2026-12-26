@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appendAudit } from '../src/audit.js';
+import { appendAudit } from '../src/log/audit.js';
 import { logLine } from './log-line.js';
 import { tempDir } from './temp.js';
 

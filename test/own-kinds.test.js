@@ -9,7 +9,7 @@ import {
 import {
   OWN_LABEL, OWN_NAME, baseOf, keepKinds, kindsOf, kindsOfSession, ownKind, ownNameOfTool, rawKinds, sessionKinds,
 } from '../src/kinds/own.js';
-import { InventoryError } from '../src/inventory.js';
+import { InventoryError } from '../src/inventory/inventory.js';
 import { checkKind } from './kind-contract.js';
 import { tempDir } from './temp.js';
 

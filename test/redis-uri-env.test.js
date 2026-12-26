@@ -8,10 +8,10 @@ import { NO_CONNECTION, TLS_ASKED, redisConnection } from '../src/kinds/redis/co
 import { escapeText } from '../src/kinds/engines/resp.js';
 import { STRING_TEXTS, optionRefused, otherScheme } from '../src/kinds/engines/connection-string.js';
 import { KINDS } from '../src/kinds/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { askControl } from '../src/control.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { askControl } from '../src/server/control.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import postgres from '../src/kinds/postgres/index.js';
 import { checkKind } from './kind-contract.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';

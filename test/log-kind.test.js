@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { logLine } from './log-line.js';
 
-// Each row is the line that the release gave an entry that carries command and args both, in the columns of src/log-format.js.
+// Each row is the line that the release gave an entry that carries command and args both, in the columns of src/log/log-format.js.
 // A lifecycle entry is placed by its kind alone; a call entry by its tool first, then its kind.
 const ROWS = [
   ['call', 'ssh', 'kubectl', 'kube  t           ok                a'],

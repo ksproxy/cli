@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fakeSsh } from './start-helpers.js';
-import { main } from '../src/cli.js';
-import { appendAudit } from '../src/audit.js';
+import { main } from '../src/cli/cli.js';
+import { appendAudit } from '../src/log/audit.js';
 import {
   cleanupAll, fakeProcess, makeWorld, waitFor,
 } from './start-helpers.js';

@@ -9,8 +9,8 @@ import zlib from 'node:zlib';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { KINDS } from '../../../../../src/kinds/index.js';
-import { serve } from '../../../../../src/mcp.js';
-import { serveAll } from '../../../../../src/mcp-all.js';
+import { serve } from '../../../../../src/server/mcp.js';
+import { serveAll } from '../../../../../src/server/mcp-all.js';
 import { fake, fakeb } from '../diff/kinds.mjs';
 
 KINDS.push(fake, fakeb);

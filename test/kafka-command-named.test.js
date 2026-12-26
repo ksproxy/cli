@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import commandKind, { matchNamedFlags } from '../src/kinds/command/index.js';
-import { matchNamed } from '../src/allowlist.js';
+import { matchNamed } from '../src/rules/allowlist.js';
 import kafkaKind from '../src/kinds/kafka/index.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { steady } from './steady.js';
 import { tempDir } from './temp.js';
 

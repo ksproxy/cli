@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { kindByKey } from '../src/kinds/index.js';
 import { jsonBodyForms, jsonForms } from '../src/kinds/shared.js';
-import { answerCall } from '../src/tools.js';
+import { answerCall } from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 // Some clients and services do not print a value as it is: the mysql client in batch mode writes a backslash, a tab, a

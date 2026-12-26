@@ -1,12 +1,16 @@
 //! For the unit tests: what a test does to the whole process, as the end of its list, it does in one of its own.
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use ksp_base::{Env, exec, started};
 use std::fs;
 use std::process::Stdio;
 
 /// Runs one test in a process of its own, with a new folder in the variable.
 pub(crate) fn run_alone(test: &str, variable: &str) {
-    let folder = std::env::temp_dir().join(format!("{variable}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("{variable}-{}", tmp_names::tag()));
     fs::create_dir_all(&folder).unwrap();
     let mut env = Env::from_process();
     env.insert(variable.into(), folder.to_str().unwrap().into());

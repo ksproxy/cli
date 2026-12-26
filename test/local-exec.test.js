@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { minimalEnv, run } from '../src/exec.js';
+import { minimalEnv, run } from '../src/server/exec.js';
 import { tempDir } from './temp.js';
 
 test('run starts the program in the cwd option, and keeps the current folder when there is none', async () => {

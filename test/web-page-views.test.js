@@ -6,8 +6,8 @@ import { filterChoices, shownRows } from '../src/web/page/log-table.js';
 import { menuOn } from '../src/web/page/dropdown.js';
 import { clock } from '../src/web/page/views.js';
 import { addOlder } from '../src/web/page/store.js';
-import { logFields } from '../src/audit.js';
-import { claudeCommand, mcpConfig } from '../src/agent-md.js';
+import { logFields } from '../src/log/audit.js';
+import { claudeCommand, mcpConfig } from '../src/cli/agent-md.js';
 import {
   BIN_PATH, NODE_PATH, NOW, call, logOf, manyProjects, noProject, oneProject, recordOf,
 } from './page-world.js';

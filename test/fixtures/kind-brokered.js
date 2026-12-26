@@ -1,10 +1,10 @@
 import path from 'node:path';
 import {
   AllowError, decide, describeAllow, tokenizeSshCommand,
-} from '../../src/allowlist.js';
+} from '../../src/rules/allowlist.js';
 import {
   InventoryError, checkAllow, checkKeys, checkReview, checkSecretVariable,
-} from '../../src/checks.js';
+} from '../../src/inventory/checks.js';
 
 const VAULT_KEYS = ['name', 'tokenEnv', 'tokenFile', 'description', 'allow', 'review'];
 

@@ -3,6 +3,10 @@
 
 #![allow(dead_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -33,11 +37,7 @@ impl World {
     // An inventory, and an ssh that only fails: nothing ever connects.
     pub fn new(inventory: &str) -> World {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let folder = format!(
-            "/tmp/kswr-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        );
+        let folder = format!("/tmp/kswr-{}-{}", tmp_names::tag(), NEXT.fetch_add(1, Ordering::SeqCst));
         std::fs::create_dir_all(format!("{folder}/c")).unwrap();
         std::fs::create_dir_all(format!("{folder}/s")).unwrap();
         std::fs::write(format!("{folder}/c/inventory.json"), inventory).unwrap();
@@ -167,20 +167,54 @@ impl Drop for Start {
 
 // What the check gives, once it gives something.
 pub fn wait<T>(mut check: impl FnMut() -> Option<T>) -> Option<T> {
-    let steps = LIMIT.as_millis() / 20;
-    for _ in 0..steps {
+    // By the clock: one check may itself take long.
+    let began = std::time::Instant::now();
+    loop {
         if let Some(found) = check() {
             return Some(found);
         }
+        if began.elapsed() >= LIMIT {
+            return None;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
-    None
 }
 
 // How long the page may take until it says what is asked for.
 const ANSWER: Duration = Duration::from_secs(20);
 
 // What a request to the page gets, read until it holds `enough`.
+/// Waits until the page with this key answers at its port no more. Not until nothing does: the system chose the port and
+/// can give it to another test at once, and no other server answers to this key with the headers of the page. A page
+/// that listens and does not answer in time is not gone: it hangs.
+pub fn gone(port: u16, key: &str) -> bool {
+    wait(|| (!answers(port, key)).then_some(())).is_some()
+}
+
+fn answers(port: u16, key: &str) -> bool {
+    let mut socket = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(socket) => socket,
+        // Nothing listens. Any other failure leaves open that something does.
+        Err(error) => return error.kind() != std::io::ErrorKind::ConnectionRefused,
+    };
+    socket.set_read_timeout(Some(ANSWER)).unwrap();
+    let text =
+        format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\nConnection: close\r\n\r\n");
+    let mut answer = Vec::new();
+    // What breaks off is no answer; what came before it still counts.
+    if socket.write_all(text.as_bytes()).is_ok()
+        && let Err(error) = socket.read_to_end(&mut answer)
+        && matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        )
+    {
+        return true;
+    }
+    let answer = String::from_utf8_lossy(&answer);
+    answer.starts_with("HTTP/1.1 200") && answer.contains("require-trusted-types-for")
+}
+
 pub fn get(port: u16, path: &str, key: &str, enough: &str) -> String {
     let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
     socket.set_read_timeout(Some(Duration::from_millis(500))).unwrap();

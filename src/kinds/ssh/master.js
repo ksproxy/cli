@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { SAFE_TOKEN, tokenizeSshCommand } from '../../allowlist.js';
-import { HOST_RE, InventoryError } from '../../checks.js';
-import { run } from '../../exec.js';
+import { SAFE_TOKEN, tokenizeSshCommand } from '../../rules/allowlist.js';
+import { HOST_RE, InventoryError } from '../../inventory/checks.js';
+import { run } from '../../server/exec.js';
 import { HELPER_NO_ANSWER, NOT_ANSWERED, endText } from './login-texts.js';
 import {
   ASK_SOCKET_NAME, CALL_SOCKET_NAME, CONTROL_SOCKET_NAME, REVIEW_SOCKET_NAME, expandHome, sshBin,
-} from '../../paths.js';
-import { commandLine, holdsSocket, pidGone, processStartTime } from '../../session.js';
-import { noted } from '../../started.js';
+} from '../../inventory/paths.js';
+import { commandLine, holdsSocket, pidGone, processStartTime } from '../../server/session.js';
+import { noted } from '../../start/started.js';
 import { connectionMask } from './connection-words.js';
 
 export const MAX_JUMPS = 5;
@@ -259,7 +259,7 @@ export async function stopMaster(pid, socket, { waitMs = 1000, termMs = 2000, ki
   }
 }
 
-// The shared connections that are in the list of this process (src/started.js): socket to { pid, forget }. A connection
+// The shared connections that are in the list of this process (src/start/started.js): socket to { pid, forget }. A connection
 // is listed once its pid is known, with the start time of that process, which begins only after the login.
 const listed = new Map();
 
@@ -449,7 +449,7 @@ async function openOnce({
   const mask = routed === null ? null : connectionMask({ host, extra, options });
   const route = routed;
   const follower = route === null ? null : followErrors(`${socket}.err`, socket, (line) => route(mask(hide(line))));
-  // This ssh is in no group of its own, so run does not list it (src/started.js): it is listed here while it runs, as it
+  // This ssh is in no group of its own, so run does not list it (src/start/started.js): it is listed here while it runs, as it
   // may wait long for a login.
   let forget = () => {};
   const r = await run(sshBin(env), masterArgs(socket, host, extra, {
@@ -502,7 +502,7 @@ async function openOnce({
 // question but the password). The login's text comes before openMaster's own, but a stop by the caller stays stopped.
 // The login is ended as soon as the ssh ended, and on every way out, and the result gains password: { asked, given }
 // of the login. timeoutMs, 120 s, bounds the ssh; only tests change it. hide, the hide of the private files of the run
-// (src/secret-file.js), is given each text of this function that may hold the path of a key: its problem and, for the
+// (src/secrets/secret-file.js), is given each text of this function that may hold the path of a key: its problem and, for the
 // screen, the lines of the ssh. A key path that ssh writes on the terminal itself is not changed.
 export async function openMaster({
   socket, host, extra = [], identityFile, options = [], signal, batch = false, askpass, timeoutMs = 120000, hide = (text) => text,

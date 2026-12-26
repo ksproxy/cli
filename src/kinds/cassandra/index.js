@@ -1,10 +1,10 @@
-import { decideNamed, fieldWarnings, withAt } from '../../allowlist.js';
-import { cqlshBin } from '../../paths.js';
+import { decideNamed, fieldWarnings, withAt } from '../../rules/allowlist.js';
+import { cqlshBin } from '../../inventory/paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { blockedStatement, checkDbName, sqlServiceKind } from '../engines/sql-service.js';
 import { readStatement, ruleStatement, splitRule } from '../engines/sql.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 // The first words that pass on a read-only target; the server has no read-only setting.
 const READ_WORDS = ['select', 'list', 'describe', 'desc'];

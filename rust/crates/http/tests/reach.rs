@@ -2,6 +2,8 @@
 //! that fails on a certificate, need a TLS server: they are listed in CASES.md.
 
 mod common;
+#[path = "../../start/tests/support/ports.rs"]
+mod ports;
 
 use common::{Tunneled, object, opened};
 use ksp_base::traits::{Boxed, CheckCtx, Checkup, Duplex, Kind, Tunnel};
@@ -99,8 +101,7 @@ async fn an_ipv6_host() {
 
 #[tokio::test]
 async fn a_host_that_is_down_and_a_name_that_does_not_resolve() {
-    let (listener, port) = listen().await;
-    drop(listener);
+    let port = ports::free_port();
     let checkup = check(&format!("http://127.0.0.1:{port}/"), LONG, None).await;
     let down = format!("the host did not answer on port {port} (ECONNREFUSED)");
     assert_eq!(ok(&checkup), (false, down.as_str()));

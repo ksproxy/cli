@@ -1,9 +1,9 @@
-import { clip } from '../../text.js';
+import { clip } from '../../cli/text.js';
 import {
   firstRefusal, fixedItem, httpServiceKind, plainSegment,
 } from '../engines/http-service.js';
 import { METHOD_OVERRIDES } from '../engines/http.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const BANNED = ['_bulk', '_delete_by_query', '_update_by_query', '_reindex', '_scripts', '_snapshot', '_security', '_ingest', '_ilm', '_slm', '_license',
   '_xpack',

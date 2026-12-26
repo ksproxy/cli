@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { cliName } from '../src/kinds/index.js';
 
 // flag may be left out: such a kind is chosen with the picker, --all or a target name of doctor, and check takes its key.

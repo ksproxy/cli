@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { answerCall } from '../src/tools.js';
+import { answerCall } from '../src/server/tools.js';
 import { kindByKey } from '../src/kinds/index.js';
 import { escapeText } from '../src/kinds/engines/resp.js';
 import { respServer } from './fixtures/resp-server.js';

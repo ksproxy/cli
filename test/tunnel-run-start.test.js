@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tunnelRoute, validateInventory } from '../src/inventory.js';
+import { tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { RUN_FAILED } from '../src/kinds/engines/tunnel.js';
-import { tunnelGoneText } from '../src/start.js';
-import { callTool } from '../src/tools.js';
+import { tunnelGoneText } from '../src/start/start.js';
+import { callTool } from '../src/server/tools.js';
 import { checkKind } from './kind-contract.js';
 import { resetSteer, runsKind, steer } from './fixtures/kind-tunnelled.js';
 import {

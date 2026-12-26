@@ -6,6 +6,10 @@
 // openpty is libc's.
 #![allow(unsafe_code)]
 
+mod tmp_names {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../test-support/names.rs"));
+}
+
 use std::fs::File;
 use std::hint::black_box;
 use std::io::Write;
@@ -157,13 +161,15 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     drop(wide);
     assert_eq!(copies(&mut search), 0, "before");
 
-    let folder = std::env::temp_dir().join(format!("ksw-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("ksw-{}", tmp_names::tag()));
     std::fs::remove_dir_all(&folder).ok();
     std::fs::create_dir_all(&folder).expect("a folder");
     let folder = folder.to_str().expect("UTF-8").to_owned();
     let env: Env = [
         ("HOME", folder.clone()),
         ("KSPROXY_STATE_DIR", format!("{folder}/state")),
+        // No keychain of this machine: a Mac has `security` under any HOME.
+        ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
         ("PATH", folder.clone()),
         ("NO_COLOR", "1".to_owned()),
     ]
@@ -182,6 +188,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: Arc::new(ksp_kinds::all()),
     });
     screen.open().expect("open");
@@ -271,6 +278,7 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
         label: "default".to_owned(),
         several: false,
         serves: "--all".to_owned(),
+        verbose: false,
         kinds: kinds.clone(),
     }));
     let mut host = Host::new(kinds, io, input, signals.clone());
@@ -286,8 +294,8 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     shows(&kept, "(hidden, Enter to skip): ").await;
     typing.write_all(b"\r").expect("typed");
     shows(&kept, " following").await;
-    typing.write_all(b"\t\x1b[B").expect("typed");
-    shows(&kept, "s secret").await;
+    typing.write_all(b"\t\x1b[B?").expect("typed");
+    shows(&kept, "type the missing secret").await;
     typing.write_all(b"s").expect("typed");
     shows(&kept, "API_TOKEN (typed hidden): ").await;
     paste(&mut typing);

@@ -10,7 +10,7 @@
 // elasticsearch target of group b. tunnelProjectScenario runs once that session
 // has stopped, with a project of its own: the OPENING lines name the route, and the routes that cannot work are SKIPPED with their reason.
 //
-// The expected SKIPPED reasons, from the code (src/start.js openTunnel, src/kinds/engines/tunnel.js openStream):
+// The expected SKIPPED reasons, from the code (src/start/start.js openTunnel, src/kinds/engines/tunnel.js openStream):
 // a reason "the route failed: ..." needs a stream ssh that exited with a code that is not 0. Without jumps, web1's
 // "AllowTcpForwarding no" refuses the channel; the stream ssh asks the shared connection for it (-W over the control
 // socket), the shared connection gets the refusal, and OpenSSH's control client then ends with "Stdio forwarding
