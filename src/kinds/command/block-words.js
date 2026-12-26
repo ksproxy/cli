@@ -1,4 +1,4 @@
-import { MAX_REGEX_INPUT, isRegexRule, regexSource } from '../../allowlist.js';
+import { MAX_REGEX_INPUT, isRegexRule, regexSource } from '../../rules/allowlist.js';
 
 // The warnings of a block rule that surely never matches a command of the command and kafka kinds. The words of such a
 // command hold no empty word, no tab, no line break and no control character, and a regex rule sees them joined by single

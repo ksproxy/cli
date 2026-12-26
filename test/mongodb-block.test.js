@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongodb from '../src/kinds/mongodb/index.js';
 import { judgeCommand, readCommand } from '../src/kinds/mongodb/document.js';
-import { matchNamed, matchRule } from '../src/allowlist.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { reviewRoute } from '../src/tools.js';
-import { agentMdText } from '../src/agent-md.js';
+import { matchNamed, matchRule } from '../src/rules/allowlist.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { reviewRoute } from '../src/server/tools.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import { steady } from './steady.js';
 
 const ALLOW = ['find orders', 'count *', 'aggregate orders', 'listCollections', 'explain find orders', 'insert orders'];

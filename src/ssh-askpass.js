@@ -90,7 +90,7 @@ export async function main(argv, env, write) {
 
 // True when this file is the program that Node runs, not a module that another one imports. A process without a
 // script file (node -e) has none. Inside a program file every module has the url of the program, so this would be true
-// for each start of it; there runEntry (src/entry.js) calls main. This file imports no other of ksproxy.
+// for each start of it; there runEntry (src/cli/entry.js) calls main. This file imports no other of ksproxy.
 export function startedAsProgram(inProgram = sea.isSea(), script = process.argv[1], url = import.meta.url) {
   if (inProgram) return false;
   try {

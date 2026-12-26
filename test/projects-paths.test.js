@@ -5,7 +5,7 @@ import path from 'node:path';
 import {
   PROJECT_KEY, PROJECT_RE, PROJECT_RULE, auditLogPath, callSocketPath, initCommand, inventoryPath, logDir, projectOf,
   projectsDir, reviewSocketPath, rootStateDir, sessionDir, socketDir, socketPath, startCommand, stateDir, withProject,
-} from '../src/paths.js';
+} from '../src/inventory/paths.js';
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');

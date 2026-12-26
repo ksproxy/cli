@@ -1,23 +1,23 @@
 import {
   describeAllow, isRegexRule, markedWith, readerTrace,
-} from '../../allowlist.js';
-import { requestPlaces } from '../../spans.js';
+} from '../../rules/allowlist.js';
+import { requestPlaces } from '../../rules/spans.js';
 import {
   InventoryError, addressHidden, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable,
   isObject, shownAddress,
-} from '../../checks.js';
+} from '../../inventory/checks.js';
 import { hostAnswers } from './reach.js';
 import {
   blockField, blockLines, checkHttpBlock, httpBlockRefusal, httpRuleWarnings,
 } from '../engines/http-block.js';
-import { clip } from '../../text.js';
+import { clip } from '../../cli/text.js';
 import { REVIEWED } from '../shared.js';
 import {
   BODY_WORD, METHOD_OVERRIDES, PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, decideRequest, encodedForms,
   endingProblem, extraHeaders, headerNameProblem, headerNameWarnings, readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem,
   secretHeadersProblem, send, splitRule, trimmedForms, urlAddress, validateBaseUrl,
 } from '../engines/http.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review', 'headers', 'secretHeaders'];
 const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv'], ['scheme', 'tokenEnv']];

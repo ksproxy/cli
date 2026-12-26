@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { KINDS } from '../src/kinds/index.js';
-import { decide, tokenizeSshCommand } from '../src/allowlist.js';
-import { answerCall, callTool, dropCutFolder } from '../src/tools.js';
-import { run } from '../src/exec.js';
-import { sizeText } from '../src/text.js';
-import { agentMdText } from '../src/agent-md.js';
-import { writeSession } from '../src/session.js';
+import { decide, tokenizeSshCommand } from '../src/rules/allowlist.js';
+import { answerCall, callTool, dropCutFolder } from '../src/server/tools.js';
+import { run } from '../src/server/exec.js';
+import { sizeText } from '../src/cli/text.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 // When a stream of a call is cut, the answer says so right after its first line, and the kind's hint says how to

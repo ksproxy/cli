@@ -1,4 +1,4 @@
-import { isObject } from '../checks.js';
+import { isObject } from '../inventory/checks.js';
 import { KINDS } from '../kinds/index.js';
 
 // The rule test of the page, on the side of the page process: POST /api/test of src/web/server.js gives each body to

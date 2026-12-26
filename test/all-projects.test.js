@@ -4,16 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { directName } from '../src/all-projects.js';
-import { startCallServer } from '../src/broker.js';
+import { directName } from '../src/inventory/all-projects.js';
+import { startCallServer } from '../src/server/broker.js';
 import { KINDS } from '../src/kinds/index.js';
 import { MAX_NAME } from '../src/kinds/mcp/export.js';
 import {
   handleMessage, instructionsFor, inventoryForTools, listWatch, listedTools, mayHaveMcp, oneProject,
-} from '../src/mcp.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
-import { clearSession, processStartTime, writeSession } from '../src/session.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
+} from '../src/server/mcp.js';
+import { PROJECT_KEY, withProject } from '../src/inventory/paths.js';
+import { clearSession, processStartTime, writeSession } from '../src/server/session.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
 import { backendOf } from './all-projects-call.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';

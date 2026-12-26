@@ -5,10 +5,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { againControl, againKind } from './fixtures/kind-again.js';
 import { KINDS } from '../src/kinds/index.js';
-import { askCall } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
-import { askReview, startReviewServer } from '../src/review.js';
+import { askCall } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
+import { askReview, startReviewServer } from '../src/rules/review.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

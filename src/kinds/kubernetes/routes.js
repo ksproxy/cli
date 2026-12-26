@@ -1,5 +1,5 @@
-import { socketPath } from '../../paths.js';
-import { CLUSTER_HOST } from '../../portforward.js';
+import { socketPath } from '../../inventory/paths.js';
+import { CLUSTER_HOST } from '../../ports/portforward.js';
 import { podStream } from '../engines/pod-stream.js';
 import { wayOutOf } from '../ssh/password-login.js';
 import {
@@ -27,7 +27,7 @@ export const ASK_REUSE_MS = 2000;
 
 // The proxies of the forwards of one start (or one doctor run, or one ksproxy portforward), one per cluster:
 //   cluster(name, again): { target, open, own, problem }; again is true when openAgain asks, before the proxy opens again. target is the kubernetes target of that name, or the new cluster
-//     (forwardCluster of src/portforward.js); open is true while the cluster can take the proxy: for a target of the
+//     (forwardCluster of src/ports/portforward.js); open is true while the cluster can take the proxy: for a target of the
 //     selection, while its own proxy is open. own: the cluster is open for the port forwards only (a kubernetes target
 //     that is not in the selection, or a new cluster): its proxy opens the ssh tunnel of the cluster itself, lets GET
 //     /version through and checks it (openForwardProxy). problem: a text that keeps it from opening (a port of its

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeStartTable } from '../src/start-table.js';
+import { makeStartTable } from '../src/start/start-table.js';
 import './guard.js';
 
 const TS = '2026-11-20T12:18:40.000Z';

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rowBox, targetBox } from '../src/start-screen/boxes.js';
-import { makeState } from '../src/start-screen/state.js';
-import { screenLines, wrapText } from '../src/start-screen/view.js';
+import { rowBox, targetBox } from '../src/start/screen/boxes.js';
+import { makeState } from '../src/start/screen/state.js';
+import { screenLines, wrapText } from '../src/start/screen/view.js';
 import {
   CONNECTION, FULL, MARK, targetsOf,
 } from './web-fixtures.js';
@@ -244,7 +244,7 @@ test('rowBox: the row of a DOWN or UP line has the reason, the text that -v woul
 });
 
 test('the boxes on the screen: wrapped, drawn over the screen, no raw code in any line', async () => {
-  const { boxOver } = await import('../src/start-screen/view.js');
+  const { boxOver } = await import('../src/start/screen/view.js');
   const api = makeState({ label: 'default' });
   api.setTargets([{ target: 'web1', kind: 'ssh', description: EVIL }]);
   api.addRow(rowOf(1, call({ command: EVIL, exitCode: 0 }), { text: ` ${EVIL}` }));

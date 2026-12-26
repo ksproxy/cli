@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { AllowError, markedWith, readerTrace } from '../../allowlist.js';
-import { InventoryError } from '../../checks.js';
-import { sqlplusBin } from '../../paths.js';
+import { AllowError, markedWith, readerTrace } from '../../rules/allowlist.js';
+import { InventoryError } from '../../inventory/checks.js';
+import { sqlplusBin } from '../../inventory/paths.js';
 import { jsonForms } from '../shared.js';
 import {
   sqlServiceKind, writesData,
@@ -9,7 +9,7 @@ import {
 import {
   ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, sequenceNextAt,
 } from '../engines/sql.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
 // nor the statement is on a command line. sqlplus takes no CA file, only an Oracle wallet, so with tls ksproxy makes the

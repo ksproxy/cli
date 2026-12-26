@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AllowError, validateRule, matchRule, matchRuleDetail, tokenizeSshCommand, checkRawSshCommand, decide, describeAllow,
-} from '../src/allowlist.js';
+} from '../src/rules/allowlist.js';
 
 test('validateRule accepts good rules', () => {
   for (const rule of ['df -h', 'systemctl status *', 'journalctl -u myapp ...', '...']) {

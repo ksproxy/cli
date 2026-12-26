@@ -2,14 +2,14 @@ import path from 'node:path';
 import {
   AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, markedWith, namedInPattern,
   plainWordsRefusal, readerTrace, regexSource, splitCommand, tokenizeSshCommand, withAt,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, checkAllow, checkBlock, checkHost, checkIdentityFile, checkKeys, checkReview, checkSecretVariable,
-} from '../../checks.js';
-import { minimalEnv } from '../../exec.js';
-import { isSecretRef } from '../../secret-file.js';
-import { socketPath, sshBin, startCommand } from '../../paths.js';
+} from '../../inventory/checks.js';
+import { minimalEnv } from '../../server/exec.js';
+import { isSecretRef } from '../../secrets/secret-file.js';
+import { socketPath, sshBin, startCommand } from '../../inventory/paths.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, closeStaleSockets, execArgs, jumpPrefix, knownHostsFiles, openMaster,
   parseJump, sshConfigText, zshEqualsWord,
@@ -18,12 +18,12 @@ import {
   checkInitList, checkInitRuns, initInput, parseInit, usableInit,
 } from './init.js';
 import { REVIEWED } from '../shared.js';
-import { commandPlaces } from '../../spans.js';
+import { commandPlaces } from '../../rules/spans.js';
 import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
-// (src/portforward.js). sshConnection checks them for both.
+// (src/ports/portforward.js). sshConnection checks them for both.
 export const SSH_CONNECTION_KEYS = Object.freeze(['host', 'identityFile', 'options', 'jumps', 'passwordEnv', 'credentials']);
 // Every key of an ssh target.
 export const SSH_KEYS = Object.freeze(['name', ...SSH_CONNECTION_KEYS, 'init', 'description', 'allow', 'block', 'review']);
@@ -225,7 +225,7 @@ function patternWords(source) {
 }
 
 // Whether the pattern may name a word that is not plain: one of its words that is not plain has a place where it
-// stands alone, as namedInPattern of src/allowlist.js, the reader of the naming itself, sees it. Each distinct word is
+// stands alone, as namedInPattern of src/rules/allowlist.js, the reader of the naming itself, sees it. Each distinct word is
 // asked once, and the scan stops at the first one that gives true.
 function writesNotPlain(source) {
   return [...new Set(patternWords(source))].some((word) => !SAFE_TOKEN.test(word) && namedInPattern(word, source));
@@ -477,7 +477,7 @@ export default {
   // The value is looked up and asked for by start as any other secret, and goes only to the ssh that logs in. With an
   // identityFile too, a reconnect, or a start that cannot ask, may go without it (optionalAtReconnect): the key alone is then
   // tried, as before the field, since a key that works must not fail for want of a password it does not need.
-  // A key file from a source (src/credentials.js) is looked up with them, and never optional.
+  // A key file from a source (src/secrets/credentials.js) is looked up with them, and never optional.
   secrets(target) {
     const keys = [target.identityFile].filter(isSecretRef);
     if (target.passwordEnv === undefined) return { env: keys, files: [] };

@@ -5,15 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InventoryError, checkIdentityFile } from '../src/checks.js';
-import { InventoryError as LoadError, tunnelRoute, validateInventory } from '../src/inventory.js';
+import { InventoryError, checkIdentityFile } from '../src/inventory/checks.js';
+import { InventoryError as LoadError, tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
 import { checkTunnel, sharedMasters } from '../src/kinds/engines/tunnel.js';
 import { openCluster, closeCluster } from '../src/kinds/kubernetes/cluster.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import {
   JUMP_SETTINGS, OPTION_SETTINGS, checkSshOptions, masterArgs, openMaster,
 } from '../src/kinds/ssh/master.js';
-import { socketDir } from '../src/paths.js';
+import { socketDir } from '../src/inventory/paths.js';
 import { freePorts } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

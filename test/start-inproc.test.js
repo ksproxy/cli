@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { start } from '../src/start.js';
-import { startFollower as realStartFollower } from '../src/log-follow.js';
-import { callTool } from '../src/tools.js';
-import { readAuditEntries } from '../src/audit.js';
-import { parseLogFormat } from '../src/log-format.js';
-import { writeSession } from '../src/session.js';
+import { start } from '../src/start/start.js';
+import { startFollower as realStartFollower } from '../src/log/log-follow.js';
+import { callTool } from '../src/server/tools.js';
+import { readAuditEntries } from '../src/log/audit.js';
+import { parseLogFormat } from '../src/log/log-format.js';
+import { writeSession } from '../src/server/session.js';
 import {
   alive, cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

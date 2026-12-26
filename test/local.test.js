@@ -6,7 +6,7 @@ import path from 'node:path';
 import {
   FOLDER_HOLDS_PROTECTED, isInside, localFolderProblem, plainValues, protectedPaths, realish, sessionProtected, valueProblem, wildcardProblem,
 } from '../src/kinds/local/folder.js';
-import { isCaseInsensitive, withProject } from '../src/paths.js';
+import { isCaseInsensitive, withProject } from '../src/inventory/paths.js';
 import { tempDir } from './temp.js';
 
 let base;

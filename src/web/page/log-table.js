@@ -1,6 +1,6 @@
 // The one log table, with its search, filters and button. Overview, Logs and the screen of a target use these functions,
 // so the three tables are the same: the cells come finished in the log lines (src/web/state.js made them with logFields
-// of src/audit.js, the line of ksproxy log, column for column), and only the columns shown differ. The search, the filter
+// of src/log/audit.js, the line of ksproxy log, column for column), and only the columns shown differ. The search, the filter
 // and Pause are icons (icons.js); each has its name for a screen reader and its tooltip.
 
 import { dropdown } from './dropdown.js';

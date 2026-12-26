@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { againControl, againKind } from './fixtures/kind-again.js';
 import { KINDS } from '../src/kinds/index.js';
-import { askCall } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { askControl, startControlServer } from '../src/control.js';
+import { askCall } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askControl, startControlServer } from '../src/server/control.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, withProject,
-} from '../src/paths.js';
+} from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

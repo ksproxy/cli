@@ -4,7 +4,7 @@ import http from 'node:http';
 import httpKind from '../src/kinds/http/index.js';
 import elasticsearch, { fixedRefusals as esRefusals } from '../src/kinds/elasticsearch/index.js';
 import rabbitmq, { fixedRefusals as mqRefusals } from '../src/kinds/rabbitmq/index.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 import {
   BODY_WORD, matchRequestNamed, readRequest, requestRefusal, requestWords, ruleEndings, ruleProblem, send, splitRule,
 } from '../src/kinds/engines/http.js';

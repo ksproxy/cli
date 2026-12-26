@@ -5,9 +5,9 @@ import path from 'node:path';
 import elasticsearch from '../src/kinds/elasticsearch/index.js';
 import { KINDS, kindByFlag, kindByKey, kindByTool } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool, toolDefinitions } from '../src/tools.js';
-import { agentMdText } from '../src/agent-md.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool, toolDefinitions } from '../src/server/tools.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import {
   auditOf, cli, closeServer, everythingOf, serviceWorld, startProvider, startService,
 } from './http-service-helpers.js';

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory.js';
+import { InventoryError, tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
 import { KUBE_CONNECTION_KEYS, KUBE_KEYS } from '../src/kinds/kubernetes/index.js';
 import { SSH_CONNECTION_KEYS, SSH_KEYS } from '../src/kinds/ssh/index.js';
 import {
   AGENT_KEYS, CONNECTION_KEYS, OWN_KEYS, forwardCluster,
-} from '../src/portforward.js';
+} from '../src/ports/portforward.js';
 
 // The connection fields of a target of the kinds ssh and kubernetes and of a new server or cluster of a port forward
 // come from one function of each kind (sshConnection, kubeConnection): the same value and the same message in both.

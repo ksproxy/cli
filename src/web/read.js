@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { rotatedLogs } from '../audit.js';
-import { isObject } from '../checks.js';
-import { isCall } from '../log-read.js';
-import { READ_BYTES, eachLine } from '../log-follow.js';
-import { TOKEN_FILE_BYTES, tokenPath, tokenState } from '../token.js';
-import { readLimitedFile } from '../trust.js';
+import { rotatedLogs } from '../log/audit.js';
+import { isObject } from '../inventory/checks.js';
+import { isCall } from '../log/log-read.js';
+import { READ_BYTES, eachLine } from '../log/log-follow.js';
+import { TOKEN_FILE_BYTES, tokenPath, tokenState } from '../server/token.js';
+import { readLimitedFile } from '../inventory/trust.js';
 
 // What the web page reads of the log files and the session file of a project: the first read, older lines and one
 // record, by a place (device:inode:offset) that stays right when the log is renamed, and the states of the port

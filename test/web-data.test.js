@@ -5,15 +5,15 @@ import net from 'node:net';
 import path from 'node:path';
 import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { main } from '../src/cli.js';
-import { startControlServer } from '../src/control.js';
+import { main } from '../src/cli/cli.js';
+import { startControlServer } from '../src/server/control.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView, writtenOf,
 } from '../src/web/data.js';
 import {
   auditLogPath, controlSocketPath, inventoryPath, logDir, sessionDir, socketDir, withProject,
-} from '../src/paths.js';
-import { processStartTime } from '../src/session.js';
+} from '../src/inventory/paths.js';
+import { processStartTime } from '../src/server/session.js';
 import { waitFor } from './start-helpers.js';
 import { tempDir } from './temp.js';
 

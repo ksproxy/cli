@@ -4,11 +4,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
 import sshKind from '../src/kinds/ssh/index.js';
-import { writeSession } from '../src/session.js';
-import { callTool } from '../src/tools.js';
+import { writeSession } from '../src/server/session.js';
+import { callTool } from '../src/server/tools.js';
 import {
   alive, cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

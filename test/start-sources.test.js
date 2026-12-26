@@ -5,15 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { liveKind } from './fixtures/kind-live.js';
-import { main } from '../src/cli.js';
-import { run as runProgram } from '../src/exec.js';
+import { main } from '../src/cli/cli.js';
+import { run as runProgram } from '../src/server/exec.js';
 import { KINDS } from '../src/kinds/index.js';
-import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
-import { start } from '../src/start.js';
-import { makeTerminal } from '../src/terminal.js';
+import { PROJECT_KEY, sessionDir, withProject } from '../src/inventory/paths.js';
+import { start } from '../src/start/start.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import {
   ASK_PASSPHRASE, LOCKED, LOCKED_NO_TERMINAL, LOCKED_UNREACHABLE, vaultAccess,
-} from '../src/vault-access.js';
+} from '../src/secrets/vault-access.js';
 import {
   alive, cleanupAll, fakeProcess, makeWorld, registerRun, waitFor, withoutOldFields,
 } from './start-helpers.js';

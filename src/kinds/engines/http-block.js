@@ -1,6 +1,6 @@
-import { allowWarnings, isRegexRule, regexSource } from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
-import { InventoryError, checkBlock } from '../../checks.js';
+import { allowWarnings, isRegexRule, regexSource } from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
+import { InventoryError, checkBlock } from '../../inventory/checks.js';
 import {
   BODY_WORD, matchRequestNamed, matchRequestRule, readRequest, requestWords, ruleProblem, splitRule,
 } from './http.js';

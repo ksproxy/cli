@@ -6,18 +6,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   reviewRoute, reviewWordsProblem, toolDefinitions,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import localKind from '../src/kinds/local/index.js';
 import { kindByKey } from '../src/kinds/index.js';
-import { handleMessage } from '../src/mcp.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { agentMdText } from '../src/agent-md.js';
-import { DEFAULT_FORMAT, makeLogPrinter } from '../src/log-format.js';
-import { main } from '../src/cli.js';
-import { buildRequest } from '../src/review.js';
-import { writeSession } from '../src/session.js';
+import { handleMessage } from '../src/server/mcp.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { DEFAULT_FORMAT, makeLogPrinter } from '../src/log/log-format.js';
+import { main } from '../src/cli/cli.js';
+import { buildRequest } from '../src/rules/review.js';
+import { writeSession } from '../src/server/session.js';
 import { fakeProcess, fakeSsh, freePorts } from './start-helpers.js';
 import {
   RULES_VERSION, TS, logEntries, ruleEntries,

@@ -3,19 +3,19 @@ import path from 'node:path';
 import {
   LOOKAROUNDS, allowWarnings, decideNamed, describeAllow, isRegexRule, markedWith, matchNamed, plainWordsRefusal, readerTrace, regexSource,
   splitCommand, withAt, writtenInPattern,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
   InventoryError, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable, isObject, outputKiB, secretStrength,
   sessionVariable,
-} from '../../checks.js';
-import { configDir, expandHome, rootStateDir, stateDir } from '../../paths.js';
-import { clip } from '../../text.js';
-import { commandPlaces } from '../../spans.js';
+} from '../../inventory/checks.js';
+import { configDir, expandHome, rootStateDir, stateDir } from '../../inventory/paths.js';
+import { clip } from '../../cli/text.js';
+import { commandPlaces } from '../../rules/spans.js';
 import { REVIEWED, echoForms, jsonBodyForms } from '../shared.js';
 import { isInside, realish } from '../local/folder.js';
 import { WORK_FOLDER, runClient } from '../engines/command.js';
-import { limitsChecker } from '../../secret-file.js';
+import { limitsChecker } from '../../secrets/secret-file.js';
 import { hideSecrets, trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
 

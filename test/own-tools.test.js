@@ -5,16 +5,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentMdText } from '../src/agent-md.js';
-import { allProjects, fixedTools } from '../src/all-projects.js';
+import { agentMdText } from '../src/cli/agent-md.js';
+import { allProjects, fixedTools } from '../src/inventory/all-projects.js';
 import { KINDS } from '../src/kinds/index.js';
 import { keepKinds, ownKind } from '../src/kinds/own.js';
-import { listedTools } from '../src/mcp.js';
-import { withProject } from '../src/paths.js';
-import { writeSession } from '../src/session.js';
+import { listedTools } from '../src/server/mcp.js';
+import { withProject } from '../src/inventory/paths.js';
+import { writeSession } from '../src/server/session.js';
 import {
   answerCall, callTool, listedTargets, reviewRoute, targetState, toolDefinitions,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 const TEXT = 'Read the orders of the shop.';

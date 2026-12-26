@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { checkbox, parseNumberSelection, reduceKey } from '../src/select.js';
+import { checkbox, parseNumberSelection, reduceKey } from '../src/inventory/select.js';
 
 const initial = (count = 3) => ({ cursor: 0, selected: [], count, done: false, cancelled: false });
 

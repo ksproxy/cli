@@ -1,6 +1,6 @@
-import { tunnelRoute, validateInventory } from '../src/inventory.js';
+import { tunnelRoute, validateInventory } from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
-import { forwardOfTarget, forwardsOf } from '../src/portforward.js';
+import { forwardOfTarget, forwardsOf } from '../src/ports/portforward.js';
 
 // Made-up inventories for the tests of the web page and its readers. Every value that the page must never show
 // holds SECRET-MARK, so that a test can say that no line holds it.

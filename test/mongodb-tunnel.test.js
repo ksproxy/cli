@@ -10,8 +10,8 @@ import {
 import { CLIENT_ARGS } from '../src/kinds/mongodb/script.js';
 import { hideSecrets } from '../src/kinds/engines/http.js';
 import { hiddenOf } from '../src/kinds/engines/doctor.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir, withoutOldFields,

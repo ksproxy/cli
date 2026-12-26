@@ -1,7 +1,7 @@
-import { httpStatusOf, statusColor } from '../audit.js';
-import { isObject } from '../checks.js';
+import { httpStatusOf, statusColor } from '../log/audit.js';
+import { isObject } from '../inventory/checks.js';
 import { HIDDEN } from './fields.js';
-import { clip } from '../text.js';
+import { clip } from '../cli/text.js';
 
 // The lines that leave the page process: each is built here, field by field, from values of known types. No function
 // here spreads or copies an object that it is given, so a field that a file, a log entry or a later version adds never
@@ -123,7 +123,7 @@ export function countsLine(c) {
   };
 }
 
-// The cells of logFields of src/audit.js, of an entry after bare, with the colour of statusColor; the command cut to max.
+// The cells of logFields of src/log/audit.js, of an entry after bare, with the colour of statusColor; the command cut to max.
 function cellsOf(cells, max) {
   const command = cells.command;
   return {

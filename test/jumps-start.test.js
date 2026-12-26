@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentMdText } from '../src/agent-md.js';
+import { agentMdText } from '../src/cli/agent-md.js';
 import {
   cleanupAll, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

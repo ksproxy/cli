@@ -134,7 +134,7 @@ test('files may be a Map, and no index.html means / is 404', async () => {
 
 test('hostile paths are 404 and never touch the file system', async () => {
   await withPage(async (page) => {
-    for (const path of ['/../src/cli.js', '/%2e%2e/src/cli.js', '/%2e%2e/', '//', '//index.html', '/%2f', '/%2findex.html',
+    for (const path of ['/../src/cli/cli.js', '/%2e%2e/src/cli/cli.js', '/%2e%2e/', '//', '//index.html', '/%2f', '/%2findex.html',
       '/..%2fsrc', '/a%5cb', '/\\index.html', '/index.html/', '/./index.html', '/%69ndex.html']) {
       const a = await ask(page, path, { auth: null });
       assert.equal(a.status, 404, path);

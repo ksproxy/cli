@@ -3,14 +3,14 @@ import path from 'node:path';
 import {
   allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, plainWordsRefusal, readerTrace, regexSource,
   splitCommand,
-} from '../../allowlist.js';
-import { blockRefusal, blockWarnings, describeBlock } from '../../block.js';
-import { isSecretRef } from '../../secret-file.js';
-import { readLimitedFile } from '../../trust.js';
+} from '../../rules/allowlist.js';
+import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
+import { isSecretRef } from '../../secrets/secret-file.js';
+import { readLimitedFile } from '../../inventory/trust.js';
 import {
   InventoryError, absolutePath, checkAllow, checkBlock, checkKeys, checkReview,
-} from '../../checks.js';
-import { clip } from '../../text.js';
+} from '../../inventory/checks.js';
+import { clip } from '../../cli/text.js';
 import { REVIEWED } from '../shared.js';
 import {
   PLAIN_WORDS, hasLookaround, matchNamedFlags, resolveProgram, withArgv,
@@ -18,7 +18,7 @@ import {
 import { neverBlocksText, ruleWords } from '../command/block-words.js';
 import { runClient } from '../engines/command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf, shown } from '../engines/doctor.js';
-import { ICONS } from '../../icons.js';
+import { ICONS } from '../icons.js';
 
 const KAFKA_KEYS = ['name', 'bootstrap', 'clientConfig', 'binDir', 'writes', 'description', 'allow', 'block', 'review'];
 const PROGRAMS = new Map([
@@ -483,7 +483,7 @@ export default {
       ...checkReview(entry, where, reviewers, allow, { programs: false }),
     };
   },
-  // A client file from a source (src/credentials.js) is looked up as a secret.
+  // A client file from a source (src/secrets/credentials.js) is looked up as a secret.
   secrets(target) {
     return { env: [target.clientConfig].filter(isSecretRef), files: [] };
   },

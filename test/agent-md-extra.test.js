@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentMdText, claudeCommand, connectCommand, connectHint, mcpConfig, shellWord } from '../src/agent-md.js';
+import { agentMdText, claudeCommand, connectCommand, connectHint, mcpConfig, shellWord } from '../src/cli/agent-md.js';
 
 test('mcpConfig names the node binary, the flag that turns the inspector signal off, and the bin script', () => {
   assert.deepEqual(mcpConfig('/usr/bin/node', '/x/bin/ksproxy.js'), {

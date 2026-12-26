@@ -2,8 +2,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { InventoryError, loadInventory } from '../src/inventory.js';
+import { main } from '../src/cli/cli.js';
+import { InventoryError, loadInventory } from '../src/inventory/inventory.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith,
 } from './start-helpers.js';

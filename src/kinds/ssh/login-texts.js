@@ -1,5 +1,5 @@
 // The texts of an ssh login with a saved password (src/kinds/ssh/askpass.js), apart so that src/kinds/ssh/master.js
-// can use them: askpass.js imports src/audit.js, which imports the kinds.
+// can use them: askpass.js imports src/log/audit.js, which imports the kinds.
 
 // How a login ends. The texts with the name of the secret are made by refusedText and afterItGotText.
 export const NOT_ANSWERED = 'the question of ssh was not answered';

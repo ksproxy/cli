@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { againControl, againKind } from './fixtures/kind-again.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { KINDS } from '../src/kinds/index.js';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { makeTerminal } from '../src/terminal.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { makeTerminal } from '../src/cli/terminal.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

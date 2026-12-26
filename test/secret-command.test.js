@@ -4,9 +4,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { minimalEnv, run } from '../src/exec.js';
-import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, runSecretCommand } from '../src/secret-command.js';
-import { withoutVariables } from '../src/start.js';
+import { minimalEnv, run } from '../src/server/exec.js';
+import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, runSecretCommand } from '../src/secrets/secret-command.js';
+import { withoutVariables } from '../src/start/start.js';
 import { tempDir } from './temp.js';
 
 const fake = fileURLToPath(new URL('./fixtures/fake-secret-cmd.js', import.meta.url));
@@ -303,7 +303,7 @@ test('without the terminal an output that did not end is not taken, and the chil
 // A child process that runs one command with runSecretCommand and prints only the JSON of its result: what the
 // command wrote on its standard error reaches the child's own standard error only when it runs on the terminal.
 const CHILD = `
-import { runSecretCommand } from ${JSON.stringify(new URL('../src/secret-command.js', import.meta.url).href)};
+import { runSecretCommand } from ${JSON.stringify(new URL('../src/secrets/secret-command.js', import.meta.url).href)};
 const said = 'stderr-made-up-4242 ' + process.argv[1];
 const script = 'process.stderr.write(' + JSON.stringify(said) + '); process.stdout.write("s3cr3t-value"); process.exitCode = Number(process.argv[1]);';
 const result = await runSecretCommand('CLOUDFLARE_API_TOKEN', [process.execPath, '-e', script, process.argv[2]], {

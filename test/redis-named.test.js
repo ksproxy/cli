@@ -5,7 +5,7 @@ import redisKind from '../src/kinds/redis/index.js';
 import {
   commandRefusal, fixedRefusal, matchCommandNamed, normalizeWords, readCommand,
 } from '../src/kinds/redis/words.js';
-import { reviewRoute } from '../src/tools.js';
+import { reviewRoute } from '../src/server/tools.js';
 import { respServer } from './fixtures/resp-server.js';
 import { steady } from './steady.js';
 

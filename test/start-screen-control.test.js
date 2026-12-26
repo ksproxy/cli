@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { makeScreen, secretVarOf } from '../src/start-screen/index.js';
-import { idOf } from '../src/log-format.js';
-import { placesIn } from '../src/start-screen/view.js';
+import { makeScreen, secretVarOf } from '../src/start/screen/index.js';
+import { idOf } from '../src/log/log-format.js';
+import { placesIn } from '../src/start/screen/view.js';
 import { fakeProcess } from './start-helpers.js';
 
 // The controller of the screen of start --interactive, driven through the rows that start gives it (rows.record and

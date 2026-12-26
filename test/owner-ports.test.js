@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { PassThrough } from 'node:stream';
 import { portHeld } from '../src/kinds/kubernetes/cluster.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import {
   OWNER_FAILED_MS, OWNER_JUMP_CONNECTIONS, OWNER_LABEL, listenOwner, ownerForwards, ownerPorts, portAnswers, portBusy,
-} from '../src/owner-ports.js';
-import { chooseTargets, chosenNames, routesOf } from '../src/start.js';
+} from '../src/ports/owner-ports.js';
+import { chooseTargets, chosenNames, routesOf } from '../src/start/start.js';
 import { MAX_LISTENER_CONNECTIONS } from '../src/kinds/engines/tunnel.js';
 import { clusterDown } from '../src/kinds/kubernetes/routes.js';
 

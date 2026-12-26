@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { isObject } from '../../checks.js';
-import { pidGone } from '../../session.js';
+import { isObject } from '../../inventory/checks.js';
+import { pidGone } from '../../server/session.js';
 import { STOPPED } from '../engines/mcp-client.js';
 import { jsonBodyForms } from '../shared.js';
 import { browserLogin, readTokens, TOKEN_TEXT } from './browser-login.js';

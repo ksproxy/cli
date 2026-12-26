@@ -6,7 +6,7 @@ import test from 'node:test';
 import {
   checkAccess, checkNamed, filesOf, inspectFiles, isPrivateGroup, namedFiles, ownGid, ownUid, refusalLines, refusalText,
   unwritableText,
-} from '../src/inventory-access.js';
+} from '../src/inventory/inventory-access.js';
 import './guard.js';
 
 // A file system of stand-ins: tree maps a path to { uid, mode, dir, to }; to makes it a link. Each node has its own inode.
@@ -413,7 +413,7 @@ test('the nearest folder of a missing file is the root when nothing above it is 
 });
 
 test('the known hosts files of the routes of a real inventory are named too', async () => {
-  const { validateInventory } = await import('../src/inventory.js');
+  const { validateInventory } = await import('../src/inventory/inventory.js');
   const inventory = validateInventory({
     targets: {
       postgres: [{

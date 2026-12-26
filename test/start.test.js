@@ -5,9 +5,9 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { portListening, reapStaleProxies } from '../src/kinds/kubernetes/cluster.js';
-import { processStartTime } from '../src/session.js';
+import { processStartTime } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 import { openingsOf, rowRe } from './start-rows.js';
 
@@ -465,7 +465,7 @@ test('after a hard kill the next start reaps the leftover proxy', async () => {
 
     second = launch(['--all'], s.env);
     await waitFor(() => second.out.stdout.includes('Ctrl-C'), 20000, 'the second summary');
-    // The killed start listed its proxy (src/started.js), which ends it before the reap of the kind.
+    // The killed start listed its proxy (src/start/started.js), which ends it before the reap of the kind.
     assert.ok(second.out.stderr.includes(`ended 1 program that an earlier run left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
     await waitFor(() => !alive(oldPid), 10000, 'the old proxy to be gone');
     const fresh = recordedPids(second.socketDir);

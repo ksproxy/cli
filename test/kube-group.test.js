@@ -8,7 +8,7 @@ import {
   closeCluster, portListening, probeVersion, reapStaleProxies,
 } from '../src/kinds/kubernetes/cluster.js';
 import kubernetes from '../src/kinds/kubernetes/index.js';
-import { processStartTime } from '../src/session.js';
+import { processStartTime } from '../src/server/session.js';
 import {
   alive, cleanupAll, launch, makeWorld, ready, stillRuns, stopWith, waitFor, withoutOldFields } from './start-helpers.js';
 import { tempDir } from './temp.js';

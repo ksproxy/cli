@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   AllowError, decide, decideNamed, fieldWarnings, isRegexRule, matchNamed, matchRuleDetail, matchWords, plainWordsRefusal, regexSource,
   namedInPattern, namingReadings, ruleSample, runWays, splitCommand, tokenizeSshCommand, withCaseGroups, writtenInPattern,
-} from '../src/allowlist.js';
+} from '../src/rules/allowlist.js';
 import commandKind from '../src/kinds/command/index.js';
 import { steady } from './steady.js';
 

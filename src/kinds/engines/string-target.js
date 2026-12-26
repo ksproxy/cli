@@ -1,4 +1,4 @@
-import { InventoryError, checkSecretVariable } from '../../checks.js';
+import { InventoryError, checkSecretVariable } from '../../inventory/checks.js';
 
 // What the kinds that take a connection string from a variable (uriEnv) share, whatever they connect to: postgres and
 // mysql (src/kinds/engines/sql-connection.js) and redis (src/kinds/redis/connection.js). Each wraps its kind object so

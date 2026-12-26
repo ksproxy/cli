@@ -1,4 +1,4 @@
-import { InventoryError, checkInteger, checkSecretVariable } from '../../checks.js';
+import { InventoryError, checkInteger, checkSecretVariable } from '../../inventory/checks.js';
 import {
   MYSQL_STRINGS, POSTGRES_STRINGS, STRING_TEXTS, channelBinding, describe, gssRequired, hiddenParts, isCaFileOption, isTlsOption,
   readConnectionString, requireAuth, tlsAsked,

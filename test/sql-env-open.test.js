@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import postgres from '../src/kinds/postgres/index.js';
 import mysql from '../src/kinds/mysql/index.js';
 import { NOT_HELD } from '../src/kinds/engines/sql-service.js';
-import { validateInventory } from '../src/inventory.js';
-import { callTool } from '../src/tools.js';
-import { main } from '../src/cli.js';
+import { validateInventory } from '../src/inventory/inventory.js';
+import { callTool } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, trackDir,
 } from './start-helpers.js';

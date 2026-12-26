@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { ensureDir, rootStateDir, vaultDir, writeFileAtomic } from '../../paths.js';
-import { readFileOfStore } from '../../vault.js';
+import { ensureDir, rootStateDir, vaultDir, writeFileAtomic } from '../../inventory/paths.js';
+import { readFileOfStore } from '../../secrets/vault.js';
 import {
   askJson, holdsHidden, loginUrlProblem, UNUSABLE,
 } from './oauth-http.js';

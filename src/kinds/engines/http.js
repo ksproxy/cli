@@ -5,9 +5,9 @@ import { Transform, pipeline } from 'node:stream';
 import zlib from 'node:zlib';
 import {
   AllowError, decideNamed, isRegexRule, markedWith, matchNamed, matchWords, withAt,
-} from '../../allowlist.js';
-import { checkServiceUrl, headerGroup } from '../../checks.js';
-import { clip } from '../../text.js';
+} from '../../rules/allowlist.js';
+import { checkServiceUrl, headerGroup } from '../../inventory/checks.js';
+import { clip } from '../../cli/text.js';
 import {
   MAX_JSON_DEPTH, echoForms, jsonBodyForms, tooDeep,
 } from '../shared.js';

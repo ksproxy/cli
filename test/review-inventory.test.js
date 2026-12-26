@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 
 const reviewers = { groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'm-1', keyEnv: 'GROQ_API_KEY' } };
 const ssh = (extra = {}) => ({ name: 'web1', host: 'web1.example.com', allow: ['uptime'], ...extra });

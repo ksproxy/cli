@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { checkbox, reduceKey } from '../src/select.js';
+import { checkbox, reduceKey } from '../src/inventory/select.js';
 
 const ITEMS = [
   { label: 'alpha', hint: 'first' },

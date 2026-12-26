@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appendAudit, clock } from '../src/audit.js';
-import { main } from '../src/cli.js';
+import { appendAudit, clock } from '../src/log/audit.js';
+import { main } from '../src/cli/cli.js';
 import { limits } from '../src/kinds/mcp/index.js';
-import { parseLogFormat } from '../src/log-format.js';
-import { PROJECT_KEY } from '../src/paths.js';
-import { makeRows } from '../src/start-live.js';
-import { callTool } from '../src/tools.js';
+import { parseLogFormat } from '../src/log/log-format.js';
+import { PROJECT_KEY } from '../src/inventory/paths.js';
+import { makeRows } from '../src/start/start-live.js';
+import { callTool } from '../src/server/tools.js';
 import { makeState } from '../src/web/state.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,

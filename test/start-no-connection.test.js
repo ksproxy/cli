@@ -6,11 +6,11 @@ import http from 'node:http';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { PORT_KIND, readAuditEntries } from '../src/audit.js';
-import { validateInventory } from '../src/inventory.js';
+import { PORT_KIND, readAuditEntries } from '../src/log/audit.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import { KINDS, kindByKey } from '../src/kinds/index.js';
 import { connectors } from '../src/kinds/mcp/index.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,

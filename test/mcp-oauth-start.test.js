@@ -7,10 +7,10 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mcp, { connectors, limits } from '../src/kinds/mcp/index.js';
-import { main } from '../src/cli.js';
-import { start } from '../src/start.js';
-import { callTool } from '../src/tools.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { main } from '../src/cli/cli.js';
+import { start } from '../src/start/start.js';
+import { callTool } from '../src/server/tools.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import {
   loopbackFetch, playUser, startAuthStandIn, startHttpStandIn,
 } from './fixtures/mcp-server.js';

@@ -11,9 +11,9 @@ import {
   RECONNECT_CANNOT, afterItGotText, askpassServer, decide, endText, programText, questionText, refusedText,
   shellQuote, sshPasswordProblem, terminalQuestion,
 } from '../src/kinds/ssh/askpass.js';
-import { askSocketPath, socketDir } from '../src/paths.js';
+import { askSocketPath, socketDir } from '../src/inventory/paths.js';
 import { MAX_ASK_LINE_BYTES } from '../src/ssh-askpass.js';
-import { makeTerminal } from '../src/terminal.js';
+import { makeTerminal } from '../src/cli/terminal.js';
 import { tempDir } from './temp.js';
 
 const TIMEOUT = { timeout: 30000 };

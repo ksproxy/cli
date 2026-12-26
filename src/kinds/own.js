@@ -1,5 +1,5 @@
-import { InventoryError, checkKeys, isObject } from '../checks.js';
-import { clip } from '../text.js';
+import { InventoryError, checkKeys, isObject } from '../inventory/checks.js';
+import { clip } from '../cli/text.js';
 import command, { TOOL_TEXT, commandKind } from './command/index.js';
 import { KINDS } from './index.js';
 
@@ -10,7 +10,7 @@ export const OWN_NAME = /^[a-z][a-z0-9]{1,15}$/;
 export const OWN_LABEL = /^[a-z][a-z0-9-]{0,3}$/;
 // The words that the file and the code use for something else.
 const RESERVED = ['secrets', 'reviewers', 'reviewer', 'portforward', 'portforwards', 'targets', 'kinds', 'constructor', 'fwd'];
-// The kind column of the ports of the owner (PORT_KIND of src/audit.js), which the log uses.
+// The kind column of the ports of the owner (PORT_KIND of src/log/audit.js), which the log uses.
 const PORT_LABEL = 'fwd';
 const DEFINITION_KEYS = ['program', 'args', 'ping', 'pingEvery', 'label', 'description'];
 const TARGET_KEYS = ['name', 'args', 'env', 'description', 'allow', 'block', 'review'];

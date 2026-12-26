@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { answerCall } from '../src/tools.js';
+import { answerCall } from '../src/server/tools.js';
 import { tempDir } from './temp.js';
 
 // The http kind with a bearer token, against a loopback stand-in that echoes the Authorization header the way a test

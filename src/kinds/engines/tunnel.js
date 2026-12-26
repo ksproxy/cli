@@ -2,14 +2,14 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
-import { tokenizeSshCommand } from '../../allowlist.js';
+import { tokenizeSshCommand } from '../../rules/allowlist.js';
 import {
   InventoryError, checkHost, checkIdentityFile, checkKeys, isObject,
-} from '../../checks.js';
-import { minimalEnv } from '../../exec.js';
-import { fetchPrivate, isSecretRef } from '../../secret-file.js';
-import { socketPath, sshBin } from '../../paths.js';
-import { noted } from '../../started.js';
+} from '../../inventory/checks.js';
+import { minimalEnv } from '../../server/exec.js';
+import { fetchPrivate, isSecretRef } from '../../secrets/secret-file.js';
+import { socketPath, sshBin } from '../../inventory/paths.js';
+import { noted } from '../../start/started.js';
 import {
   MAX_JUMPS, checkMaster, checkSshOptions, closeMaster, jumpWords, openMaster, parseJump, zshEqualsWord,
 } from '../ssh/master.js';
@@ -450,7 +450,7 @@ export const notLookedUp = (name) => `${name} was not looked up for this connect
 //     { ok: false, error }, whatever it gives. The inventory gives every target behind one host the same identityFile,
 //     options and passwordEnv, so the first call has them. With passwordEnv the login goes through the helper of the
 //     run with the value of passwords (savedLogin); label is what its questions and lines name (firstServerLabel of
-//     src/start.js), by default the port forward of a route of one, else "a tunnel".
+//     src/start/start.js), by default the port forward of a route of one, else "a tunnel".
 //     After closeAll it opens nothing, for any host, and gives { ok: false, error: 'the shared connections are closed' }.
 //     While an openAgain of the host runs, and after it, it gives the result of that openAgain.
 //   openAgain(host, setting, signal, again): the open of a reconnect, asked by the owner, never by the health check. After
@@ -486,7 +486,7 @@ export const notLookedUp = (name) => `${name} was not looked up for this connect
 //     then on, then closes every connection that was opened or tried (closeMaster, with the pid that its open kept),
 //     one at a time, after its open has ended.
 // passwords, for the routes with passwordEnv or a key from a source (start, doctor, ksproxy portforward): { askpass,
-// lookup, remember, say, stopped, privateFiles }. privateFiles is the secretFiles of the run (src/secret-file.js), where
+// lookup, remember, say, stopped, privateFiles }. privateFiles is the secretFiles of the run (src/secrets/secret-file.js), where
 // a key from a source is written for its ssh. askpass() gives the helper of the run, or null; lookup(name, label) the value, as a target's; remember(names)
 // keeps a typed value once its connection opened (start only); say(line) says the way out (wayOutOf) of a value that the
 // server may have refused, or that it was not needed; stopped() is asked once the value is there, so that nothing opens

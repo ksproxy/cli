@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds src/start-screen/icons.ttf, the font of ksproxy's own icons, from assets/icons/*.svg.
 
-Run it by hand after a change to a drawing or to the list in src/icons.js; no test and no CI runs it. It needs
+Run it by hand after a change to a drawing or to the list in src/kinds/icons.js; no test and no CI runs it. It needs
 fontTools and skia-pathops from PyPI (neither is a dependency of ksproxy), and node for the list:
 
     python3 -m venv /tmp/icons && /tmp/icons/bin/pip install fonttools==4.69.1 skia-pathops==0.9.2
@@ -104,13 +104,13 @@ def glyph(path):
 
 def main():
     listed = subprocess.run(
-        ['node', '--input-type=module', '-e', "const { ICONS } = await import('./src/icons.js'); console.log(JSON.stringify(ICONS));"],
+        ['node', '--input-type=module', '-e', "const { ICONS } = await import('./src/kinds/icons.js'); console.log(JSON.stringify(ICONS));"],
         cwd=ROOT, check=True, capture_output=True, text=True,
     )
     icons = json.loads(listed.stdout)
     drawings = sorted(path.stem for path in (ROOT / 'assets' / 'icons').glob('*.svg'))
     if drawings != sorted(icons):
-        sys.exit(f'assets/icons and src/icons.js name different icons: {drawings} {sorted(icons)}')
+        sys.exit(f'assets/icons and src/kinds/icons.js name different icons: {drawings} {sorted(icons)}')
 
     names = ['.notdef', *icons]
     glyphs = {'.notdef': TTGlyphPen(None).glyph()}

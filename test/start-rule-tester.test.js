@@ -5,8 +5,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { rulesId } from '../src/rules-id.js';
+import { main } from '../src/cli/cli.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import live, { control, liveKind, resetControl } from './fixtures/kind-live.js';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { KINDS } from '../src/kinds/index.js';
-import { PROJECT_KEY, sessionDir, withProject } from '../src/paths.js';
-import { callTool } from '../src/tools.js';
+import { PROJECT_KEY, sessionDir, withProject } from '../src/inventory/paths.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, makeWorld, registerRun, waitFor,
 } from './start-helpers.js';

@@ -5,7 +5,7 @@ import {
   ASK_REUSE_MS, clusterDown, clusterForwards, forwardsAgain, notOpen, openMayAsk, ownClusterDown, placesThrough,
   routeMasters,
 } from '../src/kinds/kubernetes/routes.js';
-import { clusterHost } from '../src/portforward.js';
+import { clusterHost } from '../src/ports/portforward.js';
 import { FORWARD_START_MS } from '../src/kinds/kubernetes/forward.js';
 
 // The proxies of the forwards of the clusters of one start, with a stand-in for the proxy, its health and its streams,

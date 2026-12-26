@@ -29,7 +29,7 @@ const CHECK_KINDS = Object.freeze({
   rows: Object.freeze([...KIND_ROWS, ['sqlite', 'sqlt', 'a SQLite file'], ['oracle', 'ora', 'Oracle'], ...KIND_ROWS_AFTER, ['cassandra', 'cass', 'Cassandra'], ['mcp', 'mcp', 'an MCP server'], ['mssql', 'ms', 'SQL Server']].map(([name, label, what]) => kind(name, label, what))),
 });
 
-// The fields of a log format (the same as the fields of src/log-format.js) and the word json.
+// The fields of a log format (the same as the fields of src/log/log-format.js) and the word json.
 const FORMATS = Object.freeze({
   fields: Object.freeze(['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command']),
   word: 'json',

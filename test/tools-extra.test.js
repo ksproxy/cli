@@ -6,10 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   callTool, scrubOutput, targetState,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
-import { writeSession } from '../src/session.js';
+import { writeSession } from '../src/server/session.js';
 import { KINDS } from '../src/kinds/index.js';
 import { tempDir } from './temp.js';
 

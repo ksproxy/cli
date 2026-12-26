@@ -2,9 +2,9 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { PROJECT_KEY, withProject } from '../src/paths.js';
-import { callTool } from '../src/tools.js';
+import { main } from '../src/cli/cli.js';
+import { PROJECT_KEY, withProject } from '../src/inventory/paths.js';
+import { callTool } from '../src/server/tools.js';
 import { FOLDER_HOLDS_PROTECTED as HOLDS } from '../src/kinds/local/folder.js';
 import { caOf, fakeTls } from './trust-helpers.js';
 import {

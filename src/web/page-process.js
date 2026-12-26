@@ -7,7 +7,7 @@ import { startPage } from './server.js';
 import { makeState } from './state.js';
 import { lineSplitter, parseLine } from './process.js';
 import { makeTestAsker } from './tester-route.js';
-import { IN_PROGRAM } from '../self.js';
+import { IN_PROGRAM } from '../cli/self.js';
 
 // The code that runs inside the page process of ksproxy start --view (src/web/main.js calls runPage). It reads the lines
 // that start sends on standard input, starts the page server with a new key, and writes its address once on standard

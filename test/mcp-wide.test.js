@@ -7,18 +7,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mcp, { connectors, limits, refusedText } from '../src/kinds/mcp/index.js';
 import { discover } from '../src/kinds/mcp/discover.js';
-import { InventoryError, validateInventory } from '../src/inventory.js';
-import { callTool } from '../src/tools.js';
-import { askControl } from '../src/control.js';
-import { controlSocketPath } from '../src/paths.js';
-import { main } from '../src/cli.js';
-import { start as startSession } from '../src/start.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
+import { callTool } from '../src/server/tools.js';
+import { askControl } from '../src/server/control.js';
+import { controlSocketPath } from '../src/inventory/paths.js';
+import { main } from '../src/cli/cli.js';
+import { start as startSession } from '../src/start/start.js';
 import { loopbackFetch, playUser, startAuthStandIn, startHttpStandIn } from './fixtures/mcp-server.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, registerRun, stopWith, waitFor,
 } from './start-helpers.js';
 import { openingsOf } from './start-rows.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 
 // Task 3 of the wide support: headers and secretHeaders of a remote MCP server. They go to the address of the server
 // only, never to an address of a login, a redirect or the browser, and no secret of them is shown anywhere.

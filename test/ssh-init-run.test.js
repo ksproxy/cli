@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { run } from '../src/exec.js';
+import { run } from '../src/server/exec.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import { checkInitRuns, initCheckArgs } from '../src/kinds/ssh/init.js';
 import { tempDir } from './temp.js';

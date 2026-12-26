@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { main } from '../src/cli.js';
-import { askControl } from '../src/control.js';
+import { main } from '../src/cli/cli.js';
+import { askControl } from '../src/server/control.js';
 import { KINDS } from '../src/kinds/index.js';
 import {
   resetSteer, startService, steer, tunnelledKind,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 
 const LOCAL = { name: 'infra', cwd: '/srv/infra', allow: ['git status'] };
 const withProtect = (protect) => ({ local: [{ ...LOCAL, protect }] });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SYSTEM_TEXT, askModel, buildRequest, judge, parseAnswer,
-} from '../src/review.js';
+} from '../src/rules/review.js';
 
 const reviewer = { name: 'r', baseUrl: 'https://api.example.com/v1/', model: 'm-1', keyEnv: 'K', timeoutSeconds: 1, maxCalls: 5 };
 const review = { reviewer: 'r', policy: 'read only', accept: ['sure'] };

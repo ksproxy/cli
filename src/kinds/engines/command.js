@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { minimalEnv, run } from '../../exec.js';
-import { ensureDir, stateDir } from '../../paths.js';
+import { minimalEnv, run } from '../../server/exec.js';
+import { ensureDir, stateDir } from '../../inventory/paths.js';
 
 // The command engine runs one client program for a brokered kind: no shell, an empty private working folder, a
 // small environment with the entries the kind gives, and a stop at the output limit.

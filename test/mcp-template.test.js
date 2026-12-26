@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { main } from '../src/cli.js';
-import { BIN_PATH } from '../src/start.js';
-import { PROJECT_KEY, PROJECT_RULE } from '../src/paths.js';
+import { main } from '../src/cli/cli.js';
+import { BIN_PATH } from '../src/start/start.js';
+import { PROJECT_KEY, PROJECT_RULE } from '../src/inventory/paths.js';
 import { fakeProcess } from './start-helpers.js';
 
 const WORDS = `${process.execPath} --disable-sigusr1 ${BIN_PATH} mcp`;

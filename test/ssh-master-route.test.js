@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   closeMaster, closeStaleSockets, openMaster, routeMasterStderr,
 } from '../src/kinds/ssh/master.js';
-import { run } from '../src/exec.js';
+import { run } from '../src/server/exec.js';
 import { tempDir } from './temp.js';
 
 const fakeSsh = fileURLToPath(new URL('./fixtures/fake-ssh.js', import.meta.url));

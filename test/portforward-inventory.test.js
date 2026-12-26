@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import util from 'node:util';
 import {
   InventoryError, routeKeyFiles, tunnelRoute, validateInventory as validate,
-} from '../src/inventory.js';
+} from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import {
   BAD_CLUSTER_TO, clusterTo, forwardCluster, forwardOfTarget, forwardWarnings, forwardsOf, newClusterFiles, newClusters,
-} from '../src/portforward.js';
+} from '../src/ports/portforward.js';
 import { sharedMasters } from '../src/kinds/engines/tunnel.js';
 import mysql from '../src/kinds/mysql/index.js';
 import postgres from '../src/kinds/postgres/index.js';

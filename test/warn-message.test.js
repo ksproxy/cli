@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { main } from '../src/cli.js';
-import { clipEntry } from '../src/audit.js';
+import { main } from '../src/cli/cli.js';
+import { clipEntry } from '../src/log/audit.js';
 import { entryAt, firstRead, placeText } from '../src/web/read.js';
 import { cleanupAll, fakeProcess, makeWorld, waitFor } from './start-helpers.js';
 

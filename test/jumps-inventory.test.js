@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InventoryError, validateInventory } from '../src/inventory.js';
+import { InventoryError, validateInventory } from '../src/inventory/inventory.js';
 
 const SSH = { name: 'app1', host: 'bastion1', allow: ['uptime'] };
 const withJumps = (jumps, extra = {}) => ({ ssh: [{ ...SSH, jumps, ...extra }] });

@@ -4,12 +4,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { InventoryError } from '../src/checks.js';
+import { InventoryError } from '../src/inventory/checks.js';
 import {
   endPrograms, programsBelow, run, signalEach,
-} from '../src/exec.js';
-import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, UNUSABLE_VALUE, valueOf } from '../src/secret-command.js';
-import { checkSource, secretSources } from '../src/secret-sources.js';
+} from '../src/server/exec.js';
+import { SECRET_COMMAND_MS, SECRET_MAX_BYTES, UNUSABLE_VALUE, valueOf } from '../src/secrets/secret-command.js';
+import { checkSource, secretSources } from '../src/secrets/secret-sources.js';
 import { tempDir } from './temp.js';
 
 // The source objects of the inventory, { from, key } and { from, args }: their form (checkSource), and their values

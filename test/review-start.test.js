@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { callTool } from '../src/tools.js';
-import { askReview, startReviewServer } from '../src/review.js';
+import { callTool } from '../src/server/tools.js';
+import { askReview, startReviewServer } from '../src/rules/review.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, stopWith, waitFor, withoutOldFields,
 } from './start-helpers.js';

@@ -4,11 +4,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { authProblem } from '../src/kinds/engines/http.js';
-import { secretSources } from '../src/secret-sources.js';
-import { sizeOf } from '../src/secrets-cli.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { secretSources } from '../src/secrets/secret-sources.js';
+import { sizeOf } from '../src/secrets/secrets-cli.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import { tempDir } from './temp.js';
 import { fakeProcess } from './start-helpers.js';
 

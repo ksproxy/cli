@@ -8,13 +8,13 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { connectors, limits } from '../src/kinds/mcp/index.js';
-import { main } from '../src/cli.js';
-import { startControlServer } from '../src/control.js';
-import { controlSocketPath, withProject } from '../src/paths.js';
-import { start } from '../src/start.js';
-import { makeTerminal } from '../src/terminal.js';
-import { callTool } from '../src/tools.js';
-import { vaultAccess } from '../src/vault-access.js';
+import { main } from '../src/cli/cli.js';
+import { startControlServer } from '../src/server/control.js';
+import { controlSocketPath, withProject } from '../src/inventory/paths.js';
+import { start } from '../src/start/start.js';
+import { makeTerminal } from '../src/cli/terminal.js';
+import { callTool } from '../src/server/tools.js';
+import { vaultAccess } from '../src/secrets/vault-access.js';
 import {
   loopbackFetch, startAuthStandIn, startHttpStandIn, playUser,
 } from './fixtures/mcp-server.js';

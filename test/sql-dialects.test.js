@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AllowError } from '../src/allowlist.js';
+import { AllowError } from '../src/rules/allowlist.js';
 import {
   CAPITALS_WARNING, CQLSH_LINE_WORDS, NUMBER_NAME_WARNING, ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, SQLCMD_COMMANDS, forUpdateAt, inlineRoutineAt, matchStatementRule, namedStatementWords, patternCapitals, patternNumberName, plainName,
   TSQL_STATEMENT_PAIRS, TSQL_STATEMENT_WORDS, firstInBrackets, readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, tsqlStatementsAt, valueLength, wordStarts,

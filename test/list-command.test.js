@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main, takeProject } from '../src/cli.js';
+import { main, takeProject } from '../src/cli/cli.js';
 import { kindByKey } from '../src/kinds/index.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';

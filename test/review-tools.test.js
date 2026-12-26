@@ -6,11 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   callTool, reviewRoute, reviewWordsProblem,
-} from '../src/tools.js';
+} from '../src/server/tools.js';
 import sshKind from '../src/kinds/ssh/index.js';
 import kubernetesKind from '../src/kinds/kubernetes/index.js';
 import { READ_VERBS } from '../src/kinds/kubernetes/cluster.js';
-import { writeSession } from '../src/session.js';
+import { writeSession } from '../src/server/session.js';
 import { tempDir } from './temp.js';
 
 const decideSsh = sshKind.decide;

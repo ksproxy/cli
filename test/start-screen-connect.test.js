@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectLines } from '../src/start-screen/connect.js';
+import { connectLines } from '../src/start/screen/connect.js';
 
 // The lines of the box of the key a: what a browser and an agent need to connect to this start.
 

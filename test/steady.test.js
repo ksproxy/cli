@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TOO_SLOW_SHORT } from '../src/allowlist.js';
-import { blockRefusal } from '../src/block.js';
+import { TOO_SLOW_SHORT } from '../src/rules/allowlist.js';
+import { blockRefusal } from '../src/rules/block.js';
 import { blockedCall } from '../src/kinds/mcp/rules.js';
 import { steady, tooSlow } from './steady.js';
 

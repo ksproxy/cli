@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countRules } from '../src/allowlist.js';
+import { countRules } from '../src/rules/allowlist.js';
 import { KINDS, countOf, kindByKey } from '../src/kinds/index.js';
 import './guard.js';
 

@@ -2,11 +2,11 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main } from '../src/cli/cli.js';
 import { openForwardProxy } from '../src/kinds/kubernetes/forward.js';
-import { reconnectCommand } from '../src/reconnect-cli.js';
-import { pidGone } from '../src/session.js';
-import { callTool } from '../src/tools.js';
+import { reconnectCommand } from '../src/cli/reconnect-cli.js';
+import { pidGone } from '../src/server/session.js';
+import { callTool } from '../src/server/tools.js';
 import { startService } from './fixtures/kind-tunnelled.js';
 import { respServer, simpleAnswer } from './fixtures/resp-server.js';
 import {

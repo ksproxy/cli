@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countText, exposedOf, exposeProblem, parseExpose } from '../src/expose.js';
+import { countText, exposedOf, exposeProblem, parseExpose } from '../src/server/expose.js';
 
 const entry = (text, project, kind = null, name = null) => ({
   text, project, kind, name,

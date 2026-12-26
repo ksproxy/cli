@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { InventoryError } from '../src/checks.js';
-import { validateInventory } from '../src/inventory.js';
+import { InventoryError } from '../src/inventory/checks.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import ssh from '../src/kinds/ssh/index.js';
 import { askpassServer } from '../src/kinds/ssh/askpass.js';
-import { socketDir } from '../src/paths.js';
-import { loginMemory } from '../src/start.js';
+import { socketDir } from '../src/inventory/paths.js';
+import { loginMemory } from '../src/start/start.js';
 import { tempDir } from './temp.js';
 
 // The field passwordEnv of an ssh target: its checks, secrets(), what record and the agent text leave out, and the open

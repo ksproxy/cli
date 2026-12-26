@@ -5,10 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectors, limits } from '../src/kinds/mcp/index.js';
 import { activityText } from '../src/kinds/mcp/activity.js';
-import { askControl } from '../src/control.js';
-import { controlSocketPath } from '../src/paths.js';
-import { parseLogFormat } from '../src/log-format.js';
-import { callTool } from '../src/tools.js';
+import { askControl } from '../src/server/control.js';
+import { controlSocketPath } from '../src/inventory/paths.js';
+import { parseLogFormat } from '../src/log/log-format.js';
+import { callTool } from '../src/server/tools.js';
 import { ERROR_BODY, startHttpStandIn } from './fixtures/mcp-server.js';
 import {
   cleanupAll, launch, makeWorld, ready, waitFor,

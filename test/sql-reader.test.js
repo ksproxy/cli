@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AllowError } from '../src/allowlist.js';
+import { AllowError } from '../src/rules/allowlist.js';
 import {
   LITERAL_STAR, MAX_STATEMENT_BYTES, MYSQL_CLIENT_WORDS, MODULE_HOLE_WARNING, NAME_HOLE_WARNING, REST, SQLITE_NAME_TEXT, SQLITE_RULE_NAME_WARNING, STAR_WARNING, WIDE_WARNING,
   calledFunction, calledFunctions, pairsAt,
   headWords, judgeFindings, moduleHole, namedStatementWords, nameHole, plainName, readStatement, splitRule, sqlRuleWarnings, starWarning,
 } from '../src/kinds/engines/sql.js';
 import mysql, { mysqlFindings } from '../src/kinds/mysql/index.js';
-import { validateInventory } from '../src/inventory.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 
 const pg = (text) => readStatement(text, 'postgres');
 // Whether one rule matches the words of a statement.

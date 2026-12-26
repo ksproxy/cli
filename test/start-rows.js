@@ -1,4 +1,4 @@
-import { readAuditEntries } from '../src/audit.js';
+import { readAuditEntries } from '../src/log/audit.js';
 
 // Helpers for the checks of the opening part of ksproxy start: the rows of its table, and the connection of a target,
 // which the screen no longer shows and the audit log keeps.

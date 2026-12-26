@@ -1,23 +1,23 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { PORT_KIND, rotatedLogs } from '../audit.js';
-import { NAME_RE, isObject } from '../checks.js';
-import { loadInventory, tunnelRoute } from '../inventory.js';
+import { PORT_KIND, rotatedLogs } from '../log/audit.js';
+import { NAME_RE, isObject } from '../inventory/checks.js';
+import { loadInventory, tunnelRoute } from '../inventory/inventory.js';
 import { kindByKey } from '../kinds/index.js';
 import { kindsOf, kindsOfSession, rawKinds } from '../kinds/own.js';
 import { routeAsks } from '../kinds/kubernetes/routes.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../kinds/shared.js';
-import { isCall, lineSubjects } from '../log-read.js';
+import { isCall, lineSubjects } from '../log/log-read.js';
 import {
   auditLogPath, controlSocketPath, initCommand, inventoryPath, sessionDir, withProject,
-} from '../paths.js';
-import { forwardOfTarget } from '../portforward.js';
-import { projectNames } from '../projects.js';
-import { placesOfForms, rawItems } from '../raw-inventory.js';
-import { SESSION_FILE, pidAlive } from '../session.js';
-import { clip } from '../text.js';
-import { readLimitedFile } from '../trust.js';
+} from '../inventory/paths.js';
+import { forwardOfTarget } from '../ports/portforward.js';
+import { projectNames } from '../inventory/projects.js';
+import { placesOfForms, rawItems } from '../inventory/raw-inventory.js';
+import { SESSION_FILE, pidAlive } from '../server/session.js';
+import { clip } from '../cli/text.js';
+import { readLimitedFile } from '../inventory/trust.js';
 
 // The data of the web page: what it shows, never text. No function here starts a program: whether a
 // process lives is asked with signal 0 (pidAlive), never with ps or ssh, and the control socket of a start is asked
@@ -412,7 +412,7 @@ function subjectOf(item, kinds) {
   };
 }
 
-// The targets of a session file in the order of status: lineSubjects of src/log-read.js, given only the records that
+// The targets of a session file in the order of status: lineSubjects of src/log/log-read.js, given only the records that
 // goodRecord keeps, as values of the file are never trusted. At most MAX_TARGETS, and more, the number of the others.
 function subjectsOf(session) {
   const kinds = kindsOfSession(session);

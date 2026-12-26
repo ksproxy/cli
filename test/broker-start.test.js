@@ -6,12 +6,12 @@ import path from 'node:path';
 import vault, { control } from './fixtures/kind-brokered.js';
 import { KINDS } from '../src/kinds/index.js';
 import { checkKind } from './kind-contract.js';
-import { askCall, startCallServer } from '../src/broker.js';
-import { callTool, targetState } from '../src/tools.js';
-import { main } from '../src/cli.js';
-import { writeSession } from '../src/session.js';
-import { ruleTextAt } from '../src/rules-history.js';
-import { rulesId } from '../src/rules-id.js';
+import { askCall, startCallServer } from '../src/server/broker.js';
+import { callTool, targetState } from '../src/server/tools.js';
+import { main } from '../src/cli/cli.js';
+import { writeSession } from '../src/server/session.js';
+import { ruleTextAt } from '../src/rules/rules-history.js';
+import { rulesId } from '../src/rules/rules-id.js';
 import { openingsOf, rowRe } from './start-rows.js';
 import {
   cleanupAll, fakeProcess, launch, listenerTotal, makeWorld, ready, registerRun, stopWith, waitFor,

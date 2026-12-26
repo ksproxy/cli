@@ -1,4 +1,4 @@
-// Start writes the rules history of its project (src/rules-history.js), once, after its inventory is read: every target
+// Start writes the rules history of its project (src/rules/rules-history.js), once, after its inventory is read: every target
 // of the inventory, opened or not. The id that the process deciding a call (here ksproxy mcp, for ssh and local) gives
 // its call entry is the id start wrote, and the readers find the text of the rule there. A history that cannot be
 // written is one WARN, and the start goes on.
@@ -6,12 +6,12 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readAuditEntries } from '../src/audit.js';
-import { main } from '../src/cli.js';
-import { SERVER_INFO } from '../src/mcp.js';
-import { latestRules, ruleTextAt, rulesHistoryPath } from '../src/rules-history.js';
-import { rulesId } from '../src/rules-id.js';
-import { callTool } from '../src/tools.js';
+import { readAuditEntries } from '../src/log/audit.js';
+import { main } from '../src/cli/cli.js';
+import { SERVER_INFO } from '../src/server/mcp.js';
+import { latestRules, ruleTextAt, rulesHistoryPath } from '../src/rules/rules-history.js';
+import { rulesId } from '../src/rules/rules-id.js';
+import { callTool } from '../src/server/tools.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor,
 } from './start-helpers.js';

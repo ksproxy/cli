@@ -4,7 +4,7 @@ import { getEventListeners } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { askReview, startReviewServer } from '../src/review.js';
+import { askReview, startReviewServer } from '../src/rules/review.js';
 import { tempDir } from './temp.js';
 
 const reviewer = { name: 'r', baseUrl: 'https://api.example.com/v1/', model: 'm', keyEnv: null, timeoutSeconds: 1, maxCalls: 3 };

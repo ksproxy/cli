@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   InventoryError, credentialVariables, tunnelRoute, validateInventory,
-} from '../src/inventory.js';
+} from '../src/inventory/inventory.js';
 import { KINDS } from '../src/kinds/index.js';
 import { notLookedUp, sharedMasters } from '../src/kinds/engines/tunnel.js';
 import { closeForwardProxy, openForwardProxy } from '../src/kinds/kubernetes/forward.js';
@@ -16,10 +16,10 @@ import { refusedText } from '../src/kinds/ssh/login-texts.js';
 import {
   lookedUpLogin, notNeeded, refusedByServer, savedPasswordLogin, wayOutOf,
 } from '../src/kinds/ssh/password-login.js';
-import { forwardCluster } from '../src/portforward.js';
+import { forwardCluster } from '../src/ports/portforward.js';
 import {
   clustersOf, firstServerLabel, keptValues, loginMemory, openAskpass, openFirstServers, passwordWanted,
-} from '../src/start.js';
+} from '../src/start/start.js';
 
 // The saved password of the tunnels, piece by piece: the field in the inventory, the helper functions of a login, the
 // shared connections and the proxies of the clusters with passwords, and what start keeps and asks for.

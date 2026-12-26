@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeRows, rowsOf } from '../src/start-live.js';
+import { makeRows, rowsOf } from '../src/start/start-live.js';
 import { makeStream } from './start-helpers.js';
 
 const ESC = '\u001b';

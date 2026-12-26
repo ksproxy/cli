@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import tls from 'node:tls';
-import { main } from '../src/cli.js';
-import { validateInventory } from '../src/inventory.js';
+import { main } from '../src/cli/cli.js';
+import { validateInventory } from '../src/inventory/inventory.js';
 import esKind from '../src/kinds/elasticsearch/index.js';
 import {
   connectOf, readRequest, send, tunnelConnect, urlAddress,
@@ -15,7 +15,7 @@ import { streamArgs } from '../src/kinds/engines/tunnel.js';
 import httpKind from '../src/kinds/http/index.js';
 import { hostAnswers } from '../src/kinds/http/reach.js';
 import mqKind from '../src/kinds/rabbitmq/index.js';
-import { callTool } from '../src/tools.js';
+import { callTool } from '../src/server/tools.js';
 import { selfSigned } from './fixtures/self-signed.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, stopWith, waitFor, withoutOldFields,

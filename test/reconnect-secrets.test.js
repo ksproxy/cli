@@ -9,15 +9,15 @@ import { fileURLToPath } from 'node:url';
 import { againControl, againKind } from './fixtures/kind-again.js';
 import { KINDS } from '../src/kinds/index.js';
 import { connectors } from '../src/kinds/mcp/index.js';
-import { askCall } from '../src/broker.js';
-import { main } from '../src/cli.js';
-import { askControl, startControlServer } from '../src/control.js';
-import { storeOfReconnect } from '../src/start.js';
-import { makeTerminal } from '../src/terminal.js';
-import { LOCKED_NO_TERMINAL, vaultAccess } from '../src/vault-access.js';
+import { askCall } from '../src/server/broker.js';
+import { main } from '../src/cli/cli.js';
+import { askControl, startControlServer } from '../src/server/control.js';
+import { storeOfReconnect } from '../src/start/start.js';
+import { makeTerminal } from '../src/cli/terminal.js';
+import { LOCKED_NO_TERMINAL, vaultAccess } from '../src/secrets/vault-access.js';
 import {
   auditLogPath, callSocketPath, controlSocketPath, sessionDir, withProject,
-} from '../src/paths.js';
+} from '../src/inventory/paths.js';
 import {
   cleanupAll, fakeProcess, launch, makeWorld, ready, waitFor,
 } from './start-helpers.js';
