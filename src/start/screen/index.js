@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { notSetName } from '../../secrets/secret-sources.js';
 import { sanitizeForTerminal } from '../../log/audit.js';
 import { ID_WIDTH } from '../../log/log-format.js';
+import { sayText } from '../../texts/say.js';
 import { makeRows } from '../start-live.js';
 import { moreBox, rowBox, targetBox } from './boxes.js';
 import { connectLines } from './connect.js';
@@ -29,10 +30,10 @@ function paintOf(line) {
 }
 const MAX_SECRET_BYTES = 65536;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const QUIT = 'stop ksproxy and close every target? y/n';
+const QUIT = sayText('screenStopAsk');
 const MAX_SEARCH = 200;
 // What the empty line of / says: what can be typed there.
-const SEARCH_HINT = 'text to search, or #id to go to a call';
+const SEARCH_HINT = sayText('screenSearchHint');
 const PAGE = 10;
 // A terminal sends each step of the wheel or the trackpad as the key up or down, and a swipe goes on after the fingers have
 // left. An up that comes this long after the one before it, or later, is a new move.
@@ -313,42 +314,42 @@ export function makeScreen({
     };
   }
 
-  const boxOfConnect = () => ({ title: 'Connect an agent', lines: connectLines(connection) });
+  const boxOfConnect = () => ({ title: sayText('titleConnect'), lines: connectLines(connection) });
 
   const boxOfMore = () => moreBox({ reconnect: s.focus === 'table' && state.selectedTarget() !== undefined, secret: canSecret() });
 
   const boxOfRow = (id) => () => {
     const row = state.rowOf(id);
-    return row === undefined ? { title: 'row', lines: ['this row is no longer kept'] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
+    return row === undefined ? { title: sayText('titleLine'), lines: [sayText('boxLineGone')] } : rowBox(row, { several, ruleText: registered({ project: row.project })?.ruleText });
   };
 
   // Reconnects a target through the handle of its start, as ksproxy reconnect does: the rows of it come through the log.
   function reconnect(target) {
     const reg = registered(target);
     if (reg === undefined) {
-      note('this target cannot be reconnected now');
+      note(sayText('screenNoReconnect'));
       return Promise.resolve();
     }
     const send = (message) => {
       if (typeof message.line === 'string') addLine(clean(message.line), null);
       else if (typeof message.error === 'string') addLine(clean(message.error), null);
-      else if (Object.hasOwn(message, 'wait')) addLine('waiting for the passphrase of the store', null);
+      else if (Object.hasOwn(message, 'wait')) addLine(sayText('screenWaiting'), null);
       redraw();
       return true;
     };
-    return reg.reconnect(target.name, send).catch(() => note('the reconnect failed'));
+    return reg.reconnect(target.name, send).catch(() => note(sayText('screenReconnectFailed')));
   }
 
   async function secretFlow(target) {
     const name = secretVarOf(target);
     const reg = registered(target);
     if (reg === undefined) {
-      note('this target cannot be changed now');
+      note(sayText('screenNoChange'));
       return;
     }
-    const answer = await askBottom(`${name} (typed hidden): `);
+    const answer = await askBottom(sayText('screenSecretAsk', { name }));
     if (answer.cancelled || answer.value === undefined || answer.value === '') {
-      note('nothing changed');
+      note(sayText('screenNothingChanged'));
       return;
     }
     const written = await reg.vault.write('secret', name, answer.value);
@@ -357,7 +358,7 @@ export function makeScreen({
       note(written.error);
       return;
     }
-    note(`remembered ${name}`);
+    note(sayText('screenRemembered', { name }));
     await reconnect(target);
   }
 
@@ -371,7 +372,7 @@ export function makeScreen({
     const found = earlierRows({
       env, projects: [...registry.values()], before: began, several, verbose, color: s.color,
     });
-    if (found.length === 0) note('no earlier rows in the log');
+    if (found.length === 0) note(sayText('screenNoOldLines'));
     else state.showHistory(found.map((row) => ({ ...row, text: plainOf(row.line), paint: paintOf(row.line) })));
   }
 
@@ -388,7 +389,7 @@ export function makeScreen({
     else if (key === 'r') {
       if (target.status === 'UP') {
         s.mode = {
-          type: 'confirm', bottom: ` ${target.name} is up: reconnect? y/n`, yes: () => reconnect(target),
+          type: 'confirm', bottom: ` ${sayText('screenReconnectAsk', { name: target.name })}`, yes: () => reconnect(target),
         };
       } else reconnect(target);
     } else if (key === 's' && secretVarOf(target) !== null) secretFlow(target);
@@ -444,7 +445,7 @@ export function makeScreen({
 
   function goToId(text) {
     if (text === '') return;
-    if (!state.selectIdStart(text)) note(`no row with an id that starts with ${text}`);
+    if (!state.selectIdStart(text)) note(sayText('screenNoLineId', { id: text }));
   }
 
   // A key after the #: only 0-9 and a-f, up to the characters of an id; backspace over the # is a text search again.
@@ -523,7 +524,7 @@ export function makeScreen({
         onSignal: () => stopNow(),
         onEnd: (reason) => {
           leave();
-          if (typeof reason !== 'string' || reason === 'input ended') proc.emit('SIGHUP');
+          if (typeof reason !== 'string' || reason === 'input closed') proc.emit('SIGHUP');
         },
       });
     } catch (err) {
@@ -552,7 +553,7 @@ export function makeScreen({
     // A line that a program wrote on its own (the ssh of a connection): a row of the log while the screen shows, else a line
     // on the normal screen, cleaned either way.
     say(text) {
-      const line = `ssh: ${clean(text)}`;
+      const line = sayText('screenSshLine', { line: clean(text) });
       if (showing()) {
         addLine(line, null);
         redraw();

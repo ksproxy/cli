@@ -1,5 +1,6 @@
 import { sanitizeForTerminal } from '../../log/audit.js';
 import { idOf } from '../../log/log-format.js';
+import { sayText } from '../../texts/say.js';
 
 // What the screen of ksproxy start --interactive knows and what its keys do to it: the targets of the table, the rows of the
 // log (the last KEPT_ROWS), the selection, the search and the boxes. Pure: no terminal and no timer; view.js draws it.
@@ -8,7 +9,7 @@ import { idOf } from '../../log/log-format.js';
 export const KEPT_ROWS = 5000;
 const OPENING = 'OPENING';
 // The row between the earlier rows and the rows of this run: view.js fills it to the width.
-const MARKER = { id: 'marker', marker: true, text: ' ── earlier runs above · this run below ' };
+const MARKER = { id: 'marker', marker: true, text: sayText('screenMarker') };
 const STATUS_OF = {
   target_opening: OPENING, target_reconnect: OPENING, target_up: 'UP', target_recovered: 'UP', target_skipped: 'SKIPPED', target_down: 'DOWN',
 };
@@ -26,10 +27,13 @@ export const countStatus = (targets, status) => targets.filter((target) => targe
 // The counts of the header, such as "4 targets: 3 up, 1 down".
 export function summaryOf(targets) {
   const count = (status) => countStatus(targets, status);
-  const parts = [[count('UP'), 'up'], [count('DOWN'), 'down'], [count('SKIPPED'), 'skipped'], [count('WARN'), 'with a warning'], [count(OPENING), 'opening']]
-    .filter(([number]) => number > 0).map(([number, word]) => `${number} ${word}`);
-  const total = `${targets.length} target${targets.length === 1 ? '' : 's'}`;
-  return parts.length === 0 ? total : `${total}: ${parts.join(', ')}`;
+  const parts = [
+    [count('UP'), (n) => sayText('summaryUp', { n })], [count('DOWN'), (n) => sayText('screenDown', { n })],
+    [count('SKIPPED'), (n) => sayText('summarySkipped', { n })], [count('WARN'), (n) => sayText('summaryWarned', { n })],
+    [count(OPENING), (n) => sayText('screenOpening', { n })],
+  ].filter(([number]) => number > 0).map(([number, say]) => say(number));
+  const n = targets.length;
+  return parts.length === 0 ? sayText('screenTargets', { n }) : sayText('summaryTargets', { n, parts: parts.join(', ') });
 }
 
 // A new state. label is what the header says of the project: its name, or the count of projects.
@@ -201,9 +205,9 @@ export function makeState({ label, color = false }) {
     },
     // The text of the divider under the log.
     dividerText() {
-      if (s.search.text !== '') return `search "${s.search.text}": ${counted(visible())} of ${counted(all())} lines`;
-      if (s.follow) return 'following';
-      return `paused, ${s.fresh} new line${s.fresh === 1 ? '' : 's'}`;
+      if (s.search.text !== '') return sayText('screenSearch', { text: s.search.text, shown: counted(visible()), all: counted(all()) });
+      if (s.follow) return sayText('screenFollowing');
+      return sayText('screenPaused', { n: s.fresh });
     },
     // The first row of the log to show for a window of h rows: the window follows the end while following, else keeps the
     // selection in view.

@@ -1,10 +1,13 @@
+import { SCREEN_LABELS, SCREEN_TEXTS } from './screen.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from './status.js';
 
 // Prints a text of the lists in src/texts/. A hole is {name}; {name|one|many} gives the word for one or for many, by the
 // value of name. A missing or an extra value is a mistake of the caller and throws, so that no line is printed half.
 
 const HOLE = /\{([a-zA-Z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g;
-export const TEXTS = Object.freeze({ ...STATUS_TEXTS, ...FIXED_TEXTS });
+export const TEXTS = Object.freeze({
+  ...STATUS_TEXTS, ...FIXED_TEXTS, ...SCREEN_TEXTS, ...SCREEN_LABELS,
+});
 
 export function sayText(name, values = {}) {
   if (!Object.hasOwn(TEXTS, name)) throw new Error(`no text is named ${name}`);

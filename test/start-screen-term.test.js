@@ -187,7 +187,7 @@ test('end of the input and errors of the streams end the screen', () => {
   const a = setup();
   a.screen.open(a.handlers);
   a.input.emit('end');
-  assert.deepEqual(a.told.ends, ['input ended']);
+  assert.deepEqual(a.told.ends, ['input closed']);
   cameBack(a);
   const b = setup();
   b.screen.open(b.handlers);

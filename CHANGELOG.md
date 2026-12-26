@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A reconnect logs `you asked to connect this target again` (or `this port`). `WARN the web page has ended` is `WARN the web page stopped`, a program of an earlier run is `stopped` not `ended`, and a check that `start` runs through a tunnel and that takes too long `timed out after` its seconds.
   - `start` and `expose` say `nothing chosen` in place of `nothing selected`, and the server behind a tunnel is called `server`, not `service`. One of a thing is written as one: `1 call`, `1 target`.
 
+- **Sentences on the screen of `start --interactive` are reworded;** its keys, layout and colours are not.
+  - `h` shows `old sessions`, under the line `old sessions above · this one below`.
+  - The box of `v` says `review: approved` and `this line is no longer kept`, and titles a plain line `line`.
+  - The bottom line says `no old lines in the log` and `no line id starts with "3f9"`.
+  - The box of `a` says `none; start with --view`, and `stopped` once the web page stopped.
+
 ### Fixed
 
 - Name the field of a shared secret for a port forward's cluster and a port's reconnect.

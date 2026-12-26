@@ -164,9 +164,15 @@ An example shows the word, not yet the form.
 | refusal | `<what> is refused: <why>` |
 | warning | `WARN <what>: <reason>` |
 | note | `<fact>`, or `note: <fact>` between results |
-| question | `<question>? (y/n)`, or `<name> (hidden, Enter to skip): ` |
+| question | `<question>? (y/n)`, or `<name> (hidden, Enter to skip): `; on the screen of `start --interactive`, see below |
 | status line | `<STATUS> <name>: <detail>` |
 | hint | `; run <command> to <result>` |
+
+The bottom line of the screen of `start --interactive` is one short row, cut at the width of the window. There:
+
+- **A question** ends `y/n`, with no brackets: `stop ksproxy and close every target? y/n`.
+- **The hidden question** reads `NAME (typed hidden): `.
+- **The name of a target** in its question stays bare: `web1 is up: reconnect? y/n`.
 
 Write a new text as on the right.
 
@@ -220,13 +226,20 @@ The summary of a session counts refused calls as `denied`: that word stays too.
 
 ## The one list of texts
 
-Many texts of the log lines and the status rows are in `src/texts/status.js`, each with a name: those of the files that `test/texts.test.js` lists in `SURFACE`. The words of each kind, of `ksproxy portforward` and of `ksproxy doctor` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Many texts have a name in a list of `src/texts/`: those of the files that `test/texts.test.js` lists in `SURFACE`.
+
+| List | File | Holds |
+|---|---|---|
+| `STATUS_TEXTS`, `FIXED_TEXTS` | `src/texts/status.js` | the log lines and the status rows |
+| `SCREEN_TEXTS`, `SCREEN_LABELS` | `src/texts/screen.js` | the screen of `start --interactive`: bars, boxes, counts, questions, hints and notes; `SCREEN_LABELS` holds its titles and headings, which may start with a capital |
+
+The words of each kind, of `ksproxy portforward` and of `ksproxy doctor` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
-- A line of the table above that is never changed stands in `FIXED_TEXTS`, the others in `STATUS_TEXTS`.
+- A line of the table above that is never changed stands in `FIXED_TEXTS`; the others in the list of their surface.
 
-`test/texts.test.js` fails when a file of these lines writes a text of its own, when an entry is not used, and when an entry has a capital first letter, a full stop at its end or a backtick. It does not see a text of one word: an entry of one word is for a reviewer to check.
+`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS`), a full stop at its end or a backtick. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
 ## How the test holds this
 
@@ -284,6 +297,7 @@ Also the `denied` count in the summary of a session.
 | `blocking command`, alone | what redis calls a command that waits for data |
 | `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a session |
 | `Web page: <address>   (only on this machine, ends with this start)`, the whole line | scripts wait for it |
+| `q quit` | the word beside the key `q` on the keys bar of the screen |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

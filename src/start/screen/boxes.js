@@ -1,5 +1,6 @@
 import { logFields, ruleShown, sanitizeForTerminal } from '../../log/audit.js';
 import { idOf } from '../../log/log-format.js';
+import { sayText } from '../../texts/say.js';
 import { fieldsOf, rulesOf } from '../../web/fields.js';
 
 // The text of the boxes of the screen of ksproxy start --interactive, as lines { title, lines }: the box of a row of the
@@ -7,7 +8,6 @@ import { fieldsOf, rulesOf } from '../../web/fields.js';
 // a call (the log does not keep it), never a connection and never a secret.
 
 const clean = (text) => sanitizeForTerminal(String(text ?? ''));
-const bytes = (value) => (Number.isFinite(value) ? `${value}B` : null);
 
 // "name: value" lines, empty values left out.
 const field = (name, value) => (value === null || value === undefined || value === '' ? [] : [`${name}: ${clean(value)}`]);
@@ -25,29 +25,32 @@ export function rowBox(row, { several = false, ruleText } = {}) {
   });
   // An earlier row of the key h says its date, as its line does.
   const when = row.earlier === true ? `${fields?.date} ${fields?.time}` : fields?.time;
-  const title = fields === null ? 'row' : `${idOf(row.entry)}  ${when}  ${fields.kind}  ${fields.name}`.trim();
+  const title = fields === null ? sayText('titleLine') : `${idOf(row.entry)}  ${when}  ${fields.kind}  ${fields.name}`.trim();
   const entry = row.entry;
   const isCall = entry !== undefined && (entry.event === undefined || entry.event === 'call' || entry.event === 'call_start');
   if (!isCall) {
     const text = clean(row.text).trim();
     // A row of start -v ends with the reason, unless it was cut.
     const reason = entry !== undefined && STATE_EVENTS.has(entry.event) && !text.endsWith(clean(fields.command).trim()) ? fields.command : '';
-    return { title, lines: [text, ...field('reason', reason)] };
+    return { title, lines: [text, ...field(sayText('boxReason'), reason)] };
   }
-  const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null || fields.status.startsWith('exit ') ? null : `exit ${clean(entry.exitCode)}`;
+  const exit = entry.event === 'call_start' || entry.exitCode === undefined || entry.exitCode === null || fields.status.startsWith('exit ') ? null : sayText('boxExit', { code: clean(entry.exitCode) });
   const status = [fields.status, exit, fields.duration === '' ? null : fields.duration].filter((part) => part !== null && part !== '').join(', ');
-  const review = entry.review !== null && typeof entry.review === 'object' ? clean(entry.review.reason ?? 'model approved') : null;
-  const sizes = [bytes(entry.stdoutBytes) && `out ${bytes(entry.stdoutBytes)}`, bytes(entry.stderrBytes) && `err ${bytes(entry.stderrBytes)}`].filter(Boolean).join(', ');
+  const review = entry.review !== null && typeof entry.review === 'object' ? clean(entry.review.reason ?? sayText('boxApproved')) : null;
+  const sizes = [
+    Number.isFinite(entry.stdoutBytes) && sayText('reviewStdout', { bytes: entry.stdoutBytes }),
+    Number.isFinite(entry.stderrBytes) && sayText('reviewStderr', { bytes: entry.stderrBytes }),
+  ].filter(Boolean).join(', ');
   const rule = ruleShown(entry, ruleText);
   return {
     title,
     lines: [
-      ...field('status', status),
-      ...field('command', fields.command),
-      ...field('rule', rule),
-      ...field('review', review),
-      ...field('reason', entry.decision === 'refused' ? entry.reason : null),
-      ...field('size', sizes),
+      ...field(sayText('boxStatus'), status),
+      ...field(sayText('boxCommand'), fields.command),
+      ...field(sayText('boxRule'), rule),
+      ...field(sayText('boxReview'), review),
+      ...field(sayText('boxReason'), entry.decision === 'refused' ? entry.reason : null),
+      ...field(sayText('boxSize'), sizes),
     ],
   };
 }
@@ -57,10 +60,10 @@ export function rowBox(row, { several = false, ruleText } = {}) {
 // is not known any more.
 export function targetBox(target, item) {
   const lines = [
-    ...field('status', target.status ?? 'not opened'),
-    ...field('reason', target.reason),
-    ...field('description', target.description),
-    ...field('allowed', target.count),
+    ...field(sayText('boxStatus'), target.status ?? sayText('boxNotOpened')),
+    ...field(sayText('boxReason'), target.reason),
+    ...field(sayText('boxDescription'), target.description),
+    ...field(sayText('boxAllowed'), target.count),
   ];
   if (item !== null) {
     for (const { name, value } of fieldsOf({ ...item, forward: undefined })) {
@@ -68,8 +71,8 @@ export function targetBox(target, item) {
     }
     const rules = rulesOf({ ...item, forward: undefined });
     if (rules !== null) {
-      lines.push('', 'allow:', ...rules.allow.map((rule) => `  ${clean(rule)}`));
-      lines.push('block:', ...(rules.block.length === 0 ? ['  none'] : rules.block.map((rule) => `  ${clean(rule)}`)));
+      lines.push('', sayText('boxAllow'), ...rules.allow.map((rule) => `  ${clean(rule)}`));
+      lines.push(sayText('boxBlock'), ...(rules.block.length === 0 ? [`  ${sayText('boxNone')}`] : rules.block.map((rule) => `  ${clean(rule)}`)));
     }
   }
   return { title: `${clean(target.kind)}  ${clean(target.name)}`, lines };
@@ -80,13 +83,13 @@ export function targetBox(target, item) {
 // that it waits for a secret that can be typed.
 export function moreBox({ reconnect, secret }) {
   const shown = [
-    ['h', 'history', 'earlier runs'],
-    ['a', 'agent', 'connect an agent'],
-    ...(reconnect ? [['r', 'reconnect', 'the selected target']] : []),
-    ...(secret ? [['s', 'secret', 'type the missing secret']] : []),
+    ['h', sayText('moreHistory'), sayText('moreHistoryWhat')],
+    ['a', sayText('moreAgent'), sayText('moreAgentWhat')],
+    ...(reconnect ? [['r', sayText('moreReconnect'), sayText('moreReconnectWhat')]] : []),
+    ...(secret ? [['s', sayText('moreSecret'), sayText('moreSecretWhat')]] : []),
   ];
   return {
-    title: 'more',
+    title: sayText('titleMore'),
     keys: shown.map(([key]) => key),
     lines: shown.map(([key, name, what]) => `${key}  ${name.padEnd(11)}${what}`),
   };

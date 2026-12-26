@@ -312,9 +312,9 @@ test('/# goes to the newest row whose id starts with the characters typed, and s
   world.key('/', '#', '3', 'f', '9', 'a', '1', 'enter');
   assert.match(selectedLine(world), /f9a1c0b .*uptime/);
   world.key('/', '#', '4', 'enter');
-  assert.ok(world.text().includes('no row with an id that starts with 4'));
+  assert.ok(world.text().includes('no line id starts with "4"'));
   world.key('/', '#', '3', 'f', '9', 'a', '2', 'enter');
-  assert.ok(world.text().includes('no row with an id that starts with 3f9a2'));
+  assert.ok(world.text().includes('no line id starts with "3f9a2"'));
   // Esc leaves, and Enter on # alone does nothing.
   world.key('/', '#', '8', 'esc');
   assert.ok(world.text().includes('v view  / search'));
@@ -404,7 +404,7 @@ test('the log keeps the last 5000 rows: the id of a row that is gone is not foun
   const hex = (n) => `${n.toString(16).padStart(8, '0')}00000000`;
   for (let id = 1; id <= 5002; id += 1) world.row(id, call({ callId: hex(id) }), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
   world.key('/', '#', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
-  assert.ok(world.text().includes('no row with an id that starts with 00000001'));
+  assert.ok(world.text().includes('no line id starts with "00000001"'));
   world.key('/', '#', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
   assert.ok(world.text().includes('paused'));
 });
@@ -453,7 +453,7 @@ test('v on a row that is no longer kept says so; v on an empty log does nothing'
   world.screen.state.s.rows.length = 0;
   world.clock.flush();
   world.key('down');
-  assert.ok(world.text().includes('this row is no longer kept'));
+  assert.ok(world.text().includes('this line is no longer kept'));
 });
 
 test('v on a target opens its box: the status and reason, never a connection', () => {
@@ -603,7 +603,7 @@ test('the terminal ends on its own: the screen closes and start is told, but for
   const first = fixture({ targets: TARGETS });
   first.proc.on('SIGHUP', () => stops.push('input'));
   ready(first);
-  first.term.handlers.onEnd('input ended');
+  first.term.handlers.onEnd('input closed');
   const second = fixture({ targets: TARGETS });
   second.proc.on('SIGHUP', () => stops.push('error'));
   ready(second);
@@ -1055,12 +1055,12 @@ test('a is a letter where text is typed, and nothing in a box of v or a question
   assert.ok(!world.text().includes('Connect an agent'));
 });
 
-test('the box of a: the page that ends while it is open says ended there', () => {
+test('the box of a: the page that ends while it is open says stopped there', () => {
   const world = connectWorld();
   world.key('a');
   world.screen.connect({ web: 'ended' });
   world.clock.flush();
-  assert.equal(boxBody(world)[1], '  ended');
+  assert.equal(boxBody(world)[1], '  stopped');
 });
 
 test('the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped', () => {
@@ -1132,7 +1132,7 @@ const moreWorld = (options = {}) => {
   return world;
 };
 const boxed = (world) => boxRows(world).map((line) => line.trim());
-const HISTORY = 'h  history    earlier runs';
+const HISTORY = 'h  history    old sessions';
 const AGENT = 'a  agent      connect an agent';
 const RECONNECT = 'r  reconnect  the selected target';
 const SECRET = 's  secret     type the missing secret';
@@ -1149,7 +1149,7 @@ test('? in the log opens the box more in the middle, dimmed behind, with h and a
     world.key('?');
     assert.deepEqual(boxRows(world).map((line) => /[╭│╰].*[╮│╯]/.exec(line)[0]), [
       `╭─ more ${'─'.repeat(25)}╮`,
-      '│ h  history    earlier runs     │',
+      '│ h  history    old sessions     │',
       '│ a  agent      connect an agent │',
       `╰─ ? or Esc close ${'─'.repeat(15)}╯`,
     ]);
@@ -1211,7 +1211,7 @@ test('h, a and r in the box of ? close it and do what the key does from the scre
   assert.ok(boxRows(world)[0].includes('╭─ more '));
   world.key('h');
   assert.ok(!world.text().includes('╭'));
-  assert.ok(world.text().includes('no earlier rows in the log'));
+  assert.ok(world.text().includes('no old lines in the log'));
   world.key('?', 'a');
   assert.ok(boxRows(world)[0].includes('Connect an agent'));
   world.key('a', 'tab', '?', 'r');
@@ -1280,7 +1280,7 @@ test('the box of ? in a small window: smaller, its lines cut with …, scrolled 
   const world = moreWorld();
   world.key('?');
   size(world, 24, 16);
-  assert.deepEqual(boxBody(world), ['h  history    earli…', 'a  agent      conne…']);
+  assert.deepEqual(boxBody(world), ['h  history    old s…', 'a  agent      conne…']);
   assert.equal(placesIn(boxRows(world)[0]), 24);
   size(world, 80, 5);
   assert.ok(boxRows(world)[0].includes(' 1-1 of 2 '));

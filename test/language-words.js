@@ -55,6 +55,11 @@ export const ALLOWED = Object.freeze([
     reason: 'words of a database client, of SQL or of redis, in capitals as written',
   },
   { id: 'redisBlocking', pattern: /^blocking command$/g, reason: 'what redis calls a command that waits for data' },
+  {
+    id: 'quitKey',
+    pattern: /\bq quit\b/g,
+    reason: 'the word beside the key q on the keys bar of the screen: the owner keeps it, as q is the key of quit',
+  },
 ]);
 
 // A whole file whose strings are a program for another tool.

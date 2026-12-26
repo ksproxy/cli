@@ -32,6 +32,7 @@ How to read the diagrams:
 - [src/rules/rules-history.js](#srcrulesrules-historyjs)
 - [src/rules/rule-tester.js](#srcrulesrule-testerjs)
 - [src/texts/say.js](#srctextssayjs)
+- [src/texts/screen.js](#srctextsscreenjs)
 - [src/texts/status.js](#srctextsstatusjs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
@@ -2536,11 +2537,11 @@ flowchart TD
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`, the two lists of `src/texts/status.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`, the two lists of `src/texts/status.js` and the two of `src/texts/screen.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
-    A["sayText of a name and the values"] --> B{"an entry of STATUS_TEXTS or FIXED_TEXTS?"}
+    A["sayText of a name and the values"] --> B{"an entry of one of the four lists?"}
     B -->|"no"| X["throw: no text is named so"]
     B -->|"yes"| C["fill each hole from the left"]
     C --> D{"a value for the hole?"}
@@ -2552,6 +2553,19 @@ flowchart TD
     G --> H
     H -->|"yes"| Z["throw: the text has no such hole"]
     H -->|"no"| I["the text"]
+```
+
+## src/texts/screen.js
+
+The texts of the screen of `start --interactive`, in two frozen lists by name. `SCREEN_TEXTS` holds its keys bars with their short forms, counts, box lines, questions, hints and notes. `SCREEN_LABELS` holds the titles and headings of its boxes, which may start with a capital letter. An entry holds words only: the padding, the cut and the colour are of the screen. The column names of the table and the counts that `start` prints too stand in `src/texts/status.js`.
+
+```mermaid
+flowchart LR
+    S["SCREEN_TEXTS"] --> T["sayText of src/texts/say.js"]
+    L["SCREEN_LABELS"] --> T
+    T --> V["view.js and state.js: bars, header, counts"]
+    T --> B["boxes.js and connect.js: the boxes"]
+    T --> I["index.js: questions, hints and notes"]
 ```
 
 ## src/texts/status.js
@@ -13272,7 +13286,7 @@ flowchart TD
     S7 -->|"no"| S9["the text of the search, which filters the log"]
 ```
 
-The box to connect holds the address of the web page, so it is no part of the state or of a row: it is a box of the key `a`, whose lines `connectLines` of `src/start/screen/connect.js` makes again at each draw, so that a page that ends while it is open shows as `ended`. It shows no token.
+The box to connect holds the address of the web page, so it is no part of the state or of a row: it is a box of the key `a`, whose lines `connectLines` of `src/start/screen/connect.js` makes again at each draw, so that a page that ends while it is open shows as `stopped`. It shows no token.
 
 ```mermaid
 flowchart TD
@@ -13370,7 +13384,7 @@ flowchart TD
     H2 -->|"yes"| H3["hideHistory: a selection on an earlier row or on the marker goes back to what it was"]
     H2 -->|"no"| H4["earlierRows: for each project lastRows, then merged by time, the newest 500"]
     H4 --> H5{"any row?"}
-    H5 -->|"no"| H6["note: no earlier rows in the log"]
+    H5 -->|"no"| H6["note: no old lines in the log"]
     H5 -->|"yes"| H7["showHistory: above the marker line, which is selected in the middle of the log"]
 ```
 
@@ -13378,7 +13392,7 @@ flowchart TD
 
 `paintWord` writes the status word of a cut row or of a row of the table, or a key of the keys bar, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
-The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`, with the signs of a bar in the last column when it is given one, its columns as wide as the longest text of the whole list; `listSize` the rows of targets that the list shows, at most 10 and at most half of the rows; `boxOver` puts a box over the screen, and `boxInner` (the places of the text of the box of `v`), `boxRoom` (the rows of the text of a box, at most 15) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `popupWidth` is the width of a box whose lines are not wrapped, as the longest line needs, at least 100 for the box of `a` and no least for that of `?`, up to the window; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE` and `BAR_LOG` are the keys bars (the keys `h`, `a`, `r` and `s` are not in them: the box of `?` names them) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words, and `tab` without `switch` where the short form does not fit either. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `kindCell` (the KIND of a row of the list: the icon from `GLYPHS`, which holds the `glyph` of each kind by its label and `PORT_GLYPH`, one blank that a wide drawing may cover, a space and the label; three blanks before the label of a kind without an icon), `listDivider` (the line under the list: the range of a list that scrolls, then the counts of up and down from `countStatus`, green and red with colour when above 0; a narrow window loses the up count first, then the range), `hinted` (the bottom line of an input with its hint), `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, `scrollBar` (the `█` and `░` of the bar of a box or of the list), and of the box `closeKeys` and `scrollKeys`, the words for the keys of the box that a key closes, `boxWidth`, `boxFits` (whether the screen is large enough for a box), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`, with the signs of a bar in the last column when it is given one, its columns as wide as the longest text of the whole list; `listSize` the rows of targets that the list shows, at most 10 and at most half of the rows; `boxOver` puts a box over the screen, and `boxInner` (the places of the text of the box of `v`), `boxRoom` (the rows of the text of a box, at most 15) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `popupWidth` is the width of a box whose lines are not wrapped, as the longest line needs, at least 100 for the box of `a` and no least for that of `?`, up to the window; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE` and `BAR_LOG` are the keys bars (the keys `h`, `a`, `r` and `s` are not in them: the box of `?` names them) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets the first short form that fits, else the last: every key, with fewer words, and `tab` without `switch` in the last one. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `kindCell` (the KIND of a row of the list: the icon from `GLYPHS`, which holds the `glyph` of each kind by its label and `PORT_GLYPH`, one blank that a wide drawing may cover, a space and the label; three blanks before the label of a kind without an icon), `listDivider` (the line under the list: the range of a list that scrolls, then the counts of up and down from `countStatus`, green and red with colour when above 0; a narrow window loses the up count first, then the range), `hinted` (the bottom line of an input with its hint), `keyBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, `scrollBar` (the `█` and `░` of the bar of a box or of the list), and of the box `closeKeys` and `scrollKeys`, the words for the keys of the box that a key closes, `boxWidth`, `boxFits` (whether the screen is large enough for a box), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
 
 ```mermaid
 flowchart TD
@@ -13395,7 +13409,7 @@ flowchart TD
     L6 --> L7["the divider text at the right"]
     L7 --> L8{"a question, an input or a note for the bottom line?"}
     L8 -->|"yes"| L9["that text, cut to the width, plain; the hint of an input behind it, dim with colour"]
-    L8 -->|"no"| L10["the keys bar of the open box, else of the focus: its short form when the whole does not fit, cut to the width"]
+    L8 -->|"no"| L10["the keys bar of the open box, else of the focus: a short form when the whole does not fit, cut to the width"]
     L10 --> L11{"colour?"}
     L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]
     X1["boxOver of the base, a box and the size"] --> X0{"at least 20 columns and 5 rows?"}
@@ -13407,7 +13421,7 @@ flowchart TD
 
 ## src/start/screen/boxes.js
 
-The boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. `moreBox` is the box of the key `?`: a line each for `h` and `a`, for `r` when a target of the table is selected, and for `s` when that target waits for a secret that can be typed; `keys` are those of its lines. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+The boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason or `approved`, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. `moreBox` is the box of the key `?`: a line each for `h` and `a`, for `r` when a target of the table is selected, and for `s` when that target waits for a secret that can be typed; `keys` are those of its lines. The helpers are private: `clean` and `field`, which leaves out an empty value.
 
 ```mermaid
 flowchart TD
@@ -13468,11 +13482,11 @@ flowchart TD
 
 ## src/start/screen/connect.js
 
-The lines of the box to connect, which the key `a` of the screen opens. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, the command for an agent on this machine, and `serves`, the flags of `expose` for the projects of this start. It gives the lines of three parts, each label on a line of its own with its value indented under it, so that a value is copied alone; `in a second terminal` has a line of its own under the `expose` command. None holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/server/listener-lines.js` prints when a token is made.
+The lines of the box to connect, which the key `a` of the screen opens. `connectLines` takes the address of the web page, the word `ended` once that page has ended by itself (shown as `stopped`) or null without `--view`, the command for an agent on this machine, and `serves`, the flags of `expose` for the projects of this start. It gives the lines of three parts, each label on a line of its own with its value indented under it, so that a value is copied alone; `in a second terminal` has a line of its own under the `expose` command. None holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/server/listener-lines.js` prints when a token is made.
 
 ```mermaid
 flowchart TD
-    C1["connectLines of web, local and serves"] --> C2["Web page: the address or ended, or none (start with --view)"]
+    C1["connectLines of web, local and serves"] --> C2["Web page: the address or stopped, or none; start with --view"]
     C2 --> C3["This machine: the command of connectCommand"]
     C3 --> C4["Other machines: ksproxy expose FLAGS --listen HOST:PORT, then in a second terminal, FLAGS as serves says"]
 ```

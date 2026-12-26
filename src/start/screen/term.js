@@ -125,7 +125,7 @@ export function makeTerm({
     give(read.keys);
     if (state === 'full' && keys.pending !== '') escTimer = clock.setTimeout(flushEsc, ESC_WAIT_MS);
   };
-  const onInputEnd = () => end('input ended');
+  const onInputEnd = () => end('input closed');
   const onStreamError = (err) => end(err);
   const onResize = () => {
     drawn = [];

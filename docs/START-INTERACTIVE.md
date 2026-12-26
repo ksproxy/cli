@@ -8,7 +8,7 @@ One full screen for a running `ksproxy start`: its targets, its log with the id 
 - [The icons](#the-icons)
 - [Keys in the table](#keys-in-the-table)
 - [Keys in the log](#keys-in-the-log)
-- [Earlier runs](#earlier-runs)
+- [Old sessions](#old-sessions)
 - [The box](#the-box)
 - [The box to connect](#the-box-to-connect)
 - [The box of more](#the-box-of-more)
@@ -170,14 +170,14 @@ When the list cannot show every target, it scrolls, and the selection stays in v
 | `f` | Follow on or off. |
 | `v` | Open a [box](#the-box) with the selected row, or close it. |
 | `/` | Search. `/#` goes to a row by its id. |
-| `h` | Show the [earlier runs](#earlier-runs), or take them away. It works from the table too. |
+| `h` | Show the [old sessions](#old-sessions), or take them away. It works from the table too. |
 | `esc` | Clear the search. |
 
 - **Following.** Off, the view stays still and the divider counts the new rows. On, it jumps to the newest row.
 - **Scrolling.** The terminal sends the wheel and the trackpad as `↑` `↓`, and a swipe goes on for a moment. `f` or `End` ends a scroll up: the rest of it moves nothing.
 - **Search.** `/ TEXT▌` shows on the bottom line. While it is empty it says `text to search, or #id to go to a call`. The log shows only the rows that contain TEXT, in any case, as plain text. It looks over the whole row, also the part that `…` cuts off. It looks over what the row shows, so without `-v` it does not find the reason of a `DOWN` or `UP` row.
 - **In a search,** the match is highlighted and new matching rows come in live. `enter` keeps the search, so you can move and open rows in the results. `esc` clears it.
-- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no row with an id that starts with 3f9`. After `/#` you can paste an id, with or without its `#`; into the empty line of `/`, paste it with the `#`. With a search kept, clear it first (`esc`). `backspace` over the `#` is a text search again. A text search cannot start with `#`.
+- **Go to an id.** Type `#` first: `/# 3f9▌`. Then type the first characters of an id, one to 8 (`0`-`9` and `a`-`f`). `enter` selects the newest row whose id starts with them. When none does, the bottom line says `no line id starts with "3f9"`. After `/#` you can paste an id, with or without its `#`; into the empty line of `/`, paste it with the `#`. With a search kept, clear it first (`esc`). `backspace` over the `#` is a text search again. A text search cannot start with `#`.
 - **The box of a row** has the title `ID  TIME  KIND  NAME`, with no id for a row that is no call. Its lines are in the table below.
 - **A STARTED row in its box** updates when the call ends.
 - **Any other row** shows its whole text in the box.
@@ -188,13 +188,13 @@ When the list cannot show every target, it scrolls, and the selection stays in v
 | `status` | The word, the exit code and the duration. |
 | `command` | The whole command, wrapped. |
 | `rule` | The rule that allowed it, as `-v` shows it. |
-| `review` | The reason of a model review. |
+| `review` | The reason of a model review, or `approved` when it gave none. |
 | `reason` | The whole reason of a refusal. |
 | `size` | The output, as `out NB, err NB`. |
 
-## Earlier runs
+## Old sessions
 
-The log starts with the rows of this run. `h` puts the rows of earlier runs above them.
+The log starts with the rows of this session. `h` puts the rows of old sessions above them.
 
 > [!NOTE]
 > An example. Names and numbers here are made up.
@@ -203,7 +203,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
   a1b2c3d4  2026-12-22 18:40:12  ssh   web1  ok          1.2s  uptime
   9f8e7d6c  2026-12-22 18:41:03  pg    db1   DENIED            drop table t  [not on allowlist]
             2026-12-22 18:45:10  pg    db1   DOWN
->── earlier runs above · this run below ─────────────────────────────────────
+>── old sessions above · this one below ─────────────────────────────────────
             09:15:01  ssh   web1    UP
   5e6f7a8b  09:16:20  ssh   web1    ok          0.8s  df -h
 ```
@@ -215,8 +215,8 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 - **The marker line.** The selection goes to it, so `↑` and `PgUp` walk back from there. It is no call: `v` and `/#` pass it by. A search keeps it and does not count it.
 - **The other keys** work on an earlier row as on any row. The box of an earlier call shows what the log file holds. The box of every earlier row has the date in its title.
 - **New rows** of this run still arrive below, and `f` follows them.
-- **`h` again** takes the earlier rows away.
-- **No earlier rows.** A log that is missing, empty or unreadable gives `no earlier rows in the log` on the bottom line.
+- **`h` again** takes the old rows away.
+- **No old rows.** A log that is missing, empty or unreadable gives `no old lines in the log` on the bottom line.
 
 ## The box
 
@@ -287,7 +287,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 | `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
 
 - **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
-- **Without `--view`** the web page says `none (start with --view)`. Once the web page stopped by itself, it says `ended`.
+- **Without `--view`** the web page says `none; start with --view`. Once the web page stopped by itself, it says `stopped`.
 - **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
 - **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
 - **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is 100 columns wide, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.
@@ -305,7 +305,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 
 ```
 ╭─ more ────────────────────────────╮
-│ h  history    earlier runs        │
+│ h  history    old sessions        │
 │ a  agent      connect an agent    │
 │ r  reconnect  the selected target │
 ╰─ ? or Esc close ──────────────────╯
@@ -313,7 +313,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 
 | Line | What the key does | When it shows |
 |---|---|---|
-| `h  history` | Shows the [earlier runs](#earlier-runs), or takes them away. | Always. |
+| `h  history` | Shows the [old sessions](#old-sessions), or takes them away. | Always. |
 | `a  agent` | Opens the [box to connect](#the-box-to-connect). | Always. |
 | `r  reconnect` | Reconnects the selected target. | A target of the table is selected. |
 | `s  secret` | Asks for the missing secret: `type the missing secret`. | The selected target is `SKIPPED` for a missing secret that you can type. |

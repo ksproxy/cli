@@ -103,7 +103,7 @@ function world({
   return api;
 }
 
-const MARK = (columns) => ` ── earlier runs above · this run below ${'─'.repeat(columns)}`.slice(0, columns);
+const MARK = (columns) => ` ── old sessions above · this one below ${'─'.repeat(columns)}`.slice(0, columns);
 const OLD = [
   call(at(22, 18, 40, 12), { callId: 'a1b2c3d400000000' }),
   call(at(22, 18, 41, 3), {
@@ -267,7 +267,7 @@ test('/# goes to the id of an earlier row', () => {
 test('/# passes the marker line by: an id that no row has leaves the selection on it', () => {
   const w = two();
   w.key('h', '/', '#', 'f', 'f', 'enter');
-  assert.equal(w.bottom(), ' no row with an id that starts with ff');
+  assert.equal(w.bottom(), ' no line id starts with "ff"');
   assert.ok(w.selected().startsWith('>──'));
 });
 
@@ -307,7 +307,7 @@ for (const [name, make] of [
     w.row(1, '00000001  09:15:01  ssh   web1    ok          0.8s  df -h');
     const before = w.lines().slice(0, -1);
     w.key('h');
-    assert.equal(w.bottom(), ' no earlier rows in the log');
+    assert.equal(w.bottom(), ' no old lines in the log');
     assert.deepEqual(w.lines().slice(0, -1), before);
     w.key('down');
     assert.ok(w.bottom().includes('? more'));
@@ -521,7 +521,7 @@ test('h twice with no draw between gives the same screen', () => {
 test('after h the window moves only as the selection needs', () => {
   const w = long();
   w.key('h');
-  const mark = () => w.plain().findIndex((line) => line.includes('earlier runs above'));
+  const mark = () => w.plain().findIndex((line) => line.includes('old sessions above'));
   const line = mark();
   w.key('up', 'up');
   assert.equal(mark(), line);

@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 215;
+const CEILING = 211;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);
@@ -311,6 +311,7 @@ const EXCEPTED = {
     'a list of 1 to ${} ssh settings'],
   codeWords: ['write EXIT or QUIT here', 'a KILL here', 'DATA or INDEX DIRECTORY here', 'CONFIG GET ${}', 'CLIENT REPLY ${}'],
   redisBlocking: ['blocking command'],
+  quitKey: [' ↑↓ select  ? more  q quit', 'q quit'],
 };
 
 test('every exception is needed for each of its sentences', () => {

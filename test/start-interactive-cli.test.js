@@ -169,7 +169,7 @@ test('start -i --view of a named project: a shows the address of its page, the c
     assert.ok(!box.includes(LEAVE), 'the full screen stays');
     const later = proc.stderr.text.length;
     ended();
-    await drawnSince(proc, later, '  ended');
+    await drawnSince(proc, later, '  stopped');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);
@@ -196,7 +196,7 @@ test('start -i --all-projects --view: a shows the page of every project, and no 
     assert.ok(!box.includes('Token') && !box.includes('Bearer'), box);
     const later = proc.stderr.text.length;
     ended();
-    await drawnSince(proc, later, '  ended');
+    await drawnSince(proc, later, '  stopped');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);

@@ -11,6 +11,7 @@ import { main } from '../src/cli/cli.js';
 import { hideRoute } from '../src/ports/portforward.js';
 import { feedTally, newTally } from '../src/web/tally.js';
 import { sayText, TEXTS } from '../src/texts/say.js';
+import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
@@ -20,8 +21,10 @@ import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-// The files of the surface "log lines and status rows".
+// The files of the surfaces "log lines and status rows" and "the screen of start --interactive".
 const SURFACE = [
+  'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/state.js',
+  'src/start/screen/view.js',
   'src/log/audit.js', 'src/log/log-follow.js', 'src/log/log-format.js', 'src/log/log-read.js',
   'src/start/opening-line.js', 'src/start/start-live.js', 'src/start/start-many.js', 'src/start/start-table.js',
   'src/start/start.js', 'src/start/started.js',
@@ -92,7 +95,7 @@ test('every text of the files of the surface comes from src/texts/, but for thos
     }
   }
   const listed = Object.values(NOT_IN_THE_LIST).flat().map(key);
-  assert.deepEqual([...found].filter((one) => !listed.includes(one)), [], 'write the text in src/texts/status.js');
+  assert.deepEqual([...found].filter((one) => !listed.includes(one)), [], 'write the text in src/texts/status.js or src/texts/screen.js');
   assert.deepEqual(listed.filter((one) => !found.has(one)), [], 'take the text out of the list above');
   assert.equal(listed.length, CEILING);
 });
@@ -126,8 +129,8 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [...Object.keys(STATUS_TEXTS), ...Object.keys(FIXED_TEXTS)];
-  assert.equal(new Set(names).size, names.length, 'a name stands in both lists');
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS].flatMap((list) => Object.keys(list));
+  assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
     const found = uses(read(file));
@@ -141,7 +144,7 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, TEXTS]) assert.ok(Object.isFrozen(list));
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, TEXTS]) assert.ok(Object.isFrozen(list));
 });
 
 // What the word test cannot see, on the list alone.
@@ -169,7 +172,13 @@ test('the form check finds each broken form, and passes a good text', () => {
 });
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
-  for (const [name, text] of Object.entries(STATUS_TEXTS)) assert.deepEqual(formProblems(text), [], name);
+  for (const [name, text] of Object.entries({ ...STATUS_TEXTS, ...SCREEN_TEXTS })) assert.deepEqual(formProblems(text), [], name);
+});
+
+test('a title or a heading of the screen may start with a capital, and follows the other forms', () => {
+  for (const [name, text] of Object.entries(SCREEN_LABELS)) {
+    assert.deepEqual(formProblems(text).filter((problem) => problem !== 'a capital first letter'), [], name);
+  }
 });
 
 test('the fixed lines stay as scripts read them, and the word test leaves out the one that needs it', () => {

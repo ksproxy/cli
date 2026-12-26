@@ -18,10 +18,10 @@ test('connectLines: the web page, this machine, and the command that serves othe
   ]);
 });
 
-test('connectLines: without --view the web page says so, and a page that has ended says ended', () => {
+test('connectLines: without --view the web page says so, and a page that has ended says stopped', () => {
   const web = (value) => connectLines({ web: value, local: 'x', serves: '--all' })[1];
-  assert.equal(web(null), '  none (start with --view)');
-  assert.equal(web('ended'), '  ended');
+  assert.equal(web(null), '  none; start with --view');
+  assert.equal(web('ended'), '  stopped');
 });
 
 test('connectLines: the command for other machines has the flags of the projects of this start', () => {

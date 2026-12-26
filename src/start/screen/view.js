@@ -1,5 +1,6 @@
 import { PORT_GLYPH, PORT_KIND, statusColor } from '../../log/audit.js';
 import { KINDS } from '../../kinds/index.js';
+import { sayText } from '../../texts/say.js';
 import { signPlaces } from './places.js';
 import { countStatus, summaryOf } from './state.js';
 
@@ -17,9 +18,11 @@ const KEY_CODE = '1;36';
 const QUIT_CODE = '1;31';
 export const KEY = `${CSI}${KEY_CODE}m`;
 export const QUIT_KEY = `${CSI}${QUIT_CODE}m`;
-export const BAR_TABLE = ' ↑↓ select  v view  tab switch  t hide table  ? more  q quit';
-export const BAR_LOG = ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit';
-export const BAR_BOX = ' ↑↓ PgUp PgDn scroll · v or Esc close';
+export const BAR_TABLE = sayText('barTable');
+export const BAR_LOG = sayText('barLog');
+// Each bar with its short forms, for a window too narrow for all of it: every key stays, with fewer words.
+const TABLE_FORMS = [BAR_TABLE, sayText('barTableShort'), sayText('barTableShorter')];
+const LOG_FORMS = [BAR_LOG, sayText('barLogShort'), sayText('barLogShorter')];
 const GAP = '  ';
 const MAX_NAME = 40;
 const MAX_DESCRIPTION = 40;
@@ -73,21 +76,14 @@ function paintWord(text, at, len, code) {
   return `${text.slice(0, at)}${CSI}${code}m${text.slice(at, at + len)}${RESET}${text.slice(at + len)}`;
 }
 
-// The short form of a keys bar, for a window too narrow for all of it: every key stays, with fewer words. A window too
-// narrow for that too gets tab without switch.
-function shortBar(bar, columns) {
-  const short = bar.replace('↑↓ select', '↑↓').replace('t hide table', 't table');
-  return placesIn(short) <= columns ? short : short.replace('tab switch', 'tab');
-}
-
 // The keys of a bar: the word that starts each of its parts, or for the bar of a box, which words them in one line, each key.
 const PART_KEYS = /(?<=^ |  )\S+/g;
 const BOX_KEYS = /↑↓|PgUp|PgDn|\?|\b[av]\b|Esc/g;
 
-// A keys bar, or its short form, cut to the width. With colour, each key that `keys` finds is painted when the cut left the whole key:
-// from the last to the first, so that the codes of one do not move the place of the next.
-function keyBar(full, columns, color, keys = PART_KEYS) {
-  const bar = placesIn(full) <= columns ? full : shortBar(full, columns);
+// The first of the forms of a keys bar that fits the width, else the last one, cut to the width. With colour, each key that
+// `keys` finds is painted when the cut left the whole key: from the last to the first, so that the codes of one do not move the place of the next.
+function keyBar(forms, columns, color, keys = PART_KEYS) {
+  const bar = forms.find((form) => placesIn(form) <= columns) ?? forms.at(-1);
   const text = fit(bar, columns);
   if (!color) return text;
   return [...bar.matchAll(keys)].reduceRight((out, { 0: key, index }) => paintWord(out, index, key.length, key === 'q' ? QUIT_CODE : KEY_CODE), text);
@@ -124,7 +120,8 @@ export function tableLines(targets, selected, columns, color = false, bar = null
   const description = Math.min(MAX_DESCRIPTION, Math.max(11, ...all.map((t) => placesIn(t.description))));
   const withDescription = all.some((t) => t.description !== '');
   const line = (marker, k, status, n, d, last) => `${marker}${pad(k, kind)}${GAP}${pad(status, STATUS_WIDTH)}${GAP}${pad(fit(n, name), name)}${GAP}${withDescription ? `${pad(fit(d, description), description)}${GAP}` : ''}${last}`.trimEnd();
-  const lines = [fit(line(' ', 'KIND', 'STATUS', 'NAME', 'DESCRIPTION', 'ALLOWED'), columns)];
+  const head = line(' ', sayText('headerKind'), sayText('headerStatus'), sayText('headerName'), sayText('headerDescription'), sayText('headerAllowed'));
+  const lines = [fit(head, columns)];
   const width = bar === null ? columns : columns - 1;
   targets.forEach((t, i) => {
     const cell = kindCell(t.kind);
@@ -146,8 +143,8 @@ export const listSize = (total, rows) => Math.min(total, LIST_ROWS, Math.max(2, 
 // count above 0 is in the colour of its status.
 function listDivider(range, targets, columns, color) {
   const [up, down] = ['UP', 'DOWN'].map((status) => ({ number: countStatus(targets, status), code: statusColor(status) }));
-  up.words = `${up.number} up`;
-  down.words = `${down.number} down`;
+  up.words = sayText('summaryUp', { n: up.number });
+  down.words = sayText('screenDown', { n: down.number });
   const forms = [[range, up.words, down.words], [range, down.words], [down.words]].map((parts) => ` ${parts.filter(Boolean).join(' · ')} `);
   const full = forms.find((form) => placesIn(form) <= columns) ?? forms.at(-1);
   const text = fit(full, columns);
@@ -162,7 +159,7 @@ export function screenLines(api, { columns, rows }) {
   const { s } = api;
   const out = [];
   const states = summaryOf(s.targets);
-  out.push(fit(` ksproxy  ${s.label}  running  ${states}`, columns));
+  out.push(fit(sayText('screenHeader', { project: s.label, counts: states }), columns));
   let divider = '─'.repeat(columns);
   if (!s.hideTable && s.targets.length > 0) {
     const total = s.targets.length;
@@ -170,7 +167,7 @@ export function screenLines(api, { columns, rows }) {
     // The window follows the selection.
     const first = Math.max(0, Math.min(s.tableSel - size + 1, total - size));
     const bar = size < total ? scrollBar(total, first, size) : null;
-    const range = bar === null ? '' : `${first + 1}-${first + size} of ${total}`;
+    const range = bar === null ? '' : sayText('screenRange', { first: first + 1, last: first + size, total });
     divider = listDivider(range, s.targets, columns, s.color);
     out.push(...tableLines(s.targets.slice(first, first + size), s.focus === 'table' ? s.tableSel - first : -1, columns, s.color, bar, s.targets));
   }
@@ -192,12 +189,12 @@ export function screenLines(api, { columns, rows }) {
   const right = ` ${api.dividerText()}`;
   out.push(`${'─'.repeat(Math.max(0, columns - placesIn(right)))}${fit(right, columns)}`);
   const boxed = s.mode?.type === 'box';
-  let bar = BAR_LOG;
-  if (boxed) bar = s.mode.keys ?? BAR_BOX;
-  else if (s.focus === 'table') bar = BAR_TABLE;
+  let forms = LOG_FORMS;
+  if (boxed) forms = [s.mode.keys ?? BAR_BOX];
+  else if (s.focus === 'table') forms = TABLE_FORMS;
   const held = s.mode?.bottom ?? (s.note !== '' ? ` ${s.note}` : undefined);
   const hint = s.mode?.hint;
-  if (held === undefined) out.push(keyBar(bar, columns, s.color, boxed ? BOX_KEYS : PART_KEYS));
+  if (held === undefined) out.push(keyBar(forms, columns, s.color, boxed ? BOX_KEYS : PART_KEYS));
   else out.push(hint === undefined ? fit(held, columns) : hinted(held, hint, columns, s.color));
   return out.slice(0, rows);
 }
@@ -213,8 +210,13 @@ const BOX_MIN_ROWS = 5;
 // The keys in the bottom line of a box: the first that fits, and the last fits the narrowest box. Only a text longer than
 // the box is scrolled.
 // close is the key that opened the box and closes it too.
-const closeKeys = (close) => `${close} or Esc close`;
-const scrollKeys = (close) => [`↑↓ PgUp PgDn scroll · ${closeKeys(close)}`, `↑↓ scroll · ${closeKeys(close)}`, closeKeys(close)];
+const closeKeys = (close) => sayText('screenCloseKeys', { key: close });
+const scrollKeys = (close) => {
+  const keys = closeKeys(close);
+  return [sayText('screenScrollKeys', { keys }), sayText('screenScrollShort', { keys }), keys];
+};
+// The keys bar of a box that has not said its own keys yet.
+export const BAR_BOX = ` ${scrollKeys('v')[0]}`;
 const CODE = /\u001b\[[0-9;]*m/g;
 // The emoji form selector: some terminals draw the sign before it two places wide, which would move the edge of a box.
 const EMOJI_FORM = /\ufe0f/g;
@@ -279,7 +281,7 @@ export function boxOver(base, shown, { columns, rows, color = false }) {
   const start = boxScroll(scroll, lines.length, rows);
   const scrolls = lines.length > room;
   const bar = scrolls ? scrollBar(lines.length, start, room) : [];
-  let count = scrolls ? ` ${start + 1}-${start + room} of ${lines.length} ─` : '';
+  let count = scrolls ? ` ${sayText('screenRange', { first: start + 1, last: start + room, total: lines.length })} ─` : '';
   if (placesIn(count) > width - 7) count = '';
   const name = title.replace(EMOJI_FORM, '');
   const heading = name === '' ? '' : fit(` ${name} `, width - 3 - placesIn(count) - (count === '' ? 0 : 1));

@@ -63,9 +63,9 @@ test('rowBox: a refused call shows DENIED and its reason, never an exit code', (
   assert.deepEqual(box.lines, ['status: DENIED', 'command: rm -rf /srv', 'reason: blocked by rule rm *']);
 });
 
-test('rowBox: a review reason, or model approved when there is none; a plain value is not a review', () => {
+test('rowBox: a review reason, or approved when there is none; a plain value is not a review', () => {
   assert.ok(rowOf(1, call({ exitCode: 0, review: { reason: 'checked' } })) && rowBox(rowOf(1, call({ exitCode: 0, review: { reason: 'checked' } }))).lines.includes('review: checked'));
-  assert.ok(rowBox(rowOf(2, call({ exitCode: 0, review: {} }))).lines.includes('review: model approved'));
+  assert.ok(rowBox(rowOf(2, call({ exitCode: 0, review: {} }))).lines.includes('review: approved'));
   assert.ok(rowBox(rowOf(3, call({ exitCode: 0, review: null }))).lines.every((line) => !line.startsWith('review')));
   assert.ok(rowBox(rowOf(4, call({ exitCode: 0, review: 'x' }))).lines.every((line) => !line.startsWith('review')));
 });
@@ -95,10 +95,10 @@ test('rowBox: a line that a target said, and a row without an entry', () => {
     id: 12, text: ' hello from web1', project: null, said: { ts: TS, kind: 'ssh', target: 'web1', text: 'hello from web1' },
   });
   assert.deepEqual(said, { title: `${TIME}  ssh  web1`, lines: ['hello from web1'] });
-  assert.deepEqual(rowBox({ id: 13, text: ' just text ', project: null }), { title: 'row', lines: ['just text'] });
-  assert.deepEqual(rowBox({ id: 15, project: null }), { title: 'row', lines: [''] });
+  assert.deepEqual(rowBox({ id: 13, text: ' just text ', project: null }), { title: 'line', lines: ['just text'] });
+  assert.deepEqual(rowBox({ id: 15, project: null }), { title: 'line', lines: [''] });
   // An event that has no line has no fields: the title is row.
-  assert.deepEqual(rowBox(rowOf(14, { ts: TS, event: 'nothing_known' }, { text: ' ?' })), { title: 'row', lines: ['?'] });
+  assert.deepEqual(rowBox(rowOf(14, { ts: TS, event: 'nothing_known' }, { text: ' ?' })), { title: 'line', lines: ['?'] });
 });
 
 test('rowBox: a text with escape codes never shows raw, not in the title, the command, the reason or the review', () => {
