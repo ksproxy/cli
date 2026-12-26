@@ -209,8 +209,10 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 | key names | `Enter` `Esc` `Tab` `Space` `PgUp` `PgDn` `Home` `End` `Ctrl-C` `↑↓`, and a letter as typed |
 | labels of the page | those of `src/web/page/words.js`: a title starts with a capital, a value does not |
 
-A refused call is `REFUSED` in the answer to the agent, and `DENIED` in the log and in `ksproxy check`.
-The summary of a run counts them as `denied`: that word stays too.
+The log shows a refused call as `DENIED`, and `ksproxy check` answers `DENIED` too.
+The answer to the agent starts with `REFUSED` when a rule, the reviewer or the session refuses.
+An answer for invalid arguments or an unknown name has no `REFUSED`.
+The summary of a session counts refused calls as `denied`: that word stays too.
 
 ## How the test holds this
 
@@ -231,11 +233,11 @@ The summary of a run counts them as `denied`: that word stays too.
 - **Forms.** `(s)`, `WARNING:`, contractions and the long dash.
 
 **What it leaves out by rule:** status words in capitals, flags, names with `_`, and exit, HTTP and system codes.
-Also the `denied` count in the summary of a run.
+Also the `denied` count in the summary of a session.
 
 **What it takes for another program's words.** A text given to `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `split` or `has`. Also a text after `==`, `===`, `!=`, `!==` or `case`.
 
-**Where it cannot follow the code,** it fails with the file and the line. It does not read a `/` after `}`, so that fails too.
+**Where it sees that it cannot follow the code,** it fails with the file and the line. It does not read a `/` after `}`, so that fails too.
 
 **The known list.** `test/language-known.json` holds the texts that failed when the test was written.
 
@@ -252,6 +254,7 @@ Also the `denied` count in the summary of a run.
 - **Meaning:** a new synonym that nobody listed, or two texts that say one thing.
 - **The list:** one entry swapped for another, and a second copy of a listed text in the same file.
 - **Not read:** a text of one word, a phrase split by `+`, and `site/install.sh`.
+- **Rare code:** the reader is no full parser, so it may misread a rare form without failing.
 - **False alarms:** a comparison written as `'x' === value`, or made with a regular expression.
 
 **Exceptions.** Each is in `test/language-words.js` with its reason.
@@ -265,7 +268,7 @@ Also the `denied` count in the summary of a run.
 | `ksproxy configuration folder` | the folder of ksproxy that holds the inventory |
 | `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
 | `blocking command`, alone | what redis calls a command that waits for data |
-| `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a run |
+| `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a session |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

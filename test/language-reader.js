@@ -7,18 +7,22 @@ import {
 // What test/language.test.js reads the texts of ksproxy with. Node has no JavaScript parser to import, so this is a
 // small reader that finds the strings and templates of a file and nothing else.
 
-// A "/" starts a regular expression after these, else it divides. "#" marks the ")" of if, while, for or with.
-const BEFORE_REGEX = /(^|[(,=:[!&|?{;+\-*/%^~<>#]|\.\.\.|(?<![\p{ID_Continue}$.])(return|typeof|case|in|new|delete|void|throw|yield|await|else|do|instanceof|default))\s*$/u;
+// No keyword or word of control: a part of a longer name, a private name, or a name after one dot and white space.
+const NOT_NAMED = String.raw`(?<![\p{ID_Continue}$#])(?<!(?<!\.\.)\. ?)`;
+// A "/" starts a regular expression after these, else it divides. "@" marks the ")" of if, while, for or with.
+const BEFORE_REGEX = new RegExp(String.raw`(^|[(,=:[!&|?{;+\-*/%^~<>@]|\.\.\.|${NOT_NAMED}(return|typeof|case|in|new|delete|void|throw|yield|await|else|do|instanceof|default))\s*$`, 'u');
 // After a "}" a "/" may be either, so the reader does not guess.
 const AFTER_BLOCK = /\}\s*$/;
 // The code before a "(" of which the ")" is followed by a statement.
-const CONTROL = /(?<![\p{ID_Continue}$.])(if|while|with|for( await)?)\s*$/u;
+const CONTROL = new RegExp(String.raw`${NOT_NAMED}(if|while|with|for( await)?)\s*$`, 'u');
 // "of" starts no division in the head of a for: after a name, or after the names it takes apart.
 const AFTER_OF = /[\p{ID_Continue}$\]}]\s+of\s*$/u;
 // "++" and "--" are followed by a division, though "+" and "-" are not.
 const AFTER_STEP = /(\+\+|--)\s*$/;
 // The code before a text that is compared with another one, so it is what another program says.
 const COMPARED = /(\.(includes|startsWith|endsWith|indexOf|lastIndexOf|split|has)\(|[=!]==?|(?<![\w$.])case)\s*$/;
+// The signs that end a line, and with it a "//" comment.
+const LINE_END = /[\n\u2028\u2029]/;
 const SIMPLE_ESCAPES = {
   n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0',
 };
@@ -35,7 +39,7 @@ export function literals(code, file = 'source') {
   let before = '';
   const lost = (why, at = line) => new Error(`${file}:${at}: the reader lost its place: ${why}`);
   const step = () => {
-    if (source[i] === '\n') line += 1;
+    if (LINE_END.test(source[i])) line += 1;
     i += 1;
   };
   // The sign or signs that the escape at i, a backslash, stands for.
@@ -52,7 +56,7 @@ export function literals(code, file = 'source') {
     return SIMPLE_ESCAPES[sign] ?? sign;
   };
   const toLineEnd = () => {
-    while (i < source.length && source[i] !== '\n') step();
+    while (i < source.length && !LINE_END.test(source[i])) step();
   };
   const comment = () => {
     if (source[i + 1] === '/') {
@@ -131,7 +135,7 @@ export function literals(code, file = 'source') {
         let mark = '';
         if (sign === ')') {
           if (parens.length === 0) throw lost('a ")" closes nothing');
-          if (parens.pop() !== '') mark = '#';
+          if (parens.pop() !== '') mark = '@';
         }
         if (!/\s/.test(sign)) before = (before + sign + mark).slice(-24);
         else if (!before.endsWith(' ')) before += ' ';

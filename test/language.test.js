@@ -96,6 +96,24 @@ test('after any other ")", and after a name such as of, a "/" divides', () => {
   assert.deepEqual(texts('for (; of / 2 > n / 2;) say(\'after it\');'), ['after it']);
 });
 
+test('a private name, or a name after a dot and white space, is no keyword, so a "/" after it divides', () => {
+  const codes = ['this.#default', 'this.#return', 'this.#if(a)', 'this.#while(a)', 'x. if(a)', 'x.\nfor(a)', 'x.\nreturn', 'x. default',
+    'x?. in', 'x./* c */with(a)'];
+  for (const code of codes) assert.deepEqual(texts(`n = ${code} / 2 + s('q r') / 2;`), ['q r'], code);
+});
+
+test('a keyword right after the ")" of if, or after three dots and white space, is still a keyword', () => {
+  for (const code of ['if (a)return', 'if (a) x(); else if (b)throw', '[... typeof', '[...\nawait']) {
+    assert.deepEqual(texts(`${code}/"/; say('after it');`), ['after it'], code);
+  }
+});
+
+test('U+2028 and U+2029 end a line, so they end a "//" comment', () => {
+  for (const sign of ['\u2028', '\u2029']) {
+    assert.deepEqual(literals(`// c${sign}say('a text');`), [{ line: 2, text: 'a text', compared: false }]);
+  }
+});
+
 test('a wrong read is loud: the reader throws with the file and the line', () => {
   const broken = [
     'x = {} / 2; s(\'is not allowed\'); y = 4 / 2;', // a "/" after "}" is not read
@@ -208,13 +226,15 @@ test('the known list holds each file and text once, and nothing else', () => {
 // A sentence for each alternative of each banned word or form: every one must fail.
 const BAD = {
   refused: ['the allowlist is blocking command ${}', 'the rule is blocking commands', '${} calls were denied', 'it is not allowed', 'never allowed here', 'not permitted here', 'it cannot be allowed', 'it disallows that',
-    'that is disallowed', 'we deny that', 'it denies that', 'the call was denied', 'denying the call', 'it will reject that',
+    'that is disallowed', 'we deny that', 'it denies that', 'the call was denied', 'denying the call',
+    'it was ok, but 2 denied', 'the target is ok, ${} denied the call', 'the login is ok, but the server ${} denied it',
+    'the check is ok, so the call ${} denied by the allowlist', '${} calls: ${} ok, ${} failed, ${} denied by the allowlist', 'it will reject that',
     'the token was rejected', 'it rejects that', 'rejecting the call', 'we forbid that', 'it forbids that', 'a forbidden key',
     'forbidding that now', 'it blocks all', 'the call is blocked', 'it is blocking the call', 'it is not  allowed', 'it is not\nallowed'],
   end: ['End the session now', 'the call did not end', 'the session ends now', 'the login ended today', 'ending the session now',
     'the ending of the session', 'the connection ends in 5 seconds', 'the session ends in ${} seconds', 'the session ends in ${}', 'the session ends in ${} ms',
     'the session ends with the terminal', 'the connection is at its end', 'the session endings differ', 'the session ENDED today',
-    'it ends a session', 'stop it at the ending', 'the session has an ending', 'each ending closes the target'],
+    'it ends a session', 'from the start to the end of it', '"x" is not an ending of it', 'stop it at the ending', 'the session has an ending', 'each ending closes the target'],
   stopped: ['press it to quit now', 'it quits now', 'quitting the program', 'we kill it', 'it kills that', 'it was killed here',
     'killing the program', 'terminate the call', 'it terminates the call', 'the call was terminated', 'terminating the call',
     'shut down now', 'it shuts down', 'it is shutting down'],
@@ -265,10 +285,9 @@ const EXCEPTED = {
     'they end with APPLY BATCH', 'it may not end with "-"', 'it may not end with \'x\'', 'it ends with `x`',
     'a path that ends in ${}', 'it may end in +body', 'it must end in CRLF', 'it ends in `_search`', 'it ends in "x"',
     'it ends in \'x\'', 'a path under queues that ends in get', 'the end of the batch', 'no end of input here', 'at end of line',
-    'the end of a stream', 'with no end part', 'it holds a line end', 'the client ends a statement there',
-    'from start to end of the file', 'from the start to the end of it'],
-  ruleEnding: ['a rule takes no ending', 'a rule with no ending', '"x" is not an ending of it', 'with an ending, such as +x',
-    'an ending is written so', 'the ending of a rule', 'an ending of the rule', 'one ending +key:${} here'],
+    'the end of a stream', 'with no end part', 'it holds a line end', 'the client ends a statement there'],
+  ruleEnding: ['a rule takes no ending', 'a rule with no ending', 'with an ending, such as +x',
+    'an ending is written so', '"x" is not an ending of a rule', 'one ending +key:${} here'],
   shellKill: ['run kill -KILL "$PPID" here'],
   kubeconfigKind: ['kind: Config'],
   configPath: ['users[${}].user.auth-provider.config is relative'],

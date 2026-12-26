@@ -13,7 +13,7 @@ export const FROZEN = Object.freeze([
     pattern: /\bexit (\$\{\}|-?\d+)|\bHTTP (\$\{\}|\d{3})|\bE(ADDRINUSE|ADDRNOTAVAIL|AFNOSUPPORT|NOENT|NOTDIR|ACCES|PERM|ROFS|EXIST|SRCH|LOOP|CONNREFUSED|CONNRESET|TIMEDOUT|HOSTUNREACH|NETUNREACH|PIPE)\b|\bERR_[A-Z0-9_]+\b/g,
     reason: 'an exit code, an HTTP code or a system code',
   },
-  { pattern: /(?<=\bok, [^.]*(\$\{\}|\d+) )denied\b/g, reason: 'the count of the DENIED calls in the summary line of a run' },
+  { pattern: /(?<=\bok, (\$\{\}|\d+) failed, (\$\{\}|\d+) )denied$/g, reason: 'the count of the DENIED calls in the summary line of a session' },
 ]);
 
 // A word that is allowed in a named context. It is taken out of a text before the words are looked for.
@@ -24,13 +24,12 @@ export const ALLOWED = Object.freeze([
       'at the (very )?end\\b', 'at its ends\\b', '(starts or )?ends? with (?=a space|a slash|APPLY\\b|["\'`])',
       'ends? in (?=[`"\'+]|CRLF\\b)', 'path [\\w ]*that ends in\\b',
       'end of (the |a )?(input|batch|line|stream)\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
-      'from (the )?start to (the )?end of\\b',
     ].map((one) => `\\b${one}`).join('|'), 'g'),
     reason: '"end" as a place in a text, a line, a path or a stream, which closes and stops nothing',
   },
   {
     id: 'ruleEnding',
-    pattern: /\b(takes no|with no) ending\b|\bnot an ending of\b|\ban ending(?=, such as| is written)|\bending of (a|the) rule\b|\bending \+\S+/g,
+    pattern: /\b(takes no|with no) ending\b|\ban ending(?=, such as| is written)|\bending of a rule\b|\bending \+\S+/g,
     reason: 'the part of a rule after its words, such as +body, as the texts of the rules name it',
   },
   { id: 'shellKill', pattern: /\bkill -KILL "\$PPID"/g, reason: 'a command in a shell script that ksproxy writes' },
