@@ -23,7 +23,7 @@ A message is a short text. It is an error, a refusal, a warning, a note, a quest
 
 1. **Small first letter.** Names keep their own spelling: `PostgreSQL`, `MCP`, `KSPROXY_SSH`.
 2. **No full stop** at the end of a message of one sentence.
-3. **Quotes and commands.** Put a value in `"double quotes"`, and a name that stands inside a sentence; a label in front of a line stays bare. In a text printed to a terminal, a command or a word to type stands bare, ready to copy. Backticks are for the agent guide, tool descriptions, help pages and documents.
+3. **Quotes and commands.** Put a value in `"double quotes"`, and a name that stands inside a sentence; a label in front of a line stays bare, and so does a phrase that names a thing, such as `the tunnel of web1`. In a text printed to a terminal, a command or a word to type stands bare, ready to copy. Backticks are for the agent guide, tool descriptions, help pages and documents.
 4. **Joins.** Put `;` between a reason and its fix, and `:` between what and why. Do not use a long dash.
 5. **Full words.** Write `cannot` and `does not`, with no contractions.
 6. **Plurals.** Write `1 rule`, `2 rules` and `0 rules`, never `rule(s)`.
@@ -220,13 +220,13 @@ The summary of a session counts refused calls as `denied`: that word stays too.
 
 ## The one list of texts
 
-The log lines and the status rows are in `src/texts/status.js`, each with a name. The code prints one with `sayText(name, values)` and writes no text of its own. More surfaces move there step by step.
+Many texts of the log lines and the status rows are in `src/texts/status.js`, each with a name: those of the files that `test/texts.test.js` lists in `SURFACE`. The words of each kind, of `ksproxy portforward` and of `ksproxy doctor` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
 - A line of the table above that is never changed stands in `FIXED_TEXTS`, the others in `STATUS_TEXTS`.
 
-`test/texts.test.js` fails when a file of these lines writes a text of its own, when an entry is not used, and when an entry has a capital first letter, a full stop at its end or a backtick. It does not see a text of one word.
+`test/texts.test.js` fails when a file of these lines writes a text of its own, when an entry is not used, and when an entry has a capital first letter, a full stop at its end or a backtick. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
 ## How the test holds this
 

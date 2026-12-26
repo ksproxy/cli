@@ -4,7 +4,7 @@ import { FIXED_TEXTS, STATUS_TEXTS } from './status.js';
 // value of name. A missing or an extra value is a mistake of the caller and throws, so that no line is printed half.
 
 const HOLE = /\{([a-zA-Z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g;
-const TEXTS = Object.freeze({ ...STATUS_TEXTS, ...FIXED_TEXTS });
+export const TEXTS = Object.freeze({ ...STATUS_TEXTS, ...FIXED_TEXTS });
 
 export function sayText(name, values = {}) {
   if (!Object.hasOwn(TEXTS, name)) throw new Error(`no text is named ${name}`);
@@ -13,7 +13,7 @@ export function sayText(name, values = {}) {
     if (!Object.hasOwn(values, key)) throw new Error(`the text ${name} needs a value for ${key}`);
     used.add(key);
     if (one === undefined) return String(values[key]);
-    return values[key] === 1 ? one : many;
+    return Number(values[key]) === 1 ? one : many;
   });
   const extra = Object.keys(values).find((key) => !used.has(key));
   if (extra !== undefined) throw new Error(`the text ${name} has no hole ${extra}`);

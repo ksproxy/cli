@@ -647,7 +647,7 @@ test('kube states that are not up are reported as WARN lines, an empty allowlist
     try {
       await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
       assert.match(run.out.stderr, pattern);
-      assert.match(run.out.stderr, rowRe('kube', 'WARN', 'lab', 'the allowlist for this target is empty, so every call is refused'));
+      assert.match(run.out.stderr, rowRe('kube', 'WARN', 'lab', 'the allowlist is empty, so every call is refused'));
       assert.ok(!rowRe('kube', 'UP', 'lab', '.*').test(run.out.stderr));
       assert.equal(auditEntries(s.auditLog).find((e) => e.event === 'session_start').targets[0].state, status === '401' ? 'auth' : 'fail');
       run.child.kill('SIGINT');
@@ -664,7 +664,7 @@ test('an ssh target with an empty allowlist warns before it opens', async () => 
   const run = launch(['--ssh', 'web1'], s.env);
   try {
     await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
-    const warn = run.out.stderr.search(rowRe('ssh', 'WARN', 'web1', 'the allowlist for this target is empty, so every call is refused'));
+    const warn = run.out.stderr.search(rowRe('ssh', 'WARN', 'web1', 'the allowlist is empty, so every call is refused'));
     const opening = run.out.stderr.search(rowRe('ssh', 'OPENING', 'web1', 'web box'));
     assert.ok(warn >= 0 && warn < opening);
     run.child.kill('SIGINT');

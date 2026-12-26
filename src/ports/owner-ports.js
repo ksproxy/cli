@@ -7,6 +7,7 @@ import { openMayAsk } from '../kinds/kubernetes/routes.js';
 import { REASONS } from '../kinds/engines/pod-stream.js';
 import { noticeOf } from '../start/opening-line.js';
 import { FORWARD_KEY, forwardsOf, hideRoute } from './portforward.js';
+import { sayText } from '../texts/say.js';
 
 // The ports of the owner: a port forward with localPort gets a listener on 127.0.0.1 at that port while start or
 // ksproxy portforward runs, with no gate, so that a browser or a database program of the owner reaches the service. Any
@@ -20,15 +21,15 @@ export const OWNER_LABEL = PORT_KIND;
 // must not starve the targets.
 export const OWNER_JUMP_CONNECTIONS = 2;
 // The DOWN text of a port of start whose route does not answer: that of its cluster (goneText of routeMasters), or this.
-export const routeGone = (name) => `its route does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
-const BACK = 'its route answers again';
+export const routeGone = (name) => sayText('portGone', { name });
+const BACK = sayText('portBack');
 // A stream of a port that failed with a fixed reason is said once; the same reason of the same port again within this
 // time is not said again.
 export const OWNER_FAILED_MS = 60000;
-const failedText = (reason) => `a connection failed: ${reason}`;
+const failedText = (reason) => sayText('connectionFailed', { why: reason });
 // The reason of a stream that failed, as said: a fixed text of a pod stream as it is; any other text, the stderr of an
 // ssh that may name a host, as SSH_FAILED; null for a stream that did not fail.
-const SSH_FAILED = 'the stream through ssh failed';
+const SSH_FAILED = sayText('streamFailed');
 const FIXED = new Set(Object.values(REASONS));
 const toldReason = (reason) => {
   if (reason === null || reason === undefined) return null;
@@ -229,7 +230,7 @@ export function ownerPorts(forwards, {
     try {
       one.port = await listen(forward.localPort, max, connect, ended);
     } catch (err) {
-      return `port ${forward.localPort} could not be opened: ${err.code ?? err.message}`;
+      return sayText('portNotOpened', { port: forward.localPort, why: err.code ?? err.message });
     }
     if (shut || stopped()) {
       await one.port.close();
@@ -255,7 +256,7 @@ export function ownerPorts(forwards, {
       event: 'target_up', kind: OWNER_LABEL, target: name, ...(description === '' ? {} : { description }), count: address,
     });
     changed();
-    return `UP on ${address}`;
+    return sayText('portUp', { address });
   };
 
   const openAll = async (stopped) => {
@@ -309,7 +310,7 @@ export function ownerPorts(forwards, {
 
   // The result text of a reconnect of one port; access is what masters.openAgain gets for a route with passwordEnv.
   const again = async (one, signal, access) => {
-    line('target_reconnect', one.forward.name, 'the owner asked to connect this port again');
+    line('target_reconnect', one.forward.name, sayText('portReopenAsked'));
     one.round += 1;
     await closeOne(one);
     one.state = 'skipped';
@@ -325,7 +326,7 @@ export function ownerPorts(forwards, {
 
   const reconnect = async (name, signal, access = undefined) => {
     const one = ports.get(name);
-    if (one.busy) return [{ error: `${name} is being connected again already` }, { end: 1 }];
+    if (one.busy) return [{ error: sayText('connectingAlready', { name }) }, { end: 1 }];
     one.busy = true;
     try {
       const text = await again(one, signal, access);

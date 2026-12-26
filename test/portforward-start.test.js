@@ -62,7 +62,7 @@ test('two postgres targets through one ssh entry open through one shared connect
     assert.equal(/SKIPPED/.test(err), false, err);
     // The connection is in the log only, and its route by the name of the port forward: the OPENING row, which comes at
     // once for a route whose first server may ask, has the description alone, here none.
-    assert.deepEqual(openingsOf(w.auditLog, 'billing-db'), ['agent_ro@db1.example.com:5433/billing, read-only, TLS prefer, through the port forward billing-pg']);
+    assert.deepEqual(openingsOf(w.auditLog, 'billing-db'), ['agent_ro@db1.example.com:5433/billing, read-only, TLS prefer, through the port forward "billing-pg"']);
     for (const part of PARTS.slice(1)) assert.ok(!fs.readFileSync(w.auditLog, 'utf8').includes(part), part);
     assert.match(err, rowRe('pg', 'OPENING', 'billing-db'));
     assert.match(err, rowRe('pg', 'UP', 'billing-db', '1 rule'));

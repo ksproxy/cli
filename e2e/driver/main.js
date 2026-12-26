@@ -234,7 +234,7 @@ const how = await session.stop();
 checks.check('Ctrl-C on the terminal stops expose', session.exposeEnded().code === 0, `expose ended with ${JSON.stringify(session.exposeEnded())}`);
 checks.check('Ctrl-C on the terminal stops start', how.code === 0, `start ended with ${JSON.stringify(how)}`);
 const tail = session.output().split('\n').slice(-5).join('\n');
-checks.check('the terminal says the session closed', / session +CLOSED +\d+ calls: /.test(tail), tail);
+checks.check('the terminal says the session closed', / session +CLOSED +\d+ calls?: /.test(tail), tail);
 // Nothing that start ran is left: no ssh connection, MCP server, client program, kubectl proxy or start.
 const ofStart = () => processes().filter((cmd) => cmd.includes('ControlPath=') || cmd.includes('server-everything')
   || /^(\S*\/)?(psql|mysql|mariadb|mongosh|sqlplus|sqlite3|kubectl)\b/.test(cmd) || cmd.includes('/opt/kafka/') || cmd.includes('/bin/cqlsh') || cmd.includes('/usr/local/bin/gh')

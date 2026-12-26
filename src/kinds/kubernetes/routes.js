@@ -5,6 +5,7 @@ import { wayOutOf } from '../ssh/password-login.js';
 import {
   FORWARD_START_MS, closeForwardProxy, forwardHealth, openForwardProxy,
 } from './forward.js';
+import { sayText } from '../../texts/say.js';
 
 // The routes through a cluster: a port forward through a cluster, and a target that uses one, reach its service over a
 // pod stream, through the second kubectl proxy of that cluster (src/kinds/kubernetes/forward.js). The cluster is a
@@ -15,12 +16,12 @@ import {
 const isCluster = (host) => host.startsWith(CLUSTER_HOST);
 const nameOf = (host) => host.slice(CLUSTER_HOST.length);
 
-export const notOpen = (name) => `its cluster ${name} is not open`;
-export const clusterDown = (name) => `its cluster ${name} is down: run ksproxy reconnect ${name}`;
+export const notOpen = (name) => sayText('clusterNotOpen', { name });
+export const clusterDown = (name) => sayText('clusterDown', { name });
 // The DOWN text of a line whose route goes through a cluster that is open for the port forwards only: no target of the
 // start is that cluster, so the reconnect is that of the line itself (named), which opens the cluster again.
-export const ownClusterDown = (named) => `its cluster does not answer: if it stays down, run ksproxy reconnect ${named} or ksproxy start again`;
-const CLOSED = Object.freeze({ ok: false, error: 'the forwards are closed' });
+export const ownClusterDown = (named) => sayText('ownClusterDown', { name: named });
+const CLOSED = Object.freeze({ ok: false, error: sayText('forwardsClosed') });
 // How long one health answer of a proxy serves every target and port through its cluster: one GET for a whole round,
 // not one for each of them.
 export const ASK_REUSE_MS = 2000;
@@ -80,7 +81,7 @@ export function clusterForwards({
   const reach = (name) => {
     if (shut) return { result: CLOSED };
     const found = cluster(name);
-    if (found.problem !== undefined) return { result: { ok: false, error: `the forwards of ${name}: ${found.problem}` } };
+    if (found.problem !== undefined) return { result: { ok: false, error: sayText('forwardsProblem', { name, why: found.problem }) } };
     if (!found.open) return { result: { ok: false, error: notOpen(name) } };
     return { found, proxy: entryOf(name) };
   };
@@ -113,7 +114,7 @@ export function clusterForwards({
     const tunnelOwned = (ownTunnel || found.own === true) && found.target.tunnel?.passwordEnv !== undefined;
     const askpass = tunnelOwned && access !== undefined ? passwords?.askpass() ?? null : null;
     if (askpass === null) return undefined;
-    const label = `the tunnel of ${name}`;
+    const label = sayText('tunnelLabel', { name });
     return { askpass, name: label, lookup: (secret) => access.lookup(secret, label) };
   };
 
@@ -121,7 +122,7 @@ export function clusterForwards({
   // without private files: the lookup of access, the lookup and say of a reconnect or passwords at the begin.
   const keysOf = (name, access) => (passwords?.privateFiles === undefined ? undefined : {
     files: passwords.privateFiles,
-    lookup: access?.lookup === undefined ? undefined : (ref) => access.lookup(ref, `the tunnel of ${name}`),
+    lookup: access?.lookup === undefined ? undefined : (ref) => access.lookup(ref, sayText('tunnelLabel', { name })),
   });
 
   // The start of a proxy: it gets the signal of closeAll, and that of a reconnect (openAgain); once one is aborted,
@@ -143,10 +144,10 @@ export function clusterForwards({
       await passwords.remember([found.target.tunnel.passwordEnv]);
     }
     proxy.round += 1;
-    if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: `the forwards of ${name}: ${r.error}` };
+    if (!r.ok) return stopped.aborted ? CLOSED : { ok: false, error: sayText('forwardsProblem', { name, why: r.error }) };
     if (r.problem !== null) {
       await io.close(r.handle);
-      return { ok: false, error: `the forwards of ${name}: ${r.problem}` };
+      return { ok: false, error: sayText('forwardsProblem', { name, why: r.problem }) };
     }
     const problems = await askNamespaces(name, r.handle, stopped);
     if (stopped.aborted) {
@@ -163,7 +164,7 @@ export function clusterForwards({
     if (route === undefined) return promise;
     return promise.then((result) => {
       const problem = result.ok ? proxy.problems.get(route.namespace) : undefined;
-      return problem === undefined ? result : { ok: false, error: `the forwards of ${name}: ${problem}` };
+      return problem === undefined ? result : { ok: false, error: sayText('forwardsProblem', { name, why: problem }) };
     });
   };
 
@@ -234,7 +235,7 @@ export function clusterForwards({
         // port forwards only is found with the ports that the other projects name now. A proxy that answers well keeps
         // its tunnel and is never refused so.
         const now = cluster(name, true);
-        if (now.problem !== undefined) return { ok: false, error: `the forwards of ${name}: ${now.problem}` };
+        if (now.problem !== undefined) return { ok: false, error: sayText('forwardsProblem', { name, why: now.problem }) };
         return opened(name, proxy, found, signal, true, again);
       }), name, proxy, route);
     },

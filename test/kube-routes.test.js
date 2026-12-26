@@ -92,7 +92,7 @@ async function until(check) {
 }
 
 test('the text of a cluster that is down, and the places of the routes through one cluster', () => {
-  assert.equal(clusterDown('k8s-dev'), 'its cluster k8s-dev is down: run ksproxy reconnect k8s-dev');
+  assert.equal(clusterDown('k8s-dev'), 'its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev');
   const routes = new Map([['redis:a', ROUTE], ['redis:b', { host: 'bastion1', jumps: [] }], ['redis:c', { ...ROUTE, kubernetes: 'k8s-prod' }]]);
   assert.deepEqual(placesThrough(routes, 'k8s-dev'), [ROUTE]);
 });
@@ -120,7 +120,7 @@ test('a cluster that is open for the port forwards only: its proxy opens its tun
   assert.equal(w.log.filter((entry) => entry[0] === 'open').at(-1)[3].again, true);
   // Its DOWN text names the line, whose reconnect opens the cluster again; that of a kubernetes target of the start names it.
   assert.equal(w.clusters.goneText('k8s-dev', 'cache-ui'), ownClusterDown('cache-ui'));
-  assert.equal(ownClusterDown('cache-ui'), 'its cluster does not answer: if it stays down, run ksproxy reconnect cache-ui or ksproxy start again');
+  assert.equal(ownClusterDown('cache-ui'), 'its cluster does not answer; if it stays down, run ksproxy reconnect cache-ui or ksproxy start again');
   assert.equal(world().clusters.goneText('k8s-dev', 'cache-ui'), clusterDown('k8s-dev'));
 });
 

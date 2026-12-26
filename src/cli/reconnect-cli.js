@@ -6,6 +6,7 @@ import { loginUrlProblem } from '../kinds/mcp/oauth-http.js';
 import { controlSocketPath, startCommand, withProject } from '../inventory/paths.js';
 import { everyCredential, liveSessions } from '../inventory/projects.js';
 import { withoutVariables } from '../start/start.js';
+import { sayText } from '../texts/say.js';
 
 export const RECONNECT_USAGE = 'usage: ksproxy reconnect [--project NAME] TARGET';
 const NO_REQUESTS = 'the running start does not take reconnect requests: stop it and start it again';
@@ -33,7 +34,7 @@ function findSession(project, named, name, env) {
   }
   if (holders.length === 1) return { live: holders[0] };
   if (pool.length === 1 && !Array.isArray(pool[0].session.selected)) return { problem: NO_REQUESTS };
-  return { problem: named ? `${name} is not part of the running session` : `no running session has a target named ${name}` };
+  return { problem: named ? sayText('notInSession', { name }) : `no running session has a target named ${name}` };
 }
 
 // The login address of a browser login that the running start does again: false, and nothing printed or opened, for a

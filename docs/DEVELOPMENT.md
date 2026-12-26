@@ -34,6 +34,7 @@ src/server/*.js             the MCP server, the tools, the session and the netwo
 src/start/*.js              ksproxy start; start-live.js holds the ids of its rows and the STARTED rows that become their result
 src/start/screen/*.js       the screen of ksproxy start --interactive (see START-INTERACTIVE.md)
 src/log/*.js                the audit log: write, follow, format and read
+src/texts/*.js              the texts that ksproxy prints, by name, and sayText that prints one
 src/ports/*.js              port forwards and the ports of the owner
 src/web/*.js                the web page of ksproxy start --view: process, server and state (see WEB-PAGE.md)
 src/web/page/*              the files that the browser loads

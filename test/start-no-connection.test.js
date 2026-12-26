@@ -334,7 +334,7 @@ const CASES = [
       }];
     },
     up: ['cmd', 'none'],
-    shows: ['the allowlist for this target is empty, so every call is refused'],
+    shows: ['the allowlist is empty, so every call is refused'],
     opening: ['cmd'],
   },
   {

@@ -202,9 +202,9 @@ test('no running session selects the name', TIMEOUT, async (t) => {
   assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no running session has a target named db9\n']);
   // with --project: the session is there, the target is not part of it
   r = await cli(['reconnect', '--project', 'shop', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'web1 is not part of the running session\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', '"web1" is not part of the running session\n']);
   r = await cli(['reconnect', '--project', 'default', 'web2'], w.env);
-  assert.equal(r.stderr, 'web2 is not part of the running session\n');
+  assert.equal(r.stderr, '"web2" is not part of the running session\n');
   assert.deepEqual(names, [[], []]);
 });
 

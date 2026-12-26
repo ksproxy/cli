@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 216;
+const CEILING = 215;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);

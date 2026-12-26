@@ -121,7 +121,7 @@ test('a new cluster: what a killed run left of it is closed by the next start; i
     assert.equal(await ping(w.ports[3]), 'PONG\n');
     const pid = JSON.parse(fs.readFileSync(path.join(w.socketDir, 'fwd-reports.pid'), 'utf8')).pid;
     process.kill(pid, 'SIGKILL');
-    const down = /fwd +reports +DOWN +its cluster does not answer: if it stays down, run ksproxy reconnect reports or ksproxy start again$/m;
+    const down = /fwd +reports +DOWN +its cluster does not answer; if it stays down, run ksproxy reconnect reports or ksproxy start again$/m;
     await waitFor(() => down.test(run.proc.stderr.text), 10000, 'the DOWN line');
     const forwards = () => JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8')).forwards;
     assert.deepEqual(forwards(), [{ name: 'reports', description: 'the reports page', state: 'down' }]);
@@ -165,7 +165,7 @@ test('a redis target through a new cluster opens it for the port forwards only; 
     const err = () => run.proc.stderr.text;
     assert.match(err(), rowRe('rds', 'UP', 'cache', '2 rules'));
     assert.doesNotMatch(err(), /SKIPPED|kube +|move the service/);
-    assert.deepEqual(openingsOf(w.auditLog, 'cache').map((text) => text.split(', ').at(-1)), ['through the port forward cache-new']);
+    assert.deepEqual(openingsOf(w.auditLog, 'cache').map((text) => text.split(', ').at(-1)), ['through the port forward "cache-new"']);
     const answer = await callTool('redis_command', { target: 'cache', command: 'get k1' }, w.agentEnv);
     assert.deepEqual(answer, { text: 'exit code: 0\n--- stdout ---\n"value-of-k1"', isError: false });
     const texts = [
@@ -179,7 +179,7 @@ test('a redis target through a new cluster opens it for the port forwards only; 
     // The cluster goes: the target is down with the reconnect of the target, which opens the cluster again.
     const pid = JSON.parse(fs.readFileSync(path.join(w.socketDir, 'fwd-cache-new.pid'), 'utf8')).pid;
     process.kill(pid, 'SIGKILL');
-    const down = /rds +cache +DOWN +its cluster does not answer: if it stays down, run ksproxy reconnect cache or ksproxy start again$/m;
+    const down = /rds +cache +DOWN +its cluster does not answer; if it stays down, run ksproxy reconnect cache or ksproxy start again$/m;
     await waitFor(() => down.test(err()), 10000, 'the DOWN line');
     const again = await reconnect(w, 'cache');
     assert.equal(again.code, 0, again.err);

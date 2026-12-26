@@ -580,8 +580,8 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
   p.masters.state.check = false;
   await p.made.check();
   assert.deepEqual(texts(p.lines), [
-    'fwd admin-ui target_down its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
-    'fwd jump-ui target_down its route does not answer: if it stays down, run ksproxy reconnect jump-ui or ksproxy start again',
+    'fwd admin-ui target_down its route does not answer; if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
+    'fwd jump-ui target_down its route does not answer; if it stays down, run ksproxy reconnect jump-ui or ksproxy start again',
   ]);
   assert.deepEqual(p.made.list().map((one) => one.state), ['down', 'down']);
   p.lines.length = 0;
@@ -617,8 +617,8 @@ test('ownerPorts: the health round says DOWN and UP when the route changes, and 
   await c.made.check();
   // The ssh port forwards come first, then those through a cluster.
   assert.deepEqual(texts(c.lines), [
-    'fwd admin-ui target_down its route does not answer: if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
-    'fwd cache-ui target_down its cluster k8s-dev is down: run ksproxy reconnect k8s-dev',
+    'fwd admin-ui target_down its route does not answer; if it stays down, run ksproxy reconnect admin-ui or ksproxy start again',
+    'fwd cache-ui target_down its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev',
   ]);
   // A reconnect that fails while a check waits: the check says nothing of the port it skipped.
   const raced = ports([owners[0]]);
@@ -701,7 +701,7 @@ test('ownerPorts: a stop that comes while taken is asked, at the open or at a re
   await again.made.openAll(() => false);
   again.lines.length = 0;
   assert.deepEqual(await again.made.reconnect('admin-ui', controller.signal), result('SKIPPED stopped', 1));
-  assert.deepEqual(texts(again.lines), ['fwd admin-ui target_reconnect the owner asked to connect this port again']);
+  assert.deepEqual(texts(again.lines), ['fwd admin-ui target_reconnect you asked to connect this port again']);
   assert.equal(again.masters.calls.some((c) => c[0] === 'openAgain'), false);
   await again.made.closeAll();
 });
@@ -721,7 +721,7 @@ test('ownerPorts: a port that another project names by the time of a reconnect i
   p.lines.length = 0;
   assert.deepEqual(await p.made.reconnect('admin-ui', new AbortController().signal), result(`SKIPPED ${reason}`, 1));
   assert.deepEqual(texts(p.lines), [
-    'fwd admin-ui target_reconnect the owner asked to connect this port again',
+    'fwd admin-ui target_reconnect you asked to connect this port again',
     `fwd admin-ui target_skipped ${reason}`,
   ]);
   assert.equal(p.masters.calls.some((c) => c[0] === 'openAgain'), false);
@@ -739,7 +739,7 @@ test('ownerPorts: a reconnect closes the port, opens its route again and the por
   const signal = new AbortController().signal;
   assert.deepEqual(await p.made.reconnect('admin-ui', signal), result('UP on 127.0.0.1:15433', 0));
   assert.deepEqual(texts(p.lines), [
-    'fwd admin-ui target_reconnect the owner asked to connect this port again',
+    'fwd admin-ui target_reconnect you asked to connect this port again',
     'fwd admin-ui target_up the admin page 127.0.0.1:15433',
   ]);
   assert.equal(p.listen.closed, 1);
@@ -750,7 +750,7 @@ test('ownerPorts: a reconnect closes the port, opens its route again and the por
   p.listen.during = () => new Promise((resolve) => { release = resolve; });
   const first = p.made.reconnect('admin-ui', signal);
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual(await p.made.reconnect('admin-ui', signal), [{ error: 'admin-ui is being connected again already' }, { end: 1 }]);
+  assert.deepEqual(await p.made.reconnect('admin-ui', signal), [{ error: '"admin-ui" is already being connected again' }, { end: 1 }]);
   p.masters.state.check = false;
   const checks = p.masters.calls.filter((c) => c[0] === 'check').length;
   await p.made.check();

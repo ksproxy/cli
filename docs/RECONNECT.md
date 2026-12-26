@@ -100,7 +100,7 @@ ksproxy reconnect --project shop web1
 |---|---|
 | More than one project | `web1 is in more than one running project (default, ops, shop): add --project NAME` |
 | None, without `--project` | `no running session has a target named web1` |
-| None, with `--project` | `web1 is not part of the running session` |
+| None, with `--project` | `"web1" is not part of the running session` |
 
 <details>
 <summary>Sockets and what is remembered</summary>
@@ -380,7 +380,7 @@ mcp cloudflare UP
 A service target can reach its service through a cluster, with a port forward of the list `kubernetes` of the section `portforwards` ([The portforwards section](PORTFORWARDS.md#in-short)). `start` then runs a second `kubectl proxy` for the cluster. Every health round asks it. When the proxy is gone, or the login has ended, each target through it is `DOWN`:
 
 ```text
-its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
+its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev
 ```
 
 | You run | It does |
@@ -391,7 +391,7 @@ its cluster k8s-dev is down: run ksproxy reconnect k8s-dev
 <details>
 <summary>A cluster that is open for the port forwards only</summary>
 
-A new cluster, or a kubernetes target that is not picked, has no line of its own. When it does not answer, each target and port through it is `DOWN` with `its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. `ksproxy reconnect NAME` of one of them opens the cluster again: its ssh tunnel, when it has one, and its second proxy. `ksproxy reconnect k8s-dev` of a kubernetes target that is not picked is refused, as it is no target of this start. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
+A new cluster, or a kubernetes target that is not picked, has no line of its own. When it does not answer, each target and port through it is `DOWN` with `its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. `ksproxy reconnect NAME` of one of them opens the cluster again: its ssh tunnel, when it has one, and its second proxy. `ksproxy reconnect k8s-dev` of a kubernetes target that is not picked is refused, as it is no target of this start. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 
 </details>
 

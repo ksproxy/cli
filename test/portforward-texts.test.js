@@ -44,7 +44,7 @@ test('routeSaid hides only for the route of a port forward; the texts of start n
   assert.equal(routeSaid({ host: 'bastion1.example.com', jumps: [] }, text), text);
   assert.equal(routeSaid({ host: 'bastion1.example.com', jumps: [], forward: 'orders' }, text), hideRoute(text));
   const forward = { host: 'bastion1.example.com', jumps: ['ssh opsuser@192.0.2.10'], forward: 'orders' };
-  assert.equal(routeText(forward), 'through the port forward orders');
+  assert.equal(routeText(forward), 'through the port forward "orders"');
   assert.equal(forwardGoneText('orders', 'billing-db'), 'the route of the port forward "orders" does not answer; if it stays down, run ksproxy reconnect billing-db or ksproxy start again');
   const masters = { goneText: (host, name) => (host.startsWith('kubernetes:') ? `its cluster is down: ${name}` : null) };
   assert.equal(goneTextOf(forward, 'billing-db', masters), forwardGoneText('orders', 'billing-db'));

@@ -91,7 +91,7 @@ test('a redis target through a cluster: the trial and the calls go over pod stre
     assert.equal(/SKIPPED/.test(err), false, err);
     // The log names the port forward of the route, never the cluster. Nothing can ask on a way through a cluster, so a
     // quick open has no OPENING row, and the table never shows the address or the route.
-    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through the port forward cache-k8s$/);
+    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through the port forward "cache-k8s"$/);
     assert.doesNotMatch(err, /rds +OPENING|through|billing\.svc|6379/);
     assert.doesNotMatch(err, /the servers on the route can read/);
     assert.match(err, rowRe('rds', 'UP', 'cache', '2 rules'));
@@ -177,7 +177,7 @@ test('the proxy of the forwards goes: the target is down; a reconnect of the clu
   await ready(run);
   try {
     process.kill(forwardPid(w), 'SIGKILL');
-    await waitFor(() => /rds +cache +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
+    await waitFor(() => /rds +cache +DOWN +its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
     const proc = fakeProcess();
     const ctx = { proc, out: (text) => proc.stdout.write(`${text}\n`), err: (text) => proc.stderr.write(`${text}\n`) };
     assert.equal(await reconnectCommand({ project: null, named: false, rest: ['k8s-dev'] }, w.env, ctx), 0, proc.stderr.text);
@@ -232,7 +232,7 @@ test('a cluster that does not open skips its targets; a reconnect of a cluster t
   fs.rmSync(shut.kubeconfig);
   const run = launch(shut, { kube: ['k8s-dev'], redis: ['cache'] });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'its cluster k8s-dev is not open'));
+  assert.match(run.proc.stderr.text, rowRe('rds', 'SKIPPED', 'cache', 'its cluster "k8s-dev" is not open'));
 
   const w = await world();
   w.env.KSPROXY_FAKE_KUBECTL_API_FILE = path.join(w.base, 'api.json');
@@ -244,7 +244,7 @@ test('a cluster that does not open skips its targets; a reconnect of a cluster t
     writeApi(w, { [`${NS}/services/cache`]: [401, { kind: 'Status' }] });
     const again = await reconnect(w, 'k8s-dev');
     assert.equal(again.out, 'kube k8s-dev WARN the forwards of k8s-dev: the login of the cluster was refused or failed\n');
-    await waitFor(() => /rds +cache +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(live.proc.stderr.text), 10000, 'the DOWN line');
+    await waitFor(() => /rds +cache +DOWN +its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev$/m.test(live.proc.stderr.text), 10000, 'the DOWN line');
     writeApi(w);
     assert.match((await reconnect(w, 'cache')).out, /^rds cache UP/);
     // Now the cluster itself cannot open again: its target stays down, and no proxy of the forwards is left.
@@ -357,7 +357,7 @@ test('a kubernetes target that is not picked opens for the port forwards only: n
     assert.equal(await pingOf(cachePort), '+PONG\r\n');
     // The proxy goes: the port is down with the reconnect of the port itself, which opens the cluster again.
     process.kill(forwardPid(w), 'SIGKILL');
-    await waitFor(() => /fwd +cache-ui +DOWN +its cluster does not answer: if it stays down, run ksproxy reconnect cache-ui or ksproxy start again$/m.test(err()), 10000, 'the DOWN line');
+    await waitFor(() => /fwd +cache-ui +DOWN +its cluster does not answer; if it stays down, run ksproxy reconnect cache-ui or ksproxy start again$/m.test(err()), 10000, 'the DOWN line');
     const again = await reconnect(w, 'cache-ui');
     assert.equal(again.code, 0, again.err);
     assert.equal(again.out, `fwd cache-ui UP on 127.0.0.1:${cachePort}\n`);
@@ -384,7 +384,7 @@ test('session.json follows the state of a port of the owner: down when its clust
   try {
     assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'up' }]);
     process.kill(forwardPid(w), 'SIGKILL');
-    await waitFor(() => /fwd +cache-ui +DOWN +its cluster k8s-dev is down: run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
+    await waitFor(() => /fwd +cache-ui +DOWN +its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev$/m.test(run.proc.stderr.text), 10000, 'the DOWN line');
     assert.deepEqual(forwards(), [{ name: 'cache-ui', description: '', state: 'down' }]);
     const again = await reconnect(w, 'k8s-dev');
     assert.equal(again.code, 0, again.err);

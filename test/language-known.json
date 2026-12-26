@@ -177,7 +177,6 @@
 {"file":"src/kinds/ssh/init.js","text":"init was ended by signal ${}"},
 {"file":"src/kinds/ssh/master.js","text":"option ${} is not supported; the supported options are ${}, each followed by its value as a separate word; for other settings use -o Key=Value"},
 {"file":"src/kinds/ssh/master.js","text":"nothing may follow the server; the command comes from the allow list"},
-{"file":"src/ports/owner-ports.js","text":"the owner asked to connect this port again"},
 {"file":"src/rules/allowlist.js","text":"character ${} is not allowed: this target only accepts plain commands "},
 {"file":"src/rules/allowlist.js","text":"character ${} not allowed"},
 {"file":"src/rules/allowlist.js","text":"The naming of the words of this decision took longer than ${} ms, so the rule ${} named nothing"},

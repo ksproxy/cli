@@ -207,7 +207,7 @@ test('an empty allowlist is warned about before the folder opens', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: [] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('loc', 'WARN', 'infra', 'the allowlist for this target is empty, so every call is refused'));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'WARN', 'infra', 'the allowlist is empty, so every call is refused'));
   assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'infra', 'a repo +no rules'));
   assert.equal(await stopWith(run), 0);
 });

@@ -231,8 +231,8 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 - A port that cannot open: `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. The same `EADDRINUSE` text is said when `::1` is taken.
 - How the check works: before it listens, ksproxy binds `127.0.0.1` at that port for a moment. When that bind fails, the port is taken, and the program that holds it, such as another `start`, gets no connection. When the bind works, ksproxy tries a connection there. When something answers, as a program that listens on `0.0.0.0` does on macOS, the port is taken too.
 - A connection that fails with a reason: `fwd NAME WARN a connection failed: REASON`, for example `the service has no ready pod` through a cluster, or `the stream through ssh failed`. The same reason of the same port is not said again within 60 seconds.
-- Health: `DOWN its route does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
-- Reconnect: `fwd NAME UP on 127.0.0.1:PORT`. Asked while its cluster reconnects, it ends with `SKIPPED its cluster k8s-dev is not open`.
+- Health: `DOWN its route does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, and `UP its route answers again`. Through a kubernetes target of the start it is the down text of that cluster. Through a cluster that is open for the port forwards only: `DOWN its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
+- Reconnect: `fwd NAME UP on 127.0.0.1:PORT`. Asked while its cluster reconnects, it ends with `SKIPPED its cluster "k8s-dev" is not open`.
 - Nothing opened: `nothing could be opened`.
 
 </details>
@@ -413,7 +413,7 @@ A service through a picked cluster, and a pod through a new one:
 
 | Line | When |
 |---|---|
-| `SKIPPED its cluster k8s-dev is not open` | The kubernetes target was picked, and was skipped or could not open. |
+| `SKIPPED its cluster "k8s-dev" is not open` | The kubernetes target was picked, and was skipped or could not open. |
 | `SKIPPED the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log` | The second proxy did not start. For a cluster open for the port forwards only, and in `ksproxy doctor`, the last lines of the log are shown instead: [DOCTOR.md](DOCTOR.md#a-target-through-a-cluster). |
 | `SKIPPED the forwards of k8s-dev: REASON` | The first GET of the second proxy failed, or the GET of the namespace of the target. `REASON` is any fixed text below except `the service or the pod was not found`. |
 | `SKIPPED the route failed: REASON` | The trial through the stream failed, for example when the login may not do `pods/portforward`. |
@@ -446,8 +446,8 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 - A second proxy that cannot do its job at start: `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. In a stream: `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
 - Two port forwards with the same kubeconfig and another tunnel: `tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`.
 - A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`.
-- A cluster that does not answer: `DOWN its cluster does not answer: if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
-- The proxy of a picked target is gone, or the login has ended: `its cluster k8s-dev is down: run ksproxy reconnect k8s-dev`.
+- A cluster that does not answer: `DOWN its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
+- The proxy of a picked target is gone, or the login has ended: `its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev`.
 - A `tunnel.localPort` that another project names: `SKIPPED the forwards of NAME: port PORT is also used by project NAME; give each project its own port`.
 - Doctor: `fwd orders OK connected`, `fwd reports OK server v1.31.2`, or `FAIL` and the reason without a host or a path. The last line counts them apart: `2 of 2 targets OK; 2 of 2 port forwards OK`. A port forward through a target is tested with that target.
 
@@ -465,7 +465,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>More about what is shown</summary>
 
-- The `OPENING` entry ends with `, through the port forward NAME`. For postgres, mysql, oracle, cassandra, mssql and redis the `to` is the target's address.
+- The `OPENING` entry ends with `, through the port forward "NAME"`. For postgres, mysql, oracle, cassandra, mssql and redis the `to` is the target's address.
 - The word after `to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from` and a few more is hidden too, and any word that is not a plain word.
 
 </details>

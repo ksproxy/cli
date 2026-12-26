@@ -307,8 +307,8 @@ test('a target with an empty allowlist is announced with a warning before it ope
   });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'the allowlist for this target is empty, so every call is refused'));
-  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'the allowlist for this target is empty, so every call is refused'));
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'the allowlist is empty, so every call is refused'));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'the allowlist is empty, so every call is refused'));
   assert.equal(await stopWith(run), 0);
 });
 

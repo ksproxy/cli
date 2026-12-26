@@ -8,7 +8,7 @@ import { FIXED_LINES } from './language-words.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { main } from '../src/cli/cli.js';
-import { sayText } from '../src/texts/say.js';
+import { sayText, TEXTS } from '../src/texts/say.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
@@ -23,22 +23,26 @@ const SURFACE = [
   'src/log/audit.js', 'src/log/log-follow.js', 'src/log/log-format.js', 'src/log/log-read.js',
   'src/start/opening-line.js', 'src/start/start-live.js', 'src/start/start-many.js', 'src/start/start-table.js',
   'src/start/start.js', 'src/start/started.js',
-  'src/server/listen-status.js', 'src/server/listener-lines.js',
+  'src/server/listen-status.js', 'src/server/listener-lines.js', 'src/server/token.js',
+  'src/ports/owner-ports.js', 'src/kinds/kubernetes/routes.js',
 ];
 
 // What these files still write themselves, by reason. This list may only shrink.
 const NOT_IN_THE_LIST = {
   'a status word or a prefix with a value': [
+    ['src/kinds/kubernetes/routes.js', 'WARN ${}'], ['src/ports/owner-ports.js', 'SKIPPED ${}'],
     ['src/log/audit.js', 'exit ${}'], ['src/start/start.js', 'SKIPPED ${}'], ['src/start/start.js', 'WARN ${}'], ['src/start/start.js', '${} ${} WARN ${}'],
   ],
   'a pattern, a command or a word of code': [
     ['src/log/log-follow.js', 'not a file'],
     ['src/log/log-format.js', '{time}  {kind}  {name}  {status}  {duration}  {command}'],
     ['src/log/log-format.js', '{id}  {date} ${}'], ['src/log/log-format.js', '{id}  ${}'],
+    ['src/ports/owner-ports.js', 'listen EADDRINUSE: address already in use 127.0.0.1:${}'],
     ['src/start/start.js', 'no check'], ['src/start/start.js', 'tunnel gone'],
     ['src/server/listener-lines.js', 'claude mcp add --transport http ksproxy-${} ${} --header "Authorization: Bearer ${}"'],
   ],
   'an error of a command: a later step': [
+    ['src/ports/owner-ports.js', '${} "${}" has no localPort, so it opens with the target that uses it'],
     ['src/log/log-format.js', 'the fields are ${} and {${}}'],
     ['src/log/log-format.js', 'the pattern holds a sign that a terminal does not show as it is: ${}'],
     ['src/log/log-format.js', 'the } at character ${} has no {; write }} for a brace'],
@@ -56,6 +60,13 @@ const NOT_IN_THE_LIST = {
     ['src/server/listener-lines.js', 'another ksproxy expose is listening (pid ${})'],
     ['src/server/listener-lines.js', 'cannot read ${}: run expose with --new-token to replace it'],
   ],
+  'the same text as the check of the inventory: a later step': [
+    ['src/kinds/kubernetes/routes.js', 'its address is not the one of portforward ${}'],
+  ],
+  'the output of ksproxy token: a later step': [
+    ['src/server/token.js', 'created ${}'], ['src/server/token.js', 'revoked ${}'],
+    ['src/server/token.js', 'last used never'], ['src/server/token.js', 'last used ${} from ${}'],
+  ],
   'a question of the picker: a later step': [
     ['src/start/start.js', 'Which ${} targets?'], ['src/start/start.js', 'Which ports for yourself?'],
     ['src/start/start.js', 'Which kinds of proxy?'],
@@ -67,7 +78,7 @@ const NOT_IN_THE_LIST = {
   ],
 };
 // The number of the texts above. Lower it when the list shrinks. Never raise it to keep a text out of src/texts/.
-const CEILING = 35;
+const CEILING = 44;
 
 const key = ([file, text]) => JSON.stringify([file, text]);
 
@@ -84,28 +95,57 @@ test('every text of the files of the surface comes from src/texts/, but for thos
   assert.equal(listed.length, CEILING);
 });
 
-// Every call of sayText in src/: [file, the first argument as written].
-function calls() {
-  return sourceFiles(ROOT).filter((file) => file !== 'src/texts/say.js')
-    .flatMap((file) => [...read(file).matchAll(/\bsayText\(\s*([^,)]*)/g)].map((found) => [file, found[1]]));
+// Each way that a file uses sayText against the check: it is imported under its own name, and every other place that names it
+// is a call with a name written out. A second name, or the function in a variable, would hide a call.
+function uses(source) {
+  const imports = [...source.matchAll(/^import\b[^;]*?texts\/say\.js';$/gm)].map((found) => found[0]);
+  const problems = imports.filter((line) => !/^import \{ (sayText|sayText, TEXTS) \} from /.test(line));
+  const rest = imports.reduce((text, line) => text.replace(line, ''), source).replace(/^\s*\/\/.*$/gm, '');
+  const names = [];
+  for (const found of rest.matchAll(/\bsayText\b(\(\s*'([a-zA-Z]+)'\s*[,)])?/g)) {
+    if (found[2] === undefined) problems.push(rest.slice(found.index, found.index + 30));
+    else names.push(found[2]);
+  }
+  return { problems, names };
 }
+
+test('the check of the calls finds a second name, a variable and a name that is not written out', () => {
+  const bad = [
+    'import { sayText as s } from \'../texts/say.js\';\ns(\'from\');',
+    'import * as texts from \'../texts/say.js\';',
+    'const s = sayText;',
+    'sayText(name);',
+    'sayText(on ? \'a\' : \'b\');',
+    'names.map(sayText);',
+  ];
+  for (const source of bad) assert.equal(uses(source).problems.length, 1, source);
+  const good = 'import { sayText } from \'../texts/say.js\';\n// sayText prints it\nsayText(\'from\', { from });';
+  assert.deepEqual(uses(good), { problems: [], names: ['from'] });
+});
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
   const names = [...Object.keys(STATUS_TEXTS), ...Object.keys(FIXED_TEXTS)];
   assert.equal(new Set(names).size, names.length, 'a name stands in both lists');
   const used = new Set();
-  for (const [file, argument] of calls()) {
-    const name = /^'([a-zA-Z]+)'$/.exec(argument)?.[1];
-    assert.ok(name !== undefined && names.includes(name), `${file}: sayText(${argument}) names no entry`);
-    used.add(name);
+  for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
+    const found = uses(read(file));
+    assert.deepEqual(found.problems, [], file);
+    for (const name of found.names) {
+      assert.ok(names.includes(name), `${file}: no entry is named ${name}`);
+      used.add(name);
+    }
   }
   assert.deepEqual(names.filter((name) => !used.has(name)), []);
+});
+
+test('the lists of the texts cannot be changed', () => {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, TEXTS]) assert.ok(Object.isFrozen(list));
 });
 
 // What the word test cannot see, on the list alone.
 function formProblems(text) {
   const problems = [];
-  const first = /^\s*(\S+)/.exec(text)[1];
+  const first = /^\s*(?:(?:WARN|note:|error:|ksproxy:|\[[a-z]+\]) +)?(\S+)/.exec(text)[1];
   if (/^[A-Z]/.test(first) && !/^[A-Z]+:?$|^Ctrl-C$/.test(first)) problems.push('a capital first letter');
   if (/\.$/.test(text)) problems.push('a full stop at the end');
   if (text.includes('`')) problems.push('a backtick: a command in a terminal stands bare');
@@ -115,6 +155,9 @@ function formProblems(text) {
 
 test('the form check finds each broken form, and passes a good text', () => {
   assert.deepEqual(formProblems('Web page: here'), ['a capital first letter']);
+  for (const prefix of ['WARN ', 'note: ', 'error: ', 'ksproxy: ', '[listen] ']) {
+    assert.deepEqual(formProblems(`${prefix}No log yet`), ['a capital first letter'], prefix);
+  }
   assert.deepEqual(formProblems('it is done.'), ['a full stop at the end']);
   assert.deepEqual(formProblems('run `ksproxy start`'), ['a backtick: a command in a terminal stands bare']);
   assert.deepEqual(formProblems('a {hole and b}'), ['a brace that is no hole']);
@@ -146,6 +189,7 @@ test('sayText fills the holes and takes the word for one or for many', () => {
     total: 0, ok: 0, failed: 0, denied: 0,
   }), '0 calls: 0 ok, 0 failed, 0 denied');
   assert.equal(sayText('checkTimedOut', { n: 30 }), 'the check timed out after 30 seconds');
+  assert.equal(sayText('checkTimedOut', { n: '1' }), 'the check timed out after 1 second', 'a value that is a text');
   assert.equal(sayText('reconnectOff'), 'reconnect is off: the control socket could not be opened');
   assert.equal(sayText('webStopped'), 'WARN the web page stopped');
 });
