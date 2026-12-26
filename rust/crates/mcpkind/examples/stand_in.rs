@@ -473,6 +473,9 @@ fn main() {
         server.record(&json!({ "event": "child", "pid": child.id() }));
     }
     if server.options["deaf"] == true {
+        // `initialize` is read first: a client that writes it late would find no reader and end this server before its
+        // answer, on a busy machine.
+        std::io::stdin().read_line(&mut String::new()).expect("initialize");
         let stdin = std::io::stdin().as_raw_fd();
         // SAFETY: closes the standard input of this process, which nothing reads afterwards.
         unsafe { libc::close(stdin) };
