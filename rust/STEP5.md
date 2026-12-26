@@ -49,10 +49,11 @@ folders of `src/` and the word test). Sources: `plans/10-rust-state.md` on `hand
 
 ## C. Release, in this order
 
-No Mac test run is a step before the release (2026-12-26, the owner's answer as the main session passed it on: "Skip
-the Mac test"). The owner's own try on the Mac is done ("I built and use it"). As a fact, not a step: no test has
-proven on a real Mac the `file_limits` mend, the key of the web page under the macOS sandbox, or the ssh question
-helper test. Also never checked: real `cqlsh`, `sqlcmd`, `sqlplus` and their servers, IPv6, the arm64 build.
+The Mac test run is running once on `rust` 3d7dffd3 (2026-12-26, workflow run 51915776537, Linux and macOS): the
+owner changed the answer to "let run mac test once", and the main session started it; its result is not in yet. Do not
+start another. The owner's own try on the Mac is done ("I built and use it"). Until the result: no test has proven on a
+real Mac the `file_limits` mend, the key of the web page under the macOS sandbox, or the ssh question helper test.
+Also never checked: real `cqlsh`, `sqlcmd`, `sqlplus` and their servers, IPv6, the arm64 build.
 
 1. [yes] Push `rust-trunk-033` to `rust`; CI on Linux and `e2e` with the Rust program.
 2. [yes] npm, by hand: a first publish of the four platform package names, and the trusted publisher on each.
