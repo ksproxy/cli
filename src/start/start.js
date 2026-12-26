@@ -537,8 +537,8 @@ export function checkRouteSockets(routes, masters) {
 }
 
 // The name under which the login of a first server asks for its secrets: that of the first route to it, by its key
-// KIND:NAME, as the tunnel of that target, or the port forward. Its lines and questions print it by shownAbout. Never the
-// host.
+// KIND:NAME, as the tunnel of that target, or the port forward. The texts of its lines and questions print it by
+// shownAbout; the NAME cell of a doctor line holds it as it is. Never the host.
 export function firstServerLabel(key) {
   const name = key.slice(key.indexOf(':') + 1);
   return key.startsWith(`${FORWARD_KEY}:`) ? forwardAbout(name) : tunnelAbout(name);

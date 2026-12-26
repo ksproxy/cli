@@ -6,6 +6,7 @@ import path from 'node:path';
 import { main } from '../src/cli/cli.js';
 import { askControl } from '../src/server/control.js';
 import { KINDS } from '../src/kinds/index.js';
+import { openAskpass } from '../src/start/start.js';
 import {
   resetSteer, startService, steer, tunnelledKind,
 } from './fixtures/kind-tunnelled.js';
@@ -723,4 +724,28 @@ test('a shared secret of the tunnel of a port forward cluster: each line names i
       },
     }],
   }, 'cache', 'tunnel.credentials.password');
+});
+
+test('start: a port forward that logs in without its password is named as it is printed, to the login and in the line', LIMIT, async () => {
+  const w = await world({
+    portforwards: {
+      ssh: [{
+        name: 'orders', to: 'db1.example.com:5432', host: 'bastion1', passwordEnv: NAME, localPort: await freePort(),
+      }],
+    },
+  });
+  delete w.env[key('FAKE', 'SSH', 'ASK')];
+  const targets = [];
+  const run = await begin(w, {
+    openAskpass: async (options) => {
+      const opened = await openAskpass(options);
+      const login = (args) => {
+        targets.push(args.target);
+        return opened.askpass.login(args);
+      };
+      return { ...opened, askpass: { ...opened.askpass, login } };
+    },
+  });
+  assert.match(run.proc.stderr.text, /^port forward orders: B1_PASSWORD was not needed: ssh logged in without it$/m);
+  assert.deepEqual(targets, ['port forward orders']);
 });

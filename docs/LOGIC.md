@@ -12290,7 +12290,7 @@ flowchart TD
     F2 -->|"no"| F6["openTarget, with the tunnel parts route, masters and stepMs for a target with a route"]
     F3 --> F4["for each distinct first server, in the order of the routes, but for a route through a cluster, routeAsks:<br/>a stop asked? then return,<br/>else masters.open with its first route, for the identityFile, options and passwordEnv, and firstServerLabel of its key, awaited, one at a time"]
     L1["firstServerLabel of a key KIND:NAME"] --> L2{"portforward:NAME?"}
-    L2 -->|"yes"| L3["portforward NAME, the lookup name: a line or a question prints it by shownAbout, as port forward NAME"]
+    L2 -->|"yes"| L3["portforward NAME, the lookup name: the text of a line or a question prints it by shownAbout, as port forward NAME.<br/>The NAME cell of a doctor line holds the lookup name itself"]
     L2 -->|"no"| L4["the tunnel of NAME, never the host"]
     F4 --> F5{"a stop was asked?"}
     F5 -->|"yes"| F7["leave the loop: cleanup closes every shared connection after its open ended"]

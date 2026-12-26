@@ -229,6 +229,8 @@ test('the web page and the hiding of routes still read the texts of the list tha
     event: 'target_warn', kind: 'pg', target: 'db1', message: sayText('reviewOff', { why: 'env PW is not set' }),
   });
   assert.deepEqual([...tally.missing], [['pg:db1 review', 'env PW']]);
-  const behind = sayText('forwardsProblem', { name: 'k8s-dev', why: 'ssh tunnel: env PW is not set' });
+  // Words with a dot are hidden unless the head before the text of a missing secret is known.
+  const why = 'ssh tunnel: credentials.password: secrets PW is not set; run ksproxy secrets set PW';
+  const behind = sayText('forwardsProblem', { name: 'k8s-dev', why });
   assert.equal(hideRoute(behind), behind);
 });
