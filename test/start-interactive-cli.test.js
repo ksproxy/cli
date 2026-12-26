@@ -62,7 +62,7 @@ test('-i is the short form of --interactive, for start only: the same answers, a
   assert.match((await answer(['doctor', '-i'])).err, /^unknown option for doctor: -i\n/);
 });
 
-test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async () => {
+test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async (t) => {
   const world = await makeWorld();
   // An ssh that says a line on standard error: it is a line of the normal screen, never written by the ssh itself.
   const noisy = path.join(world.base, 'noisy-ssh.js');
@@ -77,6 +77,8 @@ test('start --interactive: the normal screen first, the full screen once ready, 
   world.env.KSPROXY_SSH = noisy;
   const proc = terminalProcess();
   const done = main(['start', '--all', '--interactive'], world.env, { process: proc });
+  // A failed assertion must not leave start running, which would hang the test run.
+  t.after(() => proc.stdin.emit('data', Buffer.from('\u0003')));
   await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
   assert.ok(proc.stdout.text.includes('Leave this running'));
   assert.ok(proc.stderr.text.includes('ssh: Warning: from the ssh of web1\n'));

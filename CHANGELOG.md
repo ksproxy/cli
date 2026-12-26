@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `start` and `expose` say `nothing chosen` in place of `nothing selected`, and the server behind a tunnel is called `server`, not `service`. One of a thing is written as one: `1 call`, `1 target`.
 
 - **Sentences on the screen of `start --interactive` are reworded;** its keys, layout and colours are not.
-  - `h` shows `old sessions`, under the line `old sessions above · this one below`.
+  - The box of `?` says `old sessions`, and the line that `h` puts under them reads `old sessions above · this one below`.
   - The box of `v` says `review: approved` and `this line is no longer kept`, and titles a plain line `line`.
   - The bottom line says `no old lines in the log` and `no line id starts with "3f9"`.
   - The box of `a` says `none; start with --view`, and `stopped` once the web page stopped.
@@ -64,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, except the `UP` row of an open, which keeps its description and count (with `-v`, and in its box). See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, except the `UP` row of an open, which keeps its description and count (with `-v`, and in its box). See [earlier runs](docs/START-INTERACTIVE.md#old-sessions).
 
 ## [0.29.0] - 2026-12-24
 

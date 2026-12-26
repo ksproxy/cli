@@ -134,7 +134,7 @@ An example shows the word, not yet the form.
 |---|---|---|---|
 | log | the record of calls and events (`audit log` too; the rules history is a record of its own) | history | `written to an audit log` |
 | line | one line of the log or of a terminal | entry | `the log lines as a pattern of fields` |
-| row | one row of a table | | `this row is no longer kept` |
+| row | one row of a table | | `At most <n> rows per result` |
 | entry | one item of a list in the inventory | | `must name an entry of "reviewers"` |
 | session | what `ksproxy start` keeps running | run | `no session is running` |
 | call | one use of a tool by the agent | | `the call could not be read` |
@@ -173,6 +173,8 @@ The bottom line of the screen of `start --interactive` is one short row, cut at 
 - **A question** ends `y/n`, with no brackets: `stop ksproxy and close every target? y/n`.
 - **The hidden question** reads `NAME (typed hidden): `.
 - **The name of a target** in its question stays bare: `web1 is up: reconnect? y/n`.
+- **A key on the keys bar** keeps its small letter, also a key name: `tab switch`.
+- **The size in a box** keeps the unit of the log: `size: out 12B, err 0B`.
 
 Write a new text as on the right.
 
@@ -227,6 +229,7 @@ The summary of a session counts refused calls as `denied`: that word stays too.
 ## The one list of texts
 
 Many texts have a name in a list of `src/texts/`: those of the files that `test/texts.test.js` lists in `SURFACE`.
+Of the screen, those are the files of `src/start/screen/` but `term.js` and `history.js`, which hold no text that the screen shows: the reason its input closed, an error of the code and the id of an old row.
 
 | List | File | Holds |
 |---|---|---|

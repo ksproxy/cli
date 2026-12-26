@@ -311,7 +311,7 @@ const EXCEPTED = {
     'a list of 1 to ${} ssh settings'],
   codeWords: ['write EXIT or QUIT here', 'a KILL here', 'DATA or INDEX DIRECTORY here', 'CONFIG GET ${}', 'CLIENT REPLY ${}'],
   redisBlocking: ['blocking command'],
-  quitKey: [' ↑↓ select  ? more  q quit', 'q quit'],
+  quitKey: [' ↑↓ select  ? more  q quit', ' ↑↓  v view  ? more  q quit'],
 };
 
 test('every exception is needed for each of its sentences', () => {
@@ -322,6 +322,12 @@ test('every exception is needed for each of its sentences', () => {
       assert.ok(BANNED.some((banned) => banned.pattern.test(sentence)), `${id}: "${sentence}" passes without the exception`);
       assert.notEqual(sentence.replace(pattern, ' '), sentence, `${id}: the exception does not match "${sentence}"`);
     }
+  }
+});
+
+test('the word beside the key q passes at the end of a keys bar only', () => {
+  for (const sample of ['press q quit the program', '? more  q quit the program', 'press q quit', 'q quit', 'more q quit']) {
+    assert.notDeepEqual(problems(sample), [], sample);
   }
 });
 

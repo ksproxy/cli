@@ -23,8 +23,8 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 // The files of the surfaces "log lines and status rows" and "the screen of start --interactive".
 const SURFACE = [
-  'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/state.js',
-  'src/start/screen/view.js',
+  'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/install-icons.js',
+  'src/start/screen/keys.js', 'src/start/screen/places.js', 'src/start/screen/state.js', 'src/start/screen/view.js',
   'src/log/audit.js', 'src/log/log-follow.js', 'src/log/log-format.js', 'src/log/log-read.js',
   'src/start/opening-line.js', 'src/start/start-live.js', 'src/start/start-many.js', 'src/start/start-table.js',
   'src/start/start.js', 'src/start/started.js',
@@ -176,6 +176,9 @@ test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
 });
 
 test('a title or a heading of the screen may start with a capital, and follows the other forms', () => {
+  // Those that do are named here: a sentence does not belong in SCREEN_LABELS.
+  const capital = Object.values(SCREEN_LABELS).filter((text) => formProblems(text).includes('a capital first letter'));
+  assert.deepEqual(capital, ['Connect an agent', 'Web page:', 'This machine:', 'Other machines:']);
   for (const [name, text] of Object.entries(SCREEN_LABELS)) {
     assert.deepEqual(formProblems(text).filter((problem) => problem !== 'a capital first letter'), [], name);
   }

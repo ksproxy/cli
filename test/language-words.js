@@ -57,7 +57,7 @@ export const ALLOWED = Object.freeze([
   { id: 'redisBlocking', pattern: /^blocking command$/g, reason: 'what redis calls a command that waits for data' },
   {
     id: 'quitKey',
-    pattern: /\bq quit\b/g,
+    pattern: /(?<=\? more\s+)q quit$/g,
     reason: 'the word beside the key q on the keys bar of the screen: the owner keeps it, as q is the key of quit',
   },
 ]);

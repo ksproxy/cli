@@ -78,6 +78,8 @@ test('rowBox: an exit code that is not 0 is shown with the status; no exit code 
   const first = rowBox(rowOf(3, call({ exitCode: 0, stdoutBytes: 7 })));
   assert.ok(first.lines.includes('size: out 7B'));
   assert.ok(first.lines.some((line) => line.startsWith('status: ok')));
+  const empty = rowBox(rowOf(4, call({ exitCode: 0, stdoutBytes: 0 })));
+  assert.ok(empty.lines.includes('size: out 0B'), 'a stream that gave nothing still has its size');
 });
 
 test('rowBox: an event without a call (a log line that is no call) shows its whole text', () => {
@@ -97,7 +99,7 @@ test('rowBox: a line that a target said, and a row without an entry', () => {
   assert.deepEqual(said, { title: `${TIME}  ssh  web1`, lines: ['hello from web1'] });
   assert.deepEqual(rowBox({ id: 13, text: ' just text ', project: null }), { title: 'line', lines: ['just text'] });
   assert.deepEqual(rowBox({ id: 15, project: null }), { title: 'line', lines: [''] });
-  // An event that has no line has no fields: the title is row.
+  // An event that has no line has no fields: the title is line.
   assert.deepEqual(rowBox(rowOf(14, { ts: TS, event: 'nothing_known' }, { text: ' ?' })), { title: 'line', lines: ['?'] });
 });
 
