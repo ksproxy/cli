@@ -200,7 +200,7 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
-| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK` and `N of M port forwards OK`, of `ksproxy doctor` and `validate`, also for one |
+| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
 | a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |

@@ -185,11 +185,13 @@ test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });
 
-// The help is a long text: it has sentences, capitals and full stops. Only its holes are checked.
-test('every entry of the help has only holes between braces', () => {
-  for (const [name, text] of Object.entries(HELP_TEXTS)) {
-    assert.deepEqual(formProblems(text).filter((problem) => problem === 'a brace that is no hole'), [], name);
-  }
+// The page of --help is a long text: it has sentences, capitals and full stops, so only its holes are checked. The
+// usage lines are messages, and follow every form.
+test('the help page has only holes between braces, and each usage line follows the forms', () => {
+  const { usage: page, ...messages } = HELP_TEXTS;
+  assert.deepEqual(formProblems(page).filter((problem) => problem === 'a brace that is no hole'), []);
+  assert.deepEqual(Object.keys(messages), ['usageCheck', 'usageToken', 'usageSecrets', 'usageReconnect']);
+  for (const [name, text] of Object.entries(messages)) assert.deepEqual(formProblems(text), [], name);
 });
 
 test('a title or a heading of the screen may start with a capital, and follows the other forms', () => {

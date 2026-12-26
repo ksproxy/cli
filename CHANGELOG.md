@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `doctor` says `nothing chosen`, `the check timed out after 30 seconds` and `loaded "FILE"`.
   - A check of a kind says `timed out`, `does not answer`, `refused` for a 403 and for a cluster's credential, `the connection is closed`, `1 tool listed` and `the ping stopped without an exit code`. `start` shows some of these too.
   - `-safe needs sqlite3 3.37 or later (found …)` and `folder is too broad: choose a project folder, not …`.
-  - For a file, the store, a remembered value, an extra CA or another inventory file, `could not read` or `could not be read` replaces `cannot be read`. The agent sees these where they refuse a call.
+  - `could not read` or `could not be read` replaces `cannot read` or `cannot be read` in these texts only: of a secret's `file` source; of the store and of a remembered value (not a remembered login); of an extra CA file and a certificate in it; and of another inventory file that could not be read to check its ports or to protect the files it names. The agent sees these where they refuse a call.
   - The help says `choose targets`, `running session` and `log lines`.
 
 - **Sentences on the screen of `start --interactive` are reworded;** its keys, layout and colours are not.

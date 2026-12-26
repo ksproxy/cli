@@ -2,8 +2,8 @@
 // ksproxy expose print. A text is printed by sayText of src/texts/say.js, never written at the call. The forms are those of
 // docs/LANGUAGE.md; a command stands bare, ready to copy.
 
-// Lines that scripts wait for, and the label line that a person copies from: never reworded. The counts of the last line
-// of doctor and validate say targets and port forwards also for one, as scripts read them.
+// Lines that scripts wait for, and the label line that a person copies from: never reworded. The counts of the last line,
+// of the targets (doctor and validate) and of the port forwards (doctor), say the plural also for one, as scripts read them.
 export const FIXED_TEXTS = Object.freeze({
   webLine: 'Web page: {address}   (only on this machine, ends with this start)',
   sessionFolder: 'Session folder: {path}',

@@ -2595,7 +2595,7 @@ flowchart LR
 
 ## src/texts/status.js
 
-The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for, the connect line and the counts of the last line of `doctor` and `validate` (`N of M targets OK` also for one), which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
+The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for, the connect line and the counts of the last line (`N of M targets OK` of `doctor` and `validate`, `N of M port forwards OK` of `doctor`, also for one), which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
 
 ```mermaid
 flowchart LR
@@ -4309,7 +4309,7 @@ Every line is a line of the log, built by a printer of `src/log/log-format.js` i
 | Column | OK text | FAIL text |
 | --- | --- | --- |
 | `inventory` | `loaded "FILE"` | the InventoryError of `start` |
-| `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
+| `session` | `no session is running` | the entry `sessionOpen` of `DOCTOR_TEXTS`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
 | `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: could not be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `stopped 1 program that an earlier run left: node (pid 4120)` | none |
 | `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing chosen` |
@@ -14389,7 +14389,7 @@ flowchart TD
     L3 -->|"yes"| L4["pipe: open it read only, with waiting,<br/>such a pipe has a program that writes it"]
     L2 -->|"no"| L5["open it read only and without waiting, O_NONBLOCK,<br/>so a named pipe that no program writes never blocks"]
     L3 -->|"no"| L5
-    L3 -->|"stat throws, such as a missing file"| E1["THROWS that error: the caller says cannot be read"]
+    L3 -->|"stat throws, such as a missing file"| E1["THROWS that error: the caller says could not be read"]
     L4 & L5 -->|"throws"| E1
     L4 & L5 -->|"OK"| L6{"fstat of the file opened: a regular file,<br/>or a pipe when the path was one of a substitution?"}
     L6 -->|"no, such as a folder, a socket, a named pipe or a device such as /dev/zero"| E2["FileProblem: is not a regular file"]
@@ -14399,7 +14399,7 @@ flowchart TD
     L8 -->|"no"| L10{"more than maxBytes read so far?"}
     L10 -->|"no"| L7
     L10 -->|"yes"| E3["FileProblem: is larger than maxBytes, as sizeText says it, 4 MiB by default, nothing more read"]
-    L6 -->|"fstat throws"| E4["that error: the caller says cannot be read"]
+    L6 -->|"fstat throws"| E4["that error: the caller says could not be read"]
     L7 -->|"throws"| E4
     E2 & E3 & E4 & L9 --> L11["the file is closed in every case once it is open"]
     L11 --> L12["THROWS the FileProblem or the error, else OK: the bytes"]
@@ -14408,7 +14408,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     C1["readCaText of a file, and fsModule, node:fs unless a test gives its own"] --> C2["readLimitedFile of the file without pipes:<br/>an extra CA file is never a pipe, not even one of a substitution"]
-    C2 -->|"throws a FileProblem or another error"| E1["THROWS it: readExtraCas says its reason or cannot be read"]
+    C2 -->|"throws a FileProblem or another error"| E1["THROWS it: readExtraCas says its reason or could not be read"]
     C2 -->|"OK"| C3["the bytes as UTF-8 text"]
 ```
 
@@ -15625,7 +15625,7 @@ flowchart TD
     L1 --> L2["the first line that is not empty, standard error before standard output, at most 300 characters"]
     L2 --> L3{"empty?"}
     L3 -->|"no"| L4["probe gives ping: and the line, which downMessage gives back"]
-    L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>stopped without an exit code, or exited with code N"]
+    L3 -->|"yes"| L5["the ping printed more than the output limit, timed out after N seconds,<br/>stopped without an exit code, or exited with code N"]
 ```
 
 ### perform, the tool and the notes

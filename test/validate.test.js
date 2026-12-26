@@ -6,6 +6,7 @@ import { main } from '../src/cli/cli.js';
 import { oldFieldWarnings, sampleInventory, validateInventory } from '../src/inventory/inventory.js';
 import { cleanupAll, fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
+import { sayText } from '../src/texts/say.js';
 
 // ksproxy validate: offline, runs no program, and shows no value, no path of a file source and no args of a bash source.
 
@@ -375,6 +376,34 @@ test('init writes the sample in the new form, which loads with no old-field warn
   const [shop] = sample.targets.postgres;
   assert.deepEqual(shop.credentials, { user: 'agent_ro', password: { from: 'secret', key: 'SHOP_DB_PASSWORD' } });
   assert.deepEqual(sample.targets.command[0].env, { REPORT_TOKEN: { from: 'secret', key: 'REPORT_TOKEN' } });
+});
+
+// Only an old field reads a command of secrets, and the WARN of an old field takes the place of the sources in its row,
+// so no row shows these words today: the entry is held here by itself.
+test('validate: the words for a command of secrets name it', () => {
+  assert.equal(sayText('sourceNotRun', { label: 'password', what: sayText('sourceCommand', { name: 'CMD_TOKEN' }) }), 'password: command CMD_TOKEN, not run (start and doctor run it)');
+});
+
+test('validate: a kubeconfig that was read says that start checks its content', async () => {
+  const w = world({
+    default: {
+      targets: {
+        kubernetes: [{
+          name: 'lab', proxyPort: 18001, allow: ['get *'], credentials: { kubeconfig: secret('LAB_KUBECONFIG') },
+        }],
+      },
+    },
+  });
+  const r = await run(w, [], { vault: fakeVault({ LAB_KUBECONFIG: 'apiVersion: v1' }) });
+  assert.equal(lines(r.out)[1], 'kube lab OK kubeconfig: secret LAB_KUBECONFIG, remembered; its content is checked at start');
+});
+
+test('validate: a closed terminal stops the checks and says so', async () => {
+  const w = world({ default: { targets: { http: [http('a', { token: secret('A') })] } } });
+  const proc = fakeProcess();
+  assert.equal(await main(['validate'], w.env, { process: proc, vault: stoppingVault(proc, 'SIGHUP') }), 1);
+  assert.equal(lines(proc.stdout.text).at(-2), '-- validate FAIL stopped: terminal closed');
+  assert.equal(proc.listenerCount('SIGHUP'), 0);
 });
 
 test('validate: a whole file from a source is checked as its source, never as a path', async () => {
