@@ -1,7 +1,7 @@
-// What src/secret-file.js answers to random input, for src/secret_file/tests.rs: the name and the content of a private
+// What src/secrets/secret-file.js answers to random input, for src/secret_file/tests.rs: the name and the content of a private
 // file, the texts that hide its path, and what is wrong with a kubeconfig, from the raw text that kubectl printed. All
 // values are made up, and no program runs.
-//   cd rust/crates/secrets/tests/cases && node secret_file.mjs ../../../../../src/secret-file.js | gzip -9n > secret_file.jsonl.gz
+//   cd rust/crates/secrets/tests/cases && node secret_file.mjs ../../../../../src/secrets/secret-file.js | gzip -9n > secret_file.jsonl.gz
 // A second argument makes that many times more cases, with another start, for a run that is not kept.
 import fs from 'node:fs';
 import os from 'node:os';

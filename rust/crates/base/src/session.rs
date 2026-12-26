@@ -153,7 +153,7 @@ pub fn signal_group(leader: i32, signal: i32) -> io::Result<()> {
 
 /// SIGKILL to the group that `leader` leads, for good; gives what the first one answered. On macOS a child that is
 /// being forked while the signal goes through the group is missed, so the signal is sent until nothing of the group
-/// lives, at most 100 ms. It blocks for that time, a few ms as a rule and none for a group that is gone, and needs no
+/// lives, at most 100 ms. It blocks for that time, on macOS some 10 ms as a rule and none for a group that is gone, and needs no
 /// runtime. Hold no lock while it waits.
 pub fn end_group(leader: i32) -> io::Result<()> {
     let first = signal_group(leader, libc::SIGKILL);
@@ -181,13 +181,16 @@ pub fn kill_again(leaders: &[i32]) {
 const ONLY_DEAD: Duration = Duration::from_millis(10);
 
 fn repeat_kill(leaders: &[i32], mut kill_group: impl FnMut(i32) -> io::Result<()>) {
-    // Each with the time of its first EPERM.
+    // Each with the time of its first EPERM since the last signal that was taken.
     let mut left: Vec<(i32, Option<Instant>)> = leaders.iter().map(|&leader| (leader, None)).collect();
     let until = Instant::now() + Duration::from_millis(100);
     while !left.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(1));
         left.retain_mut(|(leader, dead_since)| match kill_group(*leader) {
-            Ok(()) => true,
+            Ok(()) => {
+                *dead_since = None;
+                true
+            }
             Err(error) => {
                 error.raw_os_error() == Some(libc::EPERM)
                     && dead_since.get_or_insert_with(Instant::now).elapsed() < ONLY_DEAD
@@ -556,6 +559,25 @@ mod tests {
         let began = Instant::now();
         repeat_kill(&[77], |_| Err(io::Error::from_raw_os_error(libc::EPERM)));
         assert!(began.elapsed() < Duration::from_millis(90));
+    }
+
+    // A signal that is taken again says that something lives: the 10 ms count anew from a later EPERM.
+    #[test]
+    fn eperm_after_a_signal_that_was_taken_is_asked_again() {
+        let mut asked = 0;
+        repeat_kill(&[77], |_| {
+            asked += 1;
+            match asked {
+                1 => Err(io::Error::from_raw_os_error(libc::EPERM)),
+                2 => {
+                    std::thread::sleep(ONLY_DEAD + Duration::from_millis(5));
+                    Ok(())
+                }
+                3 => Err(io::Error::from_raw_os_error(libc::EPERM)),
+                _ => Err(io::Error::from_raw_os_error(libc::ESRCH)),
+            }
+        });
+        assert_eq!(asked, 4);
     }
 
     // A shell that forks a chain of shells, ended at a moment of its forking: nothing of it may hold the pipe.

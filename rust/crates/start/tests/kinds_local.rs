@@ -129,7 +129,15 @@ async fn a_folder_is_opened_recorded_with_the_absolute_path_entries_and_closed()
             .any(|line| line.starts_with("-- session READY 1 targets, pid ")),
         "{lines:?}"
     );
-    let path: Vec<&str> = env["PATH"].split(':').filter(|entry| entry.starts_with('/')).collect();
+    // An entry that this user may not look into is not taken: it cannot be told whether it lies in a protected folder.
+    let may_see = |entry: &&str| {
+        std::fs::metadata(entry).map_or_else(|error| error.kind() != std::io::ErrorKind::PermissionDenied, |_| true)
+    };
+    let path: Vec<&str> = env["PATH"]
+        .split(':')
+        .filter(|entry| entry.starts_with('/'))
+        .filter(may_see)
+        .collect();
     assert_eq!(
         f.targets(),
         [json!({

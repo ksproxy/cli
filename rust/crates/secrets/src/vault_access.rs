@@ -286,7 +286,11 @@ impl VaultAccess {
         .iter()
         .any(|start| self.dir.starts_with(start));
         assert!(
-            !temporary || self.env.contains_key("KSPROXY_SECURITY"),
+            !temporary
+                || self
+                    .env
+                    .get("KSPROXY_SECURITY")
+                    .is_some_and(|program| !program.is_empty()),
             "a test would reach the real keychain: give its environment KSPROXY_SECURITY, a stand-in or a path with no program"
         );
     }

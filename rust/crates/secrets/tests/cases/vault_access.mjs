@@ -1,6 +1,6 @@
-// What src/vault-access.js answers to a key.json, for src/vault_access/tests.rs: records that Node made with a
+// What src/secrets/vault-access.js answers to a key.json, for src/vault_access/tests.rs: records that Node made with a
 // passphrase, and changed ones from raw text. No keychain program runs, and all values are made up.
-//   cd rust/crates/secrets/tests/cases && node vault_access.mjs ../../../../../src/vault-access.js | gzip -9n > vault_access.jsonl.gz
+//   cd rust/crates/secrets/tests/cases && node vault_access.mjs ../../../../../src/secrets/vault-access.js | gzip -9n > vault_access.jsonl.gz
 // A second argument makes that many times more cases, with another start, for a run that is not kept.
 import fs from 'node:fs';
 import os from 'node:os';

@@ -1,7 +1,7 @@
-// What src/secret-sources.js does in random runs, for src/secret_sources/tests.rs: a project with random variables,
+// What src/secrets/secret-sources.js does in random runs, for src/secret_sources/tests.rs: a project with random variables,
 // commands, a store, answers and references, and random calls one after the other. A line holds the project, the calls,
 // and every result, question, use of the store and line that was said. All values are made up.
-//   cd rust/crates/secrets/tests/cases && node secret_sources.mjs ../../../../../src/secret-sources.js | gzip -9n > secret_sources.jsonl.gz
+//   cd rust/crates/secrets/tests/cases && node secret_sources.mjs ../../../../../src/secrets/secret-sources.js | gzip -9n > secret_sources.jsonl.gz
 // A second argument makes that many times more cases, with another start, for a run that is not kept.
 import fs from 'node:fs';
 import os from 'node:os';

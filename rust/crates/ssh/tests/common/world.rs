@@ -296,7 +296,6 @@ pub async fn until(what: &str, holds: impl Fn() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-/// The stand-in of ssh in a folder of its own, with the settings of a test (fake-ssh.sh says what each does).
 // macOS takes the variables of its loader, DYLD_*, away from a protected program such as /bin/sh, which the stand-ins
 // are, and cargo sets one for every test. So the tests give ssh none, and compare the same on every system.
 fn without_dyld(env: &mut Env) {
@@ -313,6 +312,7 @@ fn the_variables_of_the_loader_are_left_out() {
     assert_eq!(env.keys().collect::<Vec<_>>(), ["LD_LIBRARY_PATH", "PATH"]);
 }
 
+/// The stand-in of ssh in a folder of its own, with the settings of a test (fake-ssh.sh says what each does).
 pub struct Fake {
     pub dir: Scratch,
     pub env: Env,

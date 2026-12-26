@@ -1272,3 +1272,13 @@ async fn a_key_file_made_by_another_maker_first_is_unlocked_with_its_key() {
     let second = access(&env, "darwin", types(&[]));
     assert_eq!(second.read("secret", "JIRA_TOKEN").await, value("v2"));
 }
+
+// An empty KSPROXY_SECURITY names no stand-in: the program of the system would be run.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a test would reach the real keychain")]
+fn an_empty_stand_in_of_the_keychain_is_none() {
+    let temp = Temp::new();
+    let env = plus(&env(&temp, &[]), "KSPROXY_SECURITY", "");
+    access(&env, "darwin", types(&[])).no_real_keychain_in_a_test();
+}

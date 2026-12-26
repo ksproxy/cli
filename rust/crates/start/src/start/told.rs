@@ -505,7 +505,11 @@ async fn a_user_name_and_a_key_file_stay_off_the_page_and_no_store_is_an_empty_l
 #[tokio::test]
 async fn a_locked_store_gives_null_and_asks_nothing() {
     let targets = [target("a1", json!({ "tokenEnv": "VAR_TOK" }))];
-    let world = World::new("told-locked", &targets, &[], &[("VAR_TOK", "made-up-value")]);
+    let mut world = World::new("told-locked", &targets, &[], &[("VAR_TOK", "made-up-value")]);
+    // No keychain at all, so that the store is under a passphrase also on a Mac.
+    world
+        .env
+        .insert("KSPROXY_SECURITY".into(), "/nonexistent/security".into());
     // A store under a passphrase that holds an item: its key is never read in `start`.
     let terminal = Arc::new(Asked {
         answers: vec![("passphrase", "made-up passphrase".to_owned())],

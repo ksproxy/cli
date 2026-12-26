@@ -1,6 +1,6 @@
-// What src/terminal.js makes of random typing, for src/terminal/tests.rs: one question with random pieces of bytes, and a
+// What src/cli/terminal.js makes of random typing, for src/terminal/tests.rs: one question with random pieces of bytes, and a
 // block of questions with what is typed for them and between them.
-//   cd rust/crates/secrets/tests/cases && node terminal.mjs ../../../../../src/terminal.js | gzip -9n > terminal.jsonl.gz
+//   cd rust/crates/secrets/tests/cases && node terminal.mjs ../../../../../src/cli/terminal.js | gzip -9n > terminal.jsonl.gz
 // A second argument makes that many times more cases, with another start, for a run that is not kept.
 import { EventEmitter } from 'node:events';
 import path from 'node:path';

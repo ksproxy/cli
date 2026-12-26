@@ -1,6 +1,6 @@
-// What src/vault.js writes and reads, for tests/vault_node.rs: random entries as Node seals them, and files that were
+// What src/secrets/vault.js writes and reads, for tests/vault_node.rs: random entries as Node seals them, and files that were
 // changed, cut, swapped or made by hand, from their raw text, with what Node answers. All values are made up.
-//   cd rust/crates/secrets/tests/cases && node vault.mjs ../../../../../src/vault.js | gzip -9n > vault.jsonl.gz
+//   cd rust/crates/secrets/tests/cases && node vault.mjs ../../../../../src/secrets/vault.js | gzip -9n > vault.jsonl.gz
 // A second argument makes that many times more cases, with another start, for a run that is not kept.
 import crypto from 'node:crypto';
 import fs from 'node:fs';

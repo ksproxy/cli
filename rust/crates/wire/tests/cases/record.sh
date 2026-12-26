@@ -1,20 +1,21 @@
 #!/bin/sh
-# Records the calls that the JavaScript tests make to a module of src/: ./record.sh log-format log-format golden ...
-# The first word is the module, the others are test files. Run as root: the tests themselves run as the user nobody, on a
+# Records the calls that the JavaScript tests make to a module of src/: ./record.sh log/log-format log-format golden ...
+# The first word is the module with its folder of src/, the others are test files. Run as root: the tests themselves run as the user nobody, on a
 # copy of the tree, in which src/MODULE.js is MODULE.wrap.mjs and hands each call to the real one, src/MODULE-real.js.
 # The copy stays: its folder is printed at the end.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../../.." && pwd)
 node=${NODE_BIN:-/opt/node24/bin/node}
-module=$1
+module=${1##*/}
+folder=$(dirname "$1")
 shift
 work=$(mktemp -d /var/tmp/ksp-wire-record.XXXXXX)
 mkdir "$work/tree" "$work/raw"
 (cd "$repo" && git ls-files -z | grep -zv '^rust/' | xargs -0 cp --parents -t "$work/tree")
-mv "$work/tree/src/$module.js" "$work/tree/src/$module-real.js"
-cp "$here/$module.wrap.mjs" "$work/tree/src/$module.js"
-cp "$here/note.mjs" "$work/tree/src/note.js"
+mv "$work/tree/src/$folder/$module.js" "$work/tree/src/$folder/$module-real.js"
+cp "$here/$module.wrap.mjs" "$work/tree/src/$folder/$module.js"
+cp "$here/note.mjs" "$work/tree/src/$folder/note.js"
 chmod 755 "$work"
 chown -R nobody "$work"
 cd "$work/tree"

@@ -35,7 +35,7 @@ function dec(v) {
 
 // The file of src/ whose answers are named m: the reverse of nameOf in record.mjs.
 const scripts = fs.readdirSync(path.join(tree, 'src'), { recursive: true }).filter((rel) => rel.endsWith('.js'));
-const places = new Map(scripts.filter((rel) => !rel.startsWith(`web${path.sep}page`)).map((rel) => [nameOf(rel), rel]));
+const places = new Map(scripts.filter((rel) => !rel.startsWith(`web${path.sep}page${path.sep}`)).map((rel) => [nameOf(rel), rel]));
 const load = (m) => import(pathToFileURL(path.join(tree, 'src', places.get(m) ?? m)).href);
 const marking = places.has('allowlist.js') ? (await load('allowlist.js')).marked : undefined;
 

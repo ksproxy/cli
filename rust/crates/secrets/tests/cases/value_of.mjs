@@ -1,5 +1,5 @@
-// What valueOf of src/secret-command.js answers to random bytes, for src/secret_command/tests.rs.
-//   cd rust/crates/secrets/tests/cases && node value_of.mjs ../../../../../src/secret-command.js | gzip -9n > value_of.jsonl.gz
+// What valueOf of src/secrets/secret-command.js answers to random bytes, for src/secret_command/tests.rs.
+//   cd rust/crates/secrets/tests/cases && node value_of.mjs ../../../../../src/secrets/secret-command.js | gzip -9n > value_of.jsonl.gz
 // A second argument makes that many times more cases, for a run that is not kept.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

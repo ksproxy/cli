@@ -18,7 +18,7 @@ sed -i "s|'/tmp', 'ks-sp-'|process.env.TMPDIR, 'ks-sp-'|" "$work/tree/test/start
 chmod 755 "$work"
 chown -R nobody "$work"
 cd "$work/tree"
-files=$(grep -lE "src/(inventory|portforward)\.js" test/*.test.js)
+files=$(grep -lE "src/(inventory/inventory|ports/portforward)\.js" test/*.test.js)
 # A failed test does not stop the recording: only what the tests give is taken.
 env -i PATH="$(dirname "$node"):/usr/bin:/bin" HOME="$work/tmp" TMPDIR="$work/tmp" KSP_TREE="$work/tree" \
   KSP_OUT="$work/raw.jsonl" setpriv --reuid=nobody --regid=nogroup --clear-groups \
