@@ -70,4 +70,4 @@ What the service kinds share: [SERVICES.md](SERVICES.md).
 
 ## For developers
 
-[LOGIC.md](LOGIC.md) (the logic of every file), [KINDS.md](KINDS.md) (adding a kind), [DEVELOPMENT.md](DEVELOPMENT.md) (tests), [RELEASING.md](RELEASING.md).
+[LOGIC.md](LOGIC.md) (the logic of every file), [KINDS.md](KINDS.md) (adding a kind), [DEVELOPMENT.md](DEVELOPMENT.md) (tests), [LANGUAGE.md](LANGUAGE.md) (the words and forms of ksproxy's texts), [RELEASING.md](RELEASING.md).

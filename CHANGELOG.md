@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Internal: the source files under `src/` are now grouped in folders. There is no change in behaviour.
+- Internal: `docs/LANGUAGE.md` gives the words and forms of ksproxy's texts, and a test holds new texts to its words. There is no change in behaviour.
 
 ## [0.32.0] - 2026-12-25
 
