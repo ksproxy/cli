@@ -4,7 +4,7 @@
 use ksp_base::own::session_kinds;
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use ksp_agent::agent_md::{connect_command, connect_hint, mcp_config};
 use ksp_agent::mcp::SERVER_VERSION;
@@ -1198,6 +1198,17 @@ async fn reviews_and_session(
     session_part(run, begin, open, forward_ports, audit_file).await
 }
 
+// The start time of this process, which never changes: `ps` is asked once, not by each session of start_many in turn,
+// which would hold up all of them.
+fn own_start_time() -> Option<i64> {
+    static OWN: OnceLock<i64> = OnceLock::new();
+    if let Some(own) = OWN.get() {
+        return Some(*own);
+    }
+    let own = session::process_start_time(i32::try_from(std::process::id()).ok()?)?;
+    Some(*OWN.get_or_init(|| own))
+}
+
 async fn session_part(
     run: &Arc<Run>,
     begin: &mut Begin,
@@ -1243,7 +1254,7 @@ async fn session_part(
     if let Some(own_kinds) = own_kinds {
         session.insert("kinds".into(), own_kinds);
     }
-    if let Some(own) = i32::try_from(pid).ok().and_then(session::process_start_time) {
+    if let Some(own) = own_start_time() {
         session.insert("processStartedAt".into(), own.into());
     }
     *lock(&run.record) = Some(Record {
