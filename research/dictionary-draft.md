@@ -82,7 +82,7 @@ Already decided by you: **"refused"** in every sentence (the status `DENIED` sta
 | Use | One meaning | Not | Change | Right today |
 |---|---|---|---|---|
 | **refused** | ksproxy did not run the call | not allowed, never allowed, blocked, denied, rejected, forbidden | 59 + 23 + 11 + 4 | "the allowlist for this target is empty, so every command is refused" |
-| close | shut a target, port or connection | end | 72 hold "end"; most are pick 2 | "stop ksproxy and close every target?" |
+| close | shut a target, port or connection | end | 72 hold "end"; most fall under PICK 2 | "stop ksproxy and close every target?" |
 | stop | make ksproxy or a program stop | end, quit, kill, terminate, shut down | 6 | "stop it with Ctrl-C in its terminal" |
 | run | carry out a command or call (verb only) | run (noun: say "session") | 5 | "could not run <program> --version" |
 | forget | drop a saved secret | | 0 | "forgot <name>" |
