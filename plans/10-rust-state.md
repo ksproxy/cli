@@ -8,7 +8,17 @@
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 
-## State of 2026-12-26, 06:45 UTC (newest; holds over everything below)
+## State of 2026-12-26, 11:40 UTC: dropped (newest; holds over everything below)
+
+**The owner dropped the Rust version (2026-12-26, about 11:30 UTC): "so let not merge rust, drop it here", then "ok, let drop rust here".** ksproxy stays the Node version. Nothing of Rust is merged into `main` or released, and no branch is deleted. Do not go on with Rust unless he asks.
+
+- **Why, in his words on the way:** "we must have all the node has". The Rust program has every feature, but refuses or reads less in some cases (`rust/DIFFERENCES.md`: old TLS forms and certificates, SOCKS for MCP servers, logins and reviewers, fewer platforms, no web page on Linux before 5.13, deep JSON, dates that are not ISO, the rule time limit, musl name lookup). The install script needs no Node.js already.
+- **Heads:** `rust` `3d7dffd3` (all of 0.32.0, gate green). `rust-trunk-033` `156490e5`: `rust` plus `main` up to `9c7d409e` (the folders of `src/`, the language page), the mends of the Mac findings, `rust/STEP5.md`; its last small commits had only their own crates tested, not the full gate. `rust-docs` `2de1c0bd`, not joined. `rust-mac-check` = `3d7dffd3`.
+- **Half done and lost with the session (never committed):** `webpki-root-certs` for the CA bundle of `psql`, `mysql`, `sqlcmd`; the web page on Linux reading the whole settings folder; the stable path of `release-rust.yml`. No `rust/PARITY.md`, no `rust-alpha`.
+- **Mac, tried today:** the GitHub run 51915776537 on `rust` `3d7dffd3` (Intel): Linux green, macOS 21 tests failed in 7 test programs; 20 were faults of the tests, 1 a rare fault of the program (a child being forked at a stop), all mended on `rust-trunk-033`. The owner then ran the whole suite of `rust-trunk-033` (`f058b33b`) on his own Mac (Apple silicon, Node 24.22.2): 308 test programs ok, 0 failed, and no keychain dialog after the mend (before it, about 30 tests could reach the real keychain of a Mac).
+- **His decisions of today, in case the work is taken up again:** the page on Linux may read the whole settings folder; `webpki-root-certs` yes (checked: rustls project, 1.0.12 of 2026-11-10, CDLA-Permissive-2.0); the version would have been 0.33.0, stable, no alpha; no total time limit for the rules of one call; the differences are not accepted.
+
+## State of 2026-12-26, 06:45 UTC (older)
 
 **Rust holds 0.32.0, the newest Node release** (tag `v0.32.0`; npm's `latest`). Node went from 0.29.0 to 0.30.0, 0.31.0, 0.31.1 and 0.32.0 on 2026-12-25, and Rust followed each: leaves `rust-030-*`, `rust-031-screen`, `rust-032-*` from trunks `rust-trunk-030`, `-031`, `-032` (plans `rust/PORT-030.md` to `PORT-032.md`), each leaf with an Opus review.
 
