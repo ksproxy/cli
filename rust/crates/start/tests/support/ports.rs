@@ -147,15 +147,24 @@ fn listeners(port: u16) -> Vec<(u64, u64)> {
     (0..most).filter(|fd| listens_at(*fd, port)).map(identity).collect()
 }
 
+// A stream socket that has no peer and a local port is a listener, or one that is bound and about to listen. Not asked
+// with SO_ACCEPTCONN, which macOS does not answer.
 fn listens_at(fd: i32, port: u16) -> bool {
-    let mut listening: libc::c_int = 0;
+    let mut kind: libc::c_int = 0;
     let mut length = libc::socklen_t::try_from(size_of::<libc::c_int>()).expect("a size");
     // SAFETY: the value and its length are those of a number, and a descriptor that is none is only refused.
     let asked = unsafe {
-        let value = (&raw mut listening).cast();
-        libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ACCEPTCONN, value, &raw mut length)
+        let value = (&raw mut kind).cast();
+        libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_TYPE, value, &raw mut length)
     };
-    if asked != 0 || listening == 0 {
+    if asked != 0 || kind != libc::SOCK_STREAM {
+        return false;
+    }
+    // SAFETY: zeros are a whole address, and the system writes at most its length.
+    let mut peer: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let mut length = libc::socklen_t::try_from(size_of_val(&peer)).expect("a size");
+    // SAFETY: as above.
+    if unsafe { libc::getpeername(fd, (&raw mut peer).cast(), &raw mut length) } == 0 {
         return false;
     }
     // SAFETY: zeros are a whole address, and the system writes at most its length.

@@ -44,7 +44,7 @@ printf '%s' "$input" > "$d/input"
 env > "$d/env"
 pwd > "$d/cwd"
 ls -A . > "$d/names"
-for f in *; do [ -f "$f" ] && {{ stat -c '%a' "$f" > "$d/mode-$f"; cp "$f" "$d/copy-$f"; }}; done
+for f in *; do [ -f "$f" ] && {{ ls -l "$f" | cut -c1-10 > "$d/mode-$f"; cp "$f" "$d/copy-$f"; }}; done
 statement=$(tail -n 3 "$d/input" | head -n 1)
 mark=$(tail -n 2 "$d/input" | head -n 1); mark=${{mark#PROMPT }}
 connect=$(grep '^CONNECT ' "$d/input")
@@ -192,7 +192,7 @@ async fn the_client_runs_with_fixed_options_and_the_login_and_the_statement_go_o
     }
     assert!(!env.contains(PASSWORD) && !read(&client, "args").contains(PASSWORD));
     assert_eq!(read(&client, "names"), "sqlnet.ora\n");
-    assert_eq!(read(&client, "mode-sqlnet.ora"), "600\n");
+    assert_eq!(read(&client, "mode-sqlnet.ora"), "-rw-------\n");
     assert_eq!(
         read(&client, "copy-sqlnet.ora"),
         "NAMES.DIRECTORY_PATH=(EZCONNECT)\nDIAG_ADR_ENABLED=OFF\n"

@@ -564,7 +564,7 @@ fn differ(sides: &mut [Side; 2], sorted: bool) -> Option<(Vec<String>, Vec<Strin
 // What the terminal holds after the end, and how it is set.
 type Flags = (bool, bool, bool, bool);
 
-fn after(side: &mut Side, sorted: bool) -> (Vec<String>, Flags, Flags, i32) {
+fn after(side: &mut Side, sorted: bool) -> (Vec<String>, Flags, Option<Flags>, i32) {
     let code = side.session.end();
     let dir = side
         .world

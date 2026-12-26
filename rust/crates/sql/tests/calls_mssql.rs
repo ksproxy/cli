@@ -42,7 +42,8 @@ fn one(more: Value) -> Object {
 fn world() -> (Client, Env) {
     let mut client = Client::new("sqlcmd", "KSPROXY_SQLCMD");
     client.env.insert("KSPROXY_SQLCMD".to_owned(), FAKE.to_owned());
-    let path = std::env::var("PATH").expect("a PATH with node");
+    // With a long folder more: the stand-in answers with its whole environment, and a Mac runner has a long PATH.
+    let path = std::env::var("PATH").expect("a PATH with node") + ":/" + &"long".repeat(200);
     client.env.insert("PATH".to_owned(), path);
     client.env.insert("LANG".to_owned(), "C".to_owned());
     // The folder behind its links, as a program sees its own: the temporary folder of a Mac is a link.
@@ -75,10 +76,10 @@ async fn perform(client: &Client, secrets: &Env, target: &Object, statement: &st
         rule: String::new(),
         trace: None,
     });
-    let done = Mssql
-        .perform(&target, &decided, client.call_ctx(secrets, &input, opened))
-        .await
-        .expect("a call");
+    let mut ctx = client.call_ctx(secrets, &input, opened);
+    // The whole answer of the stand-in, however long the environment of this machine is.
+    ctx.max_bytes = 64 * 1024;
+    let done = Mssql.perform(&target, &decided, ctx).await.expect("a call");
     (done.exit_code.unwrap_or(-1), done.stdout)
 }
 
@@ -447,8 +448,9 @@ async fn a_server_that_demands_encryption_or_has_none_skips_the_target() {
     for (extra, error, way) in cases {
         let target = one(extra);
         client.said.lock().expect("the lines").clear();
+        // As on Linux on every machine: what a Mac says is in the test of the Mac above.
         let failed = Mssql
-            .open(&target, client.open_ctx(&secrets))
+            .open_on(&target, client.open_ctx(&secrets), "linux")
             .await
             .expect_err("refused");
         assert_eq!(failed.error, error);
@@ -457,7 +459,7 @@ async fn a_server_that_demands_encryption_or_has_none_skips_the_target() {
             target,
             ..Opened::default()
         };
-        let checked = Mssql.doctor(client.check_ctx(&secrets, &opened)).await;
+        let checked = Mssql.doctor_on(client.check_ctx(&secrets, &opened), "linux").await;
         assert_eq!(
             (checked.ok, checked.detail.as_str(), checked.way_out),
             (false, error, Some(way))
@@ -467,7 +469,10 @@ async fn a_server_that_demands_encryption_or_has_none_skips_the_target() {
         json!({"host": "forced.example.com", "tls": "require"}),
         json!({"host": "plain.example.com"}),
     ] {
-        Mssql.open(&one(extra), client.open_ctx(&secrets)).await.expect("open");
+        Mssql
+            .open_on(&one(extra), client.open_ctx(&secrets), "linux")
+            .await
+            .expect("open");
     }
 }
 

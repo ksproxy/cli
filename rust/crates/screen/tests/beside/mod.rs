@@ -212,19 +212,25 @@ pub fn size(columns: usize, rows: usize) -> libc::winsize {
     }
 }
 
-// What of the settings of a terminal raw mode changes.
-pub fn modes(side: &OwnedFd) -> (bool, bool, bool, bool) {
+// What of the settings of a terminal raw mode changes. None on a Mac once the program that had the terminal is gone:
+// macOS takes the terminal back from whoever holds it then, so there these settings are compared with nothing. Linux
+// compares them.
+pub fn modes(side: &OwnedFd) -> Option<(bool, bool, bool, bool)> {
     // SAFETY: a struct of zeros is a value of termios, which tcgetattr fills.
     let mut now: libc::termios = unsafe { std::mem::zeroed() };
     // SAFETY: tcgetattr writes into the struct that the pointer names.
-    assert_eq!(unsafe { libc::tcgetattr(side.as_raw_fd(), &raw mut now) }, 0);
+    let read = unsafe { libc::tcgetattr(side.as_raw_fd(), &raw mut now) };
+    if cfg!(target_os = "macos") && read != 0 {
+        return None;
+    }
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
     let local = |flag| now.c_lflag & flag != 0;
-    (
+    Some((
         local(libc::ECHO),
         local(libc::ICANON),
         local(libc::ISIG),
         now.c_iflag & libc::ICRNL != 0,
-    )
+    ))
 }
 
 impl Session {

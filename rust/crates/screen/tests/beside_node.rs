@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 enum Seen {
     Picture(Vec<String>),
     Modes(bool, bool, bool, bool, bool),
-    Settings((bool, bool, bool, bool)),
+    Settings(Option<(bool, bool, bool, bool)>),
     Exit(i32),
     Events(Vec<String>),
 }

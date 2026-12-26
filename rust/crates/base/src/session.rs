@@ -173,11 +173,22 @@ pub fn kill_again(leaders: &[i32]) {
     if !cfg!(target_os = "macos") {
         return;
     }
+    repeat_kill(leaders, |leader| signal_group(leader, libc::SIGKILL));
+}
+
+// How long EPERM is asked again. A program that is being forked at that moment may not be counted to its group yet, so
+// "only a dead leader is left" can be said a moment too early.
+const ONLY_DEAD: Duration = Duration::from_millis(10);
+
+fn repeat_kill(leaders: &[i32], mut kill_group: impl FnMut(i32) -> io::Result<()>) {
     let mut left = leaders.to_vec();
-    let until = Instant::now() + Duration::from_millis(100);
-    while !left.is_empty() && Instant::now() < until {
+    let began = Instant::now();
+    while !left.is_empty() && began.elapsed() < Duration::from_millis(100) {
         std::thread::sleep(Duration::from_millis(1));
-        left.retain(|&leader| signal_group(leader, libc::SIGKILL).is_ok());
+        left.retain(|&leader| match kill_group(leader) {
+            Ok(()) => true,
+            Err(error) => error.raw_os_error() == Some(libc::EPERM) && began.elapsed() < ONLY_DEAD,
+        });
     }
 }
 
@@ -501,6 +512,30 @@ mod tests {
         }
         assert!(signal_group(DEAD, 0).is_err());
     }
+    // What a Mac answers, played here: EPERM, then a program of the group after all, then ESRCH for the empty group.
+    #[test]
+    fn a_group_that_says_only_a_dead_leader_is_left_is_asked_again() {
+        let mut answers = vec![libc::ESRCH, 0, libc::EPERM].into_iter();
+        let mut asked = Vec::new();
+        repeat_kill(&[77], |leader| {
+            asked.push(leader);
+            match answers.next_back() {
+                Some(0) => Ok(()),
+                Some(code) => Err(io::Error::from_raw_os_error(code)),
+                None => panic!("asked after ESRCH"),
+            }
+        });
+        assert_eq!(asked, [77; 3]);
+    }
+
+    // A group that only ever holds its dead leader is let go after a short time.
+    #[test]
+    fn a_dead_leader_alone_is_not_asked_for_long() {
+        let began = Instant::now();
+        repeat_kill(&[77], |_| Err(io::Error::from_raw_os_error(libc::EPERM)));
+        assert!(began.elapsed() < Duration::from_millis(90));
+    }
+
     // A shell that forks a chain of shells, ended at a moment of its forking: nothing of it may hold the pipe.
     #[test]
     fn an_ended_group_leaves_no_program_that_was_being_forked() {
