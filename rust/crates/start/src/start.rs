@@ -157,6 +157,8 @@ pub(crate) struct Begin {
     review_client: Option<Arc<dyn Fetch>>,
     every_ready: Option<watch::Receiver<bool>>,
     ready: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The turns of the last lines: those of the run with `start_many`.
+    last_lines: crate::many::Turns,
     /// `--view`.
     web: bool,
     /// For a session of `start_many`: its page, None when it has none.
@@ -173,23 +175,21 @@ impl Drop for Ends {
 }
 
 // SIGINT, SIGTERM and SIGHUP stop the run.
-fn heed(run: Weak<Run>, mut signals: broadcast::Receiver<Signal>) -> Ends {
-    Ends(tokio::spawn(async move {
-        loop {
-            let reason = match signals.recv().await {
-                Ok(signal) => state::reason_of(signal),
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(broadcast::error::RecvError::Closed) => return,
-            };
-            let Some(reason) = reason else {
-                continue;
-            };
-            let Some(run) = run.upgrade() else {
-                return;
-            };
-            run.request_stop(Some(reason), false);
-        }
-    }))
+async fn heed(run: Weak<Run>, mut signals: broadcast::Receiver<Signal>) {
+    loop {
+        let reason = match signals.recv().await {
+            Ok(signal) => state::reason_of(signal),
+            Err(broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(broadcast::error::RecvError::Closed) => return,
+        };
+        let Some(reason) = reason else {
+            continue;
+        };
+        let Some(run) = run.upgrade() else {
+            return;
+        };
+        run.request_stop(Some(reason), false);
+    }
 }
 
 pub(crate) fn targets_of_kind(selection: &Selection, key: &str) -> Vec<Object> {
@@ -427,14 +427,14 @@ pub(crate) async fn start_in(
     if let Some(made) = &hooks.made {
         made(&run);
     }
-    let _signals = heed(Arc::downgrade(&run), heard);
+    let hears = heed(Arc::downgrade(&run), heard);
     // start_many stops a session with a close reason of its own, such as another project stopped.
-    let _stop = session.as_ref().map(|session| {
+    let told = session.as_ref().map(|session| {
         #[cfg(test)]
         let hold = hooks.hold_stop.clone();
         let mut asked = session.stop.clone();
         let run = Arc::downgrade(&run);
-        Ends(tokio::spawn(async move {
+        async move {
             let Ok(reason) = asked.wait_for(Option::is_some).await.map(|reason| reason.clone()) else {
                 return;
             };
@@ -445,7 +445,7 @@ pub(crate) async fn start_in(
             if let Some(run) = run.upgrade() {
                 run.request_stop(reason.as_deref(), false);
             }
-        }))
+        }
     });
     let mut begin = Begin {
         env,
@@ -473,6 +473,7 @@ pub(crate) async fn start_in(
         review_client: hooks.review_client,
         every_ready: None,
         ready: None,
+        last_lines: crate::many::Turns::default(),
         shared_page: None,
     };
     if let Some(session) = session {
@@ -485,24 +486,43 @@ pub(crate) async fn start_in(
         begin.vault = session.vault;
         begin.every_ready = Some(session.every_ready);
         begin.ready = Some(session.ready);
+        begin.last_lines = session.last_lines;
         begin.shared_page = Some(session.web);
     }
     // A panic ends the run as an error does, with everything closed.
-    let result = match state::caught(Box::pin(opens::run(&run, begin))).await {
-        Ok(result) => result,
-        Err(panic) => Ok(run.ended_by_error(&panic).await),
+    let run_to_end = async {
+        let result = match state::caught(Box::pin(opens::run(&run, begin))).await {
+            Ok(result) => result,
+            Err(panic) => Ok(run.ended_by_error(&panic).await),
+        };
+        lock(&run.kept).clear();
+        lock(&run.reviewer_keys).clear();
+        if let Some(sources) = run.sources.get() {
+            sources.clear();
+        }
+        run.cleanup().await;
+        // A panic of a step of the clean-up leaves no session file and no socket behind, and gives 1.
+        if run.broke.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(1);
+        }
+        result
     };
-    lock(&run.kept).clear();
-    lock(&run.reviewer_keys).clear();
-    if let Some(sources) = run.sources.get() {
-        sources.clear();
+    // A session of start_many hears its stops on the one task of all sessions, so that they act on them in the order of
+    // the projects, as Node does, and their CLOSING rows come in that order. A start of its own hears them on tasks of
+    // their own.
+    let Some(told) = told else {
+        let _signals = Ends(tokio::spawn(hears));
+        return run_to_end.await;
+    };
+    let stops = async {
+        tokio::join!(biased; hears, told);
+        std::future::pending().await
+    };
+    tokio::select! {
+        biased;
+        never = stops => never,
+        result = run_to_end => result,
     }
-    run.cleanup().await;
-    // A panic of a step of the clean-up leaves no session file and no socket behind, and gives 1.
-    if run.broke.load(std::sync::atomic::Ordering::SeqCst) {
-        return Ok(1);
-    }
-    result
 }
 
 #[cfg(test)]

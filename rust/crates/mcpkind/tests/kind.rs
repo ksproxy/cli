@@ -1350,3 +1350,35 @@ async fn the_folder_of_a_local_server_has_mode_0700_with_any_umask() {
     assert_eq!(mode & 0o777, 0o700);
     drop(opened);
 }
+
+// Says to a run of this test program that it is the one below, with the stand-in of ps on its PATH.
+const WITHOUT_SERVERS: &str = "KSP_TEST_SESSION_FILES_WITHOUT_SERVERS";
+
+// Node asks no start time where no server is open. In a process of its own: ps is looked for on the PATH of the process.
+#[test]
+fn session_files_run_no_ps_without_a_server() {
+    let name = "session_files_run_no_ps_without_a_server";
+    if std::env::var_os(WITHOUT_SERVERS).is_some() {
+        assert!(kind().session_files(&[], &Env::new()).is_empty());
+        return;
+    }
+    let base = Folder::new();
+    let mark = base.file("ran");
+    let ps = base.file("ps");
+    // No program is started while this one is open for writing.
+    ksp_base::started::spawn_alone(|| {
+        std::fs::write(&ps, format!("#!/bin/sh\n: > '{mark}'\nexit 1\n")).expect("written");
+        std::fs::set_permissions(&ps, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("runnable");
+    });
+    let env: Env = [
+        ("PATH".to_owned(), base.path()),
+        (WITHOUT_SERVERS.to_owned(), "1".to_owned()),
+    ]
+    .into();
+    let own = std::env::current_exe().expect("this program");
+    let mut command = ksp_base::exec::command(own.to_str().expect("UTF-8"), &env);
+    command.args(["--exact", name]);
+    let ran = ksp_base::started::spawn_alone(|| command.output()).expect("it runs");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+    assert!(!std::path::Path::new(&mark).exists(), "ps was run");
+}

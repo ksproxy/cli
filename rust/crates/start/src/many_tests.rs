@@ -22,6 +22,9 @@ use crate::screen_host::ScreenHost;
 use crate::signals::{ProcessSignals, Signal};
 use crate::targets::Picker;
 use ksp_base::js;
+use ksp_base::opening_line::Exclusive;
+use ksp_base::stand_ins::StandInTerminal;
+use ksp_base::traits::{OwnerTerminal, Turn};
 use ksp_secrets::vault_access::VaultAccess;
 use ksp_wire::log_format::Format;
 use std::collections::HashMap;
@@ -378,6 +381,7 @@ struct With {
     page: Option<OpenPage>,
     ca_files: Vec<CaFile>,
     ask: Option<Arc<dyn Picker>>,
+    terminal: Option<Arc<dyn OwnerTerminal>>,
 }
 
 fn all() -> With {
@@ -403,6 +407,7 @@ fn run_as(w: &World, projects: &[Option<&str>], stand: Arc<Stand>, with: With, s
     let mut host = Host::new(Arc::new(ksp_kinds::all()), io, input, signals.clone());
     host.screen = with.screen.map(|screen| screen as Arc<dyn ScreenHost>);
     host.extra_ca_files = with.ca_files;
+    host.terminal = with.terminal;
     let plan = Plan {
         projects: projects.iter().map(|p| p.map(str::to_owned)).collect(),
         every_project: with.every,
@@ -1431,4 +1436,250 @@ async fn a_signal_before_the_first_step_of_the_sessions_reaches_every_one_of_the
         let row = err[closing..].lines().next().expect("a line");
         assert!(row.ends_with("Ctrl-C"), "{project}: {err}");
     }
+}
+
+// A signal that comes while the sessions are polled, here from within the poll of the first: the second, polled right
+// after it, has not heard it yet, so that the first is still the first to act on it, as in the one handler of Node.
+#[tokio::test]
+async fn a_signal_that_comes_between_two_sessions_is_first_of_neither() {
+    let sent = Arc::new(AtomicBool::new(false));
+    let early = Arc::new(AtomicBool::new(false));
+    let start: StartOne = {
+        let (sent, early) = (sent.clone(), early.clone());
+        Arc::new(move |_, env: Env, host: Host, given: Option<Session>| {
+            let (sent, early) = (sent.clone(), early.clone());
+            let first = env.get("KSPROXY_PROJECT").is_some_and(|name| name == "shop");
+            Box::pin(async move {
+                let mut given = given.expect("a session");
+                let [mut heard, _] = given.signals.take().expect("the signals");
+                if first {
+                    host.signals.send(Signal::Interrupt);
+                    sent.store(true, Ordering::SeqCst);
+                } else {
+                    assert!(sent.load(Ordering::SeqCst), "polled after the first");
+                    early.store(heard.try_recv().is_ok(), Ordering::SeqCst);
+                }
+                // Taken already where it was heard too early.
+                if !early.load(Ordering::SeqCst) {
+                    assert_eq!(heard.recv().await.ok(), Some(Signal::Interrupt));
+                }
+                Ok(0)
+            })
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop"), Some("ops")], Arc::default(), all(), Some(start));
+    let (code, ..) = got.ended().await;
+    assert!(!early.load(Ordering::SeqCst), "heard before the relay");
+    assert_eq!(code, Ok(0));
+}
+
+// Whether the text that says it has come.
+struct Heard(Arc<dyn Stream>, &'static str, Arc<AtomicBool>);
+
+impl Stream for Heard {
+    fn write(&self, text: &str) -> std::io::Result<()> {
+        if text.contains(self.1) {
+            self.2.store(true, Ordering::SeqCst);
+        }
+        self.0.write(text)
+    }
+    fn is_tty(&self) -> bool {
+        self.0.is_tty()
+    }
+    fn columns(&self) -> Option<u64> {
+        self.0.columns()
+    }
+    fn rows(&self) -> Option<u64> {
+        self.0.rows()
+    }
+    fn device(&self) -> Option<u64> {
+        self.0.device()
+    }
+}
+
+// As Node, whose clean-up of a start with nothing open waits for no program, socket or timer: from the line that says so
+// on, the session goes to its end in one poll, so that no other session comes between it and the line that leaves it out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_that_opened_nothing_ends_without_a_wait() {
+    let shop = json!({"ssh": [{"name": "web1", "host": "web1.example.com", "allow": ["uptime"]}]});
+    let ops = json!({"ssh": [{"name": "web2", "host": "web2.example.com", "allow": ["uptime"]}]});
+    let mut w = world(&[(Some("shop"), shop), (Some("ops"), ops)]);
+    let ssh = format!("{}/ssh", w.folder);
+    ksp_base::started::spawn_alone(|| {
+        std::fs::write(&ssh, include_str!("../../ssh/tests/common/fake-ssh.sh")).unwrap();
+        std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    });
+    w.env.insert("KSPROXY_SSH".into(), ssh);
+    w.env.insert("KSPROXY_FAKE_FAIL".into(), "web2.example.com".into());
+    let waits = Arc::new(AtomicUsize::new(0));
+    let start: StartOne = {
+        let waits = waits.clone();
+        Arc::new(move |options, env, mut host: Host, given: Option<Session>| {
+            let said = Arc::new(AtomicBool::new(false));
+            host.io.stderr = Arc::new(Heard(host.io.stderr.clone(), "nothing could be opened", said.clone()));
+            let waits = waits.clone();
+            let mut run = Box::pin(crate::start::start_in(options, env, host, given));
+            Box::pin(std::future::poll_fn(move |context| {
+                let polled = run.as_mut().poll(context);
+                if polled.is_pending() && said.load(Ordering::SeqCst) {
+                    waits.fetch_add(1, Ordering::SeqCst);
+                }
+                polled
+            }))
+        })
+    };
+    let got = run_as(&w, &[Some("shop"), Some("ops")], Arc::default(), every(), Some(start));
+    got.says(&got.err, "[ops] nothing to open: left out").await;
+    got.signals.send(Signal::Interrupt);
+    assert_eq!(got.ended().await.0, Ok(0));
+    assert_eq!(waits.load(Ordering::SeqCst), 0);
+}
+
+// The code of a session that is over while another one still opens counts.
+#[tokio::test]
+async fn the_code_of_a_session_that_ends_before_all_are_ready_counts() {
+    let stand = Arc::new(Stand::default());
+    let release = stand.hold("ops");
+    stand.does.lock().unwrap().insert("shop".into(), Does::Fails);
+    let w = two();
+    let got = run(&w, &[Some("shop"), Some("ops")], stand, all());
+    got.says(&got.err, "opened shop").await;
+    got.signals.send(Signal::Interrupt);
+    within(async {
+        while got.stand.reasons.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await;
+    release.notify_one();
+    assert_eq!(got.ended().await.0, Ok(1));
+}
+
+// A terminal that looks, as it is stopped, whether the session has the signal by then.
+#[derive(Default)]
+struct Looking {
+    inner: StandInTerminal,
+    session: Mutex<Option<broadcast::Receiver<Signal>>>,
+    had_it: Mutex<Option<bool>>,
+}
+
+impl Exclusive for Looking {
+    fn run<'a>(&'a self, work: Box<dyn FnOnce(bool) + Send + 'a>) -> Boxed<'a, ()> {
+        self.inner.run(work)
+    }
+}
+
+impl OwnerTerminal for Looking {
+    fn can_ask(&self) -> bool {
+        self.inner.can_ask()
+    }
+    fn exclusive(&self, hidden: bool) -> Boxed<'_, Box<dyn Turn + '_>> {
+        self.inner.exclusive(hidden)
+    }
+    fn note(&self, text: &str) {
+        self.inner.note(text);
+    }
+    fn ctrl_c_cancels<'a>(
+        &'a self,
+        stop: Option<Stop>,
+        before_block: Option<Arc<dyn Fn() + Send + Sync>>,
+        work: Boxed<'a, ()>,
+    ) -> Boxed<'a, ()> {
+        self.inner.ctrl_c_cancels(stop, before_block, work)
+    }
+    fn stop(&self) {
+        if let Some(heard) = self.session.lock().unwrap().as_mut() {
+            self.had_it.lock().unwrap().get_or_insert(heard.try_recv().is_ok());
+        }
+        self.inner.stop();
+    }
+    fn stopped(&self) -> bool {
+        self.inner.stopped()
+    }
+}
+
+// As the handler of Node: every session has the signal before the question of the shared terminal ends.
+#[tokio::test]
+async fn a_signal_is_handed_to_the_sessions_before_the_terminal_stops() {
+    let terminal = Arc::new(Looking::default());
+    let start: StartOne = {
+        let terminal = terminal.clone();
+        Arc::new(move |_, _, host: Host, given: Option<Session>| {
+            let terminal = terminal.clone();
+            Box::pin(async move {
+                let mut given = given.expect("a session");
+                let [heard, _] = given.signals.take().expect("the signals");
+                terminal.session.lock().unwrap().get_or_insert(heard);
+                host.signals.send(Signal::Interrupt);
+                Ok(0)
+            })
+        })
+    };
+    let w = two();
+    let with = With {
+        terminal: Some(terminal.clone()),
+        ..all()
+    };
+    let got = run_as(&w, &[Some("shop")], Arc::default(), with, Some(start));
+    got.ended().await.0.ok();
+    assert_eq!(*terminal.had_it.lock().unwrap(), Some(true));
+}
+
+// A signal that has come when the sessions are polled again is heard by the relay first: each of them finds every session
+// stopped, as after the one handler of Node.
+#[tokio::test]
+async fn the_relay_hears_a_signal_before_the_sessions_go_on() {
+    let halted: Arc<Mutex<Option<bool>>> = Arc::default();
+    let looking = Arc::new(AtomicBool::new(false));
+    let start: StartOne = {
+        let (halted, looking) = (halted.clone(), looking.clone());
+        Arc::new(move |_, _, host: Host, given: Option<Session>| {
+            let (halted, looking) = (halted.clone(), looking.clone());
+            let mut raw = host.signals.subscribe();
+            Box::pin(async move {
+                let mut given = given.expect("a session");
+                let halt = given.halt.subscribe();
+                let [mut heard, _] = given.signals.take().expect("the signals");
+                looking.store(true, Ordering::SeqCst);
+                // Woken by the signal itself, not by what the relay hands on.
+                raw.recv().await.ok();
+                halted.lock().unwrap().get_or_insert(*halt.borrow());
+                heard.recv().await.ok();
+                Ok(0)
+            })
+        })
+    };
+    let w = two();
+    let got = run_as(&w, &[Some("shop")], Arc::default(), all(), Some(start));
+    until(|| looking.load(Ordering::SeqCst)).await;
+    got.signals.send(Signal::Interrupt);
+    got.ended().await.0.ok();
+    assert_eq!(*halted.lock().unwrap(), Some(true));
+}
+
+// A stop that is there when a session is polled is heard before its run takes a step: here before the header of the
+// table, which a stop ends.
+#[tokio::test]
+async fn a_stop_is_heard_before_the_run_takes_a_step() {
+    let mut w = world(&[(Some("shop"), ssh("web1"))]);
+    let program = format!("{}/ssh", w.folder);
+    ksp_base::started::spawn_alone(|| {
+        std::fs::write(&program, include_str!("../../ssh/tests/common/fake-ssh.sh")).unwrap();
+        std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    });
+    w.env.insert("KSPROXY_SSH".into(), program);
+    let stopped = watch::Sender::new(Some(ANOTHER_STOPPED.to_owned()));
+    let start: StartOne = {
+        let stopped = stopped.clone();
+        Arc::new(move |options, env, host, mut given: Option<Session>| {
+            if let Some(given) = &mut given {
+                given.stop = stopped.subscribe();
+            }
+            Box::pin(crate::start::start_in(options, env, host, given))
+        })
+    };
+    let got = run_as(&w, &[Some("shop")], Arc::default(), all(), Some(start));
+    let (_, _, err) = got.ended().await;
+    assert!(!err.contains("KIND"), "{err}");
 }
