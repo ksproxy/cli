@@ -1,12 +1,16 @@
 # Step 5: the release of the Rust program and the end of the Node source
 
-**PLAN, NOT STARTED.** Nothing below is done. Written from `rust-trunk-033` (Node 0.32.0 plus `main` up to the
-folders of `src/` and the word test). Sources: `plans/10-rust-state.md` on `handoff`, checked against this tree.
+**Rust is dropped (2026-12-26); this list is what a release would have needed.** Nothing below is released, and
+nothing of Rust goes to `main`. The list was written from Node 0.32.0 plus `main` up to the folders of `src/` and the word
+test. Sources: `plans/10-rust-state.md` on `handoff`, checked against this tree.
 
 - **[yes]** needs the owner's yes, each time.
-- **[now]** can be prepared now, on a `rust*` branch, without publishing anything.
+- **[now]** could have been prepared on a `rust*` branch, without publishing anything.
 
 ## A. Questions to answer first
+
+The owner answered some of these on 2026-12-26 (questions 1 to 4, and stable 0.33.0 with no alpha): see the section
+"dropped" of `plans/10-rust-state.md`.
 
 1. [yes] The web page on Linux: may it read the whole configuration folder, or only the inventory? With "only the
    inventory", an editor that saves by replacing the file makes the page say "cannot read the inventory".
@@ -19,12 +23,12 @@ folders of `src/` and the word test). Sources: `plans/10-rust-state.md` on `hand
 6. [yes] Platforms that lose support, the licence texts (`LICENSE-third-party`, about 1.2 MB), musl against glibc.
 7. [yes] The two points about released Node 0.29.0 and the two about the font step of 0.32.0, kept out of GitHub.
 
-## B. Prepare now
+## B. To prepare
 
 1. [now] Keep up with `main`. Each new Node release is ported first (trunk, record with Node 26.15.1, leaves, reviews,
    gate).
-2. [now] Join `rust-docs` to a new `main`. It conflicts today in `docs/DEVELOPMENT.md`, `docs/KINDS.md` and
-   `docs/LOGIC.md`, and its `rust/Cargo.toml` says 0.29.0. It is published only with the release (C5).
+2. [now] `rust-docs` is joined into `rust` (the pages and `site/` of the Rust program). It would be published only with
+   the release (C5).
 3. [now] A preview of the site for the owner.
 4. [now] `release-rust.yml`: a path for a stable version. Today `publish` stops unless the version is alpha or beta,
    takes the npm tag from that word, and makes a GitHub prerelease, which `releases/latest` (so `install.sh`) skips.
@@ -49,13 +53,12 @@ folders of `src/` and the word test). Sources: `plans/10-rust-state.md` on `hand
 
 ## C. Release, in this order
 
-The Mac test run is running once on `rust` 3d7dffd3 (2026-12-26, workflow run 51915776537, Linux and macOS): the
-owner changed the answer to "let run mac test once", and the main session started it; its result is not in yet. Do not
-start another. The owner's own try on the Mac is done ("I built and use it"). Until the result: no test has proven on a
-real Mac the `file_limits` mend, the key of the web page under the macOS sandbox, or the ssh question helper test.
-Also never checked: real `cqlsh`, `sqlcmd`, `sqlplus` and their servers, IPv6, the arm64 build.
+Seen on a Mac: the GitHub run 51915776537 on `rust` 3d7dffd3 (Intel) had Linux green and 21 tests failed on macOS; 20
+were faults of the tests and one a rare fault of the program, all mended after it. The owner then ran the suite of
+f058b33b on an Apple silicon Mac (Node 24.22.2): 308 test programs ok, 0 failed. Never checked: real `cqlsh`,
+`sqlcmd`, `sqlplus` and their servers, IPv6, the Linux arm64 build and the release builds for arm64.
 
-1. [yes] Push `rust-trunk-033` to `rust`; CI on Linux and `e2e` with the Rust program.
+1. [yes] CI on Linux (runs on each push of `rust`) and `e2e` with the Rust program.
 2. [yes] npm, by hand: a first publish of the four platform package names, and the trusted publisher on each.
 3. [yes] An alpha first: version in `package.json` and `rust/Cargo.toml` (they must match), tag on the branch, the
    `release-rust` workflow (it never ran). Build with `AWS_LC_SYS_USE_SYSTEM=0`; no profile sets `panic = "abort"`.
