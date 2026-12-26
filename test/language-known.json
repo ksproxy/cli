@@ -208,7 +208,6 @@
 {"file":"src/start/start.js","text":"Web page: ${}   (only on this machine, ends with this start)"},
 {"file":"src/start/start.js","text":"the owner asked to connect this target again"},
 {"file":"src/start/start.js","text":"the check did not finish within ${} seconds"},
-{"file":"src/start/start.js","text":"${} calls: ${} ok, ${} failed, ${} denied"},
 {"file":"src/start/started.js","text":"ended ${} ${} that an earlier run left: ${}"},
 {"file":"src/web/page/commands.js","text":"Opens the targets you pick and stays in the foreground, so your agent can use them."},
 {"file":"src/web/page/commands.js","text":"Show only the calls that were denied."},

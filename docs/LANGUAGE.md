@@ -1,6 +1,6 @@
 # The words and forms of ksproxy
 
-Open this page before you write a message: it gives the words to use and the form of each kind of text.
+Open this page before you write a message. It gives the words to use and the form of each text.
 
 > [!IMPORTANT]
 > **What another program returns, and every code, is never changed by this page.** It rules only the sentences that ksproxy writes itself. The full list is in [Fixed lists](#fixed-lists).
@@ -18,7 +18,7 @@ Texts written before this page are reworded step by step. Until then some of the
 
 ## Rules of form
 
-A message is a short text: an error, a refusal, a warning, a note, a question, a status line or a hint.
+A message is a short text. It is an error, a refusal, a warning, a note, a question, a status or a hint.
 
 1. **Small first letter.** Names keep their own spelling: `PostgreSQL`, `MCP`, `KSPROXY_SSH`.
 2. **No full stop** at the end of a message of one sentence.
@@ -153,7 +153,7 @@ An example shows the word, not yet the form.
 | entry | an item of a list in the inventory | **line** for the log, **step** for a part of `init` |
 | host | a machine address | `HTTP Host header`, for the header |
 | model | the model behind the reviewer (the field `model`) | **reviewer**, for who approves or refuses |
-| end | a place: at the end, ends with, the `ending` of a rule | **close** or **stop**, for the action |
+| `end` | a place (`at the end`, `ends with`) and the `ending` of a rule | **close** or **stop**, for the action |
 
 ## Fixed forms
 
@@ -177,7 +177,7 @@ Write a new text as on the right.
 | warning | ``WARNING: rules history (write failed)`` | ``WARN could not write the rules history: <reason>`` |
 | note | ``Closed 1 proxy process(es).`` | ``closed 1 proxy process`` |
 | question | ``web1 is up, reconnect? y/n`` | ``"web1" is up: reconnect? (y/n)`` |
-| status line | ``2 calls: 1 ok, 1 denied`` | ``2 calls: 1 ok, 1 refused`` |
+| status line | ``web1 - FAIL - no answer`` | ``FAIL web1: it does not answer`` |
 | hint | ``No session — start one!`` | ``no session is running; run `ksproxy start` to open one`` |
 
 ## Fixed lists
@@ -191,7 +191,8 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
-| what another program returns | the text and codes of a server, a client program, ssh or an MCP server, also an answer shown in its own form, such as `(nil)` of redis |
+| what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
+| an answer in its own form | what ksproxy shows as that program does, such as `(nil)` of redis |
 
 The fields `short` and `reason` of the log hold sentences of ksproxy. Their words follow this page.
 
@@ -207,6 +208,9 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 | prefixes | `WARN ` (not `WARNING:`), `note: `, `error: ` (a command that stops), `usage: `, `ksproxy: ` (an unexpected error), `ksproxy install: ` |
 | key names | `Enter` `Esc` `Tab` `Space` `PgUp` `PgDn` `Home` `End` `Ctrl-C` `↑↓`, and a letter as typed |
 | labels of the page | those of `src/web/page/words.js`: a title starts with a capital, a value does not |
+
+A refused call is `REFUSED` in the answer to the agent, and `DENIED` in the log and in `ksproxy check`.
+The summary of a run counts them as `denied`: that word stays too.
 
 ## How the test holds this
 
@@ -227,10 +231,11 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 - **Forms.** `(s)`, `WARNING:`, contractions and the long dash.
 
 **What it leaves out by rule:** status words in capitals, flags, names with `_`, and exit, HTTP and system codes.
+Also the `denied` count in the summary of a run.
 
 **What it takes for another program's words.** A text given to `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `split` or `has`. Also a text after `==`, `===`, `!=`, `!==` or `case`.
 
-**Where it loses its place** in the code, it fails with the file and the line. It never guesses.
+**Where it cannot follow the code,** it fails with the file and the line. It does not read a `/` after `}`, so that fails too.
 
 **The known list.** `test/language-known.json` holds the texts that failed when the test was written.
 
@@ -254,15 +259,13 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 | Allowed | When |
 |---|---|
 | `at the end`, `ends with a space`, `end of input`, `line end` and their like | they name a place in a text, a line, a path or a stream |
-| `an ending`, `ending +key` | the part of a rule after its words |
-| `End` after `press`, or in a list of keys | the key of the keyboard |
-| `kind: Config`, `"config"`, `"settings"`, a path such as `user.config` | a word or field of kubectl or another file, as written |
-| `client configuration`, `cluster settings`, `ssh config`, `MCP client config` and their like | the settings of another program |
-| `configuration folder` | the folder of ksproxy that holds the inventory |
+| `takes no ending`, `an ending is written`, `ending +key`, `ending of a rule` and their like | the part of a rule after its words |
+| `kind: Config`, the `"config"` command, `auth-provider.config` | a word or a path of kubectl, as written |
+| `no client configuration`, `cluster settings`, `ssh settings` and their like | what a client, a cluster or ssh keeps as its own |
+| `ksproxy configuration folder` | the folder of ksproxy that holds the inventory |
 | `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
-| `403 Forbidden`, `HTTP response`, `exit 137 (killed)` | what HTTP or the system says |
-| `the owner of the file`, `terminated by a zero byte` | a file's user, and how a protocol closes a string |
-| `blocking command` | what redis calls a command that waits for data |
+| `blocking command`, alone | what redis calls a command that waits for data |
+| `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a run |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

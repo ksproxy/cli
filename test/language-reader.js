@@ -7,8 +7,14 @@ import {
 // What test/language.test.js reads the texts of ksproxy with. Node has no JavaScript parser to import, so this is a
 // small reader that finds the strings and templates of a file and nothing else.
 
-// A "/" starts a regular expression after these, else it divides.
-const BEFORE_REGEX = /(^|[(,=:[!&|?{};+\-*/%^~<>}]|\.\.\.|(?<![\w$.])(return|typeof|case|in|new|delete|void|throw|yield|await|else|do|instanceof|default))\s*$/;
+// A "/" starts a regular expression after these, else it divides. "#" marks the ")" of if, while, for or with.
+const BEFORE_REGEX = /(^|[(,=:[!&|?{;+\-*/%^~<>#]|\.\.\.|(?<![\p{ID_Continue}$.])(return|typeof|case|in|new|delete|void|throw|yield|await|else|do|instanceof|default))\s*$/u;
+// After a "}" a "/" may be either, so the reader does not guess.
+const AFTER_BLOCK = /\}\s*$/;
+// The code before a "(" of which the ")" is followed by a statement.
+const CONTROL = /(?<![\p{ID_Continue}$.])(if|while|with|for( await)?)\s*$/u;
+// "of" starts no division in the head of a for: after a name, or after the names it takes apart.
+const AFTER_OF = /[\p{ID_Continue}$\]}]\s+of\s*$/u;
 // "++" and "--" are followed by a division, though "+" and "-" are not.
 const AFTER_STEP = /(\+\+|--)\s*$/;
 // The code before a text that is compared with another one, so it is what another program says.
@@ -18,7 +24,7 @@ const SIMPLE_ESCAPES = {
 };
 
 // Every string and template of a file: { line, text, compared }. A hole of a template is ${} in the text. It is not a
-// parser: where it cannot follow the code it throws, with file and the line, and never gives a guess.
+// parser: where it cannot follow the code, a "/" after "}" among them, it throws with file and the line.
 export function literals(code, file = 'source') {
   // A template and a continued line read CR LF as one line break.
   const source = code.replace(/\r\n?/g, '\n');
@@ -99,13 +105,18 @@ export function literals(code, file = 'source') {
   // Reads code until the end, or until the "}" that closes a hole.
   function read(inHole) {
     let depth = 0;
+    // For each "(" that is open, the word of control before it, or ''.
+    const parens = [];
     while (i < source.length) {
       const sign = source[i];
       if (sign === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) comment();
       else if (sign === '\'' || sign === '"' || sign === '`') {
         literal(sign);
         before = 'x';
-      } else if (sign === '/' && BEFORE_REGEX.test(before) && !AFTER_STEP.test(before)) {
+      } else if (sign === '/' && AFTER_BLOCK.test(before)) {
+        throw lost('a "/" after "}" is not read');
+      } else if (sign === '/' && !AFTER_STEP.test(before)
+        && (BEFORE_REGEX.test(before) || (parens.at(-1)?.startsWith('for') && AFTER_OF.test(before)))) {
         regex();
         before = 'x';
       } else {
@@ -116,7 +127,13 @@ export function literals(code, file = 'source') {
         }
         if (sign === '{') depth += 1;
         if (sign === '}') depth -= 1;
-        if (!/\s/.test(sign)) before = (before + sign).slice(-24);
+        if (sign === '(') parens.push(CONTROL.exec(before)?.[1] ?? '');
+        let mark = '';
+        if (sign === ')') {
+          if (parens.length === 0) throw lost('a ")" closes nothing');
+          if (parens.pop() !== '') mark = '#';
+        }
+        if (!/\s/.test(sign)) before = (before + sign + mark).slice(-24);
         else if (!before.endsWith(' ')) before += ' ';
         step();
       }

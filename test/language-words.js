@@ -13,6 +13,7 @@ export const FROZEN = Object.freeze([
     pattern: /\bexit (\$\{\}|-?\d+)|\bHTTP (\$\{\}|\d{3})|\bE(ADDRINUSE|ADDRNOTAVAIL|AFNOSUPPORT|NOENT|NOTDIR|ACCES|PERM|ROFS|EXIST|SRCH|LOOP|CONNREFUSED|CONNRESET|TIMEDOUT|HOSTUNREACH|NETUNREACH|PIPE)\b|\bERR_[A-Z0-9_]+\b/g,
     reason: 'an exit code, an HTTP code or a system code',
   },
+  { pattern: /(?<=\bok, [^.]*(\$\{\}|\d+) )denied\b/g, reason: 'the count of the DENIED calls in the summary line of a run' },
 ]);
 
 // A word that is allowed in a named context. It is taken out of a text before the words are looked for.
@@ -21,42 +22,32 @@ export const ALLOWED = Object.freeze([
     id: 'place',
     pattern: new RegExp([
       'at the (very )?end\\b', 'at its ends\\b', '(starts or )?ends? with (?=a space|a slash|APPLY\\b|["\'`])',
-      'ends? in (?=\\$\\{\\}(?! (seconds|minutes|hours|days))|[`"\'+]|CRLF\\b)', 'path [\\w ]*that ends in\\b',
+      'ends? in (?=[`"\'+]|CRLF\\b)', 'path [\\w ]*that ends in\\b',
       'end of (the |a )?(input|batch|line|stream)\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
       'from (the )?start to (the )?end of\\b',
     ].map((one) => `\\b${one}`).join('|'), 'g'),
     reason: '"end" as a place in a text, a line, a path or a stream, which closes and stops nothing',
   },
   {
-    id: 'endKey',
-    pattern: /(?<=\bpress |\b(PgUp|PgDn|Home|Enter|Esc|Tab)( |, | and | or ))End\b/g,
-    reason: 'the name of a key of the keyboard',
-  },
-  {
     id: 'ruleEnding',
-    pattern: /\b(a|an|no|each) ending\b|\bthe endings\b|\bending \+\S+/g,
-    reason: 'the part of a rule after its words, such as +body',
+    pattern: /\b(takes no|with no) ending\b|\bnot an ending of\b|\ban ending(?=, such as| is written)|\bending of (a|the) rule\b|\bending \+\S+/g,
+    reason: 'the part of a rule after its words, such as +body, as the texts of the rules name it',
   },
   { id: 'shellKill', pattern: /\bkill -KILL "\$PPID"/g, reason: 'a command in a shell script that ksproxy writes' },
   { id: 'kubeconfigKind', pattern: /\bkind: Config\b/g, reason: 'a line of a kubeconfig file' },
-  { id: 'configPath', pattern: /(?<=[\w\]-]\.)config\b/g, reason: 'the path of a field in a file of another program' },
-  { id: 'quotedSetting', pattern: /"(config|settings|configuration)"/g, reason: 'a word of kubectl or a field name, as written' },
+  { id: 'configPath', pattern: /(?<=auth-provider\.)config\b/g, reason: 'the path of a field in a kubeconfig file' },
+  { id: 'quotedSetting', pattern: /\bthe "config" command\b|\bverb "config"/g, reason: 'a word of kubectl, as it is typed' },
   {
     id: 'otherSettings',
-    pattern: /\bclient configuration( file)?\b|\bconfiguration folder\b|\b(cluster|secure|query|ssh) (settings|config)\b|\bMCP client config(uration)?\b/gi,
-    reason: 'the settings of another program, and the folder of ksproxy that holds the inventory',
+    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b|(?<=to \$\{\} )ssh settings\b/g,
+    reason: 'the settings of a client, a cluster or ssh, and the folder of ksproxy that holds the inventory',
   },
   {
     id: 'codeWords',
     pattern: /\b(QUIT|KILL|DIRECTORY|CONFIG|CLIENT REPLY)\b/g,
     reason: 'words of a database client, of SQL or of redis, in capitals as written',
   },
-  { id: 'httpReason', pattern: /\b\d{3} Forbidden\b/g, reason: 'the reason phrase of an HTTP answer' },
-  { id: 'httpResponse', pattern: /\bHTTP response( code)?\b/g, reason: 'the name HTTP gives its answer' },
-  { id: 'exitKilled', pattern: /\bexit (\d+|\$\{\}) \(killed\)/g, reason: 'what the system says of a program that a signal ended' },
-  { id: 'fileOwner', pattern: /\bthe owner of (the |this )?(file|folder|\$\{\})/g, reason: 'the user that a file belongs to, not a person' },
-  { id: 'zeroByte', pattern: /\bterminated by a (zero|NUL) byte\b/g, reason: 'how a string of a protocol closes' },
-  { id: 'redisBlocking', pattern: /\bblocking commands?\b/g, reason: 'what redis calls a command that waits for data' },
+  { id: 'redisBlocking', pattern: /^blocking command$/g, reason: 'what redis calls a command that waits for data' },
 ]);
 
 // A whole file whose strings are a program for another tool.
@@ -99,8 +90,8 @@ export const BANNED = Object.freeze([
   { id: 'noAnswer', pattern: /\bis not answering\b|\bnot reachable\b|\bunreachable\b/i, use: '"does not answer"' },
   { id: 'variable', pattern: /\benv vars?\b/i, use: 'variable' },
   { id: 'plural', pattern: /\w\((s|es)\)/, use: 'the singular or the plural, without "(s)"' },
-  { id: 'warning', pattern: /^warning:/i, use: 'WARN' },
-  { id: 'contraction', pattern: /\w+n['’]t\b|\b\w+['’](re|ll|ve)\b|\b(it|that|there)['’]s\b/i, use: 'the full words' },
+  { id: 'warning', pattern: /\bwarning:/i, use: 'WARN' },
+  { id: 'contraction', pattern: /\w+n['’]t\b|\b\w+['’](re|ll|ve|m|d)\b|\b(it|that|there|what|let|he|she|here|who|where|how)['’]s\b/i, use: 'the full words' },
   { id: 'pick', pattern: /\bpick(s|ed|ing)?\b/i, use: 'choose' },
   { id: 'hasTo', pattern: /\b(has|have) to\b/i, use: 'must' },
   { id: 'display', pattern: /\b[Dd]isplay(s|ed|ing)?\b/, use: 'show' },

@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 222;
+const CEILING = 221;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);
@@ -73,10 +73,36 @@ test('the reader skips a first line that starts with #!, and reads lines that en
   assert.deepEqual(texts('say(\'one \\\r\ntwo\');\r\nsay(`three\r\nfour`);\r\n'), ['one two', 'three\nfour']);
 });
 
+test('after the ")" of if, while or for a "/" starts a regular expression, so no text behind it is lost', () => {
+  const lines = [
+    String.raw`if (a) /https?:\/\//.test(b) && s('is not allowed');`,
+    'if (a) /[^//]/.test(b); s(\'is not allowed\');',
+    'if (a) /[/*]/.test(b); s(\'is not allowed\'); /* c */',
+    'if (f(a, (b))) /x\'y z\'/.test(b); s(\'is not allowed\');',
+    'while (a) /"/.test(b); s(\'is not allowed\');',
+    'for (;;) /"/.test(b); s(\'is not allowed\');',
+    'with (a) /"/.test(b); s(\'is not allowed\');',
+    'if (a) /* c */ /"/.test(b); s(\'is not allowed\');',
+    'for (const m of /"/[Symbol.matchAll](x)) s(\'is not allowed\');',
+    'for await (const m of /"/[Symbol.matchAll](x)) s(\'is not allowed\');',
+  ];
+  for (const source of lines) assert.deepEqual(texts(source), ['is not allowed'], source);
+});
+
+test('after any other ")", and after a name such as of, a "/" divides', () => {
+  for (const code of ['(a)', 'f(x)', 'x.if(a)', 'x.for(a)', 'x.while(a)', 'ñin', 'size of']) {
+    assert.deepEqual(texts(`n = ${code} / 2; say('after it'); m = n / 2;`), ['after it'], code);
+  }
+  assert.deepEqual(texts('for (; of / 2 > n / 2;) say(\'after it\');'), ['after it']);
+});
+
 test('a wrong read is loud: the reader throws with the file and the line', () => {
   const broken = [
-    'if (a) /[\'"]/.test(b); say(\'one two\');', // a regular expression after ")"
-    'x = {} / 2;', // a division after "}"
+    'x = {} / 2; s(\'is not allowed\'); y = 4 / 2;', // a "/" after "}" is not read
+    'x = {a: 1} / 2;',
+    'x = {a: 1}\n/ 2; s(\'is not allowed\'); y = 4 / 2;',
+    'if (a) { b(); }\n/x/.test(c);',
+    'f(a)); g();',
     'say(\'no end);\nnext();',
     'say(`no end);',
     'say(`a ${b',
@@ -98,7 +124,10 @@ test('the reader marks a text that is compared with what another program says', 
     'a.includes(', 'a.startsWith(', 'a.endsWith(', 'a.indexOf(', 'a.lastIndexOf(', 'a.split(', 'a.has(',
     'a.includes(\n      ', 'x === ', 'x !== ', 'x == ', 'x != ', 'case ',
   ];
-  for (const code of compared) assert.deepEqual(literals(`if (${code}'no such')) ;`.replace('if (case', '(case'), 'x').map((one) => one.compared), [true], code);
+  for (const code of compared) {
+    const source = /\(\s*$/.test(code) ? `${code}'no such');` : `${code}'no such';`;
+    assert.deepEqual(literals(source).map((one) => one.compared), [true], code);
+  }
   for (const code of ['say(', 'x = ', 'x >= ', 'x <= ', '() => ']) {
     assert.deepEqual(literals(`${code}'no such';`).map((one) => one.compared), [false], code);
   }
@@ -178,20 +207,21 @@ test('the known list holds each file and text once, and nothing else', () => {
 
 // A sentence for each alternative of each banned word or form: every one must fail.
 const BAD = {
-  refused: ['it is not allowed', 'never allowed here', 'not permitted here', 'it cannot be allowed', 'it disallows that',
+  refused: ['the allowlist is blocking command ${}', 'the rule is blocking commands', '${} calls were denied', 'it is not allowed', 'never allowed here', 'not permitted here', 'it cannot be allowed', 'it disallows that',
     'that is disallowed', 'we deny that', 'it denies that', 'the call was denied', 'denying the call', 'it will reject that',
     'the token was rejected', 'it rejects that', 'rejecting the call', 'we forbid that', 'it forbids that', 'a forbidden key',
     'forbidding that now', 'it blocks all', 'the call is blocked', 'it is blocking the call', 'it is not  allowed', 'it is not\nallowed'],
   end: ['End the session now', 'the call did not end', 'the session ends now', 'the login ended today', 'ending the session now',
-    'the ending of the session', 'the connection ends in 5 seconds', 'the session ends in ${} seconds',
-    'it ends in ${} minutes', 'it ends in ${} hours', 'it ends in ${} days',
+    'the ending of the session', 'the connection ends in 5 seconds', 'the session ends in ${} seconds', 'the session ends in ${}', 'the session ends in ${} ms',
     'the session ends with the terminal', 'the connection is at its end', 'the session endings differ', 'the session ENDED today',
-    'it ends a session', 'stop it at the ending'],
+    'it ends a session', 'stop it at the ending', 'the session has an ending', 'each ending closes the target'],
   stopped: ['press it to quit now', 'it quits now', 'quitting the program', 'we kill it', 'it kills that', 'it was killed here',
     'killing the program', 'terminate the call', 'it terminates the call', 'the call was terminated', 'terminating the call',
     'shut down now', 'it shuts down', 'it is shutting down'],
   target: ['a read only endpoint', 'two endpoints here'],
-  inventory: ['the config of it', 'a configuration file', 'the settings file'],
+  inventory: ['the inventory.config is missing', 'edit ksproxy.config now', 'the "settings" of ksproxy', 'the "config" of ksproxy is wrong',
+    'the ssh config of the target in the inventory', 'the client configuration of ksproxy is wrong', 'the ssh settings of ksproxy',
+    'the configuration folder of it', 'the MCP client config', 'the config of it', 'a configuration file', 'the settings file'],
   allowlist: ['on the allow list', 'on the allow-list', 'on the whitelist today'],
   folder: ['in this directory', 'two directories here', 'a subdirectory here', 'a sub-directory here', 'the dir is gone', 'two dirs here'],
   answer: ['the reply was cut', 'two replies came', 'it replied late', 'replying to it', 'no response came', 'two responses came',
@@ -210,8 +240,8 @@ const BAD = {
   noAnswer: ['the service is not answering', 'the host is unreachable', 'it is not reachable'],
   variable: ['set the env var', 'set two env vars'],
   plural: ['two target(s) here', 'two process(es) here'],
-  warning: ['WARNING: it is open', 'Warning: it is open'],
-  contraction: ['it can\'t be read', 'it doesn\'t work', 'it didn\'t work', 'it couldn\'t work', 'it won’t work',
+  warning: ['WARNING: it is open', 'Warning: it is open', 'note: WARNING: it is open'],
+  contraction: ['what\'s new', 'let\'s go', 'I\'m here', 'he\'s here', 'she\'s here', 'here\'s one', 'who\'s that', 'where\'s it', 'how\'s that', 'you\'d see', 'it can\'t be read', 'it doesn\'t work', 'it didn\'t work', 'it couldn\'t work', 'it won’t work',
     'they\'re here', 'we\'ll see', 'we\'ve seen', 'it\'s here', 'that\'s all', 'there\'s none'],
   pick: ['pick a target', 'the targets you pick', 'it picks one', 'it was picked', 'picking a target'],
   hasTo: ['it has to be a text', 'they have to be texts'],
@@ -237,24 +267,18 @@ const EXCEPTED = {
     'it ends in \'x\'', 'a path under queues that ends in get', 'the end of the batch', 'no end of input here', 'at end of line',
     'the end of a stream', 'with no end part', 'it holds a line end', 'the client ends a statement there',
     'from start to end of the file', 'from the start to the end of it'],
-  endKey: ['press End to go down', 'PgUp End', 'PgDn End', 'Home End', 'Enter End', 'Esc End', 'Tab End', 'the keys Home, End',
-    'Home and End move', 'Enter or End'],
-  ruleEnding: ['it has an ending', 'write a ending here', 'a rule takes no ending', 'one for each ending', 'see the ending +key:${}',
-    'the endings of a rule', 'an ending +body here'],
+  ruleEnding: ['a rule takes no ending', 'a rule with no ending', '"x" is not an ending of it', 'with an ending, such as +x',
+    'an ending is written so', 'the ending of a rule', 'an ending of the rule', 'one ending +key:${} here'],
   shellKill: ['run kill -KILL "$PPID" here'],
   kubeconfigKind: ['kind: Config'],
   configPath: ['users[${}].user.auth-provider.config is relative'],
-  quotedSetting: ['the "config" command', 'the "settings" field', 'the "configuration" word'],
-  otherSettings: ['no client configuration', 'a client configuration file', 'the configuration folder', 'changing cluster settings',
-    'the secure settings', 'the query settings', 'the ssh settings', 'the SSH config of the user', 'the MCP client config',
-    'the MCP client configuration'],
+  quotedSetting: ['the "config" command', 'verb "config" unavailable'],
+  otherSettings: ['no client configuration', 'with a client configuration file', 'the server and the client configuration',
+    'the server or the client configuration', 'the server address and the client configuration',
+    'the ksproxy configuration folder', 'changing cluster settings', 'the secure settings', 'the query settings',
+    'a list of 1 to ${} ssh settings'],
   codeWords: ['write EXIT or QUIT here', 'a KILL here', 'DATA or INDEX DIRECTORY here', 'CONFIG GET ${}', 'CLIENT REPLY ${}'],
-  httpReason: ['403 Forbidden from the server'],
-  httpResponse: ['the HTTP response code', 'an HTTP response here'],
-  exitKilled: ['exit 137 (killed)', 'exit ${} (killed)'],
-  fileOwner: ['the owner of the file is root', 'the owner of this folder', 'the owner of ${} is root'],
-  zeroByte: ['terminated by a zero byte', 'terminated by a NUL byte'],
-  redisBlocking: ['a blocking command', 'two blocking commands'],
+  redisBlocking: ['blocking command'],
 };
 
 test('every exception is needed for each of its sentences', () => {
@@ -278,7 +302,9 @@ const STATUS = ['OPENING', 'UP', 'DOWN', 'SKIPPED', 'WARN', 'REVIEW', 'REOPEN', 
   'OPEN', 'LIST', 'DENIED', 'ERROR', 'TIMEOUT', 'OK', 'FAIL', 'REFUSED', 'ALLOWED', 'NOT ON THE ALLOWLIST'];
 
 test('what is never changed is left out: status words, flags, names, codes', () => {
-  assert.equal(FROZEN.length, 4);
+  assert.equal(FROZEN.length, 5);
+  assert.deepEqual(problems('${} calls: ${} ok, ${} failed, ${} denied'), [], 'the count of the DENIED calls in a summary');
+  assert.deepEqual(problems('3 calls: 2 ok, 0 failed, 1 denied'), []);
   const [status] = FROZEN;
   for (const word of STATUS) assert.equal(`a ${word} b`.replace(status.pattern, ''), 'a  b', word);
   const samples = [
