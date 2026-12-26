@@ -8,7 +8,34 @@
 
 Read `10-rust.md` for the plan and `HANDOFF-CLOUD.md` for the rules. This file says only where the work stands.
 
-## State of 2026-12-24, 23:00 UTC (newest; holds over everything below)
+## State of 2026-12-26, 06:45 UTC (newest; holds over everything below)
+
+**Rust holds 0.32.0, the newest Node release** (tag `v0.32.0`; npm's `latest`). Node went from 0.29.0 to 0.30.0, 0.31.0, 0.31.1 and 0.32.0 on 2026-12-25, and Rust followed each: leaves `rust-030-*`, `rust-031-screen`, `rust-032-*` from trunks `rust-trunk-030`, `-031`, `-032` (plans `rust/PORT-030.md` to `PORT-032.md`), each leaf with an Opus review.
+
+| Branch | Head | State |
+|---|---|---|
+| `rust` | `3d7dffd3` | All of 0.32.0. Gate green five ways beside Node 26.15.1 (root, other user with `CI=true`, Mac copy, `TZ=Etc/GMT-14`, `ulimit -n 256` with 16 threads): 4695 pass, 0 fail; random screen sessions seeds 1 to 200 all the same. On GitHub: `rust` on Linux and e2e with the Rust program green |
+| `rust-trunk-032` | `63398109` | `rust` plus one test-only mend (`mcpkind/examples/stand_in.rs`) and `PORT-032.md` brought up to date. Goes to `rust` with the next push |
+| `rust-docs` | `4b0367af` | The documents as of the stable Rust release, now at 0.32.0 (merge of the tag). Opus review in work. Its `rust/Cargo.toml` still says 0.29.0, so 5 document tests fail there until it joins `rust` |
+
+**Found and mended on the way (2026-12-25):**
+- **The order of targets with several projects** was by luck in Rust since `4bbaea11` (2026-12-23); Node's is fixed. Mended (`rust-032-order`): the sessions are polled in project order on one task, the opens stay concurrent. The comparison tests had hidden it by sorting; they no longer sort.
+- **The web page kept server names** in the lines: `web/src/state.rs` called `bare` only for one event. Mended.
+- **GitHub CI compared beside Node 24, not 26,** and the macOS job would have compared nothing (Node 22). `rust.yml` and `release-rust.yml` now install Node 26.15.1, set `KSC_NODE`, `KSI_NODE`, `KSPROXY_NODE` and `KSC_PROGRAM`, and `rust/tools/compared.sh` fails a run that compared nothing, with another version, or skipped.
+- **Tests made certain:** a free port asked by a connection; pipes and "the port is closed now" checks that wait while a forked child of another test still holds a descriptor (on Linux `posix_spawn` returns before the child closes its CLOEXEC descriptors); test folders with a random name in place of the pid (`rust/test-support/names.rs`); a session folder set to 0700 so that umask 0002 passes.
+- **Recording rule:** `base` `block.jsonl.gz` depends on the timing of Node's 100 ms regex limit: keep the old file if only that line changed (`rust/answers/README.md`).
+
+**Open:**
+- `origin/main` has 3 unreleased commits after `v0.32.0` that move the Node source (`src/start-screen/` to `src/start/screen/` and more: 140 files). Not merged. Rust reads `src/web/page/*`, `src/start-screen/icons.ttf` and `src/kinds/*/index.js` by path, and `screen`'s `beside.rs` finds `install-icons.js` by path: mend those paths at that merge, or the comparison passes and compares nothing.
+- Each new Node release needs its port: merge the tag on a new trunk, record anew with Node 26.15.1, `PORT-NNN.md`, leaves, Opus reviews, the gate, then `rust`.
+- 5 older merge commits on `rust` (2026-12-22) have another author than the owner. Left: no force push. A squash at the switch-over would drop them.
+- `tests/pictures.mjs` in `screen` still draws `canSecret`, which nothing reads: take it out at the next recording.
+
+**For the owner at the end, added on 2026-12-25 (told in the session):** two minor points about the font step of released Node 0.32.0 stay out of GitHub until he decides. New entries of `rust/DIFFERENCES.md`: a name cut in a surrogate pair at 300 units; a `ts` in the log that is no ISO text; a byte that is never valid UTF-8 typed into a search.
+
+**Next, in order:** (1) the Opus review of `rust-docs` and its mends, (2) once, with the owner's yes: the Mac run (`git push origin rust:rust-mac-check`), his own test, then step 5.
+
+## State of 2026-12-24, 23:00 UTC (older)
 
 **Rust holds 0.29.0.** Node 0.29.0 (main `0a1b2738`, tag `v0.29.0`) is npm's `latest`. The port of 0.29.0 was made in 13 leaves (`rust-029-NAME`), each with an Opus review, joined on `rust-trunk-029` (plan: `rust/PORT-029.md` there).
 
