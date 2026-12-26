@@ -4,8 +4,13 @@
 
 Counts are **different texts of today that hold a word not to use** (`main` at `4648e99e`). They are upper bounds: some hold the word for another meaning. In examples, `<x>` is a hole that ksproxy fills.
 
+## Real responses and error codes are never changed
+
+Your rule: *"but dont touch on real response error code"*. **The dictionary rules only ksproxy's own sentences.** Never changed by it: exit codes, status words such as `DENIED`, HTTP codes, JSON log fields and values, event names, MCP tool and argument names, JSON-RPC error codes, and anything a server, a client program or another program returns (its text and its codes). The full list is in [Fixed lists](#5-fixed-lists).
+
 **Contents**
 
+- [Real responses and error codes are never changed](#real-responses-and-error-codes-are-never-changed)
 - [PICK TO CONFIRM](#pick-to-confirm)
 - [1. Rules of form](#1-rules-of-form)
 - [2. The dictionary](#2-the-dictionary)
@@ -21,7 +26,7 @@ Already decided by you: **"refused"** in every sentence (the status `DENIED` sta
 
 | # | Question | My pick | Why |
 |---|---|---|---|
-| 1 | May the free texts of the log (`short`, `reason`) change? | **yes**; only code values stay frozen | without it most refusals cannot say "refused" |
+| 1 | `short` and `reason` in the JSON log hold ksproxy's own sentences. May those change, though log values are frozen? | **yes**: their words follow this page; fields and codes stay | if not, most refusals cannot say "refused" |
 | 2 | "end" for a place in a text ("at the end"), and a rule's "ending" `+body` | **keep both** | they do not mean close or stop |
 | 3 | A form rule for long texts (agent guide, tool descriptions, help) | **normal sentences**, capital and full stop | they are pages, not messages |
 | 4 | line / entry / row | **line** = of the log or terminal; **row** = of a table; **entry** = item of a list in the inventory | this is most of today's use |
@@ -43,7 +48,7 @@ Already decided by you: **"refused"** in every sentence (the status `DENIED` sta
 7. Units: `seconds`, `minutes`, `hours`, `days`, `bytes`, `KiB`, `MiB`, with a space. Short forms (`s`, `ms`, `B`) only in log and table columns.
 8. Dates are `2026-01-31`. Times are `14:05:09`. Say "UTC" when a time is not local.
 9. Key names: see [Fixed lists](#5-fixed-lists).
-10. **Text from another program** (ssh, a database client, a server, an MCP server) keeps its own words. Put it after your words and a colon, with its source: `ssh: <line>`, `[from the MCP server "<name>"]`. Never inside your sentence.
+10. **Text from another program** (ssh, a database client, a server, an MCP server) is shown exactly as returned, with its codes. When your sentence quotes it, put it after a colon; a mark of its source that is there today stays (`ssh: <line>`, `[from the MCP server "<name>"]`).
 11. **The user's own kinds:** their names and descriptions are shown as written. ksproxy's words around them follow this page.
 
 ## 2. The dictionary
@@ -201,7 +206,20 @@ Real texts of today, rewritten.
 
 ## 5. Fixed lists
 
-**Frozen: these do not change unless the owner says so** (a rule set for this draft, not yet your decision): status words, JSON log field names and their code values, event names, MCP tool and argument names, exit codes (0, 1, 2), and also command and flag names such as `--denied`. See PICK 1 for the free texts `short` and `reason`.
+**Never changed (your rule).**
+
+| Frozen | What it is |
+|---|---|
+| exit codes | 0, 1, 2, and the code of a program that ksproxy ran |
+| status words | those in the table below, and `exit <n>` |
+| HTTP codes, JSON-RPC error codes, system codes | such as `404`, `-32602`, `EADDRINUSE` |
+| JSON log | field names and their values (see PICK 1 for `short` and `reason`) |
+| names | event names, MCP tool names and argument names |
+| what another program returns | the text and codes of a server, a client program, ssh, an MCP server; also ksproxy's rendering of an answer in that program's form, such as redis `(nil)` |
+
+Also kept, as my addition and not your words: command names and flag names such as `--denied`.
+
+**Other fixed lists.**
 
 | List | Values |
 |---|---|
@@ -215,14 +233,12 @@ Real texts of today, rewritten.
 
 ## 6. Exceptions
 
-The first list that a word test would carry.
+The first list that a word test would carry. Frozen things are **not** here: the test leaves them out by rule.
 
 | Allowed | Where |
 |---|---|
-| `DENIED`, `--denied` and other flags | the status word; option names |
 | "end" for a place ("at the end", "ends with", "line end", "end of input") and "ending" | rules and texts (PICK 2) |
 | `End` | the keyboard key |
-| "exit", "exit code" | the code a program returns; status `exit <n>` |
 | "block", "block rule" | the `block` list and its rules (not "blocked") |
 | "type" | JSON and SQL types |
 | "key" | a keyboard key, a key file, `+key:` |
@@ -230,7 +246,6 @@ The first list that a word test would carry.
 | "require" | the value of `"tls"`, and words of a browser policy |
 | `EXIT` `QUIT` `KILL` `CANCEL` `DROP` | words of a database client |
 | SQL, shell and script text inside the code | `kinds/mongodb/script.js`, the SQL of `kinds/oracle`, the shell lines of `kinds/ssh/askpass.js` |
-| texts that are compared with another program's output | listed one by one |
 
 ## 7. Step 1 as it would be built
 
@@ -240,18 +255,19 @@ The first list that a word test would carry.
 |---|---|
 | `docs/LANGUAGE.md` | this page, with a contents list and a line in `docs/README.md` |
 | `test/language.test.js` | reads `src/` and `bin/`, fails on a word not to use |
-| `test/language-words.js` | the words and the exceptions of section 6, each with its reason |
+| `test/language-words.js` | the words, the frozen rules and the exceptions of section 6, each with its reason |
 | `test/language-known.json` | today's failures, as file and text (no line numbers) |
 
 - **It fails on:** a new failing text; an entry of the known list that no longer fails (so the list must shrink); and more known entries than a number written in the test. A person can still raise that number: review has to see it.
-- **What it reads:** every string and template of two or more words.
+- **What it reads:** every string and template of two or more words in ksproxy's code. What a program returns while ksproxy runs is never read.
+- **Left out by rule, not by list:** status words in capitals, flags, names with `_` (events, tools, arguments), exit, HTTP and system codes, and a text that is compared with another program's output (`includes`, `startsWith`, `endsWith`, `indexOf`, `split`). One-word values and field names are left out by the two-word rule. A comparison made with a regular expression is not read either. If PICK 1 is "no", the `short` and `reason` texts also need a rule.
 - **Parser:** its own small reader of about 60 lines. No new dependency and no internal Node flag. Node has no public JavaScript parser. Checked against the parser inside Node on today's code: of 3,299 texts it missed 3 and read 3 in excess. **[measured]** A new kind of syntax could fool it.
 - **Forms it checks:** "(s)", `WARNING:`, contractions. It cannot check the first letter, full stops or quotes, because it does not know which strings are messages.
 - **It does not see:** one-word texts (labels, status words), a phrase split over two pieces joined by `+`, `site/install.sh`, a new synonym that nobody listed, or two texts that say one thing.
 
 ### Day one
 
-`node research/draft-test.cjs` (a trial of this test with the words above): **230 failing places, 220 entries** on the known list, of 3,283 texts read.
+`node research/draft-test.cjs` (a trial of this test with the words above): **230 failing places, 220 entries** on the known list, of 3,275 texts read.
 
 | Surface | Entries | Step |
 |---|---|---|

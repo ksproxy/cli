@@ -58,6 +58,7 @@ function literals(source) {
   };
   const quoted = (quote) => {
     const at = line;
+    const compared = COMPARED.test(before);
     let text = '';
     step();
     while (i < source.length && source[i] !== quote && source[i] !== '\n') {
@@ -65,10 +66,11 @@ function literals(source) {
       step();
     }
     step();
-    found.push({ line: at, text });
+    found.push({ line: at, text, compared });
   };
   const template = () => {
     const at = line;
+    const compared = COMPARED.test(before);
     let text = '';
     step();
     while (i < source.length && source[i] !== '`') {
@@ -78,7 +80,7 @@ function literals(source) {
       step();
     }
     step();
-    found.push({ line: at, text });
+    found.push({ line: at, text, compared });
   };
   code(false);
   return found;
@@ -88,17 +90,24 @@ function literals(source) {
 
 // Words that are allowed in a named context. They are taken out of a text before the words are looked for.
 const ALLOWED = [
-  /\bDENIED\b/g, // the status word of the log
   /\bEnd\b(?=\s|$|,)/g, // the key
   /\bat the (very )?end\b|\bat its ends\b|\b(starts or )?ends? (with|in|a)\b|\bend of (the |a )?(input|batch|line|stream)\b|\bend part\b|\bline end\b|\bend with\b|\b(its|the) end\b/gi, // a position in a text
   /\b(an |the |no |each )?ending\b( \+\S+| of a rule)?|\bendings\b/gi, // the part of a rule
-  /\bexit(ed)?( with)?( code)?\b/gi, // the exit code of a program
   /\bblock rules?\b|\bblock\[\$\{\}\]|\b"?block"?(?=:)/gi, // the block list of a target
   /\bclient configuration( file)?\b|\bconfiguration folder\b|\b(cluster|secure|query|ssh) settings\b/gi,
   /\bEXIT\b|\bQUIT\b|\bKILL\b|\bCANCEL\b|\bDROP\b/g, // words of a database client
-  /(?<![\w-])--[a-z][\w-]*/g, // a flag, such as --denied
   /"require"|\brequire-[\w-]+/g, // the value of "tls", and a word of a browser policy
 ];
+
+// Never checked, by rule: real responses and codes are not ksproxy's sentences. These parts are taken out of every text.
+const FROZEN = [
+  /\b(OPENING|UP|DOWN|SKIPPED|WARN|REVIEW|REOPEN|STARTED|READY|EXPOSED|CLOSING|CLOSED|DENIED|ERROR|TIMEOUT|OK|FAIL)\b/g, // status words
+  /(?<![\w-])--[a-z][\w-]*/g, // flags
+  /\b[a-z0-9]+(_[a-z0-9]+)+\b/g, // event, tool and argument names
+  /\bexit (\$\{\}|-?\d+)|\bHTTP (\$\{\}|\d{3})|\bE[A-Z]{3,}\b/g, // exit, HTTP and system codes
+];
+// A text given to one of these is compared with what another program says.
+const COMPARED = /\.(includes|startsWith|endsWith|indexOf|split)\($/;
 
 // name, pattern of the words not to use. A word here is wrong wherever it is not allowed above.
 const BANNED = [
@@ -134,7 +143,7 @@ const CODE_TEXTS = [/^to_char\(|^case when /, /\bkill -KILL\b/];
 function problems(text) {
   if (CODE_TEXTS.some((pattern) => pattern.test(text))) return [];
   let left = text;
-  for (const allowed of ALLOWED) left = left.replace(allowed, ' ');
+  for (const allowed of [...FROZEN, ...ALLOWED]) left = left.replace(allowed, ' ');
   return BANNED.filter(([, pattern]) => pattern.test(left)).map(([name]) => name);
 }
 
@@ -148,8 +157,8 @@ const surfaceAt = new Map(records.map((r) => [`${r.file}:${r.line}`, r.surface])
 const fails = [];
 let read = 0;
 for (const file of files.filter((f) => !CODE_FILES.includes(f))) {
-  for (const { line, text } of literals(fs.readFileSync(path.join(root, file), 'utf8'))) {
-    if (!isText(text)) continue;
+  for (const { line, text, compared } of literals(fs.readFileSync(path.join(root, file), 'utf8'))) {
+    if (compared || !isText(text)) continue;
     read += 1;
     const names = problems(text);
     if (names.length > 0) fails.push({ file, line, text, names, surface: surfaceAt.get(`${file}:${line}`) ?? 'not a text of messages.json' });
