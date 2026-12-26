@@ -17,7 +17,7 @@ npm test
 ## The layout
 
 - The complete logic, module by module, is drawn as Mermaid diagrams in [LOGIC.md](LOGIC.md). `test/logic-docs.test.js` fails when a module or an exported function is missing from it.
-- **Writing a message?** Read [LANGUAGE.md](LANGUAGE.md) first. `test/language.test.js` fails on a text that uses a word it forbids.
+- **Writing a message?** Read [LANGUAGE.md](LANGUAGE.md) first. `test/language.test.js` fails on a text that uses a word that page says not to use.
 - Each kind of target is one folder, and the core walks the list of kinds. How to add a kind is in [KINDS.md](KINDS.md).
 
 ```

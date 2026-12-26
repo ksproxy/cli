@@ -8,20 +8,26 @@ import {
 // small reader that finds the strings and templates of a file and nothing else.
 
 // A "/" starts a regular expression after these, else it divides.
-const BEFORE_REGEX = /(^|[(,=:[!&|?{};+\-*%^~<>]|\b(return|typeof|case|in|of|new|delete|void|throw|yield|await|else|do))\s*$/;
-// The code before a text that is compared with what another program says.
-const COMPARED = /\.(includes|startsWith|endsWith|indexOf|split)\($/;
+const BEFORE_REGEX = /(^|[(,=:[!&|?{};+\-*/%^~<>}]|\.\.\.|(?<![\w$.])(return|typeof|case|in|new|delete|void|throw|yield|await|else|do|instanceof|default))\s*$/;
+// "++" and "--" are followed by a division, though "+" and "-" are not.
+const AFTER_STEP = /(\+\+|--)\s*$/;
+// The code before a text that is compared with another one, so it is what another program says.
+const COMPARED = /(\.(includes|startsWith|endsWith|indexOf|lastIndexOf|split|has)\(|[=!]==?|(?<![\w$.])case)\s*$/;
 const SIMPLE_ESCAPES = {
   n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0',
 };
 
-// Every string and template of a file: { line, text, compared }. A hole of a template is ${} in the text.
-export function literals(source) {
+// Every string and template of a file: { line, text, compared }. A hole of a template is ${} in the text. It is not a
+// parser: where it cannot follow the code it throws, with file and the line, and never gives a guess.
+export function literals(code, file = 'source') {
+  // A template and a continued line read CR LF as one line break.
+  const source = code.replace(/\r\n?/g, '\n');
   const found = [];
   let line = 1;
   let i = 0;
-  // The last signs of the code before, to tell a regular expression from a division.
+  // The last signs of the code before, each run of white space as one, to tell what a "/" or a text is.
   let before = '';
+  const lost = (why, at = line) => new Error(`${file}:${at}: the reader lost its place: ${why}`);
   const step = () => {
     if (source[i] === '\n') line += 1;
     i += 1;
@@ -39,19 +45,27 @@ export function literals(source) {
     if (sign === '\n') return '';
     return SIMPLE_ESCAPES[sign] ?? sign;
   };
+  const toLineEnd = () => {
+    while (i < source.length && source[i] !== '\n') step();
+  };
   const comment = () => {
     if (source[i + 1] === '/') {
-      while (i < source.length && source[i] !== '\n') step();
+      toLineEnd();
       return;
     }
-    while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) step();
+    const at = line;
+    while (!(source[i] === '*' && source[i + 1] === '/')) {
+      if (i >= source.length) throw lost('a comment does not close', at);
+      step();
+    }
     step();
     step();
   };
   const regex = () => {
     step();
     let inClass = false;
-    while (i < source.length && source[i] !== '\n' && (inClass || source[i] !== '/')) {
+    while (inClass || source[i] !== '/') {
+      if (i >= source.length || source[i] === '\n') throw lost('a regular expression does not close on its line');
       if (source[i] === '\\') step();
       else if (source[i] === '[') inClass = true;
       else if (source[i] === ']') inClass = false;
@@ -65,13 +79,14 @@ export function literals(source) {
     const compared = COMPARED.test(before);
     let text = '';
     step();
-    while (i < source.length && source[i] !== quote) {
+    while (source[i] !== quote) {
+      if (i >= source.length || (quote !== '`' && source[i] === '\n')) throw lost('a text does not close', at);
       if (source[i] === '\\') text += escape();
       else if (quote === '`' && source[i] === '$' && source[i + 1] === '{') {
         step();
         step();
         before = '{';
-        code(true);
+        read(true);
         text += '${}';
       } else {
         text += source[i];
@@ -82,7 +97,7 @@ export function literals(source) {
     found.push({ line: at, text, compared });
   };
   // Reads code until the end, or until the "}" that closes a hole.
-  function code(inHole) {
+  function read(inHole) {
     let depth = 0;
     while (i < source.length) {
       const sign = source[i];
@@ -90,22 +105,26 @@ export function literals(source) {
       else if (sign === '\'' || sign === '"' || sign === '`') {
         literal(sign);
         before = 'x';
-      } else if (sign === '/' && BEFORE_REGEX.test(before)) {
+      } else if (sign === '/' && BEFORE_REGEX.test(before) && !AFTER_STEP.test(before)) {
         regex();
         before = 'x';
       } else {
-        if (inHole && depth === 0 && sign === '}') {
+        if (sign === '}' && depth === 0) {
+          if (!inHole) throw lost('a "}" closes nothing');
           step();
           return;
         }
         if (sign === '{') depth += 1;
         if (sign === '}') depth -= 1;
-        before = (before + sign).slice(-12);
+        if (!/\s/.test(sign)) before = (before + sign).slice(-24);
+        else if (!before.endsWith(' ')) before += ' ';
         step();
       }
     }
+    if (inHole || depth !== 0) throw lost('a "{" does not close');
   }
-  code(false);
+  if (source.startsWith('#!')) toLineEnd();
+  read(false);
   return found;
 }
 
@@ -115,8 +134,8 @@ export const isText = (text) => /\S\s+\S/.test(text.trim()) && /[A-Za-z]{2}/.tes
 // What a text says that it must not: the use of each banned word or form that it holds.
 export function problems(text) {
   if (CODE_TEXTS.some(({ pattern }) => pattern.test(text))) return [];
-  let left = text;
-  for (const { pattern } of [...FROZEN, ...ALLOWED]) left = left.replace(pattern, ' ');
+  let left = text.replace(/\s+/g, ' ');
+  for (const { pattern } of [...ALLOWED, ...FROZEN]) left = left.replace(pattern, ' ');
   return BANNED.filter(({ pattern }) => pattern.test(left)).map(({ use }) => use);
 }
 
@@ -132,7 +151,7 @@ export function failingTexts(root) {
   const code = new Set(CODE_FILES.map(({ file }) => file));
   const failing = new Map();
   for (const file of sourceFiles(root).filter((one) => !code.has(one))) {
-    for (const { text, compared } of literals(fs.readFileSync(path.join(root, file), 'utf8'))) {
+    for (const { text, compared } of literals(fs.readFileSync(path.join(root, file), 'utf8'), file)) {
       const words = compared || !isText(text) ? [] : problems(text);
       if (words.length > 0) failing.set(JSON.stringify([file, text]), { file, text, words });
     }
@@ -151,6 +170,7 @@ export function compareWithKnown(failing, known, ceiling) {
       .map((one) => `new: ${named(one)}: use ${one.words.join(' and ')} (docs/LANGUAGE.md)`),
     ...known.filter((one) => !today.has(key(one)))
       .map((one) => `no longer fails, take it out of test/language-known.json: ${named(one)}`),
-    ...(known.length > ceiling ? [`the known list has ${known.length} entries, more than ${ceiling}: reword the text instead of listing it`] : []),
+    ...(known.length === ceiling ? [] : [`the known list has ${known.length} entries, the number in the test is ${ceiling}: ${
+      known.length > ceiling ? 'reword a new text instead of listing it' : 'lower the number'}`]),
   ];
 }

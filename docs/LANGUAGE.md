@@ -3,7 +3,7 @@
 Open this page before you write a message: it gives the words to use and the form of each kind of text.
 
 > [!IMPORTANT]
-> **Real responses and error codes are never changed by this page.** It rules only the sentences that ksproxy writes itself. What it never changes is in [Fixed lists](#fixed-lists).
+> **What another program returns, and every code, is never changed by this page.** It rules only the sentences that ksproxy writes itself. The full list is in [Fixed lists](#fixed-lists).
 
 Texts written before this page are reworded step by step. Until then some of them differ from it.
 
@@ -28,7 +28,7 @@ A message is a short text: an error, a refusal, a warning, a note, a question, a
 6. **Plurals.** Write `1 rule`, `2 rules` and `0 rules`, never `rule(s)`.
 7. **Units.** Write `seconds`, `minutes`, `hours`, `days`, `bytes`, `KiB` and `MiB`, after a space. Short ones (`s`, `ms`, `B`) stand only in columns of the log or a table.
 8. **Dates and times.** Write `2026-01-31` and `14:05:09`. Say `UTC` when a time is not local.
-9. **Both readers.** When a person and an agent both read a text, use no pronoun. If one is needed, write `the user`.
+9. **Both readers.** When a person and an agent both read a text, use no pronoun. If a sentence needs one, write `the user`.
 10. **Another program's text.** Show it exactly as returned, with its codes. When your sentence quotes it, put it after a colon. Keep the mark of its source, such as `ssh: ` or `[from the MCP server "web1"]`.
 11. **The user's own kinds.** Show their names and descriptions as written.
 
@@ -37,6 +37,7 @@ A message is a short text: an error, a refusal, a warning, a note, a question, a
 ## The dictionary
 
 One word has one meaning. An example is a text of ksproxy, with `<x>` for a part that it fills in.
+An example shows the word, not yet the form.
 
 ### Things
 
@@ -45,7 +46,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 | target | one thing in the inventory that ksproxy opens | endpoint, service | `unknown target` |
 | server | the machine or program that a target reaches | | `the connection to the server failed` |
 | host | a name or address of a machine | | `the host name was not found` |
-| inventory | the ksproxy file that lists targets | config, settings | `inventory not found: <file>` |
+| inventory | the ksproxy file that lists targets | config, configuration, settings | `inventory not found: <file>` |
 | project | an inventory with a name and its own session | profile, workspace | `no project has anything to open` |
 | kind | the sort of a target | type | `unknown kind: <word>` |
 | rule | one line of `allow` or `block` | pattern (only for `regex(...)` and log formats) | `this rule never allows anything` |
@@ -72,7 +73,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 
 | Use | It means | Not | Example |
 |---|---|---|---|
-| refused | ksproxy did not run the call | not allowed, never allowed, blocked, denied, rejected, forbidden | `the allowlist for this target is empty, so every command is refused` |
+| refused | ksproxy did not run the call | not allowed, never allowed, not permitted, blocked, blocks, denied, rejected, rejects, forbidden | `the allowlist for this target is empty, so every command is refused` |
 | close | shut a target, a port or a connection | end | `stop ksproxy and close every target?` |
 | stop | make ksproxy or a program stop | end, quit, kill, terminate, shut down | `stop it with Ctrl-C in its terminal` |
 | run | carry out a command or a call (a verb, not a noun) | | `could not run <program> --version` |
@@ -81,7 +82,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 | show | let a person see | display | `the output could not be shown` |
 | print | a command writes something out | | `the command printed nothing` |
 | list | a set of things, and the tool `list_targets` | | `Call list_targets first` |
-| forget | drop a saved secret | | `forgot <name>` |
+| forget | make ksproxy no longer remember a saved secret | | `forgot <name>` |
 | revoke | make a token stop working | | `the token was revoked` |
 | delete, remove | take away a file, or take an item out of a list | drop, clear | `remove one of them` |
 
@@ -97,9 +98,9 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 | is not set | a variable or field has no value | | `<name> is not set` |
 | needs | something required is absent | is needed, requires | `expose needs --listen HOST:PORT` |
 | must | a value breaks a rule | has to, should | `command must be a string` |
-| does not answer | no answer now (`did not answer` for one try) | is not answering, unreachable | `the kubectl proxy of the forwards does not answer` |
-| timed out after | the time limit passed | took longer than, did not finish within, in time | `timed out after <n>s` (write `seconds`) |
-| cut | output that a limit made shorter (`left out` is for a target not taken) | truncated, shortened | `the answer of the MCP server was cut off` |
+| does not answer | no answer now (`did not answer` for one try) | is not answering, not reachable, unreachable | `the kubectl proxy of the forwards does not answer` |
+| timed out after | the time limit passed | took longer than, did not finish within, answered in time | `timed out after <n>s` (write `seconds`) |
+| cut | output that a limit made shorter (`left out` is for a target not taken) | was left out, truncated, shortened | `the answer of the MCP server was cut off` |
 | hidden, not shown | a secret is replaced, or a part is not text | redacted | `<n> bytes, not shown` |
 
 ### People and programs
@@ -107,7 +108,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 | Use | It means | Not | Example |
 |---|---|---|---|
 | agent | the program that calls the tools | assistant, model | `a port forward has no rules, since the agent cannot use it` |
-| reviewer | the model that judges a command | model | `reviewer timed out` |
+| reviewer | the model that judges a command | model, as in `model refused`, `model approved`, `model only` | `reviewer timed out` |
 | client | a database or queue program that ksproxy starts | | `the client <name> was not found` |
 | program | any other program that ksproxy starts | | `program <name> was not found on PATH` |
 | you | the person, in a text that only a person reads | the owner | `you can close this tab` |
@@ -130,7 +131,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 
 | Use | It means | Not | Example |
 |---|---|---|---|
-| log | the record of calls and events (`audit log` too) | history | `written to an audit log` |
+| log | the record of calls and events (`audit log` too; the rules history is a record of its own) | history | `written to an audit log` |
 | line | one line of the log or of a terminal | entry | `the log lines as a pattern of fields` |
 | row | one row of a table | | `this row is no longer kept` |
 | entry | one item of a list in the inventory | | `must name an entry of "reviewers"` |
@@ -147,7 +148,7 @@ One word has one meaning. An example is a text of ksproxy, with `<x>` for a part
 | client | a database or queue program | **agent**, or `MCP client` for the protocol |
 | session | the ksproxy session | **database session**, always with `database` |
 | run | the verb: run a command | **session**, for one `ksproxy start` |
-| closed | a shut target, port or connection | **refused**, for a flag or a path that stays forbidden |
+| closed | a shut target, port or connection | **refused**, for a flag or a path that no rule can open |
 | open | a ready target or port | **allow**, for a rule: it never allows anything |
 | entry | an item of a list in the inventory | **line** for the log, **step** for a part of `init` |
 | host | a machine address | `HTTP Host header`, for the header |
@@ -170,14 +171,14 @@ Write a new text as on the right.
 
 | Kind | Not so | So |
 |---|---|---|
-| error | ``Inventory not found - db1.json.`` | ``inventory not found: "db1.json"; run `ksproxy init` `` |
+| error | ``Inventory not found - db1.json.`` | ``inventory not found: "db1.json"; run `ksproxy init` to write one`` |
 | error | ``Failed to open the directory.`` | ``folder could not be read: "/srv/web1"`` |
 | refusal | ``the command exec is not allowed`` | ``the command "exec" is refused: no rule allows it`` |
 | warning | ``WARNING: rules history (write failed)`` | ``WARN could not write the rules history: <reason>`` |
 | note | ``Closed 1 proxy process(es).`` | ``closed 1 proxy process`` |
 | question | ``web1 is up, reconnect? y/n`` | ``"web1" is up: reconnect? (y/n)`` |
 | status line | ``2 calls: 1 ok, 1 denied`` | ``2 calls: 1 ok, 1 refused`` |
-| hint | ``No session — start one!`` | ``no session is running; run `ksproxy start` `` |
+| hint | ``No session — start one!`` | ``no session is running; run `ksproxy start` to open one`` |
 
 ## Fixed lists
 
@@ -198,8 +199,10 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 
 | List | Values |
 |---|---|
-| status of a target or session | `OPENING` `UP` `DOWN` `SKIPPED` `WARN` `REVIEW` `REOPEN` `STARTED` `READY` `EXPOSED` `CLOSING` `CLOSED` |
-| status of a call | `ok` `DENIED` `ERROR` `TIMEOUT` `exit <n>`, or the web code |
+| status of a target, a port or a session | `OPENING` `OPEN` `UP` `DOWN` `SKIPPED` `WARN` `REVIEW` `REOPEN` `STARTED` `READY` `EXPOSED` `CLOSING` `CLOSED` |
+| status of a call | `ok` `DENIED` `ERROR` `TIMEOUT` `exit <n>`, or the web code; `LIST` for `list_targets` |
+| answer to the agent | `REFUSED` |
+| answer of `ksproxy check` | `ALLOWED` `DENIED` `NOT ON THE ALLOWLIST` |
 | status of a check | `OK` `WARN` `FAIL` |
 | prefixes | `WARN ` (not `WARNING:`), `note: `, `error: ` (a command that stops), `usage: `, `ksproxy: ` (an unexpected error), `ksproxy install: ` |
 | key names | `Enter` `Esc` `Tab` `Space` `PgUp` `PgDn` `Home` `End` `Ctrl-C` `↑↓`, and a letter as typed |
@@ -209,26 +212,58 @@ The fields `short` and `reason` of the log hold sentences of ksproxy. Their word
 
 `test/language.test.js` runs with `npm test`.
 
-- **It reads** every string and template of two or more words, in every `.js` file of `src/` and `bin/`. A new file is read without anyone adding it.
-- **It fails on** a word of the "Not" columns that is wrong wherever it stands, and on `(s)`, `WARNING:` and contractions.
-- **It leaves out by rule** status words in capitals, flags, names with `_`, and exit, HTTP and system codes. It also leaves out a text compared with another program's output. What a program returns at run time is never read.
-- **Known list.** `test/language-known.json` holds the texts that failed when the test was written. It may only shrink.
-  - A new failing text fails the test. Reword it.
-  - A listed text that no longer fails must leave the list. Take its line out, and lower the number in the test.
-  - More entries than that number fail the test.
-- **What it cannot see:** a text of one word, a phrase split by `+`, a comparison made with a regular expression, or a second copy of a listed text in the same file. Nor `site/install.sh`, the first letter, a full stop, quotes, a new synonym, or two texts that say one thing. A reviewer checks those.
+**What it reads.** Every string and template of two or more words, in every `.js` file of `src/` and `bin/`. A new file is read without anyone adding it. What a program returns while ksproxy runs is never read.
+
+**What it fails on:**
+
+- **Words.** These words of the "Not" columns, in their usual forms:
+  - `not allowed`, `never allowed`, `not permitted`, `cannot be allowed`, `disallow`, `deny`, `reject`, `forbid`, `blocked`, `blocking`, `blocks`
+  - `end`, `quit`, `kill`, `terminate`, `shut down`, `endpoint`, `config`, `configuration`, `settings`
+  - `allow list`, `whitelist`, `directory`, `dir`, `reply`, `response`, `respond`, `assistant`, `the owner`
+  - `unable to`, `fail to`, `no such`, `is needed`, `is required`, `requires`, `has to`
+  - `took longer than`, `did not finish within` or `in`, `answered in time`
+  - `was left out`, `truncated`, `shortened`, `is not answering`, `not reachable`, `unreachable`, `env var`
+  - `model refused`, `model approved`, `model only`, `pick`, `display`, `redacted`, `alive`, `workspace`
+- **Forms.** `(s)`, `WARNING:`, contractions and the long dash.
+
+**What it leaves out by rule:** status words in capitals, flags, names with `_`, and exit, HTTP and system codes.
+
+**What it takes for another program's words.** A text given to `includes`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `split` or `has`. Also a text after `==`, `===`, `!=`, `!==` or `case`.
+
+**Where it loses its place** in the code, it fails with the file and the line. It never guesses.
+
+**The known list.** `test/language-known.json` holds the texts that failed when the test was written.
+
+- A new failing text fails the test. Reword it.
+- A listed text that no longer fails must leave the list. Take its line out, and lower the number in the test.
+- The number in the test must be the number of entries, no more and no less.
+- A renamed file shows each of its entries twice: as new, and as gone. Change the path in the list.
+
+**What a reviewer checks,** because the test cannot:
+
+- **Words with another right meaning:** `service`, `type`, `pattern`, `key`, `profile`, `gone`, `live`, `drop`, `clear`.
+- **More such words:** `should`, `vault`, `history`, `entry`, `run`, `model`, `forward`, `in time`, `the user`.
+- **Forms:** the first letter, a full stop, quotes, units, dates and `(y/n)`.
+- **Meaning:** a new synonym that nobody listed, or two texts that say one thing.
+- **The list:** one entry swapped for another, and a second copy of a listed text in the same file.
+- **Not read:** a text of one word, a phrase split by `+`, and `site/install.sh`.
+- **False alarms:** a comparison written as `'x' === value`, or made with a regular expression.
 
 **Exceptions.** Each is in `test/language-words.js` with its reason.
 
 | Allowed | When |
 |---|---|
-| `end`, `ends with`, `end of input` | it names a place in a text, a line or a stream |
-| `ending` | the part of a rule after its words, such as `+body` |
-| `End` | the key of the keyboard |
-| `client configuration`, `cluster settings` and their like | the settings of another program |
-| `EXIT`, `QUIT`, `KILL`, `CANCEL`, `DROP` | words of a database client or of SQL |
-| `"require"`, `require-trusted-types-for` | a value of `tls`, and a word that a browser reads |
-| SQL, shell and script text | a program that another tool runs |
+| `at the end`, `ends with a space`, `end of input`, `line end` and their like | they name a place in a text, a line, a path or a stream |
+| `an ending`, `ending +key` | the part of a rule after its words |
+| `End` after `press`, or in a list of keys | the key of the keyboard |
+| `kind: Config`, `"config"`, `"settings"`, a path such as `user.config` | a word or field of kubectl or another file, as written |
+| `client configuration`, `cluster settings`, `ssh config`, `MCP client config` and their like | the settings of another program |
+| `configuration folder` | the folder of ksproxy that holds the inventory |
+| `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
+| `403 Forbidden`, `HTTP response`, `exit 137 (killed)` | what HTTP or the system says |
+| `the owner of the file`, `terminated by a zero byte` | a file's user, and how a protocol closes a string |
+| `blocking command` | what redis calls a command that waits for data |
+| `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**
 
