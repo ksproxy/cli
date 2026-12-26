@@ -23,6 +23,31 @@ test('mcp-template claude prints one line, for the default project, a project an
   assert.equal((await template(['claude', '--all-projects'])).stdout, `claude mcp add -s user ksproxy -- ${WORDS} --all-projects\n`);
 });
 
+test('mcp-template codex, gemini and cline print the add command of that program', async () => {
+  const line = async (args) => {
+    const run = await template(args);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(run.stderr, '');
+    return run.stdout;
+  };
+  assert.equal(await line(['codex']), `codex mcp add ksproxy -- ${WORDS}\n`);
+  assert.equal(await line(['codex', '--project', 'shop']), `codex mcp add ksproxy -- ${WORDS} --project shop\n`);
+  assert.equal(await line(['codex', '--all-projects']), `codex mcp add ksproxy -- ${WORDS} --all-projects\n`);
+  assert.equal(await line(['gemini']), `gemini mcp add ksproxy ${WORDS}\n`);
+  assert.equal(await line(['gemini', '--project', 'shop']), `gemini mcp add ksproxy ${WORDS} --project shop\n`);
+  assert.equal(await line(['gemini', '--all-projects']), `gemini mcp add -s user ksproxy ${WORDS} --all-projects\n`);
+  assert.equal(await line(['cline']), `cline mcp add ksproxy --yes -- ${WORDS}\n`);
+  assert.equal(await line(['cline', '--project', 'shop']), `cline mcp add ksproxy --yes -- ${WORDS} --project shop\n`);
+  assert.equal(await line(['cline', '--all-projects']), `cline mcp add ksproxy --yes -- ${WORDS} --all-projects\n`);
+});
+
+test('mcp-template quotes a word of each add command for the shell', async () => {
+  const node = "/opt/my dir/node";
+  for (const agent of ['claude', 'codex', 'gemini', 'cline']) {
+    assert.ok((await template([agent], node)).stdout.includes(` '/opt/my dir/node' --disable-sigusr1 `), agent);
+  }
+});
+
 test('mcp-template json prints the mcpServers object, for the default project, a project and every project', async () => {
   const args = (...rest) => ({ mcpServers: { ksproxy: { command: process.execPath, args: ['--disable-sigusr1', BIN_PATH, 'mcp', ...rest] } } });
   const json = async (more) => {
@@ -59,20 +84,21 @@ test('mcp-template checks the project as mcp does', async () => {
   assert.match((await template(['claude', '--project', 'a,b'])).stderr, /^a list of projects works only with start\n/);
 });
 
-test('mcp-template without an agent, with an unknown one or with a word too many is a usage error that names claude and json', async () => {
+test('mcp-template without an agent, with an unknown one or with a word too many is a usage error that names every name', async () => {
   for (const [args, first] of [
     [[], 'no agent given'],
     [['--project', 'shop'], 'no agent given'],
     [['cursor'], 'unknown agent: cursor'],
     [['\u001b[31mred'], 'unknown agent: '],
     [['claude', 'json'], 'unexpected word: json'],
+    [['constructor'], 'unknown agent: constructor'],
     [['json', '\u001b[2Jx'], 'unexpected word: '],
   ]) {
     const run = await template(args);
     assert.equal(run.code, 2, args.join(' '));
     assert.equal(run.stdout, '');
     assert.ok(run.stderr.startsWith(`${first}`), run.stderr);
-    assert.ok(run.stderr.split('\n')[0].endsWith('use claude or json'), run.stderr);
+    assert.ok(run.stderr.split('\n')[0].endsWith('use claude, codex, gemini, cline or json'), run.stderr);
     assert.ok(!run.stderr.includes('\u001b'));
     assert.match(run.stderr, /Usage: ksproxy <command>/);
   }

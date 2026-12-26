@@ -6,6 +6,7 @@ import { sqlServiceKind } from '../engines/sql-service.js';
 import {
   MYSQL_CLIENT_WORDS, calledFunctions, headWords, heldStart, pairsAt, plainName, withFirst,
 } from '../engines/sql.js';
+import { ICONS } from '../../icons.js';
 
 const TUNNEL_VERIFY = '"tls": "verify" cannot be used through a tunnel, because the MySQL and MariaDB clients check the certificate\'s name against the address they connect to, which is 127.0.0.1 there; write "tls": "prefer" instead and leave out "caFile", which only "verify" uses';
 const MARIADB_WAY = 'set "tls" to "verify" (with "caFile" when this system does not trust the CA), or to "prefer"';
@@ -253,6 +254,7 @@ export default sqlServiceKind({
   key: 'mysql',
   flag: 'mysql',
   label: 'my',
+  glyph: ICONS.my,
   word: 'mysql',
   noun: 'mysql target',
   countNoun: 'mysql target(s)',

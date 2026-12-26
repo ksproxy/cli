@@ -138,9 +138,15 @@ test('what start tells the screen: the validated target of a name it has, nothin
   assert.ok(seen.closed >= 1);
 });
 
-const others = (serves) => ` Other machines: ksproxy expose ${serves} --listen HOST:PORT   in a second terminal\n`;
+// The text of the box of the key a as the screen last drew it: the fake terminal gets whole rows, so the rows written since
+// the key are read.
+const others = (serves) => `  ksproxy expose ${serves} --listen HOST:PORT`;
+const drawnSince = async (proc, from, text) => {
+  await waitFor(() => proc.stderr.text.slice(from).includes(text), 5000, `${text} on the screen`);
+  return proc.stderr.text.slice(from);
+};
 
-test('start -i --view of a named project: c shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
+test('start -i --view of a named project: a shows the address of its page, the command for this project and the expose line, and ended once the page has ended', async () => {
   const world = await makeWorld();
   const config = world.env.KSPROXY_CONFIG_DIR;
   fs.mkdirSync(path.join(config, 'projects'), { recursive: true });
@@ -154,25 +160,23 @@ test('start -i --view of a named project: c shows the address of its page, the c
   const done = main(['start', '--all', '-i', '--view', '--project', 'shop'], world.env, { process: proc, openPage });
   try {
     await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-    // What a key gives on the normal screen: the text after the last way out of the full screen.
-    const press = (text) => {
-      for (const key of text) proc.stdin.emit('data', Buffer.from(key));
-      return proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE) + LEAVE.length);
-    };
-    const page = press('c');
-    assert.ok(page.includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page);
-    assert.ok(page.includes(' This machine:   ksproxy mcp-template claude --project shop\n'), page);
-    assert.ok(page.includes(others('--project shop --all')), page);
+    const from = proc.stderr.text.length;
+    proc.stdin.emit('data', Buffer.from('a'));
+    const box = await drawnSince(proc, from, 'in a second terminal');
+    assert.ok(box.includes('  http://127.0.0.1:52144/#k=4fa9'), box);
+    assert.ok(box.includes('  ksproxy mcp-template claude --project shop'), box);
+    assert.ok(box.includes(others('--project shop --all')), box);
+    assert.ok(!box.includes(LEAVE), 'the full screen stays');
+    const later = proc.stderr.text.length;
     ended();
-    const later = press('\rc');
-    assert.ok(later.includes(' Web page:       ended\n'), later);
+    await drawnSince(proc, later, '  ended');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);
   }
 });
 
-test('start -i --all-projects --view: c shows the page of every project, and no token', async () => {
+test('start -i --all-projects --view: a shows the page of every project, and no token, and ended once it has ended', async () => {
   const world = await makeWorld();
   const proc = terminalProcess();
   let ended = null;
@@ -183,16 +187,16 @@ test('start -i --all-projects --view: c shows the page of every project, and no 
   const done = main(['start', '--all-projects', '--all', '-i', '--view'], world.env, { process: proc, openPage });
   try {
     await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-    const page = () => proc.stderr.text.slice(proc.stderr.text.lastIndexOf(LEAVE));
-    proc.stdin.emit('data', Buffer.from('c'));
-    assert.ok(page().includes(' Web page:       http://127.0.0.1:52144/#k=4fa9\n'), page());
-    assert.ok(page().includes(' This machine:   ksproxy mcp-template claude --all-projects\n'), page());
-    assert.ok(page().includes(others('--all-projects --all')), page());
-    assert.ok(!page().includes('Token') && !page().includes('Bearer'), page());
+    const from = proc.stderr.text.length;
+    proc.stdin.emit('data', Buffer.from('a'));
+    const box = await drawnSince(proc, from, 'in a second terminal');
+    assert.ok(box.includes('  http://127.0.0.1:52144/#k=4fa9'), box);
+    assert.ok(box.includes('  ksproxy mcp-template claude --all-projects'), box);
+    assert.ok(box.includes(others('--all-projects --all')), box);
+    assert.ok(!box.includes('Token') && !box.includes('Bearer'), box);
+    const later = proc.stderr.text.length;
     ended();
-    proc.stdin.emit('data', Buffer.from('\r'));
-    proc.stdin.emit('data', Buffer.from('c'));
-    assert.ok(page().includes(' Web page:       ended\n'), page());
+    await drawnSince(proc, later, '  ended');
   } finally {
     proc.stdin.emit('data', Buffer.from('\u0003'));
     assert.equal(await done, 0);
@@ -223,7 +227,7 @@ test('start --view of one project tells the screen the address of the page, and 
   }
 });
 
-test('start -i of a list of projects and of the default: c shows the expose line for those projects', async () => {
+test('start -i of a list of projects and of the default: a shows the expose line for those projects', async () => {
   for (const [flags, serves] of [[['--project', 'default,shop'], '--project default,shop --all'], [[], '--all']]) {
     const world = await makeWorld();
     const config = world.env.KSPROXY_CONFIG_DIR;
@@ -233,11 +237,108 @@ test('start -i of a list of projects and of the default: c shows the expose line
     const done = main(['start', '--all', '-i', ...flags], world.env, { process: proc });
     try {
       await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
-      proc.stdin.emit('data', Buffer.from('c'));
-      assert.ok(proc.stderr.text.includes(others(serves)), proc.stderr.text);
+      const from = proc.stderr.text.length;
+      proc.stdin.emit('data', Buffer.from('a'));
+      await drawnSince(proc, from, others(serves));
     } finally {
       proc.stdin.emit('data', Buffer.from('\u0003'));
       assert.equal(await done, 0);
     }
   }
+});
+
+test('start --interactive: h shows the earlier rows of the log, written with -v as start -v writes them', async () => {
+  const world = await makeWorld();
+  fs.mkdirSync(path.dirname(world.auditLog), { recursive: true });
+  appendAudit(world.auditLog, {
+    ts: '2026-01-02T03:04:05.000Z', kind: 'ssh', target: 'web1', decision: 'allowed', callId: 'abababababababab', command: 'earlier-call', event: 'call', exitCode: 0, rule: 'earlier-rule',
+  });
+  const proc = terminalProcess();
+  proc.stderr.columns = 140;
+  const done = main(['start', '--all', '--interactive', '-v'], world.env, { process: proc });
+  await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  try {
+    assert.ok(!proc.stderr.text.includes('earlier-call'));
+    proc.stdin.emit('data', Buffer.from('h'));
+    await waitFor(() => proc.stderr.text.includes('earlier-call  (rule: earlier-rule)'), 5000, 'the earlier row');
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+});
+
+const INSTALLED = 'installed the font for the icons: ';
+
+test('start --interactive installs the font of the icons once, says so on one line before the screen, and not again', async () => {
+  const world = await makeWorld();
+  const file = path.join(world.env.HOME, '.local', 'share', 'fonts', 'ksproxy-icons.ttf');
+  const run = async () => {
+    const proc = terminalProcess();
+    const done = main(['start', '--all', '-i'], world.env, { process: proc, platform: 'linux' });
+    try {
+      await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+    } finally {
+      proc.stdin.emit('data', Buffer.from('\u0003'));
+      assert.equal(await done, 0);
+    }
+    return proc.stderr.text;
+  };
+  const first = await run();
+  assert.equal(first.split(INSTALLED).length, 2);
+  assert.ok(first.includes(`${INSTALLED}${file}\n`), first);
+  assert.ok(first.indexOf(INSTALLED) < first.indexOf(FULL));
+  assert.ok(fs.statSync(file).isFile());
+  assert.ok(!(await run()).includes(INSTALLED));
+});
+
+test('only start --interactive installs the font: plain start, list, status, doctor, mcp-template and a refused start do not', async () => {
+  const world = await makeWorld();
+  const local = path.join(world.env.HOME, '.local');
+  const library = path.join(world.env.HOME, 'Library');
+  for (const args of [['list'], ['status'], ['doctor'], ['mcp-template', 'claude'], ['start', '--all', '-i', '--log-format', 'json'], ['start', '--all', '-i']]) {
+    const proc = fakeProcess();
+    await main(args, world.env, { process: proc, platform: 'linux' });
+    assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED), args.join(' '));
+  }
+  const proc = fakeProcess();
+  const done = main(['start', '--all'], world.env, { process: proc, platform: 'linux' });
+  await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'start to be ready');
+  proc.emit('SIGINT');
+  assert.equal(await done, 0);
+  assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED));
+  assert.ok(!fs.existsSync(local) && !fs.existsSync(library));
+});
+
+test('a start -i that ends before the screen opens installs no font and says no line about it', async () => {
+  const cases = [
+    [['start', '--local', 'nope', '-i'], () => {}],
+    [['start', '--all', '-i'], (world) => fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'))],
+    [['start', '--project', 'nosuch', '--all', '-i'], () => {}],
+  ];
+  for (const [args, prepare] of cases) {
+    const world = await makeWorld();
+    prepare(world);
+    const proc = terminalProcess();
+    assert.notEqual(await main(args, world.env, { process: proc, platform: 'linux' }), 0, args.join(' '));
+    assert.ok(!`${proc.stdout.text}${proc.stderr.text}`.includes(INSTALLED), args.join(' '));
+    assert.ok(!proc.stderr.text.includes(FULL), args.join(' '));
+    assert.ok(!fs.existsSync(path.join(world.env.HOME, '.local')), args.join(' '));
+  }
+});
+
+test('the line about the font has no control character of the folder name', async () => {
+  const world = await makeWorld();
+  world.env.XDG_DATA_HOME = path.join(world.env.HOME, 'da\u001b[31m\nta');
+  const proc = terminalProcess();
+  const done = main(['start', '--all', '-i'], world.env, { process: proc, platform: 'linux' });
+  try {
+    await waitFor(() => proc.stderr.text.includes(FULL), 20000, 'the full screen');
+  } finally {
+    proc.stdin.emit('data', Buffer.from('\u0003'));
+    assert.equal(await done, 0);
+  }
+  const from = proc.stderr.text.indexOf(INSTALLED);
+  const line = proc.stderr.text.slice(from, proc.stderr.text.indexOf('ksproxy-icons.ttf', from));
+  assert.ok(from !== -1 && line.includes('da\\u001b[31m\\u000ata'), line);
+  assert.ok(!line.includes('\u001b') && !line.includes('\n'), line);
 });

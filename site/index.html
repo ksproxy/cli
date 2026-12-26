@@ -157,6 +157,7 @@ footer li { margin: 0; }
     <li><strong>Default deny.</strong> A call that no rule allows is refused.</li>
     <li><strong>Everything is logged.</strong> You see each call as it happens, in the terminal or in your browser, and can read it later.</li>
     <li><strong>One Ctrl-C.</strong> It closes every connection and stops every proxy.</li>
+    <li><strong>Works with agents on any model.</strong> Any agent program that speaks MCP can use it, such as Claude Code, Codex CLI, Gemini CLI, Cline, Cursor and LM Studio, with Claude, GPT, Gemini, DeepSeek or a local Llama behind it. Over your network, clients that send a token in a header. <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md">Setup for each</a>.</li>
   </ul>
 </section>
 
@@ -333,7 +334,7 @@ ksproxy log --log-format json</code></pre>
         <pre tabindex="0"><code>ksproxy start</code></pre>
       </div>
     </li>
-    <li>Connect your agent once. For Claude Code, run the line that this prints; <code>ksproxy mcp-template json</code> prints the config for other agents.
+    <li>Connect your agent once. For Claude Code, run the line that this prints. For Codex CLI, Gemini CLI or Cline, use <code>codex</code>, <code>gemini</code> or <code>cline</code> in place of <code>claude</code>. For other agents, <code>ksproxy mcp-template json</code> prints the config. See <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md">the setup for each program</a>.
       <div class="codeblock has-copy">
         <pre tabindex="0"><code>ksproxy mcp-template claude</code></pre>
       </div>

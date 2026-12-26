@@ -18,6 +18,7 @@ import {
 import { neverBlocksText, ruleWords } from '../command/block-words.js';
 import { runClient } from '../engines/command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf, shown } from '../engines/doctor.js';
+import { ICONS } from '../../icons.js';
 
 const KAFKA_KEYS = ['name', 'bootstrap', 'clientConfig', 'binDir', 'writes', 'description', 'allow', 'block', 'review'];
 const PROGRAMS = new Map([
@@ -447,6 +448,7 @@ export default {
   key: 'kafka',
   flag: 'kafka',
   label: 'kfk',
+  glyph: ICONS.kfk,
   word: 'kafka',
   noun: 'kafka target',
   countNoun: 'kafka target(s)',

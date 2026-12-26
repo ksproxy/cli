@@ -17,6 +17,7 @@ Start with the [README](../README.md). Then pick a page below. Every page opens 
 |---|---|
 | Install, update or remove it | [INSTALL.md](INSTALL.md) |
 | Make a first target | [README](../README.md#quick-start) |
+| Connect Codex, Gemini, Cline or another agent program | [AGENTS.md](AGENTS.md) |
 | Copy a working entry for a kind | [EXAMPLES.md](EXAMPLES.md) |
 | Let my agent propose an entry | [AGENT-SETUP.md](AGENT-SETUP.md) |
 | Know which tools were tried | [WORKS-WITH.md](WORKS-WITH.md) |

@@ -19,6 +19,7 @@ import {
 import {
   BARE_PROGRAM, REFUSED_OPTIONS, listedPathsProblem, programsOf, programsProblem,
 } from './scope.js';
+import { ICONS } from '../../icons.js';
 
 const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'block', 'review', 'protect', 'paths', 'programs'];
 const MAX_PROTECT = 50;
@@ -287,6 +288,7 @@ export default {
   key: 'local',
   flag: 'local',
   label: 'loc',
+  glyph: ICONS.loc,
   word: 'local',
   noun: 'local target',
   countNoun: 'folder(s)',

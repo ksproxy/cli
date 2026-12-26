@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-25
+
+### Changed
+
+- **The box of `v` in `start --interactive` has one size:** 72 columns wide with 15 lines of text, smaller in a small terminal. A short text leaves the rest blank; a longer one scrolls inside. See [the box](docs/START-INTERACTIVE.md#the-box).
+- **`?` opens a box of more keys in `start --interactive`:** `history`, `agent`, `reconnect` and `secret` left the keys bar for it, and `? more` stands there. `h`, `a`, `r` and `s` still work from the screen. See [the box of more](docs/START-INTERACTIVE.md#the-box-of-more).
+
+## [0.31.1] - 2026-12-25
+
+### Changed
+
+- **Icons in `start --interactive`:** the icons of the kinds are ksproxy's own and no longer need a Nerd Font. At the start of the screen ksproxy copies its small font into your fonts folder and says so on one line. Open your terminal again to see them. See [the icons](docs/START-INTERACTIVE.md#the-icons).
+
+## [0.31.0] - 2026-12-25
+
+### Changed
+
+- **Up and down under the list in `start --interactive`:** the line under the list of targets says how many are up and down, such as `21 up · 2 down`. See [the screen](docs/START-INTERACTIVE.md#the-screen).
+- **Logos of the kinds in `start --interactive`:** the list of targets shows the logo of each kind before its letters. `cmd` and a kind of your own have none. The logos need a Nerd Font in your terminal; another font shows an empty box or a blank there. See [the screen](docs/START-INTERACTIVE.md#the-screen).
+- **Model review has settings per provider:** [docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md#settings-per-provider) gives the reviewer settings for OpenAI, DeepSeek and a Llama on your own computer (Ollama, llama.cpp, LM Studio), and says which of them were tried.
+
+### Added
+
+- **More agent programs:** `ksproxy mcp-template codex`, `gemini` and `cline` print the add command of Codex CLI, Gemini CLI and Cline CLI, beside `claude` and `json`. The new page [docs/AGENTS.md](docs/AGENTS.md) says how to set up each agent program.
+
+## [0.30.0] - 2026-12-25
+
+### Changed
+
+- **Breaking: `c connect` is now `a agent` in `start --interactive`:** `a` opens a popup over the screen with the lines that the page of `c` had, and `a` or `Esc` closes it. `c` does nothing any more, and nothing is printed outside the screen. See [the box to connect](docs/START-INTERACTIVE.md#the-box-to-connect).
+- **Breaking: the key `g` is gone, and `/#` goes to an id in `start --interactive`:** type `/`, then `#` and the first characters of the id. The empty line of `/` says both ways. A text search cannot start with `#`. See [the keys in the log](docs/START-INTERACTIVE.md#keys-in-the-log).
+- **The list of targets in `start --interactive` scrolls:** it shows at most 10 targets. A list that does not fit has a scroll bar and `3-12 of 23` under it, and `PgUp`, `PgDn`, `Home` and `End` move the selection. See [a long list](docs/START-INTERACTIVE.md#a-long-list).
+- **The web page words a line of an older log as today's lines:** a text that names the first server of a tunnel, the server of plain http or the host of a certificate shows without the name, such as `the shared connection of its tunnel does not answer`, also for a line that an older version wrote. `ksproxy log` shows each line as it was written. See [the log table](docs/WEB-PAGE.md#the-log-table).
+
+### Added
+
+- **Earlier runs in `start --interactive`:** `h` shows the last 500 rows of the log from before this start, above the rows of this run, and `h` again takes them away. An earlier row of a target or of `CLOSING` ends after its word, except the `UP` row of an open, which keeps its description and count (with `-v`, and in its box). See [earlier runs](docs/START-INTERACTIVE.md#earlier-runs).
+
 ## [0.29.0] - 2026-12-24
 
 ### Changed
@@ -680,6 +718,10 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.32.0]: https://github.com/ksproxy/cli/releases/tag/v0.32.0
+[0.31.1]: https://github.com/ksproxy/cli/releases/tag/v0.31.1
+[0.31.0]: https://github.com/ksproxy/cli/releases/tag/v0.31.0
+[0.30.0]: https://github.com/ksproxy/cli/releases/tag/v0.30.0
 [0.29.0]: https://github.com/ksproxy/cli/releases/tag/v0.29.0
 [0.28.0]: https://github.com/ksproxy/cli/releases/tag/v0.28.0
 [0.27.0]: https://github.com/ksproxy/cli/releases/tag/v0.27.0

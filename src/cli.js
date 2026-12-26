@@ -4,7 +4,7 @@ import {
   logOptionsFor, rotatedLogs, sanitizeForTerminal,
 } from './audit.js';
 import { absolutePath, checkSecretVariable, targetWarnings } from './checks.js';
-import { claudeCommand, mcpConfig } from './agent-md.js';
+import { ADD_AGENTS, agentCommand, mcpConfig } from './agent-md.js';
 import { parseExpose } from './expose.js';
 import { TEXTS as EXPOSE_TEXTS, exposeCommand, parseExposeArgs } from './expose-cli.js';
 import { doctor } from './doctor.js';
@@ -42,6 +42,7 @@ import {
 import { startMany } from './start-many.js';
 import { routeMasterStderr } from './kinds/ssh/master.js';
 import { makeScreen } from './start-screen/index.js';
+import { installIcons } from './start-screen/install-icons.js';
 import { makeTerminal } from './terminal.js';
 import { validate } from './validate.js';
 import { vaultAccess } from './vault-access.js';
@@ -133,7 +134,7 @@ ${LOG_FORMAT_USAGE}
 ${checkUsage()}
 ${DESCRIPTION_INDENT}say whether a command would be allowed
   mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
-  mcp-template <claude|json> [--project NAME | ${ALL_PROJECTS}]
+  mcp-template <claude|codex|gemini|cline|json> [--project NAME | ${ALL_PROJECTS}]
 ${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your agent
   token                                     show when the network token was made, expires and was last used
   token revoke                              revoke the network token at once
@@ -795,7 +796,13 @@ export async function main(argv, env = process.env, host = {}) {
           label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
           several: taken.allProjects === true || taken.projects.length > 1,
           serves: exposeAllFlags(taken),
+          verbose: parsed.options.verbose,
           makeTerminal: (rows) => rows.guard(makeTerminal({ input: proc.stdin, output: proc.stderr, signals: proc })),
+          // Only a start that goes on to show the screen installs the font: one that ends before writes nothing.
+          beforeOpen: () => {
+            const font = installIcons({ env, platform: host.platform ?? process.platform });
+            if (font !== null) ctx.err(`installed the font for the icons: ${sanitizeForTerminal(font)}`);
+          },
         });
       }
       const withScreen = screen === null ? host : { ...host, screen, rows: screen.rows, terminal: screen.terminal };
@@ -867,14 +874,15 @@ export async function main(argv, env = process.env, host = {}) {
     }
     case 'mcp-template': {
       const [agent, ...more] = taken.rest;
-      const wrong = agent !== 'claude' && agent !== 'json'
+      const known = [...ADD_AGENTS, 'json'];
+      const wrong = !known.includes(agent)
         ? (agent === undefined ? 'no agent given' : `unknown agent: ${sanitizeForTerminal(agent)}`)
         : (more.length > 0 ? `unexpected word: ${sanitizeForTerminal(more[0])}` : null);
-      if (wrong !== null) return usageError(ctx, `${wrong}: use claude or json`);
+      if (wrong !== null) return usageError(ctx, `${wrong}: use ${known.slice(0, -1).join(', ')} or ${known.at(-1)}`);
       const every = taken.allProjects === true;
-      ctx.out(agent === 'claude'
-        ? claudeCommand(proc.execPath, BIN_PATH, { project: taken.project, everyProject: every })
-        : JSON.stringify(mcpConfig(proc.execPath, BIN_PATH, taken.project, every), null, 2));
+      ctx.out(agent === 'json'
+        ? JSON.stringify(mcpConfig(proc.execPath, BIN_PATH, taken.project, every), null, 2)
+        : agentCommand(agent, proc.execPath, BIN_PATH, { project: taken.project, everyProject: every }));
       return 0;
     }
     default:

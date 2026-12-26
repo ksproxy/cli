@@ -2,11 +2,12 @@
 
 One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
 
+- **Your agent never needs your secret to connect.** The password, key or token stays with ksproxy, which logs in for it. The agent only acts on the connection that ksproxy has opened.
 - **One MCP entry for everything.** Give each agent `ksproxy mcp` in place of a server, a key and a config for each tool. `ksproxy mcp --all-projects` serves every project.
 - **One place for your secrets.** ksproxy's encrypted store, where you type one once, a variable, a file or a command of your password manager. No agent config, `.mcp.json` or `.env` needs to hold it. `ksproxy secrets` lists the store by name, never by value.
 - **Default deny.** Every call is checked against the allow list of its target. Anything not allowed is refused.
 - **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --view`. Ctrl-C closes all access.
-- **Works with** any MCP client that can run a local command, such as Claude Code, and, over your network, clients that send a token in a header.
+- **Works with agents on any model.** Any agent program that speaks MCP can use it, such as Claude Code, Codex CLI, Gemini CLI, Cline, Cursor and LM Studio, with Claude, GPT, Gemini, DeepSeek or a local Llama behind it. Over your network, clients that send a token in a header. Setup for each: [docs/AGENTS.md](docs/AGENTS.md).
 
 [Homepage](https://ksproxy.github.io/cli/) · [All docs](docs/README.md) · [Examples for every kind](docs/EXAMPLES.md) · [Works with](docs/WORKS-WITH.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
@@ -83,7 +84,7 @@ npm install -g @ksproxy/cli
    ksproxy start --ssh web1
    ```
 
-4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <path to ksproxy> mcp`) to copy or pipe to your shell. `ksproxy mcp-template json` prints the `mcpServers` JSON for any other agent. Both take `--project NAME` or `--all-projects`, and neither needs a running session.
+4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <path to ksproxy> mcp`) to copy or pipe to your shell. `ksproxy mcp-template codex`, `gemini` or `cline` prints the add command of that program, and `ksproxy mcp-template json` prints the `mcpServers` JSON for any other. The steps for each program: [docs/AGENTS.md](docs/AGENTS.md). All of them take `--project NAME` or `--all-projects`, and none needs a running session.
 5. **Press Ctrl-C to stop.** It closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 <details>

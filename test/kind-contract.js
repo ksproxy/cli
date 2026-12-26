@@ -45,6 +45,7 @@ export function checkKind(kind, list, entries = kind.sample) {
   }
   assert.ok(kind.label.length <= MAX_LABEL, at(`label is at most ${MAX_LABEL} characters`));
   assert.ok(!RESERVED_FLAGS.includes(kind.flag), at('flag is an option of its own'));
+  assert.ok(kind.glyph === undefined || (typeof kind.glyph === 'string' && [...kind.glyph].length === 1), at('glyph is one sign'));
   // check takes the flag, or the key of a kind without one: no two kinds may share that name.
   assert.equal(list.filter((other) => cliName(other) === cliName(kind)).length, 1, at(`${cliName(kind)} names another kind on the command line`));
   for (const other of list.filter((item) => item !== kind)) {

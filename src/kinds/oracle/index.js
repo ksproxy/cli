@@ -9,6 +9,7 @@ import {
 import {
   ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, sequenceNextAt,
 } from '../engines/sql.js';
+import { ICONS } from '../../icons.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
 // nor the statement is on a command line. sqlplus takes no CA file, only an Oracle wallet, so with tls ksproxy makes the
@@ -223,6 +224,7 @@ function checkService(value, at) {
 const base = sqlServiceKind({
   key: 'oracle',
   label: 'ora',
+  glyph: ICONS.ora,
   word: 'oracle',
   noun: 'oracle target',
   countNoun: 'oracle target(s)',

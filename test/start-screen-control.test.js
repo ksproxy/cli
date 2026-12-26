@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { makeScreen, secretVarOf } from '../src/start-screen/index.js';
 import { idOf } from '../src/log-format.js';
+import { placesIn } from '../src/start-screen/view.js';
 import { fakeProcess } from './start-helpers.js';
 
 // The controller of the screen of start --interactive, driven through the rows that start gives it (rows.record and
@@ -37,14 +38,6 @@ function fakeTerm(columns, rows) {
       this.state = 'full';
     },
     draw(lines) { this.lines = lines; },
-    // The plain lines of the page of the key c, each call as one text; back leaves the page.
-    pages: [],
-    paged: false,
-    page(lines) {
-      this.paged = true;
-      this.pages.push(lines.join('\n'));
-    },
-    back() { this.paged = false; },
     close() { this.state = 'closed'; },
   };
 }
@@ -151,15 +144,15 @@ test('the main screen: header, table, divider, log rows with the newest selected
   world.row(2, call({ command: 'ls', callId: 'c51b8f3e00000002' }), '14:20:03  ssh   web1    ok          0.1s  ls');
   assert.equal(world.text(), [
     ' ksproxy  default  running  2 targets: 2 up',
-    ' KIND  STATUS    NAME  DESCRIPTION      ALLOWED',
-    ' ssh   UP        web1  web servers      2 rules',
-    ' pg    UP        db1   orders database  1 rule',
-    '─'.repeat(80),
+    ' KIND    STATUS    NAME  DESCRIPTION      ALLOWED',
+    ' \u{100000}  ssh  UP        web1  web servers      2 rules',
+    ' \u{100006}  pg   UP        db1   orders database  1 rule',
+    ` 2 up · 0 down ${'─'.repeat(65)}`,
     '  3f9a1c0b  14:19:58  ssh   web1    ok          0.4s  uptime',
     `${REVERSE}> c51b8f3e  14:20:03  ssh   web1    ok          0.1s  ls\u001b[0m`,
     '', '', '', '', '', '', '',
     `${'─'.repeat(70)} following`,
-    ' ↑↓  v view  / search  g id  f follow  c connect  tab switch  t table  q quit',
+    ' ↑↓ select  v view  / search  f follow  tab switch  t hide table  ? more  q quit',
   ].join('\n').replace('ALLOWED', 'ALLOWED'));
 });
 
@@ -174,18 +167,14 @@ test('a row longer than the window is cut with an ellipsis, and the screen redra
   assert.ok(world.text().includes('does not fit the window'));
 });
 
-test('tab moves the selection between the table and the log, each with its bar; the secret key shows only for a missing secret', () => {
+test('tab moves the selection between the table and the log, each with its bar', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.key('tab');
-  assert.ok(world.text().includes('↑↓ select  r reconnect  v view  c connect  tab switch  t hide table  q quit'));
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>ssh`)));
+  assert.ok(world.text().includes('↑↓ select  v view  tab switch  t hide table  ? more  q quit'));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100000}  ssh`)));
   world.key('down');
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
-  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
-  world.clock.flush();
-  world.key('tab', 'tab');
-  assert.ok(world.text().includes('r reconnect  s secret  v view'));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100006}  pg`)));
   world.key('tab');
   assert.ok(world.text().includes('/ search'));
 });
@@ -292,7 +281,7 @@ test('search: only rows that contain the text, any case, over the whole row, wit
   assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
   world.key('enter');
   assert.ok(world.text().includes('search "pushfile": 1 of 2 lines'));
-  assert.ok(world.text().includes('↑↓  v view'));
+  assert.ok(world.text().includes('v view  / search'));
   world.row(3, call(), '14:20:02  ssh   web1    ok  0.4s  PUSHFILE again');
   assert.ok(world.text().includes('search "pushfile": 2 of 3 lines'));
   world.key('up');
@@ -303,43 +292,110 @@ test('search: only rows that contain the text, any case, over the whole row, wit
   assert.ok(world.text().includes('paused'));
 });
 
-test('g goes to the newest row whose id starts with the characters typed, and says when there is none', () => {
+test('/# goes to the newest row whose id starts with the characters typed, and says when there is none', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.screen.rows.text('stdout', 'a note nobody asked for\n', false);
   world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
   world.row(5, call({ callId: '3f9ab00000000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
   world.row(6, up('web1', 'ssh', '2 rules'), '14:20:02  ssh   web1    UP');
-  world.key('g');
-  assert.ok(world.text().includes(' id: ▌'));
-  // Only 0-9 and a-f, either case, up to the 8 characters of an id.
-  world.key('x', '9', 'F', 'g', 'backspace', 'backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
+  world.key('/', '#');
+  assert.equal(world.lines().at(-1), ' /# ▌');
+  // Only 0-9 and a-f, either case, up to the 8 characters of an id: nothing else is taken, and the log is not filtered.
+  world.key('x', '9', 'F', 'g', '#', 'space');
+  assert.equal(world.lines().at(-1), ' /# 9f▌');
+  assert.ok(world.text().includes('uptime'));
+  assert.ok(world.text().includes('following'));
+  world.key('backspace', 'backspace', '3', 'F', '9', 'A', 'enter');
   assert.ok(world.text().includes('paused'));
   assert.match(selectedLine(world), /f9ab000 .*ls/, 'the newest row that starts with 3f9a');
-  world.key('g', '3', 'f', '9', 'a', '1', 'enter');
+  world.key('/', '#', '3', 'f', '9', 'a', '1', 'enter');
   assert.match(selectedLine(world), /f9a1c0b .*uptime/);
-  world.key('g', '4', 'enter');
+  world.key('/', '#', '4', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 4'));
-  world.key('g', '3', 'f', '9', 'a', '2', 'enter');
+  world.key('/', '#', '3', 'f', '9', 'a', '2', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 3f9a2'));
-  world.key('g', 'esc');
-  world.key('g', 'enter');
-  assert.ok(world.text().includes('↑↓  v view'));
+  // Esc leaves, and Enter on # alone does nothing.
+  world.key('/', '#', '8', 'esc');
+  assert.ok(world.text().includes('v view  / search'));
+  world.key('/', '#', 'enter');
+  assert.ok(world.text().includes('v view  / search'));
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
   // The most that an id shows: 8 characters; more are not taken.
-  world.key('g', ...'3f9ab000'.split(''), '7', 'enter');
+  world.key('/', '#', ...'3f9ab000'.split(''), '7', 'enter');
   assert.match(selectedLine(world), /f9ab000 .*ls/);
 });
 
-test('g with a search on: a row that the search hides is not found', () => {
+test('backspace over the # is a text search again', () => {
   const world = fixture({ targets: TARGETS });
   ready(world);
   world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
   world.row(3, call({ callId: '8e21d0f400000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
-  world.key('/', 'l', 's', 'enter');
-  world.key('g', '3', 'f', 'enter');
-  assert.ok(world.text().includes('no row with an id that starts with 3f'));
-  world.key('g', '8', 'e', 'enter');
+  world.key('/', '#', '3', 'backspace');
+  assert.equal(world.lines().at(-1), ' /# ▌');
+  world.key('backspace');
+  assert.ok(world.lines().at(-1).startsWith(' / ▌'));
+  world.key('l', 's');
+  assert.equal(world.lines().at(-1), ' / ls▌');
+  assert.ok(world.text().includes('search "ls": 1 of 2 lines'));
+});
+
+test('a # that is not first is text, also in a kept search opened again', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  grep a# x');
+  world.key('/', 'a', '#');
+  assert.equal(world.lines().at(-1), ' / a#▌');
+  world.key('enter', '/', '#');
+  assert.equal(world.lines().at(-1), ' / a##▌');
+});
+
+test('a paste works like typing: an id after the #, or a pasted # and id into the empty line', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call({ callId: '3f9a1c0b00000001' }), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  world.row(3, call({ callId: '8e21d0f400000002' }), '14:20:01  ssh   web1    ok  0.4s  ls');
+  // Only what typing would take is taken: 0-9 and a-f, up to 8 characters.
+  world.key('/', '#', { paste: ' 3F9a-1c0b77\n' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a1c0b▌');
+  world.key('enter');
+  assert.match(selectedLine(world), /f9a1c0b .*uptime/);
+  world.key('/', { paste: '#8e21' });
+  assert.equal(world.lines().at(-1), ' /# 8e21▌');
+  assert.ok(world.text().includes('uptime'), 'the log is not filtered');
+  world.key('enter');
   assert.match(selectedLine(world), /e21d0f4 .*ls/);
+  // A paste goes behind the characters of an id that are there, typed or pasted.
+  world.key('/', '#', '3', { paste: 'f9a' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a▌');
+  world.key({ paste: '1c' });
+  assert.equal(world.lines().at(-1), ' /# 3f9a1c▌');
+  world.key('esc');
+  // A # behind other text is text, pasted or typed.
+  world.key('/', 'a', { paste: '#b' });
+  assert.equal(world.lines().at(-1), ' / a#b▌');
+});
+
+test('the empty search line says the two ways, until the first character', () => {
+  const world = fixture({ columns: 80, targets: TARGETS });
+  ready(world);
+  world.key('/');
+  assert.equal(world.lines().at(-1), ' / ▌   text to search, or #id to go to a call');
+  world.key('d');
+  assert.equal(world.lines().at(-1), ' / d▌');
+  world.key('backspace');
+  assert.equal(world.lines().at(-1), ' / ▌   text to search, or #id to go to a call');
+});
+
+test('the key g does nothing', () => {
+  const world = fixture({ targets: TARGETS });
+  ready(world);
+  world.row(2, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
+  const before = world.text();
+  world.key('g');
+  assert.equal(world.text(), before);
+  world.key('/');
+  assert.ok(world.lines().at(-1).startsWith(' / ▌'), 'no id input took the keys');
 });
 
 test('the log keeps the last 5000 rows: the id of a row that is gone is not found', () => {
@@ -347,9 +403,9 @@ test('the log keeps the last 5000 rows: the id of a row that is gone is not foun
   world.open();
   const hex = (n) => `${n.toString(16).padStart(8, '0')}00000000`;
   for (let id = 1; id <= 5002; id += 1) world.row(id, call({ callId: hex(id) }), `14:20:00  ssh   web1    ok  0.4s  c${id}`);
-  world.key('g', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
+  world.key('/', '#', '0', '0', '0', '0', '0', '0', '0', '1', 'enter');
   assert.ok(world.text().includes('no row with an id that starts with 00000001'));
-  world.key('g', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
+  world.key('/', '#', '0', '0', '0', '0', '1', '3', '8', 'a', 'enter');
   assert.ok(world.text().includes('paused'));
 });
 
@@ -860,10 +916,10 @@ test('colours: the status of a row of the log and of the table is written in col
   world.row(1, call(), `14:19:58  ssh   web1    ${green('ok')}          0.4s  uptime`);
   world.row(2, call(), `14:19:59  ssh   web1    ${green('ok')}          0.4s  ls`);
   assert.ok(world.text().includes(`web1    ${green('ok')}`));
-  assert.ok(world.text().includes(`ssh   ${green('UP')}`));
+  assert.ok(world.text().includes(`ssh  ${green('UP')}`));
   assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>`) && !line.includes('\u001b[32m')));
   world.key('tab', 'down');
-  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>pg`)));
+  assert.ok(world.lines().some((line) => line.startsWith(`${REVERSE}>\u{100006}  pg`)));
   world.screen.rows.started('stdout', {
     callId: 'ffffffffffffffff', id: 3, text: `${PAD(3)}  14:20:00  ssh   web1    STARTED           x`, ts: NOW,
   });
@@ -904,7 +960,7 @@ test('v closes the box of a row and the box of a target, as esc does, and the bo
   ready(world);
   world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
   const bottom = () => world.lines().at(-1);
-  for (const [focus, bar] of [[[], '↑↓  v view  / search'], [['tab'], '↑↓ select  r reconnect  v view']]) {
+  for (const [focus, bar] of [[[], '↑↓ select  v view  / search'], [['tab'], '↑↓ select  v view  tab']]) {
     world.key(...focus);
     for (const close of ['v', 'esc']) {
       world.key('v');
@@ -941,92 +997,301 @@ test('colours: the keys of the bar are in colour, but not with NO_COLOR or TERM=
   for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }]) assert.ok(!bottom(env).includes('\u001b'));
 });
 
-const FOOTER = ' enter  back to the screen';
-
-test('c opens the page of what an agent and a browser need, in the table and in the log; enter, esc and c go back', () => {
-  const world = fixture({ targets: TARGETS });
+const boxRows = (world) => world.lines().slice(world.lines().findIndex((line) => line.includes('╭')), world.lines().findIndex((line) => line.includes('╰')) + 1);
+// The text of the rows of the box, without its edges.
+const boxBody = (world) => boxRows(world).slice(1, -1).map((line) => line.slice(line.indexOf('│') + 2, line.lastIndexOf('│') - 1).trimEnd());
+const CONNECT = { web: 'http://127.0.0.1:52144/#k=4fa9', local: 'ksproxy mcp-template claude' };
+const connectWorld = (options = {}, parts = CONNECT) => {
+  const world = fixture({ targets: TARGETS, ...options });
   ready(world);
-  world.screen.connect({ web: 'http://127.0.0.1:52144/#k=4fa9' });
-  world.screen.connect({ local: 'ksproxy mcp-template claude' });
-  for (const [i, key] of ['enter', 'esc', 'c'].entries()) {
-    world.key('c');
-    assert.equal(world.term.paged, true);
-    assert.equal(world.term.pages[i], [
+  world.screen.connect(parts);
+  return world;
+};
+
+test('a opens the box of what an agent and a browser need, in the table and in the log; a and Esc close it', () => {
+  const world = connectWorld({ rows: 24 });
+  for (const key of ['a', 'esc']) {
+    world.key('a');
+    assert.ok(boxRows(world)[0].includes('╭─ Connect an agent ─'), boxRows(world)[0]);
+    assert.deepEqual(boxBody(world), [
+      'Web page:',
+      '  http://127.0.0.1:52144/#k=4fa9',
       '',
-      ' Web page:       http://127.0.0.1:52144/#k=4fa9',
-      ' This machine:   ksproxy mcp-template claude',
-      ' Other machines: ksproxy expose --all --listen HOST:PORT   in a second terminal',
+      'This machine:',
+      '  ksproxy mcp-template claude',
       '',
-      FOOTER,
-    ].join('\n'));
-    // Every other key is nothing, n and y too, and a paste.
-    world.key('n', 'y', 'x', 'q', 'tab', { paste: 'cqy' });
-    assert.equal(world.term.pages.length, i + 1);
-    assert.equal(world.term.paged, true);
+      'Other machines:',
+      '  ksproxy expose --all --listen HOST:PORT',
+      '  in a second terminal',
+    ]);
+    assert.ok(boxRows(world).at(-1).includes('╰─ a or Esc close ─'));
+    assert.equal(world.lines().at(-1), ' a or Esc close');
+    assert.ok(world.lines()[0].startsWith(' ksproxy'), 'the screen stays behind');
+    // Every other key is nothing, Enter, c, v and q too, and a paste.
+    world.key('enter', 'c', 'v', 'q', 'n', 'y', 'tab', { paste: 'aqy' });
+    assert.equal(boxRows(world).length, 11);
     world.key(key);
-    assert.equal(world.term.paged, false);
+    assert.ok(!world.text().includes('╭'), key);
     world.key('tab');
   }
-  assert.ok(!world.text().includes('52144'), 'the address is on the page only');
+  assert.ok(!world.text().includes('52144'), 'the address is in the box only');
 });
 
-test('c: the key of the page is painted as those of the bar', () => {
-  const world = fixture({ env: {} });
-  ready(world);
-  world.screen.connect({ local: 'x' });
+test('c does nothing on the screen', () => {
+  const world = connectWorld();
+  const before = world.text();
   world.key('c');
-  assert.ok(world.term.pages[0].endsWith(' \u001b[1;36menter\u001b[0m  back to the screen'));
+  assert.equal(world.text(), before);
 });
 
-test('c is a letter where text is typed, and nothing in a box or a question', () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
+test('a is a letter where text is typed, and nothing in a box of v or a question', () => {
+  const world = connectWorld();
   world.row(1, call(), 'row one');
-  world.key('/', 'c');
-  assert.ok(world.text().includes(' / c▌'));
-  world.key('esc', 'v', 'c');
-  assert.deepEqual(world.term.pages, []);
-  world.key('esc', 'q', 'c');
-  assert.deepEqual(world.term.pages, []);
+  world.key('/', 'a');
+  assert.ok(world.text().includes(' / a▌'));
+  world.key('esc', 'v', 'a');
+  assert.ok(!world.text().includes('Connect an agent'));
+  world.key('esc', 'q', 'a');
+  assert.ok(!world.text().includes('Connect an agent'));
 });
 
-test('the page of c: rows that come meanwhile are on the screen after it, a question ends it, and Ctrl-C stops', async () => {
-  const world = fixture({ targets: TARGETS });
-  ready(world);
-  world.screen.connect({ local: 'x' });
-  world.key('c');
+test('the box of a: the page that ends while it is open says ended there', () => {
+  const world = connectWorld();
+  world.key('a');
+  world.screen.connect({ web: 'ended' });
+  world.clock.flush();
+  assert.equal(boxBody(world)[1], '  ended');
+});
+
+test('the box of a: as wide as the window needs, past 100 columns, and a line that does not fit is cut with …, never wrapped', () => {
+  const local = `ksproxy mcp-template claude --project ${'p'.repeat(90)}`;
+  const world = connectWorld({ columns: 140, rows: 24 }, { local });
+  world.key('a');
+  assert.equal(boxBody(world)[4], `  ${local}`);
+  assert.equal(placesIn(boxRows(world)[0].trim()), placesIn(local) + 6);
+  world.term.size = { columns: 80, rows: 24 };
+  world.term.handlers.onResize(world.term.size);
+  world.clock.flush();
+  assert.equal(placesIn(boxRows(world)[0]), 80);
+  assert.equal(boxBody(world)[4], `  ${local}`.slice(0, 75) + '…');
+  assert.equal(boxBody(world).length, 9);
+});
+
+test('the box of a: longer than the window it scrolls as the box of v does, and a window too small for a box shows none', () => {
+  const world = connectWorld({ rows: 10 });
+  world.key('a');
+  assert.ok(boxRows(world)[0].includes(' 1-6 of 9 '));
+  assert.equal(world.lines().at(-1), ' ↑↓ PgUp PgDn scroll · a or Esc close');
+  world.key('end');
+  assert.ok(boxRows(world)[0].includes(' 4-9 of 9 '));
+  world.key('home', 'down');
+  assert.ok(boxRows(world)[0].includes(' 2-7 of 9 '));
+  world.term.size = { columns: 19, rows: 10 };
+  world.term.handlers.onResize(world.term.size);
+  world.clock.flush();
+  assert.ok(!world.text().includes('╭'));
+  world.key('q');
+  assert.ok(!world.text().includes('stop ksproxy'), 'the box still takes the keys, as that of v');
+  world.key('a', 'q');
+  assert.ok(world.lines().at(-1).startsWith(' stop ksproxy'));
+});
+
+test('the box of a: rows that come meanwhile are on the screen after it, a question takes its place until the answer, and Ctrl-C stops', async () => {
+  const world = connectWorld({ rows: 24 });
+  world.key('a');
   world.row(1, call(), 'a row of that time');
-  world.key('enter');
+  world.key('esc');
   assert.ok(world.text().includes('a row of that time'));
-  world.key('c');
+  world.key('a');
   const answer = world.screen.terminal.ask('Passphrase: ');
-  assert.equal(world.term.paged, false, 'the question is on the full screen');
   world.clock.flush();
   assert.equal(world.lines().at(-1), ' Passphrase: ');
+  assert.ok(!world.text().includes('╭'), 'the question is on the screen');
   world.key('s', 'enter');
   assert.deepEqual(await answer, { value: 's' });
-  assert.ok(world.lines().at(-1).includes('q quit'), 'the screen, not the page, follows the question');
-  // The keys are those of the screen again, not those of the page that the question ended.
-  world.key('q');
-  assert.ok(world.lines().at(-1).includes('stop ksproxy'), world.lines().at(-1));
+  world.clock.flush();
+  assert.ok(boxRows(world)[0].includes('Connect an agent'), 'the box is back after the answer, as that of v');
+  assert.equal(world.lines().at(-1), ' a or Esc close');
   world.key('esc');
   let stopped = 0;
   world.proc.on('SIGINT', () => { stopped += 1; });
-  world.key('c', 'ctrl-c');
+  world.key('a', 'ctrl-c');
   assert.equal(stopped, 1);
   assert.equal(world.term.state, 'closed');
 });
 
-test('the page of c: when the way back ends the screen, the question that ended the page is cancelled', async () => {
-  const world = fixture({ targets: TARGETS });
+// The box of the key ?: the keys that the bar does not name.
+const skipped = (world) => {
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_skipped', kind: 'pg', target: 'db1', message: 'DB_PASSWORD is not set' }, project: null });
+  world.clock.flush();
+};
+const moreWorld = (options = {}) => {
+  const world = fixture({ targets: TARGETS, ...options });
+  world.register();
   ready(world);
-  world.screen.connect({ local: 'x' });
-  world.key('c');
-  world.term.back = () => world.term.handlers.onEnd(new Error('gone'));
-  let settled = null;
-  world.screen.terminal.ask('Passphrase: ').then((result) => { settled = result; });
+  return world;
+};
+const boxed = (world) => boxRows(world).map((line) => line.trim());
+const HISTORY = 'h  history    earlier runs';
+const AGENT = 'a  agent      connect an agent';
+const RECONNECT = 'r  reconnect  the selected target';
+const SECRET = 's  secret     type the missing secret';
+const settle = async (world) => {
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.deepEqual(settled, { cancelled: true });
+  await new Promise((resolve) => { setImmediate(resolve); });
+  world.clock.flush();
+};
+
+test('? in the log opens the box more in the middle, dimmed behind, with h and a; ? and Esc close it with nothing done', () => {
+  const world = moreWorld({ env: {} });
+  const before = world.text();
+  for (const close of ['?', 'esc']) {
+    world.key('?');
+    assert.deepEqual(boxRows(world).map((line) => /[╭│╰].*[╮│╯]/.exec(line)[0]), [
+      `╭─ more ${'─'.repeat(25)}╮`,
+      '│ h  history    earlier runs     │',
+      '│ a  agent      connect an agent │',
+      `╰─ ? or Esc close ${'─'.repeat(15)}╯`,
+    ]);
+    assert.ok(world.lines()[0].startsWith('\u001b[2m'));
+    assert.equal(world.lines().at(-1).replace(/\u001b\[[0-9;]*m/g, ''), ' ? or Esc close');
+    world.key(close);
+    assert.equal(world.text(), before);
+  }
+  assert.deepEqual(world.sent, []);
+});
+
+test('the box of ? is as wide as its longest line, in the middle of the screen', () => {
+  const world = moreWorld({ rows: 24 });
+  world.key('?');
+  const rows = world.lines();
+  const top = rows.findIndex((line) => line.includes('╭'));
+  assert.equal(top, 10);
+  assert.equal(rows[top].indexOf('╭'), (80 - 34) / 2);
+  assert.deepEqual(boxed(world), [
+    `╭─ more ${'─'.repeat(25)}╮`, `│ ${HISTORY.padEnd(30)} │`, `│ ${AGENT.padEnd(30)} │`, `╰─ ? or Esc close ${'─'.repeat(15)}╯`,
+  ]);
+});
+
+test('the box of ? in the table names r, and s only for a target that waits for a secret', () => {
+  const world = moreWorld();
+  const names = () => boxBody(world).map((line) => line.trimEnd());
+  world.key('tab', '?');
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT]);
+  world.key('esc');
+  skipped(world);
+  world.key('down', '?');
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT, SECRET]);
+  assert.equal(placesIn(boxed(world)[0]), placesIn(SECRET) + 4);
+  // The box follows the target while it is open.
+  world.screen.rows.record({ entry: up('db1', 'pg', '1 rule'), project: null });
+  world.clock.flush();
+  assert.deepEqual(names(), [HISTORY, AGENT, RECONNECT]);
+});
+
+test('? in the log names no r and no s, also with a target that waits for a secret selected in the table', () => {
+  const world = moreWorld();
+  skipped(world);
+  world.key('tab', 'down', 'tab', '?');
+  assert.deepEqual(boxBody(world).map((line) => line.trimEnd()), [HISTORY, AGENT]);
+  world.key('s');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+});
+
+test('? in an empty table names no r', () => {
+  const world = fixture();
+  world.open();
+  world.key('tab', '?');
+  assert.deepEqual(boxBody(world).map((line) => line.trimEnd()), [HISTORY, AGENT]);
+});
+
+test('h, a and r in the box of ? close it and do what the key does from the screen', () => {
+  const world = moreWorld();
+  world.key('?');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+  world.key('h');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('no earlier rows in the log'));
+  world.key('?', 'a');
+  assert.ok(boxRows(world)[0].includes('Connect an agent'));
+  world.key('a', 'tab', '?', 'r');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('web1 is up: reconnect? y/n'));
+  world.key('y');
+  assert.deepEqual(world.sent, ['web1']);
+  world.screen.rows.record({ entry: { ts: NOW, event: 'target_down', kind: 'ssh', target: 'web1', message: 'down' }, project: null });
+  world.key('?', 'r');
+  assert.deepEqual(world.sent, ['web1', 'web1']);
+});
+
+test('s in the box of ? closes it and asks for the secret, as s does from the screen', async () => {
+  const world = moreWorld();
+  skipped(world);
+  world.key('tab', 'down', '?');
+  assert.ok(boxRows(world)[0].includes('╭─ more '));
+  world.key('s');
+  assert.ok(!world.text().includes('╭'));
+  assert.ok(world.text().includes('DB_PASSWORD (typed hidden): '));
+  world.key('x', 'enter');
+  await settle(world);
+  assert.deepEqual(world.stored, [['secret', 'DB_PASSWORD', 'x']]);
+});
+
+test('any other key in the box of ? is nothing, r and s too while the box does not name them', () => {
+  const world = moreWorld();
+  world.key('?');
+  const open = world.text();
+  world.key('r', 's', 'v', 'c', 'q', 'n', 'y', 't', 'f', '/', 'tab', 'enter', 'space', 'up', 'down', 'pagedown', 'end', { paste: 'ha?' });
+  assert.equal(world.text(), open);
+  world.key('esc', 'tab', '?');
+  const inTable = world.text();
+  world.key('s', 'down');
+  assert.equal(world.text(), inTable);
+  assert.deepEqual(world.sent, []);
+});
+
+test('? does nothing in another box or a question, and is a letter where text is typed', async () => {
+  const world = moreWorld();
+  world.row(1, call(), 'row one');
+  for (const key of ['v', 'a']) {
+    world.key(key);
+    const open = world.text();
+    world.key('?');
+    assert.equal(world.text(), open);
+    world.key('esc');
+  }
+  world.key('q', '?');
+  assert.ok(!world.text().includes('╭'));
+  world.key('/', '?');
+  assert.ok(world.text().includes(' / ?▌'));
+  world.key('esc');
+  const answer = world.screen.terminal.ask('secret: ');
+  world.clock.flush();
+  world.key('?', 'enter');
+  assert.deepEqual(await answer, { value: '?' });
+});
+
+test('the box of ? in a small window: smaller, its lines cut with …, scrolled when it is too low, none below 20 by 5', () => {
+  const size = (world, columns, rows) => {
+    world.term.size = { columns, rows };
+    world.term.handlers.onResize(world.term.size);
+    world.clock.flush();
+  };
+  const world = moreWorld();
+  world.key('?');
+  size(world, 24, 16);
+  assert.deepEqual(boxBody(world), ['h  history    earli…', 'a  agent      conne…']);
+  assert.equal(placesIn(boxRows(world)[0]), 24);
+  size(world, 80, 5);
+  assert.ok(boxRows(world)[0].includes(' 1-1 of 2 '));
+  assert.ok(boxRows(world).at(-1).includes('╰─ ↑↓ scroll · ? or Esc close ─'));
+  world.key('down');
+  assert.ok(boxRows(world)[0].includes(' 2-2 of 2 '));
+  size(world, 19, 16);
+  assert.ok(!world.text().includes('╭'));
+  world.key('?');
+  size(world, 80, 16);
+  assert.ok(!world.text().includes('╭'));
 });
 
 // A target whose rules are longer than the box of a screen of 24 rows.
@@ -1046,7 +1311,6 @@ function longBox(options = {}) {
   world.key('tab', 'v');
   return world;
 }
-const boxRows = (world) => world.lines().slice(world.lines().findIndex((line) => line.includes('╭')), world.lines().findIndex((line) => line.includes('╰')) + 1);
 const countOf = (world) => / (\d+-\d+ of \d+) /.exec(boxRows(world)[0])?.[1];
 
 test('a box scrolls by a row, by the rows in view, to the end and back; the list and the log behind stay where they are', () => {
@@ -1055,16 +1319,16 @@ test('a box scrolls by a row, by the rows in view, to the end and back; the list
   world.row(1, call(), '14:20:00  ssh   web1    ok  0.4s  uptime');
   const behind = () => [s.tableSel, s.sel, s.follow];
   const before = behind();
-  assert.equal(countOf(world), '1-20 of 28');
-  for (const [key, count] of [['down', '2-21 of 28'], ['down', '3-22 of 28'], ['up', '2-21 of 28'], ['pagedown', '9-28 of 28'], ['down', '9-28 of 28'],
-    ['pageup', '1-20 of 28'], ['up', '1-20 of 28'], ['end', '9-28 of 28'], ['up', '8-27 of 28'], ['home', '1-20 of 28'], ['x', '1-20 of 28']]) {
+  assert.equal(countOf(world), '1-15 of 28');
+  for (const [key, count] of [['down', '2-16 of 28'], ['down', '3-17 of 28'], ['up', '2-16 of 28'], ['pagedown', '14-28 of 28'], ['down', '14-28 of 28'],
+    ['pageup', '1-15 of 28'], ['up', '1-15 of 28'], ['end', '14-28 of 28'], ['up', '13-27 of 28'], ['home', '1-15 of 28'], ['x', '1-15 of 28']]) {
     world.key(key);
     assert.equal(countOf(world), count, key);
   }
   // Several keys before a draw, as one swipe of the wheel gives them: each one counts.
   for (const key of ['end', 'up', 'up']) world.term.handlers.onKey(key);
   world.clock.flush();
-  assert.equal(countOf(world), '7-26 of 28');
+  assert.equal(countOf(world), '12-26 of 28');
   assert.deepEqual(behind(), before);
 });
 
@@ -1086,12 +1350,12 @@ test('a resize with a box open cuts its text anew and keeps the place; a screen 
   };
   world.key('end');
   size(80, 10);
-  assert.equal(countOf(world), '9-14 of 28');
+  assert.equal(countOf(world), '14-19 of 28');
   size(80, 50);
-  assert.equal(countOf(world), undefined);
+  assert.equal(countOf(world), '14-28 of 28', 'a taller window shows 15 lines at most, and fills them');
   assert.ok(boxRows(world).some((line) => line.includes('  nproc')));
   size(40, 12);
-  assert.equal(countOf(world), '1-8 of 30', 'all was in view just before, and here the long rules are two lines');
+  assert.equal(countOf(world), '14-21 of 30', 'the long rules are two lines here');
   size(19, 12);
   assert.ok(!world.text().includes('╭'));
   size(40, 4);
@@ -1104,10 +1368,10 @@ test('a resize with a box open cuts its text anew and keeps the place; a screen 
 test('the keys bar under a box words the keys as the bottom line of the box does', () => {
   const world = longBox();
   const words = () => {
-    const bottom = boxRows(world).at(-1);
+    const bottom = boxRows(world).at(-1).trim();
     return ` ${/^╰─ (.*?) ─*╯$/.exec(bottom)[1]}`;
   };
-  for (const [columns, rows, keys] of [[80, 24, ' ↑↓ PgUp PgDn scroll · v or Esc close'], [40, 12, ' ↑↓ scroll · v or Esc close'], [80, 50, ' v or Esc close']]) {
+  for (const [columns, rows, keys] of [[80, 24, ' ↑↓ PgUp PgDn scroll · v or Esc close'], [40, 12, ' ↑↓ scroll · v or Esc close'], [80, 50, ' ↑↓ PgUp PgDn scroll · v or Esc close']]) {
     world.term.size = { columns, rows };
     world.term.handlers.onResize(world.term.size);
     world.clock.flush();
@@ -1154,7 +1418,8 @@ test('a box dims the screen behind it with colour, and not with NO_COLOR or TERM
     world.key('v');
     assert.equal(world.lines()[0].startsWith('\u001b[2m'), dimmed, JSON.stringify(env));
     assert.equal(world.lines().at(-1).startsWith('\u001b[2m'), dimmed);
-    assert.ok(boxRows(world).every((line) => !line.includes('\u001b')));
+    // The box itself has no code; the screen beside it is dimmed.
+    assert.ok(boxRows(world).every((line) => !/[╭│╰].*[╮│╯]/.exec(line)[0].includes('\u001b')));
     world.key('v');
     assert.ok(!world.text().includes('\u001b[2m'));
   }
@@ -1164,33 +1429,28 @@ test('a box dims the screen behind it with colour, and not with NO_COLOR or TERM
 test('the box of a target with a long rule list, scrolled to the middle, on 80 by 24', () => {
   const world = longBox();
   world.key('down', 'down', 'down', 'down');
-  assert.deepEqual(boxRows(world), [
-    '╭─ ssh  web1 ───────────────────────────────────────────────────── 5-24 of 28 ─╮',
-    '│ allow:                                                                      ░│',
-    '│   uptime                                                                    ░│',
-    '│   df -h                                                                     ░│',
-    '│   free -m                                                                   █│',
-    '│   whoami                                                                    █│',
-    '│   hostname                                                                  █│',
-    '│   date                                                                      █│',
-    '│   uname -a                                                                  █│',
-    '│   ls /var/log                                                               █│',
-    '│   ls /srv                                                                   █│',
-    '│   cat /etc/os-release                                                       █│',
-    '│   tail -n 200 /var/log/nginx/error.log                                      █│',
-    '│   tail -n 200 /var/log/nginx/access.log                                     █│',
-    '│   systemctl status nginx                                                    █│',
-    '│   systemctl status ssh                                                      █│',
-    '│   journalctl -u nginx -n 100                                                █│',
-    '│   du -sh /srv                                                               █│',
-    '│   ps aux                                                                    ░│',
-    '│   ss -tln                                                                   ░│',
-    '│   id                                                                        ░│',
-    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  assert.deepEqual(boxRows(world).map((line) => line.trim()), [
+    '╭─ ssh  web1 ───────────────────────────────────────────── 5-19 of 28 ─╮',
+    '│ allow:                                                              ░│',
+    '│   uptime                                                            ░│',
+    '│   df -h                                                             █│',
+    '│   free -m                                                           █│',
+    '│   whoami                                                            █│',
+    '│   hostname                                                          █│',
+    '│   date                                                              █│',
+    '│   uname -a                                                          █│',
+    '│   ls /var/log                                                       █│',
+    '│   ls /srv                                                           █│',
+    '│   cat /etc/os-release                                               ░│',
+    '│   tail -n 200 /var/log/nginx/error.log                              ░│',
+    '│   tail -n 200 /var/log/nginx/access.log                             ░│',
+    '│   systemctl status nginx                                            ░│',
+    '│   systemctl status ssh                                              ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯',
   ]);
 });
 
-test('the box of a row of the log, short, with no bar', () => {
+test('the box of a row of the log, short: the same size, with blank lines and no bar', () => {
   const world = fixture({ rows: 24, targets: TARGETS });
   ready(world);
   world.screen.rows.record({
@@ -1199,38 +1459,46 @@ test('the box of a row of the log, short, with no bar', () => {
   world.screen.rows.text('stderr', '14:20:10  mcp   docs        DOWN\n', true);
   world.clock.flush();
   world.key('v');
-  assert.deepEqual(boxRows(world), [
-    '╭─ 14:20:10  mcp  docs ────────────────────────────────────────────────────────╮',
-    '│ 14:20:10  mcp   docs        DOWN                                             │',
-    '│ reason: the MCP server did not answer server/discover                        │',
-    '╰─ v or Esc close ─────────────────────────────────────────────────────────────╯',
+  assert.deepEqual(boxRows(world).map((line) => line.trim()), [
+    '╭─ 14:20:10  mcp  docs ────────────────────────────────────────────────╮',
+    '│ 14:20:10  mcp   docs        DOWN                                     │',
+    '│ reason: the MCP server did not answer server/discover                │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '│                                                                      │',
+    '╰─ v or Esc close ─────────────────────────────────────────────────────╯',
   ]);
 });
 
 test('the box of the same target on 80 by 24 and on 40 by 12', () => {
-  assert.deepEqual(boxRows(longBox()), [
-    '╭─ ssh  web1 ───────────────────────────────────────────────────── 1-20 of 28 ─╮',
-    '│ status: UP                                                                  █│',
-    '│ description: web servers                                                    █│',
-    '│ allowed: 22 rules                                                           █│',
-    '│                                                                             █│',
-    '│ allow:                                                                      █│',
-    '│   uptime                                                                    █│',
-    '│   df -h                                                                     █│',
-    '│   free -m                                                                   █│',
-    '│   whoami                                                                    █│',
-    '│   hostname                                                                  █│',
-    '│   date                                                                      █│',
-    '│   uname -a                                                                  █│',
-    '│   ls /var/log                                                               █│',
-    '│   ls /srv                                                                   █│',
-    '│   cat /etc/os-release                                                       ░│',
-    '│   tail -n 200 /var/log/nginx/error.log                                      ░│',
-    '│   tail -n 200 /var/log/nginx/access.log                                     ░│',
-    '│   systemctl status nginx                                                    ░│',
-    '│   systemctl status ssh                                                      ░│',
-    '│   journalctl -u nginx -n 100                                                ░│',
-    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────────────╯',
+  assert.deepEqual(boxRows(longBox()).map((line) => line.trim()), [
+    '╭─ ssh  web1 ───────────────────────────────────────────── 1-15 of 28 ─╮',
+    '│ status: UP                                                          █│',
+    '│ description: web servers                                            █│',
+    '│ allowed: 22 rules                                                   █│',
+    '│                                                                     █│',
+    '│ allow:                                                              █│',
+    '│   uptime                                                            █│',
+    '│   df -h                                                             █│',
+    '│   free -m                                                           █│',
+    '│   whoami                                                            ░│',
+    '│   hostname                                                          ░│',
+    '│   date                                                              ░│',
+    '│   uname -a                                                          ░│',
+    '│   ls /var/log                                                       ░│',
+    '│   ls /srv                                                           ░│',
+    '│   cat /etc/os-release                                               ░│',
+    '╰─ ↑↓ PgUp PgDn scroll · v or Esc close ───────────────────────────────╯',
   ]);
   assert.deepEqual(boxRows(longBox({ columns: 40, rows: 12 })), [
     '╭─ ssh  web1 ────────────── 1-8 of 30 ─╮',
@@ -1244,4 +1512,48 @@ test('the box of the same target on 80 by 24 and on 40 by 12', () => {
     '│   free -m                           ░│',
     '╰─ ↑↓ scroll · v or Esc close ─────────╯',
   ]);
+});
+
+const MANY = Array.from({ length: 23 }, (_, i) => ({
+  project: null, target: `web${i + 1}`, kind: 'ssh', description: '',
+}));
+const chosen = (world) => /web\d+/.exec(selectedLine(world))[0];
+
+test('in the list PgUp and PgDn move by the rows it shows, Home and End to the first and the last target', () => {
+  const world = fixture({ rows: 40, targets: MANY });
+  world.open();
+  world.key('tab');
+  for (const [key, name] of [['pagedown', 'web11'], ['pagedown', 'web21'], ['pagedown', 'web23'], ['pageup', 'web13'],
+    ['end', 'web23'], ['home', 'web1'], ['pageup', 'web1'], ['down', 'web2']]) {
+    world.key(key);
+    assert.equal(chosen(world), name, key);
+  }
+  // A smaller window shows 8 rows, and a page is 8.
+  world.term.size = { columns: 80, rows: 20 };
+  world.term.handlers.onResize();
+  world.key('home', 'pagedown');
+  assert.equal(chosen(world), 'web9');
+});
+
+test('the list keys do nothing without a target, and in the log PgUp, Home and End still move the log', () => {
+  const world = fixture({ targets: [] });
+  world.open();
+  world.key('tab', 'pagedown', 'pageup', 'home', 'end');
+  assert.equal(world.screen.state.s.tableSel, 0);
+  const other = fixture({ rows: 40, targets: MANY });
+  other.open();
+  other.key('pagedown', 'end', 'home');
+  assert.equal(other.screen.state.s.tableSel, 0);
+});
+
+test('t hides a long list with its bar and shows it again with the selection, and v opens the box of the chosen target', () => {
+  const world = fixture({ rows: 40, targets: MANY });
+  world.open();
+  world.key('tab', 'end', 't');
+  assert.ok(!world.text().includes('░') && !world.text().includes(' of 23 '));
+  world.key('t', 'tab');
+  assert.equal(chosen(world), 'web23');
+  assert.ok(world.text().includes(' 14-23 of 23 '));
+  world.key('v');
+  assert.ok(world.text().includes('╭─ ssh  web23'));
 });

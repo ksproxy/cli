@@ -63,7 +63,7 @@ The `release` workflow first builds and tries the program files of the four plat
 
 ## An alpha or beta of the Rust version
 
-A version with `-`, such as `0.30.0-alpha.1`, releases the program of `rust/`. npm's `latest` and `install.sh` stay the Node version. Take a version above the one that is `latest`: `0.29.0-alpha.1` is lower than `0.29.0`.
+A version with `-`, such as `0.33.0-alpha.1`, releases the program of `rust/`. npm's `latest` and `install.sh` stay the Node version. Take a version above the one that is `latest`: `0.32.0-alpha.1` is lower than `0.32.0`.
 
 **Once, before the first one** (the owner):
 

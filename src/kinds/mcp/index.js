@@ -28,6 +28,7 @@ import {
   allowingRule, blockOf, blockedCall, checkMcpAllow, checkMcpBlock, checkPinned, decideCall, describeRules, mcpBlockWarnings, readCall,
   regexWarnings, sortedJson,
 } from './rules.js';
+import { ICONS } from '../../icons.js';
 
 // The mcp kind: an MCP server that ksproxy start runs (command, over stdio) or reaches (url, over HTTP) with the
 // credential it holds. open starts it, lists its tools and keeps the live client in the opened entry; perform calls one
@@ -595,6 +596,7 @@ function agentLines(target) {
 export default {
   key: 'mcp',
   label: 'mcp',
+  glyph: ICONS.mcp,
   word: 'mcp',
   noun: 'MCP server',
   countNoun: 'MCP server(s)',

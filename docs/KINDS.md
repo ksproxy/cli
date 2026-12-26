@@ -132,6 +132,7 @@ A field marked required must be there. A field marked optional may be left out; 
 | `key` | yes | string | The inventory key, `kind` in the session file and in a review request, the key of the selection. Example: `kubernetes`. |
 | `flag` | no | string | `--<flag> a,b` on `ksproxy start` and `ksproxy doctor`, `ksproxy check <flag> ...`, the key in the start options, `unknown <flag> target` in a start error. Example: `kube`. A kind may leave it out; see "A kind without a flag". |
 | `label` | yes | string | The kind column of a log line and `kind` in audit entries. The column is padded to 4 characters. Example: `kube`, `loc`. |
+| `glyph` | no | string | The icon of the kind: one sign of the font of ksproxy, taken from `ICONS` of `src/icons.js`, shown before the label in the list of targets of [`start --interactive`](START-INTERACTIVE.md#the-icons). A kind without one has a blank there. Example: `ICONS.ssh`. |
 | `word` | yes | string | `REFUSED (<word> <name>): ...`. |
 | `noun` | yes | string | `unknown <noun> "x". Open targets: ...`. Example: `cluster`. |
 | `countNoun` | yes | string | The menu hint `2 <countNoun>`. Example: `cluster(s)`. |
@@ -596,11 +597,12 @@ A kind does not read another kind's entries. When one kind needs something from 
 1. Create `src/kinds/<name>/index.js` with the object above and put the mechanics in files beside it.
 2. Import it in `src/kinds/index.js` and add it to `KINDS`, at the end or next to the kinds it resembles (the order is observable: see "The list and the order").
 3. Choose the names so that none is used by another kind: five, or six with a `flag`. Leave `flag` out unless the owner asks for one; the kind is then chosen with the picker or `--all`. Keep `label` to 4 characters or the log columns shift.
-4. If the kind has `close`, give it `closeLimit` (a name for a test override) and `closeMs` (the limit in milliseconds). `src/start.js` needs no change.
-5. Write the tests and keep line, branch and function coverage at 100%.
-6. Add a `## src/kinds/<name>/...` section with a Mermaid diagram for each new file in `docs/LOGIC.md`; `test/logic-docs.test.js` fails without them.
-7. Give the kind its own page, `docs/kinds/<key>.md`, with an `## Examples` section, and a row in the table of `docs/EXAMPLES.md`: `test/examples-doc.test.js` fails without them.
-8. Update what lists the kinds on purpose: the order check at the top of `test/kinds-contract.test.js`, the sentences listed below, and the files under `test/golden/` that record every kind (look at the difference, then regenerate with `UPDATE_GOLDEN=1`).
+4. For an icon, add the kind's label to `ICON_NAMES` in `src/icons.js` and draw `assets/icons/<label>.svg` like the others. Then run `scripts/build-icons.py` by hand (its first lines say how) and commit `src/start-screen/icons.ttf`. Set `glyph: ICONS.<label>`. The screen of the Rust program has its own table of the signs, in `rust/crates/screen/src/view.rs`.
+5. If the kind has `close`, give it `closeLimit` (a name for a test override) and `closeMs` (the limit in milliseconds). `src/start.js` needs no change.
+6. Write the tests and keep line, branch and function coverage at 100%.
+7. Add a `## src/kinds/<name>/...` section with a Mermaid diagram for each new file in `docs/LOGIC.md`; `test/logic-docs.test.js` fails without them.
+8. Give the kind its own page, `docs/kinds/<key>.md`, with an `## Examples` section, and a row in the table of `docs/EXAMPLES.md`: `test/examples-doc.test.js` fails without them.
+9. Update what lists the kinds on purpose: the order check at the top of `test/kinds-contract.test.js`, the sentences listed below, and the files under `test/golden/` that record every kind (look at the difference, then regenerate with `UPDATE_GOLDEN=1`).
 
 ## What a new kind must watch for
 

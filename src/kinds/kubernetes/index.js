@@ -19,6 +19,7 @@ import {
   reapStaleProxies, versionCheck,
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
+import { ICONS } from '../../icons.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 // The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
@@ -161,6 +162,7 @@ export default {
   key: 'kubernetes',
   flag: 'kube',
   label: 'kube',
+  glyph: ICONS.kube,
   word: 'kube',
   noun: 'cluster',
   countNoun: 'cluster(s)',

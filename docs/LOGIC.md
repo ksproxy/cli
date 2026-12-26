@@ -80,6 +80,7 @@ The program is the Rust one in `rust/`, which answers as the JavaScript does, bu
 - [src/secrets-cli.js](#srcsecrets-clijs)
 - [src/select.js](#srcselectjs)
 - [src/session.js](#srcsessionjs)
+- [src/icons.js](#srciconsjs)
 - [src/self.js](#srcselfjs)
 - [src/entry.js](#srcentryjs)
 - [src/session-tools.js](#srcsession-toolsjs)
@@ -102,6 +103,8 @@ The program is the Rust one in `rust/`, which answers as the JavaScript does, bu
 - [src/start-live.js](#srcstart-livejs)
 - [src/start-screen/index.js](#srcstart-screenindexjs)
 - [src/start-screen/state.js](#srcstart-screenstatejs)
+- [src/start-screen/install-icons.js](#srcstart-screeninstall-iconsjs)
+- [src/start-screen/history.js](#srcstart-screenhistoryjs)
 - [src/start-screen/view.js](#srcstart-screenviewjs)
 - [src/start-screen/boxes.js](#srcstart-screenboxesjs)
 - [src/start-screen/term.js](#srcstart-screentermjs)
@@ -1489,31 +1492,40 @@ flowchart TD
 
 **In Rust:** crate `ksp-agent`, `rust/crates/agent/src/agent_md.rs`.
 
-Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, the command that adds the MCP server to Claude Code (`claudeCommand`, with `shellWord`, which quotes a word for the shell), which `ksproxy mcp-template claude` prints (with a `binPath` of null, inside a program file, the command is the program and `mcp`, without the flags of Node and without a script), and the hint at the end of `start` (`connectHint`), which `start` and `startMany` print, with the command it names (`connectCommand`), which the page of the key `c` of `start --interactive` shows. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
+Builds the text of AGENT.md (`agentMdText`, with its section on cut output, `cutSection`) and the MCP config block (`mcpConfig`) that `start` writes into the session folder, the command that adds the MCP server to an agent program with an add command of its own (`agentCommand`, for the programs of `ADD_AGENTS`: Claude Code, Codex CLI, Gemini CLI and Cline; `claudeCommand` is that of Claude Code, which the web page mirrors; `shellWord` quotes a word for the shell), which `ksproxy mcp-template AGENT` prints (with a `binPath` of null, inside a program file, the command is the program and `mcp`, without the flags of Node and without a script), and the hint at the end of `start` (`connectHint`), which `start` and `startMany` print, with the command it names (`connectCommand`), which the box of the key `a` of `start --interactive` shows. The notes of each kind of target, its line in the Tools list and its hint for a cut call (`cutHint`) are given by the kind itself, drawn in the kind sections; this file names no kind and walks the list. It reads the list when it is called.
 
-### mcpConfig, claudeCommand, shellWord and connectHint
+### mcpConfig, agentCommand, claudeCommand, shellWord and connectHint
 
-This diagram shows the MCP config block, for the default, for a project and for every project, the command for Claude Code, and the hint at the end of `start`.
+This diagram shows the MCP config block, for the default, for a project and for every project, the add command of each agent program, and the hint at the end of `start`.
 
 ```mermaid
 flowchart TD
     C1["mcpConfig of nodePath, binPath, project, null by default, and everyProject"] --> C6["mcpServers, entry ksproxy: command nodePath, args from serverArgs of binPath, project and everyProject"]
-    L1["claudeCommand of nodePath, binPath, and project, null by default, or everyProject"] --> L2["the words: nodePath, then serverArgs of binPath, project and everyProject, each one through shellWord, joined by spaces"]
-    L2 --> L3{"everyProject?"}
-    L3 -->|"no"| L4["claude mcp add ksproxy -- and the words: the server of one project"]
-    L3 -->|"yes"| L5["claude mcp add -s user ksproxy -- and the words:<br/>user scope, so that it serves an agent in any folder"]
-    W1["shellWord of a word"] --> W2{"only letters, digits and the signs _ - . / : @ % + = and comma?"}
-    W2 -->|"yes"| W3["the word as it is"]
-    W2 -->|"no"| W4["the word in single quotes, each single quote inside written as quote, backslash, quote, quote"]
+    L1["agentCommand of agent, one of ADD_AGENTS, nodePath, binPath, and project, null by default, or everyProject"] --> L2["the words: nodePath, then serverArgs of binPath, project and everyProject, each one through shellWord, joined by spaces"]
+    L2 --> L3{"agent?"}
+    L3 -->|"claude"| L4["claude mcp add ksproxy -- and the words, with -s user before the name when everyProject"]
+    L3 -->|"codex"| L5["codex mcp add ksproxy -- and the words"]
+    L3 -->|"gemini"| L6["gemini mcp add ksproxy and the words, with no --, and -s user before the name when everyProject"]
+    L3 -->|"cline"| L7["cline mcp add ksproxy --yes -- and the words"]
+    L8["claudeCommand"] --> L9["agentCommand of claude"]
     H1["connectHint: Connect your agent (once), then connectCommand"] --> H2{"connectCommand: which?"}
     H2 -->|"everyProject"| H3["ksproxy mcp-template claude --all-projects"]
     H2 -->|"a project"| H4["the same command, ending with --project and NAME"]
     H2 -->|"null, the default"| H5["the same command, with nothing more"]
+```
+
+This diagram shows the words that start the server, and how one word is quoted.
+
+```mermaid
+flowchart TD
     S1["serverArgs of binPath, project and everyProject"] --> S2["NODE_FLAGS, the disable-sigusr1 flag of the shebang, as the agent runs node itself and the shebang is not read,<br/>then binPath and mcp"]
     S2 --> S3{"which sessions?"}
     S3 -->|"everyProject"| S4["then --all-projects: every project that runs"]
     S3 -->|"a project"| S5["then --project and NAME: the server reads the session of that project only"]
     S3 -->|"null, the default"| S6["nothing more, as before projects"]
+    W1["shellWord of a word"] --> W2{"only letters, digits and the signs _ - . / : @ % + = and comma?"}
+    W2 -->|"yes"| W3["the word as it is"]
+    W2 -->|"no"| W4["the word in single quotes, each single quote inside written as quote, backslash, quote, quote"]
 ```
 
 ### agentMdText
@@ -2588,7 +2600,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-base`, `rust/crates/base/src/audit.rs`.
 
-Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none; a web answer's code is green for 2xx and yellow for any other. `httpStatusOf` gives the `httpStatus` of an entry when it is a whole number from 100 to 599, else `undefined`: `callStatus`, the record of the web page and the write of `src/tools.js` all use it, so a value out of range is never shown. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for any caller that draws rows of cells. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
+Appends, rotates and reads the JSON-lines audit log, gives the cleaned text of every field of a log line with `logFields`, and no more than that: `start`, `ksproxy log` and `ksproxy doctor` all print the lines of `src/log-format.js`, which builds them from `logFields`; it imports this module, never the other way round, and also uses `clipEntry`, for the JSON lines, `statusColor`, for the colour of a status, and `DEFAULT_WIDTH`, 240, the width of a line when the one given is no integer of at least 2. `statusColor` gives the colour code of a status: green, yellow or red, or none; a web answer's code is green for 2xx and yellow for any other. `httpStatusOf` gives the `httpStatus` of an entry when it is a whole number from 100 to 599, else `undefined`: `callStatus`, the record of the web page and the write of `src/tools.js` all use it, so a value out of range is never shown. `plainAscii` writes each space and each sign of a target outside plain ASCII as `\uXXXX`, so that neither a wide sign nor a space inside a made-up target name can move or imitate a status. It is exported for any caller that draws rows of cells. `PORT_KIND`, `fwd`, is the kind column of the lines of a port of the owner (see the `src/owner-ports.js` section); `lifecycleKind` shows it. `PORT_GLYPH` is the icon of those ports in the list of targets of `start --interactive`, `ICONS.fwd` of `src/icons.js`. `PORT_OPEN_EVENT`, `portforward_open`, and `PORT_CLOSE_EVENT`, `portforward_close`, are the entries of `ksproxy portforward` (see the `src/portforward-cli.js` section): `{ ts, event, port, pid }`, the name of the port forward and the pid of the run. They have no `kind` and no `target`, so nothing that tallies the targets of a project counts them. `entryColumns` shows them with the kind `fwd`, the port as the target, the status `OPEN` or `CLOSED` of `PORT_STATUS`, and the detail `ksproxy portforward, pid N`. `MAX_LOG_BYTES` is the 5 MiB rotation size and `ROTATED_KEEP` is the number of rotated files kept, 5. A rotated file is named `audit-YYYYMMDD-HHMMSS.log` in UTC, with `-2`, `-3` added when the name is taken. `rotatedLogs` lists those names newest first, `moveToRotated` renames a file to a new rotated name, `pruneRotated` deletes all but the newest 5, `rotateAudit` renames a log over the limit and prunes, and `adoptOldLogs` moves the files of version 0.1.0 out of the session folder. Only a name that matches `audit-` and 8 digits, a dash, 6 digits and `.log` (with an optional `-N`) is ever deleted. Only `ksproxy start` rotates; `ksproxy mcp` only appends. `clip` lives in `src/text.js` and is imported from there.
 
 ### Writing, rotating and reading the log
 
@@ -2823,7 +2835,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-wire`, `rust/crates/wire/src/log_format.rs`.
 
-The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. Without `verbose`, a printer that uses `DEFAULT_FORMAT` ends a line of the events of `BARE_EVENTS` (`target_up`, `target_recovered`, `target_down`) after UP or DOWN; a pattern and json give the text. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
+The lines of the live log of `ksproxy start` and of `ksproxy log`, and the lines of `ksproxy doctor`: `parseLogFormat` reads the owner's `--log-format` once, at the start, and `makeLogPrinter` builds each line with the format. No name is ever wider than its column: the agent chooses the target of a refused call, and a name that pushed the status out of its place could pass for the status of a call that ran. A format is `{ json: true }` or `{ parts }`, a list of `{ text }` and `{ field }`. `DEFAULT_FORMAT` is the default lines: time, kind, name, status, duration and command, two spaces apart. `DATED_FORMAT` is the same with the id first and the date before the time, for the earlier rows of the screen. The fields are `FIELDS`: time and date (8 and 10 wide), kind (4), project, target and name (the widths that `setNames` gives), status (8), duration (6, set to the right) and command (never padded). The module imports `src/audit.js`, never the other way round: every value comes from `logFields` there, already cleaned by `sanitizeForTerminal`, and a value that holds a brace is never read as a field, as the pattern is read only once. Without `verbose`, a printer that uses `DEFAULT_FORMAT` or `DATED_FORMAT` ends a line of the events of `BARE_EVENTS` (`target_up`, `target_recovered`, `target_down`) after UP or DOWN; a pattern and json give the text. `parseStartArgs` and `parseLogArgs` of `src/cli.js` read `--log-format` of `start` and of `log` with `parseLogFormat`, `showLog` makes one printer for `ksproxy log`, and `start` of `src/start.js` makes one printer per run, so one per project of `startMany`, before anything else, see "The printer of the log lines" there, and `doctor` of `src/doctor.js` makes one per project and one for the lines of the whole run, with `maxName` `Infinity`.
 
 The printer has three methods. `setNames(list)` gives the widths of project, target and name; before it is called they are the smallest ones: 0, 7 and 10. An item of the list is a chosen target `{ project, target }`, project `null` for the default, or a name given whole `{ name }`, such as a check of a project in `ksproxy doctor`; only targets that pass the rule for target names count, so a made-up long name of a refused call does not widen every line. `line(entry, { width, color, name })` gives the line of an entry, or `null` for an event that has no line, cut at the width and with its status coloured; `name`, when given, is the text of the name column instead of the one built from the entry, cleaned, padded unless it is the last field of the pattern, and never cut. `said({ ts, kind, target, text }, { width })` gives the line that a target says, never coloured, so a colour given to it is not used, and never cut but at `width` when one is given: `start` gives one only for a line that repeats the output of another program while the table runs (see sayAbout). A JSON line is never cut.
 
@@ -2978,7 +2990,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-wire`, `rust/crates/wire/src/log_read.rs`.
 
-The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) shows it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), so that no screen shows a connection and no search finds one; every other entry as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
+The reading helpers of the log and of the sessions, which `src/cli.js` uses: `logRows` (the rows of one log file that `log` shows), `lastRows` (the newest entries that a test takes, walked from the end of the current file and then of the older ones, for the key `h` of the screen), `isCall`, `sessionEntries` and `lastCallSummary` (the line of `status` about the last call), and `selectionOf` and `lineSubjects` (what each line of `status` is about). `isCall` is true for an entry whose event is missing or `call`. `bare` gives an entry as the web page (`src/web/state.js`) and the earlier rows of the screen show it: an `OPENING` entry (`target_opening`) without its `message`, which says where the target leads (host, port, route), and in `message`, `reason` and `short` no name of a server (`UNNAMED`). Every other part as it is. `ksproxy log` and the file keep the whole line. The file imports `src/audit.js`, `src/checks.js`, `src/kinds/index.js` and `src/paths.js`, never `src/cli.js`.
 
 ### logRows and isCall
 
@@ -3550,7 +3562,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-commands`, `rust/crates/commands/src/cli.rs`.
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start-many.js`. `expose` runs `ksproxy expose`: it reads `--project` and `--all-projects` with `takeProject` as for `start`, and the other words with `parseExposeArgs` of `src/expose-cli.js`, see main, expose. `exposeAllFlags` gives the flags with which `expose` serves every target of the projects of `start` or `doctor`, for `movedText` and for the page of the key `c`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `expose`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template claude` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`claudeCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start-many.js`. `expose` runs `ksproxy expose`: it reads `--project` and `--all-projects` with `takeProject` as for `start`, and the other words with `parseExposeArgs` of `src/expose-cli.js`, see main, expose. `exposeAllFlags` gives the flags with which `expose` serves every target of the projects of `start` or `doctor`, for `movedText` and for the box of the key `a`. `list` runs `ksproxy list`, with the files of `src/projects.js` and `src/paths.js` only: `projectFileNames` of `src/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `expose`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template AGENT` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`agentCommand` and `mcpConfig` of `src/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/mcp-all.js`, and without it `serve` of `src/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3558,7 +3570,7 @@ Parses the command line and runs one command (`main`), and turns its result into
 
 ### main
 
-`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return.
+`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start-screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return. The `beforeOpen` that it gives the screen puts the font of the icons into place with `installIcons` of `src/start-screen/install-icons.js` (the platform is `host.platform`, else that of the process) and, when that wrote a file, says `installed the font for the icons: PATH` on standard error. So a start that ends before the screen opens writes no font.
 
 ```mermaid
 flowchart TD
@@ -3668,12 +3680,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    T1["mcp-template with the arguments left, and the project and allProjects of takeProject"] --> T2{"the first word is claude or json?"}
-    T2 -->|"no word, or another one"| T3["usageError: no agent given, or unknown agent: WORD cleaned, then use claude or json, 2"]
+    T1["mcp-template with the arguments left, and the project and allProjects of takeProject"] --> T2{"the first word is one of ADD_AGENTS, or json?"}
+    T2 -->|"no word, or another one"| T3["usageError: no agent given, or unknown agent: WORD cleaned, then use claude, codex, gemini, cline or json, 2"]
     T2 -->|"yes"| T4{"more words?"}
-    T4 -->|"yes"| T5["usageError: unexpected word: WORD cleaned, then use claude or json, 2"]
+    T4 -->|"yes"| T5["usageError: unexpected word: WORD cleaned, then use claude, codex, gemini, cline or json, 2"]
     T4 -->|"no"| T6{"which agent?"}
-    T6 -->|"claude"| T7["print the one line of claudeCommand with process.execPath, BIN_PATH, the project and everyProject, 0"]
+    T6 -->|"claude, codex, gemini or cline"| T7["print the one line of agentCommand with the word, process.execPath, BIN_PATH, the project and everyProject, 0"]
     T6 -->|"json"| T8["print mcpConfig of the same words as JSON with an indent of 2, 0"]
 ```
 
@@ -10820,6 +10832,19 @@ flowchart TD
     C1["clearSession of dir"] --> C2["remove session.json, no error when missing"]
 ```
 
+## src/icons.js
+
+**In Rust:** crate `ksp-screen`, `rust/crates/screen/src/view.rs`.
+
+The icons of the kinds in the list of targets of `start --interactive`. `ICON_NAMES` is the one list of their names, in the order of their code points, and `ICONS` gives each name its sign, from U+100000 on. Each kind with a `glyph` takes it from `ICONS`, `src/audit.js` takes `ICONS.fwd`, and `scripts/build-icons.py` reads `ICONS` to build `src/start-screen/icons.ttf` from `assets/icons/*.svg`. The file imports nothing.
+
+```mermaid
+flowchart LR
+    N1["ICON_NAMES"] --> N2["ICONS: a name and its sign"]
+    N2 --> N3["glyph of each kind, PORT_GLYPH"]
+    N2 --> N4["build-icons.py: the font"]
+```
+
 ## src/self.js
 
 **In Rust:** crate `ksp-base`, `rust/crates/base/src/self_part.rs`.
@@ -12033,7 +12058,7 @@ Each caller calls it at most once per run, before any target opens, and a `start
 
 ### The page of --view: openWebPage
 
-`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, which the page of the key `c` of `--interactive` shows as `ended`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
+`openWebPage` opens the page of `--view` for `start` and for `startMany`; its `onAddress` gets the address, and null once the page ended by itself, which the box of the key `a` of `--interactive` shows as `ended`; its `onLine` gets each line that the page writes after its address, the tests of the rule test, for the router of `makeTestRouter` of `src/rule-tester.js`: the one of `start` when it opens its own page, else the one of `startMany`, which each session gets as `host.webPage.register`. When the page hears of the project (`{"project": NAME}`), `start` registers its tester under the project's name (`default` for null, `PROJECT_DEFAULT`): `answerTest` with its env and `targetOf`, the record of the slot of that kind and name while the slot is open, its state else, null for a target it does not have; the `finally` of `start` takes it away (`unregisterTester`). It is written with `WEB_ENDED` (`WARN the web page has ended`), `webFailed` (`WARN the web page could not start: REASON`) and `webLine` (`Web page: ADDRESS   (only on this machine, ends with this start)`). The page itself, `openPage` of `src/web/process.js`, is loaded here, on the first call, so a start without `--view` never loads it; `host.openPage` stands in for it in tests. `start` calls it after `trustCas` and the cleaning, before `chooseTargets`, and waits for it at most as long as the page needs (5 s) or until a stop is asked: a stop aborts the wait (the `signal` of `openPage`, so the timer is cleared and the page killed) and `start` then ends at once, as a stop at the picker does (`nothing selected`, 1), with its picker never asked. `openWebPage` never throws and never leaves a rejection: a module that does not load, an `openPage` that throws or rejects, each is the WARN with `WEB_NO_MODULE`, `the page module did not load`, or `WEB_NO_START`, `the page did not start`, and `start` goes on; `startMany` calls it between its checks and `chooseAll`, and gives each session the page as `host.webPage`, so that a session never opens its own, with `{"stopping": true}` told once whichever session is first. After the choice, and only when something is chosen, `start` sends `{"project": NAME}` (null for the default project) before its first target opens, and at its first stop, not at an end on its own (`ended`), `{"stopping": true}`. Once the targets of a project are open (their typed values remembered, the keys of the reviewers looked up), and before `sources.clear()` and the `held.clear()` of the run, `start` sends `{"secrets": {"project": NAME, "items": [{name, source, since}]}}` from `origins` of its `secretSources`, with the user-name variables (`kind.secrets(target).users` of every target) left out: only names that a variable, a command, the store or a question gave, never a value, a file or a user name; the saved passwords of ssh logins, tunnels and port forwards are looked up through the same sources and so are in it. A start of its own (not one that `startMany` runs) then sends `{"remembered": [...]}`, the names and dates of `vault.namesIfOpen()`, or `{"remembered": null}` while the store is locked: the page never causes a question. After each reconnect, of a target or of a port of the owner, `start` reads `origins` of the fresh sources of that reconnect before `fresh.clear()` and sends the line again, with every name told so far, a new origin of a name replacing the old one. Without `--view` none of this is computed. Nothing waits for an answer. One `finally`, of `start` and of `startMany` (so every early end, an error and a stop), closes the page: `close` is `SIGKILL`, never waited for, and a page that is not the one of this `start` is left to its owner.
 
 ```mermaid
 flowchart TD
@@ -13374,23 +13399,27 @@ flowchart TD
 
 `paintOf` finds the status that `start` wrote in colour in a line (its place in the line without codes, its length and its code), so that the screen can write it in colour again after it has cut the row to its own width. `say` is a line of a program that is not ksproxy, the ssh of a connection: a row of the log while the screen shows, else a line of the normal screen.
 
-The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the page of the key `c` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; `boxText` cuts the text to the width of the box, again at each draw. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `c` shows the page to connect, see below. The helpers are private: `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
+The screen of `ksproxy start --interactive`, see [START-INTERACTIVE.md](START-INTERACTIVE.md). `makeScreen` makes the controller that `main` of `src/cli.js` gives to `start` and `startMany` as `host.screen`, with `host.rows` and `host.terminal`. It gives `rows` (from `makeRows` of `src/start-live.js`, with `observe` feeding the state), `terminal` (the real terminal until the screen opens, then questions on the bottom line, typed hidden), `targets`, `register`, `connect` (a part of what the box of the key `a` shows: `web` or `local`), `open`, `close` and `isOpen`. `secretVarOf` gives the name of a target `SKIPPED` for a missing secret, read with `notSetName`, else null, also for a variable of `"from": "env"`, which the store cannot give, and for a whole file, which one line cannot hold. `open` calls `beforeOpen` on the normal screen, then opens the full screen of `src/start-screen/term.js` and attaches the sink, which takes every row; `close` gives the terminal back, which every way out does. `ctrl-c` stops at once, `q` asks first. `v` opens a box, and in a box `v` or `esc` closes it, while `up`, `down`, `pageup`, `pagedown`, `home` and `end` move its text (`scrollBox`, by the rows of the box for the two page keys) and nothing behind it; in the table `up`, `down`, `home` and `end` move the selection, and the two page keys move it by the rows of targets that show (`listSize`); `boxText` cuts the text to the width of the box, again at each draw: wrapped for the box of `v`, and for that of `a` cut with `…` to the width that `popupWidth` gives. `r` reconnects through the handle that `start` registered, as `ksproxy reconnect` does. `s` asks for the value on the bottom line and writes it with the vault of its project, then reconnects. Every text from a target, a server or the agent is cleaned by `sanitizeForTerminal` before it is kept. `/` opens the line of a search. A `#` as its first character makes it an id to go to: `typeId` takes `0`-`9` and `a`-`f`, up to `ID_WIDTH`, and `backspace` over the `#` is a text search again. `enter` then calls `goToId`. A paste works like typing: its characters go through `typeId` after a `#`, or when a `#` comes first into the empty line. While the line is empty it has the hint `SEARCH_HINT`. `a` opens the box to connect, see below. `?` opens the box of `moreBox` of `src/start-screen/boxes.js`, made again at each draw: a key that it names closes it and does what it does from the screen (`onScreen`), `?` or `esc` closes it, and any other key only moves its text when it is longer than the window. The helpers are private: `goToId`, `typeId`, `clean`, `plainOf` (the text of a row without colour codes, after the two blanks that every row starts with, where the selection draws its `>`); a row that is no call gets a blank id column of `ID_WIDTH` places.
 
 ```mermaid
 flowchart TD
     K1["a key from the term"] --> K2{"ctrl-c?"}
     K2 -->|"yes"| K3["leave: the terminal given back, then SIGINT to the process"]
-    K2 -->|"no"| K4{"a mode holds the keys: prompt, confirm, page, box, search or id?"}
+    K2 -->|"no"| K4{"a mode holds the keys: prompt, confirm, box or search?"}
     K4 -->|"yes"| K5["the mode takes the key"]
     K4 -->|"no"| K6{"which key?"}
     K6 -->|"q"| K7["confirm: stop ksproxy and close every target? y/n"]
-    K6 -->|"t, tab or c"| K8["hide the table, move the selection, or open the page to connect"]
+    K6 -->|"t, tab, a or ?"| K8["hide the table, move the selection, or open the box to connect or the box of more"]
+    K6 -->|"h"| K15["toggleHistory"]
+    K15 --> K12
     K6 -->|"other"| K9{"the focus?"}
-    K9 -->|"table"| K10["up, down, v, r, s"]
-    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, g, esc"]
-    K5 --> K13{"a box, and v or esc?"}
+    K9 -->|"table"| K10["up, down, pageup, pagedown, home, end, v, r, s"]
+    K9 -->|"log"| K11["up, down, pageup, pagedown, home, end, f, v, slash, esc"]
+    K5 --> K13{"a box, and its key or esc?"}
     K13 -->|"yes"| K14["the box is closed"]
+    K13 -->|"no, a key that the box of more names"| K16["the box is closed, then onScreen of the key"]
     K13 -->|"no"| K12["redraw once for this turn of the loop"]
+    K16 --> K12
     K14 --> K12
     K7 --> K12
     K8 --> K12
@@ -13398,18 +13427,28 @@ flowchart TD
     K11 --> K12
 ```
 
-The page to connect holds the address of the web page, so it is no part of the state, of a row or of a box: `openConnect` makes its lines with `connectLines` of `src/start-screen/connect.js` when `c` is pressed, and `page` of the term writes them on the normal screen, with the key of the page after them. It shows no token.
+```mermaid
+flowchart TD
+    S1["a key in the line of slash"] --> S2{"enter or esc?"}
+    S2 -->|"enter"| S3["a text is kept; an id: goToId, none for a lone hash"]
+    S2 -->|"esc"| S4["the search is cleared"]
+    S2 -->|"no"| S5{"an id is being typed?"}
+    S5 -->|"yes"| S6["typeId: 0-9 and a-f, up to 8; backspace over the hash ends the id"]
+    S5 -->|"no"| S7{"a hash in an empty line?"}
+    S7 -->|"yes"| S8["an id starts, the log is not filtered"]
+    S7 -->|"no"| S9["the text of the search, which filters the log"]
+```
+
+The box to connect holds the address of the web page, so it is no part of the state or of a row: it is a box of the key `a`, whose lines `connectLines` of `src/start-screen/connect.js` makes again at each draw, so that a page that ends while it is open shows as `ended`. It shows no token.
 
 ```mermaid
 flowchart TD
-    P1["c"] --> P2["openConnect: connectLines of web and local, then enter  back to the screen"]
-    P2 --> P3{"inMode, the page: which key?"}
-    P3 -->|"enter, esc or c"| P4["closeConnect: the screen again"]
-    P3 -->|"any other, also a paste"| P3
-    Q1["askBottom: a question of start while the page shows"] --> Q2["closeConnect first"]
-    Q2 --> Q3{"did the way back end the screen?"}
-    Q3 -->|"yes"| Q4["cancelled: no question can be shown"]
-    Q3 -->|"no"| Q5["the question on the bottom line"]
+    P1["a"] --> P2["openBox of connectLines of web and local, its key a, whole lines"]
+    P2 --> P3{"inMode, the box: which key?"}
+    P3 -->|"a or esc"| P4["the box is closed"]
+    P3 -->|"a key that moves the text"| P5["scrollBox"]
+    Q1["askBottom: a question of start while the box of a is open"] --> Q2["the question on the bottom line"]
+    Q2 --> Q3["after the answer: the box again"]
 ```
 
 A terminal sends each step of the wheel or the trackpad as `up` or `down`, and a swipe goes on after the fingers have left. So `f` and `end` also end a scroll up in the log:
@@ -13436,7 +13475,8 @@ flowchart TD
     SE7 --> SE8{"an error?"}
     SE8 -->|"yes"| SE9["note: the error, never the value"]
     SE8 -->|"no"| SE10["note: remembered VAR, then the reconnect of the target"]
-    O1["open"] --> O2["term open with the handlers, then attach the sink: what stands on the terminal is final"]
+    O1["open"] --> O3b["beforeOpen"]
+    O3b --> O2["term open with the handlers, then attach the sink: what stands on the terminal is final"]
     O2 --> O3["a resize redraws, a signal stops, the end of input or an error closes"]
 ```
 
@@ -13444,7 +13484,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-screen`, `rust/crates/screen/src/state.rs`.
 
-What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `g`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
+What the screen knows and what its keys do to it, with no terminal and no timer. `makeState` gives the state `s` and `visible`, `setTargets`, `applyEntry`, `addRow`, `rowOf`, `showHistory` and `hideHistory` (the earlier rows of the key `h`, kept apart from the `KEPT_ROWS`, with a marker line under them that shows in a search too and is not counted), `setFollow`, `moveLog`, `moveTable`, `selectedRow`, `selectedTarget`, `selectIdStart` (the newest row of the log whose id starts with the characters typed after `/#`), `dividerText`, `windowFor`, `focusNext` and `toggleTable`. `KEPT_ROWS` (5000) is the number of rows the log keeps; the oldest goes first. `summaryOf` gives the counts of the header, such as `4 targets: 3 up, 1 down`, and `countStatus` the targets with one status, for the header and the line under the list. The helpers are private: `clean` cleans every text with `sanitizeForTerminal` before it is kept, and `keyOf` is the key of a target, its project and name.
 
 ```mermaid
 flowchart TD
@@ -13472,32 +13512,71 @@ flowchart TD
     V1["visible"] --> V2["all rows, or those that hold the text in any case over the whole row"]
 ```
 
+## src/start-screen/install-icons.js
+
+**In Rust:** crate `ksp-screen`, `rust/crates/screen/src/install_icons.rs`.
+
+`installIcons` copies the font of the icons into the fonts folder of the user, when the screen of `start --interactive` is about to open. It gives the path of the file it wrote, else null, and it never throws. `fontsFolder` is `~/Library/Fonts` on macOS, and on Linux `$XDG_DATA_HOME/fonts` when that is absolute, else `~/.local/share/fonts`; null on any other platform or without an absolute `HOME`. The file is `ICON_FILE`, `ksproxy-icons.ttf`, mode 0644, in a folder made with mode 0755 when missing. It is written through a new temporary file in the same folder and a rename. A file of another size is replaced without being read. `iconBytes` reads `ICON_SOURCE`, the `icons.ttf` beside this file, or inside a program file the asset `ICON_ASSET`, which `scripts/build-binary.mjs` puts there. No program is run. The helper `writeFont` is private.
+
+```mermaid
+flowchart TD
+    I1["installIcons of env and platform"] --> I2{"fontsFolder?"}
+    I2 -->|"null"| I9["null"]
+    I2 -->|"a folder"| I3["iconBytes, then make the folder when missing"]
+    I3 --> I4{"what stands at the file?"}
+    I4 -->|"a link, a folder or another kind of file"| I9
+    I4 -->|"a file with these bytes"| I9
+    I4 -->|"nothing, another size or other bytes"| I5["write a temporary file, mode 0644, then rename"]
+    I5 --> I6["the path"]
+    I7["any error"] --> I9
+```
+
+## src/start-screen/history.js
+
+**In Rust:** crate `ksp-screen`, `rust/crates/screen/src/history.rs`.
+
+`earlierRows` gives the rows that the key `h` puts above the rows of this run, at most `HISTORY_ROWS` (500). It writes them as `ksproxy log` does, in the layout `DATED_FORMAT`, from the entries that `lastRows` of `src/log-read.js` gives. Each entry goes through `shownEntry`: first `bare`, and one of a target or of `CLOSING` then loses its text (except the `UP` row of an open, which keeps its description and count, with `-v` and in its box), so no row and no box says where a target leads. The rows of `ksproxy portforward` are left out, and so is an entry whose line or box cannot be made. It reads the logs of the projects that `start` registered, and only the entries from before the screen was made. `toggleHistory` of `src/start-screen/index.js` gives them to `showHistory` of the state.
+
+```mermaid
+flowchart TD
+    H1["h: toggleHistory, the focus to the log"] --> H2{"the history shows?"}
+    H2 -->|"yes"| H3["hideHistory: a selection on an earlier row or on the marker goes back to what it was"]
+    H2 -->|"no"| H4["earlierRows: for each project lastRows, then merged by time, the newest 500"]
+    H4 --> H5{"any row?"}
+    H5 -->|"no"| H6["note: no earlier rows in the log"]
+    H5 -->|"yes"| H7["showHistory: above the marker line, which is selected in the middle of the log"]
+```
+
 ## src/start-screen/view.js
 
 **In Rust:** crate `ksp-screen`, `rust/crates/screen/src/view.rs`.
 
 `paintWord` writes the status word of a cut row or of a row of the table, or a key of the keys bar, in its colour when the cut left the whole word. A row with the selection or a search match is never in colour.
 
-The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`; `boxOver` puts a box over the screen, and `boxInner` (the places of its text), `boxRoom` (the rows of its text) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE`, `BAR_TABLE_SECRET` and `BAR_LOG` are the keys bars (`s` shows only for a target skipped for a missing secret) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box. The helpers are private: `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, and of the box `boxWidth`, `boxFits` (whether the screen is large enough for a box), `scrollBar` (the `█` and `░` of the bar), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
+The rows of the screen from the state and the size of the terminal, pure: every row is at most the width of the window. `screenLines` gives the header, the table, the divider, the log and the keys bar; `tableLines` the table with the columns and texts of `start`, with the signs of a bar in the last column when it is given one, its columns as wide as the longest text of the whole list; `listSize` the rows of targets that the list shows, at most 10 and at most half of the rows; `boxOver` puts a box over the screen, and `boxInner` (the places of the text of the box of `v`), `boxRoom` (the rows of the text of a box, at most 15) and `boxScroll` (the first line shown, kept inside the text) give the controller its measures; `popupWidth` is the width of a box whose lines are not wrapped, as the longest line needs, at least 100 for the box of `a` and no least for that of `?`, up to the window; `wrapText` cuts a text into lines of a width; `fit` cuts a text to some places with `…`; `placesIn` counts places. `BAR_TABLE` and `BAR_LOG` are the keys bars (the keys `h`, `a`, `r` and `s` are not in them: the box of `?` names them) and `BAR_BOX` the one while a box is open, when the controller gives no words of its own: those of `boxKeys`, which the bottom line of the box says too. A window that is too narrow for a whole bar gets its short form, `shortBar`: every key, with fewer words, and `tab` without `switch` where the short form does not fit either. With colour, `keyBar` cuts a bar first and then writes each key that the cut left whole in `KEY` (bold cyan), `q` in `QUIT_KEY` (bold red). A row may hold no code but these two, the colours of a status, `REVERSE`, `RESET` and the dim code of the screen behind a box and of the hint of an input. The helpers are private: `kindCell` (the KIND of a row of the list: the icon from `GLYPHS`, which holds the `glyph` of each kind by its label and `PORT_GLYPH`, one blank that a wide drawing may cover, a space and the label; three blanks before the label of a kind without an icon), `listDivider` (the line under the list: the range of a list that scrolls, then the counts of up and down from `countStatus`, green and red with colour when above 0; a narrow window loses the up count first, then the range), `hinted` (the bottom line of an input with its hint), `keyBar`, `shortBar`, `pad`, `cutPad`, `reverse`, `highlight`, which marks the places of the search in any case, `scrollBar` (the `█` and `░` of the bar of a box or of the list), and of the box `closeKeys` and `scrollKeys`, the words for the keys of the box that a key closes, `boxWidth`, `boxFits` (whether the screen is large enough for a box), `skip` (a text without its first places, for what stands right of the box) and `dim`. A box leaves out the emoji form selector, which a terminal may draw wider and so move its right edge.
 
 ```mermaid
 flowchart TD
     L1["screenLines of the state and the size"] --> L2["the header: project, running, the counts of the targets"]
     L2 --> L3{"the table shown and any target?"}
-    L3 -->|"yes"| L4["tableLines: at most half the rows, then N more targets"]
+    L3 -->|"yes"| L4["listSize rows of targets: the window follows the selection"]
     L3 -->|"no"| L5["the divider line"]
-    L4 --> L5
+    L4 --> L13{"more targets than rows?"}
+    L13 -->|"yes"| L14["scrollBar in the last column, a range such as 3-12 of 23"]
+    L13 -->|"no"| L15["listDivider: the range, then the counts of up and down, then the divider"]
+    L14 --> L15
+    L15 --> L6
     L5 --> L6["the log window: the newest rows when following, else the selection in view, each fit to the width, the search highlighted"]
     L6 --> L7["the divider text at the right"]
     L7 --> L8{"a question, an input or a note for the bottom line?"}
-    L8 -->|"yes"| L9["that text, cut to the width, plain"]
+    L8 -->|"yes"| L9["that text, cut to the width, plain; the hint of an input behind it, dim with colour"]
     L8 -->|"no"| L10["the keys bar of the open box, else of the focus: its short form when the whole does not fit, cut to the width"]
     L10 --> L11{"colour?"}
     L11 -->|"yes"| L12["each whole key bold cyan, q bold red"]
     X1["boxOver of the base, a box and the size"] --> X0{"at least 20 columns and 5 rows?"}
     X0 -->|"no"| X5["the base as it is"]
-    X0 -->|"yes"| X2["a frame at most 100 places wide, in the middle of the screen,<br/>never over the header or the keys bar, the title on top, the keys below"]
-    X2 --> X3["a text longer than the box: scrolled, a bar at the right, 1-8 of 23 on top"]
+    X0 -->|"yes"| X2["a frame 72 places wide and 17 rows high, or as popupWidth says and as high as its text, smaller in a small window,<br/>in the middle, never over the header or the keys bar, the title on top, the keys below"]
+    X2 --> X3["a shorter text: blank rows; a longer one: scrolled, a bar at the right, 1-15 of 31 on top"]
     X3 --> X4["colour: every row behind it dimmed"]
 ```
 
@@ -13505,7 +13584,7 @@ flowchart TD
 
 **In Rust:** crate `ksp-screen`, `rust/crates/screen/src/boxes.rs`.
 
-The two boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
+The boxes of the screen, as a title and lines. `rowBox` is the box of a row of the log: the title is the id, time, kind and name, and for an earlier row of the key `h` the date before the time; a call shows its status (the word, the exit code and the duration), command, rule as `-v` shows it, review reason, the whole reason of a refusal and the size (`out NB, err NB`); any other row shows its whole text, and a row of an event of `STATE_EVENTS` (UP or DOWN) also `reason:`, the text that `-v` prints behind the word, unless the text of the row already ends with it. It never shows the answer of a call. `targetBox` is the box of a target: its status and reason, description, how much it allows, the fields that `fieldsOf` of `src/web/fields.js` gives, and its allow and block rules as texts. It never shows a connection or a secret. `moreBox` is the box of the key `?`: a line each for `h` and `a`, for `r` when a target of the table is selected, and for `s` when that target waits for a secret that can be typed; `keys` are those of its lines. The helpers are private: `clean`, `bytes` and `field`, which leaves out an empty value.
 
 ```mermaid
 flowchart TD
@@ -13516,13 +13595,14 @@ flowchart TD
     TB2 --> TB3{"the item is known?"}
     TB3 -->|"yes"| TB4["the fields of fieldsOf, then allow and block from rulesOf"]
     TB3 -->|"no"| TB5["the lines so far"]
+    MB1["moreBox of reconnect and secret"] --> MB2["the lines and keys of h and a, then r and s when they can act"]
 ```
 
 ## src/start-screen/term.js
 
 **In Rust:** crate `ksp-screen`, `rust/crates/screen/src/term.rs`.
 
-The full screen on one terminal. `makeTerm` gives `open`, `draw`, `page`, `back`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `page` leaves the alternate screen and writes plain lines on the normal one, uncut, so that the terminal wraps them and a long line is copied whole; raw mode stays, the keys still come, and nothing is painted until `back`. Bracketed paste stays on there, so that a paste on the page is not read as typed keys; `close` puts back everything it changed, each step on its own, on every way out, and turns bracketed paste off when the page shows. `fitRow` cuts one row to the width, lets only the reset, dim, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes again (those of the full screen, or bracketed paste alone while the page shows), `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
+The full screen on one terminal. `makeTerm` gives `open`, `draw`, `close`, `state` and `size`. `open` takes the handlers `onKey`, `onResize`, `onSignal` and `onEnd`, enters the alternate screen with the cursor hidden and bracketed paste on, and sets raw mode; `draw` paints at most every `DRAW_PACE_MS` (100) and writes only the rows that changed; `close` puts back everything it changed, each step on its own, on every way out. `fitRow` cuts one row to the width, lets only the reset, dim, reverse, status and key colour codes through, and cleans every other sign with `sanitizeForTerminal`, so that no text can move the cursor. A resize paints again, `SIGCONT` writes the modes of the full screen again, `SIGINT` goes to `onSignal`, `SIGTERM` and `SIGHUP` end the screen. The helper `sizeOr` takes the size of the output or a default.
 
 ```mermaid
 flowchart TD
@@ -13533,11 +13613,7 @@ flowchart TD
     T4 -->|"no"| T6["a key chunk: readKeys, each key to onKey, a waiting escape flushed after ESC_WAIT_MS"]
     C1["close"] --> C2["listeners off, the normal screen and the cursor back, raw mode off, input paused, each step in its own try"]
     E1["end of input, an error, SIGTERM or SIGHUP"] --> E2["close, then onEnd of the reason"]
-    D1["draw of rows"] --> D3{"a page shows?"}
-    D3 -->|"no"| D2["paint now, or after DRAW_PACE_MS: only the rows that differ, each through fitRow"]
-    D3 -->|"yes"| D4["the rows are kept for back"]
-    P1["page of lines"] --> P2["the normal screen, once, then each line through fitRow with no width"]
-    B1["back"] --> B2["the alternate screen again, every row painted anew"]
+    D1["draw of rows"] --> D2["paint now, or after DRAW_PACE_MS: only the rows that differ, each through fitRow"]
 ```
 
 ## src/start-screen/places.js
@@ -13577,13 +13653,13 @@ flowchart TD
 
 **In Rust:** crate `ksp-screen`, `rust/crates/screen/src/connect.rs`.
 
-The lines of the page to connect, which the key `c` of the screen shows. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, the command for an agent on this machine, and `serves`, the flags of `expose` for the projects of this start. It gives three lines, and none holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made. The private `labelled` puts a label of `LABEL_WIDTH` (16) places before a text.
+The lines of the box to connect, which the key `a` of the screen opens. `connectLines` takes the address of the web page, `ended` once that page has ended by itself or null without `--view`, the command for an agent on this machine, and `serves`, the flags of `expose` for the projects of this start. It gives the lines of three parts, each label on a line of its own with its value indented under it, so that a value is copied alone; `in a second terminal` has a line of its own under the `expose` command. None holds a token: another machine is served by `ksproxy expose` in a second terminal. `addCommand` is the line for an agent on another machine, `claude mcp add` with the URL of a project and the token, which `src/listener-lines.js` prints when a token is made.
 
 ```mermaid
 flowchart TD
     C1["connectLines of web, local and serves"] --> C2["Web page: the address or ended, or none (start with --view)"]
     C2 --> C3["This machine: the command of connectCommand"]
-    C3 --> C4["Other machines: ksproxy expose FLAGS --listen HOST:PORT, in a second terminal, FLAGS as serves says"]
+    C3 --> C4["Other machines: ksproxy expose FLAGS --listen HOST:PORT, then in a second terminal, FLAGS as serves says"]
 ```
 
 ## src/text.js

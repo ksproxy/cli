@@ -4,6 +4,7 @@ import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
 import { blockedStatement, checkDbName, sqlServiceKind } from '../engines/sql-service.js';
 import { readStatement, ruleStatement, splitRule } from '../engines/sql.js';
+import { ICONS } from '../../icons.js';
 
 // The first words that pass on a read-only target; the server has no read-only setting.
 const READ_WORDS = ['select', 'list', 'describe', 'desc'];
@@ -70,6 +71,7 @@ async function checkCqlsh(target, program, { env, secrets, signal }) {
 const kind = sqlServiceKind({
   key: 'cassandra',
   label: 'cass',
+  glyph: ICONS.cass,
   word: 'cassandra',
   noun: 'cassandra target',
   countNoun: 'cassandra target(s)',
