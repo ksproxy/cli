@@ -1,6 +1,6 @@
 # Port of 0.32.0
 
-What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none of `bin/`; it holds 0.31.1), and what the trunk (`rust-trunk-032`) did.
+What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none of `bin/`; it holds 0.31.1), and what the trunk (`rust-trunk-032`) did. 0.32.0 is ported and merged; `rust` holds it up to `3d7dffd3`.
 
 | JavaScript | What changed |
 | --- | --- |
@@ -17,10 +17,10 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 ## Done by the trunk
 
 - Merge of `origin/main` (0.32.0); 0.32.0 in `Cargo.toml` and `Cargo.lock`.
-- Recorded again with Node 26.15.1: `rust/answers/` (new: `start-screen.install-icons.jsonl.gz`, which no Rust test reads yet), `wire/tests/cases/log-format.jsonl.gz`, `screen/tests/pictures.jsonl.gz`. `block.jsonl.gz` is kept as before (`answers/README.md`). The random streams of `commands/tests/random` still hold.
+- Recorded again with Node 26.15.1: `rust/answers/` (new: `start-screen.install-icons.jsonl.gz`, read by the tests of `rust-032-icons`), `wire/tests/cases/log-format.jsonl.gz`, `screen/tests/pictures.jsonl.gz`. `block.jsonl.gz` is kept as before (`answers/README.md`). The random streams of `commands/tests/random` still hold.
 - The lines of `cli.js`, in `commands/src/cli.rs`, through the seam `Screen::before_open` (tested in `screen/src/tests.rs`).
 - `audit.js` needs nothing outside `screen/`: the logos are its table.
-- Stub `ksp_screen::install_icons::install_icons(env, platform) -> Option<String>`: writes nothing.
+- Stub `ksp_screen::install_icons::install_icons(env, platform) -> Option<String>`, filled by `rust-032-icons`.
 
 ## Leaves: both merged
 
@@ -32,18 +32,23 @@ What `git diff v0.31.0 origin/main -- src bin` changes (24 files of `src/`, none
 - `rust-032-icons`: the font is `src/start-screen/icons.ttf`, taken into the program (`include_bytes!`, as `web/src/page_files.rs` takes the page); `scripts/build-binary.mjs` and `build-icons.py` have nothing to port. Its tests: `test/install-icons.test.js`, the answers of `start-screen.install-icons`, and the four tests of the font in `test/start-interactive-cli.test.js` against the program.
 - From the merge of `rust-032-icons` on, a `start -i` writes into the home folder: every test world that opens the screen needs a `HOME` of its own and no `XDG_DATA_HOME` (`test/guard.js` does the same for Node).
 
-## Red on the trunk before the leaves: 15 tests, all in `ksp-screen`, all for `rust-032-screen`
+## Red on the trunk before the leaves
 
-- `tests/beside_node.rs`: `a_box_open_at_the_end`, `a_password_question_over_the_screen`, `a_reconnect_with_r`, `a_resize_while_calls_run`, `a_stop_at_each_view`, `the_box_of_a`, `the_box_of_a_call_with_its_rule`, `two_projects`.
-- `tests/pictures.rs`: `random_states_are_drawn_as_node_draws_them`.
-- `src/`: `tests::beside::random_steps_are_drawn_as_node_draws_them`, `view::tests::box_keys_answers_as_node`, `box_over_answers_as_node`, `popup_width_answers_as_node`, `table_lines_answers_as_node`, `the_table_of_logos_holds_just_those_of_src`.
+15 tests, all in `ksp-screen`, all mended by `rust-032-screen`.
 
-`tests/random_sessions.rs` runs only when asked for; it has not run on this trunk.
+## Merged after the leaves
+
+- `rust-032-order`: with several projects the targets and lines stand in the order of Node; `mcpkind` runs no `ps` without an `mcp` entry; `base` `end_leftovers`. The screen harness sorts no target rows any more.
+- `rust-032-tests`, `rust-032-tests-2`, `rust-032-tests-3`, tests only: names in `/tmp` with a random number where the process id stood, closed ports waited for, the Node that is compared with is said, the deaf stand-in of `mcpkind` reads `initialize` before it closes its input. In the trunk: two folder names made short enough for the Mac copy.
+- CI (`rust.yml`, the `check` job of `release-rust.yml`): Node 26.15.1, the program built and named by `KSC_PROGRAM`, and `tools/compared.sh`, which fails a run that compared nothing, compared with another Node, or in which a test returned early.
+
+## Checked at `3d7dffd3`
+
+- The gate five ways (root; tester; Mac copy; `TZ=Etc/GMT-14`; `ulimit -n 256` with 16 threads) with the Node 26.15.1 variables and `KSC_PROGRAM`: each 4695 passed, 0 failed, 45 ignored (root and tester at the merge before the last mend, which changes tests only and passed both ways).
+- `screen/tests/random_sessions.rs` beside Node 26.15.1, seeds 1-200: no difference.
+- The first run of the last way had one red, `mcpkind` `stdio::a_write_to_a_server_that_exited_or_closed_its_stdin_never_fails_loud`: the stand-in closed its input unread. Mended after that commit.
 
 ## Notes
 
-- `tests/beside_node.rs` `the_box_of_a_with_view` is red too: it compares only with `KSC_PROGRAM` set, and without it only says so and passes.
-- `ksproxy/tests/start_interactive.rs` takes `XDG_DATA_HOME` out of its world, so that no font goes into the folder of who runs the tests.
-- `commands` `expose_process::a_pipe_that_is_closed_ends_it_with_1` failed once under load for the reviewer, then passed twice.
 - `screen/tests/pictures.mjs` still sets `canSecret`, which the screen no longer reads. It is left on purpose and can go at the next recording.
 - `origin/main` has moved on (`da9c5dbd` moves `install-icons.js` to `src/start/screen/`). It is not merged here: 0.32.0 is finished first.
