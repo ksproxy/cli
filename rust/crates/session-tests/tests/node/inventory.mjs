@@ -2,10 +2,10 @@
 //   node inventory.mjs NAME|default
 import { KINDS } from '../../../../../src/kinds/index.js';
 import echo from '../../../../../test/fixtures/kind-echo.js';
-import { credentialFiles, loadInventory, routeKeyFiles } from '../../../../../src/inventory.js';
-import { inventoryPath, withProject } from '../../../../../src/paths.js';
-import { forwardsOf, forwardWarnings } from '../../../../../src/portforward.js';
-import { everySecretFile, otherInventories, usedPorts } from '../../../../../src/projects.js';
+import { credentialFiles, loadInventory, routeKeyFiles } from '../../../../../src/inventory/inventory.js';
+import { inventoryPath, withProject } from '../../../../../src/inventory/paths.js';
+import { forwardsOf, forwardWarnings } from '../../../../../src/ports/portforward.js';
+import { everySecretFile, otherInventories, usedPorts } from '../../../../../src/inventory/projects.js';
 
 KINDS.push(echo);
 const env = withProject(process.env, process.argv[2]);

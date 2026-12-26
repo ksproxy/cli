@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import zlib from 'node:zlib';
-import { agentMdText } from '../../../../../src/agent-md.js';
-import { countText, exposedOf, exposeProblem, parseExpose, unknownKind } from '../../../../../src/expose.js';
-import { loadInventory } from '../../../../../src/inventory.js';
+import { agentMdText } from '../../../../../src/cli/agent-md.js';
+import { countText, exposedOf, exposeProblem, parseExpose, unknownKind } from '../../../../../src/server/expose.js';
+import { loadInventory } from '../../../../../src/inventory/inventory.js';
 import { KINDS, kindByKey } from '../../../../../src/kinds/index.js';
 import { kindsOf, sessionKinds } from '../../../../../src/kinds/own.js';
-import { listedTools, serve } from '../../../../../src/mcp.js';
-import { serveAll } from '../../../../../src/mcp-all.js';
-import { answerCall, callTool } from '../../../../../src/tools.js';
+import { listedTools, serve } from '../../../../../src/server/mcp.js';
+import { serveAll } from '../../../../../src/server/mcp-all.js';
+import { answerCall, callTool } from '../../../../../src/server/tools.js';
 
 // The same folder on both sides.
 const W = '/var/tmp/ksown';

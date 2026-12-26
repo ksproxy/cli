@@ -447,8 +447,8 @@ async fn no_index_html_means_that_the_root_is_404() {
 async fn hostile_paths_are_404() {
     let server = start(&Fake::two());
     for path in [
-        "/../src/cli.js",
-        "/%2e%2e/src/cli.js",
+        "/../src/cli/cli.js",
+        "/%2e%2e/src/cli/cli.js",
         "/%2e%2e/",
         "//",
         "//index.html",

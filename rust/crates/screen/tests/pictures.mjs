@@ -2,12 +2,12 @@
 // again. Run from the root of the repository: node rust/crates/screen/tests/pictures.mjs
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { sanitizeForTerminal } from '../../../../src/audit.js';
-import { makeState } from '../../../../src/start-screen/state.js';
+import { sanitizeForTerminal } from '../../../../src/log/audit.js';
+import { makeState } from '../../../../src/start/screen/state.js';
 import {
   boxInner, boxOver, boxScroll, screenLines, wrapText,
-} from '../../../../src/start-screen/view.js';
-import { fitRow } from '../../../../src/start-screen/term.js';
+} from '../../../../src/start/screen/view.js';
+import { fitRow } from '../../../../src/start/screen/term.js';
 
 let seed = 20261;
 const random = (n) => {

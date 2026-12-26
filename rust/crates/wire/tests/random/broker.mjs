@@ -7,7 +7,7 @@ import {
   dice, pack, temp, tree,
 } from './random.mjs';
 
-const { ACK_LINE, GO_LINE, askCall, startCallServer } = await import(pathToFileURL(path.join(tree, 'src/broker.js')));
+const { ACK_LINE, GO_LINE, askCall, startCallServer } = await import(pathToFileURL(path.join(tree, 'src/server/broker.js')));
 const { below, one, chance } = dice(20260106);
 const lines = [];
 const dir = temp('kw-');

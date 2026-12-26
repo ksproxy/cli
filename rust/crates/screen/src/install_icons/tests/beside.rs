@@ -34,7 +34,7 @@ fn child() {
 }
 
 fn node() -> Option<String> {
-    let source = format!("{ROOT}/src/start-screen/install-icons.js");
+    let source = format!("{ROOT}/src/start/screen/install-icons.js");
     node_beside::chosen(&["KSI_NODE", "KSC_NODE"], &source)
 }
 

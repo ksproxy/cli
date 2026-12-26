@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '../../../../..');
-const { main } = await import(path.join(root, 'src/cli.js'));
-const { BIN_PATH } = await import(path.join(root, 'src/start.js'));
+const { main } = await import(path.join(root, 'src/cli/cli.js'));
+const { BIN_PATH } = await import(path.join(root, 'src/start/start.js'));
 const PROGRAM = '/opt/ksproxy/ksproxy';
 const SSH = path.join(here, '../cli/fake-ssh.sh');
 // The one that also makes the shared connections that doctor opens.

@@ -6,7 +6,7 @@ import {
   dice, pack, temp, tree,
 } from './random.mjs';
 
-const { listenerLines, readListener } = await import(pathToFileURL(path.join(tree, 'src/listen-status.js')));
+const { listenerLines, readListener } = await import(pathToFileURL(path.join(tree, 'src/server/listen-status.js')));
 const { below, one, chance } = dice(20260108);
 const env = { KSPROXY_STATE_DIR: temp('kw-') };
 const file = path.join(env.KSPROXY_STATE_DIR, 'listen', 'listen.json');

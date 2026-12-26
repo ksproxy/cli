@@ -5,7 +5,7 @@
 // COUNT statements for each of the dialects, postgres,mysql,sqlite when none are named (reader.jsonl.gz); those of
 // dialects.jsonl.gz are cql,tsql,oracle. Beside them rules against their words and patterns for the warnings. A line is [function, arguments as JSON texts, answer as a JSON text].
 import { once } from 'node:events';
-import { isRegexRule, regexSource } from '../../../../../src/allowlist.js';
+import { isRegexRule, regexSource } from '../../../../../src/rules/allowlist.js';
 import {
   firstInBrackets, forUpdateAt, inlineRoutineAt, matchSqlWords, namedStatementWords, patternCapitals, patternNumberName, plainName,
   readStatement, sequenceNextAt, splitRule, sqlBlockRuleWarnings, sqlRuleWarnings, statementTokens, tsqlStatementsAt, valueLength,

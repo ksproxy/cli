@@ -1,7 +1,7 @@
 // Writes the log as ksproxy of Node does, one step for each line of stdin: `append N`, or `rotate`.
 //   node append.mjs LOG-FILE
 import readline from 'node:readline';
-import { appendAudit, rotateAudit } from '../../../../../src/audit.js';
+import { appendAudit, rotateAudit } from '../../../../../src/log/audit.js';
 
 const [file] = process.argv.slice(2);
 let rotations = 0;

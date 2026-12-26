@@ -7,7 +7,7 @@
 // reads neither (rust/DIFFERENCES.md); no group with the flag i, and no slow pattern.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 import { decideCall } from '../../../../../src/kinds/mcp/rules.js';
 
 const [out, seedText = 'seed', countText = '20000'] = process.argv.slice(2);

@@ -11,8 +11,8 @@ import {
 } from '../../tests/random/random.mjs';
 
 const load = (name) => import(pathToFileURL(path.join(tree, 'src', name)));
-const { bare, lastRows } = await load('log-read.js');
-const { DATED_FORMAT, makeLogPrinter } = await load('log-format.js');
+const { bare, lastRows } = await load('log/log-read.js');
+const { DATED_FORMAT, makeLogPrinter } = await load('log/log-format.js');
 const { SEED = '20261225', BARE = '6000', ROWS = '1200' } = process.env;
 const { below, one, chance } = dice(Number(SEED));
 const lines = [];

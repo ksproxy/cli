@@ -6,7 +6,7 @@
 // Every line is {"f": the function, "a": [argument texts], "r": the answer as text} or "x", the message of a throw.
 // "b" marks a target that was edited by hand after validate.
 import fs from 'node:fs';
-import { validateRule } from '../../../../../src/allowlist.js';
+import { validateRule } from '../../../../../src/rules/allowlist.js';
 
 const [kindName, out, seedText = 'seed', countText = '4000'] = process.argv.slice(2);
 const { default: kind } = await import(`../../../../../src/kinds/${kindName}/index.js`);

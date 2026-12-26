@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '../../../../../src');
-const { hideRoute, clusterTo } = await import(path.join(src, 'portforward.js'));
-const { rawItems, forwardItems } = await import(path.join(src, 'raw-inventory.js'));
+const { hideRoute, clusterTo } = await import(path.join(src, 'ports/portforward.js'));
+const { rawItems, forwardItems } = await import(path.join(src, 'inventory/raw-inventory.js'));
 
 const [count = '12000', seed = '1', file = path.join(here, 'texts.jsonl.gz')] = process.argv.slice(2);
 let state = Number(seed);

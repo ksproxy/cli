@@ -20,7 +20,7 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const BEGAN: i64 = 1_790_000_000_000;
 
 fn node() -> Option<String> {
-    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli.js"))
+    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli/cli.js"))
 }
 
 struct Node {

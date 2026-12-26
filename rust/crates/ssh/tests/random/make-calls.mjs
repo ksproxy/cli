@@ -3,7 +3,7 @@
 //   node make-calls.mjs OUT.jsonl.gz SEED COUNT
 //
 // A line is {"f", "raw": [argument texts], "marked", "want"}, or "threw" in place of "want".
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 import kind from '../../../../../src/kinds/ssh/index.js';
 import { random as seeded, write } from './seeded.mjs';
 

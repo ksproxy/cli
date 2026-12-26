@@ -119,7 +119,7 @@ pub enum Version {
 }
 
 pub fn node() -> Option<String> {
-    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli.js"))
+    node_beside::chosen(&["KSC_NODE"], &format!("{ROOT}/src/cli/cli.js"))
 }
 
 // The folders of one run. Both versions get the same path, one after the other.

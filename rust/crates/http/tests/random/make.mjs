@@ -5,7 +5,7 @@
 // Every line is {"t": the text of the target, "i": the text of the request, "m": marked, "r": the answer as text} or
 // "x", the message of a throw, in place of "r". A text that Node cannot read is left out.
 import fs from 'node:fs';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 
 const [kindName, out, seedText = 'seed', countText = '4000'] = process.argv.slice(2);
 const { default: kind } = await import(`../../../../../src/kinds/${kindName}/index.js`);

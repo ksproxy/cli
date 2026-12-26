@@ -4,13 +4,13 @@ Recorded from ksproxy 0.32.0 (`e4b0a12`) with Node.js 26.15.1, the version that 
 
 `block.jsonl.gz` holds one call whose answer depends on the clock: the rule `regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)` takes about the 100 ms after which it counts as matching, so a fast run records `null`. When `block.js` is unchanged and only that line differs in a new recording, keep the old file (`git checkout -- rust/answers/block.jsonl.gz`).
 
-One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. Never edit these files. Record them again.
+One file for each module of `src/`: `<module>.jsonl.gz`, a `/` written as `.`. A module is named by the place it had before `src/` was grouped into folders (`log/audit.js` is `audit`, `start/screen/view.js` is `start-screen.view`; `nameOf` in `tools/record.mjs`). Never edit these files. Record them again.
 
 ## What a line holds
 
 | Field | What it is |
 | --- | --- |
-| `m` | the file in `src/` |
+| `m` | the name of the file in `src/`, as above |
 | `f` | the function; `default.decide` is a method of the default export of a kind, `default.tool.auditedDetail` one level deeper. The object that holds it is `this` |
 | `a` | the arguments |
 | `r` or `e` | the value or the error. Compare `e.message` and `e.short` |

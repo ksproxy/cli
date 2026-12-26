@@ -4,9 +4,9 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { auditLogPath, logDir, withProject } from '../../../../src/paths.js';
-import { earlierRows } from '../../../../src/start-screen/history.js';
-import { makeScreen } from '../../../../src/start-screen/index.js';
+import { auditLogPath, logDir, withProject } from '../../../../src/inventory/paths.js';
+import { earlierRows } from '../../../../src/start/screen/history.js';
+import { makeScreen } from '../../../../src/start/screen/index.js';
 
 const stream = () => ({
   isTTY: true, write: () => true, on() {}, off() {},

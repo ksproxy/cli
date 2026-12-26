@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '../../../../../src');
-const access = await import(path.join(src, 'inventory-access.js'));
+const access = await import(path.join(src, 'inventory/inventory-access.js'));
 
 const [mode, count, seed, out] = process.argv.slice(2);
 let state = (Number(seed) % 2147483646) + 1;

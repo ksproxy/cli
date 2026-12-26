@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { marked, markedWith, readerTrace } from '../../../../../src/allowlist.js';
+import { marked, markedWith, readerTrace } from '../../../../../src/rules/allowlist.js';
 import {
   decideRequest, readRequest, requestRefusal, reviewWords, ruleEndings,
 } from '../../../../../src/kinds/engines/http.js';

@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { KINDS } from '../../../../../src/kinds/index.js';
-import { exposedOf, parseExpose } from '../../../../../src/expose.js';
-import { answerCall, callTool } from '../../../../../src/tools.js';
+import { exposedOf, parseExpose } from '../../../../../src/server/expose.js';
+import { answerCall, callTool } from '../../../../../src/server/tools.js';
 import { fake, fakeb } from './kinds.mjs';
 
 KINDS.push(fake, fakeb);

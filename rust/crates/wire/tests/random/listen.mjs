@@ -8,8 +8,8 @@ import {
 } from './random.mjs';
 
 const load = (file) => import(pathToFileURL(path.join(tree, 'src', file)));
-const { startListener } = await load('listen.js');
-const { newToken } = await load('token.js');
+const { startListener } = await load('server/listen.js');
+const { newToken } = await load('server/token.js');
 const { below, one, chance } = dice(20260215);
 const env = { KSPROXY_STATE_DIR: temp('kw-'), PATH: process.env.PATH };
 const token = newToken(env);

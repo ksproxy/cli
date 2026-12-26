@@ -6,7 +6,7 @@ import { dice, pack, tree } from './random.mjs';
 
 const {
   DEFAULT_FORMAT, FIELDS, fitName, makeLogPrinter, parseLogFormat, placesOf,
-} = await import(pathToFileURL(path.join(tree, 'src/log-format.js')));
+} = await import(pathToFileURL(path.join(tree, 'src/log/log-format.js')));
 const { KINDS } = await import(pathToFileURL(path.join(tree, 'src/kinds/index.js')));
 const { below, one, chance } = dice(20260102);
 

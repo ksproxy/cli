@@ -1,8 +1,8 @@
 // The two test kinds of the comparison with Node: one that runs its program in ksproxy mcp and one that is brokered.
 // tests/common/diff_kinds.rs is the same in Rust.
-import { decide } from '../../../../../src/allowlist.js';
-import { tokenizeSshCommand } from '../../../../../src/allowlist.js';
-import { blockRefusal } from '../../../../../src/block.js';
+import { decide } from '../../../../../src/rules/allowlist.js';
+import { tokenizeSshCommand } from '../../../../../src/rules/allowlist.js';
+import { blockRefusal } from '../../../../../src/rules/block.js';
 
 const list = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : []);
 

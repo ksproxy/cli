@@ -8,10 +8,10 @@ import { mutations, RICH } from './mutate.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, '../../../../../src');
-const projects = await import(path.join(src, 'projects.js'));
-const inventory = await import(path.join(src, 'inventory.js'));
+const projects = await import(path.join(src, 'inventory/projects.js'));
+const inventory = await import(path.join(src, 'inventory/inventory.js'));
 const { KINDS } = await import(path.join(src, 'kinds/index.js'));
-const { withProject, sessionDir } = await import(path.join(src, 'paths.js'));
+const { withProject, sessionDir } = await import(path.join(src, 'inventory/paths.js'));
 
 const PORTS = [3000, 3001, 8001, 8002, 15432, 16443, 16444, 16445, 18080, 27017];
 const ODD_PORTS = ['3000', null, 1.5, -1, 0, 1e300, true, [3000]];

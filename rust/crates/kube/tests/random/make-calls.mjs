@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import kind from '../../../../../src/kinds/kubernetes/index.js';
 import { lockWarnings, rejectPaths } from '../../../../../src/kinds/kubernetes/cluster.js';
-import { marked, validateRule } from '../../../../../src/allowlist.js';
+import { marked, validateRule } from '../../../../../src/rules/allowlist.js';
 import { random as seeded, write } from './seeded.mjs';
 import { build } from './world.mjs';
 

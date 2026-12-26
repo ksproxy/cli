@@ -8,7 +8,7 @@ import {
   dice, pack, temp, tree,
 } from './random.mjs';
 
-const token = await import(pathToFileURL(path.join(tree, 'src/token.js')));
+const token = await import(pathToFileURL(path.join(tree, 'src/server/token.js')));
 const {
   next, below, one, chance,
 } = dice(20260101);

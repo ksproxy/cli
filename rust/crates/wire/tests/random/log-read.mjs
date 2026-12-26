@@ -7,8 +7,8 @@ import {
 } from './random.mjs';
 
 const load = (name) => import(pathToFileURL(path.join(tree, 'src', name)));
-const { bare, isCall, lastCallSummary, lineSubjects, logRows } = await load('log-read.js');
-const { DEFAULT_FORMAT, makeLogPrinter } = await load('log-format.js');
+const { bare, isCall, lastCallSummary, lineSubjects, logRows } = await load('log/log-read.js');
+const { DEFAULT_FORMAT, makeLogPrinter } = await load('log/log-format.js');
 const { KINDS } = await load('kinds/index.js');
 const { below, one, chance } = dice(20260103);
 const lines = [];

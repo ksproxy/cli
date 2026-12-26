@@ -1586,18 +1586,18 @@ fn says_glyph(line: &str) -> bool {
 
 // The signs of src/icons.js: each name of ICON_NAMES and its sign.
 fn icons(src: &str) -> std::collections::BTreeMap<String, String> {
-    let text = std::fs::read_to_string(format!("{src}/icons.js")).expect("src/icons.js");
+    let text = std::fs::read_to_string(format!("{src}/kinds/icons.js")).expect("src/kinds/icons.js");
     let part = |from: &str, to: &str| {
         let (_, rest) = text
             .split_once(from)
-            .unwrap_or_else(|| panic!("src/icons.js has no {from}"));
+            .unwrap_or_else(|| panic!("src/kinds/icons.js has no {from}"));
         rest.split_once(to).expect("its end").0.to_owned()
     };
     let first = part("const FIRST = 0x", ";");
     let first = u32::from_str_radix(&first, 16).expect("the first code");
     assert!(
         text.contains("ICON_NAMES.map((name, i) => [name, String.fromCodePoint(FIRST + i)])"),
-        "src/icons.js gives its signs another way"
+        "src/kinds/icons.js gives its signs another way"
     );
     let names = part("export const ICON_NAMES = Object.freeze([", "]");
     let names = names.split(',').map(ksp_base::js::trim).filter(|name| !name.is_empty());
@@ -1631,7 +1631,7 @@ fn the_table_of_logos_holds_just_those_of_src() {
             assert!(declared.insert(label.to_owned(), sign(name)).is_none(), "{label}");
         }
     }
-    let audit = std::fs::read_to_string(format!("{src}/audit.js")).expect("src/audit.js");
+    let audit = std::fs::read_to_string(format!("{src}/log/audit.js")).expect("src/log/audit.js");
     assert!(
         audit.lines().any(|line| line == "export const PORT_GLYPH = ICONS.fwd;"),
         "PORT_GLYPH"
@@ -1647,7 +1647,7 @@ fn the_table_of_logos_holds_just_those_of_src() {
     let mut named: Vec<&String> = icons.values().collect();
     signs.sort();
     named.sort();
-    assert_eq!(signs, named, "each icon of src/icons.js has one label");
+    assert_eq!(signs, named, "each icon of src/kinds/icons.js has one label");
 }
 
 fn field_of_export(file: &str, name: &str) -> String {

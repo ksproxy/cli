@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import kind from '../../../../../src/kinds/redis/index.js';
-import { marked } from '../../../../../src/allowlist.js';
+import { marked } from '../../../../../src/rules/allowlist.js';
 
 // The committed redis-kind.jsonl.gz is made with the seed and count given here: node redis.mjs redis-kind.jsonl.gz
 const [out, seedText = 'seed-1', countText = '5000'] = process.argv.slice(2);

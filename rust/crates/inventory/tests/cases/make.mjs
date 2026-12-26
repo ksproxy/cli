@@ -27,8 +27,8 @@ export function ownKind(definition) { return globalThis.kspOwnKind(madeKind(defi
     return { ...loaded, source };
   },
 });
-const inventory = await import(path.join(src, 'inventory.js'));
-const forwards = await import(path.join(src, 'portforward.js'));
+const inventory = await import(path.join(src, 'inventory/inventory.js'));
+const forwards = await import(path.join(src, 'ports/portforward.js'));
 const { KINDS } = await import(path.join(src, 'kinds/index.js'));
 const { kindsOf } = await import(path.join(src, 'kinds/own.js'));
 

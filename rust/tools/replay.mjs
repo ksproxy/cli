@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-const { enc, errorOf } = globalThis.ksproxyRecord;
+const { enc, errorOf, nameOf } = globalThis.ksproxyRecord;
 const again = process.argv[2] === '--again';
 const [tree, from, to = from] = process.argv.slice(again ? 3 : 2);
 // Half of a surrogate pair: JavaScript text can hold it, Rust text cannot.
@@ -33,8 +33,11 @@ function dec(v) {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]));
 }
 
-const load = (m) => import(pathToFileURL(path.join(tree, 'src', m)).href);
-const marking = fs.existsSync(path.join(tree, 'src', 'allowlist.js')) ? (await load('allowlist.js')).marked : undefined;
+// The file of src/ whose answers are named m: the reverse of nameOf in record.mjs.
+const scripts = fs.readdirSync(path.join(tree, 'src'), { recursive: true }).filter((rel) => rel.endsWith('.js'));
+const places = new Map(scripts.filter((rel) => !rel.startsWith(`web${path.sep}page`)).map((rel) => [nameOf(rel), rel]));
+const load = (m) => import(pathToFileURL(path.join(tree, 'src', places.get(m) ?? m)).href);
+const marking = places.has('allowlist.js') ? (await load('allowlist.js')).marked : undefined;
 
 // Whether the call of this line gives its answer, and leaves its arguments as they were left, when run through wrap.
 function holds(module, { f, a, r, e, after }, wrap) {

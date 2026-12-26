@@ -4,8 +4,8 @@
 import { KINDS } from '../../../../../src/kinds/index.js';
 import echo from '../../../../../test/fixtures/kind-echo.js';
 import live from '../../../../../test/fixtures/kind-live.js';
-import { openList } from '../../../../../src/started.js';
+import { openList } from '../../../../../src/start/started.js';
 
 KINDS.push(echo, live);
 openList(process.env, process);
-(await import('../../../../../src/cli.js')).runCli(process.argv.slice(2));
+(await import('../../../../../src/cli/cli.js')).runCli(process.argv.slice(2));
