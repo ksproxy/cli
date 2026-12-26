@@ -180,6 +180,8 @@ impl World {
             ("PATH", std::env::var("PATH").unwrap_or_default()),
             ("KSPROXY_CONFIG_DIR", at("c")),
             ("KSPROXY_STATE_DIR", at("s")),
+            // No keychain of this machine: a Mac has `security` under any HOME.
+            ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
             ("KSPROXY_SSH", ssh),
             ("KSPROXY_FAKE_LOG", at("ssh.log")),
             // So that the texts of the screen are whole.

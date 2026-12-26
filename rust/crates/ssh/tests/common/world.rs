@@ -297,6 +297,22 @@ pub async fn until(what: &str, holds: impl Fn() -> bool) {
 }
 
 /// The stand-in of ssh in a folder of its own, with the settings of a test (fake-ssh.sh says what each does).
+// macOS takes the variables of its loader, DYLD_*, away from a protected program such as /bin/sh, which the stand-ins
+// are, and cargo sets one for every test. So the tests give ssh none, and compare the same on every system.
+fn without_dyld(env: &mut Env) {
+    env.retain(|name, _| !name.starts_with("DYLD_"));
+}
+
+#[test]
+fn the_variables_of_the_loader_are_left_out() {
+    let mut env: Env = ["DYLD_FALLBACK_LIBRARY_PATH", "DYLD_X", "PATH", "LD_LIBRARY_PATH"]
+        .map(|name| (name.to_owned(), "x".to_owned()))
+        .into_iter()
+        .collect();
+    without_dyld(&mut env);
+    assert_eq!(env.keys().collect::<Vec<_>>(), ["LD_LIBRARY_PATH", "PATH"]);
+}
+
 pub struct Fake {
     pub dir: Scratch,
     pub env: Env,
@@ -308,6 +324,7 @@ impl Fake {
         let dir = Scratch::new();
         let ssh = dir.script("ssh", include_str!("fake-ssh.sh"));
         let mut env = Env::from_process();
+        without_dyld(&mut env);
         env.insert("KSPROXY_SSH".into(), ssh);
         let mut fake = Fake {
             socket: dir.at("ssh-web1"),

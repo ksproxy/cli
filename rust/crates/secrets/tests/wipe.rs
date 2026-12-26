@@ -50,6 +50,8 @@ async fn no_copy_of_the_passphrase_stays_after_the_store_is_made_or_opened() {
     let env: Env = [
         ("HOME", folder.clone()),
         ("KSPROXY_STATE_DIR", format!("{folder}/state")),
+        // No keychain of this machine: a Mac has `security` under any HOME.
+        ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
         // No keychain program: the store gets a passphrase.
         ("PATH", folder.clone()),
     ]

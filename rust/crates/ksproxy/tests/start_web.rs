@@ -334,6 +334,7 @@ mod with_the_store {
             ("KSPROXY_FAKE_SSH_ASK_PASSWORD", "zzmarker-password".to_owned()),
             ("KSPROXY_HEALTH_MS", "600000".to_owned()),
             ("KSPROXY_SECRET_TOOL", format!("{fixtures}/fake-secret-tool.js")),
+            ("KSPROXY_SECURITY", format!("{fixtures}/fake-security.js")),
             ("FAKE_KEYCHAIN_FILE", format!("{}/keychain.json", world.folder)),
             ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus".to_owned()),
         ] {

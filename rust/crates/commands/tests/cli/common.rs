@@ -166,6 +166,8 @@ impl World {
         env.insert("PATH".into(), std::env::var("PATH").unwrap());
         env.insert("KSPROXY_CONFIG_DIR".into(), format!("{base}/cfg"));
         env.insert("KSPROXY_STATE_DIR".into(), format!("{base}/st"));
+        // No keychain of this machine: a Mac has `security` under any HOME.
+        env.insert("KSPROXY_SECURITY".into(), "/nonexistent/security".into());
         env.insert(
             "KSPROXY_SSH".into(),
             concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli/fake-ssh.sh").into(),

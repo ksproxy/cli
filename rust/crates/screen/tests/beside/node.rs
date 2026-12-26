@@ -28,10 +28,23 @@ fn usable(node: &str) -> Option<String> {
     (version.starts_with("v24.") || version.starts_with("v26.")).then_some(version)
 }
 
+// The first of the variables that names something. An empty one is as unset: `A=x B="$A" command` leaves B empty.
+fn named<'n>(names: &[&'n str], read: impl Fn(&str) -> Option<String>) -> Option<(&'n str, String)> {
+    let set = |name: &&'n str| Some((*name, read(name).filter(|value| !value.is_empty())?));
+    names.iter().find_map(set)
+}
+
+#[test]
+fn an_empty_variable_names_no_node() {
+    let read = |name: &str| (name != "C").then(|| if name == "A" { String::new() } else { "node".to_owned() });
+    assert_eq!(named(&["A", "B"], read), Some(("B", "node".to_owned())));
+    assert_eq!(named(&["A", "C"], read), None);
+}
+
 /// The Node to compare with, or None: there is no Node 24 or 26, or no `source` of the Node version. Panics when a
 /// variable names one that cannot be compared with: another one would be taken in its place.
 pub fn chosen(names: &[&str], source: &str) -> Option<String> {
-    let named = names.iter().find_map(|name| Some((name, std::env::var(name).ok()?)));
+    let named = named(names, |name| std::env::var(name).ok());
     let found = match named {
         Some((name, node)) => {
             let version = usable(&node).unwrap_or_else(|| panic!("{name}={node} is no Node 24 or 26"));

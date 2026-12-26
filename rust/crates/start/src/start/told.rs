@@ -254,6 +254,7 @@ impl World {
             ("KSPROXY_STATE_DIR", world.at("s")),
             ("KSPROXY_HEALTH_MS", "600000".to_owned()),
             ("KSPROXY_SECRET_TOOL", format!("{fixtures}/fake-secret-tool.js")),
+            ("KSPROXY_SECURITY", format!("{fixtures}/fake-security.js")),
             ("FAKE_KEYCHAIN_FILE", world.at("keychain-items.json")),
         ];
         world.env = own

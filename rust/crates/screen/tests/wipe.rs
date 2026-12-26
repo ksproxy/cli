@@ -168,6 +168,8 @@ async fn no_copy_of_a_pasted_secret_stays_after_its_question() {
     let env: Env = [
         ("HOME", folder.clone()),
         ("KSPROXY_STATE_DIR", format!("{folder}/state")),
+        // No keychain of this machine: a Mac has `security` under any HOME.
+        ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
         ("PATH", folder.clone()),
         ("NO_COLOR", "1".to_owned()),
     ]

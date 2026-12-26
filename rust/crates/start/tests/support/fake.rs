@@ -54,6 +54,8 @@ impl Folder {
             // The folders of ksproxy itself: HOME of a test moves neither.
             ("KSPROXY_CONFIG_DIR", self.at("c")),
             ("KSPROXY_STATE_DIR", self.at("s")),
+            // No keychain of this machine: a Mac has `security` under any HOME.
+            ("KSPROXY_SECURITY", "/nonexistent/security".to_owned()),
         ];
         own.into_iter().map(|(name, value)| (name.to_owned(), value)).collect()
     }
