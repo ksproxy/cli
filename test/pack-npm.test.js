@@ -77,5 +77,5 @@ test('a platform whose file is missing stops the packing', () => {
 test('the Node package does not change: it names no optional package and holds nothing of npm/', () => {
   assert.equal(root.optionalDependencies, undefined);
   assert.deepEqual(root.files, ['bin', 'src', 'README.md', 'LICENSE', 'CHANGELOG.md']);
-  assert.match(read(ROOT, 'bin', 'ksproxy.js'), /src\/entry\.js/);
+  assert.match(read(ROOT, 'bin', 'ksproxy.js'), /src\/cli\/entry\.js/);
 });
