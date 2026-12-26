@@ -157,7 +157,8 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 impl World {
     pub fn new() -> World {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let dir = format!("/tmp/ksc-{}-{count}", tmp_names::tag());
+        // Short: a socket below it has 83 bytes, also on a Mac, where /tmp is /private/tmp.
+        let dir = format!("/tmp/k{}-{count}", tmp_names::tag());
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir(&dir).unwrap();
         let base = std::fs::canonicalize(&dir).unwrap().to_str().unwrap().to_owned();
