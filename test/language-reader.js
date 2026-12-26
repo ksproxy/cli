@@ -16,7 +16,7 @@ const AFTER_BLOCK = /\}\s*$/;
 // The code before a "(" of which the ")" is followed by a statement.
 const CONTROL = new RegExp(String.raw`${NOT_NAMED}(if|while|with|for( await)?)\s*$`, 'u');
 // "of" starts no division in the head of a for: after a name, or after the names it takes apart.
-const AFTER_OF = /[\p{ID_Continue}$\]}]\s+of\s*$/u;
+const AFTER_OF = /([\p{ID_Continue}$]\s+|[\]}]\s*)of\s*$/u;
 // "++" and "--" are followed by a division, though "+" and "-" are not.
 const AFTER_STEP = /(\+\+|--)\s*$/;
 // The code before a text that is compared with another one, so it is what another program says.
@@ -113,7 +113,11 @@ export function literals(code, file = 'source') {
     const parens = [];
     while (i < source.length) {
       const sign = source[i];
-      if (sign === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) comment();
+      if (sign === '/' && (source[i + 1] === '/' || source[i + 1] === '*')) {
+        comment();
+        // A comment keeps the words around it apart, as a space does.
+        if (!before.endsWith(' ')) before += ' ';
+      }
       else if (sign === '\'' || sign === '"' || sign === '`') {
         literal(sign);
         before = 'x';

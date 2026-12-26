@@ -114,6 +114,18 @@ test('U+2028 and U+2029 end a line, so they end a "//" comment', () => {
   }
 });
 
+test('"of" right after "]" or "}" in the head of a for starts no division', () => {
+  for (const code of ['for (const [k]of', 'for (const {k}of']) {
+    assert.deepEqual(texts(`${code}/'a b'/.x) say('after it');`), ['after it'], code);
+  }
+});
+
+test('a comment keeps the two words around it apart', () => {
+  for (const code of ['for (const m/* c */of /it\'s/.x)', 'else/* c */return /it\'s/.x;', 'a/**/in/it\'s/.x;']) {
+    assert.deepEqual(texts(`${code} say('after it');`), ['after it'], code);
+  }
+});
+
 test('a wrong read is loud: the reader throws with the file and the line', () => {
   const broken = [
     'x = {} / 2; s(\'is not allowed\'); y = 4 / 2;', // a "/" after "}" is not read
