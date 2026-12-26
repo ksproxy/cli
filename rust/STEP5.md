@@ -50,9 +50,10 @@ folders of `src/` and the word test). Sources: `plans/10-rust-state.md` on `hand
 ## C. Release, in this order
 
 1. [yes] Push `rust-trunk-033` to `rust`; CI on Linux and `e2e` with the Rust program.
-2. [yes] The macOS run: `git push origin rust:rust-mac-check`. Not proven on a real Mac until then: `file_limits`,
-   the key of the web page under the sandbox, the ssh question helper. Then the owner's own try on the Mac. Also never
-   checked: real `cqlsh`, `sqlcmd`, `sqlplus` and their servers, IPv6, the arm64 build.
+2. [yes] The macOS run on GitHub: `git push origin rust:rust-mac-check`. It has not run. Not proven by a Mac test run
+   until then: `file_limits`, the key of the web page under the sandbox, the ssh question helper. The owner's own try
+   on the Mac is done (2026-12-26, by the owner's word, as the main session passed it on: "I built and use it"). Also
+   never checked: real `cqlsh`, `sqlcmd`, `sqlplus` and their servers, IPv6, the arm64 build.
 3. [yes] npm, by hand: a first publish of the four platform package names, and the trusted publisher on each.
 4. [yes] An alpha first: version in `package.json` and `rust/Cargo.toml` (they must match), tag on the branch, the
    `release-rust` workflow (it never ran). Build with `AWS_LC_SYS_USE_SYSTEM=0`; no profile sets `panic = "abort"`.
