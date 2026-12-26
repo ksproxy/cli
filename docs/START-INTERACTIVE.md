@@ -287,7 +287,7 @@ The log starts with the rows of this run. `h` puts the rows of earlier runs abov
 | `Other machines` | The command that serves targets to another machine. Run it in a second terminal: [network access](NETWORK-ACCESS.md). |
 
 - **Other machines** names the projects of this start: `--all`, `--project shop --all` or `--all-projects --all`.
-- **Without `--view`** the web page says `none (start with --view)`. Once the web page has ended by itself, it says `ended`.
+- **Without `--view`** the web page says `none (start with --view)`. Once the web page stopped by itself, it says `ended`.
 - **No token is in this box.** `ksproxy expose` shows the token in its own terminal.
 - **`a` or `esc`** closes it. The log goes on behind it. A question hides it until you answer.
 - **Long lines** are never wrapped, so that you can copy a command or an address whole. The box is 100 columns wide, or wider when a line needs it, up to the width of the window. A line that still does not fit is cut with `…`.

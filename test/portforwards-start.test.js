@@ -165,7 +165,7 @@ test('a redis target through a new cluster opens it for the port forwards only; 
     const err = () => run.proc.stderr.text;
     assert.match(err(), rowRe('rds', 'UP', 'cache', '2 rules'));
     assert.doesNotMatch(err(), /SKIPPED|kube +|move the service/);
-    assert.deepEqual(openingsOf(w.auditLog, 'cache').map((text) => text.split(', ').at(-1)), ['through portforward cache-new']);
+    assert.deepEqual(openingsOf(w.auditLog, 'cache').map((text) => text.split(', ').at(-1)), ['through the port forward cache-new']);
     const answer = await callTool('redis_command', { target: 'cache', command: 'get k1' }, w.agentEnv);
     assert.deepEqual(answer, { text: 'exit code: 0\n--- stdout ---\n"value-of-k1"', isError: false });
     const texts = [

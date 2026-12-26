@@ -307,7 +307,7 @@ test('expiryWarning in the last 30 days only, and not for a revoked or expired t
   newToken(env, T0);
   const { record } = tokenState(env, T0);
   const left = (ms) => at(TOKEN_DAYS * DAY - ms);
-  const text = 'the token expires on 2027-11-22; type new-token to replace it';
+  const text = 'the token expires on 2027-11-22; type new-token to replace the token';
   assert.equal(expiryWarning(record, left(31 * DAY)), null);
   assert.equal(expiryWarning(record, left(30 * DAY + 1)), null);
   assert.equal(expiryWarning(record, left(30 * DAY)), text);

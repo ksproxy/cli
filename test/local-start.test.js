@@ -23,7 +23,7 @@ test('--local opens a folder, records it in the session with the absolute PATH e
   const err = run.proc.stderr.text;
   assert.deepEqual(openingsOf(world.auditLog, 'infra'), [world.proj]);
   assert.match(err, rowRe('loc', 'UP', 'infra', 'a repo +2 rules'));
-  assert.match(run.proc.stdout.text, /READY +1 targets, pid \d+/);
+  assert.match(run.proc.stdout.text, /READY +1 target, pid \d+/);
 
   const session = sessionOf(world);
   assert.deepEqual(session.targets, [{
@@ -207,7 +207,7 @@ test('an empty allowlist is warned about before the folder opens', async () => {
   const world = await makeWorld({ ssh: [], local: [{ allow: [] }] });
   const run = launch(world, { local: ['infra'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('loc', 'WARN', 'infra', 'allowlist is empty, every command will be refused'));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'WARN', 'infra', 'the allowlist for this target is empty, so every call is refused'));
   assert.match(run.proc.stderr.text, rowRe('loc', 'UP', 'infra', 'a repo +no rules'));
   assert.equal(await stopWith(run), 0);
 });
@@ -236,7 +236,7 @@ test('--local names are checked against the inventory', async () => {
 
   run = launch(world, { local: [] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `nothing selected\n`);
+  assert.equal(run.proc.stderr.text, `nothing chosen\n`);
 });
 
 test('without a terminal and without a selection start names --local too', async () => {

@@ -239,7 +239,7 @@ test('nothing is written once a stop began: a stop while the session is written 
 // The reconnect of one target: the control socket of start, s/ctl-sock, takes { "reconnect": NAME } and answers with
 // messages, then the end.
 
-const C12 = 'the owner asked to connect this target again';
+const C12 = 'you asked to connect this target again';
 const C13 = 'this target is being connected again by the owner; try again in a moment';
 const C17 = 'reconnect is off: the control socket could not be opened';
 const AGN_DOWN = 'agn target is down';
@@ -385,7 +385,7 @@ test('reconnect: a name that is not selected is refused, and nothing is opened o
   await readyAll(run, w);
   assert.deepEqual(sessionOf(w).selected.map((t) => t.name), ['web1', 'a1']);
   for (const name of ['a2', 'zz', 'constructor']) {
-    assert.deepEqual(await reconnect(w, name), { messages: [{ error: `${name} is not part of the running session` }], result: { end: 1 } });
+    assert.deepEqual(await reconnect(w, name), { messages: [{ error: `"${name}" is not part of the running session` }], result: { end: 1 } });
   }
   assert.deepEqual(againControl.opened.map((o) => o.name), ['a1']);
   assert.deepEqual(againControl.closed, []);
@@ -462,7 +462,7 @@ test('a second reconnect of the same target is refused; a reconnect of another t
   againControl.slow.add('a1');
   const first = reconnect(w, 'a1');
   await openWaits('a1');
-  assert.deepEqual(await reconnect(w, 'a1'), { messages: [{ error: 'a1 is being connected again already' }], result: { end: 1 } });
+  assert.deepEqual(await reconnect(w, 'a1'), { messages: [{ error: '"a1" is already being connected again' }], result: { end: 1 } });
   assert.deepEqual(await reconnect(w, 'a2'), { messages: [{ line: 'agn a2 UP' }], result: { end: 0 } });
   assert.deepEqual(sessionOf(w).targets.map((t) => [t.name, t.state]), [['web1', 'up'], ['a1', 'connecting'], ['a2', 'up']]);
   againControl.letOpen();
@@ -718,7 +718,7 @@ test('the result line is clipped: a reason of 5000 characters gives a line of at
 
 // A step of the reconnect that throws, which is not a failed open: the slot ends skipped, every entry is closed, one
 // result line with C21, and the text of the error is shown nowhere.
-const C21 = 'the reconnect failed inside start';
+const C21 = 'the reconnect failed inside ksproxy start';
 
 // What every row of a failed step leaves: the answer, the SKIPPED line and entry, a call that finds the target not
 // open, no text of the error, a later reconnect that ends UP (so not C6), and every entry closed at the stop.

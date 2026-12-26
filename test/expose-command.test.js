@@ -502,7 +502,7 @@ test('the expiry warning: at the start and on each tick of host.limits.warnMs', 
   const day = 24 * 60 * 60 * 1000;
   newToken(w.env, new Date(Date.now() - 350 * day));
   const served = await exposeOf(w, ['staging'], { limits: { warnMs: 20 } });
-  const warning = /^\[listen\] the token expires on \d{4}-\d\d-\d\d; type new-token to replace it$/gm;
+  const warning = /^\[listen\] the token expires on \d{4}-\d\d-\d\d; type new-token to replace the token$/gm;
   await waitFor(() => (served.proc.stdout.text.match(warning) ?? []).length >= 3, 5000, 'three warnings');
   assert.equal(await stop(served), 0);
 });
@@ -563,7 +563,7 @@ test('expose: a target or a project that does not exist is said as start says it
   assert.deepEqual(await both(['--ssh', 'nope']), [1, 'unknown ssh target "nope"; known ssh targets: web1, db1\n']);
   assert.deepEqual(await both(['--local', 'infra', '--ssh', 'web1,nope']), [1, 'unknown ssh target "nope"; known ssh targets: web1, db1\n']);
   assert.deepEqual(await both(['--project', 'staging', '--local', 'infra']), [1, 'unknown local target "infra"; known local targets: none\n']);
-  assert.deepEqual(await both(['--ssh=']), [1, 'nothing selected\n']);
+  assert.deepEqual(await both(['--ssh=']), [1, 'nothing chosen\n']);
   const missing = path.join(w.env[CONFIG_KEY], 'projects', 'nope.json');
   const gone = [1, `inventory not found: ${missing}; run: ksproxy init --project nope\n`];
   assert.deepEqual(await both(['--project', 'nope', '--all']), gone);

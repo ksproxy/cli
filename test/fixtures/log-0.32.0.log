@@ -1,0 +1,8 @@
+{"ts":"2026-12-25T10:00:01.000Z","event":"target_opening","kind":"ssh","target":"web1","message":"deploy@web1.example.com:22, through bastion1.example.com"}
+{"ts":"2026-12-25T10:00:02.000Z","event":"target_warn","kind":"ssh","target":"web1","message":"allowlist is empty, every command will be refused"}
+{"ts":"2026-12-25T10:00:03.000Z","event":"session_start","pid":100,"targets":[{"kind":"ssh","name":"web1","state":"up"}],"message":"1 targets, pid 100"}
+{"ts":"2026-12-25T10:00:04.000Z","event":"call","callId":"0123456789abcdef","tool":"ssh_exec","target":"web1","command":"uptime","decision":"allowed","exitCode":0,"durationMs":100,"review":{"reason":"only reads"}}
+{"ts":"2026-12-25T10:00:05.000Z","event":"target_reconnect","kind":"ssh","target":"web1","message":"the owner asked to connect this target again"}
+{"ts":"2026-12-25T10:00:06.000Z","event":"target_down","kind":"ssh","target":"web1","message":"the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again"}
+{"ts":"2026-12-25T10:00:07.000Z","event":"session_closing","message":"terminated"}
+{"ts":"2026-12-25T10:00:08.000Z","event":"session_end","ok":1,"failed":0,"denied":0,"message":"1 calls: 1 ok, 0 failed, 0 denied"}

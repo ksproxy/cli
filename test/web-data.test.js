@@ -694,12 +694,12 @@ test('sessionView: after a target_reconnect the session file counts again once i
     ready(ago(120000)),
     lineOf('target_down', 'web1', ago(100000), 'connection lost'),
     // web1: the WARN line of the open replaced UP, so only the file says it is up.
-    lineOf('target_reconnect', 'web1', iso(reconnectAt), 'the owner asked to connect this target again'),
+    lineOf('target_reconnect', 'web1', iso(reconnectAt), 'you asked to connect this target again'),
     lineOf('target_opening', 'web1', iso(reconnectAt + 100)), lineOf('target_warn', 'web1', iso(reconnectAt + 200), 'a warning'),
     // db1: up after its reconnect. app1: the reconnect failed.
     lineOf('target_reconnect', 'db1', iso(reconnectAt)), lineOf('target_up', 'db1', iso(reconnectAt + 300)),
     lineOf('target_reconnect', 'app1', iso(reconnectAt)),
-    lineOf('target_skipped', 'app1', iso(reconnectAt + 400), 'the reconnect failed inside start'),
+    lineOf('target_skipped', 'app1', iso(reconnectAt + 400), 'the reconnect failed inside ksproxy start'),
   ]);
   const file = writeSessionFile(env, 'shop', liveSession([record('web1'), record('db1')], {
     selected: [{ kind: 'ssh', name: 'web1' }, { kind: 'ssh', name: 'db1' }, { kind: 'ssh', name: 'app1' }],

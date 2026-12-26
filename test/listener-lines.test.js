@@ -94,7 +94,7 @@ test('a typed line: empty, another word, new-token, without a terminal, and a to
   fs.mkdirSync(tokenPath(env));
   const broken = lines(env);
   broken.made.typed(BOUND)('new-token');
-  assert.match(broken.complained[0], /^\[listen\] cannot make a new token: /);
+  assert.match(broken.complained[0], /^\[listen\] could not make a new token: /);
   assert.deepEqual(complained, []);
 });
 
@@ -123,7 +123,7 @@ test('the expiry warning: at the start and on each tick, none without a token', 
   await new Promise((resolve) => { setTimeout(resolve, 40); });
   clearInterval(timer);
   assert.ok(shown.length >= 2);
-  assert.equal(shown[0], '[listen] the token expires on 2026-11-24; type new-token to replace it');
+  assert.equal(shown[0], '[listen] the token expires on 2026-11-24; type new-token to replace the token');
 });
 
 test('checkListen: the address, the TLS files, the other listener and the token, in this order', () => {

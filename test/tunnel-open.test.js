@@ -76,7 +76,7 @@ test('routeText names the first server and the number of jumps', () => {
   assert.equal(routeText(JUMPED), 'through bastion1, then 1 jump');
   assert.equal(routeText({ host: 'web1.example.com', jumps: ['ssh a@b', 'ssh c@d'] }), 'through web1.example.com, then 2 jumps');
   assert.equal(TUNNEL_STEP_MS, 10000);
-  assert.equal(tunnelGoneText('web1'), 'the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again');
+  assert.equal(tunnelGoneText('web1'), 'the shared connection of its tunnel does not answer; if it stays down, run ksproxy reconnect web1 or ksproxy start again');
 });
 
 test('routesOf gives the route of each selected target that has one, in the order start opens them', () => {
@@ -207,10 +207,10 @@ test('tunnelTo: a refusal, a throw, another shape and a broken address each skip
   steer.to = (target, secrets) => {
     throw new Error(`broke with ${secrets.TVS_TOKEN}`);
   };
-  assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the address of the service could not be found' });
+  assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the address of the server could not be found' });
   for (const shape of [5432, null, undefined, { error: 5 }, ['svc.example.com:5432']]) {
     steer.to = () => shape;
-    assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the address of the service could not be found' });
+    assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the address of the server could not be found' });
   }
   steer.to = () => '/run/svc.sock';
   assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the service address must be host:port or [IPv6]:port' });
@@ -288,7 +288,7 @@ test('a new server of a port forward: its failure and a shared connection that n
     },
   };
   const made = await opening(gone, TARGET(streamKind), { ...ROUTE, forward: 'orders' }, s);
-  assert.deepEqual(made, { skipped: 'the route failed: the route of portforward orders does not answer' });
+  assert.deepEqual(made, { skipped: 'the route failed: the route of the port forward "orders" does not answer' });
   assert.doesNotMatch(JSON.stringify(made), /bastion/);
   await s.masters.closeAll();
 });
@@ -356,7 +356,7 @@ test('a trial that fails through a route that works is a failure of the service'
   for (const kind of [streamKind, listenerKind]) {
     const s = setup();
     const made = await opening(kind, TARGET(kind), ROUTE, s);
-    assert.deepEqual(made, { skipped: 'the service did not answer through the tunnel: no answer to PING' });
+    assert.deepEqual(made, { skipped: 'the server did not answer through the tunnel: no answer to PING' });
     await noChildLeft(s.env);
     await s.masters.closeAll();
   }
@@ -375,7 +375,7 @@ test('a doctor hook that throws, gives another shape, or does not finish in time
   ];
   for (const [doctor, detail] of cases) {
     const made = await opening({ ...base, doctor }, t, ROUTE, s);
-    assert.deepEqual(made, { skipped: `the service did not answer through the tunnel: ${detail}` });
+    assert.deepEqual(made, { skipped: `the server did not answer through the tunnel: ${detail}` });
   }
   // The time limit: the step for the first server and for each jump, and one step more.
   let seen = null;
@@ -386,7 +386,7 @@ test('a doctor hook that throws, gives another shape, or does not finish in time
       return new Promise((resolve) => { signal.addEventListener('abort', () => resolve({ ok: true, detail: 'late' })); });
     },
   };
-  assert.deepEqual(await opening(slow, t, JUMPED, s, { stepMs: 10 }), { skipped: 'the service did not answer through the tunnel: the check did not finish within 0.03 seconds' });
+  assert.deepEqual(await opening(slow, t, JUMPED, s, { stepMs: 10 }), { skipped: 'the server did not answer through the tunnel: the check timed out after 0.03 seconds' });
   assert.equal(seen, 30);
   // A kind without a doctor hook has no trial.
   const none = { ...base };
@@ -444,7 +444,7 @@ test('a stop that comes while a failed trial waits for its reason gives late, an
 test('a way out counts only when it and the reason are texts that are not empty', async () => {
   const s = setup();
   const t = TARGET(streamKind);
-  const silent = 'the service did not answer through the tunnel: ';
+  const silent = 'the server did not answer through the tunnel: ';
   const cases = [
     [{ ok: false, detail: 'reason-1', wayOut: 'way-out-1' }, { skipped: 'reason-1', wayOut: 'way-out-1' }],
     [{ ok: false, detail: 'reason-1', wayOut: '' }, { skipped: `${silent}reason-1` }],

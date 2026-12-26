@@ -7,6 +7,7 @@ import {
   bornOf, commandLine, holdsSocket, isLive, isProxyCommand, machineMark, pidAlive, pidGone, processStartTime, psEnv,
 } from '../server/session.js';
 import { sanitizeForTerminal } from '../cli/text.js';
+import { sayText } from '../texts/say.js';
 
 // The programs that this ksproxy started, so that none stays when it ends. While a program runs, it is in the list of
 // this process, one file started/PID-RANDOM.json in the root state folder, and endListed kills what is still in it when
@@ -289,7 +290,7 @@ function remove(file) {
   }
 }
 
-const named = ({ name, pid }) => `${sanitizeForTerminal(name)} (pid ${pid})`;
+const named = ({ name, pid }) => sayText('program', { name: sanitizeForTerminal(name), pid });
 
 // One look at the lists: those of a ksproxy that is gone are taken over, their programs ended at the same time, and the
 // new lists removed. A program that two lists name, as a clean-up that was killed while it took one over leaves them, is
@@ -322,10 +323,10 @@ async function endEach(env, pid, { graceMs = 2000 } = {}) {
   const stopped = results.filter((result) => result.sent).map(({ program }) => named({ name: program.program, pid: program.pid }));
   const lines = [];
   if (stopped.length > 0) {
-    lines.push(`ended ${stopped.length} ${stopped.length === 1 ? 'program' : 'programs'} that an earlier run left: ${stopped.join(', ')}`);
+    lines.push(sayText('programsStopped', { n: stopped.length, programs: stopped.join(', ') }));
   }
   for (const { helpers } of results) {
-    if (helpers.length > 0) lines.push(`WARN a helper of an earlier run may still run: ${helpers.map(named).join(', ')}`);
+    if (helpers.length > 0) lines.push(sayText('helperMayRun', { programs: helpers.map(named).join(', ') }));
   }
   return lines;
 }

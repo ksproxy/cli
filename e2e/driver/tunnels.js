@@ -149,16 +149,16 @@ export const SKIPPED = [
   ['pg', 'pg-nofwd', ...REFUSED_CHANNEL],
   ['rds', 'rds-nofwd', ...REFUSED_CHANNEL],
   ['pg', 'pg-badkey', 'the route failed: ... Permission denied (publickey)', 'the route failed: [^\\n]*Permission denied \\(publickey\\)[^\\n]*'],
-  ['http', 'gf-alias', 'the service did not answer through the tunnel: ... ERR_TLS_CERT_ALTNAME_INVALID',
-    'the service did not answer through the tunnel: [^\\n]*ERR_TLS_CERT_ALTNAME_INVALID[^\\n]*'],
+  ['http', 'gf-alias', 'the server did not answer through the tunnel: ... ERR_TLS_CERT_ALTNAME_INVALID',
+    'the server did not answer through the tunnel: [^\\n]*ERR_TLS_CERT_ALTNAME_INVALID[^\\n]*'],
   // docs/TUNNELS.md, without jumps: permitopen= lets the key of fwd open grafana:443 only.
   ['http', 'gf-fwd80', ...REFUSED_CHANNEL],
   // docs/TUNNELS.md, with jumps: the forced command wins. web1 runs the jump to app1 and -W grafana:443 whatever the
   // route of mq-forced says, so its stream reaches grafana, whose certificate is not valid for the name mq.
   // The check of a rabbitmq target names the reason of the failed TLS handshake; mq-tunnel, with the same jump and
   // address through web1, opens.
-  ['mq', 'mq-forced', "the service did not answer through the tunnel: could not connect: the server's certificate is for another host name (it reached grafana:443)",
-    "the service did not answer through the tunnel: could not connect: the server's certificate is for another host name"],
+  ['mq', 'mq-forced', "the server did not answer through the tunnel: could not connect: the server's certificate is for another host name (it reached grafana:443)",
+    "the server did not answer through the tunnel: could not connect: the server's certificate is for another host name"],
 ];
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -373,7 +373,7 @@ test('an earlier OPENING row never says where the target leads: not in the row, 
 const HOST = 'bastion1.example.com';
 const NAMING = [
   ['target_skipped', `the route failed: the shared connection to deploy@${HOST} does not answer`],
-  ['target_down', `the shared connection to ${HOST} does not answer: if it stays down, run ksproxy reconnect db1 or ksproxy start again`],
+  ['target_down', `the shared connection to ${HOST} does not answer; if it stays down, run ksproxy reconnect db1 or ksproxy start again`],
   ['target_warn', `tls: anyone on the way to ${HOST} can read them`],
   ['target_review', `reviewer on ${HOST}`],
   ['target_recovered', `${HOST} answers again`],
@@ -407,11 +407,11 @@ test('an earlier row keeps the text of READY, CLOSED and EXPOSED, and the descri
   const entry = (event, message, more = {}) => ({
     ts: at(22, 10, 0, 0), event, kind: 'mcp', target: 'docs', message, ...more,
   });
-  w.log([entry('session_start', '2 targets, pid 7'), entry('session_end', '1 calls: 1 ok'), entry('session_exposed', '1 target on 192.0.2.1:8080'), entry('session_unexposed', 'no longer exposed on 192.0.2.1:8080'), entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
+  w.log([entry('session_start', '2 targets, pid 7'), entry('session_end', '1 call: 1 ok'), entry('session_exposed', '1 target on 192.0.2.1:8080'), entry('session_unexposed', 'no longer exposed on 192.0.2.1:8080'), entry('target_up', undefined, { description: 'Docs', count: '1 of 2 tools' })]);
   w.open();
   w.key('h');
   const rows = w.logRows().join('\n');
-  for (const text of ['2 targets, pid 7', '1 calls: 1 ok', '1 target on 192.0.2.1:8080', 'no longer exposed on 192.0.2.1:8080']) assert.ok(rows.includes(text), rows);
+  for (const text of ['2 targets, pid 7', '1 call: 1 ok', '1 target on 192.0.2.1:8080', 'no longer exposed on 192.0.2.1:8080']) assert.ok(rows.includes(text), rows);
   assert.ok(w.logRows().some((line) => /UP +Docs, 1 of 2 tools$/.test(line)), rows);
   // Without -v the row ends after UP, and the box says the rest.
   const plain = world();

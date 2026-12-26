@@ -190,7 +190,7 @@ test('the leftovers of a ksproxy that is gone are ended, and said in one line; t
   const two = await sleeper({ ignore: true });
   leftover(env, [entry(one), entry(two, { program: 'a\u001bb' })]);
   const lines = await endLeftovers(env, process.pid, { graceMs: 300 });
-  assert.deepEqual(lines, [`ended 2 programs that an earlier run left: node (pid ${one}), a\\u001bb (pid ${two})`]);
+  assert.deepEqual(lines, [`stopped 2 programs that an earlier run left: node (pid ${one}), a\\u001bb (pid ${two})`]);
   await gone(one);
   await gone(two);
   assert.deepEqual(files(env), []);
@@ -211,7 +211,7 @@ test('a kubectl proxy of a plain start and a shared ssh connection get the signa
     entry(notMaster, { program: 'ssh', group: false, socket }),
   ]);
   assert.deepEqual(await endLeftovers(env, process.pid), [
-    `ended 2 programs that an earlier run left: kubectl (pid ${proxy}), ssh (pid ${master})`,
+    `stopped 2 programs that an earlier run left: kubectl (pid ${proxy}), ssh (pid ${master})`,
   ]);
   await gone(proxy);
   await gone(master);
@@ -286,7 +286,7 @@ c.stdout.once('data', () => process.stdout.write(String(c.pid))); setTimeout(() 
   leftover(env, [entry(leader.pid)]);
   const lines = await endLeftovers(env, process.pid, { graceMs: 500 });
   assert.equal(lines.length, 2, lines.join('\n'));
-  assert.equal(lines[0], `ended 1 program that an earlier run left: node (pid ${leader.pid})`);
+  assert.equal(lines[0], `stopped 1 program that an earlier run left: node (pid ${leader.pid})`);
   assert.match(lines[1], /^WARN a helper of an earlier run may still run: /);
   assert.match(lines[1], new RegExp(`sh \\(pid ${helper}\\)`));
   process.kill(-leader.pid, 'SIGKILL');
@@ -373,7 +373,7 @@ test('two clean-ups at once: the first takes the file over, the second leaves it
   const pid = await sleeper();
   leftover(env, [entry(pid)]);
   assert.deepEqual(await Promise.all([endLeftovers(env, process.pid), endLeftovers(env, process.pid)]), [
-    [`ended 1 program that an earlier run left: node (pid ${pid})`], [],
+    [`stopped 1 program that an earlier run left: node (pid ${pid})`], [],
   ]);
   // No root state folder: nothing to clean, and none is made.
   const none = newEnv();
@@ -536,7 +536,7 @@ test('a start killed with SIGKILL leaves its MCP server; the next start, of anot
   assert.equal(await first.exited, 'SIGKILL');
   assert.equal(stillRuns(pid), true, 'the server stays when the start is killed');
   const second = await realStart(w, ['--project', 'b', '--all']);
-  assert.match(second.stderr, new RegExp(`^ended 1 program that an earlier run left: ${path.basename(process.execPath)} \\(pid ${pid}\\)$`, 'm'));
+  assert.match(second.stderr, new RegExp(`^stopped 1 program that an earlier run left: ${path.basename(process.execPath)} \\(pid ${pid}\\)$`, 'm'));
   await gone(pid);
   second.child.kill('SIGINT');
   assert.equal(await second.exited, 0, second.stderr);
@@ -562,7 +562,7 @@ test('doctor says what it ended of an earlier run, and warns of a helper', async
   }]);
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--ssh', 'web1'], w.env, { process: proc }), 0, proc.stdout.text);
-  assert.match(proc.stdout.text, new RegExp(`leftovers +OK +ended 1 program that an earlier run left: node \\(pid ${pid}\\)`));
+  assert.match(proc.stdout.text, new RegExp(`leftovers +OK +stopped 1 program that an earlier run left: node \\(pid ${pid}\\)`));
   assert.match(proc.stdout.text, new RegExp(`leftovers +WARN +a helper of an earlier run may still run: sleep \\(pid ${helper}\\)`));
   await gone(pid);
 });
@@ -575,7 +575,7 @@ test('start of several projects ends what was left once; portforward ends it too
   const proc = fakeProcess();
   const done = main(['start', '--all-projects', '--all'], w.env, { process: proc });
   await waitFor(() => proc.stdout.text.includes('Leave this running'), 20000, 'both projects');
-  assert.equal(proc.stderr.text.split('ended 1 program that an earlier run left').length, 2, proc.stderr.text);
+  assert.equal(proc.stderr.text.split('stopped 1 program that an earlier run left').length, 2, proc.stderr.text);
   await gone(pid);
   proc.emit('SIGINT');
   assert.equal(await done, 0);
@@ -592,7 +592,7 @@ test('start of several projects ends what was left once; portforward ends it too
   });
   const opened = fakeProcess({ stdin: { isTTY: true } });
   const ending = main(['portforward', '--all'], w.env, { process: opened });
-  await waitFor(() => opened.stderr.text.includes('ended 1 program'), 20000, 'the line of portforward');
+  await waitFor(() => opened.stderr.text.includes('stopped 1 program'), 20000, 'the line of portforward');
   await gone(again);
   opened.emit('SIGINT');
   await ending;
@@ -728,7 +728,7 @@ test('a program in two lists, as a clean-up killed while it took one over leaves
   leftover(env, [entry(pid)]);
   leftover(env, [entry(pid)], { owner: deadPid() });
   assert.equal(files(env).length, 2);
-  assert.deepEqual(await endLeftovers(env, process.pid, { graceMs: 300 }), [`ended 1 program that an earlier run left: node (pid ${pid})`]);
+  assert.deepEqual(await endLeftovers(env, process.pid, { graceMs: 300 }), [`stopped 1 program that an earlier run left: node (pid ${pid})`]);
 });
 
 test('a second call in one process waits until the first has ended its programs, and says nothing', async () => {
@@ -890,7 +890,7 @@ process.stdout.write(opened.child.pid + '\\n');`;
   const opened = await browser();
   child.kill('SIGKILL');
   await exited;
-  assert.deepEqual(await endLeftovers(env, process.pid), [`ended 1 program that an earlier run left: ${path.basename(fakeKubectl)} (pid ${proxy})`]);
+  assert.deepEqual(await endLeftovers(env, process.pid), [`stopped 1 program that an earlier run left: ${path.basename(fakeKubectl)} (pid ${proxy})`]);
   await gone(proxy);
   assert.equal(stillRuns(opened), true);
 });
@@ -926,7 +926,7 @@ test('the ssh that opens a shared connection is listed while it runs: a start ki
   await exited;
   assert.equal(stillRuns(ssh), true);
   const second = await realStart(w, ['--project', 'b', '--all']);
-  assert.match(second.stderr, new RegExp(`ended 1 program that an earlier run left: ${path.basename(fakeSsh)} \\(pid ${ssh}\\)`));
+  assert.match(second.stderr, new RegExp(`stopped 1 program that an earlier run left: ${path.basename(fakeSsh)} \\(pid ${ssh}\\)`));
   await gone(ssh);
   second.child.kill('SIGINT');
   await second.exited;

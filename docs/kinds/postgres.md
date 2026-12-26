@@ -130,7 +130,7 @@ For every `tls` mode, `ksproxy start` and `ksproxy doctor` run `select version()
 <summary>The rare cases: the certificate reason, and a tunnel</summary>
 
 - **The reason about the certificate** is given only for `verify`: with `require` nothing checks the certificate, so an error that names one, such as a client certificate that the server asks for, is not a TLS failure.
-- **Through a `tunnel`,** the trial of the route runs `select 1` before the target opens: a `caFile` that cannot be read gives the same reason as without a tunnel, a TLS failure gives the same reasons and the same way-out line, and any other failed trial, such as a wrong password or a server that is down, skips the target at `start` (`FAIL` in doctor) with `the service did not answer through the tunnel: ...` (see [TUNNELS.md](../TUNNELS.md)).
+- **Through a `tunnel`,** the trial of the route runs `select 1` before the target opens: a `caFile` that cannot be read gives the same reason as without a tunnel, a TLS failure gives the same reasons and the same way-out line, and any other failed trial, such as a wrong password or a server that is down, skips the target at `start` (`FAIL` in doctor) with `the server did not answer through the tunnel: ...` (see [TUNNELS.md](../TUNNELS.md)).
 
 </details>
 

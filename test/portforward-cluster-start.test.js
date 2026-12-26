@@ -91,7 +91,7 @@ test('a redis target through a cluster: the trial and the calls go over pod stre
     assert.equal(/SKIPPED/.test(err), false, err);
     // The log names the port forward of the route, never the cluster. Nothing can ask on a way through a cluster, so a
     // quick open has no OPENING row, and the table never shows the address or the route.
-    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through portforward cache-k8s$/);
+    assert.match(openingsOf(w.auditLog, 'cache').join('\n'), /^.*cache\.billing\.svc:6379.*, through the port forward cache-k8s$/);
     assert.doesNotMatch(err, /rds +OPENING|through|billing\.svc|6379/);
     assert.doesNotMatch(err, /the servers on the route can read/);
     assert.match(err, rowRe('rds', 'UP', 'cache', '2 rules'));

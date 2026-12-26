@@ -40,7 +40,7 @@ const NAME = 'CLOUDFLARE_API_TOKEN';
 const FAST = { N: 1024, r: 8, p: 1 };
 const BUS = 'unix:path=/run/user/1000/bus';
 const T16 = 'passphrase of the ksproxy store (hidden): ';
-const C10 = 'the store is locked in the running start: stop start and start it again';
+const C10 = 'the store is locked in the running session; stop ksproxy start and start it again';
 const C9 = 'waiting for the passphrase of the store in the terminal of start';
 const WAIT = { wait: 'passphrase' };
 const PASSPHRASE = 'pass-phrase-q7w3';
@@ -263,7 +263,7 @@ test('the variable: a reconnect opens with the value it had when start began, al
     delete process.env[NAME];
   }
   assert.deepEqual(lengthsOf('a1'), ['good-value'.length, 'good-value'.length]);
-  assert.deepEqual(await reconnect(w, 'a2'), { messages: [{ error: 'a2 is not part of the running session' }], result: { end: 1 } });
+  assert.deepEqual(await reconnect(w, 'a2'), { messages: [{ error: '"a2" is not part of the running session' }], result: { end: 1 } });
   assert.deepEqual(lengthsOf('a2'), []);
 });
 

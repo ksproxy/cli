@@ -20,6 +20,7 @@ import {
 } from './start.js';
 import { makeTerminal } from '../cli/terminal.js';
 import { vaultAccess } from '../secrets/vault-access.js';
+import { sayText } from '../texts/say.js';
 
 // Several projects in one ksproxy start. Each project runs the start of src/start/start.js, unchanged, with a stand-in process
 // whose output lines carry the project's name, its log lines in their name column; this module checks everything before
@@ -30,11 +31,11 @@ import { vaultAccess } from '../secrets/vault-access.js';
 
 // The events of the real process that go to every session.
 const RELAYED = ['SIGINT', 'SIGTERM', 'SIGHUP', 'uncaughtException', 'unhandledRejection'];
-const ANOTHER_STOPPED = 'another project stopped';
-const OUTPUT_CLOSED = 'output closed';
+const ANOTHER_STOPPED = sayText('otherStopped');
+const OUTPUT_CLOSED = sayText('stopOutput');
 // With --all-projects: every project runs already, and no project is left that opened anything.
-export const EVERY_RUNNING = 'every project is already running';
-const NOTHING_ANYWHERE = 'no project has anything to open';
+export const EVERY_RUNNING = sayText('everyRunning');
+const NOTHING_ANYWHERE = sayText('nothingAnywhere');
 // One output stream of a session: each whole line goes to the real stream with the prefix in front, and a line without
 // its end waits for the rest. A log line goes through writeWhole instead, without the prefix. isTTY and columns are
 // those of the real stream: only a log line is cut at the width, and it has no prefix. fail passes an error of the
@@ -145,7 +146,7 @@ function checkProjects(projects, env, label) {
   for (const project of projects) {
     const live = runningSession(project, env);
     if (live !== null) {
-      return { error: `${label(project)}a session is already running (pid ${live.pid}); stop it with Ctrl-C in its terminal` };
+      return { error: `${label(project)}${sayText('sessionRunning', { pid: live.pid })}` };
     }
   }
   return { entries, loaded: entries };
@@ -219,7 +220,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     if (Object.values(named).some((list) => list.length > 0)) {
       chosen.push({ ...entry, options: { ...options, named }, names: chosenNames(project, picked.selection, kinds) });
     } else if (leaveOut === null || cancelled) {
-      return { error: `${label(project)}nothing selected` };
+      return { error: `${label(project)}${sayText('nothingChosen')}` };
     } else {
       leaveOut(project);
     }
@@ -263,7 +264,7 @@ export async function startMany(plan, env, host) {
     return 1;
   };
 
-  const leftOutLine = (project) => `${label(project)}nothing to open: left out`;
+  const leftOutLine = (project) => `${label(project)}${sayText('leftOut')}`;
   const leaveOut = everyProject ? (project) => complain(leftOutLine(project)) : null;
 
   // Who can change the inventory files, for every project of the list, before any is read: one bad file refuses the whole
@@ -276,7 +277,7 @@ export async function startMany(plan, env, host) {
 
   const checked = everyProject
     ? checkEveryProject(plan.projects, env, {
-      label, skip: (project, pid) => complain(`${label(project)}already running (pid ${pid}): skipped`), leaveOut,
+      label, skip: (project, pid) => complain(`${label(project)}${sayText('skippedRunning', { pid })}`), leaveOut,
     })
     : checkProjects(plan.projects, env, label);
   if (checked.error !== undefined) return refuse(checked.error);
@@ -289,7 +290,7 @@ export async function startMany(plan, env, host) {
   // opens, each line said as [trust] LINE without a prefix, cleaned by sanitizeForTerminal as start cleans it; no start
   // below sets them again.
   const trusted = trustCas([...checked.entries.flatMap(({ inventory }) => inventory.extraCaFiles), ...plan.extraCaFiles], {
-    tlsModule: host.tlsModule, say: (line) => complain(`[trust] ${sanitizeForTerminal(line)}`), now: now(),
+    tlsModule: host.tlsModule, say: (line) => complain(sayText('trustLine', { line: sanitizeForTerminal(line) })), now: now(),
   });
   if (trusted.error !== undefined) return refuse(trusted.error);
   // The page of --view: opened once, here, before the picker; one finally ends it, whatever ends this start. Every
@@ -457,7 +458,7 @@ export async function startMany(plan, env, host) {
             else endedAlone();
           },
         }).catch((err) => {
-          wrapper.stderr.write(`ksproxy: ${err.message}\n`);
+          wrapper.stderr.write(`${sayText('unexpected', { why: err.message })}\n`);
           return 1;
         }).then((code) => {
           wrapper.stdout.flush();
@@ -502,7 +503,7 @@ export async function startMany(plan, env, host) {
           host.screen?.open();
         } catch (err) {
           failed = true;
-          stopAll(`error: ${err.message}`);
+          stopAll(sayText('stopError', { why: err.message }));
         }
       }
       const codes = await Promise.all(sessions);

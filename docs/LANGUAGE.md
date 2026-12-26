@@ -14,6 +14,7 @@ Texts written before this page are reworded step by step. Until then some of the
 - [Words with two meanings](#words-with-two-meanings)
 - [Fixed forms](#fixed-forms)
 - [Fixed lists](#fixed-lists)
+- [The one list of texts](#the-one-list-of-texts)
 - [How the test holds this](#how-the-test-holds-this)
 
 ## Rules of form
@@ -22,7 +23,7 @@ A message is a short text. It is an error, a refusal, a warning, a note, a quest
 
 1. **Small first letter.** Names keep their own spelling: `PostgreSQL`, `MCP`, `KSPROXY_SSH`.
 2. **No full stop** at the end of a message of one sentence.
-3. **Quotes.** Put a value in `"double quotes"`. Put a command, or a word to type, in backticks.
+3. **Quotes and commands.** Put a value in `"double quotes"`, and a name that stands inside a sentence; a label in front of a line stays bare. In a text printed to a terminal, a command or a word to type stands bare, ready to copy. Backticks are for the agent guide, tool descriptions, help pages and documents.
 4. **Joins.** Put `;` between a reason and its fix, and `:` between what and why. Do not use a long dash.
 5. **Full words.** Write `cannot` and `does not`, with no contractions.
 6. **Plurals.** Write `1 rule`, `2 rules` and `0 rules`, never `rule(s)`.
@@ -165,20 +166,20 @@ An example shows the word, not yet the form.
 | note | `<fact>`, or `note: <fact>` between results |
 | question | `<question>? (y/n)`, or `<name> (hidden, Enter to skip): ` |
 | status line | `<STATUS> <name>: <detail>` |
-| hint | `; run <command> to <result>`, the command in backticks |
+| hint | `; run <command> to <result>` |
 
 Write a new text as on the right.
 
 | Kind | Not so | So |
 |---|---|---|
-| error | ``Inventory not found - db1.json.`` | ``inventory not found: "db1.json"; run `ksproxy init` to write one`` |
+| error | ``Inventory not found - db1.json.`` | ``inventory not found: "db1.json"; run ksproxy init to write one`` |
 | error | ``Failed to open the directory.`` | ``folder could not be read: "/srv/web1"`` |
 | refusal | ``the command exec is not allowed`` | ``the command "exec" is refused: no rule allows it`` |
 | warning | ``WARNING: rules history (write failed)`` | ``WARN could not write the rules history: <reason>`` |
 | note | ``Closed 1 proxy process(es).`` | ``closed 1 proxy process`` |
 | question | ``web1 is up, reconnect? y/n`` | ``"web1" is up: reconnect? (y/n)`` |
 | status line | ``web1 - FAIL - no answer`` | ``FAIL web1: it does not answer`` |
-| hint | ``No session — start one!`` | ``no session is running; run `ksproxy start` to open one`` |
+| hint | ``No session — start one!`` | ``no session is running; run ksproxy start to open one`` |
 
 ## Fixed lists
 
@@ -191,6 +192,9 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
+| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start` |
+| the line a person copies from | `Connect your agent (once): <command>` |
+| a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
 | an answer in its own form | what ksproxy shows as that program does, such as `(nil)` of redis |
 
@@ -213,6 +217,16 @@ The log shows a refused call as `DENIED`, and `ksproxy check` answers `DENIED` t
 The answer to the agent starts with `REFUSED` when a rule, the reviewer or the session refuses.
 An answer for invalid arguments or an unknown name has no `REFUSED`.
 The summary of a session counts refused calls as `denied`: that word stays too.
+
+## The one list of texts
+
+The log lines and the status rows are in `src/texts/status.js`, each with a name. The code prints one with `sayText(name, values)` and writes no text of its own. More surfaces move there step by step.
+
+- A hole is `{name}`. A plural is `{n} {n|call|calls}`.
+- There is no optional part: write two entries.
+- A line of the table above that is never changed stands in `FIXED_TEXTS`, the others in `STATUS_TEXTS`.
+
+`test/texts.test.js` fails when a file of these lines writes a text of its own, when an entry is not used, and when an entry has a capital first letter, a full stop at its end or a backtick. It does not see a text of one word.
 
 ## How the test holds this
 
@@ -269,6 +283,7 @@ Also the `denied` count in the summary of a session.
 | `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
 | `blocking command`, alone | what redis calls a command that waits for data |
 | `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a session |
+| `Web page: <address>   (only on this machine, ends with this start)`, the whole line | scripts wait for it |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

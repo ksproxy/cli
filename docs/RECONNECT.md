@@ -154,8 +154,8 @@ Other endings, all with exit code 1 and a text on stderr:
 
 The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the session is ready, after its `READY` line. For one request, it does this:
 
-1. **Finds the target** among the targets selected at the start. A name that is not one of them gets `web1 is not part of the running session`. A target that is being connected again already gets `web1 is being connected again already`. Both end with exit code 1, and nothing is done.
-2. **Writes `target_reconnect`** to the audit log, with the message `the owner asked to connect this target again`. The terminal of `start` and `ksproxy log` show it as `REOPEN`.
+1. **Finds the target** among the targets selected at the start. A name that is not one of them gets `"web1" is not part of the running session`. A target that is already being connected again gets `"web1" is already being connected again`. Both end with exit code 1, and nothing is done.
+2. **Writes `target_reconnect`** to the audit log, with the message `you asked to connect this target again`. The terminal of `start` and `ksproxy log` show it as `REOPEN`.
 3. **Marks the target `connecting`.** A new call of the agent to it is refused at once ([What the agent sees](#what-the-agent-sees)). The health check leaves it alone.
 4. **Ends running calls.** A call of a brokered kind that already runs gets up to 3 seconds to end. A call still running then is cut.
 5. **Closes the target,** with its own tunnel when it has one. A shared ssh connection under several targets is not closed when it answers ([TUNNELS.md](TUNNELS.md#when-the-shared-connection-drops)).
@@ -169,7 +169,7 @@ The running `start` opens its control socket, `s/ctl-sock` (mode 0600), once the
 The terminal of `start` shows the same lines as at `start`, after its table. This is `start -v`: without it the `UP` line ends after `UP`.
 
 ```text
-19:03:10  mcp   cloudflare  REOPEN            the owner asked to connect this target again
+19:03:10  mcp   cloudflare  REOPEN            you asked to connect this target again
 19:03:12  mcp   cloudflare  UP                Cloudflare, 1 of 12 tools
 ```
 
@@ -244,9 +244,9 @@ A step can fail in a way that is not a failed open: for example the session fold
 
 1. ends the brokered calls that still run on the target, as in step 4, when that step had not run yet;
 2. tries a close of the connection it holds (one more time for a connection whose own close threw);
-3. skips the target and writes `SKIPPED the reconnect failed inside start` for it.
+3. skips the target and writes `SKIPPED the reconnect failed inside ksproxy start` for it.
 
-The result line is `KIND TARGET SKIPPED the reconnect failed inside start` with exit code 1. When that close throws too, the connection stays as it is: nothing more can be done for it. The error itself is not shown.
+The result line is `KIND TARGET SKIPPED the reconnect failed inside ksproxy start` with exit code 1. When that close throws too, the connection stays as it is: nothing more can be done for it. The error itself is not shown.
 
 The target can be connected again: run `ksproxy reconnect` again once the cause is gone. When it keeps failing, stop `start` and start it again. When the session folder cannot be written, `session.json` keeps what it said before, for example `"state": "up"` or `"state": "connecting"`: the record is written again at the next write that works.
 
@@ -275,7 +275,7 @@ When `start` stops while a reconnect runs (Ctrl-C in its terminal, for example),
 - A wait for a running call ends once the stop ended that call, or after at most 3 seconds.
 - A close that has begun is waited for.
 - An open that has begun is told to stop, as the opens of `start` are at a stop. A connection that still opens then is closed again.
-- An open that fails once it was told to stop writes no line and no audit entry, for every kind, also when it fails in its tunnel step. A fault inside `start` itself, `the reconnect failed inside start`, is still written.
+- An open that fails once it was told to stop writes no line and no audit entry, for every kind, also when it fails in its tunnel step. A fault inside `start` itself, `the reconnect failed inside ksproxy start`, is still written.
 - A question for the passphrase of the store that the reconnect asks ends at once. So do the wait and the question of a browser login.
 - No line that the open says once the stop began is written, such as `the login was not remembered: ...` after a stop at the question for a new passphrase.
 
@@ -324,7 +324,7 @@ When the store needs its passphrase and the running `start` has not unlocked it 
 | What happens | Result line |
 |---|---|
 | Ctrl-C at the question: it cancels only the question, and `start` keeps running | `KIND TARGET SKIPPED the store is locked` |
-| `start` has no terminal to ask on | `KIND TARGET SKIPPED the store is locked in the running start: stop start and start it again` |
+| `start` has no terminal to ask on | `KIND TARGET SKIPPED the store is locked in the running session; stop ksproxy start and start it again` |
 
 For a target whose credential is a value (a `token` or `basic` login, a database password, a key), this is the only question a reconnect can lead to. ssh cannot ask one ([TUNNELS.md](TUNNELS.md#when-the-shared-connection-drops)); an ssh started for a `ProxyJump` cannot either, with OpenSSH 8.4 or later. A server with a saved password gets it (fold above). A browser login that has ended logs in again ([A new browser login](#a-new-browser-login)). See also [SECRETS.md](SECRETS.md#at-a-reconnect).
 
@@ -361,7 +361,7 @@ mcp cloudflare UP
 - **The address cannot be given to the command,** because the command has left or the message with the address is longer than a line of the control socket (16 KiB): the login ends at once. The result is `mcp cloudflare SKIPPED the browser login failed: the login address could not be given to ksproxy reconnect`, in the terminal of `start` and, when the command still waits, on its stdout, with exit code 1. Run `ksproxy reconnect` again, and let it run until it prints its result.
 - **The store does not exist yet:** the new login makes it, as at `start`. With the keychain no question is asked. Else `start` asks for a new passphrase twice in its terminal, and the command first prints `waiting for the passphrase of the store in the terminal of start`. A locked store asks its passphrase the same way, after the same wait line.
 - **Ctrl-C at that question** cancels only the question: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked`.
-- **Without a terminal,** nothing is asked: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked in the running start: stop start and start it again`.
+- **Without a terminal,** nothing is asked: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked in the running session; stop ksproxy start and start it again`.
 
 </details>
 

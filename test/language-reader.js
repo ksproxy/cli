@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FROZEN,
+  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_LINES, FROZEN,
 } from './language-words.js';
 
 // What test/language.test.js reads the texts of ksproxy with. Node has no JavaScript parser to import, so this is a
@@ -158,7 +158,7 @@ export const isText = (text) => /\S\s+\S/.test(text.trim()) && /[A-Za-z]{2}/.tes
 
 // What a text says that it must not: the use of each banned word or form that it holds.
 export function problems(text) {
-  if (CODE_TEXTS.some(({ pattern }) => pattern.test(text))) return [];
+  if (CODE_TEXTS.some(({ pattern }) => pattern.test(text)) || FIXED_LINES.some((line) => line.text === text)) return [];
   let left = text.replace(/\s+/g, ' ');
   for (const { pattern } of [...ALLOWED, ...FROZEN]) left = left.replace(pattern, ' ');
   return BANNED.filter(({ pattern }) => pattern.test(left)).map(({ use }) => use);

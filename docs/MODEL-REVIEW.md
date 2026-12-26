@@ -249,7 +249,7 @@ A command that would go to the model is not sent by `ksproxy check`. It shows `N
 A reviewed call shows the model's reason, or why the review failed:
 
 ```
-14:02:11  ssh   web1        ok          0.4s  journalctl -u k3s -n 50  (model: read-only log view)
+14:02:11  ssh   web1        ok          0.4s  journalctl -u k3s -n 50  (reviewer: read-only log view)
 14:02:40  ssh   web1        DENIED            systemctl restart k3s  [model refused: restarts a service]
 14:03:30  ssh   web1        DENIED            ps aux  [review failed: reviewer timed out]
 ```
@@ -298,7 +298,7 @@ The reason after `review is off: ` is such as `credentials.apiKey: secrets NAME 
 <summary>The WARN lines of a reconnect, word for word</summary>
 
 - When the review service does not run, because no target with review opened when `start` began or the service could not start, the line after `UP` is `WARN review is off: the review service is not running`. The target runs with its allow list only.
-- When `start` holds no key of the reviewer, because no target of that reviewer opened when `start` began or no source gave the key then, the line is `WARN review is off: the running start holds no key of the reviewer REVIEWER`.
+- When `start` holds no key of the reviewer, because no target of that reviewer opened when `start` began or no source gave the key then, the line is `WARN review is off: the running session holds no key of the reviewer "REVIEWER"`.
 - `start` writes `REVIEW` with `reviewer NAME, accepts LEVELS` after the `UP` line of the target, or after the `WARN` line in its place.
 - The command prints the last `WARN` line of the reconnect as its result, on stdout, with exit code 0: so `ksproxy reconnect` shows that review is off. An earlier `WARN` line of the same reconnect (the `WARN` in place of `UP`, for example) is printed on stderr before it. The `REVIEW` line is never the result: a target that keeps its review prints `UP`, or the `WARN` line in its place.
 

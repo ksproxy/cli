@@ -8,7 +8,7 @@ import {
   compareWithKnown, failingTexts, isText, literals, problems, sourceFiles,
 } from './language-reader.js';
 import {
-  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FROZEN,
+  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_LINES, FROZEN,
 } from './language-words.js';
 
 // The test of docs/LANGUAGE.md: a sentence of ksproxy uses no word that the page says not to use. Today's failures are
@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 221;
+const CEILING = 216;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);
@@ -240,7 +240,8 @@ const BAD = {
   refused: ['the allowlist is blocking command ${}', 'the rule is blocking commands', '${} calls were denied', 'it is not allowed', 'never allowed here', 'not permitted here', 'it cannot be allowed', 'it disallows that',
     'that is disallowed', 'we deny that', 'it denies that', 'the call was denied', 'denying the call',
     'it was ok, but 2 denied', 'the target is ok, ${} denied the call', 'the login is ok, but the server ${} denied it',
-    'the check is ok, so the call ${} denied by the allowlist', '${} calls: ${} ok, ${} failed, ${} denied by the allowlist', 'it will reject that',
+    'the check is ok, so the call ${} denied by the allowlist', '${} calls: ${} ok, ${} failed, ${} denied by the allowlist', '{ok} ok, {failed} failed, {denied} denied the call',
+    '{a} ok, {b} failed, {c} denied', 'it will reject that',
     'the token was rejected', 'it rejects that', 'rejecting the call', 'we forbid that', 'it forbids that', 'a forbidden key',
     'forbidding that now', 'it blocks all', 'the call is blocked', 'it is blocking the call', 'it is not  allowed', 'it is not\nallowed'],
   end: ['End the session now', 'the call did not end', 'the session ends now', 'the login ended today', 'ending the session now',
@@ -336,6 +337,7 @@ test('what is never changed is left out: status words, flags, names, codes', () 
   assert.equal(FROZEN.length, 5);
   assert.deepEqual(problems('${} calls: ${} ok, ${} failed, ${} denied'), [], 'the count of the DENIED calls in a summary');
   assert.deepEqual(problems('3 calls: 2 ok, 0 failed, 1 denied'), []);
+  assert.deepEqual(problems('{total} {total|call|calls}: {ok} ok, {failed} failed, {denied} denied'), [], 'the named holes of the list');
   const [status] = FROZEN;
   for (const word of STATUS) assert.equal(`a ${word} b`.replace(status.pattern, ''), 'a  b', word);
   const samples = [
@@ -354,6 +356,13 @@ test('what is never changed is left out: status words, flags, names, codes', () 
   assert.equal(problems('it was--denied').length, 1, 'two dashes inside a word are no flag');
 });
 
+test('a line that scripts wait for is left out, the whole line only', () => {
+  const [{ text }] = FIXED_LINES;
+  assert.deepEqual(problems(text), []);
+  assert.deepEqual(problems(`${text} now`), ['closed or stopped, not "end"']);
+  assert.deepEqual(problems('it ends with this start'), ['closed or stopped, not "end"']);
+});
+
 test('program text inside the code is left out', () => {
   assert.deepEqual(problems('case when n >= 1 then 2 end'), []);
   assert.deepEqual(problems('to_char(case when n then 1 end)'), []);
@@ -361,6 +370,6 @@ test('program text inside the code is left out', () => {
 });
 
 test('every word, rule and exception gives its reason', () => {
-  for (const one of [...ALLOWED, ...FROZEN, ...CODE_FILES, ...CODE_TEXTS]) assert.ok(one.reason.length > 10, String(one.pattern ?? one.file));
+  for (const one of [...ALLOWED, ...FROZEN, ...CODE_FILES, ...CODE_TEXTS, ...FIXED_LINES]) assert.ok(one.reason.length > 10, String(one.pattern ?? one.file));
   for (const one of BANNED) assert.ok(one.use.length > 0, one.id);
 });

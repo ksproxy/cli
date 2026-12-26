@@ -286,7 +286,7 @@ if (group.kinds.includes('kubernetes')) {
   await new Promise((resolve) => { setTimeout(resolve, 500); });
   checks.check('after a SIGKILL of start, its kubectl proxies still run', before.every((pid) => proxyPids().includes(pid)), `left: ${proxyPids().join(', ')}`);
   const next = await startPlain(ownerEnv);
-  const ended = next.output().split('\n').find((line) => line.startsWith(`ended ${opened.length} programs that an earlier run left: `)) ?? '';
+  const ended = next.output().split('\n').find((line) => line.startsWith(`stopped ${opened.length} programs that an earlier run left: `)) ?? '';
   checks.check('the next start ends the proxies the killed one left, and names each', before.every((pid) => ended.includes(`kubectl (pid ${pid})`)), next.output());
   checks.check('the old proxies are gone', before.every((pid) => !proxyPids().includes(pid)), `still: ${proxyPids().join(', ')}`);
   const ups = next.output().split('\n').filter(upRow).length;

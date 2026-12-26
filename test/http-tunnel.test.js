@@ -614,7 +614,7 @@ test('a trial that fails skips the target with the layer: the route, or the serv
   const run2 = launch(w2, { http: ['grafana'] });
   await waitFor(() => /SKIPPED +grafana/.test(run2.proc.stderr.text), 20000, 'the target to be skipped');
   await stopWith(run2);
-  assert.match(run2.proc.stderr.text, rowRe('http', 'SKIPPED', 'grafana', 'the service did not answer through the tunnel: no HTTP answer from port 3000 through the tunnel \\(not HTTP\\)'));
+  assert.match(run2.proc.stderr.text, rowRe('http', 'SKIPPED', 'grafana', 'the server did not answer through the tunnel: no HTTP answer from port 3000 through the tunnel \\(not HTTP\\)'));
   await noChildLeft(w2.env[PID_KEY]);
 });
 

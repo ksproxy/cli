@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Internal: the source files under `src/` are now grouped in folders. There is no change in behaviour.
 - Internal: `docs/LANGUAGE.md` gives the words and forms of ksproxy's texts, and a test holds new texts to its words. There is no change in behaviour.
+- **Sentences in the status rows and log lines are reworded;** status words, JSON fields and codes are not. A reviewed call ends with `(reviewer: …)` in place of `(model: …)`. `start` and `expose` say `nothing chosen` in place of `nothing selected`, a program of an earlier run is `stopped` not `ended`, and `WARN the web page has ended` is `WARN the web page stopped`. The message of a reconnect is `you asked to connect this target again`, `start` names a port forward as `the port forward "NAME"`, and the server behind a tunnel is called `server`, not `service`. One of a thing is written as one: `1 call`, `1 target`. See [the words and forms](docs/LANGUAGE.md).
 
 ## [0.32.0] - 2026-12-25
 

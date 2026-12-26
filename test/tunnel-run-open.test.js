@@ -193,7 +193,7 @@ test('a trial that fails on a route that works gives the reason of the kind as i
 test('the trial of a runs kind has a step for the first server and each jump, and one more; the run is stopped at the end', async () => {
   const s = setup();
   steer.words = HOLD_WORDS;
-  assert.deepEqual(await opening(TARGET(), JUMPED, s, { stepMs: 700 }), { skipped: 'the check did not finish within 2.1 seconds' });
+  assert.deepEqual(await opening(TARGET(), JUMPED, s, { stepMs: 700 }), { skipped: 'the check timed out after 2.1 seconds' });
   assert.equal(pids(s.env).length, 1);
   await noChildLeft(s.env);
   await s.masters.closeAll();

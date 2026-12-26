@@ -318,7 +318,7 @@ test('three projects with --all: every line carries its project, each session re
   assert.equal(await run.done, 0);
   for (const name of ['default', 'shop', 'ops']) {
     assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSING', ' +Ctrl-C'));
-    assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSED', ' +\\d+ calls: .*'));
+    assert.match(run.proc.stderr.text, logLine('--', name, 'CLOSED', ' +\\d+ calls?: .*'));
     assert.equal(fs.existsSync(sessionFileOf(w, name === 'default' ? null : name)), false);
   }
   assert.equal(listenerTotal(run.proc), 0);
@@ -363,7 +363,7 @@ test('two projects with names of different lengths: every log line on both strea
   }
   assert.match(stderr.text, /(?:^|\n)5 targets: 5 up\n/);
   assert.match(stderr.text, logLine('--', 'shop', 'CLOSING', ' {11}Ctrl-C'));
-  assert.match(stderr.text, logLine('--', 'ops', 'CLOSED', ' {12}1 calls: 1 ok, 0 failed, 0 denied'));
+  assert.match(stderr.text, logLine('--', 'ops', 'CLOSED', ' {12}1 call: 1 ok, 0 failed, 0 denied'));
   // No log line has the prefix of its project; every other line keeps it.
   for (const line of linesOf(`${stdout.text}${stderr.text}`)) {
     assert.doesNotMatch(line, /^\[(?:shop|ops)\] \d\d:\d\d:\d\d/);
@@ -405,7 +405,7 @@ test('each log line is cut at the width of the stream it goes to and coloured as
   // Either project closes first: its line is cut at 60, the other is whole. stderr is a terminal, so each row has its id.
   assert.match(closed[0], /^ {10}\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d[^\n]*…$/);
   assert.equal([...plain(closed[0])].length, 60, closed[0]);
-  assert.match(closed[1], /^ {10}\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls: \d ok, 0 failed, 0 denied$/);
+  assert.match(closed[1], /^ {10}\d\d:\d\d:\d\d {2}-- {4}(?:ops {9}|shop {8})CLOSED {12}\d calls?: \d ok, 0 failed, 0 denied$/);
   // The file: no colour, and the call line whole, 220 characters.
   assert.ok(!proc.stdout.text.includes('\u001b'), proc.stdout.text);
   assert.match(proc.stdout.text, new RegExp(`^\\d\\d:\\d\\d:\\d\\d  ssh   ops/web1    ok +\\d+\\.\\ds  ${long}$`, 'm'));
@@ -606,7 +606,7 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
   const asked = [];
   const stdin = { isTTY: true };
   const answers = [[0], [0], null];
-  await check(['--project', 'shop,ops'], '[ops] nothing selected', {
+  await check(['--project', 'shop,ops'], '[ops] nothing chosen', {
     process: fakeProcess({ stdin }),
     checkbox: async (request) => {
       asked.push(request.title);
@@ -929,7 +929,7 @@ test('--all-projects leaves out a project without any target before anything ope
   writeInventory(w, 'ops', { ssh: [] });
   const list = startRun(['--project', 'shop,ops', '--all'], w);
   assert.equal(await list.done, 1);
-  assert.deepEqual(linesWith(list, 'ops'), ['[ops] nothing selected']);
+  assert.deepEqual(linesWith(list, 'ops'), ['[ops] nothing chosen']);
   assert.match(list.proc.stderr.text, logLine('--', 'shop', 'CLOSING', ' +another project stopped'));
   assert.ok(!list.proc.stdout.text.includes('--all-projects'));
 });
@@ -1071,12 +1071,12 @@ test('--all-projects: the picker once per project, one with nothing picked is le
   const cancelled = picking([[0], null]);
   const stopped = startRun(['--all-projects'], w, cancelled);
   assert.equal(await stopped.done, 1);
-  assert.deepEqual(linesOf(stopped.proc.stderr.text), ['[ops] nothing selected']);
+  assert.deepEqual(linesOf(stopped.proc.stderr.text), ['[ops] nothing chosen']);
   assert.deepEqual(cancelled.asked, ['[default] Which ssh targets?', '[ops] Which kinds of proxy?']);
   // In a list nothing picked stops the start too, as before.
   const list = startRun(['--project', 'shop,ops'], w, picking([[0], [0], []]));
   assert.equal(await list.done, 1);
-  assert.deepEqual(linesOf(list.proc.stderr.text), ['[ops] nothing selected']);
+  assert.deepEqual(linesOf(list.proc.stderr.text), ['[ops] nothing chosen']);
   assert.equal(fs.existsSync(path.join(w.root, 's')), false, 'nothing opened');
 });
 

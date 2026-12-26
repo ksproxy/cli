@@ -187,10 +187,10 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 | `ssh exited with code N` | The first server could not be opened. What ssh printed is in your terminal. Another failure of that ssh: `the connection did not stay open`. |
 | `identity file not found: PATH`, `identity file is not a regular file: PATH` | The key file is missing. ssh did not run. |
 | `the route failed: ...` | The trial ended with an ssh error, such as a wrong jump key, a refused jump or a server that forbids forwarding. |
-| `the service did not answer through the tunnel: ...` | The route worked, but the service gave no answer, or the check failed. |
+| `the server did not answer through the tunnel: ...` | The route worked, but the service gave no answer, or the check failed. |
 | `the loopback port could not be opened: ...` | No port for the client. |
 | The refusal of the kind | Such as the ones under [What each kind does](#what-each-kind-does). |
-| `the address of the service could not be found`, `the service address must be host:port or [IPv6]:port`, `an IPv6 service address cannot be used with jumps` | The target gives no address that a tunnel can use. |
+| `the address of the server could not be found`, `the service address must be host:port or [IPv6]:port`, `an IPv6 service address cannot be used with jumps` | The target gives no address that a tunnel can use. |
 
 - **In `ksproxy doctor`** a failed first server is a `FAIL` line with `its first server failed:` before that text, and names no host.
 - **A password, a key file and no value,** where `start` cannot ask (no terminal, doctor): the first server is tried with the key alone, in batch mode. With a `secret` source, a refused key ends `ssh exited with code 255; the key alone was tried: tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`. Without a key file, the targets behind it are `SKIPPED` with `tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
@@ -221,7 +221,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 - **A connection is closed** when the ones that were running when it was made have ended, also when later calls still run.
 - **Not in the checked list.** These ports are not in the list of ports that ksproxy checks across inventory files. The kubernetes `proxyPort` and `tunnel.localPort` are unchanged.
-- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The shared connection stays until the next `ksproxy start`, `doctor` or `portforward`, of any project, which ends every program that the killed run started and says so: `ended 2 programs that an earlier run left: ssh (pid 4120), node (pid 4133)`. A helper that such a program had started, and that outlived it, is not ended: a `WARN` line names it, but not for what a `kubectl proxy` of an agent started, such as the browser of a login, which is left alone. A list from another computer or container that shares the home folder is left alone too.
+- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The shared connection stays until the next `ksproxy start`, `doctor` or `portforward`, of any project, which ends every program that the killed run started and says so: `stopped 2 programs that an earlier run left: ssh (pid 4120), node (pid 4133)`. A helper that such a program had started, and that outlived it, is not ended: a `WARN` line names it, but not for what a `kubectl proxy` of an agent started, such as the browser of a login, which is left alone. A list from another computer or container that shares the home folder is left alone too.
 
 </details>
 
@@ -387,7 +387,7 @@ restrict,command="ssh -T -e none -o BatchMode=yes -i .ssh/app_key -o ConnectTime
 
 The health check asks the shared connection of a target first, on every round. While that check fails:
 
-- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer: if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
+- **The target is `DOWN`,** with the line `the shared connection of its tunnel does not answer; if it stays down, run ksproxy reconnect web1 or ksproxy start again`, where `web1` is the name of the target. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - **A new call is refused** with `the connection to this target is down`, and new connections to its loopback port are closed at once. A running call fails with its client's own error.
 
 > [!IMPORTANT]

@@ -146,7 +146,7 @@ test('an empty name list selects nothing', async () => {
   const world = await makeWorld();
   const run = launch(world, { ssh: [] });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `nothing selected\n`);
+  assert.equal(run.proc.stderr.text, `nothing chosen\n`);
 });
 
 test('on a terminal the kind and the targets are asked for, and the answers decide what opens', async () => {
@@ -215,7 +215,7 @@ test('on a terminal the ssh choices show the description as the table does, and 
   assert.equal(await stopWith(run), 0);
 });
 
-test('cancelling either question, or choosing no kind, ends with nothing selected', async () => {
+test('cancelling either question, or choosing no kind, ends with nothing chosen', async () => {
   const world = await makeWorld({ kubernetes: [{}] });
   for (const answers of [[null], [[0, 1], null], [[0, 1], [0], null], [[]]]) {
     const proc = fakeProcess();
@@ -223,7 +223,7 @@ test('cancelling either question, or choosing no kind, ends with nothing selecte
     const checkbox = async () => answers.shift();
     const run = launch(world, {}, { process: proc, checkbox });
     assert.equal(await run.done, 1);
-    assert.equal(proc.stderr.text, `nothing selected\n`);
+    assert.equal(proc.stderr.text, `nothing chosen\n`);
   }
 });
 
@@ -307,8 +307,8 @@ test('a target with an empty allowlist is announced with a warning before it ope
   });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'allowlist is empty, every command will be refused'));
-  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'allowlist is empty, every command will be refused'));
+  assert.match(run.proc.stderr.text, rowRe('ssh', 'WARN', 'web1', 'the allowlist for this target is empty, so every call is refused'));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'the allowlist for this target is empty, so every call is refused'));
   assert.equal(await stopWith(run), 0);
 });
 

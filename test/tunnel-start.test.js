@@ -189,7 +189,7 @@ test('a trial that fails skips the target and its open never runs: the route, th
   const second = launch(quiet, { all: true });
   await ready(second);
   await stopWith(second);
-  const silent = 'the service did not answer through the tunnel: no answer to PING';
+  const silent = 'the server did not answer through the tunnel: no answer to PING';
   assert.deepEqual(said(quiet, 'target_skipped'), [`a ${silent}`, `b ${silent}`]);
   assert.equal(tunnelEvents(quiet).some((e) => e.includes(' open ')), false);
   await noChildLeft(quiet);
@@ -483,7 +483,7 @@ test('doctor names the layer that failed: the first server, the route, the servi
   service.silent = true;
   const first = await doctorOf(w, ['--project', 'shop']);
   assert.equal(first.code, 1);
-  assert.match(first.out, /tvs +a +FAIL +the service did not answer through the tunnel: no answer to PING$/m);
+  assert.match(first.out, /tvs +a +FAIL +the server did not answer through the tunnel: no answer to PING$/m);
   assert.match(first.out, /tvs +c +FAIL +its first server failed: ssh exited with code 255$/m);
   assert.doesNotMatch(first.out, /does not check the certificate/);
   service.silent = false;

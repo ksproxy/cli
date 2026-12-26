@@ -104,7 +104,7 @@ test('the table: a header, one row for each line of a target, a late OPENING row
   assert.match(err, rowRe('live', 'SKIPPED', 'l2', 'no token +LIVE_MISSING_TOKEN is not set'));
   // A said line: an empty status, its text where the description begins.
   assert.ok(lines.includes('live           l3    hello from l3'), err);
-  assert.ok(lines.includes('live  WARN     l3                 allowlist is empty, every command will be refused'), err);
+  assert.ok(lines.includes('live  WARN     l3                 the allowlist for this target is empty, so every call is refused'), err);
   assert.ok(lines.includes('live  UP       l3                 no rules'), err);
   assert.ok(lines.includes('slow  OPENING  s1    slow box'), err);
   assert.match(err, rowRe('slow', 'UP', 's1', 'slow box +1 rule'));

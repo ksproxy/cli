@@ -144,7 +144,7 @@ test('passwordWanted, clustersOf and firstServerLabel', () => {
   const routes = new Map([['postgres:a', { host: 'kubernetes:lab', kubernetes: 'lab' }], ['postgres:b', { host: 'kubernetes:lab', kubernetes: 'lab' }], ['postgres:c', { host: 'bastion1' }]]);
   assert.deepEqual(clustersOf(inventory, routes).map((cluster) => cluster.name), ['lab']);
   assert.equal(firstServerLabel('postgres:a'), 'the tunnel of a');
-  assert.equal(firstServerLabel('portforward:orders'), 'portforward orders');
+  assert.equal(firstServerLabel('portforward:orders'), 'port forward orders');
 });
 
 test('openFirstServers gives masters the label of the first route to each server', async () => {
@@ -152,7 +152,7 @@ test('openFirstServers gives masters the label of the first route to each server
   const masters = { open: async (...args) => seen.push(args) };
   const one = { host: 'bastion1', jumps: [] };
   await openFirstServers(new Map([['portforward:orders', one], ['postgres:a', one], ['postgres:b', { host: 'kubernetes:lab', jumps: [] }]]), masters, () => false);
-  assert.deepEqual(seen, [['bastion1', one, 'portforward orders']]);
+  assert.deepEqual(seen, [['bastion1', one, 'port forward orders']]);
 });
 
 test('refusedByServer, notNeeded and wayOutOf', () => {

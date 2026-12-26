@@ -19,12 +19,12 @@ ssh timed out | several projects | 09:05:07  ssh   shop/web1   TIMEOUT    1m00s 
 ssh could not start | one project, plain | 09:05:07  ssh   web1        ERROR       0.0s  uptime
 ssh could not start | one project, verbose | 09:05:07  ssh   web1        ERROR       0.0s  uptime  (rule: r)
 ssh could not start | several projects | 09:05:07  ssh   shop/web1   ERROR       0.0s  uptime
-ssh reviewed with a reason | one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (model: only reads)
-ssh reviewed with a reason | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, model: only reads)
-ssh reviewed with a reason | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (model: only reads)
-ssh reviewed without a reason | one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (model)
-ssh reviewed without a reason | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, model)
-ssh reviewed without a reason | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (model)
+ssh reviewed with a reason | one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (reviewer: only reads)
+ssh reviewed with a reason | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, reviewer: only reads)
+ssh reviewed with a reason | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (reviewer: only reads)
+ssh reviewed without a reason | one project, plain | 09:05:07  ssh   web1        ok          0.1s  uptime  (reviewer)
+ssh reviewed without a reason | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  uptime  (rule: review, reviewer)
+ssh reviewed without a reason | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  uptime  (reviewer)
 ssh refused with a short text | one project, plain | 09:05:07  ssh   web1        DENIED            uptime  [not on allowlist]
 ssh refused with a short text | one project, verbose | 09:05:07  ssh   web1        DENIED            uptime  [not on allowlist]
 ssh refused with a short text | several projects | 09:05:07  ssh   shop/web1   DENIED            uptime  [not on allowlist]
@@ -70,12 +70,12 @@ kube timed out | several projects | 09:05:07  kube  shop/web1   TIMEOUT    1m00s
 kube could not start | one project, plain | 09:05:07  kube  web1        ERROR       0.0s  get pods -n web
 kube could not start | one project, verbose | 09:05:07  kube  web1        ERROR       0.0s  get pods -n web  (rule: r)
 kube could not start | several projects | 09:05:07  kube  shop/web1   ERROR       0.0s  get pods -n web
-kube reviewed with a reason | one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (model: only reads)
-kube reviewed with a reason | one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, model: only reads)
-kube reviewed with a reason | several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (model: only reads)
-kube reviewed without a reason | one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (model)
-kube reviewed without a reason | one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, model)
-kube reviewed without a reason | several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (model)
+kube reviewed with a reason | one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (reviewer: only reads)
+kube reviewed with a reason | one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, reviewer: only reads)
+kube reviewed with a reason | several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (reviewer: only reads)
+kube reviewed without a reason | one project, plain | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (reviewer)
+kube reviewed without a reason | one project, verbose | 09:05:07  kube  web1        ok          0.1s  get pods -n web  (rule: review, reviewer)
+kube reviewed without a reason | several projects | 09:05:07  kube  shop/web1   ok          0.1s  get pods -n web  (reviewer)
 kube refused with a short text | one project, plain | 09:05:07  kube  web1        DENIED            get pods -n web  [not on allowlist]
 kube refused with a short text | one project, verbose | 09:05:07  kube  web1        DENIED            get pods -n web  [not on allowlist]
 kube refused with a short text | several projects | 09:05:07  kube  shop/web1   DENIED            get pods -n web  [not on allowlist]
@@ -121,12 +121,12 @@ local timed out | several projects | 09:05:07  loc   shop/web1   TIMEOUT    1m00
 local could not start | one project, plain | 09:05:07  loc   web1        ERROR       0.0s  git status
 local could not start | one project, verbose | 09:05:07  loc   web1        ERROR       0.0s  git status  (rule: r)
 local could not start | several projects | 09:05:07  loc   shop/web1   ERROR       0.0s  git status
-local reviewed with a reason | one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (model: only reads)
-local reviewed with a reason | one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, model: only reads)
-local reviewed with a reason | several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (model: only reads)
-local reviewed without a reason | one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (model)
-local reviewed without a reason | one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, model)
-local reviewed without a reason | several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (model)
+local reviewed with a reason | one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (reviewer: only reads)
+local reviewed with a reason | one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, reviewer: only reads)
+local reviewed with a reason | several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (reviewer: only reads)
+local reviewed without a reason | one project, plain | 09:05:07  loc   web1        ok          0.1s  git status  (reviewer)
+local reviewed without a reason | one project, verbose | 09:05:07  loc   web1        ok          0.1s  git status  (rule: review, reviewer)
+local reviewed without a reason | several projects | 09:05:07  loc   shop/web1   ok          0.1s  git status  (reviewer)
 local refused with a short text | one project, plain | 09:05:07  loc   web1        DENIED            git status  [not on allowlist]
 local refused with a short text | one project, verbose | 09:05:07  loc   web1        DENIED            git status  [not on allowlist]
 local refused with a short text | several projects | 09:05:07  loc   shop/web1   DENIED            git status  [not on allowlist]
@@ -394,9 +394,9 @@ session_end no kind | several projects | 09:05:07  --    shop        CLOSED     
 session_end bogus | one project, plain | 09:05:07  --    session     CLOSED            message for session_end
 session_end bogus | one project, verbose | 09:05:07  --    session     CLOSED            message for session_end
 session_end bogus | several projects | 09:05:07  --    shop        CLOSED            message for session_end
-target_reconnect | one project, plain | 09:05:07  ssh   web1        REOPEN            the owner asked to connect this target again
-target_reconnect | one project, verbose | 09:05:07  ssh   web1        REOPEN            the owner asked to connect this target again
-target_reconnect | several projects | 09:05:07  ssh   shop/web1   REOPEN            the owner asked to connect this target again
+target_reconnect | one project, plain | 09:05:07  ssh   web1        REOPEN            you asked to connect this target again
+target_reconnect | one project, verbose | 09:05:07  ssh   web1        REOPEN            you asked to connect this target again
+target_reconnect | several projects | 09:05:07  ssh   shop/web1   REOPEN            you asked to connect this target again
 lifecycle without a message | one project, plain | 09:05:07  ssh   web1        UP
 lifecycle without a message | one project, verbose | 09:05:07  ssh   web1        UP
 lifecycle without a message | several projects | 09:05:07  ssh   shop/web1   UP
@@ -412,9 +412,9 @@ ruleAt allow, call_start | several projects | 09:05:07  ssh   shop/web1   STARTE
 ruleAt any | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
 ruleAt any | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: any, out 5B, err 0B)
 ruleAt any | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
-ruleAt review | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la  (model: only reads)
-ruleAt review | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, model: only reads, out 5B, err 0B)
-ruleAt review | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la  (model: only reads)
+ruleAt review | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la  (reviewer: only reads)
+ruleAt review | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, reviewer: only reads, out 5B, err 0B)
+ruleAt review | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la  (reviewer: only reads)
 ruleAt of another version | one project, plain | 09:05:07  ssh   web1        ok          0.1s  ls -la
 ruleAt of another version | one project, verbose | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[0], out 5B, err 0B)
 ruleAt of another version | several projects | 09:05:07  ssh   shop/web1   ok          0.1s  ls -la
@@ -429,7 +429,7 @@ ssh allowed | with the rules history | 09:05:07  ssh   web1        ok          0
 ruleAt allow | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[1] ls *, out 5B, err 0B)
 ruleAt allow, call_start | with the rules history | 09:05:07  ssh   web1        STARTED           ls -la  (rule: allow[1] ls *)
 ruleAt any | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: any, out 5B, err 0B)
-ruleAt review | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, model: only reads, out 5B, err 0B)
+ruleAt review | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: review, reviewer: only reads, out 5B, err 0B)
 ruleAt of another version | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[0], out 5B, err 0B)
 ruleAt unprintable | with the rules history | 09:05:07  ssh   web1        ok          0.1s  ls -la  (rule: allow[\u0007], out 5B, err 0B)
 ruleAt block, refused | with the rules history | 09:05:07  ssh   web1        DENIED            rm -rf /  [blocked]

@@ -425,7 +425,7 @@ test('the log line shows a call_start as a call with the status STARTED and no d
     fmt({
       ...START, rule: 'review', review: { certainty: 'sure', reason: 'only reads' }, from: '192.0.2.7', client: 'claude-code',
     }, { verbose: true }),
-    'ssh   web1        STARTED           from 192.0.2.7  uptime  (rule: review, model: only reads)',
+    'ssh   web1        STARTED           from 192.0.2.7  uptime  (rule: review, reviewer: only reads)',
   );
   assert.equal(fmt({
     event: 'call_start', tool: 'kubectl', kind: 'kube', target: 'lab', args: ['get', 'pods'], decision: 'allowed', rule: 'get ...',
@@ -494,7 +494,7 @@ test('ksproxy status counts the calls of the session, and no call_start', async 
   try {
     const proc = fakeProcess();
     await main(['status'], env, { process: proc });
-    assert.match(proc.stdout.text, new RegExp(`\\n {2}last call ${clock(at(3))} · 1 calls this session\\n$`));
+    assert.match(proc.stdout.text, new RegExp(`\\n {2}last call ${clock(at(3))} · 1 call this session\\n$`));
   } finally {
     fs.rmSync(auditLog, { force: true });
   }

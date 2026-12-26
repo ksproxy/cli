@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isObject } from '../inventory/checks.js';
 import { ensureDir, listenDir, writeFileAtomic } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
 // The global token of the network listener: one for every project. Only its SHA-256 is kept, in token.json; the token
 // itself is given back once, by newToken, and is never written to a file, a log or a message here.
@@ -189,5 +190,5 @@ export function tokenLines(record, now = new Date()) {
 export function expiryWarning(record, now = new Date()) {
   const left = Date.parse(record.expires) - now.getTime();
   if (record.revoked !== null || left <= 0 || left > WARN_DAYS * DAY_MS) return null;
-  return `the token expires on ${dayOf(record.expires)}; type new-token to replace it`;
+  return sayText('tokenExpires', { date: dayOf(record.expires) });
 }

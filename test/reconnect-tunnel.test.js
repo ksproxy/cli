@@ -261,7 +261,7 @@ test('a first server that failed at start: a reconnect opens it once it lets ksp
   // The lines of start: REOPEN for the request, then OPENING (a target with a tunnel route shows it at once: no
   // description here, and never the connection, which the audit log keeps), then SKIPPED with the error, once.
   const lines = run.proc.stderr.text.slice(errBefore).split('\n').filter((line) => / s1 /.test(line));
-  assert.match(lines[0], /tvs +s1 +REOPEN +the owner asked to connect this target again$/);
+  assert.match(lines[0], /tvs +s1 +REOPEN +you asked to connect this target again$/);
   assert.match(lines[1], /tvs +s1 +OPENING$/);
   assert.equal(openingsOf(w.auditLog, 's1').at(-1), 'token from TVS_TOKEN, through bastion1');
   assert.match(lines.at(-1), /tvs +s1 +SKIPPED +ssh exited with code 255$/);

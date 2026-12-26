@@ -15,7 +15,7 @@ const withTargets = (...names) => {
 };
 const byName = (api, name) => api.s.targets.find((one) => one.name === name);
 
-test('a new state: empty, following the log, nothing selected', () => {
+test('a new state: empty, following the log, nothing chosen', () => {
   const api = makeState({ label: 'acme' });
   assert.equal(api.s.label, 'acme');
   assert.deepEqual(api.s.targets, []);
@@ -287,7 +287,7 @@ test('windowFor: follows the end while following, else keeps the selection in vi
   // A window that grows again is kept inside the list.
   win = api.windowFor(50);
   assert.equal(win.top, 0);
-  // Paused with nothing selected follows the end.
+  // Paused with nothing chosen follows the end.
   api.s.follow = false;
   api.s.sel = null;
   assert.equal(api.windowFor(4).top, 6);

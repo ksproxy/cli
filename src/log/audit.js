@@ -5,6 +5,7 @@ import { OWN_LABEL, ownNameOfTool } from '../kinds/own.js';
 import { PROJECT_DEFAULT } from '../inventory/paths.js';
 import { clip, sanitizeForTerminal } from '../cli/text.js';
 import { ICONS } from '../kinds/icons.js';
+import { sayText } from '../texts/say.js';
 
 export { sanitizeForTerminal };
 
@@ -229,7 +230,7 @@ export function ruleShown(entry, ruleText) {
 function callDetail(entry, verbose, plain, ruleText) {
   const { tool } = callKind(entry);
   const raw = entry[tool.detailKey];
-  let text = '(invalid)';
+  let text = sayText('invalidCommand');
   if (Array.isArray(raw)) text = raw.join(' ');
   else if (typeof raw === 'string') text = raw;
   else if (raw === undefined) text = '';
@@ -243,14 +244,16 @@ function callDetail(entry, verbose, plain, ruleText) {
     return text === '' ? bracket : `${text}  ${bracket}`;
   }
   const model = entry.review !== null && typeof entry.review === 'object'
-    ? `model${entry.review.reason ? `: ${clip(sanitizeForTerminal(entry.review.reason), 120)}` : ''}`
+    ? (entry.review.reason
+      ? sayText('reviewerReason', { why: clip(sanitizeForTerminal(entry.review.reason), 120) })
+      : sayText('reviewer'))
     : null;
   const parts = [];
   const rule = verbose ? ruleShown(entry, ruleText) : undefined;
-  if (rule !== undefined) parts.push(`rule: ${sanitizeForTerminal(rule)}`);
+  if (rule !== undefined) parts.push(sayText('rule', { rule: sanitizeForTerminal(rule) }));
   if (model !== null) parts.push(model);
-  if (verbose && Number.isFinite(entry.stdoutBytes)) parts.push(`out ${entry.stdoutBytes}B`);
-  if (verbose && Number.isFinite(entry.stderrBytes)) parts.push(`err ${entry.stderrBytes}B`);
+  if (verbose && Number.isFinite(entry.stdoutBytes)) parts.push(sayText('reviewStdout', { bytes: entry.stdoutBytes }));
+  if (verbose && Number.isFinite(entry.stderrBytes)) parts.push(sayText('reviewStderr', { bytes: entry.stderrBytes }));
   return parts.length === 0 ? text : `${text}  (${parts.join(', ')})`;
 }
 
@@ -325,7 +328,7 @@ function entryColumns(entry, verbose, plain, ruleText) {
     kind = PORT_KIND;
     target = entry.port ?? '';
     status = PORT_STATUS[event];
-    detail = `ksproxy portforward, pid ${sanitizeForTerminal(entry.pid ?? '?')}`;
+    detail = sayText('portforwardPid', { pid: sanitizeForTerminal(entry.pid ?? '?') });
   } else if (Object.hasOwn(LIFECYCLE_STATUS, event)) {
     status = LIFECYCLE_STATUS[event];
     if (event.startsWith('session_')) {
@@ -342,7 +345,7 @@ function entryColumns(entry, verbose, plain, ruleText) {
   }
 
   if (!plain && typeof entry.from === 'string') {
-    const from = `from ${clip(sanitizeForTerminal(entry.from), MAX_FROM)}`;
+    const from = sayText('from', { from: clip(sanitizeForTerminal(entry.from), MAX_FROM) });
     detail = detail === '' ? from : `${from}  ${detail}`;
   }
   return {

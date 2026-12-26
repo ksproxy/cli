@@ -19,6 +19,7 @@ import {
   chooseTargets, manyProjectsProblem, namesFlag, withoutVariables,
 } from '../start/start.js';
 import { sanitizeForTerminal } from './text.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy expose: it serves targets of the running starts to the network (src/server/listen.js). It opens no target and asks
 // for no password: as ksproxy mcp, it hands each call to the session that runs, and it takes the calls from the
@@ -28,7 +29,7 @@ export const TEXTS = Object.freeze({
   needsListen: 'expose needs --listen HOST:PORT',
   needsWhat: 'expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev',
   listAndFlag: (flag) => `a list and ${flag} cannot be given together`,
-  nothingSelected: 'nothing selected',
+  nothingSelected: sayText('nothingChosen'),
   noInventory: 'no inventory \u2014 run: ksproxy init',
   nothing: 'no project has anything to open',
   counts: (name, text) => `${LISTEN}${name}: ${text}`,

@@ -25,9 +25,9 @@ const KEY = 'review-key-k7q2m';
 const OTHER_KEY = 'other-key-p3x8';
 const TWO = 'AGN_TWO_VALUE';
 const POLICY = 'only reads';
-const C12 = 'the owner asked to connect this target again';
+const C12 = 'you asked to connect this target again';
 const C15 = 'review is off: the review service is not running';
-const C16 = (reviewer) => `review is off: the running start holds no key of the reviewer ${reviewer}`;
+const C16 = (reviewer) => `review is off: the running session holds no key of the reviewer "${reviewer}"`;
 const CALLS_OFF = 'calls are off: could not start the call service';
 const C13 = 'this target is being connected again by the owner; try again in a moment';
 
@@ -301,7 +301,7 @@ test('the entry of review is out while a reconnect runs and after it failed, and
   // A step that throws after the review was given back: the entry is taken out again.
   againControl.good = 'good-value';
   faults.record = true;
-  assert.deepEqual(await reconnect(w, 'a1'), { messages: [{ line: 'agn a1 SKIPPED the reconnect failed inside start' }], result: { end: 1 } });
+  assert.deepEqual(await reconnect(w, 'a1'), { messages: [{ line: 'agn a1 SKIPPED the reconnect failed inside ksproxy start' }], result: { end: 1 } });
   assert.deepEqual(await askReview(w.reviewSocket, { ...subject, argv: ['pung'] }), unavailable);
   // And it comes back with the next reconnect that opens it.
   againControl.good = 'good-value';

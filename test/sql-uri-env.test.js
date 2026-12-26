@@ -1036,7 +1036,7 @@ test('start, a reconnect and doctor: a target with a string and a portforward op
     const err = run.proc.stderr.text;
     assert.match(err, rowRe('pg', 'UP', 'far', '1 rule'));
     assert.match(err, rowRe('pg', 'SKIPPED', 'wrong', OTHER));
-    assert.deepEqual(openingsOf(world.auditLog, 'wrong'), ['connection string from WRONG_DB_URI, read-only, TLS prefer, through portforward shop-way']);
+    assert.deepEqual(openingsOf(world.auditLog, 'wrong'), ['connection string from WRONG_DB_URI, read-only, TLS prefer, through the port forward shop-way']);
     const pg = await streamTo(world, 'far', `${HOST}:${PORT}`);
     assert.equal(pg.argv[pg.argv.indexOf('--host') + 1], HOST);
     assert.equal(pg.env.PGHOSTADDR, '127.0.0.1');

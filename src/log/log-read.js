@@ -4,6 +4,7 @@ import { NAME_RE, isObject } from '../inventory/checks.js';
 import { kindByKey } from '../kinds/index.js';
 import { kindsOfSession } from '../kinds/own.js';
 import { auditLogPath, logDir } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
 export function isCall(entry) {
   return entry.event === undefined || entry.event === 'call';
@@ -91,7 +92,7 @@ export function lastCallSummary(env) {
   });
   const calls = entries.slice(from).filter(isCall);
   if (calls.length === 0) return null;
-  return `  last call ${clock(calls[calls.length - 1].ts)} \u00b7 ${calls.length} calls this session`;
+  return sayText('lastCall', { time: clock(calls[calls.length - 1].ts), calls: calls.length });
 }
 
 // The entries of session.selected, the whole selection of start in its order, when it is a list of { kind, name } with a

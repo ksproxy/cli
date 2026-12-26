@@ -52,7 +52,7 @@ ksproxy start --all-projects --all --view
 </details>
 
 > [!NOTE]
-> When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page has ended` and goes on. It does not start the page again.
+> When the page cannot start, or says nothing for 5 seconds, `start` prints `WARN the web page could not start: REASON` and goes on. When the page ends by itself, it prints `WARN the web page stopped` and goes on. It does not start the page again.
 
 <details>
 <summary>When `start` ends before you close the tab</summary>

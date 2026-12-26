@@ -13,7 +13,15 @@ export const FROZEN = Object.freeze([
     pattern: /\bexit (\$\{\}|-?\d+)|\bHTTP (\$\{\}|\d{3})|\bE(ADDRINUSE|ADDRNOTAVAIL|AFNOSUPPORT|NOENT|NOTDIR|ACCES|PERM|ROFS|EXIST|SRCH|LOOP|CONNREFUSED|CONNRESET|TIMEDOUT|HOSTUNREACH|NETUNREACH|PIPE)\b|\bERR_[A-Z0-9_]+\b/g,
     reason: 'an exit code, an HTTP code or a system code',
   },
-  { pattern: /(?<=\bok, (\$\{\}|\d+) failed, (\$\{\}|\d+) )denied$/g, reason: 'the count of the DENIED calls in the summary line of a session' },
+  { pattern: /(?<=\bok, (\$\{\}|\d+|\{failed\}) failed, )(\$\{\}|\d+|\{denied\}) denied$/g, reason: 'the count of the DENIED calls in the summary line of a session' },
+]);
+
+// Lines that scripts wait for, as they were before docs/LANGUAGE.md. Only the whole line is left out.
+export const FIXED_LINES = Object.freeze([
+  {
+    text: 'Web page: {address}   (only on this machine, ends with this start)',
+    reason: 'scripts read the address of the page from this line',
+  },
 ]);
 
 // A word that is allowed in a named context. It is taken out of a text before the words are looked for.

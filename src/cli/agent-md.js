@@ -1,6 +1,7 @@
 import { DEFAULT_OUTPUT_KIB, END_PART_KIB, outputKiB } from '../inventory/checks.js';
 import { kindByKey } from '../kinds/index.js';
 import { kindsOfSession } from '../kinds/own.js';
+import { sayText } from '../texts/say.js';
 
 // The agent runs node itself, so the flag of the shebang of bin/ksproxy.js is given here too: SIGUSR1 never opens the
 // inspector of ksproxy mcp, not even in the first milliseconds, before the bin adds its listener.
@@ -53,7 +54,7 @@ export function claudeCommand(nodePath, binPath, which) {
 // The hint at the end of start: the command that prints the line for the agent, for one project (null is the default
 // one) or, with everyProject, for every project.
 export function connectHint(which) {
-  return `Connect your agent (once): ${connectCommand(which)}`;
+  return sayText('connectHint', { command: connectCommand(which) });
 }
 
 // The command of that hint alone.

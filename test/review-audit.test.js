@@ -9,16 +9,16 @@ const call = {
 };
 
 test('an approved reviewed call names the model and its reason', () => {
-  assert.match(logLine(call), /ok\s+0\.4s\s+journalctl -u k3s {2}\(model: read-only log view\)$/);
+  assert.match(logLine(call), /ok\s+0\.4s\s+journalctl -u k3s {2}\(reviewer: read-only log view\)$/);
 });
 
 test('the verbose form lists the model reason with the rule', () => {
-  assert.match(logLine(call, { verbose: true }), /\(rule: review, model: read-only log view, out 10B, err 0B\)$/);
+  assert.match(logLine(call, { verbose: true }), /\(rule: review, reviewer: read-only log view, out 10B, err 0B\)$/);
 });
 
 test('a reviewed call without a reason still names the model, and the reason is made terminal safe', () => {
-  assert.match(logLine({ ...call, review: { certainty: 'sure', reason: '' } }), /journalctl -u k3s {2}\(model\)$/);
-  assert.match(logLine({ ...call, review: { certainty: 'sure', reason: 'a\u001b[31mb' } }), /\(model: a\\u001b\[31mb\)$/);
+  assert.match(logLine({ ...call, review: { certainty: 'sure', reason: '' } }), /journalctl -u k3s {2}\(reviewer\)$/);
+  assert.match(logLine({ ...call, review: { certainty: 'sure', reason: 'a\u001b[31mb' } }), /\(reviewer: a\\u001b\[31mb\)$/);
 });
 
 test('a reviewer refusal shows in the bracket like any short reason', () => {

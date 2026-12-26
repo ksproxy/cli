@@ -482,7 +482,7 @@ test('a target that cannot open: the SKIPPED line of start, then FAIL, and the n
   assert.deepEqual(afterWarn(r.out).slice(2), [
     'ssh web1 SKIPPED ssh exited with code 255',
     'ssh web1 FAIL ssh exited with code 255',
-    'loc infra WARN allowlist is empty, every command will be refused',
+    'loc infra WARN the allowlist for this target is empty, so every call is refused',
     'loc infra OK folder checks passed',
     `vlt v1 SKIPPED ${VAULT_VAR} is not set`,
     `vlt v1 FAIL ${VAULT_VAR} is not set`,

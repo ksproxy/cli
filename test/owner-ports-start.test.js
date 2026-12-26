@@ -209,7 +209,7 @@ test('a project with only ports of the owner starts; a port that is taken is ski
   }
   const none = launch(w, { named: { portforward: [] } });
   assert.equal(await none.done, 1);
-  assert.match(none.proc.stderr.text, /nothing selected/);
+  assert.match(none.proc.stderr.text, /nothing chosen/);
 });
 
 test('ksproxy start --portforward NAME opens only that port, with no picker and no target; with a kind flag both open', async () => {

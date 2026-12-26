@@ -24,7 +24,7 @@ const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
 
 // A config folder whose inventory holds the keys given, and no target, and a state folder: start --all then stops at
-// nothing selected, after the extra CAs.
+// nothing chosen, after the extra CAs.
 function world(inventory = {}) {
   const base = fs.realpathSync(tempDir('ks-trust-cli-'));
   const env = { ...process.env, [CONFIG_KEY]: path.join(base, 'cfg'), [STATE_KEY]: path.join(base, 'st') };
@@ -94,7 +94,7 @@ test('start takes --extra-ca-file once, many times and in the = form, ~/ include
     trustLine('Proxy Root CA', files.inventory),
     trustLine('Flag Root CA', files.flag),
     trustLine('Home Root CA', '~/certs/home-root.pem'),
-    'nothing selected',
+    'nothing chosen',
     '',
   ].join('\n'));
   assert.equal(r.out, '');
@@ -106,7 +106,7 @@ test('start takes --extra-ca-file once, many times and in the = form, ~/ include
   const plain = world();
   const once = fakeTls();
   const r1 = await cli(['start', '--all', `--extra-ca-file=${files.flag}`], plain.env, { tlsModule: once });
-  assert.equal(r1.err, `${trustLine('Flag Root CA', files.flag)}\nnothing selected\n`);
+  assert.equal(r1.err, `${trustLine('Flag Root CA', files.flag)}\nnothing chosen\n`);
   assert.deepEqual(once.sets, [['DEFAULT CA', pems.flag]]);
 });
 
@@ -115,7 +115,7 @@ test('without the key and the flag, start never touches the tls module and says 
   const fake = fakeTls();
   const r = await cli(['start', '--all'], env, { tlsModule: fake });
   assert.equal(r.code, 1);
-  assert.equal(r.err, `nothing selected\n`);
+  assert.equal(r.err, `nothing chosen\n`);
   assert.deepEqual(fake.sets, []);
   assert.equal(fake.gets, 0);
 });

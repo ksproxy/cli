@@ -853,7 +853,7 @@ test('records hold the bare command: no from before it, no rule, size, reason or
     assert.equal(ok.detail.stderrBytes, 3);
     assert.equal(ok.detail.review.reason, 'only reads');
     assert.equal(ok.detail.from, '192.0.2.40');
-    assert.equal(byStatus('ok').command, 'from 192.0.2.40  select 1  (model: only reads)');
+    assert.equal(byStatus('ok').command, 'from 192.0.2.40  select 1  (reviewer: only reads)');
     const denied = s.state.record('shop', byStatus('DENIED').at);
     assert.equal(denied.command, 'drop table x');
     assert.deepEqual([denied.detail.short, denied.detail.reason], ['not on allowlist', 'a long reason']);

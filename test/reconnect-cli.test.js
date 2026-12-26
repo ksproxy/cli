@@ -142,9 +142,9 @@ test('the exit code is the end the running start gives', TIMEOUT, async (t) => {
   answer = (send) => { send({ line: 'ssh web1 WARN review is off: the review service is not running' }); send({ end: 0 }); };
   r = await cli(['reconnect', 'web1'], w.env);
   assert.deepEqual([r.code, r.stdout], [0, 'ssh web1 WARN review is off: the review service is not running\n']);
-  answer = (send) => { send({ error: 'web1 is being connected again already' }); send({ end: 1 }); };
+  answer = (send) => { send({ error: '"web1" is already being connected again' }); send({ end: 1 }); };
   r = await cli(['reconnect', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'web1 is being connected again already\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', '"web1" is already being connected again\n']);
 });
 
 test('two WARN lines of one reconnect: the earlier one, an error, goes to stderr; the result goes to stdout; exit 0', TIMEOUT, async (t) => {

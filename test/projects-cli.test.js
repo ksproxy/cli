@@ -502,7 +502,7 @@ test('status exits 1 when any listed target is not up, and shows each session\'s
   assert.equal(lines[1], '  up    ssh   web0');
   assert.equal(lines[2], `project shop: session pid ${process.pid}, started s`);
   assert.equal(lines[3], '  down  ssh   web2');
-  assert.match(lines[4], /^ {2}last call \d\d:\d\d:\d\d · 1 calls this session$/);
+  assert.match(lines[4], /^ {2}last call \d\d:\d\d:\d\d · 1 call this session$/);
 });
 
 test('status never follows a link under p, and a session file that is malformed or cannot be read is left out without stopping the list', async () => {

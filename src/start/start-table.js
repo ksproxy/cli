@@ -1,13 +1,18 @@
 import { PORT_KIND, logFields, sanitizeForTerminal } from '../log/audit.js';
 import { fitName, placesOf, render } from '../log/log-format.js';
 import { PROJECT_DEFAULT } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
 // The table of the opening part of ksproxy start, in the default format: a header, one row for each line of a target
 // while the targets open, and a summary. The look of these lines is all here; the log lines before and after it are
 // those of src/log/log-format.js.
 
 const HEADER = {
-  kind: 'KIND', status: 'STATUS', name: 'NAME', description: 'DESCRIPTION', last: 'ALLOWED',
+  kind: sayText('headerKind'),
+  status: sayText('headerStatus'),
+  name: sayText('headerName'),
+  description: sayText('headerDescription'),
+  last: sayText('headerAllowed'),
 };
 // Every status that a row can have, for the width of its column: it is known before the first target opens.
 const STATUSES = ['OPENING', 'UP', 'WARN', 'SKIPPED', 'REVIEW'];
@@ -166,19 +171,26 @@ function stateOf(event, before) {
   return before;
 }
 
-// The part of the summary for the states of one sort, word its name: N targets: U up, W with a warning, S skipped, each
+// The part of the summary for the states of one sort, total the text of its count: N targets: U up, W with a warning, S skipped, each
 // count left out when it is 0. N counts those that have a row that counts.
-function partText(states, word) {
+function partText(states, total) {
   const count = (wanted) => states.filter((state) => state === wanted).length;
-  const parts = [[count('up'), 'up'], [count('warned'), 'with a warning'], [count('skipped'), 'skipped']]
-    .filter(([number]) => number > 0)
-    .map(([number, text]) => `${number} ${text}`);
-  return `${states.length} ${word}${states.length === 1 ? '' : 's'}: ${parts.join(', ')}`;
+  const [up, warned, skipped] = [count('up'), count('warned'), count('skipped')];
+  const parts = [
+    ...(up > 0 ? [sayText('summaryUp', { n: up })] : []),
+    ...(warned > 0 ? [sayText('summaryWarned', { n: warned })] : []),
+    ...(skipped > 0 ? [sayText('summarySkipped', { n: skipped })] : []),
+  ];
+  return total({ n: states.length, parts: parts.join(', ') });
 }
 
 // The summary of the table: the part of the targets, then the one of the ports of the owner, which are no targets,
 // such as "3 targets: 2 up, 1 skipped; 1 port: 1 up". A sort without any is left out.
 function summaryText({ targets, ports }) {
-  return [[targets, 'target'], [ports, 'port']].filter(([states]) => states.size > 0)
-    .map(([states, word]) => partText([...states.values()], word)).join('; ');
+  const sorts = [
+    [targets, (values) => sayText('summaryTargets', values)],
+    [ports, (values) => sayText('summaryPorts', values)],
+  ];
+  return sorts.filter(([states]) => states.size > 0)
+    .map(([states, total]) => partText([...states.values()], total)).join('; ');
 }

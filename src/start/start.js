@@ -68,12 +68,13 @@ import {
 import { LOCKED_NO_TERMINAL, vaultAccess } from '../secrets/vault-access.js';
 import { ownFile } from '../cli/self.js';
 import { serverMoved, serverAddressOf } from '../server/server-change.js';
+import { sayText } from '../texts/say.js';
 
 // Null inside a program file, which starts the MCP server itself.
 export const BIN_PATH = ownFile(new URL('../../bin/ksproxy.js', import.meta.url));
-export const WEB_ENDED = 'WARN the web page has ended';
-export const webFailed = (reason) => `WARN the web page could not start: ${reason}`;
-export const webLine = (address) => `Web page: ${address}   (only on this machine, ends with this start)`;
+export const WEB_ENDED = sayText('webStopped');
+export const webFailed = (reason) => sayText('webFailed', { why: reason });
+export const webLine = (address) => sayText('webLine', { address });
 const DEFAULT_HEALTH_MS = 30000;
 const MIN_HEALTH_MS = 200;
 // The time between two health rounds: KSPROXY_HEALTH_MS, at least MIN_HEALTH_MS, else DEFAULT_HEALTH_MS. ksproxy
@@ -82,12 +83,12 @@ export function healthEvery(env) {
   const parsed = Number.parseInt(env.KSPROXY_HEALTH_MS ?? '', 10);
   return Number.isFinite(parsed) ? Math.max(MIN_HEALTH_MS, parsed) : DEFAULT_HEALTH_MS;
 }
-const EMPTY_ALLOW = 'allowlist is empty, every command will be refused';
+const EMPTY_ALLOW = sayText('allowlistEmpty');
 // The message of the audit entry of a reconnect, and the line start says when its control socket cannot be opened.
-const REOPEN_WHY = 'the owner asked to connect this target again';
-const CONTROL_OFF = 'reconnect is off: the control socket could not be opened';
+const REOPEN_WHY = sayText('reopenAsked');
+const CONTROL_OFF = sayText('reconnectOff');
 // The reason of a SKIPPED result when a step of a reconnect failed in a way that is not a failed open.
-const RECONNECT_FAILED = 'the reconnect failed inside start';
+const RECONNECT_FAILED = sayText('reconnectFailed');
 // The longest text of a result line of a reconnect: far below the line limit of the control socket, also when every
 // character is written out as \uXXXX.
 const RESULT_MAX = 2000;
@@ -95,16 +96,16 @@ const RESULT_MAX = 2000;
 // gives for an open that saw the stop.
 const STOPPED_WHY = 'stopped';
 // C10: the reason of a reconnect that needs the passphrase of the store when start has no terminal to ask on.
-const STORE_LOCKED_IN_START = 'the store is locked in the running start: stop start and start it again';
+const STORE_LOCKED_IN_START = sayText('storeLocked');
 // How long a reconnect lets a brokered call that runs on the old entry go on before it cuts it, and how long it then
 // waits for the cut call to end; and how long a stop waits for the reconnects that run. host.limits sets them in tests.
 const CALL_WAIT_MS = 3000;
 const RECONNECT_STOP_MS = 30000;
 // The WARN of a target whose call service could not start; and C15 and C16, the WARN after a reconnect of a target with
 // a review when the review service does not run, or when start holds no key of its reviewer.
-const CALLS_OFF = 'calls are off: could not start the call service';
-const REVIEW_NOT_RUNNING = 'review is off: the review service is not running';
-const noReviewerKey = (name) => `review is off: the running start holds no key of the reviewer ${name}`;
+const CALLS_OFF = sayText('callsOff');
+const REVIEW_NOT_RUNNING = sayText('reviewNotRunning');
+const noReviewerKey = (name) => sayText('reviewNoKey', { name });
 
 export function bounded(promise, ms, onTimeout) {
   return new Promise((resolve) => {
@@ -266,7 +267,7 @@ export function chosenNames(project, selection, kinds = KINDS) {
 // The lines of a target that are rows of the table of the opening part while it runs.
 const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn', 'target_review']);
 // The text of the SKIPPED line of each target of a kind whose open threw: the error is said once, by CLOSING.
-const KIND_FAILED_WHY = 'an error stopped the open of this kind';
+const KIND_FAILED_WHY = sayText('kindOpenFailed');
 
 // A target as its kind recorded it, with the maxOutputKiB of its inventory entry when it has one: the same for every
 // kind, so that no kind's record has to copy it.
@@ -363,10 +364,10 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
     try {
       text = fs.readFileSync(file, 'utf8');
     } catch {
-      return { error: `${file} cannot be read` };
+      return { error: sayText('fileUnreadable', { file }) };
     }
     text = text.replace(/\r?\n$/, '');
-    if (text === '') return { error: `${file} is empty` };
+    if (text === '') return { error: sayText('fileEmpty', { file }) };
     secrets[file] = text;
   }
   return { secrets, from, missing };
@@ -375,7 +376,7 @@ export async function readSecrets(kind, target, lookup, { reconnect = false } = 
 // The line of the way out of a secret that a server refused: src/kinds/ssh/password-login.js, where the tunnels use it.
 export { wayOutOf };
 
-const OLD_SSH = 'a saved password needs OpenSSH 8.4 or later on this machine';
+const OLD_SSH = sayText('oldSsh');
 const SSH_VERSION_RE = /OpenSSH_(\d+)\.(\d+)/;
 
 // Whether the ssh of this machine is older than OpenSSH 8.4, which ignores SSH_ASKPASS_REQUIRE: one ssh -V. A version
@@ -406,7 +407,9 @@ export function loginMemory({ tooOld = false } = {}) {
     problem(t, { reconnect = false } = {}) {
       if (t.passwordEnv === undefined) return null;
       if (tooOld) return OLD_SSH;
-      return !reconnect && failed.has(serverOf(t)) ? `not tried: an earlier login of ${failedBy.get(serverOf(t))} failed after it got ${shownRef('password', t.passwordEnv)}` : null;
+      return !reconnect && failed.has(serverOf(t))
+        ? sayText('notTried', { name: failedBy.get(serverOf(t)), secret: shownRef('password', t.passwordEnv) })
+        : null;
     },
     // A login of t that got its value and logged in: the value is right for that server.
     worked(t) {
@@ -488,20 +491,20 @@ const TUNNEL_CLOSE_MS = 5000;
 // After a failed trial, how long each of its streams is given to end, so that its reason is known.
 const TRIAL_EXIT_MS = 3000;
 const REASON_MAX = 300;
-const ADDRESS_FAILED = 'the address of the service could not be found';
+const ADDRESS_FAILED = sayText('addressNotFound');
 // The state a target with a tunnel has while the check of its shared connection fails, and the core's own DOWN text
 // for it. Nothing opens the connection again by itself: one that really dropped stays down until the owner reconnects
 // one of the targets behind it (masters.openAgain, then each of the others comes back at its own health check), or
 // runs start again. The text names the target of its line, name, for the reconnect, and never the first server: the
 // screen names no host (the OPENING entry of the log keeps the route).
 const TUNNEL_GONE = 'tunnel gone';
-const TUNNEL_NOT_ANSWERING = 'the shared connection of its tunnel does not answer';
+const TUNNEL_NOT_ANSWERING = sayText('tunnelNotAnswering');
 export function tunnelGoneText(name) {
-  return `${TUNNEL_NOT_ANSWERING}: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+  return sayText('tunnelGone', { name });
 }
 // The same for a route of a port forward, which names no host.
 export function forwardGoneText(forward, name) {
-  return `the route of portforward ${forward} does not answer: if it stays down, run ksproxy reconnect ${name} or ksproxy start again`;
+  return sayText('forwardGone', { forward, name });
 }
 // The DOWN text of the target name whose route does not answer: that of its cluster (masters.goneText), of its port
 // forward, or of its first server.
@@ -535,7 +538,7 @@ export function checkRouteSockets(routes, masters) {
 // as the tunnel of that target, or the port forward. Never the host.
 export function firstServerLabel(key) {
   const name = key.slice(key.indexOf(':') + 1);
-  return key.startsWith(`${FORWARD_KEY}:`) ? `portforward ${name}` : `the tunnel of ${name}`;
+  return key.startsWith(`${FORWARD_KEY}:`) ? sayText('portForwardLabel', { name }) : sayText('tunnelLabel', { name });
 }
 
 // The first-server phase: each distinct first server of routes, one at a time in their order, opened once through
@@ -562,10 +565,10 @@ export async function openFirstServers(routes, masters, stopped) {
 // What the OPENING line adds for a route: the port forward that it is, which names no host, else the first server and
 // the number of jumps when there are some.
 export function routeText(route) {
-  if (route.forward !== undefined) return `through portforward ${route.forward}`;
+  if (route.forward !== undefined) return sayText('throughForward', { forward: route.forward });
   const count = route.jumps.length;
-  if (count === 0) return `through ${route.host}`;
-  return `through ${route.host}, then ${count} ${count === 1 ? 'jump' : 'jumps'}`;
+  if (count === 0) return sayText('throughHost', { host: route.host });
+  return sayText('throughJumps', { host: route.host, count });
 }
 
 // The opened entry with its tunnel, not enumerable, so that no spread or JSON of the entry carries it.
@@ -608,7 +611,7 @@ async function trialOf(kind, probe, ctx, ms, stop) {
   if (kind.doctor === undefined) return { ok: true, detail: 'no check' };
   const controller = new AbortController();
   const signal = AbortSignal.any([stop, controller.signal]);
-  const failed = { ok: false, detail: 'the check failed' };
+  const failed = { ok: false, detail: sayText('checkFailed') };
   const checked = Promise.resolve()
     .then(() => kind.doctor(probe, { ...ctx, timeoutMs: ms, signal }))
     .then(
@@ -622,7 +625,7 @@ async function trialOf(kind, probe, ctx, ms, stop) {
     signal.addEventListener('abort', () => resolve({ ok: false, detail: 'stopped' }), { once: true });
   });
   try {
-    return await within(Promise.race([checked, stopped]), ms, { ok: false, detail: `the check did not finish within ${ms / 1000} seconds` });
+    return await within(Promise.race([checked, stopped]), ms, { ok: false, detail: sayText('checkTimedOut', { n: ms / 1000 }) });
   } finally {
     controller.abort();
   }
@@ -694,7 +697,7 @@ async function streamTunnel(kind, t, secrets, {
   try {
     listener = await listen(connect);
   } catch (err) {
-    return { skipped: `the loopback port could not be opened: ${err.message}` };
+    return { skipped: sayText('loopbackFailed', { why: err.message }) };
   }
   const hold = () => (control.down ? () => {} : listener.hold());
   const named = route.forward === undefined ? {} : { forward: route.forward };
@@ -788,17 +791,17 @@ export async function openTunnel(kind, t, secrets, {
   // asks (answers): its answer is not kept, so the targets after this one are not refused for it.
   if (reason === null && !signal.aborted && !(await masters.answers(route.host))) {
     reason = masters.goneText(route.host, t.name)
-      ?? (route.forward === undefined ? TUNNEL_NOT_ANSWERING : `the route of portforward ${route.forward} does not answer`);
+      ?? (route.forward === undefined ? TUNNEL_NOT_ANSWERING : sayText('forwardNotAnswering', { forward: route.forward }));
   }
   await control.close();
   // A stop during the wait for the reason: nothing more is said.
   if (signal.aborted) return { late: true };
-  if (reason !== null) return { skipped: `the route failed: ${routeSaid(route, oneLine(reason))}` };
+  if (reason !== null) return { skipped: sayText('routeFailed', { why: routeSaid(route, oneLine(reason)) }) };
   // A trial with a way out failed as open would: its reason as it is, and the way out for a line of its own.
   if (trial.wayOut !== undefined) return { skipped: oneLine(trial.detail), wayOut: trial.wayOut };
   // A client on a server reaches no service through the route: its reason as it is, as an open on this machine says it.
   if (kind.tunnelRuns === true) return { skipped: oneLine(trial.detail) };
-  return { skipped: `the service did not answer through the tunnel: ${oneLine(trial.detail)}` };
+  return { skipped: sayText('serviceNoAnswer', { why: oneLine(trial.detail) }) };
 }
 
 // The signals that open gets as ctx.signal, one per target, so that no signal gathers the listeners of many targets:
@@ -990,8 +993,8 @@ function ensureStateDir(env, project) {
   ensureDir(stateDirOf(env));
 }
 
-export const WEB_NO_MODULE = 'the page module did not load';
-export const WEB_NO_START = 'the page did not start';
+export const WEB_NO_MODULE = sayText('pageModule');
+export const WEB_NO_START = sayText('pageStart');
 // Opens the page of --view, once, for start or startMany: the line of its address through say, or the WARN of why it
 // could not start; null then. open is host.openPage of a test, else the real one, which is loaded only here, so that a
 // start without --view never loads it. stopped() tells whether a stop was asked: the page that ends by itself says so
@@ -1153,7 +1156,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       return fn();
     } catch {
       alive[name] = false;
-      requestStop('output closed');
+      requestStop(sayText('stopOutput'));
       return false;
     }
   };
@@ -1184,16 +1187,16 @@ export async function start(options, startEnv = process.env, host = {}) {
     write('stderr', `${line}\n`, true);
   };
 
-  const onSigint = () => requestStop('Ctrl-C');
-  const onSigterm = () => requestStop('terminated');
-  const onSighup = () => requestStop('terminal closed');
+  const onSigint = () => requestStop(sayText('stopCtrlC'));
+  const onSigterm = () => requestStop(sayText('stopSigterm'));
+  const onSighup = () => requestStop(sayText('stopTerminal'));
   const onStdoutError = () => {
     alive.stdout = false;
-    requestStop('output closed');
+    requestStop(sayText('stopOutput'));
   };
   const onStderrError = () => {
     alive.stderr = false;
-    requestStop('output closed');
+    requestStop(sayText('stopOutput'));
   };
 
   // One slot per selected target, in selection order (the kinds in list order, then the targets of a kind in the order
@@ -1324,7 +1327,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       ok: counts.ok,
       failed: counts.failed,
       denied: counts.denied,
-      message: `${total} calls: ${counts.ok} ok, ${counts.failed} failed, ${counts.denied} denied`,
+      message: sayText('summaryCalls', { total, ...counts }),
     });
   };
 
@@ -1440,7 +1443,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     if (fatalSeen) return;
     fatalSeen = true;
     exitCode = 1;
-    if (!closingShown) closeReason = `error: ${err?.message ?? err}`;
+    if (!closingShown) closeReason = sayText('stopError', { why: err?.message ?? err });
     requestStop();
     announceClosing();
     fatalFlow = (async () => {
@@ -1747,7 +1750,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const socketDir = socketDirOf(env);
     const existing = liveSession(sessionDir);
     if (existing) {
-      say(`a session is already running (pid ${existing.pid}); stop it with Ctrl-C in its terminal`);
+      say(sayText('sessionRunning', { pid: existing.pid }));
       return 1;
     }
     // The extra CA files of the inventory and of --extra-ca-file are trusted by the whole process before anything is
@@ -1760,7 +1763,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     const trusted = host.extraCasApplied === true ? { result: host.extraCaResult } : trustCas(
       [...inventory.extraCaFiles, ...extraCaFiles],
       {
-        tlsModule: host.tlsModule, say: (line) => say(`[trust] ${sanitizeForTerminal(line)}`), now: new Date(),
+        tlsModule: host.tlsModule, say: (line) => say(sayText('trustLine', { line: sanitizeForTerminal(line) })), now: new Date(),
       },
     );
     if (trusted.error !== undefined) {
@@ -1795,7 +1798,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       });
       // A stop during the wait ends the run as a stop at the picker does, with no question asked.
       if (stopping) {
-        say('nothing selected');
+        say(sayText('nothingChosen'));
         return 1;
       }
     }
@@ -1844,7 +1847,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       vault, terminal, label: host.terminalLabel ?? '', project, browser: true, openBrowser: (address) => opener(address, { env: bare }),
     };
     if (kinds.every((kind) => selection[kind.key].length === 0) && selection[FORWARD_KEY].length === 0) {
-      say('nothing selected');
+      say(sayText('nothingChosen'));
       return 1;
     }
     // This project starts: the page hears of it before its first target, and its tests go to this start. A target of
@@ -1873,7 +1876,7 @@ export async function start(options, startEnv = process.env, host = {}) {
     try {
       recordRules(env, inventory, { version: SERVER_INFO.version });
     } catch (err) {
-      say(`WARN could not write the rules history: ${sanitizeForTerminal(err.message)}`);
+      say(sayText('rulesHistory', { why: sanitizeForTerminal(err.message) }));
     }
     // The bundle of the extra CAs for psql and mysql, written before any target opens and removed by cleanup: the
     // default CAs of before, then the system's CAs, then the extra ones, each once, mode 0600. null without any extra
@@ -2098,7 +2101,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       // The open slots, in selection order: the order of the opens, of the records and of the reviews.
       const open = slots.filter((slot) => slot.state === 'open');
       if (open.length === 0 && owners.count() === 0) {
-        say('nothing could be opened');
+        say(sayText('nothingOpened'));
         return 1;
       }
 
@@ -2116,13 +2119,13 @@ export async function start(options, startEnv = process.env, host = {}) {
         let key = null;
         if (reviewer.keyEnv !== null) {
           // Looked up once per name; nothing checks a key at start, so a typed one is remembered at once.
-          const got = await sources.lookup(reviewer.keyEnv, `the reviewer ${reviewer.name}`);
+          const got = await sources.lookup(reviewer.keyEnv, sayText('reviewerLabel', { name: reviewer.name }));
           // A stop asked by the time of the answer: no other key is looked up, and no line shows that answer.
           if (stopping) break;
           reviewerKeys.set(reviewer.name, got);
           if (got.error !== undefined) {
             lifecycle({
-              event: 'target_warn', kind: logKind(o.kind), target: o.target.name, message: `review is off: ${got.error}`,
+              event: 'target_warn', kind: logKind(o.kind), target: o.target.name, message: sayText('reviewOff', { why: got.error }),
             });
             continue;
           }
@@ -2167,7 +2170,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (!started) {
           for (const { kind, name } of reviewed.values()) {
             lifecycle({
-              event: 'target_warn', kind: logKind(kind), target: name, message: 'review is off: could not start the review service',
+              event: 'target_warn', kind: logKind(kind), target: name, message: sayText('reviewServiceFailed'),
             });
           }
           reviewed.clear();
@@ -2175,7 +2178,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       }
       for (const { kind, name, reviewer, review } of reviewed.values()) {
         lifecycle({
-          event: 'target_review', kind: logKind(kind), target: name, message: `reviewer ${reviewer.name}, accepts ${review.accept.join(' and ')}`,
+          event: 'target_review', kind: logKind(kind), target: name, message: sayText('reviewerAccepts', { name: reviewer.name, levels: review.accept.join(' and ') }),
         });
       }
       for (const slot of open) {
@@ -2265,7 +2268,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         targets: session.targets.map((t) => ({
           kind: logKind(t.kind), name: t.name, state: t.state,
         })),
-        message: `${session.targets.length} targets, pid ${proc.pid}`,
+        message: sayText('sessionStarted', { n: session.targets.length, pid: proc.pid }),
       });
 
       const config = mcpConfig(proc.execPath, BIN_PATH, project);
@@ -2282,11 +2285,11 @@ export async function start(options, startEnv = process.env, host = {}) {
       const lastLines = Promise.race([finishTable(), stopRequested]).then(() => {
         if (stopping) return;
         out([
-          `Session folder: ${sessionDir}`,
+          sayText('sessionFolder', { path: sessionDir }),
           // startMany says one hint for all its projects; a start of such a host says its own.
           ...(host.several === true ? [] : [connectHint({ project })]),
           '',
-          'Leave this running. Ctrl-C closes every connection.',
+          sayText('leaveRunning'),
           '',
         ].join('\n'));
         show(ready, 'stdout');
@@ -2415,12 +2418,12 @@ export async function start(options, startEnv = process.env, host = {}) {
       const requestedSlot = (name, send) => {
         const slot = byName.get(name);
         if (slot === undefined) {
-          send({ error: `${name} is not part of the running session` });
+          send({ error: sayText('notInSession', { name }) });
           send({ end: 1 });
           return null;
         }
         if (slot.state === 'connecting') {
-          send({ error: `${name} is being connected again already` });
+          send({ error: sayText('connectingAlready', { name }) });
           send({ end: 1 });
           return null;
         }
@@ -2491,7 +2494,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           key = got.value;
         }
         putReviewed(kind.key, t, reviewer, key);
-        return line('target_review', `reviewer ${reviewer.name}, accepts ${review.accept.join(' and ')}`);
+        return line('target_review', sayText('reviewerAccepts', { name: reviewer.name, levels: review.accept.join(' and ') }));
       };
       // The new entry of the slot gets its review, its record, its refusal's record and its health item before anything
       // else is awaited, then its calls entry, and the slot is open. Then, after the line of the open (UP, or the WARN
@@ -2712,7 +2715,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       return exitCode;
     } catch (err) {
       exitCode = 1;
-      if (!closingShown) closeReason = `error: ${err?.message ?? err}`;
+      if (!closingShown) closeReason = sayText('stopError', { why: err?.message ?? err });
       announceClosing();
       await cleanup();
       announceClosed();

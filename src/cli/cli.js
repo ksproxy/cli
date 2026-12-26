@@ -50,6 +50,7 @@ import {
   revokeToken, tokenLines, tokenPath, tokenState,
 } from '../server/token.js';
 import { reviewRoute, targetState } from '../server/tools.js';
+import { sayText } from '../texts/say.js';
 
 export const WEB_NEEDS_TERMINAL = '--view needs a terminal';
 const START_INDENT = '        ';
@@ -421,7 +422,7 @@ function showLog(options, env, { proc, out }) {
   const file = auditLogPath(env);
   const older = rotatedLogs(logDir(env));
   if (!fs.existsSync(file) && older.length === 0) {
-    out('no log yet');
+    out(sayText('noLogYet'));
     return 0;
   }
   const project = projectOf(env);

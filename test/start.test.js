@@ -466,7 +466,7 @@ test('after a hard kill the next start reaps the leftover proxy', async () => {
     second = launch(['--all'], s.env);
     await waitFor(() => second.out.stdout.includes('Ctrl-C'), 20000, 'the second summary');
     // The killed start listed its proxy (src/start/started.js), which ends it before the reap of the kind.
-    assert.ok(second.out.stderr.includes(`ended 1 program that an earlier run left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
+    assert.ok(second.out.stderr.includes(`stopped 1 program that an earlier run left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
     await waitFor(() => !alive(oldPid), 10000, 'the old proxy to be gone');
     const fresh = recordedPids(second.socketDir);
     assert.equal(fresh.length, 1);
@@ -647,7 +647,7 @@ test('kube states that are not up are reported as WARN lines, an empty allowlist
     try {
       await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
       assert.match(run.out.stderr, pattern);
-      assert.match(run.out.stderr, rowRe('kube', 'WARN', 'lab', 'allowlist is empty, every command will be refused'));
+      assert.match(run.out.stderr, rowRe('kube', 'WARN', 'lab', 'the allowlist for this target is empty, so every call is refused'));
       assert.ok(!rowRe('kube', 'UP', 'lab', '.*').test(run.out.stderr));
       assert.equal(auditEntries(s.auditLog).find((e) => e.event === 'session_start').targets[0].state, status === '401' ? 'auth' : 'fail');
       run.child.kill('SIGINT');
@@ -664,7 +664,7 @@ test('an ssh target with an empty allowlist warns before it opens', async () => 
   const run = launch(['--ssh', 'web1'], s.env);
   try {
     await waitFor(() => /READY/.test(run.out.stdout), 15000, 'READY');
-    const warn = run.out.stderr.search(rowRe('ssh', 'WARN', 'web1', 'allowlist is empty, every command will be refused'));
+    const warn = run.out.stderr.search(rowRe('ssh', 'WARN', 'web1', 'the allowlist for this target is empty, so every call is refused'));
     const opening = run.out.stderr.search(rowRe('ssh', 'OPENING', 'web1', 'web box'));
     assert.ok(warn >= 0 && warn < opening);
     run.child.kill('SIGINT');

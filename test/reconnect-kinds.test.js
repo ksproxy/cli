@@ -126,7 +126,7 @@ test('kubernetes: a port that another project took meanwhile skips the target at
   // A failed open: the SKIPPED line of start, never the text of a step that threw.
   const said = run.proc.stderr.text.slice(errBefore);
   assert.match(said, new RegExp(`kube +lab +SKIPPED +${why.replace(/[.;]/g, '\\$&')}\\n$`));
-  assert.ok(!said.includes('the reconnect failed inside start'));
+  assert.ok(!said.includes('the reconnect failed inside ksproxy start'));
   // The old proxy was closed before the open, and no new one was started.
   assert.equal(alive(first), false);
   assert.equal(proxyPid(w), null);

@@ -161,7 +161,7 @@ The default project is `ksproxy-default`, with the URL `http://HOST:PORT/mcp`.
 - **Revoke:** `ksproxy token revoke` ends it at once, from any terminal.
 - **Replace:** type `new-token` and Enter in the terminal of `expose`, or start it with `--new-token`. The old token stops at once.
 - **Later runs** print the dates of the token and the URLs.
-- **In the last 30 days** `expose` warns: `[listen] the token expires on DAY; type new-token to replace it`.
+- **In the last 30 days** `expose` warns: `[listen] the token expires on DAY; type new-token to replace the token`.
 
 ```
 ksproxy expose staging --listen 192.0.2.20:7443 --new-token
@@ -237,7 +237,7 @@ A target that you did not name does not exist for a caller from the network.
 <summary>Limits of the terminal lines</summary>
 
 - The terminal shows at most 10 such lines a minute. Further addresses are summed up in one line, `[listen] refused 12 wrong tokens from 4 other addresses`.
-- The lines `[listen] cannot listen: …` and `[listen] cannot make a new token: …` go to stderr.
+- The lines `[listen] cannot listen: …` and `[listen] could not make a new token: …` go to stderr.
 - Wrong tokens show in the web page as the state `wrong token`.
 
 </details>

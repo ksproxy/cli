@@ -646,10 +646,10 @@ test('a line that a target says: never coloured, cut only at a width it gets, in
 test('json: one object per line, the project first and once, never cut, never coloured', () => {
   const shop = makeLogPrinter({ format: pattern('json'), project: 'shop', several: true });
   const start = {
-    ts: TS, event: 'session_start', project: 'shop', pid: 42, targets: [{ kind: 'ssh', name: 'web1', state: 'open' }], message: '1 targets, pid 42',
+    ts: TS, event: 'session_start', project: 'shop', pid: 42, targets: [{ kind: 'ssh', name: 'web1', state: 'open' }], message: '1 target, pid 42',
   };
   const line = shop.line(start, { width: 10, color: true });
-  assert.equal(line, `{"project":"shop","ts":"${TS}","event":"session_start","pid":42,"targets":[{"kind":"ssh","name":"web1","state":"open"}],"message":"1 targets, pid 42"}`);
+  assert.equal(line, `{"project":"shop","ts":"${TS}","event":"session_start","pid":42,"targets":[{"kind":"ssh","name":"web1","state":"open"}],"message":"1 target, pid 42"}`);
   assert.equal(line.split('"project"').length, 2);
   assert.deepEqual(Object.keys(JSON.parse(line)), ['project', 'ts', 'event', 'pid', 'targets', 'message']);
   // The printer's project wins over a project field of the entry.

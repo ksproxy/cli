@@ -312,7 +312,7 @@ test('a reviewed brokered call goes through the review service in start, with th
   const notSent = await vaultCall(world, many);
   assert.equal(notSent.text, `REFUSED (vault v1): ${NOT_LISTED}. It was not sent to the reviewer: the command has more than 64 words.`);
   assert.equal(world.provider.seen.length, 2);
-  await waitFor(() => /vlt +v1 +ok .*list keys  \(model: MODEL-REASON-77\)/.test(run.proc.stdout.text), 10000, 'the reviewed line');
+  await waitFor(() => /vlt +v1 +ok .*list keys  \(reviewer: MODEL-REASON-77\)/.test(run.proc.stdout.text), 10000, 'the reviewed line');
   assert.equal(await stopWith(run), 0);
   for (const text of [approved.text, refused.text, notSent.text]) assert.ok(!text.includes(MODEL_REASON));
 });
@@ -351,8 +351,8 @@ test('a missing or empty variable, or an unreadable or empty token file, skips t
   fs.writeFileSync(file, JSON.stringify(inventory));
   const run3 = launch(files, { vault: ['v1', 'v2', 'v3'] });
   await ready(run3);
-  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v2', `${escapeRe(blank)} is empty`), run3.proc.stderr.text);
-  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v3', `${escapeRe(absent)} cannot be read`), run3.proc.stderr.text);
+  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v2', `"${escapeRe(blank)}" is empty`), run3.proc.stderr.text);
+  assert.match(run3.proc.stderr.text, rowRe('vlt', 'SKIPPED', 'v3', `could not read "${escapeRe(absent)}"`), run3.proc.stderr.text);
   const read = await vaultCall(files, 'read a');
   assert.equal(read.text, `exit code: 0\n--- stdout ---\nvault v1: read a with a token of ${TOKEN.length} characters and a file of ${FILE_TOKEN.length} characters`);
   assert.deepEqual(control.opened.at(-1), { name: 'v1', names: [TOKEN_VAR, good] });
@@ -527,7 +527,7 @@ test('a call service that cannot start leaves the brokered targets down, with a 
     const run = launch(world, { vault: ['v1'] }, { startCallServer: failing });
     await ready(run);
     assert.match(run.proc.stderr.text, rowRe('vlt', 'WARN', 'v1', 'calls are off: could not start the call service'));
-    assert.match(run.proc.stdout.text, /READY +1 targets/);
+    assert.match(run.proc.stdout.text, /READY +1 target,/);
     assert.equal(JSON.parse((await callTool('list_targets', {}, world.env)).text).targets[0].state, 'down');
     assert.deepEqual(await vaultCall(world, 'read a'), { text: 'REFUSED (vault v1): the session did not answer', isError: true });
     assert.equal(await stopWith(run), 0);

@@ -84,7 +84,7 @@ const countOf = (list, wanted) => list.filter((item) => item === wanted).length;
 test('the texts of the page', () => {
   assert.equal(webLine(ADDRESS), LINE);
   assert.equal(webFailed('no address within 5 s'), 'WARN the web page could not start: no address within 5 s');
-  assert.equal(WEB_ENDED, 'WARN the web page has ended');
+  assert.equal(WEB_ENDED, 'WARN the web page stopped');
   assert.equal(WEB_NEEDS_TERMINAL, '--view needs a terminal');
 });
 
@@ -133,7 +133,7 @@ test('each early end ends the page exactly once: nothing chosen, a name that is 
   let proc = terminalProcess(events);
   let run = launch(world, { web: true }, { process: proc, openPage: page.openPage, checkbox: async () => null });
   assert.equal(await run.done, 1);
-  assert.equal(proc.stderr.text, `${LINE}\nnothing selected\n`);
+  assert.equal(proc.stderr.text, `${LINE}\nnothing chosen\n`);
   assert.deepEqual([page.opened, page.closed, page.sent], [1, 1, []]);
 
   // A name that the inventory does not have.
@@ -214,7 +214,7 @@ test('a stop during the wait for the address: no wait, no line, no question, and
   run.proc.emit('SIGINT');
   assert.equal(await within(run.done), 1);
   assert.deepEqual(asked, []);
-  assert.equal(run.proc.stderr.text, `nothing selected\n`);
+  assert.equal(run.proc.stderr.text, `nothing chosen\n`);
   assert.equal(page.signal.aborted, true);
   release();
   await waitFor(() => page.closed === 1, 5000, 'the late page to be closed');

@@ -105,7 +105,7 @@ test('startMany with shop and ops: each has its own control socket, web1 alone i
   assert.equal(now.ops, before.ops, 'web1 of ops was not touched');
   assert.deepEqual(againControl.closed.map((o) => o.nonce), [before.shop], 'only web1 of shop was closed');
   assert.deepEqual([reconnectsIn(shop), reconnectsIn(ops)], [1, 0]);
-  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}agn {3}shop\/web1 +REOPEN +the owner asked to connect this target again$/m);
+  assert.match(proc.stderr.text, /^\d\d:\d\d:\d\d {2}agn {3}shop\/web1 +REOPEN +you asked to connect this target again$/m);
   assert.doesNotMatch(proc.stderr.text, /\d\d:\d\d:\d\d {2}agn {3}ops\/web1 +REOPEN/);
   proc.emit('SIGINT');
   assert.equal(await run.done, 0);
@@ -159,7 +159,7 @@ test('two start runs, one per project, on one state folder: each has its own con
     return { messages, result };
   };
   // The socket of shop serves shop only: o1 is not part of its session.
-  assert.deepEqual(await ask(shop, 'o1'), { messages: [{ error: 'o1 is not part of the running session' }], result: { end: 1 } });
+  assert.deepEqual(await ask(shop, 'o1'), { messages: [{ error: '"o1" is not part of the running session' }], result: { end: 1 } });
   assert.deepEqual(await ask(ops, 'o1'), { messages: [{ line: 'agn o1 UP' }], result: { end: 0 } });
   assert.deepEqual(await command(w, ['s1']), { code: 0, out: 'agn s1 UP\n', err: '' });
 

@@ -85,7 +85,7 @@ export function logEntries() {
     }
   }
   add('target_reconnect', {
-    event: 'target_reconnect', kind: 'ssh', target: 'web1', message: 'the owner asked to connect this target again',
+    event: 'target_reconnect', kind: 'ssh', target: 'web1', message: 'you asked to connect this target again',
   });
   add('lifecycle without a message', { event: 'target_up', kind: 'ssh', target: 'web1' });
   add('lifecycle with an unprintable message', {

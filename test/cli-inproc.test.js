@@ -111,7 +111,7 @@ test('start arguments are handed to start: lists are merged, trimmed and checked
   const empty = world({ ssh: [], kubernetes: [] });
   r = await cli(['start', '-v', '--verbose', '--all'], empty.env);
   assert.equal(r.code, 1);
-  assert.equal(r.stderr, `nothing selected\n`);
+  assert.equal(r.stderr, `nothing chosen\n`);
 });
 
 test('log arguments are validated', async () => {
@@ -229,7 +229,7 @@ test('status reports no session, then each target and the calls so far', async (
     },
   ]);
   r = await cli(['status'], env);
-  assert.match(r.stdout, /\n {2}last call \d\d:\d\d:\d\d · 1 calls this session\n$/);
+  assert.match(r.stdout, /\n {2}last call \d\d:\d\d:\d\d · 1 call this session\n$/);
 });
 
 test('status succeeds when everything is up', async () => {

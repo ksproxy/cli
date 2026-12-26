@@ -109,7 +109,7 @@ test('status names each state of the token', () => {
   revokeToken(env);
   assert.equal(token(), 'token revoked');
   fs.writeFileSync(tokenPath(env), 'not json');
-  assert.equal(token(), 'token file cannot be read');
+  assert.equal(token(), 'could not read the token file');
 });
 
 test('status --project prints the same listener lines', async () => {

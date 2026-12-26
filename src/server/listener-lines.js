@@ -5,6 +5,7 @@ import {
   expiryWarning, newToken, tokenPath, tokenState,
 } from './token.js';
 import { FileProblem, readLimitedFile } from '../inventory/trust.js';
+import { sayText } from '../texts/say.js';
 
 // What stands around the network listener (src/server/listen.js): the checks before it listens, and the lines of the terminal
 // that runs it, which are those of its token, of the typed new-token, of the daily warning and of its events.
@@ -13,7 +14,7 @@ export const LISTEN = '[listen] ';
 // The default time between two expiry warnings.
 export const WARN_MS = 24 * 60 * 60 * 1000;
 // A new token is printed only on a terminal, never into a file or a pipe such as tee.
-const NO_TERMINAL = 'a new token is shown only on a terminal';
+const NO_TERMINAL = sayText('terminalOnly');
 const NO_TERMINAL_START = `${NO_TERMINAL}: run this expose once with its output on a terminal`;
 
 // The line that an owner pastes on another machine, for one project of the listener.
@@ -95,7 +96,7 @@ export function terminalLines({
   const serversOf = (bound) => projects.map((project) => ({ name: project ?? PROJECT_DEFAULT, url: projectUrl(scheme, bound, project) }));
   const showNewToken = (bound) => {
     const token = newToken(env, now());
-    show(`${LISTEN}a new token was made; it is shown only now`);
+    show(`${LISTEN}${sayText('tokenMade')}`);
     for (const server of serversOf(bound)) show(addCommand(server, token));
   };
   const warn = () => {
@@ -106,7 +107,7 @@ export function terminalLines({
   };
   return {
     listening(bound) {
-      show(`${LISTEN}listening on ${bound.join(', ')} (${scheme})`);
+      show(`${LISTEN}${sayText('listening', { addresses: bound.join(', '), scheme })}`);
     },
     // The token of a listener that runs: a new one, shown once, when wantsNew or when the one there lets nobody in, else
     // the dates of the one there and the addresses. False when a new one is needed and the output is no terminal: the
@@ -117,8 +118,8 @@ export function terminalLines({
         if (!terminal) return false;
         showNewToken(bound);
       } else {
-        show(`${LISTEN}token from ${record.created.slice(0, 10)}, expires ${record.expires.slice(0, 10)}`);
-        for (const { name, url } of serversOf(bound)) show(`${LISTEN}${name}: ${url}`);
+        show(`${LISTEN}${sayText('tokenDates', { from: record.created.slice(0, 10), until: record.expires.slice(0, 10) })}`);
+        for (const { name, url } of serversOf(bound)) show(`${LISTEN}${sayText('projectUrl', { name, url })}`);
       }
       return true;
     },
@@ -127,7 +128,7 @@ export function terminalLines({
       const word = line.trim();
       if (word === '') return;
       if (word !== 'new-token') {
-        show(`${LISTEN}type new-token to replace the token`);
+        show(`${LISTEN}${sayText('typeNewToken')}`);
         return;
       }
       if (!terminal) {
@@ -137,12 +138,12 @@ export function terminalLines({
       try {
         showNewToken(bound);
       } catch (err) {
-        complain(`${LISTEN}cannot make a new token: ${err.message}`);
+        complain(`${LISTEN}${sayText('tokenNotMade', { why: err.message })}`);
       }
     },
     onEvent(event) {
-      if (event.type === 'connected') show(`${LISTEN}${event.from} ${event.client} connected`);
-      else show(`${LISTEN}refused ${event.count} wrong ${event.count === 1 ? 'token' : 'tokens'} from ${event.from}`);
+      if (event.type === 'connected') show(`${LISTEN}${sayText('connected', { from: event.from, client: event.client })}`);
+      else show(`${LISTEN}${sayText('wrongTokens', { count: event.count, from: event.from })}`);
     },
     // The warning of a token that expires soon, now and every ms; gives the timer.
     watchExpiry(ms) {
