@@ -877,6 +877,10 @@ impl Kind for McpKind {
     /// time. An entry that a tools file holds already keeps the tools it has and is never cut.
     fn session_files(&self, opened: &[&Opened], _: &Env) -> Vec<SessionFile> {
         let entries = entries_of(opened);
+        // As Node: without a server no start time is asked for, which would run ps.
+        if entries.is_empty() {
+            return Vec::new();
+        }
         let keeps = |i: usize| {
             entries
                 .get(i)
