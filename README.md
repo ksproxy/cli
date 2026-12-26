@@ -26,27 +26,28 @@ One place for every connection your AI agents use. ksproxy puts your servers, cl
 
 ## Install
 
-One program file, without Node.js (from version 0.25.0):
+One program, with no Node.js to run it:
 
 ```
 curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ```
 
-Or with npm, on Node.js 24 or later:
+Or with npm:
 
 ```
 npm install -g @ksproxy/cli
 ```
 
-- **You need:** `ssh`, on macOS or Linux. No npm dependencies.
+- **You need:** `ssh`, on macOS or Linux, on x86_64 or arm64.
 - **Versions, folders, requirements, update:** [docs/INSTALL.md](docs/INSTALL.md).
 
 <details>
 <summary>More requirements and install from a checkout</summary>
 
 - **Clients only for the kinds you use:** `kubectl`, `psql`, `mysql` or `mariadb`, `sqlplus`, `sqlite3` 3.37 or later, `cqlsh` of Apache Cassandra, `mongosh`, the Kafka clients, Microsoft's Go `sqlcmd` 1.10.0 or later.
-- **With npm, `env -S` is needed** (macOS, or GNU coreutils 8.30 or later): `ksproxy` starts Node through it with `--disable-sigusr1`.
-- **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
+- **With npm:** Node.js 22.14 or later (on Node.js 23: 23.7 or later) starts the program, and `env -S` is needed (macOS, or GNU coreutils 8.30 or later).
+- **The web page on Linux** (`start --view`) needs kernel 5.13 or later with Landlock. Everything else works without it.
+- **From a checkout:** [docs/INSTALL.md](docs/INSTALL.md#from-a-checkout).
 
 </details>
 
@@ -83,7 +84,7 @@ npm install -g @ksproxy/cli
    ksproxy start --ssh web1
    ```
 
-4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp`, or `claude mcp add ksproxy -- <path to ksproxy> mcp` with the program file) to copy or pipe to your shell. `ksproxy mcp-template codex`, `gemini` or `cline` prints the add command of that program, and `ksproxy mcp-template json` prints the `mcpServers` JSON for any other. The steps for each program: [docs/AGENTS.md](docs/AGENTS.md). All of them take `--project NAME` or `--all-projects`, and none needs a running session.
+4. **Connect your agent once.** `ksproxy mcp-template claude` prints one line for Claude Code (`claude mcp add ksproxy -- <path to ksproxy> mcp`) to copy or pipe to your shell. `ksproxy mcp-template codex`, `gemini` or `cline` prints the add command of that program, and `ksproxy mcp-template json` prints the `mcpServers` JSON for any other. The steps for each program: [docs/AGENTS.md](docs/AGENTS.md). All of them take `--project NAME` or `--all-projects`, and none needs a running session.
 5. **Press Ctrl-C to stop.** It closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([docs/SESSION-AND-LOG.md](docs/SESSION-AND-LOG.md)).
 
 <details>
@@ -225,4 +226,4 @@ Every limit, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Development
 
-`npm test` runs every test (no dependencies) and fails below 100% coverage. The logic is drawn in [docs/LOGIC.md](docs/LOGIC.md), adding a kind is in [docs/KINDS.md](docs/KINDS.md), and the rest is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). `scripts/e2e.sh` runs the end-to-end tests against real servers in Docker ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#end-to-end-tests)).
+ksproxy is written in Rust, in `rust/`. `cargo test --workspace` there runs the tests. The logic is drawn in [docs/LOGIC.md](docs/LOGIC.md), adding a kind is in [docs/KINDS.md](docs/KINDS.md), and the rest is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). `scripts/e2e.sh` runs the end-to-end tests against real servers in Docker ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#end-to-end-tests)).

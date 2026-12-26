@@ -1,6 +1,6 @@
 # Install ksproxy
 
-How to install ksproxy as one program file without Node.js, or with npm, and how to update and remove it.
+How to install ksproxy, which is one program, and how to update and remove it.
 
 **Contents**
 
@@ -9,7 +9,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 - [Update and remove](#update-and-remove)
 - [The font of the icons](#the-font-of-the-icons)
 - [With npm](#with-npm)
-- [An alpha of the Rust version](#an-alpha-of-the-rust-version)
+- [From a checkout](#from-a-checkout)
 - [If it does not run](#if-it-does-not-run)
 
 ## The program file
@@ -18,7 +18,7 @@ How to install ksproxy as one program file without Node.js, or with npm, and how
 curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 ```
 
-- **One file.** `ksproxy` holds its own Node.js (26.15.1) and needs no other. It is about 150 to 160 MB, and about 45 to 50 MB to download. Program files start with version 0.25.0.
+- **One program.** `ksproxy` needs no Node.js and no other runtime. On Linux x86_64 it is about 30 MB, about 12 MB to download.
 - **What the line does.** It finds your system and processor, downloads the file of the newest release from GitHub, checks it against `SHA256SUMS`, and puts `ksproxy` in `~/.local/bin`.
 - **Another version or folder.** Set `KSPROXY_VERSION` or `KSPROXY_INSTALL_DIR` for `sh`, after the pipe:
 
@@ -36,21 +36,28 @@ curl -fsSL https://ksproxy.github.io/cli/install.sh | sh
 
 | System | Needs |
 |---|---|
-| macOS | 13.5 or later, Apple silicon or Intel |
-| Linux | glibc 2.28 or later, x86_64 or arm64, and the libraries `libatomic.so.1`, `libstdc++.so.6` and `libgcc_s.so.1` |
-| Alpine and other musl Linux | not possible: use npm, with GNU coreutils (`apk add coreutils`) |
+| macOS | 11.0 or later on Apple silicon, 10.12 or later on Intel |
+| Linux | x86_64 or arm64. A static program that needs no system library |
 | Windows | not possible: run the line inside WSL |
 
+- **Not tried:** the oldest systems, macOS 11.0 and 10.12, and Alpine.
+- **An older release that holds Node.js** needs macOS 13.5 or later and, on Linux, glibc (not Alpine). `install.sh` says so.
 - **Both ways** need `ssh`, and the client of a kind that you use, such as `kubectl` or `psql`.
-- **Intel Macs:** Node.js says a program file is not supported there. ksproxy tries each release's file on an Intel Mac.
+- **The web page on Linux** (`start --view`) needs kernel 5.13 or later with Landlock. Without it `start` says `the page process ended` and works as usual.
 - **A browser download** is stopped by macOS, as the file is not notarized. The `curl` line is not stopped.
+
+**On Linux, what may differ** from other programs of your system, as the program is linked with musl:
+
+- **Two name servers that disagree** (split DNS, a VPN): ksproxy takes the fastest answer, not the one of the first server listed.
+- **A name with very many addresses:** fewer are given, such as 48 of 60.
+- **`TZ=EST5EDT`, `CST6CDT`, `MST7MDT` or `PST8PDT`:** times are one hour ahead in winter. Use a name such as `America/New_York`.
+- **A user from a directory service** (LDAP, SSSD): set `HOME`, or ksproxy finds no home folder.
 
 ## Update and remove
 
 - **Update:** run the install line again, then stop `ksproxy start` and start it again.
 - **Remove:** delete `~/.local/bin/ksproxy`. Your inventory and `~/.ksproxy` stay, and so does the [font of the icons](#the-font-of-the-icons), which you remove as [the icons](START-INTERACTIVE.md#the-icons) says.
 - **Your own folder:** if you set `KSPROXY_INSTALL_DIR`, set it again for an update, and delete the file there.
-- **Node.js fixes** reach the program file only with a new ksproxy release.
 
 > [!TIP]
 > Moving from npm? First run `npm uninstall -g @ksproxy/cli`, then the install line. Then connect your agent again: `claude mcp remove ksproxy`, then the line that `ksproxy mcp-template claude` prints. For another agent program, see [AGENTS.md](AGENTS.md).
@@ -69,32 +76,29 @@ ksproxy start --all --interactive
 npm install -g @ksproxy/cli
 ```
 
-- **You need:** Node.js 24 or later, on macOS or Linux. No npm dependencies. A regex rule with `(?i:` needs [Node.js 26](RULES.md#regex-rules).
-- **From a checkout:** `git clone https://github.com/ksproxy/cli.git ksproxy`, `cd ksproxy`, `npm link`.
+- **The same program.** npm installs `@ksproxy/cli` and, with it, the one package that holds the program for your system, such as `@ksproxy/cli-linux-x64`.
+- **Do not leave optional packages out** (`--omit=optional`). The program is in one of them.
+- **You need:** Node.js 22.14 or later (on Node.js 23: 23.7 or later), and `env -S` (macOS, or GNU coreutils 8.30 or later; Alpine: `apk add coreutils`).
+- **Node.js** is used by npm and to start the program. ksproxy itself does not run in it. On Node.js older than 22.15 (23: 23.11) a `node` process stays beside it.
+- **An older agent line** (`node --disable-sigusr1 PATH/bin/ksproxy.js mcp`) goes on working.
 
-## An alpha of the Rust version
+## From a checkout
 
-ksproxy in Rust is tried as an alpha beside the Node version. A normal install still gives the Node version.
+You need Rust ([rustup](https://rustup.rs) takes the version that `rust/rust-toolchain.toml` names) and a C compiler.
 
 ```
-npm install -g @ksproxy/cli@alpha
+git clone https://github.com/ksproxy/cli.git ksproxy
+cd ksproxy/rust
+cargo build --release --locked -p ksproxy
 ```
 
-- **You need:** Node.js 24 or later, on macOS or Linux, x86_64 or arm64. npm also installs the package that holds the program for your system.
-- **Your agent:** the line it has, with `bin/ksproxy.js`, goes on working. Node only starts the program, then ksproxy runs without it.
-- **Without Node.js:** give `install.sh` the version, as above: `KSPROXY_VERSION=X.Y.Z-alpha.N`.
-- **The program file of the alpha** is built for macOS 11.0 (Apple silicon) and 10.12 (Intel) or later, and for Linux as a static program, which needs no system library and is meant to run on Alpine too. These older systems were not tried.
-- **Linux before 5.13:** `ksproxy start --view` has no web page. The rest works.
-- **Back to the Node version:** `npm install -g @ksproxy/cli@latest`. If you connected an agent again during the alpha, connect it once more.
-
-| Text | What to do |
-|---|---|
-| `the program file for PLATFORM is missing` | run `npm install -g @ksproxy/cli@alpha` without `--omit=optional`, or use `install.sh` |
+The program is `rust/target/release/ksproxy`.
 
 ## If it does not run
 
 | Text | What to do |
 |---|---|
 | `has no program files for download` | the version is older than 0.25.0, or does not exist |
-| `the system library libatomic.so.1 is missing` | on Debian or Ubuntu: `apt-get install libatomic1` |
 | `does not match SHA256SUMS` | run the line again; nothing was changed |
+| `the program file for PLATFORM is missing` (npm) | run `npm install -g @ksproxy/cli` without `--omit=optional`, or use the install line |
+| `node: bad option: --disable-sigusr1` (npm) | Node.js is older than 22.14, or is 23.0 to 23.6: use a newer Node.js, or the install line |

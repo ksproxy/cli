@@ -1,24 +1,96 @@
-# Development: tests and coverage
+# Development: build, tests and coverage
 
-The README has the short version. This page lists how the tests run, how to find code that no test reaches, the stand-in programs the tests use, and the end-to-end tests in Docker.
+How to build ksproxy, what must pass before a push, where the code is, and how the end-to-end tests run.
 
 ```
-npm test
+cd rust
+cargo test --workspace --locked --no-fail-fast
 ```
 
 **Contents**
 
+- [Build](#build)
+- [The checks before a push](#the-checks-before-a-push)
 - [The layout](#the-layout)
+- [The Node version](#the-node-version)
 - [Coverage](#coverage)
 - [Stand-in programs](#stand-in-programs)
 - [End-to-end tests](#end-to-end-tests)
 - [Writing the docs](#writing-the-docs)
 
+## Build
+
+ksproxy is written in Rust, in `rust/`. You need [rustup](https://rustup.rs), which takes the version that `rust/rust-toolchain.toml` names, and a C compiler. The tests also need Node.js 24, as their stand-in programs are written in it.
+
+```
+cd rust
+cargo build --release --locked -p ksproxy
+```
+
+The static Linux program, as a release holds it:
+
+```
+sudo apt-get install -y musl-tools
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --locked --target x86_64-unknown-linux-musl -p ksproxy
+```
+
+- **Run cargo in `rust/`.** Its `.cargo/config.toml` sets `AWS_LC_SYS_USE_SYSTEM=0`, so that the build never links a library of the build machine.
+- **`rust/Cargo.lock` is committed.** `--locked` fails a build that would change it.
+
+## The checks before a push
+
+All must pass, each in `rust/`:
+
+1. **Format:** `cargo fmt --check`
+2. **Lint:** `cargo clippy --workspace --all-targets --locked -- -D warnings`
+3. **Tests, as root:** `cargo test --workspace --locked --no-fail-fast`
+4. **Tests, as another user, as CI runs them:** the same command with `CI=true`, on a copy of the tree that this user owns.
+5. **Tests in the folders of a Mac** (needs root):
+
+   ```
+   ./mac-tmp.sh cargo test --workspace --locked --no-fail-fast
+   ```
+
+6. **Tests in another time zone:** the same command as step 3 with `TZ=Etc/GMT-14`.
+
+More, where it fits:
+
+- **Code for macOS only:** `./mac-check.sh` runs `clippy` for both Mac targets on Linux. It says nothing about C code.
+- **Licences and advisories:** `cargo deny check`, with `rust/deny.toml`.
+- **The test files of the Node version that start ksproxy,** against a built program: `rust/tools/node-tests.sh rust/target/release/ksproxy`, from the root of the tree. Its expected failures are listed in the script.
+
+> [!IMPORTANT]
+> **The Mac copy is not a Mac.** Before a release the macOS job runs on GitHub: `git push origin rust:rust-mac-check`. It runs on a push to that branch or when it is started by hand ([RELEASING.md](RELEASING.md#rustyml)).
+
 ## The layout
 
-- The complete logic, module by module, is drawn as Mermaid diagrams in [LOGIC.md](LOGIC.md). `test/logic-docs.test.js` fails when a module or an exported function is missing from it.
+- The complete logic, module by module, is drawn as Mermaid diagrams in [LOGIC.md](LOGIC.md).
 - **Writing a message?** Read [LANGUAGE.md](LANGUAGE.md) first. `test/language.test.js` fails on a text that uses a word that page says not to use.
-- Each kind of target is one folder, and the core walks the list of kinds. How to add a kind is in [KINDS.md](KINDS.md).
+- Each crate is `ksp-NAME` in `rust/crates/NAME/`, and `ksproxy` is the program. What the crates share is in [rust/INTERFACES.md](../rust/INTERFACES.md).
+- Where the program answers otherwise than the Node version is listed in [rust/DIFFERENCES.md](../rust/DIFFERENCES.md).
+
+| Folder in `rust/crates/` | What it holds |
+|---|---|
+| `base` | what every part uses: rules, checks, paths, sessions, the audit log, HTTP and TLS, shared engines |
+| `ssh`, `kube`, `local`, `http`, `sql`, `data`, `mcpkind` | the kinds of target |
+| `kinds` | the ordered list of kinds |
+| `secrets`, `inventory` | the store and the sources of secrets; the inventory files |
+| `wire` | the sockets, the log files, the listener and the reviewer |
+| `agent` | `ksproxy mcp`, the tools and `AGENT.md` |
+| `start`, `commands`, `screen`, `web` | `start`, the other commands, `start -i`, the web page |
+| `ksproxy` | the entry of the program |
+| `session-tests` | tests that need several parts at once |
+
+The files that the browser loads are in `src/web/page/` and are built into the program.
+
+`rust/answers/` holds what the functions of the Node version got and gave while its tests ran. The Rust tests hold the program to them; `rust/tools/record.sh` records them again. Never edit them by hand.
+
+## The Node version
+
+The Node version in `src/`, `bin/` and `test/` is still in the tree.
+
+`test/logic-docs.test.js` fails when a module or an exported function is missing from [LOGIC.md](LOGIC.md). Each kind of target is one folder, and the core walks the list of kinds. How to add a kind is in [KINDS.md](KINDS.md).
 
 ```
 src/kinds/index.js          the ordered list of kinds
@@ -43,10 +115,17 @@ test/fixtures/kind-echo.js  a test-only kind, the smallest example
 test/fixtures/kind-again.js a test-only brokered kind for the tests of a target that is connected again (see below)
 ```
 
+```
+npm test
+```
+
+- **The documents have tests there.** `npm test` checks `LOGIC.md`, the contents lists and the examples of the pages.
+
 ## Coverage
 
-- **No dependencies to install.** `package.json` has none, and tests use only `node:test` and `node:assert/strict`.
-- **Coverage must stay at 100%.** `npm test` runs `node --test` with Node's built-in coverage over `src/` and `bin/`, and it fails when line, branch or function coverage is below 100%. A change that adds code needs tests that reach it.
+- **Rust has no coverage gate yet:** it needs a tool that is not installed.
+- **Node: no dependencies to install.** `package.json` has none, and tests use only `node:test` and `node:assert/strict`.
+- **Node: coverage must stay at 100%.** `npm test` runs `node --test` with Node's built-in coverage over `src/` and `bin/`, and it fails when line, branch or function coverage is below 100%. A change that adds code needs tests that reach it.
 - **Finding missed lines.** Run the suite with the coverage report and read the "uncovered lines" column. Quote the globs so Node, not the shell, expands them:
 
   ```
@@ -84,11 +163,10 @@ The end-to-end tests run ksproxy against real programs and real servers, each in
 scripts/e2e.sh
 ```
 
-With the Linux program file (see [LOGIC.md](LOGIC.md#srccliselfjs)) in place of `node bin/ksproxy.js`, on an x64 machine (on arm64 the file is `dist/ksproxy-linux-arm64`):
+With the Rust program in place of `node bin/ksproxy.js`, after the static build of [Build](#build) (on arm64 with the `aarch64` target):
 
 ```
-npm ci --ignore-scripts && node scripts/build-binary.mjs
-E2E_PROGRAM=dist/ksproxy-linux-x64 scripts/e2e.sh
+E2E_PROGRAM=rust/target/x86_64-unknown-linux-musl/release/ksproxy scripts/e2e.sh
 ```
 
 - **What they cover.** The `ssh`, `postgres`, `mysql`, `sqlite`, `redis`, `mongodb`, `rabbitmq`, `http`, `elasticsearch`, `kafka`, `command`, `mcp` and `kubernetes` entries of the kind pages (listed in [EXAMPLES.md](EXAMPLES.md)) with their allowed and refused calls, sent through `ksproxy mcp` as an agent sends them; `jumps` to a server that only the first server reaches; a local MCP server through a pinned `npx`, and a remote one over https with a bearer token; `ksproxy expose`, called from a second container with the token, a wrong token and none; `ksproxy doctor`, and that neither `start` nor `doctor` leaves a process behind; the TLS of the `postgres` and `mysql` targets: each call uses TLS with the certificate checked against `caFile`, the server logs show TLS for every login of those targets, also the one of the `mysql` target on `prefer`, which gets `--ssl --skip-ssl-verify-server-cert`, and in a project of their own, targets that write `"tls": "verify"` without `caFile` are skipped by `start` and fail in `doctor` with the reason of [kinds/postgres.md](kinds/postgres.md), except a `require` target of psql, which works, and a target with neither `tls` nor `caFile` opens with `TLS prefer` and passes `doctor`; an answer past the output limit: a long seeded log on `web1` read with `tail` gives its total size, the cut marker and its last line, and a large `postgres` result says that psql was stopped at the limit, with the hint of the kind; and that no secret of the run appears in an answer, the audit log, the session folder or the terminal of `start`.
@@ -120,7 +198,7 @@ E2E_PROGRAM=dist/ksproxy-linux-x64 scripts/e2e.sh
 - **Check counts.** The service tunnels add 42 checks to group `a`: 25 in its session (the tunnels scenario and the check after Ctrl-C) and 17 for the project of their own (with its leak check). The http kinds through a tunnel and the keys limited on the servers add 46 more to group `a` and 12 to group `b`. The `sqlite` kind adds 33 to group `a`. The connection strings and user names from variables, `pg-tunnel-uri` among them, add 15 more to group `a`. The wide http and mcp targets add 20 more to group `a`: 9 for `gf-wide` and 11 for `gateway-mcp`. They add none to group `c`. The saved ssh passwords (web1-pw, app1-pw, the wrong password, the key alone with no value and the search for the values) add 21 more to group `a`. The web page (`start --view`, 10 checks, with its leak check of the hosts, addresses, ports and users) adds 10 to group `b`. The permissions of the inventory (below) add 5 to every group. With the project `creds`, a whole run has 412, 155 and 140 checks.
 - **Inventory permissions.** In every group the terminal of the session must say nothing of an inventory that the owner can change (the runner owns its inventory). Once the session has stopped, `e2e/driver/permissions.js` makes the config folder writable by others and shows that `start --all` and `doctor` refuse it, name the folder and `chmod o-w`, give 1 and open nothing; three checks and the leak check of its output.
 - **The web page.** Group `b` has one `start --view` scenario (10 checks, `e2e/driver/web.js`): the page needs its key (401 without it or with a wrong one, 403 for a wrong `Host`), a call through `ksproxy mcp` comes as a log line, nothing the page sends holds a secret of the run or a host of the inventory, and after Ctrl-C no page process is left.
-- **On GitHub,** the workflow `e2e` runs `scripts/e2e.sh` when you start it by hand.
+- **On GitHub,** the workflow `e2e` runs `scripts/e2e.sh` when you start it by hand. Its input `rust` runs it with the Rust program.
 
 ## Writing the docs
 

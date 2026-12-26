@@ -148,7 +148,7 @@ A rule is the name the server gives the tool (`jira_get_issue`, not `jira__jira_
 - **An object** `{ "tool": NAME, "arguments": { ARG: VALUE } }`: allows the tool only when every named top-level argument is present and matches. A `VALUE` is:
   - a JSON string, number or boolean that must be equal;
   - `"*"`: present, any value (`"\\*"` is a literal star);
-  - `"regex(...)"`: must match the whole text of the value (a string as it is, anything else as compact JSON with sorted keys), at most 1,000 characters, stopped after 100 ms.
+  - `"regex(...)"`: must match the whole text of the value (a string as it is, anything else as compact JSON with sorted keys), at most 1,000 characters, stopped after 400 ms.
 
 - **Free arguments.** Arguments a rule does not name are free.
 - **No `"any"`.** `"allow": "any"` is an error for `mcp`: list the tools. There is no regex over a whole rule and no dotted path.
@@ -249,6 +249,10 @@ mcp   UP       jira  Jira of jira.example.com  3 of 41 tools
 <summary>A remote server that cannot be reached, and a token refused while start runs</summary>
 
 **Cannot be reached.** `start` and `doctor` say why, from a fixed list chosen by the error's code only (never its message, which could hold a secret), and a call that fails the same way says it in its answer. The reasons: the server's certificate is not trusted (set `extraCaFiles`, or `NODE_EXTRA_CA_CERTS` for `start`, to its CA; see [Trusting a proxy's CA](../SERVICES.md#trusting-a-proxys-ca)), the certificate has expired or is not valid yet, the certificate is for another host name, the connection was refused, the host name was not found, the connection timed out, and the connection was closed by the other side. Any other error gives no reason.
+
+**A SOCKS proxy is not used.** With `socks://` or `socks5://` in a proxy variable, a request to an MCP server or a login is refused, and the text says why. Use an `http` or `https` proxy, or name the host in `NO_PROXY`. The model reviewers are the same.
+
+**A very deep message** (128 levels of arrays and objects or more, or a number too large for a double) counts as a line that is not JSON: `the MCP server sent a line that is not JSON`. A tool list like that makes the target fail to open.
 
 **A token refused while `start` runs.** When the server of a remote target with `login` `token` or `basic` answers `401` to a call or a ping after the target opened, ksproxy gets no new token and sends nothing more to that server for the target, not even the end of its session at the stop. The call that met the refusal answers `the target TARGET is not available: its login must be renewed by the owner`, and every later call is refused at once with `REFUSED (mcp TARGET): the target TARGET is not available: its login must be renewed by the owner`, without a request. The `start` terminal and the audit log get one `DOWN` line with `the server refused the token` at once, and the target is `down` in `session.json` with that reason; the health check passes over it, so no other `DOWN` line and no `UP` follow. ksproxy gets no new token by itself: it does not run the command again, ask in the terminal or read the store. To connect again, give the new value where it comes from (the source of its command, or `ksproxy secrets set NAME` for a value kept in the store), then run `ksproxy reconnect TARGET` (see [RECONNECT.md](../RECONNECT.md)). A value that a variable gives needs a stop of `start` and a new start with the new value. A `401` when the target opens still skips it, and a target with `login` `none` keeps the answer `the MCP server answered HTTP 401`.
 
@@ -425,7 +429,7 @@ A block rule matches when the tool is its tool and every argument it names match
 
 - **Tool name in any letter case:** `jira_delete_issue` also blocks `JIRA_DELETE_ISSUE`.
 - **A missing or `null` argument counts as matching,** because the server may use a value of its own. `{"tool": "x", "arguments": {"force": true}}` blocks a call of `x` without `force` and one with `"force": null`; a value `"*"` blocks every call of the tool. A call passes only when it gives at least one named argument a value that is not `null` and does not match. (In `allow`, `null` is a value like any other.) A number JSON cannot hold, such as `1e999`, reaches the session as `null`, and `ksproxy check` reads it the same way.
-- **Other types and patterns.** A text read as a number (`"5"` for `5`), a number for its text, `true` and `false` as `1` and `0` all count as the same value. A `regex(...)` value that takes longer than 100 ms, or a value longer than 1,000 characters, counts as matching.
+- **Other types and patterns.** A text read as a number (`"5"` for `5`), a number for its text, `true` and `false` as `1` and `0` all count as the same value. A `regex(...)` value that takes longer than 400 ms, or a value longer than 1,000 characters, counts as matching.
 - **Pinned arguments.** The block list is checked with the pinned values put over the call's own.
 - **Order.** Shape of the call, then the block list, then a pinned argument given another value, then `allow`.
 - **The agent** reads `- Blocked tools: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)` under the allowed tools, and `list_targets` gives `block` when the list is not empty. Without `block`, or with `[]`, every decision, warning, tool list and note for the agent is as before.
@@ -434,11 +438,11 @@ A block rule matches when the tool is its tool and every argument it names match
 <summary>Exact matching rules, errors, warnings and refusal texts</summary>
 
 - **Another type counts when a server may read it as the same:** a text read as a number (`"5"`, `" 5 "` or `"5.0"` for `5`), a number for its text (`5` for `"5"`), `true` and `false` as `1` and `0`, and as their text in any letter case with spaces around (`"True"`). Two texts are compared as they are.
-- **A `regex(...)` value** sees a text as it is, anything else as compact JSON with sorted keys. In a block rule a dot also matches a line break. A pattern that takes longer than 100 ms, or a value longer than 1,000 characters, counts as matching.
+- **A `regex(...)` value** sees a text as it is, anything else as compact JSON with sorted keys. In a block rule a dot also matches a line break. A pattern that takes longer than 400 ms, or a value longer than 1,000 characters, counts as matching.
 - **Pinned arguments.** The block list is checked on the arguments with the pinned values put over the call's own: with the pin `"project": "SANDBOX"`, a call that gives `"project": "PROD"` is judged with `SANDBOX`. It is checked again on the arguments really sent, without the pins the tool does not declare, which then count as left out.
 - **Order.** Shape of the call, then the block list, then a pinned argument given another value, then `allow`. With the pin `"project": "SANDBOX"` and `"block": ["delete_issue"]`, a `delete_issue` call with `"project": "PROD"` gets the block refusal, not `fixed argument differs`.
 
-- **Slow or long.** `blocked for this target: the rule block[N] RULE took longer than 100 ms on the argument ARG, so it counts as matching`, or `blocked for this target: the argument ARG is longer than 1000 characters, so the rule block[N] RULE counts as matching` (RULE clipped to 64 characters).
+- **Slow or long.** `blocked for this target: the rule block[N] RULE took longer than 400 ms on the argument ARG, so it counts as matching`, or `blocked for this target: the argument ARG is longer than 1000 characters, so the rule block[N] RULE counts as matching` (RULE clipped to 64 characters).
 - **Stopped after the pins:** `blocked for this target by the rule block[N]: RULE; the call was not sent`.
 - **Errors.** `block: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}` when it is not a list (`"any"` too), and the errors of an `allow` rule with `block[N]` in place of `allow[N]`. A tool name with a space or another character, or a `regex(...)` as a tool name, is an error, never a rule that blocks nothing.
 - **A tool blocked whole** (a block rule that is a tool name, or whose every value is `"*"`) is not in the agent's tool list. `start` and `check` warn `allow[N]: this rule never allows anything: block[M] blocks every call it matches` for each `allow` rule of that tool. They also warn for an `allow` rule that a block rule of its tool with values makes useless: one that names each argument of the block rule whose value is not `"*"`, with the very same value, but a `regex(...)` value with a negative look-around (`(?!` or `(?<!`), where the dot of the block rule, which also matches a line break, can make it match less. When ksproxy is not sure, there is no warning.
@@ -456,7 +460,7 @@ A block rule matches when the tool is its tool and every argument it names match
 - **A query.** As for `allow`, a rule does not see what a JQL, CQL or search value reads.
 - **What the call does not hold.** The site or account the server uses by its own setting, such as `JIRA_URL` in `env`, is not in the call: no rule can block by it.
 - **A tool name** with spaces around it or another character is refused before the block list, as an invalid call. A name in another letter case is blocked, and is sent only when the server listed that very name.
-- **A value written another way.** A block rule knows only the spellings above. Write the value as a `regex(...)` when a server may take more than one: `regex((?i:true|yes|on|y|t|1))`, or before Node.js 26 [with both letters](../RULES.md#regex-rules): `regex([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|[Yy]|[Tt]|1)`.
+- **A value written another way.** A block rule knows only the spellings above. Write the value as a `regex(...)` when a server may take more than one: `regex((?i:true|yes|on|y|t|1))`, or [with both letters](../RULES.md#regex-rules): `regex([Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|[Yy]|[Tt]|1)`.
 
 <details>
 <summary>The spellings a block rule does not know</summary>

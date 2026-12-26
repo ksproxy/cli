@@ -26,6 +26,7 @@ ksproxy works with agent programs, not with models. A model such as DeepSeek or 
 | [LM Studio](#lm-studio) | local models, such as Llama and DeepSeek | not tried |
 
 - **Tried** means the program itself ran with the ksproxy entry, on Linux, without a login or a model. Each section says how far it got.
+- **Those runs** were of ksproxy before it was written in Rust. They were not repeated with this program.
 - **Not tried** means the entry comes from the program's own documents or source. Nobody ran it.
 
 **Print your entry.** It holds the full paths on your machine, so the program finds ksproxy without your `PATH`:
@@ -38,7 +39,7 @@ ksproxy mcp-template cline
 ksproxy mcp-template json
 ```
 
-The first four print one command to run. `json` prints the `mcpServers` entry for a config file. With the program file it looks like this:
+The first four print one command to run. `json` prints the `mcpServers` entry for a config file. It looks like this:
 
 ```json
 {
@@ -51,7 +52,7 @@ The first four print one command to run. `json` prints the `mcpServers` entry fo
 }
 ```
 
-With the npm install, `command` is your `node`, and `args` starts with the Node flag and the script.
+With the npm install too, `command` is the ksproxy program itself, inside the npm package of your system, such as `@ksproxy/cli-linux-x64`. Node.js does not start it for the agent.
 
 **One project or all.** Add the option to any `mcp-template` command:
 

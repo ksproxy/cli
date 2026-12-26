@@ -103,6 +103,7 @@ Run one CQL statement at a time on a Cassandra or ScyllaDB cluster, through Cass
 | `verify` | Encrypted, and the CA and the host name of the certificate are checked: the CA of `caFile`, else the CAs of this system and of [extra CA files](../SERVICES.md#trusting-a-proxys-ca). |
 
 - **ksproxy makes the TLS connection itself** and `cqlsh` talks plain to a local port of ksproxy for the length of the call. Like the port of a [tunnel](../TUNNELS.md), that port takes a connection of any program of this machine while the call runs.
+- **Some certificates and old servers are refused,** such as a host name only in the common name (CN): [the list](../SERVICES.md#trusting-a-proxys-ca).
 - **Through a tunnel** `verify` works: the name checked is `host`, not the loopback address.
 - **Another value,** such as `prefer`, is an inventory error: `tls: must be "verify" or "require"`.
 - **The server** needs `client_encryption_options` on in its `cassandra.yaml` for `require` and `verify`.

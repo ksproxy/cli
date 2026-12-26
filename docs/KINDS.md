@@ -1,5 +1,8 @@
 # Kinds of target
 
+> [!IMPORTANT]
+> **This page describes the JavaScript code in `src/`.** The program is now the Rust one. Each kind is a crate or a module of one in `rust/crates/`, and the interface is in [rust/INTERFACES.md](../rust/INTERFACES.md#a-kind-of-target). The fields, decisions and texts below hold for both.
+
 A kind of target is one folder under `src/kinds/`. ksproxy has seventeen: `ssh`, `kubernetes` and `local`, and fourteen brokered kinds that reach a service or a file: the custom kinds `http` and `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra` and `mssql`, and `mcp`, which reaches an MCP server. The core (the files in `src/`) walks the list of kinds and calls the same functions on each one. It does not branch on which kind it is talking to, with the exceptions listed under "What the core still names".
 
 Kinds are files in this repository, but for the kinds of the owner, which the inventory defines ([Kinds of the owner](#kinds-of-the-owner)). Nothing loads code for a kind from the inventory, from an environment variable or from another package. To add a kind of ksproxy you add a folder and one line to `src/kinds/index.js`, and you build ksproxy again.
@@ -594,7 +597,7 @@ A kind does not read another kind's entries. When one kind needs something from 
 1. Create `src/kinds/<name>/index.js` with the object above and put the mechanics in files beside it.
 2. Import it in `src/kinds/index.js` and add it to `KINDS`, at the end or next to the kinds it resembles (the order is observable: see "The list and the order").
 3. Choose the names so that none is used by another kind: five, or six with a `flag`. Leave `flag` out unless the owner asks for one; the kind is then chosen with the picker or `--all`. Keep `label` to 4 characters or the log columns shift.
-4. For an icon, add the kind's label to `ICON_NAMES` in `src/kinds/icons.js` and draw `assets/icons/<label>.svg` like the others. Then run `scripts/build-icons.py` by hand (its first lines say how) and commit `src/start-screen/icons.ttf`. Set `glyph: ICONS.<label>`.
+4. For an icon, add the kind's label to `ICON_NAMES` in `src/kinds/icons.js` and draw `assets/icons/<label>.svg` like the others. Then run `scripts/build-icons.py` by hand (its first lines say how) and commit `src/start-screen/icons.ttf`. Set `glyph: ICONS.<label>`. The screen of the Rust program has its own table of the signs, in `rust/crates/screen/src/view.rs`.
 5. If the kind has `close`, give it `closeLimit` (a name for a test override) and `closeMs` (the limit in milliseconds). `src/start/start.js` needs no change.
 6. Write the tests and keep line, branch and function coverage at 100%.
 7. Add a `## src/kinds/<name>/...` section with a Mermaid diagram for each new file in `docs/LOGIC.md`; `test/logic-docs.test.js` fails without them.
