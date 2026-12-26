@@ -749,6 +749,13 @@ test('the question for a secret names a port forward as it is printed', async ()
 test('the names that a field is recorded under, for each place of a file', () => {
   const inventory = validateInventory({
     ssh: [{ name: 'web1', host: 'bastion3', credentials: { password: { from: 'secret', key: 'PW' } } }],
+    // A kubernetes target records no name of a port forward's cluster: its name is longer than 'portforward '.
+    kubernetes: [{
+      name: 'billing-cluster', proxyPort: 18100, allow: ['get pods'], credentials: { kubeconfig: { from: 'secret', key: 'KC' } },
+      tunnel: {
+        host: 'bastion4', localPort: 18103, remote: '127.0.0.1:6443', credentials: { password: { from: 'secret', key: 'PW' } },
+      },
+    }],
     postgres: [{
       ...pg('a', { host: 'bastion1', credentials: { password: { from: 'secret', key: 'PW' } } }),
     }],
@@ -761,7 +768,9 @@ test('the names that a field is recorded under, for each place of a file', () =>
       }],
     },
   });
-  assert.deepEqual([...referencesOf(inventory).get('secret PW').fields.keys()].sort(), [
-    'portforward cache', 'portforward orders', 'the tunnel of a', 'the tunnel of cache', 'web1',
+  const names = (ref) => [...referencesOf(inventory).get(ref).fields.keys()].sort();
+  assert.deepEqual(names('secret PW'), [
+    'portforward cache', 'portforward orders', 'the tunnel of a', 'the tunnel of billing-cluster', 'the tunnel of cache', 'web1',
   ]);
+  assert.deepEqual(names('secret KC'), ['billing-cluster']);
 });

@@ -749,3 +749,14 @@ test('start: a port forward that logs in without its password is named as it is 
   assert.match(run.proc.stderr.text, /^port forward orders: B1_PASSWORD was not needed: ssh logged in without it$/m);
   assert.deepEqual(targets, ['port forward orders']);
 });
+
+test('one shared secret for the kubeconfig and the tunnel of a port forward cluster: each line names the kubeconfig', LIMIT, async () => {
+  await namedByAll({
+    kubernetes: [{
+      name: 'cache', to: 'cache.billing.svc:6379', localPort: await freePort(), credentials: { kubeconfig: SHARED },
+      tunnel: {
+        host: 'bastion1', localPort: await freePort(), remote: '127.0.0.1:6443', credentials: { password: SHARED },
+      },
+    }],
+  }, 'cache', 'credentials.kubeconfig');
+});
