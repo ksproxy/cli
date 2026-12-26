@@ -559,7 +559,7 @@ test('another project whose file has a key twice lets no local target open, in b
     [`{"targets": {"ssh": ${first},\n"ssh": ${list('web2')}}}`, AGAIN('ssh', IN, 2, 1)],
   ];
   const own = validateInventory({});
-  const messageFor = (problem) => `cannot read ${fileOf(w, 'ops')} to protect the files it names: ${problem}`;
+  const messageFor = (problem) => `could not read "${fileOf(w, 'ops')}" to protect the files it names: ${problem}`;
   for (const [text, problem] of cases) {
     writeText(w, 'ops', text);
     assert.deepEqual(otherInventories(shop), { others: [], unreadable: fileOf(w, 'ops'), reason: problem });
@@ -587,7 +587,7 @@ test('another project whose file has a key twice: no cluster opens, its variable
   writeInventory(w, 'web', moved(inFolder('/k')));
   const ports = usedPorts(shop);
   assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: problem });
-  assert.equal(portProblem(kube, { proxyPort: 18001 }, ports), `cannot read ${fileOf(w, 'ops')} to check its ports: ${problem}`);
+  assert.equal(portProblem(kube, { proxyPort: 18001 }, ports), `could not read "${fileOf(w, 'ops')}" to check its ports: ${problem}`);
   const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'ERP_DB_PASSWORD', 'EVENTS_DB_PASSWORD', 'SALES_DB_PASSWORD'];
   for (const text of ['{"targets": {"kubernetes": [], "kubernetes": []}}', ...REPEATED.map(([odd]) => odd)]) {
     writeText(w, 'ops', text);

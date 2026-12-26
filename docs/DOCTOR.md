@@ -47,7 +47,7 @@ A real run in a throw-away config:
 
 ```text
 $ ksproxy doctor
-17:08:10  --    inventory   OK                loaded /tmp/ksproxy-demo/inventory.json
+17:08:10  --    inventory   OK                loaded "/tmp/ksproxy-demo/inventory.json"
 17:08:10  --    session     OK                no session is running
 17:08:10  loc   infra       OK                folder checks passed
 17:08:10  cmd   tools       OK                program found
@@ -69,7 +69,7 @@ ALLOWED by rule: ls
 | Argument | Meaning |
 |---|---|
 | `--project NAME` | One name or a list (`--project shop,ops`). |
-| `--all-projects` | Instead of `--project`: the default inventory, when `inventory.json` exists, and each project file. A project that runs is skipped. A project without any target is a `FAIL` (`nothing selected`). The kind flags and plain names need a single project, so they cannot be given with it. |
+| `--all-projects` | Instead of `--project`: the default inventory, when `inventory.json` exists, and each project file. A project that runs is skipped. A project without any target is a `FAIL` (`nothing chosen`). The kind flags and plain names need a single project, so they cannot be given with it. |
 | `--all`, the kind flags, `-v` | As in `ksproxy start`. |
 | `--extra-ca-file FILE` | Once for each file. |
 | `NAME...` | Target names as plain words: `ksproxy doctor web1 shop-db`. A name means one target; the same name in two projects is told apart by `--project`. |
@@ -180,7 +180,7 @@ It is `FAIL` with the text of `start`:
 
 - The text of its source, such as `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME` or `credentials.password: env NAME is not set`; `NAME is not set` for an old field.
 - A text of the command, such as `NAME: the command failed (exit code N)`.
-- `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`.
+- `NAME: could not read the remembered value; replace it with ksproxy secrets set NAME`.
 - A text of a store that cannot be unlocked, such as `the store is locked: no terminal to ask for the passphrase`.
 
 The texts are listed in [docs/SECRETS.md](SECRETS.md#a-secret-from-a-command) and [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked).
@@ -203,7 +203,7 @@ It applies to `credentials.password` of an `ssh` target or of a new server of th
 <summary>`elasticsearch` or `rabbitmq` that answers 401 or 403, or is not reached</summary>
 
 - **`HTTP 401 from REQUEST: authentication failed`.** The login failed or is missing. RabbitMQ also answers 401 to a user without the `management` tag.
-- **`HTTP 403 from REQUEST: not allowed`,** with or without a credential. The request is refused, not the login. It may be the role of the user, such as an OpenSearch user whose role may not read the cluster health. It may be a proxy or an access policy in front of the service that did not check the login at all, such as an AWS access policy that names no user of the request. The text says no more, as ksproxy cannot tell which one refused.
+- **`HTTP 403 from REQUEST: refused`,** with or without a credential. The request is refused, not the login. It may be the role of the user, such as an OpenSearch user whose role may not read the cluster health. It may be a proxy or an access policy in front of the service that did not check the login at all, such as an AWS access policy that names no user of the request. The text says no more, as ksproxy cannot tell which one refused.
 - **`could not connect`,** followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 
 </details>
@@ -267,7 +267,7 @@ Each line has the format of the log: a time, a kind, a name, `OK` or `FAIL`, and
 
 ```text
 $ ksproxy doctor
-10:00:01  --    inventory   OK                loaded /home/someone/.config/ksproxy/inventory.json
+10:00:01  --    inventory   OK                loaded "/home/someone/.config/ksproxy/inventory.json"
 10:00:01  --    session     OK                no session is running
 10:00:01  ssh   web1        OK                connected
 10:00:02  kube  lab         OK                server v1.31.2
@@ -302,8 +302,8 @@ The name column is as wide as the longest name, and a name is never cut, also wh
 
 ```text
 $ ksproxy doctor --all-projects
-17:08:17  --    default inventory  OK                loaded /tmp/ksproxy-demo/inventory.json
-17:08:17  --    shop inventory     OK                loaded /tmp/ksproxy-demo/projects/shop.json
+17:08:17  --    default inventory  OK                loaded "/tmp/ksproxy-demo/inventory.json"
+17:08:17  --    shop inventory     OK                loaded "/tmp/ksproxy-demo/projects/shop.json"
 17:08:17  --    default session    OK                no session is running
 17:08:17  --    shop session       OK                no session is running
 17:08:17  loc   default/infra      OK                folder checks passed

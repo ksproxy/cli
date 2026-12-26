@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A reconnect logs `you asked to connect this target again` (or `this port`). `WARN the web page has ended` is `WARN the web page stopped`, a program of an earlier run is `stopped` not `ended`, and a check that `start` runs through a tunnel and that takes too long `timed out after` its seconds.
   - `start` and `expose` say `nothing chosen` in place of `nothing selected`, and the server behind a tunnel is called `server`, not `service`. One of a thing is written as one: `1 call`, `1 target`.
 
+- **Sentences of `ksproxy doctor`, `ksproxy validate`, the help page and a few errors are reworded;** status words, exit codes, JSON and the last line `N of M targets OK` are not.
+  - `doctor` says `nothing chosen`, `the check timed out after 30 seconds` and `loaded "FILE"`.
+  - A check of a kind says `timed out`, `does not answer`, `refused` for a 403 and for a cluster's credential, `the connection is closed`, `1 tool listed` and `the ping stopped without an exit code`. `start` shows some of these too.
+  - `-safe needs sqlite3 3.37 or later (found …)` and `folder is too broad: choose a project folder, not …`.
+  - For a file, the store, a remembered value, an extra CA or another inventory file, `could not read` or `could not be read` replaces `cannot be read`. The agent sees these where they refuse a call.
+  - The help says `choose targets`, `running session` and `log lines`.
+
 - **Sentences on the screen of `start --interactive` are reworded;** its keys, layout and colours are not.
   - The box of `?` says `old sessions`, and the line that `h` puts under them reads `old sessions above · this one below`.
   - The box of `v` says `review: approved` and `this line is no longer kept`, and titles a plain line `line`.

@@ -58,33 +58,10 @@ const USAGE_WIDTH = 78;
 const PROJECT_USAGE = '[--project NAME]';
 // The last item of the start lines: the extra CA files, which doctor takes as start ... too.
 const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
-const DESCRIPTION_INDENT = ' '.repeat(44);
 const ALL_PROJECTS = '--all-projects';
 const INTERACTIVE_NEEDS_TERMINAL = '--interactive needs a terminal';
-// The lines of the usage that name what start can do beyond one project: several projects and every one.
-const START_MANY_USAGE = `${'  start ... --project a,b'.padEnd(DESCRIPTION_INDENT.length)}run several projects in one start`;
-const START_EVERY_USAGE = `${`  start ... ${ALL_PROJECTS}`.padEnd(DESCRIPTION_INDENT.length)}run every project in one start`;
-// The line of the format of the live log lines, which start takes and doctor does not.
-const START_FORMAT_USAGE = `${'  start ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`;
-// The line of the format of the lines of ksproxy log, as --json for a program.
-const LOG_FORMAT_USAGE = `${'  log ... --log-format FORMAT'.padEnd(DESCRIPTION_INDENT.length)}the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`;
-// The doctor line: the arguments of start, and target names as plain words.
-const DOCTOR_USAGE = `${'  doctor ... [NAME...]'.padEnd(DESCRIPTION_INDENT.length)}check each target start ... would open, then close it`;
-// The validate line.
-const VALIDATE_USAGE = `  validate [--project NAME | ${ALL_PROJECTS}]
-${DESCRIPTION_INDENT}check the inventory, secrets and variables; connect and run nothing`;
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
-// The expose lines of the usage: --ssh a,b stands for the flag of every kind that start has one for.
-const EXPOSE_USAGE = `  expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
-${START_INDENT}[--project a,b | ${ALL_PROJECTS}] [--new-token]
-${START_INDENT}[--tls-cert FILE --tls-key FILE]
-${DESCRIPTION_INDENT}serve targets of the running starts over HTTP on the local network`;
-// The portforward line of the usage: the ports for yourself alone, without a start and without anything for an agent.
-const PORTFORWARD_USAGE = `  portforward [--project a,b | ${ALL_PROJECTS}] [--all | NAME...]
-${DESCRIPTION_INDENT}open your own ports, without targets; stay in the foreground`;
-// The reconnect line of the usage.
-const RECONNECT_USAGE_LINE = `${'  reconnect [--project NAME] TARGET'.padEnd(DESCRIPTION_INDENT.length)}connect one target of the running start again`;
 const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
 const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 
@@ -110,45 +87,10 @@ function startUsage() {
 // The kind names check takes, from the list of kinds: <ssh|kube|local|...>, the key of a kind without a flag.
 const checkKinds = () => `<${KINDS.map(cliName).join('|')}>`;
 
-// The check lines of the usage: the project flag, then the kind names of checkKinds, then the name and the command, each on a line of their own.
-const checkUsage = () => `  check ${PROJECT_USAGE}\n${START_INDENT}${checkKinds()}\n${START_INDENT}<name> <command...>`;
-
-const usage = () => `Usage: ksproxy <command>
-
-Commands:
-  init ${PROJECT_USAGE}                     write a sample inventory (never overwrites)
-${startUsage()}
-${DESCRIPTION_INDENT}pick targets, open them, stay in the foreground
-${START_MANY_USAGE}
-${START_EVERY_USAGE}
-${START_FORMAT_USAGE}
-${DOCTOR_USAGE}
-${VALIDATE_USAGE}
-${PORTFORWARD_USAGE}
-${EXPOSE_USAGE}
-  status ${PROJECT_USAGE}                   show every live session and each target's state
-  list ${PROJECT_USAGE} [KIND]              list every target the inventory files define, by project and kind
-${RECONNECT_USAGE_LINE}
-  log [-n N] [--denied] [--json] [--from ADDRESS] ${PROJECT_USAGE}
-${DESCRIPTION_INDENT}show the last N log entries (default 50)
-${LOG_FORMAT_USAGE}
-${checkUsage()}
-${DESCRIPTION_INDENT}say whether a command would be allowed
-  mcp [--project NAME | ${ALL_PROJECTS}]     run the MCP server on stdio (started by the agent)
-  mcp-template <claude|codex|gemini|cline|json> [--project NAME | ${ALL_PROJECTS}]
-${DESCRIPTION_INDENT}print the command or the JSON that adds ksproxy to your agent
-  token                                     show when the network token was made, expires and was last used
-  token revoke                              revoke the network token at once
-  secrets                                   list the names that the store remembers, with a hint or size of each
-  secrets set NAME [VALUE]                  remember VALUE for NAME, or type it, hidden
-  secrets set NAME --from-file PATH         remember the content of the file PATH for NAME
-  secrets forget NAME                       forget the remembered value of NAME
-
-Options:
-  -h, --help                                show this help
-  --version                                 show the version
-  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
-`;
+// The page of ksproxy --help, from src/texts/help.js, with the parts that come from the list of kinds.
+const usage = () => sayText('usage', {
+  start: startUsage(), checkKinds: checkKinds(), pattern: '{time} {status} {name} {command}',
+});
 
 function makeContext(proc) {
   return {
@@ -587,7 +529,7 @@ function check(args, env, ctx) {
   const [kindArg, name, ...rest] = args;
   // The flag of a kind, or the key of a kind without a flag. A word that is no kind of ksproxy is looked up in the
   // inventory, which may define it.
-  const wrongKind = () => usageError(ctx, `usage: ksproxy check ${PROJECT_USAGE} ${checkKinds()} <name> <command...>`);
+  const wrongKind = () => usageError(ctx, sayText('usageCheck', { project: PROJECT_USAGE, kinds: checkKinds() }));
   if (kindArg === undefined || name === undefined || rest.length === 0) return wrongKind();
   // With no inventory file, no word but a kind of ksproxy can be one.
   if (kindByCliName(kindArg) === undefined && !fs.existsSync(inventoryPath(env))) return wrongKind();
@@ -661,7 +603,7 @@ const REVOKE_TEXTS = {
 function token(args, env, ctx) {
   const revoke = args.length === 1 && args[0] === 'revoke';
   if (args.length > 0 && !revoke) {
-    return usageError(ctx, 'usage: ksproxy token [revoke]; the token serves every project, so it takes no --project');
+    return usageError(ctx, sayText('usageToken'));
   }
   const { state, record } = revoke ? { state: revokeToken(env), record: null } : tokenState(env);
   if (state === 'unreadable') {

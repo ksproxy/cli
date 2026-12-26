@@ -187,7 +187,7 @@ test('secret: a locked store and a value that cannot be used give a text without
   const again = `; replace it with ksproxy secrets set ${NAME}`;
   const of = (options) => setup(options).sources.read(secret, 'shop-db');
   assert.deepEqual(await of({ readResult: { error: 'the store is locked' } }), { error: 'the store is locked' });
-  assert.deepEqual(await of({ items: { [NAME]: 7 } }), { error: `${NAME}: the remembered value cannot be read${again}` });
+  assert.deepEqual(await of({ items: { [NAME]: 7 } }), { error: `${NAME}: could not read the remembered value${again}` });
   assert.deepEqual(await of({ items: { [NAME]: '\n' } }), { error: `secrets ${NAME} is empty${again}` });
   assert.deepEqual(await of({ items: { [NAME]: `${VALUE}\u0000` } }), { error: `secrets ${NAME} holds ${UNUSABLE_VALUE}${again}` });
 });
@@ -278,7 +278,7 @@ test('file: a failure names no path and no content', { timeout: 20000 }, async (
     fs.writeFileSync(path.join(dir, name), bytes);
     return path.join(dir, name);
   };
-  assert.deepEqual(await file(path.join(dir, 'gone')), { error: 'the file cannot be read (ENOENT)' });
+  assert.deepEqual(await file(path.join(dir, 'gone')), { error: 'could not read the file (ENOENT)' });
   assert.deepEqual(await file(dir), { error: 'the file is not a regular file' });
   execFileSync('mkfifo', [path.join(dir, 'pipe')]);
   assert.deepEqual(await file(path.join(dir, 'pipe')), { error: 'the file is not a regular file' });

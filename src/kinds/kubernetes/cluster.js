@@ -1196,7 +1196,7 @@ const CONTROL_RUN = /[\u0000-\u001f\u007f]+/g;
 
 // The doctor answer for a reply of GET /version: the status and the body text.
 function versionAnswer(status, text) {
-  if (status === 401 || status === 403) return { ok: false, detail: `the cluster rejected the credential (HTTP ${status})` };
+  if (status === 401 || status === 403) return { ok: false, detail: `the cluster refused the credential (HTTP ${status})` };
   if (status !== 200) return { ok: false, detail: `the cluster answered HTTP ${status}` };
   let gitVersion;
   try {
@@ -1213,7 +1213,7 @@ export function versionCheck(port, { timeoutMs = 30000, signal } = {}) {
   return new Promise((resolve) => {
     const stop = AbortSignal.any(signal === undefined ? [AbortSignal.timeout(timeoutMs)] : [signal, AbortSignal.timeout(timeoutMs)]);
     const fail = (detail) => resolve({ ok: false, detail });
-    const lost = () => fail(stop.aborted ? 'no answer in time, or the check was stopped' : 'the proxy is not answering');
+    const lost = () => fail(stop.aborted ? 'no answer: timed out, or the check was stopped' : 'the proxy does not answer');
     const req = http.get({
       host: '127.0.0.1', port, path: '/version', signal: stop,
     }, (res) => {

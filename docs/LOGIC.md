@@ -31,9 +31,12 @@ How to read the diagrams:
 - [src/rules/rules-id.js](#srcrulesrules-idjs)
 - [src/rules/rules-history.js](#srcrulesrules-historyjs)
 - [src/rules/rule-tester.js](#srcrulesrule-testerjs)
+- [src/texts/doctor.js](#srctextsdoctorjs)
+- [src/texts/help.js](#srctextshelpjs)
 - [src/texts/say.js](#srctextssayjs)
 - [src/texts/screen.js](#srctextsscreenjs)
 - [src/texts/status.js](#srctextsstatusjs)
+- [src/texts/validate.js](#srctextsvalidatejs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
 - [src/log/log-read.js](#srcloglog-readjs)
@@ -340,7 +343,7 @@ flowchart TD
     T1 -->|"yes"| T2["trusted: host.extraCaResult, nothing is read or set here,<br/>undefined when a caller sets only the flag, which writeBundle takes as no bundle"]
     T1 -->|"no"| T3["trustCas of the extraCaFiles of the inventory, then host.extraCaFiles, those of --extra-ca-file, none when not given,<br/>each line cleaned by sanitizeForTerminal and printed as [trust] LINE, with host.tlsModule, the real node:tls when not given, the clock"]
     T3 --> T4{"an error?"}
-    T4 -->|"yes"| T5["print it, such as extra CA file PATH: cannot be read, exit 1, nothing to clean, nothing opened"]
+    T4 -->|"yes"| T5["print it, such as extra CA file PATH: could not be read, exit 1, nothing to clean, nothing opened"]
     T4 -->|"no: trusted, null without any file, else the default CAs of before, the system's CAs and the certificates"| Z1["continues in: 2a.2, clearing the stale state"]
     T2 --> Z1
 ```
@@ -413,7 +416,7 @@ flowchart TD
     B17 -->|"no"| B5["OPENING with openingMessage of the kind, of the target and the context of open"]
     B18 --> B5
     B5 --> B5p{"portProblem of the kind, the target and the used ports, only a kind that has ports, today kubernetes?"}
-    B5p -->|"another file cannot be read, or a port of the target is named in another file or live session"| B5q["SKIPPED: cannot read FILE to check its ports, or port N is also used by WHERE, give each project its own port, open is not called"]
+    B5p -->|"another file cannot be read, or a port of the target is named in another file or live session"| B5q["SKIPPED: could not read FILE to check its ports, or port N is also used by WHERE, give each project its own port, open is not called"]
     B5q --> B1
     B5p -->|"none"| B5a["open it: see 2b, continued: opening one target"]
     B5a -->|"done, next target"| B1
@@ -446,7 +449,7 @@ flowchart TD
     S6 --> B7
     B7 -->|"yes"| B8["closeOne: closeMaster bounded to 15 s, or closeCluster bounded to 20 s and SIGKILL of the proxy on timeout,<br/>then leave the loop"]
     B7 -->|"no"| B9{"ok?"}
-    B9 -->|"no"| B11["SKIPPED with the error: VAR is not set, a text of the command or of the store, could not read PATH or PATH is empty from readSecrets,<br/>or the error of open: the ssh error, the cluster error, the folder problem, cannot read FILE to protect the files it names"]
+    B9 -->|"no"| B11["SKIPPED with the error: VAR is not set, a text of the command or of the store, could not read PATH or PATH is empty from readSecrets,<br/>or the error of open: the ssh error, the cluster error, the folder problem, could not read FILE to protect the files it names"]
     B9 -->|"yes"| B10["onOpened gives its slot the opened entry with its socket, its handle, or nothing more, its secrets kept in memory,<br/>its stop signal and its refusal. The open loop then makes the slot open"]
     B10 --> B12{"a warn from open? only a cluster whose state is not up"}
     B12 -->|"no"| B13["UP"]
@@ -1274,7 +1277,7 @@ flowchart TD
     L2 --> L3["its calls entry is deleted, and its entry in reviewed is deleted: a skipped target is never reviewed"]
 ```
 
-The ports are read once when `start` begins, before any target opens; a reconnect reads them again for its target only, just before its open. So a Kubernetes target keeps the port of its inventory entry, and when another inventory file or the live session of another project names that port by now, or another inventory file cannot be read, the open fails with the text that `start` gives for it: `port N is also used by project NAME; give each project its own port`, or `cannot read FILE to check its ports`. That is a failed open, as any other: the slot becomes skipped, and the result is `SKIPPED` with that text, never `the reconnect failed inside ksproxy start`. The old proxy of the target was closed before, as for every reconnect, and no new one is started.
+The ports are read once when `start` begins, before any target opens; a reconnect reads them again for its target only, just before its open. So a Kubernetes target keeps the port of its inventory entry, and when another inventory file or the live session of another project names that port by now, or another inventory file cannot be read, the open fails with the text that `start` gives for it: `port N is also used by project NAME; give each project its own port`, or `could not read "FILE" to check its ports`. That is a failed open, as any other: the slot becomes skipped, and the result is `SKIPPED` with that text, never `the reconnect failed inside ksproxy start`. The old proxy of the target was closed before, as for every reconnect, and no new one is started.
 
 A refused credential (the server refused the credential of the target while `start` runs, through `onRefused`) that comes during the reconnect's own open, before `openTarget` gives the entry (a browser login that had already ended tells `onRefused` at once), is only kept by the new refusal, which has no record yet. The reconnect then counts as failed, as drawn above: no `DOWN` line, and the result is the `SKIPPED` line with the reason of the refusal. As `openTarget` has written `UP` for the entry before the reconnect sees the reason, the terminal of `start` shows `OPENING`, `UP`, then `SKIPPED` with the reason, and the audit log has `target_up`, then `target_skipped`, as a refusal during an open of `start` itself shows `UP` first. A refusal that comes after the record is set is a refusal of an open target, as in "A refused credential" in the section of `src/start/start.js`.
 
@@ -1383,13 +1386,13 @@ flowchart TD
     LS -->|"no"| L6["read of the store through storeOfReconnect: first beforeUse, then the unlock, which may ask<br/>the passphrase in the terminal of start, inside the scope of ctrlCCancels"]
     L6 --> L7{"what does the store give?"}
     L7 -->|"a value that is text and not empty"| L8["OK: that value"]
-    L7 -->|"a value that is not text, or is empty"| LD["ERROR: NAME: the remembered value cannot be read, replace it with ksproxy secrets set NAME"]
+    L7 -->|"a value that is not text, or is empty"| LD["ERROR: NAME: could not read the remembered value, replace it with ksproxy secrets set NAME"]
     L7 -->|"nothing for the name"| L9["ERROR: NAME is not set, and no question: ask is false"]
     L7 -->|"locked: no terminal to ask"| L10["ERROR: the store is locked in the running session; stop ksproxy start and start it again"]
     L7 -->|"another text, such as the store is locked after Ctrl-C or three wrong"| L11["ERROR: that text, kept by the store until the next forgetLock"]
 ```
 
-The real text of a remembered value that cannot be read has a semicolon, which a label cannot hold: `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`.
+The real text of a remembered value that cannot be read has a semicolon, which a label cannot hold: `NAME: could not read the remembered value; replace it with ksproxy secrets set NAME`.
 
 ```mermaid
 flowchart TD
@@ -2535,13 +2538,35 @@ flowchart TD
     T6 -->|"yes"| T8["decideNow inside marked, verdictOf, ruleAtOf, ruleTextOf, cleanReason, placesOf"]
 ```
 
+## src/texts/doctor.js
+
+The texts of `ksproxy doctor`, in the frozen list `DOCTOR_TEXTS`: its rows and the results of the checks of `src/kinds/engines/doctor.js`, which the trial of `start` gives too. The words of a kind's own check stay in the file of the kind. The last line stands in `FIXED_TEXTS` of `src/texts/status.js`.
+
+```mermaid
+flowchart LR
+    S["DOCTOR_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> D["the rows of src/cli/doctor.js"]
+    T --> E["the check results of src/kinds/engines/doctor.js"]
+```
+
+## src/texts/help.js
+
+The frozen list `HELP_TEXTS`: the page of `ksproxy --help` as it is printed (`usage`, with the holes `{start}`, `{checkKinds}` and `{pattern}`) and the usage lines `usageCheck`, `usageToken`, `usageSecrets` and `usageReconnect`. It is a long text of `docs/LANGUAGE.md`.
+
+```mermaid
+flowchart LR
+    S["HELP_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> U["usage and the usage errors of src/cli/cli.js"]
+    T --> C["SECRETS_USAGE and RECONNECT_USAGE"]
+```
+
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`, the two lists of `src/texts/status.js` and the two of `src/texts/screen.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js` and `src/texts/help.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
-    A["sayText of a name and the values"] --> B{"an entry of one of the four lists?"}
+    A["sayText of a name and the values"] --> B{"an entry of one of the lists?"}
     B -->|"no"| X["throw: no text is named so"]
     B -->|"yes"| C["fill each hole from the left"]
     C --> D{"a value for the hole?"}
@@ -2570,7 +2595,7 @@ flowchart LR
 
 ## src/texts/status.js
 
-The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for and the connect line, which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
+The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for, the connect line and the counts of the last line of `doctor` and `validate` (`N of M targets OK` also for one), which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
 
 ```mermaid
 flowchart LR
@@ -2579,6 +2604,16 @@ flowchart LR
     T --> L["the log lines of src/log"]
     T --> R["start, its table and its rows"]
     T --> N["the listener lines and ksproxy status"]
+```
+
+## src/texts/validate.js
+
+The texts of `ksproxy validate`, in the frozen list `VALIDATE_TEXTS`: its rows and the end of its last line. `validateColumns` is the pattern of a row, whose holes `src/cli/validate.js` fills with themselves.
+
+```mermaid
+flowchart LR
+    S["VALIDATE_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> V["the rows and the last line of src/cli/validate.js"]
 ```
 
 ## src/log/audit.js
@@ -3533,7 +3568,7 @@ flowchart TD
 
 ## src/cli/cli.js
 
-Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start/start-many.js`. `expose` runs `ksproxy expose`: it reads `--project` and `--all-projects` with `takeProject` as for `start`, and the other words with `parseExposeArgs` of `src/cli/expose-cli.js`, see main, expose. `exposeAllFlags` gives the flags with which `expose` serves every target of the projects of `start` or `doctor`, for `movedText` and for the box of the key `a`. `list` runs `ksproxy list`, with the files of `src/inventory/projects.js` and `src/inventory/paths.js` only: `projectFileNames` of `src/inventory/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `expose`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template AGENT` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`agentCommand` and `mcpConfig` of `src/cli/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/server/mcp-all.js`, and without it `serve` of `src/server/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/cli/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/cli/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. `START_FORMAT_USAGE` and `LOG_FORMAT_USAGE` are its lines of the usage. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/cli/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
+Parses the command line and runs one command (`main`), and turns its result into the process exit code (`runCli`). `token` runs `ksproxy token` and `ksproxy token revoke`, with the texts of `REVOKE_TEXTS` and `NEW_TOKEN_HINT`. `start` with one project runs `start` of `src/start/start.js` exactly as before; a list of projects or `--all-projects` runs `startMany` of `src/start/start-many.js`. `expose` runs `ksproxy expose`: it reads `--project` and `--all-projects` with `takeProject` as for `start`, and the other words with `parseExposeArgs` of `src/cli/expose-cli.js`, see main, expose. `exposeAllFlags` gives the flags with which `expose` serves every target of the projects of `start` or `doctor`, for `movedText` and for the box of the key `a`. `list` runs `ksproxy list`, with the files of `src/inventory/projects.js` and `src/inventory/paths.js` only: `projectFileNames` of `src/inventory/projects.js` finds the project files, `projectLines` makes the lines of one project, and `NO_INVENTORY` is the text when there is no file at all. `takeProject` has the option `named` for it. `takeProject` also has the option `allProjects`, for a command that takes `--all-projects` (`ALL_PROJECTS`); `main` gives it for `start`, `doctor`, `expose`, `mcp` and `mcp-template`, so every other command refuses the flag. For `start` and `doctor`, `projectsOf` then finds the projects, and `projectCount` is the number of projects that `parseStartArgs` gets. `mcp-template AGENT` and `mcp-template json` print the command or the JSON that adds ksproxy to an agent (`agentCommand` and `mcpConfig` of `src/cli/agent-md.js`, with `process.execPath` and `BIN_PATH`) and nothing else: no inventory is read and no session is needed. `mcp` with the flag runs `serveAll` of `src/server/mcp-all.js`, and without it `serve` of `src/server/mcp.js`; both get the signals of the process, and `main` ends the process with the code they give. `reconnect` runs `ksproxy reconnect` (`reconnectCommand` of `src/cli/reconnect-cli.js`): `main` reads its arguments with `takeProject` and `named`, as `list` does, so that `--project default` and no flag can be told apart, and gives it the environment without a project and a function for the usage error. `doctor` takes the arguments of `start`, read by the same `takeProject` and `parseStartArgs` (`START_LIKE` names the two commands), so the two can never disagree on what a line of arguments selects; it runs `doctor` of `src/cli/doctor.js`. `--extra-ca-file FILE`, which may be given many times, names extra CA files for one run of `start` or `doctor`, on top of the `extraCaFiles` of the inventory: `extraCaFile` reads each value as `checkExtraCaFiles` of `src/inventory/inventory.js` reads an entry, into `{ written, path }`, and `start` gets the list as `host.extraCaFiles`, `startMany` and `doctor` as `extraCaFiles` of their plan. No other command takes it: `log` refuses it as an unknown option, `check` as a kind it does not know. `--log-format FORMAT`, or `--log-format=FORMAT`, once, is for `start` and `log`: `parseStartArgs` and `parseLogArgs` read the value with `setLogFormat`, which uses `parseLogFormat` of `src/log/log-format.js` and puts the format into `options.logFormat`, so a pattern that it refuses is a usage error, exit 2, before anything opens or is read; `doctor` refuses the flag as an unknown option. Its two lines of the usage stand in `src/texts/help.js`. `--view`, exactly that word and only for `start`, sets `options.web` in `parseStartArgs`: `--view=anything`, and `--view` with `doctor`, are an unknown option, exit 2, as `ksproxy portforward --view` is (`startFlags` of `src/cli/portforward-cli.js` names it). `main` then wants a terminal on standard error for it (`proc.stderr.isTTY`, the same stream whose address would otherwise stand in a file): without one it prints `WEB_NEEDS_TERMINAL`, `--view needs a terminal`, and gives 1, before `start` or `startMany` is called; both get the option and open the page, see "The page of --view: openWebPage" in `src/start/start.js`. `[--view]` ends the first line of the usage of `start`. `showLog` makes one printer with `makeLogPrinter` (`verbose` always, the project of the environment, one project) and prints through it the lines of the rows that `logRows` chose: see `parseLogArgs and showLog`.
 
 `secrets` and `reconnect` call `unsafeInventories` first: it checks the default inventory and every project file with `checkAccess` of `src/inventory/inventory-access.js`, says a refusal on standard error as `start` says it, and the command gives 1 before it asks or runs anything. `list`, `check` and `mcp` do not check.
 
@@ -3739,7 +3774,7 @@ flowchart TD
 
 ### startUsage
 
-This diagram shows how the start line and the check lines of the usage text are built from the list of kinds each time the usage is printed. The rest of the usage text is fixed: it shows `[--project NAME]` after init, status, list and log, and `[--project NAME | --all-projects]` after mcp, says that status shows every live session and each target's state, has the lines `token` and `token revoke` after mcp, then the three `secrets` lines (`secrets`, `secrets set NAME`, `secrets forget NAME`), and has, after `--version`, the option line `--project NAME` with the text `use the project NAME (projects/NAME.json), or default (inventory.json)`. After the start lines and their text come three more start lines, `START_MANY_USAGE`, `START_EVERY_USAGE` and `START_LISTEN_USAGE`: `start ... --project a,b` with the text `run several projects in one start`, `start ... --all-projects` with the text `run every project in one start`, and `start ... --listen HOST:PORT [--new-token] [--tls-cert FILE --tls-key FILE]` with the text `serve its projects over HTTP on the local network` on the next line. Then `LOG_FORMAT_USAGE` stands in the fixed part, right after the two lines of `log [-n N] ...`: `log ... --log-format FORMAT` with the text `the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)`. `START_FORMAT_USAGE` comes before `DOCTOR_USAGE`: `start ... --log-format FORMAT` with the text `the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`, a line of its own, as `doctor ...` does not take the flag. Then comes `DOCTOR_USAGE`, one line: `doctor ... [NAME...]` with the text `check each target start ... would open, then close it`. Then `PORTFORWARD_USAGE`: `portforward [--project a,b | --all-projects] [--all | NAME...]`, and on the next line, at the description column, `open your own ports, without targets; stay in the foreground`. After the flags of the brokered kinds comes `[--portforward a,b]`, the flag of the ports of the owner (`FORWARD_KEY` of `src/ports/portforward.js`). The last item of the start lines is `EXTRA_CA_USAGE`, `[--extra-ca-file FILE]...`: today it ends the line of `--portforward` and `--project`, and `start ... --listen` and `doctor ...` take it as part of `start ...`. In the fixed part, the line `reconnect [--project NAME] TARGET`, with the text `connect one target of the running start again` at the description column (`RECONNECT_USAGE_LINE`), comes right after the `list` line.
+This diagram shows how the start lines and the kind names of the usage text are built from the list of kinds each time the usage is printed. The rest of the page is fixed text: the entry `usage` of `HELP_TEXTS` in `src/texts/help.js`, which holds it as it is printed. `usage` of `src/cli/cli.js` fills its holes: `{start}` with `startUsage`, `{checkKinds}` with `checkKinds`, and `{pattern}` with the pattern of the `--log-format` lines, whose braces are no holes. The usage lines of `check`, `token`, `secrets` and `reconnect` are entries of the same file.
 
 ```mermaid
 flowchart TD
@@ -3756,7 +3791,7 @@ flowchart TD
     U7 -->|"no"| U10["OK: the lines joined, today the first line, two lines with the flags of the brokered kinds,<br/>and the line of --portforward, --project and --extra-ca-file"]
     U9 --> U10
     K1["checkKinds"] --> K2["cliName of each kind in list order: its flag, or the key of a kind without one, joined by a bar, between angle brackets"]
-    K3["checkUsage"] --> K4["two spaces, check and [--project NAME], then on new lines after eight spaces: checkKinds, then name and command"]
+    K3["usage"] --> K4["the entry usage of HELP_TEXTS, with startUsage, checkKinds and the pattern in its holes"]
     K5["the usage error of check"] --> K6["usage: ksproxy check, [--project NAME], checkKinds, name and command, on one line"]
 ```
 
@@ -4086,7 +4121,7 @@ flowchart TD
     C10{"the kind has forCheck, today kubernetes, local, command, kafka and sqlite?"} -->|"no"| C15["the inventory target as it is"]
     C10 -->|"yes"| C13["forCheck of the target, env, everySecretFile of the inventory and of otherInventories, the files and the problem as start has them, and route: tunnelRoute of the target, or null,<br/>for local: the problem first, then localFolderProblem, then the target with protected, review and programs. The kubernetes, command, kafka and sqlite kinds give their own, drawn in their sections"]
     C13 --> C14{"a refusal?"}
-    C14 -->|"yes"| R1["REFUSE: print DENIED and the refusal: cannot read FILE to protect the files it names, or the folder problem, 1"]
+    C14 -->|"yes"| R1["REFUSE: print DENIED and the refusal: could not read FILE to protect the files it names, or the folder problem, 1"]
     C14 -->|"no"| C15b["the target forCheck gave"]
     C15 --> C11["decide of the kind: the words as args when its tool takes an array, today kube,<br/>else the words joined by spaces, and when the kind has checkInput, today http, elasticsearch, rabbitmq and mongodb, what checkInput makes of the words"]
     C15b --> C11
@@ -4273,11 +4308,11 @@ Every line is a line of the log, built by a printer of `src/log/log-format.js` i
 
 | Column | OK text | FAIL text |
 | --- | --- | --- |
-| `inventory` | `loaded FILE` | the InventoryError of `start` |
+| `inventory` | `loaded "FILE"` | the InventoryError of `start` |
 | `session` | `no session is running` | `runningText`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
-| `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: cannot be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
+| `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: could not be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `stopped 1 program that an earlier run left: node (pid 4120)` | none |
-| `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing selected` |
+| `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing chosen` |
 | `sockets` | none | `socket path too long ...`: a path of `start`, or one in the temporary folder, the socket of a first server of the service tunnels included; or `the shared connections to X and Y would use the same socket; write one of them in another form` |
 | `doctor` | none | `stopped: REASON` |
 
@@ -4319,7 +4354,7 @@ flowchart TD
     E7 --> E8["the projects that are left go on as a list, each line with the name of its project, also when one is left"]
 ```
 
-A project of `--all-projects` whose inventory has no target is `FAIL` with `nothing selected`, as with a list: `start` would leave it out.
+A project of `--all-projects` whose inventory has no target is `FAIL` with `nothing chosen`, as with a list: `start` would leave it out.
 
 A usage error never reaches `doctor`: `main` gives 2 for it, after the usage.
 
@@ -4355,7 +4390,7 @@ flowchart TD
     P2 --> P3{"an error?"}
     P3 -->|"yes"| P4["FAIL targets: the error, nothing of this project opens"]
     P3 -->|"no"| P5{"no target and no port forward selected?"}
-    P5 -->|"yes"| P6["FAIL targets: nothing selected"]
+    P5 -->|"yes"| P6["FAIL targets: nothing chosen"]
     P5 -->|"no"| P7["M grows by the selected targets, Y by the selected port forwards.<br/>otherInventories, everySecretFile and usedPorts, as start does,<br/>and the paths of plan.extraCaFiles, the files of --extra-ca-file, as start adds them"]
     P7 --> P8["bare: the env of the project without the variables of every loaded inventory. sources: secretSources of held, the secrets,<br/>bare without everyCredential of the project env for a command, the store and the terminal of the run,<br/>ask false: a variable, a command, the store, never a question"]
     P8 --> P7a["routes: routesOf the selection, before anything is made"]
@@ -4436,7 +4471,7 @@ flowchart TD
     R2 -->|"yes"| R4["doctor of opened and env, secrets, timeoutMs ms, signal of an AbortController"]
     R4 --> R5{"what comes first?"}
     R5 -->|"a stop"| R6["null"]
-    R5 -->|"ms passed"| R7["FAIL: the check did not finish within N seconds"]
+    R5 -->|"ms passed"| R7["FAIL: the check timed out after N seconds"]
     R5 -->|"a throw, or not a boolean ok and a text detail"| R8["FAIL: the check failed"]
     R5 -->|"ok and detail"| R9["ok and detail as given"]
     R6 --> R10["finally: the timer cleared, the signal fired"]
@@ -5579,7 +5614,7 @@ What `ksproxy doctor` asks of an opened ssh target, `{ kind, target, socket, pid
 flowchart TD
     D1["doctor of the opened target and the context env"] --> D2{"checkMaster on the recorded socket and host?<br/>it asks the control connection, it runs no command"}
     D2 -->|"yes"| D3["OK: ok true, detail connected"]
-    D2 -->|"no"| D4["ok false, detail the connection is gone,<br/>also when the ssh program is missing"]
+    D2 -->|"no"| D4["ok false, detail the connection is closed,<br/>also when the ssh program is missing"]
 ```
 
 ### Agent notes of an ssh server
@@ -6294,7 +6329,7 @@ What `start` calls for this kind, drawn in diagrams 2a to 5 of Part 1. This kind
 flowchart TD
     M1["openingMessage of a target"] --> M2["the folder"]
     O1["open of a target, env, the secret files of every inventory file and secretFilesProblem"] --> O0{"secretFilesProblem is set: another inventory file could not be read?"}
-    O0 -->|"yes"| O9["not ok: cannot read FILE to protect the files it names, the folder is not looked at"]
+    O0 -->|"yes"| O9["not ok: could not read FILE to protect the files it names, the folder is not looked at"]
     O0 -->|"no"| F1["folderProblem of the folder"]
     F1 --> F2{"stat of the folder works?"}
     F2 -->|"no"| F3["not ok: folder not found: CWD"]
@@ -6846,13 +6881,13 @@ The doctor check of the kubernetes kind. `versionCheck` of the proxy port, the t
 flowchart TD
     V1["versionCheck of port, timeoutMs and signal"] --> V2["GET /version, stopped when the time or the signal ends it"]
     V2 --> V3{"the connection fails, or the time or the signal ends it?"}
-    V3 -->|"time or signal"| V4["ok false, no answer in time, or the check was stopped"]
-    V3 -->|"refused or reset"| V5["ok false, the proxy is not answering"]
+    V3 -->|"time or signal"| V4["ok false, no answer: timed out, or the check was stopped"]
+    V3 -->|"refused or reset"| V5["ok false, the proxy does not answer"]
     V2 --> V6{"the body grows over 65536 bytes?"}
     V6 -->|"yes"| V7["the request is destroyed, ok false, the cluster gave an answer that is too long"]
     V6 -->|"no"| V8["versionAnswer of the status and the body text"]
     V8 --> A1{"status?"}
-    A1 -->|"401 or 403"| A2["ok false, the cluster rejected the credential and the status"]
+    A1 -->|"401 or 403"| A2["ok false, the cluster refused the credential and the status"]
     A1 -->|"another than 200"| A3["ok false, the cluster answered HTTP and the status"]
     A1 -->|"200"| A4{"the body is JSON with a gitVersion that is a non-empty text?"}
     A4 -->|"no"| A5["ok false, the cluster gave an answer that is not a version"]
@@ -7262,7 +7297,7 @@ flowchart TD
     F2 -->|"yes"| F3{"real path over 400 bytes?"}
     F3 -->|"yes"| R2["REFUSE: folder path is too long"]
     F3 -->|"no"| F4{"real path is the filesystem root,<br/>or the real home folder is inside it?"}
-    F4 -->|"yes"| R3["REFUSE: folder is too broad: pick a project folder, not CWD"]
+    F4 -->|"yes"| R3["REFUSE: folder is too broad: choose a project folder, not CWD"]
     F4 -->|"no"| F5{"ownDirs, the root state folder, every project included, and the config folder:<br/>one of them, as written or real, inside the real path, or the real path inside one?"}
     F5 -->|"yes"| R4["REFUSE: folder overlaps ksproxy's own files"]
     F5 -->|"no"| F6{"a non-empty string in protectedList, as written or real, inside the real path?"}
@@ -8331,7 +8366,7 @@ The doctor check of the http kind: does the host answer on its port. `hostAnswer
 flowchart TD
     H1["hostAnswers of url, timeoutMs, signal, tunnel and tlsOptions"] --> H2["port: the one in the URL, else 443 for https and 80 for http, host without the brackets of an IPv6 address"]
     H2 --> H11{"the signal has fired already?"}
-    H11 -->|"yes"| H12["ok false, no answer on port N in time, or the check was stopped, no socket is made"]
+    H11 -->|"yes"| H12["ok false, no answer on port N: timed out, or the check was stopped, no socket is made"]
     H11 -->|"no"| H13{"a tunnel?"}
     H13 -->|"yes"| H14["throughTunnel, the next diagram"]
     H13 -->|"no"| H3{"https?"}
@@ -8345,7 +8380,7 @@ flowchart TD
     H7 -->|"error after the TCP connection"| H10["ok false, the TLS handshake with port N failed and the code"]
     H7 -->|"error before it"| H9
     H2 --> H15{"later: the time ends, or the signal fires? The first result of all wins, the others are ignored"}
-    H15 -->|"yes"| H12b["ok false, no answer on port N in time, or the check was stopped, the socket or the stream is destroyed"]
+    H15 -->|"yes"| H12b["ok false, no answer on port N: timed out, or the check was stopped, the socket or the stream is destroyed"]
     C1["codeOf of an error"] --> C2{"its code is a text of capital letters, digits and _, 1 to 64 long?"}
     C2 -->|"yes"| C3["that code"]
     C2 -->|"no"| C4["the word error"]
@@ -9481,7 +9516,7 @@ flowchart TD
 
 ### hideRoute and routeSaid
 
-The screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. A text about its route, such as what ssh said when its connection failed, goes through `hideRoute` first. A word stays when it matches one of `SHOWN`: a plain word, letters, digits, `-` and `_`, at most 64, with a little punctuation around it; a page of the docs of ksproxy, such as `docs/TUNNELS.md`; the log of the forwards of a cluster, such as `fwd-k8s-dev.log`; or the `|` that `logTail` puts between the lines of a log. Any other word, such as a host with a dot, an address or a path, becomes `HIDDEN`. So does the word after a word whose letters are one of `NAMING` (`to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from`, `lookup`, `address`, `added`, `resolve`), unless it is one of `SMALL_WORD` (`is`, `are`, `was`, `not`, `no`, `the`, `a`, `an`, `its`, `this`, `project`, `check`, `protect`), the small words of the fixed texts of ksproxy, as in `cannot read <hidden> to check its ports`. Hidden words that follow each other are one. `routeSaid` gives a text about a route as it may be shown: through `hideRoute` for the route of a port forward, one with `forward`, else as it is.
+The screens, the log and doctor never show the host, the address, the kubeconfig or the route of a port forward. A text about its route, such as what ssh said when its connection failed, goes through `hideRoute` first. A word stays when it matches one of `SHOWN`: a plain word, letters, digits, `-` and `_`, at most 64, with a little punctuation around it; a page of the docs of ksproxy, such as `docs/TUNNELS.md`; the log of the forwards of a cluster, such as `fwd-k8s-dev.log`; or the `|` that `logTail` puts between the lines of a log. Any other word, such as a host with a dot, an address or a path, becomes `HIDDEN`. So does the word after a word whose letters are one of `NAMING` (`to`, `host`, `hostname`, `server`, `for`, `at`, `by`, `via`, `from`, `lookup`, `address`, `added`, `resolve`), unless it is one of `SMALL_WORD` (`is`, `are`, `was`, `not`, `no`, `the`, `a`, `an`, `its`, `this`, `project`, `check`, `protect`), the small words of the fixed texts of ksproxy, as in `could not read <hidden> to check its ports`. Hidden words that follow each other are one. `routeSaid` gives a text about a route as it may be shown: through `hideRoute` for the route of a port forward, one with `forward`, else as it is.
 
 ```mermaid
 flowchart TD
@@ -9543,7 +9578,7 @@ flowchart TD
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
     O4 --> T1{"taken of its localPort, awaited, gives a text? A stop that came meanwhile ends openAll at once, and nothing more is said"}
-    T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or cannot read FILE to check its ports. Nothing of the route is opened"]
+    T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or could not read FILE to check its ports. Nothing of the route is opened"]
     T1 -->|"no"| N1{"openMayAsk: a route that may ask on the terminal, a first server or a cluster that opens its own tunnel?"}
     N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
     N1 -->|"no"| N3["start of the notice: the line only when the open takes long"]
@@ -9595,7 +9630,7 @@ Each connection that ends is logged by `record` as one `forward_connection` entr
 
 ## src/inventory/projects.js
 
-What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read, is not JSON or has a key written twice in an object (`repeatedKeyProblem` of `src/inventory/raw-inventory.js`): `JSON.parse` would drop the first one, so nothing may open on what is left. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, the ports of their port forwards too, `portProblem` says why a target may not open because of them, and `portTaken` why one port of a port forward may not, with the same texts, `usedText` and `unreadableText`. `otherSecretFiles` collects the files that hold credentials in those files, those of their port forwards among them, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens, `portProblem` for each selected target and `portTaken` for each port of the owner and the tunnel of each cluster that is open for the port forwards only, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/inventory/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`, and in the lists of its `portforwards`: so the new servers of the port forwards of a file count as ssh entries, and their new clusters as kubernetes entries, for the secret files and the ports. Each file is read with `readLimitedFile` of `src/inventory/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, or the text of `repeatedKeyProblem`, else null, and `reasonOf` puts it after the refusals, as in `cannot read FILE to check its ports: is not a regular file`.
+What one command needs to know of the other inventory files and the other live sessions. `projectFileNames` gives the names of the project files, for `ksproxy list`, and `projectNames` the same with the default first when `inventory.json` exists, from which `start`, `doctor` and `mcp` take the projects of `--all-projects`. `isProjectFolder` says whether a project has a state folder of its own, for `ksproxy mcp --all-projects`. `projectFolders` gives the names of the projects that have one. `liveSessions` gives every live session, for `ksproxy status`, for the ports and for `ksproxy mcp --all-projects`; a folder `p/default` is never a project, since the name `default` is the default. `otherInventories` reads every inventory file but the one of this command as JSON, without checking it, and stops at the first file that cannot be read, is not JSON or has a key written twice in an object (`repeatedKeyProblem` of `src/inventory/raw-inventory.js`): `JSON.parse` would drop the first one, so nothing may open on what is left. `readableInventories` reads them the same way but skips such a file and still reads the ones after it, keeping nothing of it, and a projects folder that cannot be listed counts as one with no file, so the default `inventory.json` is still read: `everyCredential` reads them again with it only when `otherInventories` stopped, for the credential variables of every valid inventory file. Both are `readOthers`, with `stopAtFirst` true or false. `projects/default.json` is one of them: no command uses it as a project, but the secret files and the ports it names are still kept from every command. `usedPorts` collects the ports those files and the other live sessions name, the ports of their port forwards too, `portProblem` says why a target may not open because of them, and `portTaken` why one port of a port forward may not, with the same texts, `usedText` and `unreadableText`. `otherSecretFiles` collects the files that hold credentials in those files, those of their port forwards among them, the key file and the known hosts files of the `tunnel` of every entry (`tunnelKeyOf`) and their extra CA files, and `everySecretFile` adds them to the files of this command's inventory and its extra CA files for the local targets, in `start`, `doctor` and `ksproxy check`. An extra CA file is kept from local targets because a local target that could replace it with a CA of its own could read the traffic of every TLS target. `start` calls `usedPorts` once before any target opens, `portProblem` for each selected target and `portTaken` for each port of the owner and the tunnel of each cluster that is open for the port forwards only, and a reconnect of a target of a kind with ports calls `usedPorts` again just before its open; `ksproxy init` calls `usedPorts` for the ports of its sample. `whereOf` names where a port comes from in a message: `the default inventory` for the default, its file or its session, `projects/default.json` for that file, and `project NAME` for a project. `NO_FOLDER` holds the two errors of a projects folder that mean it holds no project file, `ENOENT` and `ENOTDIR`. `entriesOf` gives the entries of one kind in a file read as JSON, from `rawItems` of `src/inventory/raw-inventory.js`, which finds them at the top level and in every object of the file, also under a misspelled `targets`, and in the lists of its `portforwards`: so the new servers of the port forwards of a file count as ssh entries, and their new clusters as kubernetes entries, for the secret files and the ports. Each file is read with `readLimitedFile` of `src/inventory/trust.js`, without pipes, since its path always ends in `inventory.json` or `NAME.json`, so any pipe or a device is refused at once and a file is read up to 4 MiB; `reason` is what it said of the file that could not be read, `is not a regular file` or `is larger than 4 MiB`, or the text of `repeatedKeyProblem`, else null, and `reasonOf` puts it after the refusals, as in `could not read "FILE" to check its ports: is not a regular file`.
 
 ### projectFileNames and projectNames
 
@@ -9740,7 +9775,7 @@ flowchart TD
     S7 -->|"yes"| S8["kept, normalised by path.resolve, and kept once when it comes more than once"]
     A1["everySecretFile of the inventory of this command and the other inventories"] --> A2["files: secretFilesOf of the inventory, as before projects,<br/>then routeKeyFiles of the inventory, see src/inventory/inventory.js, which throws for an inventory that validateInventory did not give,<br/>then the path of each of its extraCaFiles, then credentialFiles, the files of its file sources, then otherSecretFiles"]
     A2 --> A3{"unreadable is set?"}
-    A3 -->|"yes"| A4["problem: cannot read FILE to protect the files it names,<br/>then reasonOf of the inventories: a colon and the reason, or nothing when it is null"]
+    A3 -->|"yes"| A4["problem: could not read FILE to protect the files it names,<br/>then reasonOf of the inventories: a colon and the reason, or nothing when it is null"]
     A3 -->|"no"| A5["problem: null"]
     A4 --> A6["start gives files and problem to open and record, ksproxy check to forCheck:<br/>the local kind refuses every folder while problem is set, a cluster with fileRoots every --from-file"]
     A5 --> A6
@@ -9755,7 +9790,7 @@ flowchart TD
     P1["portProblem of kind, target and the used ports"] --> P2{"the kind has ports?"}
     P2 -->|"no, every kind but kubernetes today"| P3["OK: null"]
     P2 -->|"yes"| P4{"unreadable is set?"}
-    P4 -->|"yes"| P5["unreadableText: cannot read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
+    P4 -->|"yes"| P5["unreadableText: could not read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
     P4 -->|"no"| P6{"a port of the target, from ports of the kind, is in used?"}
     P6 -->|"no"| P3
     P6 -->|"yes"| P7["usedText: port N is also used by WHERE, give each project its own port, for the first such port"]
@@ -11910,7 +11945,7 @@ flowchart TD
 flowchart TD
     T1["trustCas of entries, the extra CA files of the inventories and of --extra-ca-file in order, and tlsModule, say and now"] --> T2["applyExtraCas of src/inventory/trust.js with the entries, tlsModule, say and now"]
     T2 -->|"gives null without any entry, or before, the system's CAs and the certificates"| T3["OK: result, what it gave"]
-    T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: cannot be read,<br/>and added: true when the error is marked added, the CAs were added before it came, else false"]
+    T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: could not be read,<br/>and added: true when the error is marked added, the CAs were added before it came, else false"]
     T2 -->|"throws any other error"| T5["rethrown: the caller rejects with it"]
     C1["the callers"] --> C2["start, diagram 2a.1: say prints [trust] LINE on stderr, LINE cleaned by sanitizeForTerminal,<br/>now is the clock, an error is printed, exit 1"]
     C1 --> C3["startMany: the same lines, cleaned the same way, once for all its projects, without a prefix,<br/>an error is refused, see src/start/start-many.js"]
@@ -12753,7 +12788,7 @@ flowchart TD
     A4 -->|"yes"| X3["print PREFIX a session is already running, pid N, the text of start, 1"]
     A4 -->|"no"| T1["trustCas of the extraCaFiles of every project in order, but for those skipped or left out by now, then plan.extraCaFiles, those of --extra-ca-file,<br/>each line cleaned by sanitizeForTerminal and printed once on stderr as [trust] LINE, without a prefix, with host.tlsModule and now"]
     T1 --> T2{"an error, the text of a TrustError?"}
-    T2 -->|"yes"| X6["print it, such as extra CA file PATH: cannot be read, 1"]
+    T2 -->|"yes"| X6["print it, such as extra CA file PATH: could not be read, 1"]
     T2 -->|"no"| A13["with --view: openWebPage, the line Web page: ADDRESS on stderr, or the WARN; one finally closes the page"]
     A13 --> A10["chooseAll, 8, see the selection"]
     A10 --> A11{"an error?"}
@@ -12763,7 +12798,7 @@ flowchart TD
 
 PREFIX is `[NAME] ` with several projects and with `--all-projects`, `[default] ` for the default, and nothing with one project of `--project`. The exact text of a live session: `[ops] a session is already running (pid N); stop it with Ctrl-C in its terminal`.
 
-This diagram shows checks 1 and 2 with `--all-projects`. The projects that run are taken out first, so their inventories are not loaded: one that is JSON but not valid changes nothing for the others. One that is not JSON, or cannot be read, does not stop the start either, but the protection of every other project's files and ports stays as it is: `start` then skips every local target and every `sqlite` target with a file on this machine of the others with `cannot read FILE to protect the files it names`, and every target with a port with `cannot read FILE to check its ports` (`everySecretFile` and `portProblem` of `src/inventory/projects.js`). A project that has only such targets is then left out.
+This diagram shows checks 1 and 2 with `--all-projects`. The projects that run are taken out first, so their inventories are not loaded: one that is JSON but not valid changes nothing for the others. One that is not JSON, or cannot be read, does not stop the start either, but the protection of every other project's files and ports stays as it is: `start` then skips every local target and every `sqlite` target with a file on this machine of the others with `could not read "FILE" to protect the files it names`, and every target with a port with `could not read "FILE" to check its ports` (`everySecretFile` and `portProblem` of `src/inventory/projects.js`). A project that has only such targets is then left out.
 
 ```mermaid
 flowchart TD
@@ -14322,14 +14357,14 @@ flowchart TD
     R3 -->|"yes, the same file named twice"| R12
     R3 -->|"no"| R4["read of the path"]
     R4 -->|"throws a FileProblem, see readCaText"| E4["THROWS TrustError: extra CA file WRITTEN: and its reason,<br/>is not a regular file or is larger than 4 MiB"]
-    R4 -->|"throws anything else, such as a missing file"| E1["THROWS TrustError: extra CA file WRITTEN: cannot be read"]
+    R4 -->|"throws anything else, such as a missing file"| E1["THROWS TrustError: extra CA file WRITTEN: could not be read"]
     R4 -->|"OK"| R5["the blocks, BLOCK_RE: each BEGIN line of a sort that ends in CERTIFICATE, such as TRUSTED CERTIFICATE,<br/>up to the next END line of such a sort, else, with no END line first, up to the next BEGIN line of any sort or the end of the text"]
     R5 --> R6{"at least one block?"}
     R6 -->|"no, such as an empty file, or one that holds only a key or a request"| E2["THROWS TrustError: extra CA file WRITTEN: holds no certificate"]
     R6 -->|"yes"| R10{"next block starts with PLAIN_BEGIN, a plain CERTIFICATE?"}
     R10 -->|"no, such as TRUSTED CERTIFICATE or X509 CERTIFICATE: refused, never skipped"| E3
     R10 -->|"yes"| R7["new crypto.X509Certificate of the block"]
-    R7 -->|"throws, such as a block cut short, one with no END line, or not base64"| E3["THROWS TrustError: extra CA file WRITTEN: holds a certificate that cannot be read"]
+    R7 -->|"throws, such as a block cut short, one with no END line, or not base64"| E3["THROWS TrustError: extra CA file WRITTEN: holds a certificate that could not be read"]
     R7 -->|"OK"| R8["add pem: the clean PEM text of toString, whatever the line ends of the file,<br/>name: nameOf of the certificate, notAfter: validToDate, a Date, written"]
     R8 --> R9{"more blocks?"}
     R9 -->|"yes"| R10
@@ -14583,7 +14618,7 @@ The name of a file is a hash, not the name of the thing, and its key comes from 
 
 ### readFileOfStore
 
-It is exported for `src/secrets/vault-access.js`, which reads `vault/key.json` with it. `UNREADABLE`, the text `the file cannot be read` that it throws when the open fails, is exported too: `read` of `src/secrets/vault-access.js` gives `the store cannot be read` for it, not the text of a damaged value. `isBase64` is exported for the checks of `key.json` there.
+It is exported for `src/secrets/vault-access.js`, which reads `vault/key.json` with it. `UNREADABLE`, the text `the file cannot be read` that it throws when the open fails, is exported too: `read` of `src/secrets/vault-access.js` gives `could not read the store` for it, not the text of a damaged value. `isBase64` is exported for the checks of `key.json` there.
 
 ```mermaid
 flowchart TD
@@ -14685,7 +14720,7 @@ flowchart TD
     X2 -->|"yes"| X4["getKey, then removeItem: OK removed true or false, or storeError"]
     L1["list"] --> L2{"exists?"}
     L2 -->|"no"| L3["OK: no items and no damaged files"]
-    L2 -->|"yes"| L4["getKey, then listItems: the items and the names of the damaged files,<br/>or the store cannot be read for an error of the file system, any other error thrown on"]
+    L2 -->|"yes"| L4["getKey, then listItems: the items and the names of the damaged files,<br/>or could not read the store for an error of the file system, any other error thrown on"]
     P1["itemPath of type and name"] --> P2["getKey, which makes the store when there is none"]
     P2 -->|"an error"| P3["ERROR: that text, given as it is"]
     P2 -->|"the key"| P4{"itemFile of the key, type and name throws?"}
@@ -14741,12 +14776,12 @@ flowchart TD
     R5 -->|"null"| R3
     R5 -->|"the item"| R6["OK: value and written"]
     R5 -->|"throws"| R8{"a VaultError?"}
-    R8 -->|"no"| R9["fileSystemError with STORE_NOT_READ: the store cannot be read for an error of the file system,<br/>such as one of fstat or read, any other error thrown on"]
-    R8 -->|"yes, UNREADABLE: the file could not be opened, such as for its permissions or those of vault"| R10["ERROR: the store cannot be read"]
+    R8 -->|"no"| R9["fileSystemError with STORE_NOT_READ: could not read the store for an error of the file system,<br/>such as one of fstat or read, any other error thrown on"]
+    R8 -->|"yes, UNREADABLE: the file could not be opened, such as for its permissions or those of vault"| R10["ERROR: could not read the store"]
     R8 -->|"yes, any other text: a damaged file"| R11{"the type?"}
-    R11 -->|"secret"| R7["ERROR: NAME: the remembered value cannot be read,<br/>replace it with ksproxy secrets set NAME"]
+    R11 -->|"secret"| R7["ERROR: NAME: could not read the remembered value,<br/>replace it with ksproxy secrets set NAME"]
     R11 -->|"login"| R12["ERROR with damaged: the remembered login of NAME cannot be read,<br/>the next login replaces it. A damaged login is no login, not an error of the store"]
-    R11 -->|"any other"| R13["ERROR: NAME: the remembered value cannot be read"]
+    R11 -->|"any other"| R13["ERROR: NAME: could not read the remembered value"]
 ```
 
 ### fileSystemError and storeError
@@ -14811,7 +14846,7 @@ flowchart TD
     P12 --> P13
 ```
 
-`storeError` turns a `VaultError` into `{ error }` with its fixed text, which holds no value, name or path, and an error of the file system, such as a file where the folder `vault` should be or a folder that cannot be changed, into `STORE_NOT_WRITTEN`, `the store cannot be written`. `list` gives `STORE_NOT_READ`, `the store cannot be read`, for an error of the file system from `listItems`, as for a folder that cannot be read. So one failing call never stops the calls after it. `fileSystemError` tells such an error by its `code`: a text that does not start with `ERR_`, such as `ENOENT` or `EACCES`. Any other error, such as a TypeError of ksproxy's own code (a value that JSON cannot hold, such as a BigInt), is thrown on, as an error of ksproxy's own code is in `askSafely`.
+`storeError` turns a `VaultError` into `{ error }` with its fixed text, which holds no value, name or path, and an error of the file system, such as a file where the folder `vault` should be or a folder that cannot be changed, into `STORE_NOT_WRITTEN`, `the store cannot be written`. `list` gives `STORE_NOT_READ`, `could not read the store`, for an error of the file system from `listItems`, as for a folder that cannot be read. So one failing call never stops the calls after it. `fileSystemError` tells such an error by its `code`: a text that does not start with `ERR_`, such as `ENOENT` or `EACCES`. Any other error, such as a TypeError of ksproxy's own code (a value that JSON cannot hold, such as a BigInt), is thrown on, as an error of ksproxy's own code is in `askSafely`.
 
 ### readRecord and unlock
 
@@ -14819,7 +14854,7 @@ flowchart TD
 flowchart TD
     U1["unlock"] --> U2["readRecord: readFileOfStore of key.json, then JSON"]
     U2 --> U3{"read, JSON, and isRecord?"}
-    U3 -->|"no: gone, a folder, too large, not JSON or not a record"| U4["ERROR: the store is locked: vault/key.json cannot be read"]
+    U3 -->|"no: gone, a folder, too large, not JSON or not a record"| U4["ERROR: the store is locked: could not read vault/key.json"]
     U3 -->|"yes"| U5{"unlock keychain?"}
     U5 -->|"yes"| U6["unlockByKeychain"]
     U5 -->|"no"| U7["unlockByPassphrase"]
@@ -14852,7 +14887,7 @@ flowchart TD
     P7 -->|"unseal fails"| P8["note: wrong passphrase, then the next try"]
     P8 --> P5
     P7 -->|"opens, 32 bytes"| P9["OK: the key"]
-    P7 -->|"opens, another length"| P10["ERROR: the store is locked: vault/key.json cannot be read"]
+    P7 -->|"opens, another length"| P10["ERROR: the store is locked: could not read vault/key.json"]
     P4 -->|"after 3 wrong tries"| P6
 ```
 
@@ -15049,7 +15084,7 @@ flowchart TD
     L10 -->|"an error: locked or damaged"| L11["ERROR: the text of the store, nothing asked"]
     L10 -->|"a value"| L20{"a text that is not empty?"}
     L20 -->|"yes"| L12["OK: the value, from store; the written date of the item is kept beside the entry for origins.<br/>For lookup it goes on to: lookup, a stored value of an old field"]
-    L20 -->|"no"| L21["ERROR: NAME: the remembered value cannot be read,<br/>replace it with ksproxy secrets set NAME. Nothing asked"]
+    L20 -->|"no"| L21["ERROR: NAME: could not read the remembered value,<br/>replace it with ksproxy secrets set NAME. Nothing asked"]
     L10 -->|"missing"| L13{"ask and terminal canAsk?"}
     L13 -->|"no"| L28["ERROR: NAME is not set, marked unasked when no stop was asked: nothing could ask, so a key alone may be tried"]
     L13 -->|"yes"| L16{"inside terminal exclusive: signal aborted?"}
@@ -15590,7 +15625,7 @@ flowchart TD
     L1 --> L2["the first line that is not empty, standard error before standard output, at most 300 characters"]
     L2 --> L3{"empty?"}
     L3 -->|"no"| L4["probe gives ping: and the line, which downMessage gives back"]
-    L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>ended without an exit code, or exited with code N"]
+    L3 -->|"yes"| L5["the ping printed more than the output limit, did not finish,<br/>stopped without an exit code, or exited with code N"]
 ```
 
 ### perform, the tool and the notes
@@ -15725,7 +15760,7 @@ flowchart TD
 
 ### httpVerdict and statusWhy
 
-`statusWhy` gives the words after the status: `: authentication failed` for 401, `: not allowed` for 403, with or without a credential, as the role of the user, a proxy or an access policy may refuse it, and nothing for another status.
+`statusWhy` gives the words after the status: `: authentication failed` for 401, `: refused` for 403, with or without a credential, as the role of the user, a proxy or an access policy may refuse it, and nothing for another status.
 
 ```mermaid
 flowchart TD
@@ -15738,7 +15773,7 @@ flowchart TD
     V12 -->|"no"| V6["FAIL: could not connect"]
     V5 -->|"yes"| V7{"the status? The body is never shown"}
     V7 -->|"401"| V14["FAIL: HTTP 401 from the request: authentication failed"]
-    V7 -->|"403"| V17["FAIL: HTTP 403 from the request: not allowed"]
+    V7 -->|"403"| V17["FAIL: HTTP 403 from the request: refused"]
     V7 -->|"another"| V18["FAIL: HTTP status from the request"]
     V4 -->|"no"| V8["describe of the JSON body after the head, null when it does not parse or throws"]
     V8 --> V9{"a detail?"}
@@ -19762,7 +19797,7 @@ flowchart TD
     V4 -->|"no"| V5["versionOf of stdout, trimmed: digits, a dot, digits, any more dot and digits, then a space or the end"]
     V5 --> V6{"a version, and newEnough: a major above 3, or 3 with a minor of 37 or more?"}
     V6 -->|"yes"| N1["null: -safe is there"]
-    V6 -->|"no"| T4["sqlite3 3.37 or later is needed for -safe, found VERSION, or found no version"]
+    V6 -->|"no"| T4["-safe needs sqlite3 3.37 or later, found VERSION, or found no version"]
 ```
 
 `-safe` came with sqlite3 3.37. On a server the version check runs in the `doctor` hook, which is the trial before `open`; a code 255 there is a failed route, which the trial names itself (`the route failed: ...`). A code 127 whose first line does not both name `sqlite3` and say `not found` is another program's, such as a jump server without `ssh` (`bash: line 1: ssh: command not found`), or the program's own, such as a `sqlite3` that cannot load its libraries (`sqlite3: error while loading shared libraries: ...`): failureText shows that line, and the text never says that `sqlite3` is missing when it is not known. bash (`bash: line 1: sqlite3: command not found`), dash (`sh: 1: sqlite3: not found`) and zsh (`zsh:1: command not found: sqlite3`) all say both.
@@ -19825,7 +19860,7 @@ flowchart TD
     C1["forCheck of the inventory target, env, secretFiles, secretFilesProblem and route, for ksproxy check"] --> C2{"route is not null, a file on a server?"}
     C2 -->|"yes"| C3["the target with onServer true, as record marks it: no guard of this machine, also when secretFilesProblem is set, as open"]
     C2 -->|"no"| C4{"secretFilesProblem is set?"}
-    C4 -->|"yes"| C5["refusal: the problem, cannot read FILE to protect the files it names"]
+    C4 -->|"yes"| C5["refusal: the problem, could not read FILE to protect the files it names"]
     C4 -->|"no"| C6["the target with protected: sessionProtected of the secretFiles and env, the list of record"]
     O1["openingMessage"] --> O2["the file, then read-only, or read-write when readOnly is false. start adds the route"]
     W1["ruleWarnings"] --> W2["sqlRuleWarnings of the allow list with the sqlite dialect, then statementFieldWarnings with sqliteFindings and writeWord, then blockRuleWarnings of sql-service"]

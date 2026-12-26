@@ -109,13 +109,13 @@ test('another inventory file that cannot be read or is not JSON skips every loca
   writeInventory(w, 'shop', { ssh: [web1], local: [local('infra', w.elsewhere), local('docs', w.repo)] });
   // A text that is not JSON gives no reason; a folder is not a regular file, and the refusal says so.
   const cases = [
-    [() => writeRaw(w, 'ops', '{"kubernetes": ['), `${fileOf(w, 'ops')} to protect the files it names`],
-    [() => { fs.rmSync(fileOf(w, 'ops')); fs.mkdirSync(fileOf(w, null), { recursive: true }); }, `${fileOf(w, null)} to protect the files it names: is not a regular file`],
+    [() => writeRaw(w, 'ops', '{"kubernetes": ['), `"${fileOf(w, 'ops')}" to protect the files it names`],
+    [() => { fs.rmSync(fileOf(w, 'ops')); fs.mkdirSync(fileOf(w, null), { recursive: true }); }, `"${fileOf(w, null)}" to protect the files it names: is not a regular file`],
   ];
   fs.rmSync(fileOf(w, null));
   for (const [arrange, problem] of cases) {
     arrange();
-    const message = `cannot read ${problem}`;
+    const message = `could not read ${problem}`;
     const shop = launch({ env: withProject(w.env, 'shop') }, { all: true });
     await ready(shop);
     assert.deepEqual(skippedLines(shop), [`loc SKIPPED infra ${message}`, `loc SKIPPED docs ${message}`], problem);
@@ -142,7 +142,7 @@ test('otherSecretFiles keeps what secretFiles of each kind gives for the other f
     files: ['/k/own.yaml', '/k/a.yaml', path.join(os.homedir(), 'k', 'b.yaml'), '/k/c.properties'], problem: null,
   });
   assert.deepEqual(everySecretFile(own, { others: [], unreadable: '/cfg/x.json', reason: null }), {
-    files: ['/k/own.yaml'], problem: 'cannot read /cfg/x.json to protect the files it names',
+    files: ['/k/own.yaml'], problem: 'could not read "/cfg/x.json" to protect the files it names',
   });
 });
 

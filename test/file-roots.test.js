@@ -206,12 +206,12 @@ test('fileRootsRefusal: two roots, a root that does not exist, and nested roots 
 test('fileRootsRefusal: a root that the folder rule of a local target refuses holds nothing the agent may send', () => {
   const file = at('root', 'app.properties');
   // The filesystem root, the home folder and a folder above home are too broad.
-  assert.deepEqual(check(file, ['/']), unusable('folder is too broad: pick a project folder, not /'));
-  assert.deepEqual(check(path.join(home, 'h.txt'), [home]), unusable(`folder is too broad: pick a project folder, not ${home}`));
-  assert.deepEqual(check(file, [base]), unusable(`folder is too broad: pick a project folder, not ${base}`));
+  assert.deepEqual(check(file, ['/']), unusable('folder is too broad: choose a project folder, not /'));
+  assert.deepEqual(check(path.join(home, 'h.txt'), [home]), unusable(`folder is too broad: choose a project folder, not ${home}`));
+  assert.deepEqual(check(file, [base]), unusable(`folder is too broad: choose a project folder, not ${base}`));
   // The first root that holds the path names the problem.
-  assert.deepEqual(check(file, [base, '/']), unusable(`folder is too broad: pick a project folder, not ${base}`));
-  assert.deepEqual(check(file, ['/', base]), unusable('folder is too broad: pick a project folder, not /'));
+  assert.deepEqual(check(file, [base, '/']), unusable(`folder is too broad: choose a project folder, not ${base}`));
+  assert.deepEqual(check(file, ['/', base]), unusable('folder is too broad: choose a project folder, not /'));
   // A root inside ksproxy's own folders, or one that holds them.
   const own = path.join(env[STATE_KEY], 'files');
   fs.mkdirSync(own);
@@ -407,7 +407,7 @@ test('fileRootsRefusal: the deepest usable root counts, whatever the order of th
 test('fileRootsRefusal: the order of the checks around the secret-looking names', () => {
   // After unusable fileRoots: a secret-looking name in a root that cannot be used gives the unusable text.
   fs.writeFileSync(path.join(home, '.env'), 'e\n');
-  assert.deepEqual(check(path.join(home, '.env'), [home]), unusable(`folder is too broad: pick a project folder, not ${home}`));
+  assert.deepEqual(check(path.join(home, '.env'), [home]), unusable(`folder is too broad: choose a project folder, not ${home}`));
   // Before not a file or folder: a named pipe called id_rsa gives the secret-looking text.
   const dir = at('order');
   fs.mkdirSync(path.join(dir, 'both'), { recursive: true });

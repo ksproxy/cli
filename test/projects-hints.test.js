@@ -72,5 +72,5 @@ test('the usage error of check shows the project flag, and the usage says status
   assert.equal(r.code, 2);
   assert.ok(r.err.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|'), r.err);
   const help = await cli(['--help']);
-  assert.match(help.out, /\n {2}status \[--project NAME\] +show every live session and each target's state\n/);
+  assert.match(help.out, /\n {2}status \[--project NAME\] +show every running session and each target's state\n/);
 });

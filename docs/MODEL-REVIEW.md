@@ -279,7 +279,7 @@ Refused names for the `key` (and the old `keyEnv`): `PATH`, `HOME`, `USER`, `LOG
 
 When the store holds no value of a `secret` source, `start` asks one hidden question: `NAME for the reviewer REVIEWER (hidden, Enter to skip): `. A typed key is remembered in the store at once, before any call, since nothing checks it at start.
 
-The reason after `review is off: ` is such as `credentials.apiKey: secrets NAME is not set; run ksproxy secrets set NAME` (`NAME is not set` for the old `keyEnv`), a text of the command, such as `NAME: the command failed (exit code N)`, `NAME: the remembered value cannot be read; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked (see [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked)).
+The reason after `review is off: ` is such as `credentials.apiKey: secrets NAME is not set; run ksproxy secrets set NAME` (`NAME is not set` for the old `keyEnv`), a text of the command, such as `NAME: the command failed (exit code N)`, `NAME: could not read the remembered value; replace it with ksproxy secrets set NAME`, or a text of a store that cannot be unlocked (see [How the store is unlocked](SECRETS.md#how-the-store-is-unlocked)).
 
 </details>
 

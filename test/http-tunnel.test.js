@@ -436,7 +436,7 @@ test('the http doctor through a tunnel: OPTIONS * over plain http, the handshake
   const quiet = await rawServer(() => {});
   const q = tunnelTo(quiet.port);
   assert.deepEqual(await hostAnswers(new URL('http://web1.example.com/'), { timeoutMs: 300, tunnel: q.tunnel }), {
-    ok: false, detail: 'no answer on port 80 in time, or the check was stopped',
+    ok: false, detail: 'no answer on port 80: timed out, or the check was stopped',
   });
   await allClosed(q);
   const stopped = new AbortController();

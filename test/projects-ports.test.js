@@ -139,14 +139,14 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   writeInventory(w, 'shop', shopFile);
   // A folder is not a regular file, and the refusal says so; a text that is not JSON gives no reason.
   const cases = [
-    [() => fs.mkdirSync(fileOf(w, 'ops')), `${fileOf(w, 'ops')} to check its ports: is not a regular file`],
-    [() => { fs.rmdirSync(fileOf(w, 'ops')); writeRaw(w, 'ops', '{"kubernetes": ['); }, `${fileOf(w, 'ops')} to check its ports`],
-    [() => { fs.rmSync(fileOf(w, 'ops')); writeRaw(w, null, 'not json'); }, `${fileOf(w, null)} to check its ports`],
+    [() => fs.mkdirSync(fileOf(w, 'ops')), `"${fileOf(w, 'ops')}" to check its ports: is not a regular file`],
+    [() => { fs.rmdirSync(fileOf(w, 'ops')); writeRaw(w, 'ops', '{"kubernetes": ['); }, `"${fileOf(w, 'ops')}" to check its ports`],
+    [() => { fs.rmSync(fileOf(w, 'ops')); writeRaw(w, null, 'not json'); }, `"${fileOf(w, null)}" to check its ports`],
   ];
   for (const [arrange, problem] of cases) {
     arrange();
     const run = await startedOf(w, 'shop');
-    assert.deepEqual(skippedLines(run), [`kube SKIPPED lab cannot read ${problem}`, `kube SKIPPED lab2 cannot read ${problem}`], problem);
+    assert.deepEqual(skippedLines(run), [`kube SKIPPED lab could not read ${problem}`, `kube SKIPPED lab2 could not read ${problem}`], problem);
     assert.deepEqual(states(w, 'shop'), ['ssh:web1:up']);
     assert.equal(hasProxy(w, 'shop'), false);
     assert.equal(await stopWith(run), 0);
@@ -157,7 +157,7 @@ test('another inventory file that cannot be read or is not JSON refuses every cl
   fs.rmSync(path.join(w.cfg, 'projects'), { recursive: true });
   fs.symlinkSync('projects', path.join(w.cfg, 'projects'));
   const own = await startedOf(w, null);
-  assert.deepEqual(skippedLines(own), [`kube SKIPPED lab cannot read ${path.join(w.cfg, 'projects')} to check its ports`]);
+  assert.deepEqual(skippedLines(own), [`kube SKIPPED lab could not read "${path.join(w.cfg, 'projects')}" to check its ports`]);
   assert.deepEqual(states(w, null), ['ssh:web1:up']);
   assert.equal(await stopWith(own), 0);
 });
@@ -189,9 +189,9 @@ test('another inventory file that is a named pipe, a device or over 4 MiB is ref
   // The reason comes after each refusal that the file gives.
   const ports = usedPorts(envOf(w, 'shop'), over);
   assert.deepEqual(ports, { used: new Map(), unreadable: fileOf(w, 'ops'), reason: 'is larger than 4 MiB' });
-  assert.equal(portProblem(kube, cluster(w, 'lab', 3000), ports), `cannot read ${fileOf(w, 'ops')} to check its ports: is larger than 4 MiB`);
+  assert.equal(portProblem(kube, cluster(w, 'lab', 3000), ports), `could not read "${fileOf(w, 'ops')}" to check its ports: is larger than 4 MiB`);
   const own = validateInventory({});
-  assert.equal(everySecretFile(own, over).problem, `cannot read ${fileOf(w, 'ops')} to protect the files it names: is larger than 4 MiB`);
+  assert.equal(everySecretFile(own, over).problem, `could not read "${fileOf(w, 'ops')}" to protect the files it names: is larger than 4 MiB`);
 });
 
 test('a default user with one inventory file opens the cluster as before: no projects folder, no other session', async () => {
@@ -245,7 +245,7 @@ test('usedPorts takes the integer ports of the kind from every other file and ev
   assert.deepEqual(liveSessions(envOf(w, 'shop')).map((live) => live.project), ['ops', 'shop']);
 
   const blocked = usedPorts(envOf(w, 'shop'), { others: [], unreadable: '/cfg/projects/x.json', reason: null });
-  assert.equal(portProblem(kube, cluster(w, 'lab', 3000), blocked), 'cannot read /cfg/projects/x.json to check its ports');
+  assert.equal(portProblem(kube, cluster(w, 'lab', 3000), blocked), 'could not read "/cfg/projects/x.json" to check its ports');
   assert.equal(portProblem(kube, cluster(w, 'lab', 2006), { used, unreadable: null }), 'port 2006 is also used by project ops; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: { localPort: 2002 } }), { used, unreadable: null }), 'port 2002 is also used by the default inventory; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: null }), { used, unreadable: null }), null);
@@ -266,7 +266,7 @@ test('usedPorts takes the integer ports of the port forwards of another live ses
   assert.equal(portTaken(2013, ports), null, 'the own session of the project is no other');
   assert.equal(portTaken(undefined, ports), null);
   const blocked = { used: new Map(), unreadable: '/cfg/projects/x.json', reason: null };
-  assert.equal(portTaken(3000, blocked), 'cannot read /cfg/projects/x.json to check its ports');
+  assert.equal(portTaken(3000, blocked), 'could not read "/cfg/projects/x.json" to check its ports');
   assert.equal(portTaken(undefined, blocked), null);
 });
 

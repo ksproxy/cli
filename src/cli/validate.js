@@ -22,6 +22,7 @@ import { stopSignals, withoutVariables } from '../start/start.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from '../secrets/vault-access.js';
 import { forwardAbout, reviewerAbout } from '../secrets/credentials.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy validate: whether every value from a secret or a variable is provided and the inventory file is well formed,
 // without contacting anything, without running a program of the inventory and without reading a file of a credential.
@@ -30,18 +31,18 @@ import { forwardAbout, reviewerAbout } from '../secrets/credentials.js';
 // command of secrets are only named: start and doctor use them. It writes nothing, asks for no missing value, and no
 // line holds a value, a path of a file source or the args of a bash source.
 
-const FORMAT = parseLogFormat('{kind}  {name}  {status}  {command}').format;
+// The holes of the columns are the fields of the log, so each is filled with itself.
+const COLUMNS = Object.fromEntries(['kind', 'name', 'status', 'command'].map((field) => [field, `{${field}}`]));
+const FORMAT = parseLogFormat(sayText('validateColumns', COLUMNS)).format;
 // A line is never clipped: the reason can be long.
 const NO_CLIP = Number.MAX_SAFE_INTEGER;
-const SIGNALS = { SIGINT: 'Ctrl-C', SIGTERM: 'terminated', SIGHUP: 'terminal closed' };
+const SIGNALS = { SIGINT: sayText('stopCtrlC'), SIGTERM: sayText('stopSigterm'), SIGHUP: sayText('stopTerminal') };
 const EVENTS = { OK: 'doctor_ok', FAIL: 'doctor_fail', WARN: 'target_warn' };
 // The keys of a validated target that name a credential, by the word of credentials that fills them.
 const NAMED = [['userEnv', 'user'], ['uriEnv', 'uri'], ['passwordEnv', 'password'], ['apiKeyEnv', 'apiKey'], ['tokenEnv', 'token'], ['keyEnv', 'apiKey']];
 const AUTH = [['basicUserEnv', 'user'], ['bearerEnv', 'token'], ['basicPasswordEnv', 'password'], ['tokenEnv', 'token'], ['apiKeyEnv', 'apiKey'], ['headerEnv', 'headers']];
 // The keys that hold a whole file.
 const PATHS = ['identityFile', 'kubeconfig', 'clientConfig'];
-
-const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // A whole file: the path of one that the program reads itself, or the reference of its source.
 const fileItem = (label, value) => (isSecretRef(value) ? { label, name: value } : { label, path: value });
@@ -89,13 +90,13 @@ function hasBash(searched = '') {
 }
 
 // A source that only a program gives, or a file: not used here, so there is no value to check.
-const notRun = (label, what) => ({ text: `${label}: ${what}, not run (start and doctor run it)` });
-const notRead = (label) => ({ text: `${label}: file, not checked (start and doctor read it)` });
+const notRun = (label, what) => ({ text: sayText('sourceNotRun', { label, what }) });
+const notRead = (label) => ({ text: sayText('sourceNotRead', { label }) });
 
 // What a value that was read is, without the value: its source and name.
 function sourceText(got, name) {
-  if (got.from === 'env') return `env ${name}, set`;
-  return got.from === 'store' ? `secret ${name}, remembered` : 'plain';
+  if (got.from === 'env') return sayText('valueFromVariable', { name });
+  return got.from === 'store' ? sayText('valueRemembered', { name }) : 'plain';
 }
 
 // One credential: { text } or { error }, each with its label in front.
@@ -103,13 +104,13 @@ async function checkItem(item, {
   sources, refs, about, commands, held, searched,
 }) {
   const { label } = item;
-  if (item.plain) return { text: `${label}: plain` };
+  if (item.plain) return { text: sayText('valuePlain', { label }) };
   if (item.path !== undefined) return notRead(label);
   const ref = refs.get(item.name);
   if (ref?.source.from === 'file') return notRead(label);
-  if (ref?.source.from === 'bash') return hasBash(searched) ? notRun(label, 'bash') : { error: `${label}: bash: not found on PATH` };
+  if (ref?.source.from === 'bash') return hasBash(searched) ? notRun(label, 'bash') : { error: sayText('bashNotFound', { label }) };
   // An old field: its variable comes before its command, as at start.
-  if (ref === undefined && !held.get(item.name) && Object.hasOwn(commands, item.name)) return notRun(label, `command ${item.name}`);
+  if (ref === undefined && !held.get(item.name) && Object.hasOwn(commands, item.name)) return notRun(label, sayText('sourceCommand', { name: item.name }));
   const got = ref === undefined ? await sources.lookup(item.name, about) : await sources.read(ref.source, about, ref.whole);
   if (got.error !== undefined) return { error: `${label}: ${got.error}` };
   const name = ref === undefined ? item.name : ref.source.key;
@@ -117,7 +118,7 @@ async function checkItem(item, {
   const problem = item.ssh ? sshPasswordProblem(item.name, got.value) : null;
   if (problem !== null) return { error: `${label}: ${problem}` };
   // kubectl is not run here: only an open reads what a kubeconfig holds.
-  const later = label === 'kubeconfig' ? '; its content is checked at start' : '';
+  const later = label === 'kubeconfig' ? sayText('checkedAtStart') : '';
   return { text: `${label}: ${sourceText(got, name)}${later}`, value: got.value };
 }
 
@@ -143,7 +144,7 @@ export async function validate(plan, env, host) {
   let alive = true;
   const closed = () => {
     alive = false;
-    reason ??= 'output closed';
+    reason ??= sayText('stopOutput');
     signals.fire();
   };
   const write = (text) => {
@@ -183,7 +184,7 @@ export async function validate(plan, env, host) {
       }
     }
     let status = 'OK';
-    let message = results.map((r) => r.text).join('; ') || 'no credentials';
+    let message = results.map((r) => r.text).join('; ') || sayText('noCredentials');
     if (errors.length > 0) {
       status = 'FAIL';
       message = errors.join('; ');
@@ -215,7 +216,7 @@ export async function validate(plan, env, host) {
     });
     for (const [name, reviewer] of Object.entries(inventory.reviewers)) {
       const items = reviewer.keyEnv === null ? [] : [{ label: 'apiKey', name: reviewer.keyEnv }];
-      await entry(null, `${prefix}reviewer ${name}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(reviewerAbout(name)));
+      await entry(null, `${prefix}${sayText('reviewerName', { name })}`, items, oldFieldWarnings(inventory, 'reviewer', name), context(reviewerAbout(name)));
     }
     for (const kind of kindsOf(inventory)) {
       for (const target of inventory[kind.key]) {
@@ -248,7 +249,7 @@ export async function validate(plan, env, host) {
 
   // The inventory of one project: its line, then the credentials when it loaded.
   const project = async (name, loaded, vault) => {
-    const check = several ? `${nameOf(name)} inventory` : 'inventory';
+    const check = several ? sayText('inventoryOf', { project: nameOf(name) }) : 'inventory';
     if (loaded.error !== undefined) {
       line(null, check, 'FAIL', loaded.error);
       return;
@@ -256,19 +257,20 @@ export async function validate(plan, env, host) {
     const { inventory } = loaded;
     const named = checkNamed([inventory], given);
     if (named.refusal !== null) {
-      line(null, check, 'FAIL', refusalText(named.problems, 'a file that the inventory names'));
+      line(null, check, 'FAIL', refusalText(named.problems, sayText('namedFiles')));
       return;
     }
     const targets = kindsOf(inventory).reduce((n, kind) => n + inventory[kind.key].length, 0);
     const reviewers = Object.keys(inventory.reviewers).length;
-    line(null, check, 'OK', `loaded, ${count(targets, 'target')}${reviewers === 0 ? '' : `, ${count(reviewers, 'reviewer')}`}`);
+    const more = reviewers === 0 ? '' : sayText('loadedReviewers', { reviewers });
+    line(null, check, 'OK', `${sayText('loadedCounts', { targets })}${more}`);
     await checkProject(name, inventory, vault);
   };
 
   for (const [name, handler] of handlers) proc.on(name, handler);
   proc.stdout.on('error', closed);
   try {
-    printer.setNames([{ name: several ? `${'x'.repeat(8)} inventory` : 'inventory' }]);
+    printer.setNames([{ name: several ? sayText('inventoryOf', { project: 'x'.repeat(8) }) : 'inventory' }]);
     const access = checkAccess(plan.projects, env, given);
     if (access.refusal !== null) {
       line(null, 'inventory', 'FAIL', refusalText(access.problems));
@@ -284,8 +286,9 @@ export async function validate(plan, env, host) {
         await project(name, loaded[i], vault);
       }
     }
-    if (reason !== null) line(null, 'validate', 'FAIL', `stopped: ${reason}`);
-    write(`${totals.ok} of ${totals.targets} targets OK, ${count(totals.warnings, 'warning')}`);
+    if (reason !== null) line(null, 'validate', 'FAIL', sayText('stoppedRun', { why: reason }));
+    const ok = sayText('targetsOk', { ok: totals.ok, total: totals.targets });
+    write(`${ok}${sayText('warningCount', { warnings: totals.warnings })}`);
     return totals.failed === 0 ? 0 : 1;
   } finally {
     for (const [name, handler] of handlers) proc.off(name, handler);
@@ -298,10 +301,10 @@ function namesOf(projects, loaded, several) {
   return projects.flatMap((project, i) => {
     const prefix = several ? `${nameOf(project)}/` : '';
     const { inventory } = loaded[i];
-    const check = several ? `${nameOf(project)} inventory` : 'inventory';
+    const check = several ? sayText('inventoryOf', { project: nameOf(project) }) : 'inventory';
     if (inventory === undefined) return [{ name: check }];
     const names = [
-      ...Object.keys(inventory.reviewers).map((name) => `reviewer ${name}`),
+      ...Object.keys(inventory.reviewers).map((name) => sayText('reviewerName', { name })),
       ...kindsOf(inventory).flatMap((kind) => inventory[kind.key].map((t) => t.name)),
       ...forwardsOf(inventory).filter((f) => f.target === null).map((f) => f.name),
     ];

@@ -768,7 +768,8 @@ export default {
   // doctor never makes; a remote server listed its tools with the credential.
   doctor(opened) {
     const { live, target } = opened;
-    const counts = `${live.listedCount} tools listed, ${live.toolNames.length} exported`;
+    const listed = `${live.listedCount} ${live.listedCount === 1 ? 'tool' : 'tools'} listed`;
+    const counts = `${listed}, ${live.toolNames.length} exported`;
     return { ok: true, detail: target.url === undefined ? `${counts}; the credential is checked only by a call` : counts };
   },
   // The texts to hide at a call, as they are now: the one list of the open, to which a login adds each token it gets.

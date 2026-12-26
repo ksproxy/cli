@@ -665,7 +665,7 @@ test('doctor: a remembered login is OK, a due one is renewed and written, none i
   await loggedIn(w);
   const good = await doctor();
   assert.equal(good.code, 0);
-  assert.match(good.out, /mcp +cloudflare +OK +1 tools listed, 1 exported\n/);
+  assert.match(good.out, /mcp +cloudflare +OK +1 tool listed, 1 exported\n/);
   assert.deepEqual(w.tokens(), ['authorization_code']);
 
   limits.renewBeforeMs = 2 * 3600 * 1000;

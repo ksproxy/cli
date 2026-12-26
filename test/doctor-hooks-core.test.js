@@ -86,13 +86,13 @@ test('ssh doctor: the connection that open made is alive', async () => {
   } finally {
     await closeMaster({ socket, host: target.host }, baseEnv);
   }
-  assert.deepEqual(plain(await sshKind.doctor(opened, ctx())), { ok: false, detail: 'the connection is gone' });
+  assert.deepEqual(plain(await sshKind.doctor(opened, ctx())), { ok: false, detail: 'the connection is closed' });
 });
 
 test('ssh doctor: the ssh program is missing', async () => {
   const opened = { kind: 'ssh', target: { name: 'web1', host: 'web1.example.com' }, socket: path.join(base, 'ssh-none') };
   const r = await sshKind.doctor(opened, ctx({ env: { ...baseEnv, KSPROXY_SSH: path.join(base, 'no-such-ssh') } }));
-  assert.deepEqual(plain(r), { ok: false, detail: 'the connection is gone' });
+  assert.deepEqual(plain(r), { ok: false, detail: 'the connection is closed' });
 });
 
 // kubernetes
@@ -143,16 +143,16 @@ test('kubernetes doctor: a version with control characters is cleaned and cut', 
   assert.ok(r.detail.length <= 'server '.length + 64);
 });
 
-test('kubernetes doctor: the proxy is not answering', async () => {
+test('kubernetes doctor: the proxy does not answer', async () => {
   const port = await freePort();
-  assert.deepEqual(plain(await kubeKind.doctor(kubeOpened(port), ctx())), { ok: false, detail: 'the proxy is not answering' });
+  assert.deepEqual(plain(await kubeKind.doctor(kubeOpened(port), ctx())), { ok: false, detail: 'the proxy does not answer' });
 });
 
 test('kubernetes doctor: the cluster rejects the credential, or answers another status', async () => {
   for (const status of [401, 403]) {
     const stub = await proxyStub(status, 'no');
     assert.deepEqual(plain(await kubeKind.doctor(kubeOpened(stub.port), ctx())), {
-      ok: false, detail: `the cluster rejected the credential (HTTP ${status})`,
+      ok: false, detail: `the cluster refused the credential (HTTP ${status})`,
     });
   }
   const stub = await proxyStub(502, 'bad gateway');
@@ -180,7 +180,7 @@ test('kubernetes doctor: time runs out while the proxy is silent or stops mid-an
     res.write('{"gitVersion"');
   });
   const slowPort = await listen(slow);
-  const late = { ok: false, detail: 'no answer in time, or the check was stopped' };
+  const late = { ok: false, detail: 'no answer: timed out, or the check was stopped' };
   assert.deepEqual(plain(await kubeKind.doctor(kubeOpened(silentPort), ctx({ timeoutMs: 200 }))), late);
   assert.deepEqual(plain(await kubeKind.doctor(kubeOpened(slowPort), ctx({ timeoutMs: 200 }))), late);
   const controller = new AbortController();
@@ -203,7 +203,7 @@ test('local doctor: the folder checks pass, and fail when the folder goes or is 
   fs.writeFileSync(file, 'x');
   assert.deepEqual(plain(await localKind.doctor(localOpened(file), ctx())), { ok: false, detail: `not a directory: ${file}` });
   assert.deepEqual(plain(await localKind.doctor(localOpened(os.homedir()), ctx())), {
-    ok: false, detail: `folder is too broad: pick a project folder, not ${os.homedir()}`,
+    ok: false, detail: `folder is too broad: choose a project folder, not ${os.homedir()}`,
   });
   assert.deepEqual(plain(await localKind.doctor(localOpened(state), ctx())), { ok: false, detail: "folder overlaps ksproxy's own files" });
 });
@@ -287,11 +287,11 @@ test('http doctor: no answer in time, and Ctrl-C', async () => {
   const quiet = net.createServer(() => {});
   const port = await listen(quiet);
   const timed = await hostAnswers(new URL(`https://127.0.0.1:${port}/`), { timeoutMs: 200 });
-  assert.deepEqual(plain(timed), { ...noAnswer, detail: `no answer on port ${port} in time, or the check was stopped` });
+  assert.deepEqual(plain(timed), { ...noAnswer, detail: `no answer on port ${port}: timed out, or the check was stopped` });
   const controller = new AbortController();
   controller.abort();
   const stopped = await httpKind.doctor(httpOpened(`https://127.0.0.1:${port}/`), ctx({ signal: controller.signal }));
-  assert.deepEqual(plain(stopped), { ...noAnswer, detail: `no answer on port ${port} in time, or the check was stopped` });
+  assert.deepEqual(plain(stopped), { ...noAnswer, detail: `no answer on port ${port}: timed out, or the check was stopped` });
   const later = new AbortController();
   const pending = hostAnswers(new URL(`https://127.0.0.1:${port}/`), { signal: later.signal });
   later.abort();

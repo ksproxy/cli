@@ -167,7 +167,7 @@ The projects are `default`, when `inventory.json` exists, and each file in `proj
 - **Extra CA files:** the same error holds when a file in the `extraCaFiles` of a project with targets cannot be read, holds no certificate, or holds one that cannot be read. An expired certificate only warns, and the message names the file, not the project.
 - **`q` or Ctrl-C** in the picker ends the whole `start`.
 - **Kind flags** such as `--ssh web1`, and `--portforward`, need a single project.
-- **Doctor:** a project without a target gives `FAIL nothing selected`. When every project runs, doctor says `every project is already running: nothing to check` and exits 0.
+- **Doctor:** a project without a target gives `FAIL nothing chosen`. When every project runs, doctor says `every project is already running: nothing to check` and exits 0.
 - An old project named `default` is an error here too, when `inventory.json` exists: see [The name `default`](#the-name-default).
 - "Nothing to open" means its file has no target and no port for yourself, you picked nothing for it, or nothing of it opened.
 
@@ -301,7 +301,7 @@ Nothing is shared between two project files, with the exceptions below. A target
 <summary>More on CA files, ports and unreadable files</summary>
 
 - **CA files, by command:** `ksproxy doctor` trusts the files of every inventory it loaded, once. A run of one project trusts that project's `extraCaFiles` and the files of the flag. With `--all-projects`, a project that is skipped adds none, and a project that has targets adds its files also when none of its targets opened.
-- **When another inventory file cannot be read or is not valid JSON,** `start` skips every cluster with `cannot read <file> to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice in any object of the file, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`, or `: "allow" is written twice, again at line 12, column 7: keep one`.
+- **When another inventory file cannot be read or is not valid JSON,** `start` skips every cluster with `could not read "<file>" to check its ports`. When that file is not a regular file (a folder, a pipe or a device) or is larger than 4 MiB, the text ends in `: is not a regular file` or `: is larger than 4 MiB`, and the file is never waited for. When a key stands twice in any object of the file, it ends in the key and its place, such as `: "ssh" is written twice in "targets", again at line 9, column 5: put both into one`, or `: "allow" is written twice, again at line 12, column 7: keep one`.
 - **Port forwards:** the `localPort` of a port forward, and the `tunnel.localPort` of a new cluster of the section `portforwards`, are compared with the other inventory files and with the live sessions of the other projects (see [TUNNELS.md](PORTFORWARDS.md#in-short)).
 - **Kept from local targets:** the kubeconfig of a new cluster, and the `identityFile` and the known hosts files of a new server or of the `tunnel` of a new cluster, in another inventory file are kept from local targets, as those of a target are, also when that file is not valid.
 

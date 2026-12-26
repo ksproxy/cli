@@ -8,7 +8,7 @@ import { everyCredential, liveSessions } from '../inventory/projects.js';
 import { withoutVariables } from '../start/start.js';
 import { sayText } from '../texts/say.js';
 
-export const RECONNECT_USAGE = 'usage: ksproxy reconnect [--project NAME] TARGET';
+export const RECONNECT_USAGE = sayText('usageReconnect');
 const NO_REQUESTS = 'the running start does not take reconnect requests: stop it and start it again';
 const STOPPED = 'the running start stopped before the reconnect ended';
 const WAITING = 'waiting for the passphrase of the store in the terminal of start';

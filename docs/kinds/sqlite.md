@@ -178,7 +178,7 @@ Every module and function of `sqlite3` was judged once: does it touch files, run
 <details>
 <summary>The version check on a server, word for word</summary>
 
-- **On a server,** `doctor` and the trial at `start` first run `sqlite3 -init /dev/null --version` there. They say `sqlite3 was not found on the server` (when the first line of the shell's error names `sqlite3` and says `not found`) or `sqlite3 3.37 or later is needed for -safe (found VERSION)` when it fails. Any other failure, such as `ssh` missing on a jump server, is shown by its first line.
+- **On a server,** `doctor` and the trial at `start` first run `sqlite3 -init /dev/null --version` there. They say `sqlite3 was not found on the server` (when the first line of the shell's error names `sqlite3` and says `not found`) or `-safe needs sqlite3 3.37 or later (found VERSION)` when it fails. Any other failure, such as `ssh` missing on a jump server, is shown by its first line.
 
 </details>
 

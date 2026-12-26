@@ -572,7 +572,7 @@ export default {
   // here; the check of init runs in open.
   async doctor(opened, { env }) {
     const alive = await checkMaster({ socket: opened.socket, host: opened.target.host }, env);
-    return alive ? { ok: true, detail: 'connected' } : { ok: false, detail: 'the connection is gone' };
+    return alive ? { ok: true, detail: 'connected' } : { ok: false, detail: 'the connection is closed' };
   },
   closeLimit: 'sshCloseMs',
   closeMs: 15000,

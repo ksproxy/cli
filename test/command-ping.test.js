@@ -256,7 +256,7 @@ test('the ping has a time limit, stops with the signal, and keeps to the output 
     env, secrets: {}, timeoutMs, signal: signal ?? new AbortController().signal,
   });
   cli.mode({ sleep: true });
-  assert.deepEqual(await check(300), { ok: false, detail: 'the ping did not finish within 0.27 seconds' });
+  assert.deepEqual(await check(300), { ok: false, detail: 'the ping timed out after 0.27 seconds' });
   cli.mode({ sleep: true, stderr: 'waiting for the server\n' });
   assert.deepEqual(await check(2000), { ok: false, detail: 'waiting for the server' });
   const stop = new AbortController();
@@ -325,7 +325,7 @@ test('a ping that did not end on its own never shows an unfinished last line, wh
     env, secrets: { TOKEN: SECRET }, timeoutMs: 1500, signal: new AbortController().signal,
   });
   cli.mode({ sleep: true, stderr: `token ${SECRET.slice(0, 12)}` });
-  assert.deepEqual(await check(), { ok: false, detail: 'the ping did not finish within 1.35 seconds' });
+  assert.deepEqual(await check(), { ok: false, detail: 'the ping timed out after 1.35 seconds' });
   cli.mode({ sleep: true, stderr: `waiting\ntoken ${SECRET.slice(0, 12)}` });
   assert.deepEqual(await check(), { ok: false, detail: 'waiting' });
   cli.mode({ code: 2, stderr: 'no newline at the end' });
@@ -338,7 +338,7 @@ test('a ping that a signal ends says so', async () => {
   const env = { PATH: process.env.PATH, KSPROXY_STATE_DIR: tempDir('ks-ping-state-') };
   const opened = { target: { ...one({ ping: 'status' }), program: cli.file }, program: cli.file };
   assert.deepEqual(await commandKind.doctor(opened, { env, secrets: {}, signal: new AbortController().signal }), {
-    ok: false, detail: 'the ping ended without an exit code',
+    ok: false, detail: 'the ping stopped without an exit code',
   });
 });
 

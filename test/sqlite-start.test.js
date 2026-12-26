@@ -242,7 +242,7 @@ test('start skips a server without sqlite3, a server with an old one, and a file
   old.server.reply({ version: { stdout: '3.31.1 2020-01-27 x\n' } });
   const second = launch(old, { all: true });
   assert.equal(await second.done, 1);
-  assert.deepEqual(said(old, 'target_skipped'), ['there sqlite3 3.37 or later is needed for -safe (found 3.31.1)']);
+  assert.deepEqual(said(old, 'target_skipped'), ['there -safe needs sqlite3 3.37 or later (found 3.31.1)']);
   assert.deepEqual(old.server.calls().map((c) => c.argv), [VERSION_ARGS]);
   await noChildLeft(old);
 });
@@ -280,6 +280,6 @@ test('doctor checks each sqlite target as start opens it, and says why one fails
   const failed = await doctorOf(w, ['--project', 'shop', 'here', 'there']);
   assert.equal(failed.code, 1);
   assert.match(failed.out, /sqlt +here +FAIL +Error: unable to open database file$/m);
-  assert.match(failed.out, /sqlt +there +FAIL +sqlite3 3\.37 or later is needed for -safe \(found 3\.36\.0\)$/m);
+  assert.match(failed.out, /sqlt +there +FAIL +-safe needs sqlite3 3\.37 or later \(found 3\.36\.0\)$/m);
   await noChildLeft(w);
 });

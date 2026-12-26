@@ -101,7 +101,7 @@ test('the texts and the scrypt numbers', () => {
   assert.equal(LOCKED_NO_TERMINAL, 'the store is locked: no terminal to ask for the passphrase');
   assert.equal(LOCKED_UNREACHABLE, 'the store is locked: the keychain cannot be reached here');
   assert.equal(LOCKED_NO_KEY, 'the store is locked: the keychain does not hold its key');
-  assert.equal(LOCKED_BAD_FILE, 'the store is locked: vault/key.json cannot be read');
+  assert.equal(LOCKED_BAD_FILE, 'the store is locked: could not read "vault/key.json"');
   assert.equal(ASK_PASSPHRASE, 'passphrase of the ksproxy store (hidden): ');
   assert.equal(WRONG_PASSPHRASE, 'wrong passphrase');
   assert.equal(ASK_NEW_PASSPHRASE, 'new passphrase for the ksproxy store (hidden): ');
@@ -443,13 +443,13 @@ test('a damaged item: the fixed text of a secret, and of a login, and the place 
   fs.writeFileSync(secretFile, 'damaged');
   fs.writeFileSync(loginFile, 'damaged');
   assert.deepEqual(await vault.read('secret', NAME), {
-    error: `${NAME}: the remembered value cannot be read; replace it with ksproxy secrets set ${NAME}`,
+    error: `${NAME}: could not read the remembered value; replace it with ksproxy secrets set ${NAME}`,
   });
   assert.deepEqual(await vault.read('login', 'shop/jira'), {
     error: 'the remembered login of shop/jira cannot be read; the next login replaces it', damaged: true,
   });
   // An entry of an unknown type keeps the text without a type.
-  assert.deepEqual(await vault.read('other', 'shop/jira'), { error: 'shop/jira: the remembered value cannot be read' });
+  assert.deepEqual(await vault.read('other', 'shop/jira'), { error: 'shop/jira: could not read the remembered value' });
   assert.deepEqual(await vault.list(), { items: [], damaged: [path.basename(loginFile), path.basename(secretFile)].sort() });
 });
 
@@ -612,7 +612,7 @@ test('an error of ksproxy in a write is thrown on, not hidden as the store canno
 
 test('the texts of a store that cannot be written or read', () => {
   assert.equal(STORE_NOT_WRITTEN, 'the store cannot be written');
-  assert.equal(STORE_NOT_READ, 'the store cannot be read');
+  assert.equal(STORE_NOT_READ, 'could not read the store');
 });
 
 test('a keychain that took the key but did not give it back: the passphrase store has a new key', async () => {
@@ -784,7 +784,7 @@ test('a stop after the store was unlocked writes no item, and a terminal without
 // An error of the file system as Node gives it, with this code.
 const fsError = (code) => Object.assign(new Error(`a made-up ${code}`), { code });
 
-test('read gives the store cannot be read, not the damaged-value text, when the file system does not let it read', { skip: process.getuid?.() === 0 }, async () => {
+test('read gives could not read the store, not the damaged-value text, when the file system does not let it read', { skip: process.getuid?.() === 0 }, async () => {
   const env = await keychainStore('darwin');
   const vault = access(env, 'darwin');
   const dir = path.join(env[STATE_KEY], 'vault');

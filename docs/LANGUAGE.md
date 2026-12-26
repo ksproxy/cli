@@ -200,7 +200,7 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
-| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start` |
+| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK` and `N of M port forwards OK`, of `ksproxy doctor` and `validate`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
 | a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
@@ -230,19 +230,23 @@ The summary of a session counts refused calls as `denied`: that word stays too.
 
 Many texts have a name in a list of `src/texts/`: those of the files that `test/texts.test.js` lists in `SURFACE`.
 Of the screen, those are the files of `src/start/screen/` but `term.js` and `history.js`, which hold no text that the screen shows: the reason its input closed, an error of the code and the id of an old row.
+The help page is a list of its own: `src/cli/cli.js` prints it, and holds errors that are not there yet.
 
 | List | File | Holds |
 |---|---|---|
 | `STATUS_TEXTS`, `FIXED_TEXTS` | `src/texts/status.js` | the log lines and the status rows |
 | `SCREEN_TEXTS`, `SCREEN_LABELS` | `src/texts/screen.js` | the screen of `start --interactive`: bars, boxes, counts, questions, hints and notes; `SCREEN_LABELS` holds its titles and headings, which may start with a capital |
+| `DOCTOR_TEXTS` | `src/texts/doctor.js` | the rows of `ksproxy doctor` and the check results of the shared engines |
+| `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
+| `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 
-The words of each kind, of `ksproxy portforward` and of `ksproxy doctor` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+The words of each kind, its check in `ksproxy doctor` too, and of `ksproxy portforward` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
 - A line of the table above that is never changed stands in `FIXED_TEXTS`; the others in the list of their surface.
 
-`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS`), a full stop at its end or a backtick. It does not see a text of one word: an entry of one word is for a reviewer to check.
+`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS`), a full stop at its end or a backtick. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
 ## How the test holds this
 

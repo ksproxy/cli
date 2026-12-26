@@ -118,7 +118,7 @@ test('a source without a value skips the target with the key of credentials and 
   assert.equal(await stopWith(run), 0);
   const text = `${run.proc.stdout.text}${run.proc.stderr.text}`;
   assert.match(text, /no-env .*env\["A"\]: env NOT_SET_HERE is not set/);
-  assert.match(text, /no-file .*env\["A"\]: the file cannot be read \(ENOENT\)/);
+  assert.match(text, /no-file .*env\["A"\]: could not read the file \(ENOENT\)/);
   assert.match(text, /no-bash .*env\["A"\]: bash: the command failed \(exit code 3\)/);
   assert.match(text, /no-secret .*env\["A"\]: secrets NOT_REMEMBERED is not set; run ksproxy secrets set NOT_REMEMBERED/);
 });

@@ -59,7 +59,7 @@ test('the commands say so, for the file of their project and for that of another
   fs.writeFileSync(other, text, { mode: 0o600 });
   assert.deepEqual(otherInventories(world.env), { others: [], unreadable: other, reason: problem });
   const local = await run(['check', 'local', 'infra', 'cat', 'a.txt']);
-  assert.equal(local.out, `DENIED: cannot read ${other} to protect the files it names: ${problem}\n`);
+  assert.equal(local.out, `DENIED: could not read "${other}" to protect the files it names: ${problem}\n`);
   fs.writeFileSync(own, text);
   for (const argv of [['list'], ['check', 'ssh', 'web1', 'uptime'], ['start', '--all'], ['doctor']]) {
     const said = await run(argv);

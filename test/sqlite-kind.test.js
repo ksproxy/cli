@@ -348,7 +348,7 @@ test('forCheck: ksproxy check marks a file on a server onServer, and gives a fil
   const kube = path.join(w.base, 'kube.yaml');
   const target = one({ file: kube, allow: ['regex(.*)'] });
   const route = { host: 'bastion1', jumps: [] };
-  const problem = `cannot read ${path.join(w.env[CONFIG_KEY], 'projects', 'ops.json')} to protect the files it names`;
+  const problem = `could not read "${path.join(w.env[CONFIG_KEY], 'projects', 'ops.json')}" to protect the files it names`;
   const ctx = (extra) => ({
     env: w.env, secretFiles: [kube], secretFilesProblem: null, route: null, ...extra,
   });
@@ -585,11 +585,11 @@ test('versionProblem: 3.37 or later, else the text with the version found', () =
   for (const stdout of ['3.37.0 2021-11-27 x (64-bit)\n', '3.45.1 x\n', '3.50.4 2025-07-30 x (64-bit)', '4.0.0\n', '3.100.2 x\n']) {
     assert.equal(check({ stdout }), null, stdout);
   }
-  assert.equal(check({ stdout: '3.36.0 2021-06-18 x\n' }), 'sqlite3 3.37 or later is needed for -safe (found 3.36.0)');
-  assert.equal(check({ stdout: '3.31.1 2020-01-27 x\n' }), 'sqlite3 3.37 or later is needed for -safe (found 3.31.1)');
-  assert.equal(check({ stdout: '2.8.17\n' }), 'sqlite3 3.37 or later is needed for -safe (found 2.8.17)');
+  assert.equal(check({ stdout: '3.36.0 2021-06-18 x\n' }), '-safe needs sqlite3 3.37 or later (found 3.36.0)');
+  assert.equal(check({ stdout: '3.31.1 2020-01-27 x\n' }), '-safe needs sqlite3 3.37 or later (found 3.31.1)');
+  assert.equal(check({ stdout: '2.8.17\n' }), '-safe needs sqlite3 3.37 or later (found 2.8.17)');
   for (const stdout of ['', 'hello', 'SQLite version 3.45.1', '3\n', 'x3.45.1']) {
-    assert.equal(check({ stdout }), 'sqlite3 3.37 or later is needed for -safe (found no version)', stdout);
+    assert.equal(check({ stdout }), '-safe needs sqlite3 3.37 or later (found no version)', stdout);
   }
   assert.equal(check({ exitCode: 127, stderr: 'bash: line 1: sqlite3: command not found\n' }, true), NOT_ON_SERVER);
   assert.equal(check({ exitCode: 127, stderr: 'sh: 1: sqlite3: not found\n' }, true), NOT_ON_SERVER);
@@ -631,9 +631,9 @@ test('open on this machine: the program, then sqlite3 -init /dev/null --version,
   assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, [SQLITE3_KEY]: '/nonexistent-ks/sqlite3' } })), { ok: false, error: 'program /nonexistent-ks/sqlite3 is not an executable file' });
   assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, PATH: '/nonexistent-ks' } })), { ok: false, error: 'program sqlite3 was not found on PATH' });
   w.reply({ version: { stdout: '3.36.0 2021-06-18 x\n' } });
-  assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: 'sqlite3 3.37 or later is needed for -safe (found 3.36.0)' });
+  assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: '-safe needs sqlite3 3.37 or later (found 3.36.0)' });
   w.reply({ version: { stdout: 'not a version\n' } });
-  assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: 'sqlite3 3.37 or later is needed for -safe (found no version)' });
+  assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: '-safe needs sqlite3 3.37 or later (found no version)' });
   w.reply({ version: { stdout: '', stderr: '', code: 2 } });
   assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: 'sqlite3 --version exited with code 2' });
   // A stop during the check ends it.
@@ -679,7 +679,7 @@ test('open on this machine: a file that is, or lies inside, a protected path is 
   }
   assert.equal(fileProblem(w.file, guard([kube])), null);
   assert.equal(fileProblem(path.join(w.data, 'new.db'), guard([])), null);
-  const problem = `cannot read ${path.join(config, 'projects', 'ops.json')} to protect the files it names`;
+  const problem = `could not read "${path.join(config, 'projects', 'ops.json')}" to protect the files it names`;
   assert.deepEqual(await sqlite.open(one({ file: w.file }), openCtx(w, { secretFilesProblem: problem })), { ok: false, error: problem });
   assert.deepEqual(w.calls(), [], 'nothing ran');
 });
@@ -744,7 +744,7 @@ test('doctor on a server, also the trial: sqlite3 -init /dev/null --version, the
   assert.deepEqual(noSsh.verdict, { ok: false, detail: 'bash: line 1: ssh: command not found' });
   assert.equal(noSsh.runs.length, 1);
   const old = await check(() => ran({ stdout: '3.31.1 2020-01-27 x\n' }));
-  assert.deepEqual(old.verdict, { ok: false, detail: 'sqlite3 3.37 or later is needed for -safe (found 3.31.1)' });
+  assert.deepEqual(old.verdict, { ok: false, detail: '-safe needs sqlite3 3.37 or later (found 3.31.1)' });
   const route = await check(() => ran({ exitCode: 255, stdout: '', stderr: RUN_FAILED }));
   assert.deepEqual(route.verdict, { ok: false, detail: RUN_FAILED });
   const late = await check((words) => (words.includes('--version') ? ran({ stdout: VERSION_OUT }) : ran({

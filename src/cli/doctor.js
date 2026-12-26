@@ -38,6 +38,7 @@ import { holdTunnel } from '../server/tools.js';
 import { clip } from './text.js';
 import { hasExpired, writeBundle } from '../inventory/trust.js';
 import { vaultAccess } from '../secrets/vault-access.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy doctor: the pre-checks of start, each one reported, then every target that start would open with the same
 // arguments, opened as start opens it, checked by the doctor hook of its kind when it has one, and closed again, one
@@ -51,17 +52,13 @@ const DETAIL_MAX = 200;
 const NO_CLIP = Number.MAX_SAFE_INTEGER;
 // The lines of start that doctor prints while it opens a target; OPENING and UP give way to OK or FAIL.
 const SHOWN = ['target_warn', 'target_skipped'];
-const SIGNALS = { SIGINT: 'Ctrl-C', SIGTERM: 'terminated', SIGHUP: 'terminal closed' };
+const SIGNALS = { SIGINT: sayText('stopCtrlC'), SIGTERM: sayText('stopSigterm'), SIGHUP: sayText('stopTerminal') };
 const FATAL = ['uncaughtException', 'unhandledRejection'];
 
 // The name of a line that belongs to the whole run, not to a project: the printers give each line of a target its own name.
 const RUN = Symbol('run');
 // The name of the check of the permissions of the inventory files: the one of a project's inventory.
 const PERMISSIONS = 'inventory';
-
-const LEFT_PRIVATE = 'private files of an earlier ksproxy start are left in its session folder; the next ksproxy start removes them';
-
-const runningText = (project, pid) => `a session of project ${nameOf(project)} is running (pid ${pid}): start would stop here; see ksproxy status`;
 
 // The port forwards that doctor tests: each one with a new server or a new cluster, as { name, description, route }. One
 // that goes through a target is tested with that target.
@@ -81,7 +78,7 @@ async function selectionOf(inventory, options, names, proc) {
     const kinds = all.filter((kind) => inventory[kind.key].some((t) => t.name === name));
     if (kinds.length === 0) {
       const known = [...new Set(all.flatMap((kind) => inventory[kind.key].map((t) => t.name)))];
-      return { error: `unknown target "${name}"; known targets: ${known.join(', ') || 'none'}` };
+      return { error: sayText('unknownName', { name, known: known.join(', ') || 'none' }) };
     }
     for (const kind of kinds) named[kind.key] = [...(named[kind.key] ?? []), name];
   }
@@ -112,9 +109,9 @@ async function runCheck(kind, opened, ctx, ms, stopped) {
   const controller = new AbortController();
   let timer;
   const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve({ ok: false, detail: `the check did not finish within ${ms / 1000} seconds` }), ms);
+    timer = setTimeout(() => resolve({ ok: false, detail: sayText('checkTimedOut', { n: ms / 1000 }) }), ms);
   });
-  const failed = { ok: false, detail: 'the check failed' };
+  const failed = { ok: false, detail: sayText('checkFailed') };
   const checked = Promise.resolve()
     .then(() => kind.doctor(opened, { ...ctx, timeoutMs: ms, signal: controller.signal }))
     .then(
@@ -185,7 +182,7 @@ export async function doctor(plan, env, host) {
       proc.stdout.write(text);
     } catch {
       alive = false;
-      requestStop('output closed');
+      requestStop(sayText('stopOutput'));
     }
   };
   // One line in the format of the log, with every value of hide in its message replaced by [hidden]. who is a project, or
@@ -205,11 +202,11 @@ export async function doctor(plan, env, host) {
 
   const handlers = [
     ...Object.entries(SIGNALS).map(([name, why]) => [name, () => requestStop(why)]),
-    ...FATAL.map((name) => [name, (err) => requestStop(`error: ${err instanceof Error ? err.message : err}`)]),
+    ...FATAL.map((name) => [name, (err) => requestStop(sayText('stopError', { why: err instanceof Error ? err.message : err }))]),
   ];
   const onOutputError = () => {
     alive = false;
-    requestStop('output closed');
+    requestStop(sayText('stopOutput'));
   };
 
   // One target: opened as start opens it, with start's WARN and SKIPPED lines, then its check, OK or FAIL, then closed.
@@ -243,7 +240,7 @@ export async function doctor(plan, env, host) {
     });
     if (result.skipped !== undefined) {
       // A failure of a first server says so, without its host: the text of ssh alone does not say which layer failed.
-      const message = result.firstFailed === true ? `its first server failed: ${result.skipped}` : result.skipped;
+      const message = result.firstFailed === true ? sayText('firstServerFailed', { why: result.skipped }) : result.skipped;
       report(project, false, { kind: kind.label, target: t.name, message }, hide);
       return;
     }
@@ -271,7 +268,7 @@ export async function doctor(plan, env, host) {
     const result = await masters.open(route.host, route);
     if (stopping) return;
     if (result.ok) counts.forwardsOk += 1;
-    const message = result.ok ? (result.version === undefined ? 'connected' : `server ${result.version}`) : hideRoute(result.error);
+    const message = result.ok ? (result.version === undefined ? 'connected' : sayText('serverVersion', { version: result.version })) : hideRoute(result.error);
     report(project, result.ok, { kind: OWNER_LABEL, target: name, message }, []);
   };
 
@@ -293,7 +290,7 @@ export async function doctor(plan, env, host) {
     const chosen = kindsOf(inventory).flatMap((kind) => selection[kind.key].map((t) => ({ kind, t })));
     const forwards = selection[FORWARD_KEY];
     if (chosen.length === 0 && forwards.length === 0) {
-      report(project, false, { message: 'nothing selected' }, heldValues, 'targets');
+      report(project, false, { message: sayText('nothingChosen') }, heldValues, 'targets');
       return;
     }
     counts.total += chosen.length;
@@ -344,7 +341,7 @@ export async function doctor(plan, env, host) {
     }
     // What a ksproxy start that did not end left of the private files of keys and kubeconfigs; the next start removes them.
     if (leftSecretFiles(sessionDir(bare)).length > 0) {
-      show(project, { event: 'target_warn', message: LEFT_PRIVATE }, [], 'session');
+      show(project, { event: 'target_warn', message: sayText('leftPrivate') }, [], 'session');
     }
     const folder = makeDoctorFolder(env, proc.pid);
     const openEnv = { ...bare, [STATE_FOLDER]: folder };
@@ -392,7 +389,7 @@ export async function doctor(plan, env, host) {
           env: openEnv, sessionDir: sessionDir(openEnv), terminal, selection, routes, clusters: clustersOf(inventory, routes),
         });
       } catch (err) {
-        report(project, false, { message: `the ssh helper could not start: ${err.message}` }, heldValues, 'sockets');
+        report(project, false, { message: sayText('helperFailed', { why: err.message }) }, heldValues, 'sockets');
         return;
       }
       let firstServers = false;
@@ -458,7 +455,7 @@ export async function doctor(plan, env, host) {
     if (everyProject) {
       projects = notRunning(projects, env, (project, pid) => skipped.push({ project, pid }));
       if (projects.length === 0) {
-        write(`${EVERY_RUNNING}: nothing to check\n`);
+        write(`${sayText('nothingToCheck', { what: EVERY_RUNNING })}\n`);
         return 0;
       }
     }
@@ -480,20 +477,21 @@ export async function doctor(plan, env, host) {
       ]),
     ]);
     for (const { project, pid } of skipped) {
-      show(project, { event: 'target_skipped', message: `already running (pid ${pid})` }, [], 'session');
+      show(project, { event: 'target_skipped', message: sayText('alreadyRunning', { pid }) }, [], 'session');
     }
     const inventories = projects.map((project, i) => {
-      precheck(project, 'inventory', loaded[i].error ?? null, `loaded ${inventoryPath(withProject(env, project))}`);
+      precheck(project, 'inventory', loaded[i].error ?? null, sayText('loadedFile', { file: inventoryPath(withProject(env, project)) }));
       return loaded[i].inventory ?? null;
     });
     const live = projects.map((project, i) => {
-      precheck(project, 'session', sessions[i] === null ? null : runningText(project, sessions[i].pid), 'no session is running');
+      const running = sessions[i] === null ? null : sayText('sessionOpen', { project: nameOf(project), pid: sessions[i].pid });
+      precheck(project, 'session', running, sayText('noSession'));
       return sessions[i] !== null;
     });
     const loadedInventories = inventories.filter((inventory) => inventory !== null);
     const named = checkNamed(loadedInventories, host.access);
     if (named.refusal !== null) {
-      report(RUN, false, { message: refusalText(named.problems, 'a file that the inventory names') }, [], PERMISSIONS);
+      report(RUN, false, { message: refusalText(named.problems, sayText('namedFiles')) }, [], PERMISSIONS);
       return 1;
     }
     const credentials = loadedInventories.flatMap((inventory) => credentialVariables(inventory));
@@ -513,7 +511,7 @@ export async function doctor(plan, env, host) {
       // expired: the CAs were set, so every target is still checked, and the FAIL alone makes doctor give 1.
       const text = lines.join('; ');
       const expired = trusted.error === undefined && trusted.result.certificates.some((certificate) => hasExpired(certificate, at));
-      precheck(RUN, 'extra CAs', trusted.error ?? (expired ? text : null), text);
+      precheck(RUN, sayText('extraCas'), trusted.error ?? (expired ? text : null), text);
     }
     // What a killed ksproxy left, before anything opens: first the programs it started (src/start/started.js).
     for (const line of await endLeftovers(env, proc.pid)) {
@@ -528,9 +526,9 @@ export async function doctor(plan, env, host) {
         await checkProject(project, inventories[i], picks[i], credentials, trusted.result, vault);
       }
     }
-    if (stopping) report(RUN, false, { message: `stopped: ${reason}` }, [], 'doctor');
-    const ports = counts.forwards === 0 ? '' : `; ${counts.forwardsOk} of ${counts.forwards} port forwards OK`;
-    write(`${counts.ok} of ${counts.total} targets OK${ports}\n`);
+    if (stopping) report(RUN, false, { message: sayText('stoppedRun', { why: reason }) }, [], 'doctor');
+    const ports = counts.forwards === 0 ? '' : sayText('portForwardsOk', { ok: counts.forwardsOk, total: counts.forwards });
+    write(`${sayText('targetsOk', { ok: counts.ok, total: counts.total })}${ports}\n`);
     return counts.failed === 0 ? 0 : 1;
   } finally {
     for (const [name, handler] of handlers) proc.off(name, handler);

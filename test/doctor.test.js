@@ -258,7 +258,7 @@ test('doctor with no selection checks every target, each in a temporary folder t
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
   assert.deepEqual(brief(withoutOldFields(r.out)), [
-    `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
+    `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
     'ssh web1 OK connected',
     'kube lab OK server v1.31.2',
@@ -309,7 +309,7 @@ test('every argument form of start selects in doctor the targets that start open
   assert.deepEqual(checkedTargets(all.out), ['ssh web1', 'loc infra', 'vlt v1']);
   const none = await runDoctor(['--project', 'shop', '--local='], w);
   assert.equal(none.code, 1);
-  assert.deepEqual(afterWarn(none.out).slice(2), ['-- targets FAIL nothing selected', '0 of 0 targets OK']);
+  assert.deepEqual(afterWarn(none.out).slice(2), ['-- targets FAIL nothing chosen', '0 of 0 targets OK']);
   const unknown = await runDoctor(['--project', 'shop', '--ssh', 'nope'], w);
   assert.equal(unknown.code, 1);
   assert.deepEqual(afterWarn(unknown.out).slice(2), ['-- targets FAIL unknown ssh target "nope"; known ssh targets: web1', '0 of 0 targets OK']);
@@ -324,9 +324,9 @@ test('every pre-check of start fails, one run reports them all, and the targets 
   assert.equal(r.code, 1);
   const missing = projectFile(w, 'nope');
   assert.deepEqual(brief(r.out), [
-    `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
+    `-- shop inventory OK loaded "${projectFile(w, 'shop')}"`,
     `-- nope inventory FAIL inventory not found: ${missing}; run: ksproxy init --project nope`,
-    `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
+    `-- ops inventory OK loaded "${projectFile(w, 'ops')}"`,
     '-- shop session OK no session is running',
     '-- nope session OK no session is running',
     `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; see ksproxy status`,
@@ -365,9 +365,9 @@ test('--all-projects checks the default and every project by name, each line wit
   assert.equal(r.code, 0, r.out);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
-    `-- default inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
-    `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
-    `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
+    `-- default inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
+    `-- ops inventory OK loaded "${projectFile(w, 'ops')}"`,
+    `-- shop inventory OK loaded "${projectFile(w, 'shop')}"`,
     '-- default session OK no session is running',
     '-- ops session OK no session is running',
     '-- shop session OK no session is running',
@@ -393,7 +393,7 @@ test('--all-projects: a running project is SKIPPED, no failure, and nothing of i
   assert.deepEqual(brief(r.out), [
     `-- default session SKIPPED already running (pid ${process.pid})`,
     `-- ops session SKIPPED already running (pid ${process.pid})`,
-    `-- shop inventory OK loaded ${projectFile(w, 'shop')}`,
+    `-- shop inventory OK loaded "${projectFile(w, 'shop')}"`,
     '-- shop session OK no session is running',
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
@@ -405,7 +405,7 @@ test('--all-projects: a running project is SKIPPED, no failure, and nothing of i
   fs.writeFileSync(projectFile(w, 'ops'), '{ not JSON');
   const unread = await runDoctor(['--all-projects'], w);
   assert.equal(unread.code, 1);
-  const why = `cannot read ${projectFile(w, 'ops')} to protect the files it names`;
+  const why = `could not read "${projectFile(w, 'ops')}" to protect the files it names`;
   assert.deepEqual(brief(unread.out).slice(-4), [
     'ssh shop/web1 OK connected', `loc shop/infra SKIPPED ${why}`, `loc shop/infra FAIL ${why}`, '1 of 2 targets OK',
   ]);
@@ -426,7 +426,7 @@ test('--all-projects with one project file only: each line of it still names its
   const r = await runDoctor(['--all-projects'], w);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(brief(r.out), [
-    `-- ops inventory OK loaded ${projectFile(w, 'ops')}`,
+    `-- ops inventory OK loaded "${projectFile(w, 'ops')}"`,
     '-- ops session OK no session is running',
     'ssh ops/web1 OK connected',
     'loc ops/infra OK folder checks passed',
@@ -503,7 +503,7 @@ test('the doctor check of a kind: its detail, a failure, a throw, no result, the
     'vlt thrown FAIL the check failed',
     'vlt nothing FAIL the check failed',
     'vlt shape FAIL the check failed',
-    'vlt hang FAIL the check did not finish within 0.3 seconds',
+    'vlt hang FAIL the check timed out after 0.3 seconds',
     'vlt shut SKIPPED denied with [hidden]',
     'vlt shut FAIL denied with [hidden]',
     'vlt odd OK read 1 secret',
@@ -707,8 +707,8 @@ test('with several projects every line of doctor has the columns of the log, as 
   const width = 'shop/warehouse-eu'.length;
   const lines = columns(r.out);
   assert.deepEqual(lines, [
-    row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
-    row('--', 'ops inventory', 'OK', `loaded ${projectFile(w, 'ops')}`, width),
+    row('--', 'shop inventory', 'OK', `loaded "${projectFile(w, 'shop')}"`, width),
+    row('--', 'ops inventory', 'OK', `loaded "${projectFile(w, 'ops')}"`, width),
     row('--', 'shop session', 'OK', 'no session is running', width),
     row('--', 'ops session', 'OK', 'no session is running', width),
     row('ssh', 'shop/web1', 'OK', 'connected', width),
@@ -721,7 +721,7 @@ test('with several projects every line of doctor has the columns of the log, as 
   ]);
   // Three lines spelled out: the check of a project is the project, a space and the check; a target is PROJECT/TARGET; a
   // check of the whole run is the check alone.
-  assert.equal(lines[0], `--    shop inventory     OK                loaded ${projectFile(w, 'shop')}`);
+  assert.equal(lines[0], `--    shop inventory     OK                loaded "${projectFile(w, 'shop')}"`);
   assert.equal(lines[7], 'vlt   shop/v1            OK                read 1 secret');
 });
 
@@ -741,8 +741,8 @@ test('names have no upper width: two projects that start alike, each with a long
   assert.ok(width > 40, 'longer than the width that start gives its names');
   const lines = columns(r.out);
   assert.deepEqual(lines, [
-    row('--', `${first} inventory`, 'OK', `loaded ${projectFile(w, first)}`, width),
-    row('--', `${second} inventory`, 'OK', `loaded ${projectFile(w, second)}`, width),
+    row('--', `${first} inventory`, 'OK', `loaded "${projectFile(w, first)}"`, width),
+    row('--', `${second} inventory`, 'OK', `loaded "${projectFile(w, second)}"`, width),
     row('--', `${first} session`, 'OK', 'no session is running', width),
     row('--', `${second} session`, 'OK', 'no session is running', width),
     row('ssh', `${first}/${target}`, 'OK', 'connected', width),
@@ -765,7 +765,7 @@ test('a project that runs is SKIPPED first and its name counts for the width', a
   const file = (p) => (p === 'default' ? path.join(w.env[CONFIG_KEY], 'inventory.json') : projectFile(w, p));
   assert.deepEqual(columns(r.out), [
     row('--', `${long} session`, 'SKIPPED', `already running (pid ${process.pid})`, width),
-    ...projects.map((p) => row('--', `${p} inventory`, 'OK', `loaded ${file(p)}`, width)),
+    ...projects.map((p) => row('--', `${p} inventory`, 'OK', `loaded "${file(p)}"`, width)),
     ...projects.map((p) => row('--', `${p} session`, 'OK', 'no session is running', width)),
     ...projects.flatMap((p) => [row('ssh', `${p}/web1`, 'OK', 'connected', width), row('loc', `${p}/infra`, 'OK', 'folder checks passed', width)]),
     '6 of 6 targets OK',
@@ -784,8 +784,8 @@ test('the targets of a project that already runs do not widen the columns', asyn
   const width = `${long} inventory`.length;
   assert.ok(`${long}/${inventory.ssh[0].name}`.length > width);
   assert.deepEqual(columns(r.out).slice(0, 2), [
-    row('--', 'shop inventory', 'OK', `loaded ${projectFile(w, 'shop')}`, width),
-    row('--', `${long} inventory`, 'OK', `loaded ${projectFile(w, long)}`, width),
+    row('--', 'shop inventory', 'OK', `loaded "${projectFile(w, 'shop')}"`, width),
+    row('--', `${long} inventory`, 'OK', `loaded "${projectFile(w, long)}"`, width),
   ]);
   assert.ok(columns(r.out).includes(row('ssh', 'shop/web1', 'OK', 'connected', width)), r.out);
 });
@@ -800,10 +800,10 @@ test('a project without a target, one with a wrong inventory and one with a targ
   const width = 'broken inventory'.length;
   const lines = columns(r.out);
   assert.deepEqual(lines.filter((line, i) => i !== 1), [
-    row('--', 'bare inventory', 'OK', `loaded ${projectFile(w, 'bare')}`, width),
-    row('--', 'tight inventory', 'OK', `loaded ${projectFile(w, 'tight')}`, width),
+    row('--', 'bare inventory', 'OK', `loaded "${projectFile(w, 'bare')}"`, width),
+    row('--', 'tight inventory', 'OK', `loaded "${projectFile(w, 'tight')}"`, width),
     ...['bare', 'broken', 'tight'].map((p) => row('--', `${p} session`, 'OK', 'no session is running', width)),
-    row('--', 'bare targets', 'FAIL', 'nothing selected', width),
+    row('--', 'bare targets', 'FAIL', 'nothing chosen', width),
     row('ssh', 'tight/inventory', 'OK', 'connected', width),
     '1 of 1 targets OK',
   ]);
@@ -817,14 +817,14 @@ test('with one project the lines have the same columns, the width comes from its
   const r = await runDoctor(['--project', 'solo', '--all'], w);
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(columns(r.out), [
-    row('--', 'inventory', 'OK', `loaded ${projectFile(w, 'solo')}`, target.length),
+    row('--', 'inventory', 'OK', `loaded "${projectFile(w, 'solo')}"`, target.length),
     row('--', 'session', 'OK', 'no session is running', target.length),
     row('ssh', target, 'OK', 'connected', target.length),
     row('ssh', 'web1', 'OK', 'connected', target.length),
     '2 of 2 targets OK',
   ]);
   const short = await runDoctor(['--project', 'ops', '--all'], w);
-  assert.equal(columns(short.out)[0], `--    inventory   OK                loaded ${projectFile(w, 'ops')}`);
+  assert.equal(columns(short.out)[0], `--    inventory   OK                loaded "${projectFile(w, 'ops')}"`);
   assert.equal(columns(short.out)[2], 'ssh   web1        OK                connected');
 });
 
@@ -839,7 +839,7 @@ test('doctor never cuts a line to the terminal, and colours the status of every 
   assert.equal(r.code, 1, r.out);
   const lines = r.out.split('\n').filter((line) => line !== '');
   assert.ok(lines.every((line) => !line.includes('\u2026')), r.out);
-  assert.ok(lines.some((line) => /^\d\d:\d\d:\d\d {2}-- {4}shop inventory {4}\u001b\[32mOK\u001b\[0m {16}loaded \S+shop\.json$/.test(line)), r.out);
+  assert.ok(lines.some((line) => /^\d\d:\d\d:\d\d {2}-- {4}shop inventory {4}\u001b\[32mOK\u001b\[0m {16}loaded "\S+shop\.json"$/.test(line)), r.out);
   assert.ok(lines.some((line) => /^\d\d:\d\d:\d\d {2}-- {4}broken inventory {2}\u001b\[31mFAIL\u001b\[0m {14}\S/.test(line)), r.out);
 });
 

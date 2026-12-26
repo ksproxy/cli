@@ -1013,7 +1013,7 @@ test('secrets forget of a login that is gone or unreadable at the second read se
   const never = async () => { throw new Error('must not be called'); };
   for (const [second, lines] of [
     [{ missing: true }, [['err', `${NAME} is not remembered`]]],
-    [{ error: 'the store cannot be read' }, [['err', 'the store cannot be read']]],
+    [{ error: 'could not read the store' }, [['err', 'could not read the store']]],
   ]) {
     const { vault } = await loginStore({ revocationAddress: 'http://127.0.0.1:9/revoke' });
     let reads = 0;

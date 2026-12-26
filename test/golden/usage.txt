@@ -9,7 +9,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -21,12 +21,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -61,7 +61,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -73,12 +73,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -112,7 +112,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -124,12 +124,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -163,7 +163,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -175,12 +175,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -214,7 +214,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -226,12 +226,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -265,7 +265,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -277,12 +277,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -316,7 +316,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -328,12 +328,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -367,7 +367,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -379,12 +379,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -418,7 +418,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -430,12 +430,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -628,7 +628,7 @@ DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconf
 ### check local broad ls
 code: 1
 --- stdout
-DENIED: folder is too broad: pick a project folder, not /
+DENIED: folder is too broad: choose a project folder, not /
 --- stderr
 
 ### check local plainl cat <tmp>/kube.yaml
@@ -656,7 +656,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -668,12 +668,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -707,7 +707,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -719,12 +719,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -758,7 +758,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -770,12 +770,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -907,7 +907,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -919,12 +919,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -958,7 +958,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -970,12 +970,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>
@@ -1009,7 +1009,7 @@ Commands:
         [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b]
         [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y]
         [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...
-                                            pick targets, open them, stay in the foreground
+                                            choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
   start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json
@@ -1021,12 +1021,12 @@ Commands:
   expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT
         [--project a,b | --all-projects] [--new-token]
         [--tls-cert FILE --tls-key FILE]
-                                            serve targets of the running starts over HTTP on the local network
-  status [--project NAME]                   show every live session and each target's state
+                                            serve targets of the running sessions over HTTP on the local network
+  status [--project NAME]                   show every running session and each target's state
   list [--project NAME] [KIND]              list every target the inventory files define, by project and kind
-  reconnect [--project NAME] TARGET         connect one target of the running start again
+  reconnect [--project NAME] TARGET         connect one target of the running session again
   log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]
-                                            show the last N log entries (default 50)
+                                            show the last N log lines (default 50)
   log ... --log-format FORMAT               the lines as a pattern of fields, such as '{time} {status} {name} {command}', or json (as --json)
   check [--project NAME]
         <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql>

@@ -141,7 +141,7 @@ export function localFolderProblem(cwd, env = process.env, protectedList = [], p
   if (Buffer.byteLength(real) > MAX_FOLDER_BYTES) return 'folder path is too long';
   const home = realish(os.homedir(), undefined, platform) ?? os.homedir();
   if (real === path.parse(real).root || isInside(home, real)) {
-    return `folder is too broad: pick a project folder, not ${cwd}`;
+    return `folder is too broad: choose a project folder, not ${cwd}`;
   }
   for (const dir of ownDirs(env, platform)) {
     if (isInside(dir, real) || isInside(real, dir)) return "folder overlaps ksproxy's own files";

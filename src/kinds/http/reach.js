@@ -65,7 +65,7 @@ export function hostAnswers(url, { timeoutMs = 30000, signal, tunnel } = {}, tls
       socket?.destroy();
       resolve(result);
     };
-    const onStop = () => finish({ ok: false, detail: `no answer on port ${port} in time, or the check was stopped` });
+    const onStop = () => finish({ ok: false, detail: `no answer on port ${port}: timed out, or the check was stopped` });
     stop.addEventListener('abort', onStop, { once: true });
     if (stop.aborted) {
       onStop();

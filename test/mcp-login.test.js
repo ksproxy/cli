@@ -643,7 +643,7 @@ test('a damaged item is a login that is not there; an error of the store skips t
   const w = await world();
   const damaged = await w.open({ vault: w.vault({ read: { error: DAMAGED, damaged: true } }) });
   assert.equal(damaged.got.login.fresh, true);
-  for (const error of [T10, 'the store cannot be read']) {
+  for (const error of [T10, 'could not read the store']) {
     const locked = await w.open({ vault: w.vault({ read: { error } }) });
     assert.deepEqual(locked.got, { error });
     assert.equal(locked.opener.opened.length, 0);

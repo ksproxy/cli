@@ -346,8 +346,8 @@ function pingLine(result, hidden, ms) {
   const line = clip(first, MAX_PING_LINE);
   if (line !== '') return line;
   if (result.truncated) return 'the ping printed more than the output limit';
-  if (result.timedOut) return `the ping did not finish within ${ms / 1000} seconds`;
-  return result.exitCode === null ? 'the ping ended without an exit code' : `the ping exited with code ${result.exitCode}`;
+  if (result.timedOut) return `the ping timed out after ${ms / 1000} seconds`;
+  return result.exitCode === null ? 'the ping stopped without an exit code' : `the ping exited with code ${result.exitCode}`;
 }
 
 // The owner's ping, run as a call of the target runs, with no rule, review or audit entry: null when it exits with 0,

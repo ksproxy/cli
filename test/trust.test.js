@@ -108,7 +108,7 @@ test('a block of another sort of certificate, such as TRUSTED CERTIFICATE or X50
     'with-request.pem': `${root}${other('CERTIFICATE REQUEST')}`,
   });
   for (const name of ['trusted.pem', 'x509.pem', 'only-trusted.pem']) {
-    refuses(() => readExtraCas([entry(dir, name)]), `extra CA file ~/certs/${name}: holds a certificate that cannot be read`);
+    refuses(() => readExtraCas([entry(dir, name)]), `extra CA file ~/certs/${name}: holds a certificate that could not be read`);
   }
   // A block that is not a certificate at all, such as a request, is not a certificate block and is left out.
   assert.deepEqual(readExtraCas([entry(dir, 'with-request.pem')]).map((c) => c.pem), [root]);
@@ -127,17 +127,17 @@ test('a file that cannot be read, holds no certificate, or holds one that cannot
     'second-broken.pem': `${root}-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n`,
   });
   const one = (name) => () => readExtraCas([entry(dir, 'good.pem'), entry(dir, name)]);
-  refuses(one('missing.pem'), 'extra CA file ~/certs/missing.pem: cannot be read');
+  refuses(one('missing.pem'), 'extra CA file ~/certs/missing.pem: could not be read');
   for (const name of ['empty.pem', 'key.pem', 'text.pem']) refuses(one(name), `extra CA file ~/certs/${name}: holds no certificate`);
   for (const name of ['broken.pem', 'cut.pem', 'second-broken.pem']) {
-    refuses(one(name), `extra CA file ~/certs/${name}: holds a certificate that cannot be read`);
+    refuses(one(name), `extra CA file ~/certs/${name}: holds a certificate that could not be read`);
   }
   // The first file that fails is the one named, and a read that throws anything is a file that cannot be read.
   refuses(() => readExtraCas([entry(dir, 'empty.pem'), entry(dir, 'missing.pem')]), 'extra CA file ~/certs/empty.pem: holds no certificate');
   const read = () => {
     throw new Error('no');
   };
-  refuses(() => readExtraCas([entry(dir, 'good.pem')], { read }), 'extra CA file ~/certs/good.pem: cannot be read');
+  refuses(() => readExtraCas([entry(dir, 'good.pem')], { read }), 'extra CA file ~/certs/good.pem: could not be read');
 });
 
 // readExtraCas of one entry in a child process with a time limit: what it printed, its message or read. A read that
@@ -203,7 +203,7 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
   for (const broken of [{ fstatSync: () => { throw new Error('EIO'); } }, { readSync: () => { throw new Error('EIO'); } }]) {
     calls.length = 0;
     const fsModule = { ...growing, ...broken };
-    refuses(() => readExtraCas([{ written: 'bad.pem', path: '/x/bad.pem' }], { read: (file) => readCaText(file, { fsModule }) }), 'extra CA file bad.pem: cannot be read');
+    refuses(() => readExtraCas([{ written: 'bad.pem', path: '/x/bad.pem' }], { read: (file) => readCaText(file, { fsModule }) }), 'extra CA file bad.pem: could not be read');
     assert.deepEqual(calls.filter((call) => typeof call === 'string'), ['close 7']);
   }
   // Short reads that end: the text comes back whole and in order, as UTF-8 also where a character is split between two
@@ -309,7 +309,7 @@ test('a block with no END line stops at the next BEGIN line, so it is refused an
   // of the second, crypto would give the first and drop the second without a word.
   const noEnd = root.replace('-----END CERTIFICATE-----\n', '');
   const dir = folder({ 'no-end.pem': `${noEnd}${other}` });
-  refuses(() => readExtraCas([entry(dir, 'no-end.pem')]), 'extra CA file ~/certs/no-end.pem: holds a certificate that cannot be read');
+  refuses(() => readExtraCas([entry(dir, 'no-end.pem')]), 'extra CA file ~/certs/no-end.pem: holds a certificate that could not be read');
 });
 
 test('trustExtraCas with no certificate does nothing and gives null', () => {
@@ -562,7 +562,7 @@ test('applyExtraCas throws the TrustError of a bad file before it says or sets a
   }), 'extra CA file ~/certs/empty.pem: holds no certificate');
   refuses(() => applyExtraCas([entry(dir, 'missing.pem')], {
     tlsModule: recordingTls(['A'], calls), say, now: NOW,
-  }), 'extra CA file ~/certs/missing.pem: cannot be read');
+  }), 'extra CA file ~/certs/missing.pem: could not be read');
   assert.deepEqual(calls, []);
 });
 

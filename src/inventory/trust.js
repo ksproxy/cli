@@ -94,11 +94,11 @@ export function readExtraCas(entries, { read = readCaText } = {}) {
     try {
       text = read(path);
     } catch (err) {
-      throw new TrustError(`extra CA file ${written}: ${err instanceof FileProblem ? err.message : 'cannot be read'}`);
+      throw new TrustError(`extra CA file ${written}: ${err instanceof FileProblem ? err.message : 'could not be read'}`);
     }
     const blocks = text.match(BLOCK_RE) ?? [];
     if (blocks.length === 0) throw new TrustError(`extra CA file ${written}: holds no certificate`);
-    const unreadable = `extra CA file ${written}: holds a certificate that cannot be read`;
+    const unreadable = `extra CA file ${written}: holds a certificate that could not be read`;
     for (const block of blocks) {
       if (!block.startsWith(PLAIN_BEGIN)) throw new TrustError(unreadable);
       let certificate;

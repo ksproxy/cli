@@ -185,7 +185,7 @@ test('a bad extra CA file stops start before anything opens, with its text', asy
   const fake = fakeTls();
   const run = launch(w, { local: ['infra'] }, { tlsModule: fake });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: could not be read\n`);
   assert.equal(run.proc.stdout.text, '');
   assert.equal(fs.existsSync(w.env[STATE_KEY]), false, 'nothing of a session is written');
   assert.deepEqual(fake.sets, []);
@@ -349,7 +349,7 @@ test('a bad extra CA file of one project stops start --all before any session op
   const fake = fakeTls();
   const run = startCli(['--project', 'shop,ops', '--all'], w, { tlsModule: fake });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: cannot be read\n`);
+  assert.equal(run.proc.stderr.text, `extra CA file ${missing}: could not be read\n`);
   assert.equal(run.proc.stdout.text, '');
   assert.deepEqual(fake.sets, []);
   for (const project of ['shop', 'ops']) assert.equal(fs.existsSync(stateOf(w, project)), false, project);

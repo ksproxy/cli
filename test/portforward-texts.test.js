@@ -33,8 +33,8 @@ test('hideRoute hides hosts, addresses, paths and the word after one that names 
   // The texts of ksproxy around them: the log of the forwards, the | between log lines, and "to check" or "to protect".
   assert.equal(hideRoute('the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log'), 'the forwards of k8s-dev: the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log');
   assert.equal(hideRoute('did not start: error: dial tcp 192.0.2.5:443 | refused | Unauthorized'), 'did not start: error: dial tcp <hidden> | refused | Unauthorized');
-  assert.equal(hideRoute('cannot read /cfg/projects/ops.json to check its ports'), 'cannot read <hidden> to check its ports');
-  assert.equal(hideRoute('cannot read /cfg/projects/ops.json to protect the files it names'), 'cannot read <hidden> to protect the files it names');
+  assert.equal(hideRoute('could not read "/cfg/projects/ops.json" to check its ports'), 'could not read <hidden> to check its ports');
+  assert.equal(hideRoute('could not read "/cfg/projects/ops.json" to protect the files it names'), 'could not read <hidden> to protect the files it names');
   assert.equal(hideRoute('see /var/fwd-k8s-dev.log'), 'see <hidden>');
   assert.equal(hideRoute(5), '5');
 });

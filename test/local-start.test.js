@@ -370,8 +370,8 @@ test('the home directory and the root are skipped as too broad, a link to nowher
     const run = launch(world, { local: ['home', 'root', 'nowhere', 'good'] });
     await ready(run);
     const err = run.proc.stderr.text;
-    assert.match(err, rowRe('loc', 'SKIPPED', 'home', `a repo +folder is too broad: pick a project folder, not ${escaped(home)}`));
-    assert.match(err, rowRe('loc', 'SKIPPED', 'root', 'a repo +folder is too broad: pick a project folder, not /'));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'home', `a repo +folder is too broad: choose a project folder, not ${escaped(home)}`));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'root', 'a repo +folder is too broad: choose a project folder, not /'));
     assert.match(err, rowRe('loc', 'SKIPPED', 'nowhere', `a repo +folder not found: ${escaped(dangling)}`));
     assert.match(err, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
     assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);

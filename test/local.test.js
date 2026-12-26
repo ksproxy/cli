@@ -120,10 +120,10 @@ test('localFolderProblem: a project folder is fine, a missing one too', () => {
 });
 
 test('localFolderProblem: the root, the home directory and a parent of home are too broad', () => {
-  assert.equal(localFolderProblem('/', env), 'folder is too broad: pick a project folder, not /');
-  assert.equal(localFolderProblem(home, env), `folder is too broad: pick a project folder, not ${home}`);
-  assert.equal(localFolderProblem(base, env), `folder is too broad: pick a project folder, not ${base}`);
-  assert.equal(localFolderProblem(path.dirname(base), env), `folder is too broad: pick a project folder, not ${path.dirname(base)}`);
+  assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not /');
+  assert.equal(localFolderProblem(home, env), `folder is too broad: choose a project folder, not ${home}`);
+  assert.equal(localFolderProblem(base, env), `folder is too broad: choose a project folder, not ${base}`);
+  assert.equal(localFolderProblem(path.dirname(base), env), `folder is too broad: choose a project folder, not ${path.dirname(base)}`);
 });
 
 test('localFolderProblem: a folder below the home directory is fine', () => {
@@ -172,7 +172,7 @@ test('localFolderProblem: a folder reached through a symlink is judged by its re
   assert.equal(localFolderProblem(path.join(work, 'stlink'), env), "folder overlaps ksproxy's own files");
   const homeLink = path.join(base, 'home-link');
   fs.symlinkSync(home, homeLink);
-  assert.equal(localFolderProblem(homeLink, env), `folder is too broad: pick a project folder, not ${homeLink}`);
+  assert.equal(localFolderProblem(homeLink, env), `folder is too broad: choose a project folder, not ${homeLink}`);
 });
 
 test('localFolderProblem: a home directory that cannot be resolved falls back to its configured path', () => {
@@ -182,7 +182,7 @@ test('localFolderProblem: a home directory that cannot be resolved falls back to
   try {
     assert.equal(os.homedir(), dangling);
     assert.equal(localFolderProblem(work, env), null);
-    assert.equal(localFolderProblem('/', env), 'folder is too broad: pick a project folder, not /');
+    assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not /');
   } finally {
     process.env.HOME = home;
   }

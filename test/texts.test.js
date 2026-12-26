@@ -11,7 +11,10 @@ import { main } from '../src/cli/cli.js';
 import { hideRoute } from '../src/ports/portforward.js';
 import { feedTally, newTally } from '../src/web/tally.js';
 import { sayText, TEXTS } from '../src/texts/say.js';
+import { DOCTOR_TEXTS } from '../src/texts/doctor.js';
+import { HELP_TEXTS } from '../src/texts/help.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
+import { VALIDATE_TEXTS } from '../src/texts/validate.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
@@ -21,7 +24,8 @@ import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-// The files of the surfaces "log lines and status rows" and "the screen of start --interactive".
+// The files of the surfaces "log lines and status rows", "the screen of start --interactive" and "doctor and validate".
+// The help page is a list of its own, src/texts/help.js: src/cli/cli.js prints it and also holds errors of a later step.
 const SURFACE = [
   'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/install-icons.js',
   'src/start/screen/keys.js', 'src/start/screen/places.js', 'src/start/screen/state.js', 'src/start/screen/view.js',
@@ -30,6 +34,7 @@ const SURFACE = [
   'src/start/start.js', 'src/start/started.js',
   'src/server/listen-status.js', 'src/server/listener-lines.js', 'src/server/token.js',
   'src/ports/owner-ports.js', 'src/kinds/kubernetes/routes.js',
+  'src/cli/doctor.js', 'src/cli/validate.js', 'src/kinds/engines/doctor.js',
 ];
 
 // What these files still write themselves, by reason. This list may only shrink.
@@ -95,7 +100,7 @@ test('every text of the files of the surface comes from src/texts/, but for thos
     }
   }
   const listed = Object.values(NOT_IN_THE_LIST).flat().map(key);
-  assert.deepEqual([...found].filter((one) => !listed.includes(one)), [], 'write the text in src/texts/status.js or src/texts/screen.js');
+  assert.deepEqual([...found].filter((one) => !listed.includes(one)), [], 'write the text in a list of src/texts/');
   assert.deepEqual(listed.filter((one) => !found.has(one)), [], 'take the text out of the list above');
   assert.equal(listed.length, CEILING);
 });
@@ -129,7 +134,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -144,7 +149,9 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, TEXTS]) assert.ok(Object.isFrozen(list));
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, TEXTS]) {
+    assert.ok(Object.isFrozen(list));
+  }
 });
 
 // What the word test cannot see, on the list alone.
@@ -172,7 +179,17 @@ test('the form check finds each broken form, and passes a good text', () => {
 });
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
-  for (const [name, text] of Object.entries({ ...STATUS_TEXTS, ...SCREEN_TEXTS })) assert.deepEqual(formProblems(text), [], name);
+  const lists = {
+    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS,
+  };
+  for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
+});
+
+// The help is a long text: it has sentences, capitals and full stops. Only its holes are checked.
+test('every entry of the help has only holes between braces', () => {
+  for (const [name, text] of Object.entries(HELP_TEXTS)) {
+    assert.deepEqual(formProblems(text).filter((problem) => problem === 'a brace that is no hole'), [], name);
+  }
 });
 
 test('a title or a heading of the screen may start with a capital, and follows the other forms', () => {
@@ -191,6 +208,8 @@ test('the fixed lines stay as scripts read them, and the word test leaves out th
     leaveRunning: 'Leave this running. Ctrl-C closes every connection.',
     connectHint: 'Connect your agent (once): {command}',
     stopSigterm: 'terminated',
+    targetsOk: '{ok} of {total} targets OK',
+    portForwardsOk: '; {ok} of {total} port forwards OK',
   });
   assert.deepEqual(FIXED_LINES.map(({ text }) => text), [FIXED_TEXTS.webLine]);
 });
@@ -206,6 +225,12 @@ test('sayText fills the holes and takes the word for one or for many', () => {
   assert.equal(sayText('checkTimedOut', { n: '1' }), 'the check timed out after 1 second', 'a value that is a text');
   assert.equal(sayText('reconnectOff'), 'reconnect is off: the control socket could not be opened');
   assert.equal(sayText('webStopped'), 'WARN the web page stopped');
+});
+
+// Scripts read the last line of doctor and validate, so it says targets also for one.
+test('the count of the OK targets stays as it was, for one too', () => {
+  assert.equal(sayText('targetsOk', { ok: 1, total: 1 }), '1 of 1 targets OK');
+  assert.equal(sayText('portForwardsOk', { ok: 1, total: 1 }), '; 1 of 1 port forwards OK');
 });
 
 test('sayText leaves braces of a value as they are', () => {

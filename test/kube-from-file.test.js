@@ -181,7 +181,7 @@ test('open keeps whether the protected files were unknown, and record adds the t
   const target = {
     kind: 'kubernetes', name: 'lab', kubeconfig, proxyPort, tunnel: null, manifestRoots: [], description: '', allow: [],
   };
-  const opened = await kubernetesKind.open(target, { sessionDir, env: openEnv, secretFilesProblem: 'cannot read /x.json to protect the files it names' });
+  const opened = await kubernetesKind.open(target, { sessionDir, env: openEnv, secretFilesProblem: 'could not read "/x.json" to protect the files it names' });
   try {
     assert.equal(opened.ok, true);
     assert.equal(opened.extras.secretFilesProblem, true);

@@ -5,7 +5,7 @@ import { secretSources } from '../src/secrets/secret-sources.js';
 const CF = 'CLOUDFLARE_API_TOKEN';
 const JIRA = 'JIRA_TOKEN';
 const LOCKED = 'the store is locked';
-const DAMAGED = `${CF}: the remembered value cannot be read; replace it with ksproxy secrets set ${CF}`;
+const DAMAGED = `${CF}: could not read the remembered value; replace it with ksproxy secrets set ${CF}`;
 const notSet = (name) => ({ error: `${name} is not set` });
 const unasked = (name) => ({ error: `${name} is not set`, unasked: true });
 const VALUES = ['cf-from-env-1111', 'cf-from-cmd-2222', 'cf-from-store-3333', 'cf-typed-4444', 'jira-typed-5555'];

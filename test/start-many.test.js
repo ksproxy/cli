@@ -285,7 +285,7 @@ test('the usage names the forms of start with a list of projects, with every pro
   const proc = fakeProcess();
   assert.equal(await main(['--help'], {}, { process: proc }), 0);
   assert.ok(proc.stdout.text.includes([
-    'pick targets, open them, stay in the foreground',
+    'choose targets, open them, stay in the foreground',
     '  start ... --project a,b                   run several projects in one start',
     '  start ... --all-projects                  run every project in one start',
     `  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{time} {status} {name} {command}', or json`,
@@ -851,7 +851,7 @@ test('--all-projects: an inventory of a running project that is not JSON stops n
   const skippedOf = () => linesOf(fs.readFileSync(path.join(stateOf(w, 'shop'), 'logs', 'audit.log'), 'utf8')).map((line) => JSON.parse(line))
     .filter((entry) => entry.event === 'target_skipped').map((entry) => `${entry.target} ${entry.message}`).slice(-2);
   const names = () => JSON.parse(fs.readFileSync(sessionFileOf(w, 'shop'), 'utf8')).targets.map((t) => t.name);
-  const protects = [`lab cannot read ${file} to check its ports`, `infra cannot read ${file} to protect the files it names`];
+  const protects = [`lab could not read "${file}" to check its ports`, `infra could not read "${file}" to protect the files it names`];
   const run = startRun(['--all-projects', '--all'], w);
   await entryLine(run);
   assert.deepEqual(linesWith(run, 'ops'), [skipped('ops')]);

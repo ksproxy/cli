@@ -426,8 +426,8 @@ test('B1: links are judged the same way through the Data spelling', { skip: proc
 
 test('B1: the home folder and ksproxy folders given in the Data spelling are refused', () => {
   const home = path.join(base, 'home');
-  assert.equal(localFolderProblem(`${D}${home}`, env, [], 'darwin'), `folder is too broad: pick a project folder, not ${D}${home}`);
-  assert.equal(localFolderProblem(`${D}${base}`, env, [], 'darwin'), `folder is too broad: pick a project folder, not ${D}${base}`);
+  assert.equal(localFolderProblem(`${D}${home}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not ${D}${home}`);
+  assert.equal(localFolderProblem(`${D}${base}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not ${D}${base}`);
   assert.equal(localFolderProblem(`${D}${state}`, env, [], 'darwin'), "folder overlaps ksproxy's own files");
   assert.equal(localFolderProblem(`${D}${cfg}/x`, env, [], 'darwin'), "folder overlaps ksproxy's own files");
   assert.equal(localFolderProblem(`${D}${home}`, env, [], 'linux'), null);

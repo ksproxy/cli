@@ -152,7 +152,7 @@ test('check local reports the same folder refusals as start', async () => {
     point(home);
     r = await cli(['check', 'local', 'infra', 'ls'], env);
     assert.equal(r.code, 1);
-    assert.equal(r.stdout, `DENIED: folder is too broad: pick a project folder, not ${home}\n`);
+    assert.equal(r.stdout, `DENIED: folder is too broad: choose a project folder, not ${home}\n`);
   } finally {
     if (saved === undefined) delete process.env.HOME;
     else process.env.HOME = saved;

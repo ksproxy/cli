@@ -109,7 +109,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
   assert.deepEqual(brief(withoutOldFields(proc.stdout.text)), [
-    `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
+    `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
     `-- leftovers OK stopped 1 program that an earlier run left: fake-kubectl.js (pid ${left.proxyPid})`,
     'kube lab OK server v1.31.2',

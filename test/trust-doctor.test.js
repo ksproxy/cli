@@ -90,8 +90,8 @@ test('doctor trusts the files of every project and of the flag once, says so in 
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.err, '');
   assert.deepEqual(brief(r.out), [
-    `-- shop inventory OK loaded ${shop}`,
-    `-- ops inventory OK loaded ${ops}`,
+    `-- shop inventory OK loaded "${shop}"`,
+    `-- ops inventory OK loaded "${ops}"`,
     '-- shop session OK no session is running',
     '-- ops session OK no session is running',
     `-- extra CAs OK ${[trustText('shared CA', files.shared), trustText('shop CA', files.shop), trustText('flag CA', files.flag)].join('; ')}`,
@@ -117,7 +117,7 @@ test('a system store that cannot be read is the FAIL line of the extra CAs, and 
   const r = await runDoctor(['--extra-ca-file', file], w, { tlsModule: fake });
   assert.equal(r.code, 1);
   assert.deepEqual(brief(r.out), [
-    `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
+    `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
     "-- extra CAs FAIL the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: the trust store could not be opened",
     '0 of 0 targets OK',
@@ -132,9 +132,9 @@ test('a bad extra CA file is a FAIL line of doctor, and then no target is checke
   const r = await runDoctor(['--extra-ca-file', missing], w, { tlsModule: fake });
   assert.equal(r.code, 1);
   assert.deepEqual(brief(r.out), [
-    `-- inventory OK loaded ${path.join(w.env[CONFIG_KEY], 'inventory.json')}`,
+    `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
-    `-- extra CAs FAIL extra CA file ${missing}: cannot be read`,
+    `-- extra CAs FAIL extra CA file ${missing}: could not be read`,
     '0 of 0 targets OK',
   ]);
   assert.deepEqual(fake.sets, []);

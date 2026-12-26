@@ -136,15 +136,15 @@ test('elasticsearch: a refused credential gives the status and says authenticati
   const service = await httpService(json(401, { error: `bad ${USER} ${SECRET} ${b64(`${USER}:${SECRET}`)}` }));
   const opened = openedOf(elasticsearch, esTarget(service.url), {}, ES_SECRETS);
   // A 401 is a login that failed; a 403 refuses the request, whoever refused it: the role, a proxy or an access policy.
-  for (const [status, why] of [[401, 'authentication failed'], [403, 'not allowed']]) {
+  for (const [status, why] of [[401, 'authentication failed'], [403, 'refused']]) {
     service.seen.length = 0;
     const again = await httpService(json(status, `denied ${SECRET}`));
     const answer = await elasticsearch.doctor(openedOf(elasticsearch, esTarget(again.url), {}, ES_SECRETS), ctxOf({}, ES_SECRETS));
     assert.deepEqual(answer, { ok: false, detail: `HTTP ${status} from GET /_cluster/health: ${why}` });
     noLeak(answer);
   }
-  // Without a credential the same: a 403 is not allowed, a 401 asks for a login.
-  for (const [status, why] of [[401, 'authentication failed'], [403, 'not allowed']]) {
+  // Without a credential the same: a 403 is refused, a 401 asks for a login.
+  for (const [status, why] of [[401, 'authentication failed'], [403, 'refused']]) {
     const bare = await httpService(json(status, 'denied'));
     const target = validateInventory({ elasticsearch: [{ name: 'e', url: bare.url }] }).elasticsearch[0];
     const answer = await elasticsearch.doctor(openedOf(elasticsearch, target, {}, {}), ctxOf({}, {}));
@@ -219,7 +219,7 @@ test('rabbitmq: a refused login, a wrong answer, a host that is down and a time-
   noLeak(answer);
   const forbidden = await httpService(json(403, { error: 'access_refused' }));
   const notAllowed = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(forbidden.url), {}, secrets), ctxOf({}, secrets));
-  assert.deepEqual(notAllowed, { ok: false, detail: 'HTTP 403 from GET /api/whoami: not allowed' });
+  assert.deepEqual(notAllowed, { ok: false, detail: 'HTTP 403 from GET /api/whoami: refused' });
   for (const body of [{ name: '' }, { name: 7 }, {}, 'null']) {
     const service = await httpService(json(200, body));
     const odd = await rabbitmq.doctor(openedOf(rabbitmq, mqTarget(service.url), {}, secrets), ctxOf({}, secrets));

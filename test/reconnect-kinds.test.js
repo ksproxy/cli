@@ -143,7 +143,7 @@ test('kubernetes: a port that another project took meanwhile skips the target at
   fs.mkdirSync(projects);
   fs.writeFileSync(path.join(projects, 'shop.json'), 'not json');
   assert.deepEqual(await reconnect(w, 'lab'), {
-    messages: [{ line: `kube lab SKIPPED cannot read ${path.join(projects, 'shop.json')} to check its ports` }], result: { end: 1 },
+    messages: [{ line: `kube lab SKIPPED could not read "${path.join(projects, 'shop.json')}" to check its ports` }], result: { end: 1 },
   });
   assert.equal(proxyPid(w), null);
 
@@ -560,7 +560,7 @@ test('kubernetes with fileRoots: an inventory file that could not be read when s
   fs.writeFileSync(bad, 'not json');
   const run = begin(w);
   await readyAll(run, w);
-  assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', `lab cluster +cannot read ${bad.replace(/[.]/g, '\\.')} to check its ports`));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', `lab cluster +could not read "${bad.replace(/[.]/g, '\\.')}" to check its ports`));
   assert.equal(recordOf(w, 'lab'), undefined);
 
   // The owner fixes the file and connects lab again: it opens, but the protected files are still the ones of the begin.

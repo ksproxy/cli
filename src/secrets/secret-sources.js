@@ -80,7 +80,7 @@ function fromFile(file) {
     // Room for a line end of two bytes, as for a command.
     bytes = readLimitedFile(file, { maxBytes: SECRET_MAX_BYTES + 2 });
   } catch (err) {
-    return { error: err instanceof FileProblem ? `the file ${err.message}` : `the file cannot be read (${err.code})` };
+    return { error: err instanceof FileProblem ? `the file ${err.message}` : `could not read the file (${err.code})` };
   }
   return usable(bytes, 'file', 'the file');
 }
@@ -156,7 +156,7 @@ export function secretSources({
     if (stored.missing) return whole ? { missing: true } : fromQuestion(name, about);
     // ksproxy writes a secret to the store only as a text that is not empty: anything else is damaged.
     if (typeof stored.value !== 'string' || stored.value === '') {
-      return { error: `${name}: the remembered value cannot be read; replace it with ksproxy secrets set ${name}` };
+      return { error: `${name}: could not read the remembered value; replace it with ksproxy secrets set ${name}` };
     }
     // The date is kept beside the result, never in it: origins gives it, lookup does not.
     item.since = typeof stored.written === 'string' ? stored.written : null;

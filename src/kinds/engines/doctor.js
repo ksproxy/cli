@@ -1,5 +1,6 @@
 import { clip } from '../../cli/text.js';
 import { hideSecrets } from './http.js';
+import { sayText } from '../../texts/say.js';
 
 // The answers of the doctor checks of the brokered kinds, kept in one place: how a result of an engine becomes
 // { ok, detail }. A detail is short, plain, free of control characters, and never holds a secret value or a hidden form.
@@ -27,20 +28,20 @@ const answer = (hidden) => (ok, text) => ({ ok, detail: shown(text, hidden) });
 
 // The short reason a failure text gives, or null: authentication first, then a refused connection, then any other.
 export function reasonOf(text) {
-  if (AUTH_REFUSED.test(text)) return 'authentication failed';
-  if (CONNECT_REFUSED.test(text)) return 'connection refused';
-  return CONNECT_FAILED.test(text) ? 'could not connect' : null;
+  if (AUTH_REFUSED.test(text)) return sayText('loginRefused');
+  if (CONNECT_REFUSED.test(text)) return sayText('serverRefused');
+  return CONNECT_FAILED.test(text) ? sayText('notConnected') : null;
 }
 
 // The answer of a call that was stopped: the time limit, or Ctrl-C.
-export const stopped = (signal) => (signal.aborted ? 'stopped' : 'timed out');
+export const stopped = (signal) => (signal.aborted ? sayText('checkStopped') : sayText('checkLate'));
 
 // Why an http check failed, by its status: a 401 is a login that failed or is missing; a 403 refuses the request, not
 // the login, and may come from the role of the user, a proxy or an access policy in front of the service, so it says no
 // more than that.
 function statusWhy(status) {
-  if (status === '401') return ': authentication failed';
-  if (status === '403') return ': not allowed';
+  if (status === '401') return sayText('httpLoginFailed');
+  if (status === '403') return sayText('httpRefused');
   return '';
 }
 
@@ -56,9 +57,9 @@ export function httpVerdict(result, {
   if (result.exitCode !== 0) {
     if (status === undefined) {
       const { reason } = result;
-      return say(false, typeof reason === 'string' && reason !== '' ? `could not connect: ${reason}` : 'could not connect');
+      return say(false, typeof reason === 'string' && reason !== '' ? sayText('notConnectedWhy', { why: reason }) : sayText('notConnected'));
     }
-    return say(false, `HTTP ${status} from ${request}${statusWhy(status)}`);
+    return say(false, sayText('httpStatus', { status, request, why: statusWhy(status) }));
   }
   let detail = null;
   try {
@@ -66,7 +67,7 @@ export function httpVerdict(result, {
   } catch {
     detail = null;
   }
-  return detail === null ? say(false, `HTTP ${status} from ${request}, but the answer was not as expected`) : say(true, detail);
+  return detail === null ? say(false, sayText('httpUnexpected', { status, request })) : say(true, detail);
 }
 
 // The answer of a check run through a client program. result is the result of runClient. name is the program's name.
@@ -76,21 +77,21 @@ export function clientVerdict(result, {
 }) {
   const say = answer(hidden);
   if (result.timedOut) return say(false, stopped(signal));
-  if (NOT_STARTED.test(result.stderr)) return say(false, `${name} could not be started`);
-  if (result.exitCode !== 0) return say(false, reasonOf(result.stderr) ?? `${name} exited with code ${result.exitCode}`);
+  if (NOT_STARTED.test(result.stderr)) return say(false, sayText('programNotStarted', { name }));
+  if (result.exitCode !== 0) return say(false, reasonOf(result.stderr) ?? sayText('programExit', { name, code: result.exitCode }));
   let detail = null;
   try {
     detail = describe(result.stdout);
   } catch {
     detail = null;
   }
-  return detail === null ? say(false, `${name} gave an answer that was not as expected`) : say(true, detail);
+  return detail === null ? say(false, sayText('programUnexpected', { name })) : say(true, detail);
 }
 
 // The answer of the redis check. result is the result of exchange.
 export function respVerdict(result, { hidden, signal }) {
   const say = answer(hidden);
   if (result.timedOut) return say(false, stopped(signal));
-  if (result.exitCode === 0) return result.stdout.trim() === 'PONG' ? say(true, 'PONG') : say(false, 'the server did not answer PONG');
-  return say(false, reasonOf(`${result.stderr} ${result.stdout}`) ?? 'the server answered with an error');
+  if (result.exitCode === 0) return result.stdout.trim() === 'PONG' ? say(true, 'PONG') : say(false, sayText('noPong'));
+  return say(false, reasonOf(`${result.stderr} ${result.stdout}`) ?? sayText('serverError'));
 }

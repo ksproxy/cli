@@ -8,6 +8,7 @@ import {
   NOT_HTTP, UNUSABLE, askJson, loginUrlProblem, resourceOf,
 } from '../kinds/mcp/oauth-http.js';
 import { FileProblem, readLimitedFile } from '../inventory/trust.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy secrets, ksproxy secrets set NAME [VALUE], ksproxy secrets set NAME --from-file PATH and ksproxy secrets
 // forget NAME: what the store remembers, for the owner's terminal only. It lists names, dates and a hint of each value (hintOf), never a token of a login and
@@ -19,7 +20,7 @@ import { FileProblem, readLimitedFile } from '../inventory/trust.js';
 // taken for the name. An error of --from-file names the path only when a file was opened there: else a secret may
 // have been given in place of the path, as --from-file "$TOKEN" does.
 
-export const SECRETS_USAGE = 'usage: ksproxy secrets [set NAME [VALUE | --from-file PATH] | forget NAME]; the store serves every project, so it takes no --project';
+export const SECRETS_USAGE = sayText('usageSecrets');
 export const NOTHING_REMEMBERED = 'nothing is remembered';
 export const NOTHING_CHANGED = 'nothing changed';
 export const TOO_LONG = 'the value is longer than 64 KiB; nothing changed';

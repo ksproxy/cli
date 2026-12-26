@@ -242,13 +242,13 @@ export function everySecretFile(inventory, inventories) {
       ...credentialFiles(inventory),
       ...otherSecretFiles(inventories),
     ].filter((file) => !isSecretRef(file)),
-    problem: inventories.unreadable === null ? null : `cannot read ${inventories.unreadable} to protect the files it names${reasonOf(inventories)}`,
+    problem: inventories.unreadable === null ? null : `could not read "${inventories.unreadable}" to protect the files it names${reasonOf(inventories)}`,
   };
 }
 
 // The refusal of a port that another file or live session names, ports what usedPorts gave.
 const usedText = (port, ports) => `port ${port} is also used by ${ports.used.get(port)}; give each project its own port`;
-const unreadableText = (ports) => `cannot read ${ports.unreadable} to check its ports${reasonOf(ports)}`;
+const unreadableText = (ports) => `could not read "${ports.unreadable}" to check its ports${reasonOf(ports)}`;
 
 // Why a target may not open because of its ports, or null. Only a kind that has ports is checked: when another file
 // could not be read every such target is refused, else one whose port another file or live session names.

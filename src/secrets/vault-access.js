@@ -18,7 +18,7 @@ export const LOCKED = 'the store is locked';
 export const LOCKED_NO_TERMINAL = 'the store is locked: no terminal to ask for the passphrase';
 export const LOCKED_UNREACHABLE = 'the store is locked: the keychain cannot be reached here';
 export const LOCKED_NO_KEY = 'the store is locked: the keychain does not hold its key';
-export const LOCKED_BAD_FILE = 'the store is locked: vault/key.json cannot be read';
+export const LOCKED_BAD_FILE = 'the store is locked: could not read "vault/key.json"';
 export const ASK_PASSPHRASE = 'passphrase of the ksproxy store (hidden): ';
 export const WRONG_PASSPHRASE = 'wrong passphrase';
 export const ASK_NEW_PASSPHRASE = 'new passphrase for the ksproxy store (hidden): ';
@@ -27,7 +27,7 @@ export const PASSPHRASES_DIFFER = 'the two passphrases differ';
 export const NEEDS_PASSPHRASE = 'the store needs a passphrase';
 export const STORE_NOT_MADE = 'the store cannot be made: vault/key.json cannot be written';
 export const STORE_NOT_WRITTEN = 'the store cannot be written';
-export const STORE_NOT_READ = 'the store cannot be read';
+export const STORE_NOT_READ = 'could not read the store';
 
 // The numbers of scrypt for a new store. They are written in key.json, so that they can be raised later.
 export const SCRYPT = { N: 2 ** 17, r: 8, p: 1 };
@@ -318,10 +318,10 @@ export function vaultAccess({
         // The folder or the file that the file system does not let it read is no damaged value.
         if (!(err instanceof VaultError)) return fileSystemError(err, STORE_NOT_READ);
         if (err.message === UNREADABLE) return { error: STORE_NOT_READ };
-        if (type === 'secret') return { error: `${name}: the remembered value cannot be read; replace it with ksproxy secrets set ${name}` };
+        if (type === 'secret') return { error: `${name}: could not read the remembered value; replace it with ksproxy secrets set ${name}` };
         // A damaged login is no login: damaged tells it from an error of the store, and the next login replaces it.
         if (type === 'login') return { error: `the remembered login of ${name} cannot be read; the next login replaces it`, damaged: true };
-        return { error: `${name}: the remembered value cannot be read` };
+        return { error: `${name}: could not read the remembered value` };
       }
     },
     async write(type, name, value) {

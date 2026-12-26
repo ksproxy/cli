@@ -207,7 +207,7 @@ export function versionProblem(result, { remote, signal }) {
   if (result.exitCode !== 0) return failureText(result, 'sqlite3 --version');
   const found = versionOf(result.stdout);
   if (found !== null && newEnough(found)) return null;
-  return `sqlite3 3.37 or later is needed for -safe (found ${found === null ? 'no version' : found.text})`;
+  return `-safe needs sqlite3 3.37 or later (found ${found === null ? 'no version' : found.text})`;
 }
 
 // One run of sqlite3 with input on its standard input: on the server through tunnel.run when the entry has a tunnel,

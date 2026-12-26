@@ -484,5 +484,5 @@ test('the usage lists the command after the list line', TIMEOUT, async () => {
   const r = await cli(['--help'], {});
   const lines = r.stdout.split('\n');
   const at = lines.findIndex((line) => line.startsWith('  list '));
-  assert.equal(lines[at + 1], `  reconnect [--project NAME] TARGET${' '.repeat(44 - '  reconnect [--project NAME] TARGET'.length)}connect one target of the running start again`);
+  assert.equal(lines[at + 1], `  reconnect [--project NAME] TARGET${' '.repeat(44 - '  reconnect [--project NAME] TARGET'.length)}connect one target of the running session again`);
 });
