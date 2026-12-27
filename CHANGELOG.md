@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-27
+
 ### Changed
 
 - Internal: the source files under `src/` are now grouped in folders. There is no change in behaviour.
@@ -746,6 +748,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.33.0]: https://github.com/ksproxy/cli/releases/tag/v0.33.0
 [0.32.0]: https://github.com/ksproxy/cli/releases/tag/v0.32.0
 [0.31.1]: https://github.com/ksproxy/cli/releases/tag/v0.31.1
 [0.31.0]: https://github.com/ksproxy/cli/releases/tag/v0.31.0
