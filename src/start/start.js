@@ -229,17 +229,17 @@ export async function chooseTargets(inventory, options, proc, pick) {
   // One group per kind that has targets, and one for the ports of the owner, last, when the inventory has one: never
   // the address of a port, only its name and description.
   const groups = kinds.filter((kind) => inventory[kind.key].length > 0).map((kind) => ({
-    key: kind.key, list: inventory[kind.key], noun: kind.countNoun, title: `Which ${kind.key} targets?`,
+    key: kind.key, list: inventory[kind.key], noun: kind.countNoun, title: sayText('pickerTargets', { kind: kind.key }),
   }));
   if (owners.length > 0) {
     groups.push({
-      key: FORWARD_KEY, list: owners, noun: 'port(s)', title: 'Which ports for yourself?',
+      key: FORWARD_KEY, list: owners, noun: 'port', title: sayText('pickerPorts'),
     });
   }
-  const items = groups.map((group) => ({ key: group.key, label: group.key, hint: `${group.list.length} ${group.noun}` }));
+  const items = groups.map((group) => ({ key: group.key, label: group.key, hint: sayText('pickerCount', { n: group.list.length, noun: group.noun }) }));
   let chosenGroups = groups;
   if (groups.length > 1) {
-    const picked = await pick({ title: 'Which kinds of proxy?', items });
+    const picked = await pick({ title: sayText('pickerKinds'), items });
     if (picked === null) return NOTHING(kinds);
     chosenGroups = picked.map((i) => groups[i]);
   }

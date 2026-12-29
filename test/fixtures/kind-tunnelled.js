@@ -76,7 +76,7 @@ export function tunnelledKind(key, label, { listener = false, close = true } = {
     label,
     word: key,
     noun: `${key} target`,
-    countNoun: `${key} target(s)`,
+    countNoun: `${key} target`,
     validate(entry, where, ctx) {
       return { ...vault.validate(entry, where, ctx), kind: key };
     },

@@ -599,7 +599,7 @@ export default {
   glyph: ICONS.mcp,
   word: 'mcp',
   noun: 'MCP server',
-  countNoun: 'MCP server(s)',
+  countNoun: 'MCP server',
   brokered: true,
   closeLimit: 'mcpCloseMs',
   closeMs: 10000,

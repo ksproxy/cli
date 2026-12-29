@@ -31,7 +31,7 @@ export const TEXTS = Object.freeze({
   listAndFlag: (flag) => sayText('exposeListAndFlag', { flag }),
   nothingSelected: sayText('nothingChosen'),
   noInventory: sayText('noInventory'),
-  nothing: sayText('exposeNothingAnywhere'),
+  nothing: sayText('nothingAnywhere'),
   counts: (name, text) => `${LISTEN}${name}: ${text}`,
   notRunning: (name) => sayText('exposeNotRunning', { listen: LISTEN, name }),
   cannotListen: (message) => sayText('exposeCannotListen', { listen: LISTEN, message }),

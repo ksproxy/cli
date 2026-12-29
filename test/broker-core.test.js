@@ -33,7 +33,7 @@ const probe = {
   label: 'prb',
   word: 'probe',
   noun: 'probe target',
-  countNoun: 'probe target(s)',
+  countNoun: 'probe target',
   brokered: true,
   decide(target, input) {
     const tokens = tokenizeSshCommand(input);

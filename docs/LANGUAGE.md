@@ -23,7 +23,7 @@ A message is a short text. It is an error, a refusal, a warning, a note, a quest
 
 1. **Small first letter.** Names keep their own spelling: `PostgreSQL`, `MCP`, `KSPROXY_SSH`.
 2. **No full stop** at the end of a message of one sentence.
-3. **Quotes and commands.** Put a value in `"double quotes"`, and a name that stands inside a sentence; a label in front of a line stays bare, and so does a phrase that names a thing, such as `the tunnel of web1`. In a text printed to a terminal, a command or a word to type stands bare, ready to copy. Backticks are for the agent guide, tool descriptions, help pages and documents.
+3. **Quotes and commands.** Put a value in `"double quotes"` (the name of a secret stands bare, like in the fixed line `remembered NAME, …`), and a name that stands inside a sentence; a label in front of a line stays bare, and so does a phrase that names a thing, such as `the tunnel of web1`. In a text printed to a terminal, a command or a word to type stands bare, ready to copy. Backticks are for the agent guide, tool descriptions, help pages and documents.
 4. **Joins.** Put `;` between a reason and its fix, and `:` between what and why. Do not use a long dash.
 5. **Full words.** Write `cannot` and `does not`, with no contractions.
 6. **Plurals.** Write `1 rule`, `2 rules` and `0 rules`, never `rule(s)`.
@@ -200,9 +200,9 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
-| lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
+| lines that scripts wait for | `Leave this running. Ctrl-C closes every port.` of `ksproxy portforward`; `remembered NAME, …`, `secret NAME, …, remembered …` and the hidden questions of `ksproxy secrets` and of the store; `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
-| two `error` texts of the web page's HTTP API, which a program receives | `not allowed`, `no such target in this start` |
+| two `error` texts of the web page's HTTP API, which a program receives, the second also as a running start answers it | `not allowed`, `no such target in this start` |
 | a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
 | an answer in its own form | what ksproxy shows as that program does, such as `(nil)` of redis |
@@ -241,12 +241,12 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
-| `CLI_TEXTS` | `src/texts/cli.js` | the errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template` and of the flags of commands |
+| `CLI_TEXTS`, `CLI_LABELS` | `src/texts/cli.js` | the errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template`, `secrets`, `portforward`, `reconnect`, the store and the pickers, and of the flags of commands; `CLI_LABELS` holds the titles of the pickers, which start with a capital |
 | `COMMANDS` | `src/web/page/commands.js` | the Commands screen of the web page; its sentences are a long text |
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors and outputs of `ksproxy secrets`, `portforward` and `reconnect` and the questions of which targets; the errors of an inventory, of its values and of its rules; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of an inventory, of its values and of its rules; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
@@ -312,7 +312,7 @@ Also the `denied` count in the summary of a session.
 | `Web page: <address>   (only on this machine, ends with this start)`, the whole line | scripts wait for it |
 | `q quit` | the word beside the key `q` on the keys bar of the screen |
 | `Settings`, the title of a panel of the web page | the owner keeps this name; it shows the fields of a target |
-| `not allowed` in `src/web/server.js`, `no such target in this start` in `src/web/tester-route.js` | `error` texts of the HTTP API, which a program receives; only that text in that file |
+| `not allowed` in `src/web/server.js`, `no such target in this start` in `src/web/tester-route.js` and in `src/rules/rule-tester.js` | `error` texts of the HTTP API, which a program receives; only that text in that file |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

@@ -258,11 +258,11 @@ test('on a terminal the three kinds are offered, in the order ssh, kubernetes, l
   proc.stdin.isTTY = true;
   const run = launch(world, {}, { process: proc, checkbox });
   await ready(run);
-  assert.deepEqual(asked.map((a) => a.title), ['Which kinds of proxy?', 'Which local targets?']);
+  assert.deepEqual(asked.map((a) => a.title), ['Which kinds of target?', 'Which local targets?']);
   assert.deepEqual(asked[0].items, [
-    { key: 'ssh', label: 'ssh', hint: '1 server(s)' },
-    { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster(s)' },
-    { key: 'local', label: 'local', hint: '2 folder(s)' },
+    { key: 'ssh', label: 'ssh', hint: '1 server' },
+    { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster' },
+    { key: 'local', label: 'local', hint: '2 folders' },
   ]);
   assert.deepEqual(asked[1].items, [
     { label: 'infra', hint: 'a repo' },

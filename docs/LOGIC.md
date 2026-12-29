@@ -1417,7 +1417,7 @@ This diagram shows a stop while a reconnect runs.
 
 ```mermaid
 flowchart TD
-    S1["a stop is asked while a reconnect runs: requestStop fires every stop signal, the one of the open of the reconnect too"] --> S2["cleanup, diagram 3b: the control server is closed first. The command of the reconnect gets a closed connection<br/>and says the running start stopped before the reconnect ended. A new request finds nothing listening"]
+    S1["a stop is asked while a reconnect runs: requestStop fires every stop signal, the one of the open of the reconnect too"] --> S2["cleanup, diagram 3b: the control server is closed first. The command of the reconnect gets a closed connection<br/>and says the session stopped before the reconnect was done. A new request finds nothing listening"]
     S2 --> S2b["the health round, then the call service, as at every stop: no new call is taken,<br/>and every call in flight, on any target, is ended by the stop, session stopped"]
     S2b --> S3["cleanup waits for every reconnect in reconnects, at most reconnectStopMs, 30 s"]
     S3 --> S4{"where is the reconnect?"}
@@ -2541,7 +2541,7 @@ flowchart TD
 
 ## src/texts/cli.js
 
-The errors and outputs of the commands, in the frozen list `CLI_TEXTS`: what `src/cli/cli.js`, `ksproxy expose` (`src/cli/expose-cli.js`, `src/server/expose.js`, `src/server/listener-lines.js`), `ksproxy token`, `--log-format` and the target flags of `start` print. A brace that a text shows, such as that of a `--log-format` field, is a value of the call.
+The errors and outputs of the commands, in the frozen list `CLI_TEXTS`, and the titles of the pickers, which start with a capital, in `CLI_LABELS`: what `src/cli/cli.js`, `ksproxy expose` (`src/cli/expose-cli.js`, `src/server/expose.js`, `src/server/listener-lines.js`), `ksproxy token`, `--log-format`, the target flags of `start`, `ksproxy secrets`, the store, `ksproxy portforward`, `ksproxy reconnect` and the pickers print. A brace that a text shows, such as that of a `--log-format` field, is a value of the call. The name of a secret stands bare. The lines and hidden questions of the store that scripts read stand in `FIXED_TEXTS`.
 
 ```mermaid
 flowchart LR
@@ -2549,6 +2549,8 @@ flowchart LR
     T --> C["the usage errors and outputs of src/cli/cli.js"]
     T --> E["expose: its command line, its list and its start"]
     T --> O["token lines, --log-format errors, target flags of start"]
+    T --> P["secrets, the store, portforward, reconnect and the pickers"]
+    L["CLI_LABELS"] --> T
 ```
 
 ## src/texts/doctor.js
@@ -5211,7 +5213,7 @@ flowchart TD
 
 ## src/kinds/ssh/index.js
 
-The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server(s)`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
+The ssh kind as a plain object: key `ssh`, flag `ssh`, log label `ssh`, word `ssh` in `REFUSED (ssh NAME)`, noun `ssh server`, count noun `server`, and the tool `ssh_exec` with its argument names `server` and `command` and its definition for `tools/list`. The mechanics are in `src/kinds/ssh/master.js`.
 
 `SSH_CONNECTION_KEYS` are the fields of the connection to a server, `host`, `identityFile`, `options`, `jumps` and `passwordEnv`: an ssh target has them, and so has a new server of a port forward (`src/ports/portforward.js`). `sshConnection` checks them for both, so each field has the same check and the same message in both. `SSH_KEYS` are every key of an ssh target: `name`, the connection fields, `init`, `description`, `allow`, `block` and `review`. The kind also holds `sample` (the entry written by `ksproxy init`), `validate` (the checks of one ssh entry, below, with `sshConnection`, the private `checkJumps` and `checkInit`, and the exported `checkPasswordEnv`, which the tunnel of a service target and of a cluster use too), `secrets` (the variable of `passwordEnv`, below, and the reference of a key file from a source), `passwordWay` (the target itself with the field, else null, for the memory of the logins of `start`), and for a call `decide` (the function `decideSsh`), `wordsNotForReview`, `command`, `state` and `checkExtra`, `ruleWarnings` for `ksproxy start` and `ksproxy check`, and for a session `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit`, `record`, `sessionFiles`, `downMessage` and `backMessage`, each drawn below. The private `sentText` gives the text on the ssh command line for `command` and `checkExtra`; the private `commandRefusal` serves `decideSsh`, `sshRuleWarning`, `blockRuleWarning`, `writesNotPlain` and `patternWords` serve `ruleWarnings`, and `rulesMayName` and `ruleIsPlain` serve `agentSection` and `sshRuleWarning`. Everything about the field `init` but these hooks is in `src/kinds/ssh/init.js`; every hook reads `init` of a target with `usableInit`, but `record`, which copies the checked list of the inventory, and `agentSection`, which only asks whether it is there.
 
@@ -5760,7 +5762,7 @@ The text of a check that did not run reads `init did not run the check command; 
 
 ## src/kinds/kubernetes/index.js
 
-The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster(s)`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
+The Kubernetes kind as a plain object: key `kubernetes`, flag `kube`, log label `kube`, word `kube`, noun `cluster`, count noun `cluster`, and the tool `kubectl` with the argument names `cluster` and `args` (an array) and its definition. The mechanics are in `src/kinds/kubernetes/cluster.js`.
 
 `KUBE_CONNECTION_KEYS` are the fields of the connection to a cluster, `kubeconfig` and `tunnel`: a kubernetes target has them, and so has a new cluster of a port forward (`src/ports/portforward.js`). `kubeConnection` checks them for both, so each field has the same check and the same message in both; `TUNNEL_KEYS` are the keys of a tunnel and `REMOTE_RE` the form of its `remote`. `KUBE_KEYS` are every key of a kubernetes target: `name`, `kubeconfig`, `proxyPort`, `tunnel`, `manifestRoots`, `description`, `allow`, `block` and `review`. The kind also holds `sample` and `validate` (the checks of one cluster entry, below), `secrets` (the references of a kubeconfig and of a key file of its tunnel from a source, and the `passwordEnv` of its tunnel, the saved password of the login of that ssh, below) and `passwordWay` (that tunnel named by the target, for the memory of the logins of `start`). It takes `seenPorts` from the context, so a port is unique across the whole inventory. For a call it holds `decide` (the function `decideKube`), `ruleWarnings` (the function of that name), `notForReview`, `command`, `state` and `scrubText`, `forCheck` gives `ksproxy check` the target as a session records it, and `secretFiles` gives the kubeconfig of every cluster entry and the `identityFile` of its tunnel when it has one, which `secretFilesOf` hands to `ksproxy check` and to `start` for local targets; for another inventory file, its entries include the new clusters of its port forwards (`entriesOf` of `src/inventory/projects.js`). For a session it holds `reapStale`, `prepare`, `openingMessage`, `open`, `close` with `closeLimit` and `onCloseTimeout`, `record`, `sessionFiles`, `downMessage` and `backMessage`. `filesOf` is private to this file: the fields that a target with `fileRoots` adds to its record.
 
@@ -6030,7 +6032,7 @@ flowchart TD
 
 ## src/kinds/local/index.js
 
-The local kind as a plain object: key `local`, flag `local`, log label `loc`, word `local`, noun `local target`, count noun `folder(s)`, and the tool `local_exec` with the argument names `target` and `command` and its definition. The mechanics are in `src/kinds/local/folder.js`.
+The local kind as a plain object: key `local`, flag `local`, log label `loc`, word `local`, noun `local target`, count noun `folder`, and the tool `local_exec` with the argument names `target` and `command` and its definition. The mechanics are in `src/kinds/local/folder.js`.
 
 While marking (`marked` of `src/rules/allowlist.js`), `decideLocal` gives a trace: `decideNamed` sees only the usable rules, so `usableIndex` turns the index of the allowing rule back into its index in `allow`; a refusal of characters keeps the marks of its word and character, a refusal of a rule check (`ruleProblem`, which works on filtered words) has `by` check and no marks, the `programs` list gives `by` programs, and a reader refusal the place of its control character. `wordPlaces` is `commandPlaces` of `src/rules/spans.js`.
 
@@ -9869,7 +9871,7 @@ flowchart TD
     A2 -->|"a word without a dash at its start"| A4["a name, the next word"]
     A2 -->|"another word with a dash"| A5{"its part before an equals sign is a flag of startFlags?"}
     A5 -->|"yes"| A6["ERROR: NOT_HERE of the flag"]
-    A5 -->|"no"| A7["ERROR: unknown option for portforward: WORD"]
+    A5 -->|"no"| A7["ERROR: unknown option for portforward: WORD quoted"]
     A2 -->|"none left"| A8{"all and names?"}
     A8 -->|"yes"| A9["ERROR: ALL_OR_NAMES"]
     A8 -->|"no"| A10{"names, and more than one project?"}
@@ -9916,7 +9918,7 @@ flowchart TD
     M5 --> M6{"what it gave?"}
     M6 -->|"an error"| M7["ERROR: that error, 1"]
     M6 -->|"no port, with --all-projects, not cancelled"| M8["the label and nothing to open: left out, then the next project"]
-    M6 -->|"no port, or cancelled"| M9["ERROR: the label and NONE_HERE without a port for yourself, else nothing selected, 1"]
+    M6 -->|"no port, or cancelled"| M9["ERROR: the label and NONE_HERE without a port for yourself, else nothing chosen, 1"]
     M6 -->|"ports"| M10{"any project with ports, once all are asked?"}
     M10 -->|"no"| M11["ERROR: NOTHING_ANYWHERE, 1"]
     M10 -->|"yes"| M12["handlers: SIGINT, SIGTERM, SIGHUP, an error of stdout or stderr, and onFatal ask the stop with a reason;<br/>the stop also stops the terminal once it is made, so a question in it, a passphrase or a question of ssh, ends"]
@@ -9937,19 +9939,19 @@ A write that throws marks its stream as closed and asks the stop with the reason
 
 | Text | Where |
 | --- | --- |
-| `ksproxy portforward needs a terminal: run it in one` | `NEEDS_TERMINAL`: its input is not a terminal, also with names or `--all`, exit 1 |
-| `--ssh is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards` | `NOT_HERE` of the flag, a usage error, exit 2 |
-| `unknown option for portforward: WORD` | another word with a dash, a usage error, exit 2 |
+| `ksproxy portforward needs a terminal; run it in one` | `NEEDS_TERMINAL`: its input is not a terminal, also with names or `--all`, exit 1 |
+| `--ssh is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards` | `NOT_HERE` of the flag, a usage error, exit 2 |
+| `unknown option for portforward: "WORD"` | another word with a dash, a usage error, exit 2 |
 | `give --all or the names of port forwards, not both` | `ALL_OR_NAMES`, a usage error, exit 2 |
 | `the names of port forwards belong to one project; use them with a single --project` | `NAMES_OF_ONE`, a usage error, exit 2 |
 | `nothing to open: no port forward has a localPort` | `NONE_HERE`, with the label of the project, exit 1 |
-| `nothing selected` | nothing picked, or the picker was left, exit 1 |
+| `nothing chosen` | nothing picked, or the picker was left, exit 1 |
 | `[ops] nothing to open: left out` | with `--all-projects`, a project without a port to open, the run goes on |
 | `no project has anything to open` | `NOTHING_ANYWHERE`, exit 1 |
 | `nothing could be opened` | `NOTHING_OPENED`: no port is open once all are tried, exit 1 |
 | `Leave this running. Ctrl-C closes every port.` | `LEAVE_RUNNING`, on stdout |
 | `SKIPPED port PORT could not be opened: EADDRINUSE` | `portInUse`: something holds the port already, or answers on it |
-| `DOWN its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again` | `PORT_GONE`, the DOWN text of every port |
+| `DOWN its route does not answer; if it stays down, stop with Ctrl-C and run ksproxy portforward again` | `PORT_GONE`, the DOWN text of every port |
 
 ## src/cli/reconnect-cli.js
 
@@ -9968,13 +9970,13 @@ flowchart TD
     F6 -->|"yes"| F7["PROBLEM: no session, a dash, run: ksproxy start, with --project NAME for a project"]
     F6 -->|"no"| F8["the holders are the sessions of the pool for which selects is true"]
     F8 --> F9{"how many holders?"}
-    F9 -->|"more than one"| F10["PROBLEM: NAME is in more than one running project, the names in the order of the pool with default for the default one, add --project NAME"]
+    F9 -->|"more than one"| F10["PROBLEM: NAME quoted, is in more than one running project, the names in the order of the pool with default for the default one; add --project NAME"]
     F9 -->|"one"| F11["OK: that session, its project and its environment"]
     F9 -->|"none"| F12{"one session in the pool, and its selected is not a list?"}
     F12 -->|"yes"| F13["PROBLEM: NO_REQUESTS"]
     F12 -->|"no"| F14{"named?"}
     F14 -->|"yes"| F15["PROBLEM: 'NAME' is not part of the running session"]
-    F14 -->|"no"| F16["PROBLEM: no running session has a target named NAME"]
+    F14 -->|"no"| F16["PROBLEM: no running session has a target named NAME quoted"]
 ```
 
 `selects` of a session and a name is true when `selected` is a list that holds an entry whose `name` is that name, or `forwards`, the list of the ports of the owner (name, description and state), does. `listsName` is that look at one list. A session file without `selected`, a `selected` that is not a list, and an entry that is not an object give false, so such a session holds nothing. The kind in an entry is not read.
@@ -10018,13 +10020,13 @@ flowchart TD
 | Text | Where |
 | --- | --- |
 | `usage: ksproxy reconnect [--project NAME] TARGET` | `RECONNECT_USAGE`, a usage error, exit 2, then the usage of ksproxy |
-| `no session — run: ksproxy start` or `ksproxy start --project NAME` | no live session, or none of the project asked for, exit 1 |
-| `TARGET is in more than one running project (default, ops): add --project NAME` | more than one session selects the name, exit 1 |
-| `no running session has a target named TARGET` | no session selects the name, without `--project`, exit 1 |
+| `no session is running; run ksproxy start to open one`, or with `ksproxy start --project NAME` | no live session, or none of the project asked for, exit 1 |
+| `"TARGET" is in more than one running project (default, ops); add --project NAME` | more than one session selects the name, exit 1 |
+| `no running session has a target named "TARGET"` | no session selects the name, without `--project`, exit 1 |
 | `"TARGET" is not part of the running session` | the project asked for does not select the name, exit 1 |
-| `the running start does not take reconnect requests: stop it and start it again` | `NO_REQUESTS`: the session file has no list `selected`, the socket path is too long, or nothing listens on the socket, exit 1 |
-| `the running start stopped before the reconnect ended` | `STOPPED`: the connection closed before the end, a line was not understood, or a login address was not accepted (`showLogin` gave false), exit 1 |
-| `waiting for the passphrase of the store in the terminal of start` | `WAITING`, on stderr, the request goes on |
+| `the running session does not take reconnect requests; stop it and run ksproxy start again` | `NO_REQUESTS`: the session file has no list `selected`, the socket path is too long, or nothing listens on the socket, exit 1 |
+| `the session stopped before the reconnect was done` | `STOPPED`: the connection closed before the end, a line was not understood, or a login address was not accepted (`showLogin` gave false), exit 1 |
+| `waiting for the passphrase of the store in the terminal of the session` | `WAITING`, on stderr, the request goes on |
 | `open this address in a browser to log in:`, the address, `waiting for the login in the browser` | `SHOW_LOGIN`, the href of the address of a `login` message, `WAIT_LOGIN`, on stderr, the request goes on |
 
 ## src/rules/review.js
@@ -10480,7 +10482,7 @@ flowchart TD
     L5 --> L6{"none?"}
     L6 -->|"yes"| L7["stdout: nothing is remembered, which counts secrets and logins together and no other type"]
     L6 -->|"no"| L8["stdout: one line for each: login PROJECT/TARGET with loginLine, or secret NAME, the hint or the size of the value (shownOf, see above) only when stdout is a terminal, then remembered YYYY-MM-DD, never more of a value.<br/>localDay: the day of written in the local time of the machine, not UTC"]
-    L7 --> L9["stderr: one line for each damaged file: a damaged entry: vault/FILE"]
+    L7 --> L9["stderr: one line for each damaged file: a damaged entry: vault/FILE quoted"]
     L8 --> L9
     L9 --> L10{"any damaged file?"}
     L10 -->|"yes"| L11["exit 1"]
@@ -10585,7 +10587,7 @@ flowchart TD
     NB -->|"yes"| N9
     NB -->|"no"| ND
     N9 --> ND["the rest, inside the lock when it was taken, which is released after it: readLogin again, because a start may have renewed or removed it, with the same errors as above"]
-    ND --> N10["damaged: the reason the remembered login cannot be read. Else tellServer of the value just read"]
+    ND --> N10["damaged: the reason the remembered login could not be read. Else tellServer of the value just read"]
     N10 --> N11{"a reason?"}
     N11 -->|"yes"| N12["stderr: the server was not told that the login is over: REASON"]
     N11 -->|"no"| N13["remove of the vault with login and the name, whatever the server answered"]
@@ -10601,7 +10603,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     V1["tellServer of the stored value and fetchImpl"] --> V2{"the token to send is a text of printable characters, TOKEN_TEXT: the refresh token, or the access token when the refresh token is null? A client id absent or a text?"}
-    V2 -->|"no, an empty text too"| V3["the reason: the remembered login cannot be read"]
+    V2 -->|"no, an empty text too"| V3["the reason: the remembered login could not be read"]
     V2 -->|"yes"| V4{"a revocation address?"}
     V4 -->|"none"| V5["the reason: it offers no revocation address"]
     V4 -->|"yes"| V6{"loginUrlProblem gives none?"}
@@ -10625,7 +10627,7 @@ stateDiagram-v2
     [*] --> Choosing
     Choosing --> Choosing : up moves the cursor up and wraps, stays 0 with no items
     Choosing --> Choosing : down moves the cursor down and wraps, stays 0 with no items
-    Choosing --> Choosing : space toggles the item under the cursor, selection kept sorted
+    Choosing --> Choosing : Space toggles the item under the cursor, selection kept sorted
     Choosing --> Choosing : a selects every item, or none when all are selected
     Choosing --> Choosing : any other key changes nothing
     Choosing --> Done : enter
@@ -12201,7 +12203,7 @@ flowchart TD
     C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
     C11 --> C12{"how many such kinds?"}
     C12 -->|"none"| C20
-    C12 -->|"more than one"| C13["picker: Which kinds of proxy?"]
+    C12 -->|"more than one"| C13["picker: Which kinds of target?"]
     C13 --> C14{"cancelled?"}
     C14 -->|"yes"| C15["NOTHING: OK, an empty selection of every kind"]
     C14 -->|"no"| C16["next chosen kind"]
@@ -12843,7 +12845,7 @@ flowchart TD
     C2 -->|"no"| C4{"several projects, or --all-projects also with one left, and stdin is not a terminal?"}
     C4 -->|"yes"| X1["ERROR: several projects need --all when not running in a terminal"]
     C4 -->|"no"| C5["next project, in the order given"]
-    C5 --> C6["chooseTargets of src/start/start.js with its inventory and the real process,<br/>through pick with the title after PREFIX, such as [shop] Which kinds of proxy?, noting a picker that was cancelled"]
+    C5 --> C6["chooseTargets of src/start/start.js with its inventory and the real process,<br/>through pick with the title after PREFIX, such as [shop] Which kinds of target?, noting a picker that was cancelled"]
     C6 --> C7{"an error? Only one project gets here without a terminal"}
     C7 -->|"yes"| X2["ERROR: its text, no targets chosen; without a terminal, use FLAGS or --all"]
     C7 -->|"no"| C9{"a name in some kind?"}
@@ -14793,7 +14795,7 @@ flowchart TD
     R8 -->|"yes, UNREADABLE: the file could not be opened, such as for its permissions or those of vault"| R10["ERROR: could not read the store"]
     R8 -->|"yes, any other text: a damaged file"| R11{"the type?"}
     R11 -->|"secret"| R7["ERROR: NAME: could not read the remembered value,<br/>replace it with ksproxy secrets set NAME"]
-    R11 -->|"login"| R12["ERROR with damaged: the remembered login of NAME cannot be read,<br/>the next login replaces it. A damaged login is no login, not an error of the store"]
+    R11 -->|"login"| R12["ERROR with damaged: the remembered login of NAME could not be read,<br/>the next login replaces it. A damaged login is no login, not an error of the store"]
     R11 -->|"any other"| R13["ERROR: NAME: could not read the remembered value"]
 ```
 

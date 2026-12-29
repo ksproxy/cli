@@ -250,7 +250,7 @@ export default {
   glyph: ICONS.sqlt,
   word: 'sqlite',
   noun: NOUN,
-  countNoun: 'sqlite target(s)',
+  countNoun: 'sqlite target',
   brokered: true,
   // The client runs on the last server of the route; the route only carries the run.
   tunnelRuns: true,

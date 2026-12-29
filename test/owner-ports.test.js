@@ -120,7 +120,7 @@ test('the selection: --all takes the ports of the owner, the flags none, startMa
   };
   const picked = await chooseTargets(inventory, {}, { stdin: { isTTY: true } }, pick);
   assert.deepEqual(asked, [
-    ['Which kinds of proxy?', ['postgres 1 postgres target(s)', 'portforward 2 port(s)']],
+    ['Which kinds of target?', ['postgres 1 postgres target', 'portforward 2 ports']],
     ['Which postgres targets?', [asked[1][1][0]]],
     ['Which ports for yourself?', ['admin-ui the admin page', 'jump-ui ']],
   ]);

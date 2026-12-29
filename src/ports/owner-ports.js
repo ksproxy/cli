@@ -54,7 +54,7 @@ export function withoutLocalPort(inventory, names) {
   const forwards = forwardsOf(inventory);
   const wrong = names.find((name) => !forwards.some((f) => f.name === name && f.localPort !== null));
   const plain = forwards.some((f) => f.name === wrong);
-  return plain ? `${FORWARD_KEY} "${wrong}" has no localPort, so it opens with the target that uses it` : null;
+  return plain ? sayText('forwardNoLocalPort', { section: FORWARD_KEY, name: wrong }) : null;
 }
 
 // The loopback addresses that are held at the port too, with no connection ever joined: so that no other program can

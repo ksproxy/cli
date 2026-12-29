@@ -9,25 +9,26 @@ import { ensureDir, rootStateDir, vaultDir } from '../inventory/paths.js';
 import {
   UNREADABLE, VaultError, isBase64, itemFile, listItems, readFileOfStore, readItem, removeItem, seal, unseal, writeItem,
 } from './vault.js';
+import { sayText } from '../texts/say.js';
 
 // Making and unlocking the store: its key comes from the keychain or from a passphrase, and is made or unlocked at most
 // once per vaultAccess. vault/key.json says which way. The passphrase, the key and anything made from them are never
 // shown, written in the clear, put in an error text or given to a program as an argument.
 
-export const LOCKED = 'the store is locked';
-export const LOCKED_NO_TERMINAL = 'the store is locked: no terminal to ask for the passphrase';
-export const LOCKED_UNREACHABLE = 'the store is locked: the keychain cannot be reached here';
-export const LOCKED_NO_KEY = 'the store is locked: the keychain does not hold its key';
-export const LOCKED_BAD_FILE = 'the store is locked: could not read "vault/key.json"';
-export const ASK_PASSPHRASE = 'passphrase of the ksproxy store (hidden): ';
-export const WRONG_PASSPHRASE = 'wrong passphrase';
-export const ASK_NEW_PASSPHRASE = 'new passphrase for the ksproxy store (hidden): ';
-export const ASK_AGAIN = 'the same passphrase again (hidden): ';
-export const PASSPHRASES_DIFFER = 'the two passphrases differ';
-export const NEEDS_PASSPHRASE = 'the store needs a passphrase';
-export const STORE_NOT_MADE = 'the store cannot be made: vault/key.json cannot be written';
-export const STORE_NOT_WRITTEN = 'the store cannot be written';
-export const STORE_NOT_READ = 'could not read the store';
+export const LOCKED = sayText('storeIsLocked');
+export const LOCKED_NO_TERMINAL = sayText('storeLockedNoTerminal');
+export const LOCKED_UNREACHABLE = sayText('storeLockedUnreachable');
+export const LOCKED_NO_KEY = sayText('storeLockedNoKey');
+export const LOCKED_BAD_FILE = sayText('storeLockedBadFile');
+export const ASK_PASSPHRASE = sayText('storeAskPassphrase');
+export const WRONG_PASSPHRASE = sayText('storeWrongPassphrase');
+export const ASK_NEW_PASSPHRASE = sayText('storeAskNewPassphrase');
+export const ASK_AGAIN = sayText('storeAskAgain');
+export const PASSPHRASES_DIFFER = sayText('storePassphrasesDiffer');
+export const NEEDS_PASSPHRASE = sayText('storeNeedsPassphrase');
+export const STORE_NOT_MADE = sayText('storeNotMade');
+export const STORE_NOT_WRITTEN = sayText('storeNotWritten');
+export const STORE_NOT_READ = sayText('storeNotRead');
 
 // The numbers of scrypt for a new store. They are written in key.json, so that they can be raised later.
 export const SCRYPT = { N: 2 ** 17, r: 8, p: 1 };
@@ -84,7 +85,7 @@ function storeError(err) {
 }
 
 // What a failing ask or note of the terminal throws inside askSafely, so that it is told apart from an error of ksproxy.
-const TERMINAL_FAILED = Symbol('the terminal failed');
+const TERMINAL_FAILED = Symbol('terminal-failed');
 
 export function vaultAccess({
   env, terminal, platform = process.platform, runner = run, now = () => new Date(), scrypt = SCRYPT,
@@ -318,10 +319,10 @@ export function vaultAccess({
         // The folder or the file that the file system does not let it read is no damaged value.
         if (!(err instanceof VaultError)) return fileSystemError(err, STORE_NOT_READ);
         if (err.message === UNREADABLE) return { error: STORE_NOT_READ };
-        if (type === 'secret') return { error: `${name}: could not read the remembered value; replace it with ksproxy secrets set ${name}` };
+        if (type === 'secret') return { error: sayText('storeValueUnreadableReplace', { name }) };
         // A damaged login is no login: damaged tells it from an error of the store, and the next login replaces it.
-        if (type === 'login') return { error: `the remembered login of ${name} cannot be read; the next login replaces it`, damaged: true };
-        return { error: `${name}: could not read the remembered value` };
+        if (type === 'login') return { error: sayText('storeLoginUnreadable', { name }), damaged: true };
+        return { error: sayText('storeValueUnreadable', { name }) };
       }
     },
     async write(type, name, value) {

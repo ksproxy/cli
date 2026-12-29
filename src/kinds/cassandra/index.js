@@ -74,7 +74,7 @@ const kind = sqlServiceKind({
   glyph: ICONS.cass,
   word: 'cassandra',
   noun: 'cassandra target',
-  countNoun: 'cassandra target(s)',
+  countNoun: 'cassandra target',
   title: 'Cassandra',
   dialect: 'cql',
   defaultPort: 9042,

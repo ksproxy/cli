@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Errors and outputs of `secrets`, `portforward`, `reconnect` and the pickers are reworded;** exit codes, streams and the lines that scripts read (`remembered NAME, …`, `Leave this running. …`, the hidden questions) are not.
+  - The picker counts in real plurals (`1 port`, `2 ports`), asks `Which kinds of target?` and names its keys `↑↓`, `Space`, `Enter`.
+  - `reconnect` speaks of the session: `the session stopped before the reconnect was done`, and with no session it says what `status` says.
+  - A target name or a path that you typed stands in quotes; the name of a secret does not.
+  - `the remembered login could not be read` and `the file could not be read (CODE)` replace `cannot be read`.
+  - `portforward` with nothing picked says `nothing chosen`.
+
 - **Errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template` and of the flags of commands are reworded;** exit codes, streams, `--json` forms, the usage lines and the `DENIED`, `ALLOWED` and `NOT ON THE ALLOWLIST` lines of `check` are not.
   - A word or a path that you typed stands in quotes: `unknown command: "x"`, `wrote "FILE"; edit it, then run: …`.
   - `no inventory; run ksproxy init to write one` and `no session is running; run ksproxy start to open one` replace the lines with a long dash.

@@ -33,7 +33,7 @@ const NAME = 'shop/cloudflare';
 const KEY = `login ${NAME}`;
 const T10 = 'the store is locked: no terminal to ask for the passphrase';
 const SAY_OPEN = 'open this address in a browser to log in:';
-const DAMAGED = `the remembered login of ${NAME} cannot be read; the next login replaces it`;
+const DAMAGED = `the remembered login of ${NAME} could not be read; the next login replaces it`;
 // A pid that no process can have: above the highest pid of Linux and macOS.
 const NO_PID = 2147483646;
 // Every test that waits for a login, a renewal or a lock fails after 20 seconds instead of hanging the run.

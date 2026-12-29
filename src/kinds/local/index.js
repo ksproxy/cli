@@ -291,7 +291,7 @@ export default {
   glyph: ICONS.loc,
   word: 'local',
   noun: 'local target',
-  countNoun: 'folder(s)',
+  countNoun: 'folder',
   sample: [
     {
       name: 'infra',

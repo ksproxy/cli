@@ -23,7 +23,7 @@ const PLAIN = {
   label: 'plq',
   word: 'plainsql',
   noun: 'plainsql target',
-  countNoun: 'plainsql target(s)',
+  countNoun: 'plainsql target',
   title: 'Plain SQL',
   dialect: 'postgres',
   defaultPort: 1000,

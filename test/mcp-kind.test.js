@@ -96,7 +96,7 @@ test('the kind meets the contract: no flag, the word mcp, and a tool that is nev
   assert.equal(kindByKey('mcp'), mcp);
   assert.equal(KINDS.at(-2), mcp);
   assert.equal(mcp.flag, undefined);
-  assert.deepEqual([mcp.key, mcp.label, mcp.word, mcp.noun, mcp.countNoun], ['mcp', 'mcp', 'mcp', 'MCP server', 'MCP server(s)']);
+  assert.deepEqual([mcp.key, mcp.label, mcp.word, mcp.noun, mcp.countNoun], ['mcp', 'mcp', 'mcp', 'MCP server', 'MCP server']);
   assert.doesNotThrow(() => checkKind(mcp, KINDS));
   assert.equal(kindByCliName('mcp'), mcp);
   assert.equal(kindByTool('mcp_call'), mcp);

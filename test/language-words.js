@@ -28,6 +28,7 @@ export const FIXED_LINES = Object.freeze([
 // them. Only that text in that file is left out.
 export const FIXED_ERRORS = Object.freeze([
   { file: 'src/web/server.js', text: 'not allowed', reason: 'the error of an answer 403 of the web server, which a program receives' },
+  { file: 'src/rules/rule-tester.js', text: 'no such target in this start', reason: 'the same error of the rule test as the web API gives, which a running start answers' },
   { file: 'src/web/tester-route.js', text: 'no such target in this start', reason: 'the error of an answer 404 of the rule test, which a program receives' },
 ]);
 

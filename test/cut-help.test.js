@@ -260,7 +260,7 @@ const clipped = {
   label: 'clp',
   word: 'clipped',
   noun: 'clipped target',
-  countNoun: 'clipped target(s)',
+  countNoun: 'clipped target',
   brokered: true,
   decide(target, input) {
     const tokens = tokenizeSshCommand(input);

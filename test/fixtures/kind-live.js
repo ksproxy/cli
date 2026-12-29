@@ -33,7 +33,7 @@ export const liveKind = (key) => ({
   label: key,
   word: key,
   noun: `${key} target`,
-  countNoun: `${key} target(s)`,
+  countNoun: `${key} target`,
   brokered: true,
   sample: [{ name: 'l1', description: `a ${key} target`, allow: ['ping'] }],
   validate(entry, where) {

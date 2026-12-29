@@ -257,7 +257,7 @@ export default sqlServiceKind({
   glyph: ICONS.my,
   word: 'mysql',
   noun: 'mysql target',
-  countNoun: 'mysql target(s)',
+  countNoun: 'mysql target',
   title: 'MySQL',
   dialect: 'mysql',
   defaultPort: 3306,

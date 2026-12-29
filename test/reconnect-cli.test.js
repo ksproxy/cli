@@ -17,8 +17,8 @@ import { tempDir } from './temp.js';
 const TIMEOUT = { timeout: 15000 };
 const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const USAGE = 'usage: ksproxy reconnect [--project NAME] TARGET';
-const NO_SOCKET = 'the running start does not take reconnect requests: stop it and start it again';
-const STOPPED = 'the running start stopped before the reconnect ended';
+const NO_SOCKET = 'the running session does not take reconnect requests; stop it and run ksproxy start again';
+const STOPPED = 'the session stopped before the reconnect was done';
 
 function world(state = tempDir('ksp-rc-')) {
   const env = {
@@ -96,22 +96,22 @@ test('the errors of --project are the ones the other commands give', TIMEOUT, as
 test('no live session gives the text of status, for the project asked', TIMEOUT, async () => {
   const w = world();
   let r = await cli(['reconnect', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no session — run: ksproxy start\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no session is running; run ksproxy start to open one\n']);
   r = await cli(['reconnect', '--project', 'shop', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no session — run: ksproxy start --project shop\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no session is running; run ksproxy start --project shop to open one\n']);
   // a session of the default project, and one that is not live, are no session of shop
   live(w, null, sel('web1'));
   live(w, 'ops', sel('web1'), { pid: 2 ** 22 + 12345 });
   r = await cli(['reconnect', '--project', 'shop', 'web1'], w.env);
-  assert.equal(r.stderr, 'no session — run: ksproxy start --project shop\n');
+  assert.equal(r.stderr, 'no session is running; run ksproxy start --project shop to open one\n');
   r = await cli(['reconnect', '--project', 'ops', 'web1'], w.env);
-  assert.equal(r.stderr, 'no session — run: ksproxy start --project ops\n');
+  assert.equal(r.stderr, 'no session is running; run ksproxy start --project ops to open one\n');
   assert.equal(r.code, 1);
   // only shop is live: the default project is named, and has none
   const v = world();
   live(v, 'shop', sel('web1'));
   r = await cli(['reconnect', '--project', 'default', 'web1'], v.env);
-  assert.equal(r.stderr, 'no session — run: ksproxy start\n');
+  assert.equal(r.stderr, 'no session is running; run ksproxy start to open one\n');
 });
 
 test('one session that selects the target gets one request and its lines are the output', TIMEOUT, async (t) => {
@@ -166,7 +166,7 @@ test('the wait for the passphrase is said on stderr, before the result', TIMEOUT
   live(w, null, sel('web1'));
   await serve(t, w, null, (send) => { send({ wait: 'passphrase' }); upLine(send); });
   const r = await cli(['reconnect', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [0, 'ssh web1 UP\n', 'waiting for the passphrase of the store in the terminal of start\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [0, 'ssh web1 UP\n', 'waiting for the passphrase of the store in the terminal of the session\n']);
 });
 
 test('two projects that select the name: nothing is asked, with the projects in the order of status', TIMEOUT, async (t) => {
@@ -178,7 +178,7 @@ test('two projects that select the name: nothing is asked, with the projects in 
   const names = [];
   for (const project of [null, 'shop', 'abc', 'ops']) names.push(await serve(t, w, project, upLine));
   const r = await cli(['reconnect', 'web1'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'web1 is in more than one running project (default, abc, shop): add --project NAME\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', '"web1" is in more than one running project (default, abc, shop); add --project NAME\n']);
   assert.deepEqual(names, [[], [], [], []]);
   // --project shop asks shop only; --project default asks the default one only
   let r2 = await cli(['reconnect', '--project', 'shop', 'web1'], w.env);
@@ -199,7 +199,7 @@ test('no running session selects the name', TIMEOUT, async (t) => {
   live(w, 'shop', sel('web2'));
   const names = [await serve(t, w, null, upLine), await serve(t, w, 'shop', upLine)];
   let r = await cli(['reconnect', 'db9'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no running session has a target named db9\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no running session has a target named "db9"\n']);
   // with --project: the session is there, the target is not part of it
   r = await cli(['reconnect', '--project', 'shop', 'web1'], w.env);
   assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', '"web1" is not part of the running session\n']);
@@ -231,7 +231,7 @@ test('a session file without selected cannot be asked', TIMEOUT, async (t) => {
   assert.equal(r.code, 0);
   assert.deepEqual(asked, ['web1']);
   r = await cli(['reconnect', 'web9'], v.env);
-  assert.equal(r.stderr, 'no running session has a target named web9\n');
+  assert.equal(r.stderr, 'no running session has a target named "web9"\n');
 });
 
 test('entries of selected that are not named are passed over', TIMEOUT, async (t) => {
@@ -243,7 +243,7 @@ test('entries of selected that are not named are passed over', TIMEOUT, async (t
   assert.deepEqual(names, ['web1']);
   const v = world();
   live(v, null, [null, 'web1', { kind: 'ssh' }]);
-  assert.equal((await cli(['reconnect', 'web1'], v.env)).stderr, 'no running session has a target named web1\n');
+  assert.equal((await cli(['reconnect', 'web1'], v.env)).stderr, 'no running session has a target named "web1"\n');
 });
 
 test('no control socket is the text for a start that takes no requests', TIMEOUT, async () => {

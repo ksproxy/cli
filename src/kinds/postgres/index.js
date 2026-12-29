@@ -200,7 +200,7 @@ export default sqlServiceKind({
   glyph: ICONS.pg,
   word: 'postgres',
   noun: 'postgres target',
-  countNoun: 'postgres target(s)',
+  countNoun: 'postgres target',
   title: 'PostgreSQL',
   dialect: 'postgres',
   defaultPort: 5432,

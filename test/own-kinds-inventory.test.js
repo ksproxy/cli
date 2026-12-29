@@ -184,11 +184,11 @@ test('the picker shows a group for an own kind, --all takes it, and there is no 
   const asked = [];
   const pick = async ({ title, items }) => {
     asked.push({ title, items: items.map((item) => `${item.label} ${item.hint}`) });
-    return title === 'Which kinds of proxy?' ? [1] : [0];
+    return title === 'Which kinds of target?' ? [1] : [0];
   };
   const picked = await chooseTargets(inventory, { all: false }, { stdin: { isTTY: true } }, pick);
   assert.deepEqual(asked, [
-    { title: 'Which kinds of proxy?', items: ['ssh 1 server(s)', 'shop 1 shop target(s)'] },
+    { title: 'Which kinds of target?', items: ['ssh 1 server', 'shop 1 shop target'] },
     { title: 'Which shop targets?', items: ['shop-eu europe'] },
   ]);
   assert.deepEqual(picked.selection.shop.map((t) => t.name), ['shop-eu']);

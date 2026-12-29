@@ -1,5 +1,6 @@
 // The errors and outputs of the commands: what src/cli/cli.js, ksproxy expose (its list and its start), ksproxy token, the
-// --log-format option and the target flags of start print. A text is printed by sayText of src/texts/say.js, never written
+// --log-format option, the target flags of start, ksproxy secrets, the store, ksproxy portforward, ksproxy reconnect and
+// the pickers print. The name of a secret stands bare, like in the fixed line remembered NAME. A text is printed by sayText of src/texts/say.js, never written
 // at the call. The forms are those of docs/LANGUAGE.md; a command stands bare, ready to copy. A brace that the text
 // itself shows is a value, {open} or {close}, since a brace in an entry is a hole.
 
@@ -87,7 +88,6 @@ export const CLI_TEXTS = Object.freeze({
   exposeNeedsListen: 'expose needs --listen HOST:PORT',
   exposeNeedsWhat: 'expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev',
   exposeListAndFlag: 'a list and {flag} cannot be given together',
-  exposeNothingAnywhere: 'no project has anything to open',
   exposeNotRunning: '{listen}{name} is not running: its calls are refused until you start it',
   exposeCannotListen: '{listen}cannot listen: {message}',
   exposeCrash: '{listen}error: {message}',
@@ -109,4 +109,74 @@ export const CLI_TEXTS = Object.freeze({
   entryNoTarget: '{entry}: project "{project}" has no {what}',
   exposeCountAll: 'all {n} {n|target|targets}',
   exposeCountSome: '{count} of {n} {n|target|targets}',
+  // ksproxy secrets.
+  secretsNothing: 'nothing is remembered',
+  secretsUnchanged: 'nothing changed',
+  secretTooLong: 'the value is longer than 64 KiB; nothing changed',
+  secretEmpty: 'the value is empty; nothing changed',
+  secretNeedsTerminal: 'ksproxy secrets set needs a terminal',
+  secretLoginNotRead: 'the remembered login could not be read',
+  secretNoRevocation: 'it offers no revocation address',
+  secretLoginNameRule: 'NAME: must be the name of a login, PROJECT/TARGET, as ksproxy secrets lists it',
+  secretLoginListed: 'login {name}{where}, remembered {day}',
+  secretDamaged: 'a damaged entry: "vault/{file}"',
+  secretSize: '{size} KiB',
+  secretFileProblem: 'the file {why}',
+  secretFileNotRead: 'the file could not be read ({code})',
+  secretFileEmpty: 'the file is empty',
+  secretFileNotText: 'the file holds a NUL character or text that is not UTF-8',
+  secretFileUnchanged: '{path}: {problem}; nothing changed',
+  secretNotRemembered: '{name} is not remembered',
+  secretForgot: 'forgot {name}',
+  secretServerNotTold: 'the server was not told that the login is over: {reason}',
+  // The store.
+  storeIsLocked: 'the store is locked',
+  storeLockedNoTerminal: 'the store is locked: no terminal to ask for the passphrase',
+  storeLockedUnreachable: 'the store is locked: the keychain cannot be reached here',
+  storeLockedNoKey: 'the store is locked: the keychain does not hold its key',
+  storeLockedBadFile: 'the store is locked: could not read "vault/key.json"',
+  storeWrongPassphrase: 'wrong passphrase',
+  storePassphrasesDiffer: 'the two passphrases differ',
+  storeNeedsPassphrase: 'the store needs a passphrase',
+  storeNotMade: 'the store cannot be made: vault/key.json cannot be written',
+  storeNotWritten: 'the store cannot be written',
+  storeNotRead: 'could not read the store',
+  storeValueUnreadableReplace: '{name}: could not read the remembered value; replace it with ksproxy secrets set {name}',
+  storeLoginUnreadable: 'the remembered login of {name} could not be read; the next login replaces it',
+  storeValueUnreadable: '{name}: could not read the remembered value',
+  // ksproxy portforward, and a name given to --portforward.
+  forwardNeedsTerminal: 'ksproxy portforward needs a terminal; run it in one',
+  forwardOnly: 'ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards',
+  forwardStartFlag: '{flag} is an option of start; {only}',
+  forwardNamesOfOne: 'the names of port forwards belong to one project; use them with a single --project',
+  forwardAllOrNames: 'give --all or the names of port forwards, not both',
+  forwardRouteGone: 'its route does not answer; if it stays down, stop with Ctrl-C and run ksproxy portforward again',
+  forwardNothingOpened: 'nothing could be opened',
+  forwardNoneHere: 'nothing to open: no port forward has a localPort',
+  forwardLeftOut: '{label}nothing to open: left out',
+  forwardHelperFailed: '{label}the ssh helper could not start: {message}',
+  forwardStopError: 'error: {message}',
+  forwardPortsClosed: '{n} {n|port|ports} closed',
+  forwardNoLocalPort: '{section} "{name}" has no localPort, so it opens with the target that uses it',
+  // ksproxy reconnect.
+  reconnectNoRequests: 'the running session does not take reconnect requests; stop it and run ksproxy start again',
+  reconnectStopped: 'the session stopped before the reconnect was done',
+  reconnectWaiting: 'waiting for the passphrase of the store in the terminal of the session',
+  reconnectShowLogin: 'open this address in a browser to log in:',
+  reconnectWaitLogin: 'waiting for the login in the browser',
+  reconnectSeveral: '"{name}" is in more than one running project ({projects}); add --project NAME',
+  reconnectNoTarget: 'no running session has a target named "{name}"',
+  // The pickers.
+  pickerCount: '{n} {noun}{n||s}',
+  pickerBadChoice: 'invalid choice "{choice}": enter numbers from 1 to {count}, or "all"',
+  pickerKeys: '(↑↓ or j/k move, Space toggles, a toggles all, Enter confirms, q cancels)',
+  questionsStopped: 'the questions were stopped',
+});
+
+// The titles of the pickers and the question of its line form, which start with a capital.
+export const CLI_LABELS = Object.freeze({
+  pickerKinds: 'Which kinds of target?',
+  pickerTargets: 'Which {kind} targets?',
+  pickerPorts: 'Which ports for yourself?',
+  pickerChoose: 'Choose (numbers like 1,3 or "all", empty for none): ',
 });

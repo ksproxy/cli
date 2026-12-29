@@ -9,11 +9,11 @@ import { withoutVariables } from '../start/start.js';
 import { sayText } from '../texts/say.js';
 
 export const RECONNECT_USAGE = sayText('usageReconnect');
-const NO_REQUESTS = 'the running start does not take reconnect requests: stop it and start it again';
-const STOPPED = 'the running start stopped before the reconnect ended';
-const WAITING = 'waiting for the passphrase of the store in the terminal of start';
-const SHOW_LOGIN = 'open this address in a browser to log in:';
-const WAIT_LOGIN = 'waiting for the login in the browser';
+const NO_REQUESTS = sayText('reconnectNoRequests');
+const STOPPED = sayText('reconnectStopped');
+const WAITING = sayText('reconnectWaiting');
+const SHOW_LOGIN = sayText('reconnectShowLogin');
+const WAIT_LOGIN = sayText('reconnectWaitLogin');
 
 // Whether the session file lists a selected target, or a port of the owner (forwards), with this name. A session file
 // without a list of the selection holds none.
@@ -26,15 +26,15 @@ const selects = (session, name) => Array.isArray(session.selected) && (listsName
 function findSession(project, named, name, env) {
   const found = liveSessions(env);
   const pool = named ? found.filter((live) => live.project === project) : found;
-  if (pool.length === 0) return { problem: `no session — run: ${startCommand(withProject(env, named ? project : null))}` };
+  if (pool.length === 0) return { problem: sayText('noSessionToShow', { command: startCommand(withProject(env, named ? project : null)) }) };
   const holders = pool.filter((live) => selects(live.session, name));
   if (holders.length > 1) {
     const names = holders.map((live) => live.project ?? 'default').join(', ');
-    return { problem: `${name} is in more than one running project (${names}): add --project NAME` };
+    return { problem: sayText('reconnectSeveral', { name, projects: names }) };
   }
   if (holders.length === 1) return { live: holders[0] };
   if (pool.length === 1 && !Array.isArray(pool[0].session.selected)) return { problem: NO_REQUESTS };
-  return { problem: named ? sayText('notInSession', { name }) : `no running session has a target named ${name}` };
+  return { problem: named ? sayText('notInSession', { name }) : sayText('reconnectNoTarget', { name }) };
 }
 
 // The login address of a browser login that the running start does again: false, and nothing printed or opened, for a

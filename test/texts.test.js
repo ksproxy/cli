@@ -11,7 +11,7 @@ import { main } from '../src/cli/cli.js';
 import { hideRoute } from '../src/ports/portforward.js';
 import { feedTally, newTally } from '../src/web/tally.js';
 import { sayText, TEXTS } from '../src/texts/say.js';
-import { CLI_TEXTS } from '../src/texts/cli.js';
+import { CLI_LABELS, CLI_TEXTS } from '../src/texts/cli.js';
 import { DOCTOR_TEXTS } from '../src/texts/doctor.js';
 import { HELP_TEXTS } from '../src/texts/help.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
@@ -26,7 +26,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 // The files of the surfaces "log lines and status rows", "the screen of start --interactive", "doctor and validate", the
-// errors and outputs of the commands (cli.js, expose and its list) and the server side of the web page. The files that the browser loads are held by test/web-page-safety.test.js.
+// errors and outputs of the commands (cli.js, expose and its list, secrets and the store, portforward, reconnect and the
+// pickers) and the server side of the web page. The files that the browser loads are held by test/web-page-safety.test.js.
 // The help page is a list of its own, src/texts/help.js, which src/cli/cli.js prints.
 const SURFACE = [
   'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/install-icons.js',
@@ -38,6 +39,8 @@ const SURFACE = [
   'src/ports/owner-ports.js', 'src/kinds/kubernetes/routes.js',
   'src/cli/doctor.js', 'src/cli/validate.js', 'src/kinds/engines/doctor.js',
   'src/cli/cli.js', 'src/cli/expose-cli.js', 'src/server/expose.js',
+  'src/secrets/secrets-cli.js', 'src/secrets/vault-access.js', 'src/cli/portforward-cli.js', 'src/cli/reconnect-cli.js',
+  'src/inventory/select.js', 'src/cli/terminal.js',
   // The server side of the web page: its words for the page are those of src/web/page/words.js.
   'src/web/process.js', 'src/web/project-lines.js',
 ];
@@ -56,19 +59,12 @@ const NOT_IN_THE_LIST = {
     ['src/start/start.js', 'no check'], ['src/start/start.js', 'tunnel gone'],
     ['src/server/listener-lines.js', 'claude mcp add --transport http ksproxy-${} ${} --header "Authorization: Bearer ${}"'],
   ],
-  'an error of ksproxy portforward: a later step': [
-    ['src/ports/owner-ports.js', '${} "${}" has no localPort, so it opens with the target that uses it'],
-  ],
   'the same text as the check of the inventory: a later step': [
     ['src/kinds/kubernetes/routes.js', 'its address is not the one of portforward ${}'],
   ],
-  'a question of the picker: a later step': [
-    ['src/start/start.js', 'Which ${} targets?'], ['src/start/start.js', 'Which ports for yourself?'],
-    ['src/start/start.js', 'Which kinds of proxy?'],
-  ],
 };
 // The number of the texts above. Lower it when the list shrinks. Never raise it to keep a text out of src/texts/.
-const CEILING = 19;
+const CEILING = 15;
 
 const key = ([file, text]) => JSON.stringify([file, text]);
 
@@ -114,7 +110,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -129,7 +125,7 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
@@ -174,6 +170,22 @@ test('the help page has only holes between braces, and each usage line follows t
   for (const [name, text] of Object.entries(messages)) assert.deepEqual(formProblems(text), [], name);
 });
 
+test('a title of a picker starts with a capital, and follows the other forms', () => {
+  for (const [name, text] of Object.entries(CLI_LABELS)) assert.deepEqual(formProblems(text), ['a capital first letter'], name);
+});
+
+// The name of a secret stands bare, like in the fixed line remembered NAME, in these entries only (docs/LANGUAGE.md).
+const SECRET_NAME_BARE = [
+  'secretLoginListed', 'secretNotRemembered', 'secretForgot', 'storeValueUnreadableReplace', 'storeLoginUnreadable', 'storeValueUnreadable',
+];
+
+test('the name of a secret stands bare only in the entries of secrets and of the store that are named here', () => {
+  const bare = Object.entries(CLI_TEXTS)
+    .filter(([name, text]) => /^(secret|store)/.test(name) && /(?<!")\{name\}/.test(text))
+    .map(([name]) => name);
+  assert.deepEqual(bare, SECRET_NAME_BARE);
+});
+
 test('a title or a heading of the screen may start with a capital, and follows the other forms', () => {
   // Those that do are named here: a sentence does not belong in SCREEN_LABELS.
   const capital = Object.values(SCREEN_LABELS).filter((text) => formProblems(text).includes('a capital first letter'));
@@ -190,12 +202,20 @@ test('the fixed lines stay as scripts read them, and the word test leaves out th
     leaveRunning: 'Leave this running. Ctrl-C closes every connection.',
     connectHint: 'Connect your agent (once): {command}',
     stopSigterm: 'terminated',
+    leaveRunningPorts: 'Leave this running. Ctrl-C closes every port.',
+    secretRemembered: 'remembered {name}, {hint}',
+    secretListed: 'secret {name}, {shown}, remembered {day}',
+    secretListedPlain: 'secret {name}, remembered {day}',
+    secretAsk: '{name} (hidden, Enter to skip): ',
+    storeAskPassphrase: 'passphrase of the ksproxy store (hidden): ',
+    storeAskNewPassphrase: 'new passphrase for the ksproxy store (hidden): ',
+    storeAskAgain: 'the same passphrase again (hidden): ',
     targetsOk: '{ok} of {total} targets OK',
     portForwardsOk: '; {ok} of {total} port forwards OK',
   });
   assert.deepEqual(FIXED_LINES.map(({ text }) => text), [FIXED_TEXTS.webLine]);
-  // The two error texts of the HTTP API of the web page that a program receives.
-  assert.deepEqual(FIXED_ERRORS.map(({ file, text }) => [file, text]), [['src/web/server.js', 'not allowed'], ['src/web/tester-route.js', 'no such target in this start']]);
+  // The error texts of the HTTP API of the web page that a program receives, and the one that a running start answers.
+  assert.deepEqual(FIXED_ERRORS.map(({ file, text }) => [file, text]), [['src/web/server.js', 'not allowed'], ['src/rules/rule-tester.js', 'no such target in this start'], ['src/web/tester-route.js', 'no such target in this start']]);
   // And each stands in its file, so that a reworded one is not left out unseen.
   for (const { file, text } of FIXED_ERRORS) assert.ok(literals(read(file), file).some((one) => one.text === text), `${file}: ${text}`);
 });

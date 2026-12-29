@@ -284,21 +284,21 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 
 ```text
 $ ksproxy portforward --kube k8s-dev
---kube is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards
+--kube is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards
 ```
 
 <details>
 <summary>Messages of ksproxy portforward</summary>
 
-- No terminal: `ksproxy portforward needs a terminal: run it in one`.
+- No terminal: `ksproxy portforward needs a terminal; run it in one`.
 - Names with several projects: `the names of port forwards belong to one project; use them with a single --project`.
 - `--all` with names: `give --all or the names of port forwards, not both`.
 - A project left out with `--all-projects`: `[ops] nothing to open: left out`. With one project or a list: `nothing to open: no port forward has a localPort`.
 - No port could open: `nothing could be opened`.
-- Another option: `--kube is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`.
+- Another option: `--kube is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`.
 - A port open already, for example in the running `start`: `SKIPPED port PORT could not be opened: EADDRINUSE`. A port of another project: `SKIPPED port PORT is also used by project NAME; give each project its own port`.
 - A tunnel port in use: `SKIPPED the forwards of NAME: port PORT of its tunnel is already in use`, so the ports of that cluster do not open in a second run at the same time.
-- A route that stays down: `DOWN its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again`.
+- A route that stays down: `DOWN its route does not answer; if it stays down, stop with Ctrl-C and run ksproxy portforward again`.
 - In `ksproxy log`: `fwd NAME OPEN ksproxy portforward, pid N` and `CLOSED`.
 
 </details>

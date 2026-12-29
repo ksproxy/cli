@@ -52,7 +52,7 @@ test('sqlite is a brokered kind without a flag, right after mysql, that meets th
   assert.equal(sqlite.flag, undefined);
   assert.equal(cliName(sqlite), 'sqlite');
   assert.equal(kindByCliName('sqlite'), sqlite);
-  assert.deepEqual([sqlite.brokered, sqlite.label, sqlite.word, sqlite.noun, sqlite.countNoun], [true, 'sqlt', 'sqlite', 'sqlite target', 'sqlite target(s)']);
+  assert.deepEqual([sqlite.brokered, sqlite.label, sqlite.word, sqlite.noun, sqlite.countNoun], [true, 'sqlt', 'sqlite', 'sqlite target', 'sqlite target']);
   assert.deepEqual([sqlite.tunnelRuns, sqlite.tunnelTo, sqlite.tunnelListener], [true, undefined, undefined]);
   assert.deepEqual([sqlite.secrets, sqlite.hiddenForms, sqlite.secretFiles], [undefined, undefined, undefined]);
   assert.deepEqual([sqlite.tool.name, sqlite.tool.detailKey, sqlite.tool.detailIsArray], ['sqlite_query', 'query', false]);

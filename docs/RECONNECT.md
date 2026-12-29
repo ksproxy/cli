@@ -98,8 +98,8 @@ ksproxy reconnect --project shop web1
 
 | Case | Text on stderr |
 |---|---|
-| More than one project | `web1 is in more than one running project (default, ops, shop): add --project NAME` |
-| None, without `--project` | `no running session has a target named web1` |
+| More than one project | `"web1" is in more than one running project (default, ops, shop); add --project NAME` |
+| None, without `--project` | `no running session has a target named "web1"` |
 | None, with `--project` | `"web1" is not part of the running session` |
 
 <details>
@@ -117,14 +117,14 @@ The command asks for the targets in the list `selected` of the file `session.jso
 
 - **In `selected`:** asked for, also when it is not among the `targets` of the file.
 - **Not in `selected`:** refused by the command itself, before anything is sent.
-- **No `selected` list in the session file:** cannot be asked. With one session found, or with `--project`, the text is `the running start does not take reconnect requests: stop it and start it again`, exit code 1. Among several sessions, one without the list counts as a session that selects nothing.
-- **No session at all:** `no session — run: ksproxy start`, or `ksproxy start --project NAME` for a project, exit code 1. `ksproxy status` says this as `no session is running; run ksproxy start to open one`.
+- **No `selected` list in the session file:** cannot be asked. With one session found, or with `--project`, the text is `the running session does not take reconnect requests; stop it and run ksproxy start again`, exit code 1. Among several sessions, one without the list counts as a session that selects nothing.
+- **No session at all:** `no session is running; run ksproxy start to open one`, with `ksproxy start --project NAME` for a project, exit code 1 (the text of `ksproxy status`).
 
 ```text
 $ ksproxy reconnect web1
-no session — run: ksproxy start
+no session is running; run ksproxy start to open one
 $ ksproxy reconnect --project shop web1
-no session — run: ksproxy start --project shop
+no session is running; run ksproxy start --project shop to open one
 ```
 
 ## What it prints, and the exit code
@@ -135,7 +135,7 @@ The command opens the private socket of the session, `s/ctl-sock` in the state f
 |---|---|
 | A result line, such as `ssh web1 UP` | Prints it on stdout. |
 | An error text, also a `WARN` line before the result ([What `start` does](#what-start-does)) | Prints it on stderr. |
-| A wait for the passphrase | Prints `waiting for the passphrase of the store in the terminal of start` on stderr. |
+| A wait for the passphrase | Prints `waiting for the passphrase of the store in the terminal of the session` on stderr. |
 | A login address ([A new browser login](#a-new-browser-login)) | Prints `open this address in a browser to log in:`, the address and `waiting for the login in the browser` on stderr, and opens the browser at the address. |
 | The end, 0 or 1 | Stops, with that exit code. |
 
@@ -143,8 +143,8 @@ Other endings, all with exit code 1 and a text on stderr:
 
 | Cause | Text |
 |---|---|
-| No program listens on the socket, or the path of the socket is too long | `the running start does not take reconnect requests: stop it and start it again` |
-| The connection closes before the end, a line is not one that the command knows, or a login address is not an `http` or `https` address that can be shown | `the running start stopped before the reconnect ended` |
+| No program listens on the socket, or the path of the socket is too long | `the running session does not take reconnect requests; stop it and run ksproxy start again` |
+| The connection closes before the end, a line is not one that the command knows, or a login address is not an `http` or `https` address that can be shown | `the session stopped before the reconnect was done` |
 | More than 8 requests are open at once on the control socket of a session | The same text, though `start` still runs. Run the command again in a moment. |
 
 > [!IMPORTANT]
@@ -267,7 +267,7 @@ The target can be connected again: run `ksproxy reconnect` again once the cause 
 
 ### When `start` stops during a reconnect
 
-When `start` stops while a reconnect runs (Ctrl-C in its terminal, for example), it closes its control socket first. The command says `the running start stopped before the reconnect ended`, and a new request finds nothing listening. Then, as at every stop, `start` closes its call service: no new call of the agent is taken. A call that runs, on the reconnected target as on any other, is ended by the stop and audited with the short reason `session stopped`. Then `start` waits for the reconnect, at most 30 seconds. Nothing is opened once the stop began. Then `start` closes its other targets as usual, so no connection of the reconnect is left open.
+When `start` stops while a reconnect runs (Ctrl-C in its terminal, for example), it closes its control socket first. The command says `the session stopped before the reconnect was done`, and a new request finds nothing listening. Then, as at every stop, `start` closes its call service: no new call of the agent is taken. A call that runs, on the reconnected target as on any other, is ended by the stop and audited with the short reason `session stopped`. Then `start` waits for the reconnect, at most 30 seconds. Nothing is opened once the stop began. Then `start` closes its other targets as usual, so no connection of the reconnect is left open.
 
 <details>
 <summary>What the wait does</summary>
@@ -319,7 +319,7 @@ It applies to `credentials.password` of an `ssh` target or a new server under `p
 
 ### When the store needs its passphrase
 
-When the store needs its passphrase and the running `start` has not unlocked it yet, `start` asks for it in its own terminal, and the command prints `waiting for the passphrase of the store in the terminal of start`. The target is closed while `start` waits.
+When the store needs its passphrase and the running `start` has not unlocked it yet, `start` asks for it in its own terminal, and the command prints `waiting for the passphrase of the store in the terminal of the session`. The target is closed while `start` waits.
 
 | What happens | Result line |
 |---|---|
@@ -359,7 +359,7 @@ mcp cloudflare UP
 
 - **No answer in 5 minutes:** `mcp cloudflare SKIPPED the browser login failed: no answer from the browser within 5 minutes`.
 - **The address cannot be given to the command,** because the command has left or the message with the address is longer than a line of the control socket (16 KiB): the login ends at once. The result is `mcp cloudflare SKIPPED the browser login failed: the login address could not be given to ksproxy reconnect`, in the terminal of `start` and, when the command still waits, on its stdout, with exit code 1. Run `ksproxy reconnect` again, and let it run until it prints its result.
-- **The store does not exist yet:** the new login makes it, as at `start`. With the keychain no question is asked. Else `start` asks for a new passphrase twice in its terminal, and the command first prints `waiting for the passphrase of the store in the terminal of start`. A locked store asks its passphrase the same way, after the same wait line.
+- **The store does not exist yet:** the new login makes it, as at `start`. With the keychain no question is asked. Else `start` asks for a new passphrase twice in its terminal, and the command first prints `waiting for the passphrase of the store in the terminal of the session`. A locked store asks its passphrase the same way, after the same wait line.
 - **Ctrl-C at that question** cancels only the question: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked`.
 - **Without a terminal,** nothing is asked: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked in the running session; stop ksproxy start and start it again`.
 
@@ -370,7 +370,7 @@ mcp cloudflare UP
 
 - **Two targets with a browser login:** only one command prints its address. The other prints nothing at all until the first login ended (you logged in, or its wait ran out); then it prints its address, and its login works as usual.
 - **Passphrase typed in the wrong place.** A passphrase typed at that question is never shown.
-- **Another target that needs the passphrase of the store, during a login:** its command prints `waiting for the passphrase of the store in the terminal of start` at once, but `start` asks for the passphrase only once the login ended. Until then the terminal of `start` shows the question for the address the browser ended on. A passphrase typed there goes into that question, is never shown, and is answered `that address is not the answer of this login`, after which the question is asked again.
+- **Another target that needs the passphrase of the store, during a login:** its command prints `waiting for the passphrase of the store in the terminal of the session` at once, but `start` asks for the passphrase only once the login ended. Until then the terminal of `start` shows the question for the address the browser ended on. A passphrase typed there goes into that question, is never shown, and is answered `that address is not the answer of this login`, after which the question is asked again.
 - **Ctrl-C at the question for the address** ends only that question: the login still waits for the browser and keeps the terminal, so the other reconnects still wait.
 
 </details>

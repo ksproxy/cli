@@ -169,10 +169,10 @@ test('on a terminal the kind and the targets are asked for, and the answers deci
   proc.stdin.isTTY = true;
   const run = launch(world, {}, { process: proc, checkbox });
   await ready(run);
-  assert.deepEqual(asked.map((a) => a.title), ['Which kinds of proxy?', 'Which kubernetes targets?']);
+  assert.deepEqual(asked.map((a) => a.title), ['Which kinds of target?', 'Which kubernetes targets?']);
   assert.deepEqual(asked[0].items, [
-    { key: 'ssh', label: 'ssh', hint: '2 server(s)' },
-    { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster(s)' },
+    { key: 'ssh', label: 'ssh', hint: '2 servers' },
+    { key: 'kubernetes', label: 'kubernetes', hint: '1 cluster' },
   ]);
   assert.deepEqual(asked[1].items, [{ label: 'lab', hint: 'lab cluster' }]);
   assert.match(proc.stderr.text, rowRe('kube', 'UP', 'lab', 'lab cluster +1 rule'));

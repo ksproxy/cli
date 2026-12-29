@@ -76,7 +76,7 @@ test('rows are cut to the width of a narrow terminal', async () => {
   output.columns = 12;
   const text = collect(output);
   const result = checkbox({
-    title: 'Which kinds of proxy?', items: ITEMS, input, output, signals: new EventEmitter(),
+    title: 'Which kinds of target?', items: ITEMS, input, output, signals: new EventEmitter(),
   });
   input.write('q');
   assert.equal(await result, null);

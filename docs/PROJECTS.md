@@ -83,7 +83,7 @@ ksproxy start --project shop,ops --all
 - **Picker:** without `--all`, it runs once per project in a terminal.
 - **Ports without a start:** `ksproxy portforward --project shop,ops` opens your own ports of several projects, and `--all-projects` those of every project: [TUNNELS.md](PORTFORWARDS.md#ksproxy-portforward-your-ports-without-a-start).
 - **Reconnect:** a `ksproxy reconnect` asked while another project of the same `start` is still starting waits until every project is ready, then runs. Until then it changes nothing, and the target keeps working.
-- If `start` stops before the waiting reconnect ends, the command says that the running `start` stopped before the reconnect ended.
+- If `start` stops before the waiting reconnect ends, the command says that the session stopped before the reconnect was done.
 
 </details>
 
@@ -252,7 +252,7 @@ project shop
 - **While `ksproxy reconnect` connects a target again,** its line has the state `connecting`, for example `  connecting ssh   web1`: a state longer than the column of 6 characters is followed by one space. It counts as not up, so the exit code is 1.
 - **Every selected target has a line,** in the order of the selection, also one that is not open: `  skipped mcp   cloudflare` (skipped at the start, or closed by a reconnect that failed). It has no reason and does not change the exit code. A session of an older `start`, whose `session.json` has no usable `selected` list, shows only the targets that are open. See [RECONNECT.md](RECONNECT.md#what-the-agent-sees).
 - **The control socket** is `s/ctl-sock` in the state folder of the session, also when one `start` runs several projects. When one session stops, its socket closes; the socket of a session of another `start` still answers.
-- **The refusal:** `ksproxy reconnect web1` without `--project` is refused when more than one running session selects `web1`: `web1 is in more than one running project (ops, shop): add --project NAME`, and nothing is sent.
+- **The refusal:** `ksproxy reconnect web1` without `--project` is refused when more than one running session selects `web1`: `"web1" is in more than one running project (ops, shop); add --project NAME`, and nothing is sent.
 
 </details>
 

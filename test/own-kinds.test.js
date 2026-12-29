@@ -30,7 +30,7 @@ test('an own kind takes its names from the definition and has no flag', () => {
   assert.equal(shop.word, 'shop');
   assert.equal(shop.label, 'shop');
   assert.equal(shop.noun, 'shop target');
-  assert.equal(shop.countNoun, 'shop target(s)');
+  assert.equal(shop.countNoun, 'shop target');
   assert.equal(shop.base, 'command');
   assert.equal(Object.hasOwn(shop, 'flag'), false);
   assert.equal(cliName(shop), 'shop');

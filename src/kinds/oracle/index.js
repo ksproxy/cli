@@ -227,7 +227,7 @@ const base = sqlServiceKind({
   glyph: ICONS.ora,
   word: 'oracle',
   noun: 'oracle target',
-  countNoun: 'oracle target(s)',
+  countNoun: 'oracle target',
   title: 'Oracle',
   dialect: DIALECT,
   defaultPort: 1521,

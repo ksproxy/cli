@@ -38,7 +38,7 @@ const leaky = {
   label: 'lky',
   word: 'leaky',
   noun: 'leaky target',
-  countNoun: 'leaky target(s)',
+  countNoun: 'leaky target',
   brokered: true,
   decide(target, input) {
     const tokens = tokenizeSshCommand(input);

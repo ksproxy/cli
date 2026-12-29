@@ -165,7 +165,7 @@ export default httpServiceKind({
   glyph: ICONS.es,
   word: 'elasticsearch',
   noun: 'elasticsearch target',
-  countNoun: 'elasticsearch target(s)',
+  countNoun: 'elasticsearch target',
   title: 'Elasticsearch target',
   apiKey: true,
   example: 'GET /_cat/indices',

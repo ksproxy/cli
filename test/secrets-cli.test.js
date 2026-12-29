@@ -109,7 +109,7 @@ test('secrets shows a damaged entry on stderr after the list and ends with 1', a
   const r = await cli([], env, { vault });
   assert.equal(r.code, 1);
   assert.equal(r.stdout, `secret ${CF}, va***N, remembered ${DAY}\n`);
-  assert.match(r.stderr, /^a damaged entry: vault\/[0-9a-f]{64}\.json\n$/);
+  assert.match(r.stderr, /^a damaged entry: "vault\/[0-9a-f]{64}\.json"\n$/);
 });
 
 test('secrets with only a damaged entry lists nothing but the damage', async () => {
@@ -120,7 +120,7 @@ test('secrets with only a damaged entry lists nothing but the damage', async () 
   const r = await cli([], env, { vault });
   assert.equal(r.code, 1);
   assert.equal(r.stdout, 'nothing is remembered\n');
-  assert.equal(r.stderr, `a damaged entry: vault/${'b'.repeat(64)}.json\n`);
+  assert.equal(r.stderr, `a damaged entry: "vault/${'b'.repeat(64)}.json"\n`);
 });
 
 test('secrets set remembers a typed value, hidden, and makes the store', async () => {
@@ -862,7 +862,7 @@ test('secrets forget sends nothing to an address that is not http or https, or t
 test('secrets forget of a damaged login or one of a wrong shape removes it and sends nothing', { timeout: 60000 }, async () => {
   const sent = [];
   const never = async (url) => { sent.push(String(url)); throw new Error('must not be called'); };
-  const reason = `${KEEP}: the remembered login cannot be read`;
+  const reason = `${KEEP}: the remembered login could not be read`;
   const line = [['err', reason], ['out', `forgot ${NAME}`]];
   // A file that is sealed but holds no usable entry for this name: the store says damaged.
   const damaged = await loginStore();
@@ -1068,7 +1068,7 @@ test('secrets lists a login and a secret and passes over an item of another type
 
 test('secrets forget of a login with an empty or unusable token sends nothing', { timeout: 60000 }, async () => {
   const never = async () => { throw new Error('must not be called'); };
-  const reason = `${KEEP}: the remembered login cannot be read`;
+  const reason = `${KEEP}: the remembered login could not be read`;
   const cases = [
     { refreshToken: '' }, { refreshToken: 'has space' }, { refreshToken: null, accessToken: '' }, { refreshToken: null, accessToken: 'a b' },
     { refreshToken: undefined, accessToken: undefined },

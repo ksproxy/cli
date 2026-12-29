@@ -550,7 +550,7 @@ export default commandKind({
   label: 'cmd',
   word: 'command',
   noun: 'command target',
-  countNoun: 'command target(s)',
+  countNoun: 'command target',
   sample: [{
     name: 'disk-report',
     program: '/usr/local/bin/report',

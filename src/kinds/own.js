@@ -31,7 +31,7 @@ export function ownKind({
     label: label ?? defaultLabel(name),
     word: name,
     noun: `${name} target`,
-    countNoun: `${name} target(s)`,
+    countNoun: `${name} target`,
     sample: [],
     tool: `${name}_exec`,
     title: `${name} target`,

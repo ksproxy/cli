@@ -363,7 +363,7 @@ export default {
   glyph: ICONS.mgo,
   word: 'mongodb',
   noun: 'mongodb target',
-  countNoun: 'mongodb target(s)',
+  countNoun: 'mongodb target',
   brokered: true,
   sample: [{
     name: 'orders-db',

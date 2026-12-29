@@ -127,7 +127,7 @@ test('set --from-file refuses what is no file of 1 byte to 64 KiB of UTF-8 witho
   await refused(dir, `${dir}: the file is not a regular file`);
   await refused('/dev/zero', '/dev/zero: the file is not a regular file');
   const missing = path.join(dir, 'none');
-  await refused(missing, `PATH: the file cannot be read (ENOENT)`);
+  await refused(missing, `PATH: the file could not be read (ENOENT)`);
 });
 
 test('set --from-file refuses a named pipe without waiting, and a socket', async () => {
@@ -142,7 +142,7 @@ test('set --from-file refuses a named pipe without waiting, and a socket', async
     const { env } = setup();
     const r = await cli(['set', NAME, '--from-file', socket], env);
     assert.equal(r.code, 1);
-    assert.ok(r.stderr.startsWith('PATH: the file cannot be read ('), r.stderr);
+    assert.ok(r.stderr.startsWith('PATH: the file could not be read ('), r.stderr);
   } finally {
     server.close();
   }
@@ -154,7 +154,7 @@ test('set --from-file names no path that it could not open: a secret may stand t
     const { env } = setup();
     const r = await cli(['set', NAME, '--from-file', given], env, { vault: vaultOf(env, []) });
     assert.equal(r.code, 1);
-    assert.match(r.stderr, /^PATH: the file cannot be read \(E[A-Z]+\); nothing changed\n$/);
+    assert.match(r.stderr, /^PATH: the file could not be read \(E[A-Z]+\); nothing changed\n$/);
     assert.equal(fs.existsSync(env[STATE_KEY]), false);
   }
 });

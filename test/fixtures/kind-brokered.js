@@ -21,7 +21,7 @@ export default {
   label: 'vlt',
   word: 'vault',
   noun: 'vault target',
-  countNoun: 'vault target(s)',
+  countNoun: 'vault target',
   brokered: true,
   sample: [{
     name: 'v1', tokenEnv: 'VAULT_TEST_TOKEN', description: 'a test vault', allow: ['read *'],

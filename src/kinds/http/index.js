@@ -120,7 +120,7 @@ export default {
   glyph: ICONS.http,
   word: 'http',
   noun: 'http target',
-  countNoun: 'http target(s)',
+  countNoun: 'http target',
   brokered: true,
   sample: [{
     name: 'grafana',

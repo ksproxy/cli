@@ -44,7 +44,7 @@ export default httpServiceKind({
   glyph: ICONS.mq,
   word: 'rabbitmq',
   noun: 'rabbitmq target',
-  countNoun: 'rabbitmq target(s)',
+  countNoun: 'rabbitmq target',
   title: 'RabbitMQ target',
   apiKey: false,
   example: 'GET /api/queues',

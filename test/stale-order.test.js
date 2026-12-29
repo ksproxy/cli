@@ -16,7 +16,7 @@ function reaper(name) {
     label: name,
     word: name,
     noun: `${name} target`,
-    countNoun: `${name} target(s)`,
+    countNoun: `${name} target`,
     tool: { ...echo.tool, name: `${name}_exec` },
     async reapStale() {
       calls.push(name);

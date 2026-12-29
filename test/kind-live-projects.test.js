@@ -128,7 +128,7 @@ test('the picker of several projects offers the kinds without a flag, and each s
   });
   await allReady(run, ['shop', 'ops']);
   assert.deepEqual(asked, [
-    ['[shop] Which kinds of proxy?', ['ssh', 'live', 'twin']],
+    ['[shop] Which kinds of target?', ['ssh', 'live', 'twin']],
     ['[shop] Which live targets?', ['l1']],
     ['[shop] Which twin targets?', ['t1']],
     ['[ops] Which live targets?', ['l1', 'l2']],

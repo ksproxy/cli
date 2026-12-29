@@ -445,7 +445,7 @@ export default {
   glyph: ICONS.ssh,
   word: 'ssh',
   noun: 'ssh server',
-  countNoun: 'server(s)',
+  countNoun: 'server',
   sample: [
     {
       name: 'web1',

@@ -68,7 +68,7 @@ test('portforward knows no option of the listener', async () => {
   for (const flag of ['--listen', '--new-token', '--tls-cert', '--tls-key']) {
     const { code, err } = await answer(['portforward', flag]);
     assert.equal(code, 2, flag);
-    assert.equal(err.split('\n')[0], `unknown option for portforward: ${flag}`);
+    assert.equal(err.split('\n')[0], `unknown option for portforward: "${flag}"`);
   }
 });
 

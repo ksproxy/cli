@@ -40,6 +40,8 @@ export function checkKind(kind, list, entries = kind.sample) {
     assert.notEqual(kind[name], '', at(name));
     assert.equal(list.filter((other) => other[name] === kind[name]).length, 1, at(`${name} must be unique`));
   }
+  // The picker adds the s of a plural to countNoun.
+  assert.doesNotMatch(kind.countNoun, /\(s\)|s$/, at('countNoun is the singular'));
   for (const name of ['key', 'flag', 'label']) {
     if (kind[name] !== undefined) assert.match(kind[name], NAME_RE, at(name));
   }

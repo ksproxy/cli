@@ -613,7 +613,7 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
       return answers.shift();
     },
   });
-  assert.deepEqual(asked, ['[shop] Which kinds of proxy?', '[shop] Which ssh targets?', '[ops] Which kinds of proxy?']);
+  assert.deepEqual(asked, ['[shop] Which kinds of target?', '[shop] Which ssh targets?', '[ops] Which kinds of target?']);
 });
 
 test('several projects without --all: the picker of each project reads its keys from the terminal', async () => {
@@ -645,9 +645,9 @@ test('the picker once per project: each session opens what was picked for it, as
   });
   await allReady(run, ['shop', 'ops']);
   assert.deepEqual(asked, [
-    ['[shop] Which kinds of proxy?', ['ssh', 'local', 'vault']],
+    ['[shop] Which kinds of target?', ['ssh', 'local', 'vault']],
     ['[shop] Which ssh targets?', ['web1']],
-    ['[ops] Which kinds of proxy?', ['ssh', 'local']],
+    ['[ops] Which kinds of target?', ['ssh', 'local']],
     ['[ops] Which local targets?', ['infra']],
   ]);
   const names = (project) => JSON.parse(fs.readFileSync(sessionFileOf(w, project), 'utf8')).targets.map((t) => `${t.kind}:${t.name}`);
@@ -1052,7 +1052,7 @@ test('--all-projects: the picker once per project, one with nothing picked is le
   const run = startRun(['--all-projects'], w, one);
   await allReady(run, ['shop']);
   assert.deepEqual(one.asked, [
-    '[default] Which ssh targets?', '[ops] Which kinds of proxy?', '[ops] Which ssh targets?', '[shop] Which kinds of proxy?',
+    '[default] Which ssh targets?', '[ops] Which kinds of target?', '[ops] Which ssh targets?', '[shop] Which kinds of target?',
     '[shop] Which local targets?',
   ]);
   assert.ok(run.proc.stderr.text.startsWith(`${leftOut('default')}\n${leftOut('ops')}\n`), run.proc.stderr.text);
@@ -1072,7 +1072,7 @@ test('--all-projects: the picker once per project, one with nothing picked is le
   const stopped = startRun(['--all-projects'], w, cancelled);
   assert.equal(await stopped.done, 1);
   assert.deepEqual(linesOf(stopped.proc.stderr.text), ['[ops] nothing chosen']);
-  assert.deepEqual(cancelled.asked, ['[default] Which ssh targets?', '[ops] Which kinds of proxy?']);
+  assert.deepEqual(cancelled.asked, ['[default] Which ssh targets?', '[ops] Which kinds of target?']);
   // In a list nothing picked stops the start too, as before.
   const list = startRun(['--project', 'shop,ops'], w, picking([[0], [0], []]));
   assert.equal(await list.done, 1);

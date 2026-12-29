@@ -165,7 +165,7 @@ export default {
   glyph: ICONS.kube,
   word: 'kube',
   noun: 'cluster',
-  countNoun: 'cluster(s)',
+  countNoun: 'cluster',
   sample: SAMPLE,
   // The sample with its proxy port, then its tunnel port, moved up to the first port that taken does not hold.
   freeSample(taken) {

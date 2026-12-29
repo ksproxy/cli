@@ -21,11 +21,11 @@ import { sayText } from '../texts/say.js';
 // have been given in place of the path, as --from-file "$TOKEN" does.
 
 export const SECRETS_USAGE = sayText('usageSecrets');
-export const NOTHING_REMEMBERED = 'nothing is remembered';
-export const NOTHING_CHANGED = 'nothing changed';
-export const TOO_LONG = 'the value is longer than 64 KiB; nothing changed';
-export const NEEDS_TERMINAL = 'ksproxy secrets set needs a terminal';
-export const EMPTY_VALUE = 'the value is empty; nothing changed';
+export const NOTHING_REMEMBERED = sayText('secretsNothing');
+export const NOTHING_CHANGED = sayText('secretsUnchanged');
+export const TOO_LONG = sayText('secretTooLong');
+export const NEEDS_TERMINAL = sayText('secretNeedsTerminal');
+export const EMPTY_VALUE = sayText('secretEmpty');
 
 // The shortest value whose hint shows characters of it: three of twelve are at most a quarter.
 export const HINT_MIN = 12;
@@ -45,7 +45,7 @@ export function hintOf(value) {
 // The size of a value in bytes of UTF-8: in B below 1 KiB, else in KiB with one decimal.
 export function sizeOf(value) {
   const bytes = Buffer.byteLength(value);
-  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KiB`;
+  return bytes < 1024 ? `${bytes} B` : sayText('secretSize', { size: (bytes / 1024).toFixed(1) });
 }
 
 // What the list shows of a value: its size when it holds a line break, as the content of a file does, else its hint.
@@ -58,15 +58,15 @@ function localDay(written) {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
-const NOT_READ = 'the remembered login cannot be read';
-const NO_ADDRESS = 'it offers no revocation address';
-const LOGIN_NAME_RULE = 'NAME: must be the name of a login, PROJECT/TARGET, as ksproxy secrets lists it';
+const NOT_READ = sayText('secretLoginNotRead');
+const NO_ADDRESS = sayText('secretNoRevocation');
+const LOGIN_NAME_RULE = sayText('secretLoginNameRule');
 
 // The list line of a login: its address without query, and only when it is an http or https address: no token, no client.
 function loginLine(item) {
   const url = item.value?.url;
   const where = loginUrlProblem(url) === null ? `, ${resourceOf(url)}` : '';
-  return `login ${item.name}${where}, remembered ${localDay(item.written)}`;
+  return sayText('secretLoginListed', { name: item.name, where, day: localDay(item.written) });
 }
 
 // The lines of the list: each remembered login with its address, then each remembered secret by name (list sorts by
@@ -80,8 +80,11 @@ async function listCommand(ctx, vault, hints) {
   }
   const shown = got.items.filter((item) => item.type === 'login' || item.type === 'secret');
   if (shown.length === 0) ctx.out(NOTHING_REMEMBERED);
-  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : `secret ${item.name}, ${hints ? `${shownOf(item.value)}, ` : ''}remembered ${localDay(item.written)}`);
-  for (const file of got.damaged) ctx.err(`a damaged entry: vault/${file}`);
+  const secretLine = (item) => (hints
+    ? sayText('secretListed', { name: item.name, shown: shownOf(item.value), day: localDay(item.written) })
+    : sayText('secretListedPlain', { name: item.name, day: localDay(item.written) }));
+  for (const item of shown) ctx.out(item.type === 'login' ? loginLine(item) : secretLine(item));
+  for (const file of got.damaged) ctx.err(sayText('secretDamaged', { file }));
   return got.damaged.length === 0 ? 0 : 1;
 }
 
@@ -92,7 +95,7 @@ async function remember(name, value, ctx, vault, shown = hintOf) {
     ctx.err(written.error);
     return 1;
   }
-  ctx.err(`remembered ${name}, ${shown(value)}`);
+  ctx.err(sayText('secretRemembered', { name, hint: shown(value) }));
   return 0;
 }
 
@@ -114,11 +117,11 @@ function contentOf(path) {
   try {
     bytes = readLimitedFile(path, { maxBytes: SECRET_MAX_BYTES });
   } catch (err) {
-    if (err instanceof FileProblem) return { problem: `the file ${err.message}` };
-    return { problem: `the file cannot be read (${err.code})`, unopened: true };
+    if (err instanceof FileProblem) return { problem: sayText('secretFileProblem', { why: err.message }) };
+    return { problem: sayText('secretFileNotRead', { code: err.code }), unopened: true };
   }
-  if (bytes.length === 0) return { problem: 'the file is empty' };
-  const unusable = { problem: 'the file holds a NUL character or text that is not UTF-8' };
+  if (bytes.length === 0) return { problem: sayText('secretFileEmpty') };
+  const unusable = { problem: sayText('secretFileNotText') };
   if (bytes.includes(0)) return unusable;
   try {
     return { value: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
@@ -131,7 +134,7 @@ function contentOf(path) {
 async function setFromFile(name, path, ctx, vault) {
   const got = contentOf(path);
   if (got.problem !== undefined) {
-    ctx.err(`${got.unopened ? 'PATH' : sanitizeForTerminal(path)}: ${got.problem}; nothing changed`);
+    ctx.err(sayText('secretFileUnchanged', { path: got.unopened ? 'PATH' : sanitizeForTerminal(path), problem: got.problem }));
     return 1;
   }
   return remember(name, got.value, ctx, vault, sizeOf);
@@ -157,7 +160,7 @@ async function setCommand(name, { value, path }, ctx, { terminal, vault }) {
       return 1;
     }
   }
-  const answer = await terminal.exclusive(() => terminal.ask(`${name} (hidden, Enter to skip): `));
+  const answer = await terminal.exclusive(() => terminal.ask(sayText('secretAsk', { name })));
   if (answer.cancelled) return 1;
   if (answer.tooLong === true) {
     ctx.err(TOO_LONG);
@@ -178,10 +181,10 @@ async function forgetCommand(name, ctx, { vault }) {
     return 1;
   }
   if (!got.removed) {
-    ctx.err(`${name} is not remembered`);
+    ctx.err(sayText('secretNotRemembered', { name }));
     return 1;
   }
-  ctx.out(`forgot ${name}`);
+  ctx.out(sayText('secretForgot', { name }));
   return 0;
 }
 
@@ -213,7 +216,7 @@ async function readLogin(name, ctx, vault) {
     return 1;
   }
   if (got.missing) {
-    ctx.err(`${name} is not remembered`);
+    ctx.err(sayText('secretNotRemembered', { name }));
     return 1;
   }
   return got;
@@ -231,17 +234,17 @@ async function forgetLogin(name, ctx, { vault, fetchImpl, lockLimits }) {
     const got = await readLogin(name, ctx, vault);
     if (typeof got === 'number') return got;
     const reason = got.damaged === true ? NOT_READ : await tellServer(got.value, fetchImpl);
-    if (reason !== null) ctx.err(`the server was not told that the login is over: ${reason}`);
+    if (reason !== null) ctx.err(sayText('secretServerNotTold', { reason }));
     const removed = await vault.remove('login', name);
     if (removed.error) {
       ctx.err(removed.error);
       return 1;
     }
     if (!removed.removed) {
-      ctx.err(`${name} is not remembered`);
+      ctx.err(sayText('secretNotRemembered', { name }));
       return 1;
     }
-    ctx.out(`forgot ${name}`);
+    ctx.out(sayText('secretForgot', { name }));
     return 0;
   };
   const place = await vault.itemPath('login', name);

@@ -451,7 +451,7 @@ export default {
   glyph: ICONS.kfk,
   word: 'kafka',
   noun: 'kafka target',
-  countNoun: 'kafka target(s)',
+  countNoun: 'kafka target',
   brokered: true,
   sample: [{
     name: 'kafka-prod',

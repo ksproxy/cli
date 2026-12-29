@@ -117,7 +117,7 @@ export default withUri({
   glyph: ICONS.rds,
   word: 'redis',
   noun: 'redis target',
-  countNoun: 'redis target(s)',
+  countNoun: 'redis target',
   brokered: true,
   sample: [{
     name: 'cache',

@@ -23,7 +23,7 @@ const spec = {
   label: 'rly',
   word: 'relayed',
   noun: 'relayed target',
-  countNoun: 'relayed target(s)',
+  countNoun: 'relayed target',
   title: 'Relayed',
   dialect: 'postgres',
   defaultPort: 9042,

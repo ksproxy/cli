@@ -446,7 +446,7 @@ test('a damaged item: the fixed text of a secret, and of a login, and the place 
     error: `${NAME}: could not read the remembered value; replace it with ksproxy secrets set ${NAME}`,
   });
   assert.deepEqual(await vault.read('login', 'shop/jira'), {
-    error: 'the remembered login of shop/jira cannot be read; the next login replaces it', damaged: true,
+    error: 'the remembered login of shop/jira could not be read; the next login replaces it', damaged: true,
   });
   // An entry of an unknown type keeps the text without a type.
   assert.deepEqual(await vault.read('other', 'shop/jira'), { error: 'shop/jira: could not read the remembered value' });

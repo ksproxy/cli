@@ -320,7 +320,7 @@ test('the command line: --view needs a terminal on standard error, and is an unk
   }
   r = await cli(['portforward', '--view'], world.env, host);
   assert.equal(r.code, 2);
-  assert.ok(r.stderr.startsWith('--view is an option of start: ksproxy portforward takes only'), r.stderr);
+  assert.ok(r.stderr.startsWith('--view is an option of start; ksproxy portforward takes only'), r.stderr);
   assert.equal(page.opened, 0);
 });
 

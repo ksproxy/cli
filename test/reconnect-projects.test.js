@@ -20,7 +20,7 @@ import {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const LIMIT = { timeout: 60000 };
-const C3 = 'web1 is in more than one running project (ops, shop): add --project NAME';
+const C3 = '"web1" is in more than one running project (ops, shop); add --project NAME';
 
 KINDS.push(againKind('agn'));
 
@@ -170,7 +170,7 @@ test('two start runs, one per project, on one state folder: each has its own con
   const opsNonce = await nonceBehind(ops, 'o1');
   assert.deepEqual(await command(w, ['o1']), { code: 0, out: 'agn o1 UP\n', err: '' });
   assert.notEqual(await nonceBehind(ops, 'o1'), opsNonce);
-  assert.deepEqual(await command(w, ['s1']), { code: 1, out: '', err: 'no running session has a target named s1\n' });
+  assert.deepEqual(await command(w, ['s1']), { code: 1, out: '', err: 'no running session has a target named "s1"\n' });
   assert.deepEqual(againControl.closed.map((o) => o.name).sort(), ['o1', 'o1', 's1', 's1']);
   assert.equal(await stopWith(opsRun), 0);
 });

@@ -10,6 +10,16 @@ export const FIXED_TEXTS = Object.freeze({
   leaveRunning: 'Leave this running. Ctrl-C closes every connection.',
   connectHint: 'Connect your agent (once): {command}',
   stopSigterm: 'terminated',
+  leaveRunningPorts: 'Leave this running. Ctrl-C closes every port.',
+  // ksproxy secrets and the store: what a script reads after a value was written and in the list, and the hidden
+  // questions that it answers. The name of a secret stands bare in them.
+  secretRemembered: 'remembered {name}, {hint}',
+  secretListed: 'secret {name}, {shown}, remembered {day}',
+  secretListedPlain: 'secret {name}, remembered {day}',
+  secretAsk: '{name} (hidden, Enter to skip): ',
+  storeAskPassphrase: 'passphrase of the ksproxy store (hidden): ',
+  storeAskNewPassphrase: 'new passphrase for the ksproxy store (hidden): ',
+  storeAskAgain: 'the same passphrase again (hidden): ',
   targetsOk: '{ok} of {total} targets OK',
   portForwardsOk: '; {ok} of {total} port forwards OK',
 });

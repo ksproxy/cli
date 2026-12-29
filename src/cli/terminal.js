@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { StringDecoder } from 'node:string_decoder';
+import { sayText } from '../texts/say.js';
 
 const ESC = '\u001b';
 const CTRL_C = '\u0003';
 
 // The text of the error of a block, a hidden exclusive, that a stop ended.
-export const QUESTIONS_STOPPED = 'the questions were stopped';
+export const QUESTIONS_STOPPED = sayText('questionsStopped');
 
 // Typing that is never shown. One state per read: the characters kept so far,
 // the bytes they take, whether the limit was passed, and where an escape

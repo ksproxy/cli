@@ -55,7 +55,7 @@ const wide = {
   label: 'wid',
   word: 'wide',
   noun: 'wide target',
-  countNoun: 'wide target(s)',
+  countNoun: 'wide target',
   brokered: true,
   decide(target, input) {
     const tokens = tokenizeSshCommand(input);

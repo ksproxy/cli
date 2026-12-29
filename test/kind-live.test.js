@@ -192,7 +192,7 @@ test('one start: --all and the picker open a target of a kind without a flag, ki
   });
   await ready(picked);
   assert.deepEqual(asked, [
-    ['Which kinds of proxy?', ['ssh 1 server(s)', 'live 1 live target(s)']],
+    ['Which kinds of target?', ['ssh 1 server', 'live 1 live target']],
     ['Which live targets?', ['l1 a live box']],
   ]);
   assert.deepEqual(sessionKinds(world), ['live:l1']);

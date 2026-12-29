@@ -1,4 +1,5 @@
 import readline from 'node:readline';
+import { sayText } from '../texts/say.js';
 
 const HIDE_CURSOR = '\u001b[?25l';
 const SHOW_CURSOR = '\u001b[?25h';
@@ -44,7 +45,7 @@ export function parseNumberSelection(text, count) {
   for (const token of trimmed.split(/[\s,]+/).filter(Boolean)) {
     const n = /^\d+$/.test(token) ? Number(token) : NaN;
     if (!Number.isInteger(n) || n < 1 || n > count) {
-      throw new Error(`invalid choice "${token}": enter numbers from 1 to ${count}, or "all"`);
+      throw new Error(sayText('pickerBadChoice', { choice: token, count }));
     }
     picked.add(n - 1);
   }
@@ -100,7 +101,7 @@ async function rawCheckbox({
         const pointer = i === state.cursor ? '>' : ' ';
         return `${pointer} [${mark}] ${describe(item)}`;
       }),
-      '(up/down or j/k move, space toggles, a toggles all, enter confirms, q cancels)',
+      sayText('pickerKeys'),
     ].map((row) => (row.length > width ? row.slice(0, Math.max(width, 1)) : row));
     const rewind = drawn > 0 ? `\u001b[${drawn}A\r\u001b[J` : '';
     output.write(`${rewind}${rows.join('\n')}\n`);
@@ -177,7 +178,7 @@ async function lineCheckbox({ title, items, input, output }) {
   };
 
   const readChoice = async () => {
-    output.write('Choose (numbers like 1,3 or "all", empty for none): ');
+    output.write(sayText('pickerChoose'));
     const line = await nextLine();
     if (line === null) return { value: null };
     try {

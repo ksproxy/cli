@@ -47,7 +47,7 @@ ksproxy start --all-projects --all --view
 | `ksproxy start ... --view` | The line above, then the usual start. |
 | `ksproxy start --view=anything` | The error of an unknown option, exit code 2. |
 | `ksproxy doctor --view` | The error of an unknown option, exit code 2. |
-| `ksproxy portforward --view` | `--view is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
+| `ksproxy portforward --view` | `--view is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`, exit code 2. |
 
 </details>
 

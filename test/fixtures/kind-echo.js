@@ -11,7 +11,7 @@ export default {
   label: 'echo',
   word: 'echo',
   noun: 'echo target',
-  countNoun: 'echo target(s)',
+  countNoun: 'echo target',
   sample: [{ name: 'say', description: 'prints the words it is given', allow: ['say *'] }],
   validate(entry, where) {
     checkKeys(entry, ECHO_KEYS, where);

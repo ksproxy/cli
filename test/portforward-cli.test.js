@@ -78,9 +78,9 @@ test('the arguments: names or --all, names with one project only, and every opti
     assert.deepEqual(parsePortforwardArgs([flag, 'x'], 1), { error: NOT_HERE(flag) }, flag);
   }
   assert.deepEqual(parsePortforwardArgs(['--kube=k8s-dev'], 1), { error: NOT_HERE('--kube') });
-  assert.equal(NOT_HERE('--ssh'), '--ssh is an option of start: ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards');
-  assert.deepEqual(parsePortforwardArgs(['--every'], 1), { error: 'unknown option for portforward: --every' });
-  assert.deepEqual(parsePortforwardArgs(['--all=yes'], 1), { error: 'unknown option for portforward: --all=yes' });
+  assert.equal(NOT_HERE('--ssh'), '--ssh is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards');
+  assert.deepEqual(parsePortforwardArgs(['--every'], 1), { error: 'unknown option for portforward: "--every"' });
+  assert.deepEqual(parsePortforwardArgs(['--all=yes'], 1), { error: 'unknown option for portforward: "--all=yes"' });
 });
 
 test('through main: a usage error is exit 2 with the usage, and the input must be a terminal, also with names or --all', async () => {
@@ -193,7 +193,7 @@ test('the picker asks, as start does, with only the ports for yourself; nothing 
   for (const picked of [[], null]) {
     const none = portforward(w, [], { checkbox: answer(picked) });
     assert.equal(await none.done, 1);
-    assert.equal(none.proc.stderr.text, 'nothing selected\n');
+    assert.equal(none.proc.stderr.text, 'nothing chosen\n');
   }
   assert.deepEqual(folders(w), []);
   // The picker of the terminal, here one that reads lines; and an access log that cannot be written stops nothing.
@@ -241,7 +241,7 @@ test('several projects: --all-projects leaves out one without ports; a list stop
   });
   assert.equal(await picks.done, 1);
   assert.deepEqual(titles, ['[default] Which ports for yourself?']);
-  assert.equal(picks.proc.stderr.text, '[default] nothing selected\n');
+  assert.equal(picks.proc.stderr.text, '[default] nothing chosen\n');
   // With --all-projects, nothing picked in a project leaves it out; none left is an error.
   const empty = portforward(w, ['--all-projects'], { checkbox: async () => [] });
   assert.equal(await empty.done, 1);

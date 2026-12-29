@@ -211,7 +211,7 @@ const probe = {
   label: 'stp',
   word: 'probe',
   noun: 'probe target',
-  countNoun: 'probe target(s)',
+  countNoun: 'probe target',
   brokered: true,
   decide(target, input) {
     if (state.decision !== null) return state.decision;

@@ -159,7 +159,7 @@ const kind = sqlServiceKind({
   glyph: ICONS.ms,
   word: 'mssql',
   noun: 'mssql target',
-  countNoun: 'mssql target(s)',
+  countNoun: 'mssql target',
   title: 'SQL Server',
   dialect: DIALECT,
   defaultPort: 1433,

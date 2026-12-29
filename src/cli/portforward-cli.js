@@ -32,6 +32,7 @@ import { secretFiles } from '../secrets/secret-file.js';
 import { secretSources } from '../secrets/secret-sources.js';
 import { makeTerminal } from './terminal.js';
 import { vaultAccess } from '../secrets/vault-access.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy portforward: the ports for yourself, the port forwards with a localPort, opened without a start and without
 // anything for an agent: no session file, no AGENT.md, no tool, no socket of start and no line of list_targets. It
@@ -40,20 +41,20 @@ import { vaultAccess } from '../secrets/vault-access.js';
 // the next doctor, start or portforward cleans (reapDoctorFolders). Its lines are those of the ports in start: the same
 // table, then log lines. The access log of each project gets one entry when a port opens and one when it closes.
 
-export const NEEDS_TERMINAL = 'ksproxy portforward needs a terminal: run it in one';
+export const NEEDS_TERMINAL = sayText('forwardNeedsTerminal');
 // The options of start that this command does not take: each is refused with this text, never ignored.
-const ONLY = 'ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards';
-export const NOT_HERE = (flag) => `${flag} is an option of start: ${ONLY}`;
-export const NAMES_OF_ONE = 'the names of port forwards belong to one project; use them with a single --project';
-export const ALL_OR_NAMES = 'give --all or the names of port forwards, not both';
+const ONLY = sayText('forwardOnly');
+export const NOT_HERE = (flag) => sayText('forwardStartFlag', { flag, only: ONLY });
+export const NAMES_OF_ONE = sayText('forwardNamesOfOne');
+export const ALL_OR_NAMES = sayText('forwardAllOrNames');
 // The DOWN text of a port: there is no reconnect, so the way out is a new run.
-export const PORT_GONE = 'its route does not answer: if it stays down, end with Ctrl-C and run ksproxy portforward again';
+export const PORT_GONE = sayText('forwardRouteGone');
 // The SKIPPED text of a port that something holds already, such as a start of the same project, as the listen says it.
-export const portInUse = (port) => `port ${port} could not be opened: EADDRINUSE`;
-export const NOTHING_OPENED = 'nothing could be opened';
-export const NONE_HERE = 'nothing to open: no port forward has a localPort';
-export const NOTHING_ANYWHERE = 'no project has anything to open';
-export const LEAVE_RUNNING = 'Leave this running. Ctrl-C closes every port.';
+export const portInUse = (port) => sayText('portNotOpened', { port, why: 'EADDRINUSE' });
+export const NOTHING_OPENED = sayText('forwardNothingOpened');
+export const NONE_HERE = sayText('forwardNoneHere');
+export const NOTHING_ANYWHERE = sayText('nothingAnywhere');
+export const LEAVE_RUNNING = sayText('leaveRunningPorts');
 // The lines of a port that are rows of the table while it runs, as in start.
 const TABLE_EVENTS = new Set(['target_opening', 'target_up', 'target_skipped', 'target_warn']);
 
@@ -76,7 +77,7 @@ export function parsePortforwardArgs(args, count) {
       names.push(arg);
     } else {
       const flag = arg.split('=')[0];
-      return { error: refused.includes(flag) ? NOT_HERE(flag) : `unknown option for portforward: ${arg}` };
+      return { error: refused.includes(flag) ? NOT_HERE(flag) : sayText('unknownOptionFor', { command: 'portforward', option: arg }) };
     }
   }
   if (all && names.length > 0) return { error: ALL_OR_NAMES };
@@ -95,7 +96,7 @@ async function choosePorts(inventory, plan, pick, label) {
   const owners = ownerForwards(inventory);
   if (plan.all || owners.length === 0) return { forwards: owners };
   const items = owners.map((f) => ({ label: f.name, hint: shownDescription(f.description) }));
-  const answer = await pick({ title: `${label}Which ports for yourself?`, items });
+  const answer = await pick({ title: `${label}${sayText('pickerPorts')}`, items });
   return answer === null ? { cancelled: true } : { forwards: answer.map((i) => owners[i]) };
 }
 
@@ -242,7 +243,7 @@ export async function portforwardCommand(plan, env, host = {}) {
       proc[name].write(text);
     } catch {
       alive[name] = false;
-      requestStop('output closed');
+      requestStop(sayText('stopOutput'));
     }
   };
   const say = (text) => write('stderr', `${text}\n`);
@@ -286,11 +287,11 @@ export async function portforwardCommand(plan, env, host = {}) {
     }
     const empty = got.cancelled === true || got.forwards.length === 0;
     if (empty && plan.everyProject === true && got.cancelled !== true) {
-      say(`${label(project)}nothing to open: left out`);
+      say(sayText('forwardLeftOut', { label: label(project) }));
       continue;
     }
     if (empty) {
-      say(`${label(project)}${ownerForwards(inventory).length === 0 ? NONE_HERE : 'nothing selected'}`);
+      say(`${label(project)}${ownerForwards(inventory).length === 0 ? NONE_HERE : sayText('nothingChosen')}`);
       return 1;
     }
     chosen.push({ project, inventory, forwards: got.forwards });
@@ -302,17 +303,17 @@ export async function portforwardCommand(plan, env, host = {}) {
 
   const onSigint = () => requestStop('Ctrl-C');
   const onSigterm = () => requestStop('terminated');
-  const onSighup = () => requestStop('terminal closed');
+  const onSighup = () => requestStop(sayText('stopTerminal'));
   // An error that nothing caught ends the run as a stop does, with exit code 1, so that every port and route closes.
   // Its text is shown with each host, address and path hidden, as every text that a route may give.
   let failed = false;
   const onFatal = (err) => {
     failed = true;
-    requestStop(`error: ${hideRoute(err instanceof Error ? err.message : err)}`);
+    requestStop(sayText('forwardStopError', { message: hideRoute(err instanceof Error ? err.message : err) }));
   };
   const onError = (name) => () => {
     alive[name] = false;
-    requestStop('output closed');
+    requestStop(sayText('stopOutput'));
   };
   const handlers = [
     ['SIGINT', onSigint], ['SIGTERM', onSigterm], ['SIGHUP', onSighup], ['uncaughtException', onFatal], ['unhandledRejection', onFatal],
@@ -365,7 +366,7 @@ export async function portforwardCommand(plan, env, host = {}) {
       try {
         await run.openHelper(host.openAskpass);
       } catch (err) {
-        say(`${label(one.project)}the ssh helper could not start: ${err.message}`);
+        say(sayText('forwardHelperFailed', { label: label(one.project), message: err.message }));
         return 1;
       }
     }
@@ -399,7 +400,7 @@ export async function portforwardCommand(plan, env, host = {}) {
     say(printer.line({ ts: new Date().toISOString(), event: 'session_closing', message: closeReason }, shape));
     await closeAll();
     const count = runs.reduce((sum, run) => sum + run.owners.count(), 0);
-    say(printer.line({ ts: new Date().toISOString(), event: 'session_end', message: `${count} ${count === 1 ? 'port' : 'ports'} closed` }, shape));
+    say(printer.line({ ts: new Date().toISOString(), event: 'session_end', message: sayText('forwardPortsClosed', { n: count }) }, shape));
     return failed ? 1 : 0;
   } finally {
     clearTimeout(healthTimer);

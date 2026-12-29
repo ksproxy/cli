@@ -41,7 +41,7 @@ const FAST = { N: 1024, r: 8, p: 1 };
 const BUS = 'unix:path=/run/user/1000/bus';
 const T16 = 'passphrase of the ksproxy store (hidden): ';
 const C10 = 'the store is locked in the running session; stop ksproxy start and start it again';
-const C9 = 'waiting for the passphrase of the store in the terminal of start';
+const C9 = 'waiting for the passphrase of the store in the terminal of the session';
 const WAIT = { wait: 'passphrase' };
 const PASSPHRASE = 'pass-phrase-q7w3';
 const SECRET_QUESTION = '(hidden, Enter to skip)';
