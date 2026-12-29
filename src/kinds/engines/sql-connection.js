@@ -250,7 +250,7 @@ export function namedAddress(target, databaseKey = 'database') {
 // The kind with the parts from the secrets: validate takes uriEnv and userEnv, secrets names them (userEnv in users
 // too), shownSecrets gives userEnv, hiddenForms adds the hidden parts of the string, and tunnelTo, open, perform and
 // doctor get the filled target. spec is the spec of sqlServiceKind: its key and printedForms. A kind that KIND_STRINGS
-// does not name reads no connection string: its entries keep uriEnv for the kind, which refuses it as an unknown key.
+// does not name reads no connection string: its entries keep uriEnv for the kind, which refuses it as an unknown field.
 // Every other part of the kind is the same.
 export function withConnection(kind, spec) {
   const readsString = Object.hasOwn(KIND_STRINGS, spec.key);

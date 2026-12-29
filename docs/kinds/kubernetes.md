@@ -347,7 +347,7 @@ Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule f
 <details>
 <summary>The messages, word for word</summary>
 
-2. Just before the cluster opens again, its ports are checked again, as `start` checks them when it begins: against every other inventory file and the live sessions of the other projects. A port that is named there now skips the cluster, for example `kube lab SKIPPED port 8001 is also used by project ops; give each project its own port`, and so does an inventory file that cannot be read (`could not read "FILE" to check its ports`).
+2. Just before the cluster opens again, its ports are checked again, as `start` checks them when it begins: against every other inventory file and the live sessions of the other projects. A port that is named there now skips the cluster, for example `kube lab SKIPPED port 8001 is also used by project "ops"; give each project its own port`, and so does an inventory file that cannot be read (`could not read "FILE" to check its ports`).
 
 With a password in the tunnel, the reconnect looks the value up again and gives it once to the ssh of the tunnel. Any other question of that ssh ends the login. With a key file and no value found, the key alone is tried. `start` and `doctor` do the same when they cannot ask for the value (no terminal, `doctor`). With a `secret` source, a refused key then ends `ssh tunnel: ssh exited with code 255; the key alone was tried: tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
 

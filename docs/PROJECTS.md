@@ -212,7 +212,7 @@ project shop
 - **Errors in the files** give exit code 1 in each case:
   - Without `--project`, a file that cannot be read or is not valid gives one line, `project NAME: ` and the reason. The other projects are still listed.
   - With `--project NAME`, the reason is printed alone.
-  - A `projects` folder that cannot be read gives `cannot read FOLDER: ` and the reason, and the default inventory is still listed.
+  - A `projects` folder that cannot be read gives `could not read the folder "FOLDER": ` and the reason, and the default inventory is still listed.
 
 </details>
 
@@ -293,7 +293,7 @@ Nothing is shared between two project files, with the exceptions below. A target
 - **Extra CA files are trusted by the whole process.** With `--project shop,ops`, the `extraCaFiles` of every project and every `--extra-ca-file` are trusted by all of them, once. See [Trusting a proxy's CA](SERVICES.md#trusting-a-proxys-ca).
 
 > [!WARNING]
-> **Kubernetes ports are checked across files.** A `proxyPort` or `tunnel.localPort` may be named in one inventory file only, because the port is what ties a cluster to its proxy. When another file, or a live session of another project or the default, names the same port, `start` skips that cluster with `port 8001 is also used by project ops; give each project its own port`. A call through one project never reaches the cluster of another. When another inventory file cannot be read or is not valid, `start` skips every cluster. The kubeconfig, `identityFile` and known hosts files named in another inventory file are kept from local targets, also when that file is not valid.
+> **Kubernetes ports are checked across files.** A `proxyPort` or `tunnel.localPort` may be named in one inventory file only, because the port is what ties a cluster to its proxy. When another file, or a live session of another project or the default, names the same port, `start` skips that cluster with `port 8001 is also used by project "ops"; give each project its own port`. A call through one project never reaches the cluster of another. When another inventory file cannot be read or is not valid, `start` skips every cluster. The kubeconfig, `identityFile` and known hosts files named in another inventory file are kept from local targets, also when that file is not valid.
 
 `ksproxy init`, with or without `--project`, writes a sample whose ports no other inventory file and no live session uses.
 

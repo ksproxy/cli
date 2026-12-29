@@ -249,7 +249,7 @@ export function routeKnownHosts(inventory) {
   return [...(ROUTES.get(inventory)?.values() ?? [])].flatMap((route) => knownHostsFiles(route.options));
 }
 
-// The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown key, and the
+// The tunnel of one entry. Only a brokered kind is concerned; ssh and local refuse it as an unknown field, and the
 // kubernetes kind checks its own tunnel. A brokered kind gets the entry without tunnel; with a tunnel, a kind with
 // tunnelTo (a service behind the route) or tunnelRuns (a client on the last server of the route) gets the route that
 // checkTunnel gives, any other brokered kind is refused.

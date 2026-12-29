@@ -202,6 +202,7 @@ Write a new text as on the right.
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
 | lines that scripts wait for | `Leave this running. Ctrl-C closes every port.` of `ksproxy portforward`; `remembered NAME, …`, `secret NAME, …, remembered …` and the hidden questions of `ksproxy secrets` and of the store; `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
+| the commands that fix who can change a file, which a person copies | `sudo chown $(id -un) PATH`, and `chmod g-w`, `o-w` or `go-w PATH`, with or without `sudo` |
 | two `error` texts of the web page's HTTP API, which a program receives, the second also as a running start answers it | `not allowed`, `no such target in this start` |
 | a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
@@ -251,7 +252,7 @@ Not there yet: the words of each kind, its check in `ksproxy doctor` too; the er
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
-- A line of the table above that is never changed stands in `FIXED_TEXTS`; the others in the list of their surface.
+- A line of the table above that is never changed stands in `FIXED_TEXTS` or `INVENTORY_FIXED`; the others in the list of their surface.
 
 `test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS` and `CLI_LABELS`), a full stop at its end or a backtick. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
