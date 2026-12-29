@@ -1,6 +1,7 @@
 import { CLI_LABELS, CLI_TEXTS } from './cli.js';
 import { DOCTOR_TEXTS } from './doctor.js';
 import { HELP_TEXTS } from './help.js';
+import { INVENTORY_FIXED, INVENTORY_TEXTS } from './inventory.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from './screen.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from './status.js';
 import { VALIDATE_TEXTS } from './validate.js';
@@ -11,7 +12,7 @@ import { VALIDATE_TEXTS } from './validate.js';
 const HOLE = /\{([a-zA-Z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g;
 export const TEXTS = Object.freeze({
   ...STATUS_TEXTS, ...FIXED_TEXTS, ...SCREEN_TEXTS, ...SCREEN_LABELS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...HELP_TEXTS,
-  ...CLI_TEXTS, ...CLI_LABELS,
+  ...CLI_TEXTS, ...CLI_LABELS, ...INVENTORY_FIXED, ...INVENTORY_TEXTS,
 });
 
 export function sayText(name, values = {}) {

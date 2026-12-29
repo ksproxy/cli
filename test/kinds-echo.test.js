@@ -53,7 +53,7 @@ test('an inventory with an echo entry validates and a bad one is refused with a 
     assert.match(err.message, /^echo "x": allow: /);
     return true;
   });
-  assert.throws(() => validateInventory({ echo: [{ name: 'x', host: 'h' }] }), /echo "x": unknown key "host"/);
+  assert.throws(() => validateInventory({ echo: [{ name: 'x', host: 'h' }] }), /echo "x": unknown field "host"/);
   assert.throws(() => validateInventory({ echo: [{ name: 'x' }, { name: 'x' }] }), /echo "x": name: duplicate name/);
   assert.throws(() => validateInventory({ echo: 'x' }), /inventory: echo: must be an array/);
   // sqlite has no sample, so the sample inventory has no list for it.

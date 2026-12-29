@@ -66,8 +66,8 @@ test('"kinds" and each of its entries must be objects', () => {
 test('a mistake in a definition names the kind, also when it has no target', () => {
   const wrong = (kind, text) => refused({ kinds: { shop: { program: 'shopctl', ...kind } } }, `inventory: kinds: shop: ${text}`);
   refused({ kinds: { shop: {} } }, 'inventory: kinds: shop: program: must be an absolute path, a path that starts with "~/", or a program name of letters, digits and _ . + - that is looked up on PATH');
-  wrong({ env: {} }, 'unknown key "env"');
-  wrong({ allow: [] }, 'unknown key "allow"');
+  wrong({ env: {} }, 'unknown field "env"');
+  wrong({ allow: [] }, 'unknown field "allow"');
   wrong({ args: 'x' }, 'args: must be a list of at most 50 strings, each at most 1024 bytes and without control characters');
   wrong({ ping: '' }, 'ping: must be the words of a command: a text of at most 4096 bytes, not empty, without control characters');
   wrong({ pingEvery: 30 }, 'pingEvery: needs "ping"');
@@ -104,12 +104,12 @@ test('a label of ksproxy is refused, written or by default', () => {
 });
 
 test('"kinds" in "targets", a list without its kind, a kind at both places and a name used twice are refused', () => {
-  refused({ targets: { kinds: {} } }, 'inventory: "kinds" is in "targets", but it is a setting of the whole file: move it to the top level');
-  refused({ targets: { shop: [] } }, 'inventory: targets: unknown key "shop"');
-  refused({ shop: [] }, 'inventory: unknown key "shop"');
+  refused({ targets: { kinds: {} } }, 'inventory: "kinds" is in "targets", but it is a setting of the whole file; move it to the top level');
+  refused({ targets: { shop: [] } }, 'inventory: targets: unknown field "shop"');
+  refused({ shop: [] }, 'inventory: unknown field "shop"');
   refused(
     { kinds: { shop: { program: 'x' } }, targets: {}, shop: [] },
-    'inventory: "shop" is at the top level, but this file has "targets": move it into "targets"',
+    'inventory: "shop" is at the top level, but this file has "targets"; move it into "targets"',
   );
   refused({ kinds: { shop: { program: 'x' } }, targets: { shop: 'x' } }, 'inventory: targets: shop: must be an array');
   refused(
@@ -121,7 +121,7 @@ test('"kinds" in "targets", a list without its kind, a kind at both places and a
 test('a key written twice in "kinds" is refused', () => {
   const file = path.join(tempDir('ks-own-'), 'inventory.json');
   fs.writeFileSync(file, '{"kinds":{"shop":{"program":"a"},\n"shop":{"program":"b"}}}', { mode: 0o600 });
-  assert.throws(() => loadInventory(file), { message: `inventory ${file}: "shop" is written twice in "kinds", again at line 2, column 1: put both into one` });
+  assert.throws(() => loadInventory(file), { message: `inventory "${file}": "shop" is written twice in "kinds", again at line 2, column 1; put both into one` });
 });
 
 test('a target of an own kind takes no tunnel and no portforward', () => {

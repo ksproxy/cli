@@ -195,8 +195,8 @@ test('bad paths entries are inventory errors, like bad protect entries, and come
 });
 
 test('paths and programs are for local targets only', () => {
-  assert.throws(() => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', paths: ['docs'] }] }), /unknown key "paths"/);
-  assert.throws(() => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', programs: ['cat'] }] }), /unknown key "programs"/);
+  assert.throws(() => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', paths: ['docs'] }] }), /unknown field "paths"/);
+  assert.throws(() => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', programs: ['cat'] }] }), /unknown field "programs"/);
 });
 
 test('protect keeps its own messages after sharing its entry checks with paths', () => {

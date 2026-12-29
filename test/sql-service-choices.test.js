@@ -125,11 +125,11 @@ test('a kind names the field of the database and checks its value', () => {
   assert.equal(target.service, 'shop');
   assert.equal('database' in target, false);
   assert.throws(() => chosenTarget({ service: 'Shop' }), { message: 'entry "shop": service: must be small letters' });
-  assert.throws(() => check(chosen, entry({ database: 'shop' })), /unknown key "database"/);
+  assert.throws(() => check(chosen, entry({ database: 'shop' })), /unknown field "database"/);
   assert.equal(chosen.openingMessage(target), 'agent_ro@db.internal:1000/shop, read-only, TLS require');
   assert.equal(plainTarget().database, 'shop');
   assert.throws(() => plainTarget({ database: '-x' }), { message: 'entry "shop": database: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"' });
-  assert.throws(() => check(plain, entry({ service: 'shop' })), /unknown key "service"/);
+  assert.throws(() => check(plain, entry({ service: 'shop' })), /unknown field "service"/);
 });
 
 test('the field of the database is in the address of a user from a variable', () => {
@@ -147,8 +147,8 @@ test('a name of the database that holds the word certificate is no TLS failure',
 });
 
 test('a kind with no connection string takes no uriEnv', () => {
-  assert.throws(() => chosenTarget({ uriEnv: 'SHOP_DB_URI' }), /unknown key "uriEnv"/);
-  assert.throws(() => chosenTarget({ uriEnv: 'SHOP_DB_URI', user: undefined, userEnv: 'SHOP_DB_USER' }), /unknown key "uriEnv"/);
+  assert.throws(() => chosenTarget({ uriEnv: 'SHOP_DB_URI' }), /unknown field "uriEnv"/);
+  assert.throws(() => chosenTarget({ uriEnv: 'SHOP_DB_URI', user: undefined, userEnv: 'SHOP_DB_USER' }), /unknown field "uriEnv"/);
 });
 
 test('a kind chooses the values of tls and the default with and without a caFile', () => {

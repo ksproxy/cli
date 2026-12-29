@@ -4,6 +4,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { writeFileAtomic } from './paths.js';
 import { sizeText } from '../cli/text.js';
+import { sayText } from '../texts/say.js';
 
 // The extra CA files of the inventory: the certificates of a proxy that signs TLS with its own root CA, trusted by
 // every TLS connection of this process on top of the usual CAs. Nothing here imports a kind; the file read and the
@@ -17,7 +18,6 @@ export class TrustError extends Error {}
 // which fails to parse. A block never runs past another begin line, so a block with no end line cannot hide the
 // certificate after it.
 const BLOCK_RE = /-----BEGIN [^-\r\n]*CERTIFICATE-----(?:(?:(?!-----BEGIN )[\s\S])*?-----END [^-\r\n]*CERTIFICATE-----|(?:(?!-----BEGIN )[\s\S])*)/g;
-const PLAIN_BEGIN = '-----BEGIN CERTIFICATE-----';
 const SOON_MS = 30 * 86400000;
 // The name of the bundle file in a session folder: start writes it in its own, doctor in that of its temporary folder.
 export const BUNDLE_FILE = 'extra-ca-bundle.pem';
@@ -48,14 +48,14 @@ export function readLimitedFile(file, { pipes = false, fsModule = fs, maxBytes =
   const fd = fsModule.openSync(file, fsModule.constants.O_RDONLY | (pipe ? 0 : fsModule.constants.O_NONBLOCK));
   try {
     const stat = fsModule.fstatSync(fd);
-    if (!stat.isFile() && !(pipe && stat.isFIFO())) throw new FileProblem('is not a regular file');
+    if (!stat.isFile() && !(pipe && stat.isFIFO())) throw new FileProblem(sayText('invNotRegular'));
     const buffer = Buffer.alloc(maxBytes + 1);
     let length = 0;
     for (;;) {
       const n = fsModule.readSync(fd, buffer, length, buffer.length - length, null);
       if (n === 0) return Buffer.from(buffer.subarray(0, length));
       length += n;
-      if (length > maxBytes) throw new FileProblem(`is larger than ${sizeText(maxBytes)}`);
+      if (length > maxBytes) throw new FileProblem(sayText('invTooLarge', { size: sizeText(maxBytes) }));
     }
   } finally {
     fsModule.closeSync(fd);
@@ -72,7 +72,7 @@ export function readCaText(file, { fsModule = fs } = {}) {
 // and the first 16 hex digits of its SHA-256 fingerprint.
 function nameOf(certificate) {
   const { subject } = certificate;
-  if (subject === '') return `certificate ${certificate.fingerprint256.replaceAll(':', '').slice(0, 16)}`;
+  if (subject === '') return sayText('invCertificate', { digits: certificate.fingerprint256.replaceAll(':', '').slice(0, 16) });
   const lines = subject.split('\n');
   const commonName = lines.find((line) => line.startsWith('CN='));
   return commonName === undefined ? lines.join(', ') : commonName.slice('CN='.length);
@@ -94,13 +94,14 @@ export function readExtraCas(entries, { read = readCaText } = {}) {
     try {
       text = read(path);
     } catch (err) {
-      throw new TrustError(`extra CA file ${written}: ${err instanceof FileProblem ? err.message : 'could not be read'}`);
+      const why = err instanceof FileProblem ? err.message : sayText('invCaUnread');
+      throw new TrustError(sayText('invCaFile', { file: written, why }));
     }
     const blocks = text.match(BLOCK_RE) ?? [];
-    if (blocks.length === 0) throw new TrustError(`extra CA file ${written}: holds no certificate`);
-    const unreadable = `extra CA file ${written}: holds a certificate that could not be read`;
+    if (blocks.length === 0) throw new TrustError(sayText('invCaNoCertificate', { file: written }));
+    const unreadable = sayText('invCaBadCertificate', { file: written });
     for (const block of blocks) {
-      if (!block.startsWith(PLAIN_BEGIN)) throw new TrustError(unreadable);
+      if (!block.startsWith('-----BEGIN CERTIFICATE-----')) throw new TrustError(unreadable);
       let certificate;
       try {
         certificate = new crypto.X509Certificate(block);
@@ -130,8 +131,8 @@ const done = new WeakMap();
 export function trustExtraCas(certificates, tlsModule = tls) {
   if (certificates.length === 0) return null;
   const set = tlsModule.setDefaultCACertificates;
-  if (typeof set !== 'function') throw new TrustError('extra CA files need Node 24.5 or later');
-  if (done.has(set)) throw new TrustError('extra CAs were already set');
+  if (typeof set !== 'function') throw new TrustError(sayText('invCaNode'));
+  if (done.has(set)) throw new TrustError(sayText('invCaTwice'));
   const before = tlsModule.getCACertificates('default');
   tlsModule.setDefaultCACertificates([...before, ...certificates.map((certificate) => certificate.pem)]);
   done.set(set, before);
@@ -152,9 +153,9 @@ export function hasExpired({ notAfter }, now) {
 export function trustLines(certificates, now) {
   return certificates.map((certificate) => {
     const { name, notAfter, written } = certificate;
-    const line = `extra CA: ${name}, until ${notAfter.toISOString().slice(0, 10)} (from ${written})`;
-    if (hasExpired(certificate, now)) return `${line}, expired`;
-    if (notAfter.getTime() <= now.getTime() + SOON_MS) return `${line}, expires within 30 days`;
+    const line = sayText('invCaLine', { name, date: notAfter.toISOString().slice(0, 10), file: written });
+    if (hasExpired(certificate, now)) return sayText('invCaExpired', { line });
+    if (notAfter.getTime() <= now.getTime() + SOON_MS) return sayText('invCaSoon', { line });
     return line;
   });
 }
@@ -167,7 +168,7 @@ function systemCas(tlsModule) {
   try {
     return tlsModule.getCACertificates('system');
   } catch (err) {
-    const text = `the system's CAs could not be read for the bundle of psql, mysql and sqlcmd: ${err.message}`;
+    const text = sayText('invSystemCas', { why: err.message });
     const error = new TrustError(text, { cause: err });
     error.added = true;
     throw error;

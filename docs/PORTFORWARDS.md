@@ -70,7 +70,7 @@ Ports on your machine that reach a service, which may be inside a cluster, for y
 <details>
 <summary>Texts of the section</summary>
 
-`portforwards` inside `targets` is refused: `inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level`. A key written twice directly in `portforwards` is refused, as one written twice in `targets` is.
+`portforwards` inside `targets` is refused: `inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level`. A key written twice directly in `portforwards` is refused, as one written twice in `targets` is.
 
 </details>
 
@@ -227,7 +227,7 @@ fwd   UP       billing-ui  The billing page    127.0.0.1:18080
 <summary>Messages of a port for you</summary>
 
 - A name that is not in the section: `unknown portforward target "NAME"; known portforward targets: ...`. A port forward without `localPort`: `portforward "NAME" has no localPort, so it opens with the target that uses it`.
-- Another project has the port: `SKIPPED port PORT is also used by project NAME; give each project its own port`.
+- Another project has the port: `SKIPPED port PORT is also used by project "NAME"; give each project its own port`.
 - A port that cannot open: `SKIPPED port PORT could not be opened: EADDRINUSE` when another program has it, or `SKIPPED` and the reason of the route when the route fails. The same `EADDRINUSE` text is said when `::1` is taken.
 - How the check works: before it listens, ksproxy binds `127.0.0.1` at that port for a moment. When that bind fails, the port is taken, and the program that holds it, such as another `start`, gets no connection. When the bind works, ksproxy tries a connection there. When something answers, as a program that listens on `0.0.0.0` does on macOS, the port is taken too.
 - A connection that fails with a reason: `fwd NAME WARN a connection failed: REASON`, for example `the service has no ready pod` through a cluster, or `the stream through ssh failed`. The same reason of the same port is not said again within 60 seconds.
@@ -296,7 +296,7 @@ $ ksproxy portforward --kube k8s-dev
 - A project left out with `--all-projects`: `[ops] nothing to open: left out`. With one project or a list: `nothing to open: no port forward has a localPort`.
 - No port could open: `nothing could be opened`.
 - Another option: `--kube is an option of start; ksproxy portforward takes only --project, --all-projects, --all and the names of port forwards`.
-- A port open already, for example in the running `start`: `SKIPPED port PORT could not be opened: EADDRINUSE`. A port of another project: `SKIPPED port PORT is also used by project NAME; give each project its own port`.
+- A port open already, for example in the running `start`: `SKIPPED port PORT could not be opened: EADDRINUSE`. A port of another project: `SKIPPED port PORT is also used by project "NAME"; give each project its own port`.
 - A tunnel port in use: `SKIPPED the forwards of NAME: port PORT of its tunnel is already in use`, so the ports of that cluster do not open in a second run at the same time.
 - A route that stays down: `DOWN its route does not answer; if it stays down, stop with Ctrl-C and run ksproxy portforward again`.
 - In `ksproxy log`: `fwd NAME OPEN ksproxy portforward, pid N` and `CLOSED`.
@@ -448,7 +448,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 - A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`.
 - A cluster that does not answer: `DOWN its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - The proxy of a picked target is gone, or the login has ended: `its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev`.
-- A `tunnel.localPort` that another project names: `SKIPPED the forwards of NAME: port PORT is also used by project NAME; give each project its own port`.
+- A `tunnel.localPort` that another project names: `SKIPPED the forwards of NAME: port PORT is also used by project "NAME"; give each project its own port`.
 - Doctor: `fwd orders OK connected`, `fwd reports OK server v1.31.2`, or `FAIL` and the reason without a host or a path. The last line counts them apart: `2 of 2 targets OK; 2 of 2 port forwards OK`. A port forward through a target is tested with that target.
 
 </details>

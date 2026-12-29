@@ -1,4 +1,5 @@
 import { InventoryError, checkKeys, isObject } from '../inventory/checks.js';
+import { sayText } from '../texts/say.js';
 import { clip } from '../cli/text.js';
 import command, { TOOL_TEXT, commandKind } from './command/index.js';
 import { KINDS } from './index.js';
@@ -60,21 +61,21 @@ export function ownKind({
 // ping as the command kind checks those of a target. Throws InventoryError.
 export function checkedKind(name, definition) {
   const quoted = `inventory: kinds: ${JSON.stringify(clip(name, 64))}`;
-  if (RESERVED.includes(name)) throw new InventoryError(`${quoted} is a word that ksproxy uses itself; choose another name`);
-  if (ofKsproxy(name)) throw new InventoryError(`${quoted} is a kind of ksproxy itself; choose another name`);
-  if (!OWN_NAME.test(name)) throw new InventoryError(`${quoted}: name: must be 2 to 16 lower-case letters and digits, starting with a letter`);
+  if (RESERVED.includes(name)) throw new InventoryError(sayText('invKindReserved', { quoted }));
+  if (ofKsproxy(name)) throw new InventoryError(sayText('invKindOfKsproxy', { quoted }));
+  if (!OWN_NAME.test(name)) throw new InventoryError(sayText('invKindName', { quoted }));
   const where = `inventory: kinds: ${name}`;
-  if (!isObject(definition)) throw new InventoryError(`${where}: must be an object`);
+  if (!isObject(definition)) throw new InventoryError(sayText('invMustObject', { where }));
   checkKeys(definition, DEFINITION_KEYS, where);
   const { label, description, program, args, ping, pingEvery } = definition;
   if (label !== undefined && !(typeof label === 'string' && OWN_LABEL.test(label))) {
-    throw new InventoryError(`${quoted}: label: must be 1 to 4 lower-case letters, digits and "-", starting with a letter`);
+    throw new InventoryError(sayText('invKindLabel', { quoted }));
   }
   const shown = label ?? defaultLabel(name);
   if (isKindLabel(shown)) {
-    throw new InventoryError(`${quoted}: label: "${shown}" is the label of a kind of ksproxy itself; write another "label"`);
+    throw new InventoryError(sayText('invKindLabelTaken', { quoted, label: shown }));
   }
-  if (description !== undefined && typeof description !== 'string') throw new InventoryError(`${where}: description: must be a string`);
+  if (description !== undefined && typeof description !== 'string') throw new InventoryError(sayText('invKindDescription', { where }));
   command.validate({
     name, program, args, ping, pingEvery, allow: [],
   }, where, { reviewers: {} });

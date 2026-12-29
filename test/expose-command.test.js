@@ -186,7 +186,7 @@ test('expose: an inventory that does not load, no inventory at all, nothing to s
   }
   fs.chmodSync(path.join(w.env[CONFIG_KEY], 'projects'), 0o000);
   for (const words of [['--all'], ['--all-projects', '--all']]) {
-    assert.match((await refusedRun(w, ['expose', ...words, ...listen])).err, /^cannot read .*projects: /);
+    assert.match((await refusedRun(w, ['expose', ...words, ...listen])).err, /^could not read the folder ".*projects": /);
   }
   fs.chmodSync(path.join(w.env[CONFIG_KEY], 'projects'), 0o700);
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects'), { recursive: true });
@@ -197,7 +197,7 @@ test('expose: an inventory that does not load, no inventory at all, nothing to s
   fs.writeFileSync(sample, good);
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'inventory.json'));
   assert.deepEqual(await refusedRun(w, ['expose', '--all-projects', '--all', ...listen]), { code: 1, out: '', err: 'no inventory; run ksproxy init to write one\n' });
-  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: `inventory not found: ${sample}; run: ksproxy init\n` });
+  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: `inventory not found: "${sample}"; run ksproxy init to write one\n` });
 });
 
 test('a list: the lines of the preview, the counts, the log rows, calls through the running start, and Ctrl-C', async () => {
@@ -565,7 +565,7 @@ test('expose: a target or a project that does not exist is said as start says it
   assert.deepEqual(await both(['--project', 'staging', '--local', 'infra']), [1, 'unknown local target "infra"; known local targets: none\n']);
   assert.deepEqual(await both(['--ssh=']), [1, 'nothing chosen\n']);
   const missing = path.join(w.env[CONFIG_KEY], 'projects', 'nope.json');
-  const gone = [1, `inventory not found: ${missing}; run: ksproxy init --project nope\n`];
+  const gone = [1, `inventory not found: "${missing}"; run ksproxy init --project nope to write one\n`];
   assert.deepEqual(await both(['--project', 'nope', '--all']), gone);
   assert.deepEqual(await both(['--project', 'nope', '--ssh', 'web1']), gone);
   assert.deepEqual(await both(['--project', 'staging,nope', '--all']), gone);

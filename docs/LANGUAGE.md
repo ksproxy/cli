@@ -47,7 +47,7 @@ An example shows the word, not yet the form.
 | target | one thing in the inventory that ksproxy opens | endpoint, service | `unknown target` |
 | server | the machine or program that a target reaches | | `the connection to the server failed` |
 | host | a name or address of a machine | | `the host name was not found` |
-| inventory | the ksproxy file that lists targets | config, configuration, settings | `inventory not found: <file>` |
+| inventory | the ksproxy file that lists targets | config, configuration, settings | `inventory not found: "<file>"` |
 | project | an inventory with a name and its own session | profile, workspace | `no project has anything to open` |
 | kind | the sort of a target | type | `unknown kind: <word>` |
 | rule | one line of `allow` or `block` | pattern (only for `regex(...)` and log formats) | `this rule never allows anything` |
@@ -239,6 +239,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 | `SCREEN_TEXTS`, `SCREEN_LABELS` | `src/texts/screen.js` | the screen of `start --interactive`: bars, boxes, counts, questions, hints and notes; `SCREEN_LABELS` holds its titles and headings, which may start with a capital |
 | `DOCTOR_TEXTS` | `src/texts/doctor.js` | the rows of `ksproxy doctor` and the check results of the shared engines |
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
+| `INVENTORY_TEXTS`, `INVENTORY_FIXED` | `src/texts/inventory.js` | the errors of an inventory file as a whole: it cannot be read, its JSON or shape is wrong, others can change it, a port of another project, its CA files, and the frame of a kind of its own; `INVENTORY_FIXED` holds the commands that fix who can change a file |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
 | `CLI_TEXTS`, `CLI_LABELS` | `src/texts/cli.js` | the errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template`, `secrets`, `portforward`, `reconnect`, the store and the pickers, and of the flags of commands; `CLI_LABELS` holds the titles of the pickers, which start with a capital |
@@ -246,7 +247,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of an inventory, of its values and of its rules; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of the entries of an inventory, of their values and of its rules; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.

@@ -21,7 +21,7 @@ after(() => {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from ${written})`;
+const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from "${written}")`;
 
 // A config folder whose inventory holds the keys given, and no target, and a state folder: start --all then stops at
 // nothing chosen, after the extra CAs.

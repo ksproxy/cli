@@ -83,12 +83,12 @@ test('loadInventory reads only a regular file of at most 4 MiB: a named pipe, th
     const answers = JSON.parse(inBash(LOAD_EACH, '"$PLAIN" <(printf %s "$INVENTORY") "$FIFO" /dev/zero "$OVER"', { env }));
     assert.deepEqual(answers.map((answer) => (typeof answer === 'string' ? answer.replace(/\/dev\/fd\/\d+/, '/dev/fd/N') : answer)), [
       ['web1'],
-      'cannot read inventory /dev/fd/N: is not a regular file',
-      `cannot read inventory ${fifo}: is not a regular file`,
-      'cannot read inventory /dev/zero: is not a regular file',
-      `cannot read inventory ${over}: is larger than 4 MiB`,
+      'could not read inventory "/dev/fd/N": is not a regular file',
+      `could not read inventory "${fifo}": is not a regular file`,
+      'could not read inventory "/dev/zero": is not a regular file',
+      `could not read inventory "${over}": is larger than 4 MiB`,
     ]);
-    assert.throws(() => loadInventory(dir), (err) => err instanceof InventoryError && err.message === `cannot read inventory ${dir}: is not a regular file`);
+    assert.throws(() => loadInventory(dir), (err) => err instanceof InventoryError && err.message === `could not read inventory "${dir}": is not a regular file`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -111,10 +111,10 @@ test('loadInventory reports a path that exists but cannot be read as a file', ()
   try {
     assert.throws(() => loadInventory(dir), (err) => {
       assert.ok(err instanceof InventoryError);
-      assert.ok(err.message.startsWith(`cannot read inventory ${dir}: `), err.message);
+      assert.ok(err.message.startsWith(`could not read inventory "${dir}": `), err.message);
       return true;
     });
-    assert.throws(() => loadInventory(path.join(dir, 'none.json')), /inventory not found: .*none\.json; run: ksproxy init/);
+    assert.throws(() => loadInventory(path.join(dir, 'none.json')), /inventory not found: ".*none\.json"; run ksproxy init to write one/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

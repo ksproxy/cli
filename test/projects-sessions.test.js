@@ -441,7 +441,7 @@ test('8. a project whose cluster names the port of another project\'s running pr
   await ready(ops);
 
   // The port is refused before the cluster opens, with a message that names the port and the other project.
-  const message = `port ${port} is also used by project shop; give each project its own port`;
+  const message = `port ${port} is also used by project "shop"; give each project its own port`;
   assert.match(ops.proc.stderr.text, rowRe('kube', 'SKIPPED', 'lab', message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   const skipped = auditOf(w, 'ops').filter((e) => e.event === 'target_skipped');
   assert.deepEqual(skipped.map((e) => [e.kind, e.target, e.message]), [['kube', 'lab', message]]);

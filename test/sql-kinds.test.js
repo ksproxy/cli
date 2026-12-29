@@ -89,7 +89,7 @@ test('an entry is validated into a target, with read-only on, the default port a
 
 test('every mistake in an entry is an inventory error; no value can become an option of the client', () => {
   for (const [one, label] of [[onePg, 'postgres "shop"'], [oneMy, 'mysql "crm"']]) {
-    fails(one, { shell: 1 }, `${label}: unknown key "shell"`);
+    fails(one, { shell: 1 }, `${label}: unknown field "shell"`);
     const host = `${label}: host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"`;
     for (const value of [undefined, '', '-oProxyCommand=x', '--host=evil', '.x', 'a b', 'a_b', 'a:1', '::1', 'h'.repeat(254), 5, 'a\nb']) fails(one, { host: value }, host);
     for (const value of [0, 65536, '5432', 1.5, -1]) fails(one, { port: value }, `${label}: port: must be an integer from 1 to 65535`);
@@ -110,7 +110,7 @@ test('every mistake in an entry is an inventory error; no value can become an op
     fails(one, { allow: ['regex(a(b)'] }, `${label}: allow[0]: regex does not compile: ${(() => { try { RegExp('a(b'); } catch (err) { return err.message; } return ''; })()}`);
     fails(one, { review: { reviewer: 'r', policy: 'p', programs: ['ls'] } }, `${label}: review.programs: is only for local targets`);
   }
-  fails(onePg, { client: 'mysql' }, 'postgres "shop": unknown key "client"');
+  fails(onePg, { client: 'mysql' }, 'postgres "shop": unknown field "client"');
   for (const value of ['psql', 5, '', null]) fails(oneMy, { client: value }, 'mysql "crm": client: must be "mysql" or "mariadb"');
 });
 

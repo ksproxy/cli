@@ -89,8 +89,8 @@ test('inventory: a valid entry is normalised, and every refusal has its text', (
   for (const file of ['/srv/../etc/shop.db', '/..', '/srv/shop/..']) fails({ sqlite: [{ ...ENTRY, file }] }, `${where}: file: must not have a ".." part`);
   // Dots that are not a ".." part are plain characters.
   assert.equal(one({ file: '/srv/.shop/a..b.db' }).file, '/srv/.shop/a..b.db');
-  fails({ sqlite: [{ ...ENTRY, host: 'db1.example.com' }] }, `${where}: unknown key "host"`);
-  fails({ sqlite: [{ ...ENTRY, passwordEnv: 'X' }] }, `${where}: unknown key "passwordEnv"`);
+  fails({ sqlite: [{ ...ENTRY, host: 'db1.example.com' }] }, `${where}: unknown field "host"`);
+  fails({ sqlite: [{ ...ENTRY, passwordEnv: 'X' }] }, `${where}: unknown field "passwordEnv"`);
   fails({ sqlite: [{ ...ENTRY, readOnly: 'yes' }] }, `${where}: readOnly: must be true or false`);
   fails({ sqlite: [{ ...ENTRY, allow: 'any' }] }, `${where}: allow: "any" is not supported for sqlite targets; list the statements`);
   fails({ sqlite: [{ ...ENTRY, allow: ['select @x'] }] }, `${where}: allow[0]: character "@" is not allowed outside a quoted text`);

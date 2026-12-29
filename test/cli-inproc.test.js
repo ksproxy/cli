@@ -261,7 +261,7 @@ test('check reports an inventory problem, an unknown target, and a decision', as
   const missing = world();
   let r = await cli(['check', 'ssh', 'web1', 'df'], missing.env);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /inventory not found: .*; run: ksproxy init\n$/);
+  assert.match(r.stderr, /inventory not found: ".*"; run ksproxy init to write one\n$/);
 
   const { env } = world(INVENTORY);
   r = await cli(['check', 'ssh', 'nope', 'df'], env);

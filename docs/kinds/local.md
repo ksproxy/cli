@@ -373,7 +373,7 @@ Two checks run at the end of path checking: **protected path** and **secret-look
 - **What it does.** With `"protect": ["secrets"]`, `cat secrets/token`, `ls secrets` and `grep -r x .` are refused. `grep -r x src` works.
 - **Plain paths.** `*` and `**` are not special. The path does not have to exist: an entry for a file that appears later protects it from then on.
 - **Letter case is ignored** on every system, because a Linux folder can sit on a case-insensitive mount. `cat SECRETS/token` is refused everywhere.
-- **Local targets only.** On an ssh or Kubernetes target `protect` is an error (unknown key).
+- **Local targets only.** On an ssh or Kubernetes target `protect` is an error (unknown field).
 - **Each entry:** 1 to 512 bytes, no control character, relative to `cwd`, no leading `/` or `~`, no `..` part, and it may not name the folder itself. A list holds 1 to 50 paths, no repeats.
 
 ### Names that usually hold secrets

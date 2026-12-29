@@ -733,7 +733,7 @@ const screenOf = (run) => `${run.proc.stderr.text}\n${run.proc.stdout.text}`;
 // The line of start for an extra CA names its file as the inventory writes it, and the folder of that file holds the
 // markers here. It is not the connection of a target, but it does show the markers: it was reported, and is let through
 // as the one other exception until it is decided. Remove this exception if start stops naming the file.
-const isTrustLine = (line) => line.startsWith('[trust] extra CA: Proxy Root CA, until ') && line.includes(`(from ${marked('extra-ca.pem')})`);
+const isTrustLine = (line) => line.startsWith('[trust] extra CA: Proxy Root CA, until ') && line.includes(`(from "${marked('extra-ca.pem')}")`);
 
 // The lines of the screen that hold a marker, after taking out exactly the login addresses that the browser was given,
 // each on the line after the login line, and the line of the extra CA.

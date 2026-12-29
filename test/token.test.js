@@ -422,7 +422,7 @@ test('check --project default reads inventory.json, and is refused while project
   fs.rmSync(path.join(cfg, 'projects', 'default.json'));
   fs.rmSync(path.join(cfg, 'inventory.json'));
   r = await cli(['check', '--project', 'default', 'ssh', 'web1', 'uptime'], env);
-  assert.equal(r.stderr, `inventory not found: ${path.join(cfg, 'inventory.json')}; run: ksproxy init\n`);
+  assert.equal(r.stderr, `inventory not found: "${path.join(cfg, 'inventory.json')}"; run ksproxy init to write one\n`);
 });
 
 test('status --project default is status without a project: every live session', async () => {
@@ -487,8 +487,8 @@ test('the other inventories still read projects/default.json, for its secret fil
     const { used } = usedPorts(own);
     assert.equal(used.get(8012), 'projects/default.json');
   }
-  assert.equal(usedPorts(shop).used.get(8011), 'project ops');
-  assert.deepEqual(otherInventories(env).others.map(({ where }) => where), ['projects/default.json', 'project ops']);
+  assert.equal(usedPorts(shop).used.get(8011), 'project "ops"');
+  assert.deepEqual(otherInventories(env).others.map(({ where }) => where), ['projects/default.json', 'project "ops"']);
 });
 
 test('a session folder p/default is never a project: the default session is listed once', () => {

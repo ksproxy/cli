@@ -119,7 +119,7 @@ test('a mistake in an entry or in a setting has the same text in both forms', ()
   const lab = { name: 'lab', kubeconfig: '/k/lab.yaml', proxyPort: 18001 };
   const cases = [
     [{ ssh: [5] }, 'ssh #0: must be an object'],
-    [{ ssh: [{ ...web1, hots: 'x' }] }, 'ssh "web1": unknown key "hots"'],
+    [{ ssh: [{ ...web1, hots: 'x' }] }, 'ssh "web1": unknown field "hots"'],
     [{ ssh: [web1], redis: [{ name: 'web1', host: 'cache.example.com' }] }, 'redis "web1": name: duplicate name: "ssh" already has a target of this name'],
     [{ kubernetes: [lab, { ...lab, name: 'lab2' }] }, 'kubernetes "lab2": proxyPort: port 18001 is already used elsewhere in the inventory'],
     [{ ssh: [web1], secrets: { SHOP_TOKEN: { command: ['getkey'] } } }, 'inventory: secrets: SHOP_TOKEN: no target or reviewer uses it'],
@@ -136,16 +136,16 @@ test('a mistake in an entry or in a setting has the same text in both forms', ()
 
 const named = (keys) => keys.map((key) => `"${key}"`).join(', ');
 const LEFT = (...keys) => (keys.length === 1
-  ? `${named(keys)} is at the top level, but this file has "targets": move it into "targets"`
-  : `${named(keys)} are at the top level, but this file has "targets": move them into "targets"`);
+  ? `${named(keys)} is at the top level, but this file has "targets"; move it into "targets"`
+  : `${named(keys)} are at the top level, but this file has "targets"; move them into "targets"`);
 const TWO_PLACES = (...keys) => (keys.length === 1
-  ? `${named(keys)} is at the top level and in "targets": put its entries into the list in "targets"`
-  : `${named(keys)} are at the top level and in "targets": put their entries into the lists in "targets"`);
+  ? `${named(keys)} is at the top level and in "targets"; put its entries into the list in "targets"`
+  : `${named(keys)} are at the top level and in "targets"; put their entries into the lists in "targets"`);
 const UNDER = (...keys) => `inventory: ${LEFT(...keys)}`;
 const BOTH = (...keys) => `inventory: ${TWO_PLACES(...keys)}`;
 const SETTING = (key) => (key === 'portforwards'
-  ? 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level'
-  : `inventory: "${key}" is in "targets", but it is a setting of the whole file: move it to the top level`);
+  ? 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level'
+  : `inventory: "${key}" is in "targets", but it is a setting of the whole file; move it to the top level`);
 const NO_OBJECT = 'inventory: targets: must be an object';
 
 test('every refusal about "targets", word for word', () => {
@@ -172,31 +172,31 @@ test('every refusal about "targets", word for word', () => {
     assert.equal(messageOf({ [key]: undefined, targets: { ssh: [web1], [key]: {} } }), SETTING(key));
   }
   for (const key of ['shh', 'SSH', 'targets', 'target', 'name', '']) {
-    assert.equal(messageOf({ targets: { [key]: [] } }), `inventory: targets: unknown key "${key}"`);
+    assert.equal(messageOf({ targets: { [key]: [] } }), `inventory: targets: unknown field "${key}"`);
   }
   // At the top level an unknown key, and a kind that is no list, have the text of before.
-  assert.equal(messageOf({ target: { ssh: [web1] } }), 'inventory: unknown key "target"');
-  assert.equal(messageOf({ targets: {}, shh: [] }), 'inventory: unknown key "shh"');
+  assert.equal(messageOf({ target: { ssh: [web1] } }), 'inventory: unknown field "target"');
+  assert.equal(messageOf({ targets: {}, shh: [] }), 'inventory: unknown field "shh"');
   assert.equal(messageOf({ ssh: web1 }), 'inventory: ssh: must be an array');
 });
 
 test('a file with several mistakes is refused for the first of them in a fixed order', () => {
   const steps = [
     // Each mistake, and the file once the mistakes before it are corrected.
-    ['inventory: unknown key "shh"', { shh: [], targets: [], redis: 5, ssh: [] }],
+    ['inventory: unknown field "shh"', { shh: [], targets: [], redis: 5, ssh: [] }],
     [NO_OBJECT, { targets: [], redis: 5, ssh: [] }],
     // Every kind that is left, in the order of the file, not of the list of kinds.
     [UNDER('redis', 'ssh'), { redis: 5, ssh: [], targets: { secrets: {}, shh: [] } }],
     [SETTING('secrets'), { targets: { shh: [], redis: 5, secrets: {}, reviewers: {} }, reviewers: 5 }],
     [SETTING('reviewers'), { targets: { shh: [], redis: 5, reviewers: {} }, reviewers: 5 }],
-    ['inventory: targets: unknown key "shh"', { targets: { redis: 5, shh: [] }, reviewers: 5 }],
+    ['inventory: targets: unknown field "shh"', { targets: { redis: 5, shh: [] }, reviewers: 5 }],
     // Of two kinds that are no list, the first of the list of kinds.
     ['inventory: targets: ssh: must be an array', { targets: { redis: 5, ssh: 5 }, reviewers: 5 }],
     ['inventory: targets: redis: must be an array', { targets: { redis: 5, ssh: [5] }, reviewers: 5 }],
     ['inventory: reviewers: must be an object', { targets: { ssh: [5] }, reviewers: 5, extraCaFiles: 5 }],
     ['inventory: extraCaFiles: must be a list of paths', { targets: { ssh: [5] }, extraCaFiles: 5, secrets: 5 }],
     ['inventory: portforwards: must be an object with the lists ssh and kubernetes', { targets: { ssh: [5] }, portforwards: 5, secrets: 5 }],
-    ['inventory: portforwards: unknown key "redis"', { targets: { ssh: [5] }, portforwards: { redis: [] }, secrets: 5 }],
+    ['inventory: portforwards: unknown field "redis"', { targets: { ssh: [5] }, portforwards: { redis: [] }, secrets: 5 }],
     ['inventory: portforwards.kubernetes: must be an array', { targets: { ssh: [5] }, portforwards: { kubernetes: 5 }, secrets: 5 }],
     ['portforwards.ssh #0: must be an object', { targets: { ssh: [5] }, portforwards: { ssh: [5] }, secrets: 5 }],
     ['ssh #0: must be an object', { targets: { ssh: [5] }, portforwards: { ssh: [] }, secrets: 5 }],
@@ -226,17 +226,17 @@ const ODD = [
   // The top level comes first, whatever the order in the file.
   ['{"targets": {"ssh": [3]}, "ssh": [1, 2]}', [1, 2, 3], BOTH('ssh')],
   // A misspelled "targets", or the kinds in another object of the file: found, but not at the places of the two forms.
-  ['{"target": {"ssh": [1]}}', [1], 'inventory: unknown key "target"', []],
-  ['{"Targets": {"ssh": [1]}, "targets": {"ssh": [2]}, "x": {"ssh": 3}}', [1, 2], 'inventory: unknown key "Targets"', [2]],
-  ['{"target": {"ssh": [1]}, "ssh": [2]}', [2, 1], 'inventory: unknown key "target"', [2]],
-  ['{"target": {"target": {"ssh": [1]}}, "x": [{"ssh": [1]}]}', [], 'inventory: unknown key "target"'],
-  ['{"targets": {"targets": {"ssh": [1]}}}', [], 'inventory: targets: unknown key "targets"'],
-  ['{"targets": {"__proto__": {"ssh": [1]}}}', [], 'inventory: targets: unknown key "__proto__"'],
-  ['{"targets": {"constructor": [{"name": "a"}]}}', [], 'inventory: targets: unknown key "constructor"'],
-  ['{"targets": {"toString": []}}', [], 'inventory: targets: unknown key "toString"'],
-  ['{"__proto__": {"ssh": [1], "targets": {"ssh": [1]}}}', [1], 'inventory: unknown key "__proto__"', []],
-  ['{"constructor": [], "targets": {}}', [], 'inventory: unknown key "constructor"'],
-  [`{"targets": ${deep(20000, '{"targets":', '1', '}')}}`, [], 'inventory: targets: unknown key "targets"'],
+  ['{"target": {"ssh": [1]}}', [1], 'inventory: unknown field "target"', []],
+  ['{"Targets": {"ssh": [1]}, "targets": {"ssh": [2]}, "x": {"ssh": 3}}', [1, 2], 'inventory: unknown field "Targets"', [2]],
+  ['{"target": {"ssh": [1]}, "ssh": [2]}', [2, 1], 'inventory: unknown field "target"', [2]],
+  ['{"target": {"target": {"ssh": [1]}}, "x": [{"ssh": [1]}]}', [], 'inventory: unknown field "target"'],
+  ['{"targets": {"targets": {"ssh": [1]}}}', [], 'inventory: targets: unknown field "targets"'],
+  ['{"targets": {"__proto__": {"ssh": [1]}}}', [], 'inventory: targets: unknown field "__proto__"'],
+  ['{"targets": {"constructor": [{"name": "a"}]}}', [], 'inventory: targets: unknown field "constructor"'],
+  ['{"targets": {"toString": []}}', [], 'inventory: targets: unknown field "toString"'],
+  ['{"__proto__": {"ssh": [1], "targets": {"ssh": [1]}}}', [1], 'inventory: unknown field "__proto__"', []],
+  ['{"constructor": [], "targets": {}}', [], 'inventory: unknown field "constructor"'],
+  [`{"targets": ${deep(20000, '{"targets":', '1', '}')}}`, [], 'inventory: targets: unknown field "targets"'],
   [`{"targets": {"kafka": ${deep(20000, '[', '1', ']')}}}`, [], 'kafka #0: must be an object'],
   [`{"targets": ${deep(20000, '[', '1', ']')}}`, [], NO_OBJECT],
 ];
@@ -282,7 +282,7 @@ test('for a valid file both ways of rawItems give the same items: every way thos
 
 // A key written twice: the text of the file, then what is said of it. JSON.parse keeps the last of two equal keys and
 // says nothing, so the entries of the first would be gone without a message.
-const AGAIN = (key, where, line, column) => `"${key}" is written twice${where}, again at line ${line}, column ${column}: put both into one`;
+const AGAIN = (key, where, line, column) => `"${key}" is written twice${where}, again at line ${line}, column ${column}; put both into one`;
 const IN = ' in "targets"';
 const REPEATED = [
   // At the top level, in the older form: a kind, an unknown key, and two spellings of one key.
@@ -331,13 +331,13 @@ test('a file with a key written twice is refused with the key and its place, in 
   for (const [text, problem] of REPEATED) {
     assert.doesNotThrow(() => JSON.parse(text), text.slice(0, 80));
     assert.equal(repeatedKeyProblem(text), problem);
-    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`, text.slice(0, 80));
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory "${fileOf(w, null)}": ${problem}`, text.slice(0, 80));
   }
   for (const text of [...NOT_REPEATED, ...ODD.map(([odd]) => odd)]) assert.equal(repeatedKeyProblem(text), null, text.slice(0, 80));
   for (const [text, key, column] of REPEATED_DEEPER) {
-    const problem = `"${key}" is written twice, again at line 1, column ${column}: keep one`;
+    const problem = `"${key}" is written twice, again at line 1, column ${column}; keep one`;
     assert.equal(repeatedKeyProblem(text), problem);
-    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory ${fileOf(w, null)}: ${problem}`);
+    assert.throws(() => load(text), (err) => err instanceof InventoryError && err.message === `inventory "${fileOf(w, null)}": ${problem}`);
   }
   // No value of the file is in the text.
   const value = 'made-up-value';
@@ -538,7 +538,7 @@ test('the files and the ports of a project that misspells "targets" are kept all
     writeInventory(w, 'ops', { [key]: { ssh: [{ name: 'web1', host: 'web1.example.com', identityFile: file }] } });
     assert.deepEqual(await cli(w, call), { code: 1, out: `DENIED: ${HOLDS}\n`, err: '' }, key);
     // The project itself is refused. "kinds" is a key of the file for the kinds of the owner, so it has a text of its own.
-    const refusal = key === 'kinds' ? 'kinds: "ssh" is a kind of ksproxy itself; choose another name' : `unknown key "${key}"`;
+    const refusal = key === 'kinds' ? 'kinds: "ssh" is a kind of ksproxy itself; choose another name' : `unknown field "${key}"`;
     assert.equal((await cli(w, ['list', '--project', 'ops'])).err, `inventory: ${refusal}\n`);
   }
 });
@@ -567,7 +567,7 @@ test('another project whose file has a key twice lets no local target open, in b
     assert.deepEqual(await cli(w, ['check', '--project', 'shop', 'local', 'infra', 'cat', 'a.txt']), { code: 1, out: `DENIED: ${messageFor(problem)}\n`, err: '' });
     // A kind that protects no file is checked as before, and the project itself is refused for the same reason.
     assert.equal((await cli(w, ['check', '--project', 'shop', 'ssh', 'web9', 'uptime'])).code, 0);
-    assert.deepEqual(await cli(w, ['list', '--project', 'ops']), { code: 1, out: '', err: `inventory ${fileOf(w, 'ops')}: ${problem}\n` });
+    assert.deepEqual(await cli(w, ['list', '--project', 'ops']), { code: 1, out: '', err: `inventory "${fileOf(w, 'ops')}": ${problem}\n` });
     // In a start the local target is skipped, and the other one opens.
     const run = launch({ env: shop }, { all: true });
     await ready(run);
@@ -591,7 +591,7 @@ test('another project whose file has a key twice: no cluster opens, its variable
   const credentials = ['BILLING_DB_PASSWORD', 'CRM_DB_PASSWORD', 'ERP_DB_PASSWORD', 'EVENTS_DB_PASSWORD', 'SALES_DB_PASSWORD'];
   for (const text of ['{"targets": {"kubernetes": [], "kubernetes": []}}', ...REPEATED.map(([odd]) => odd)]) {
     writeText(w, 'ops', text);
-    assert.deepEqual(readableInventories(shop), [{ where: 'project web', raw: moved(inFolder('/k')) }], text.slice(0, 80));
+    assert.deepEqual(readableInventories(shop), [{ where: 'project "web"', raw: moved(inFolder('/k')) }], text.slice(0, 80));
     assert.deepEqual(everyCredential(shop), credentials, text.slice(0, 80));
     assert.deepEqual(everyCredential(withProject(w.env, 'ops')), credentials, text.slice(0, 80));
   }
@@ -626,7 +626,7 @@ test('the ports that another project names count as used in the new form and in 
   writeInventory(w, 'web', { kubernetes: [lab('b', 18013, 18014)], targets: { kubernetes: [lab('c', 18015, 18016), null, { proxyPort: 'odd' }] } });
   writeInventory(w, 'shop', { targets: { kubernetes: [lab('d', 18017, 18018)] } });
   assert.deepEqual([...usedPorts(shop).used].sort(), [
-    [18011, 'project ops'], [18012, 'project ops'], [18013, 'project web'], [18014, 'project web'], [18015, 'project web'], [18016, 'project web'],
+    [18011, 'project "ops"'], [18012, 'project "ops"'], [18013, 'project "web"'], [18014, 'project "web"'], [18015, 'project "web"'], [18016, 'project "web"'],
   ]);
   // The localPort of a port forward: at the top level in both forms, and where such a file has it by mistake.
   const way = (localPort) => ({ name: `way-${localPort}`, to: 'db1.example.com:5432', host: 'bastion1', localPort });
@@ -636,13 +636,13 @@ test('the ports that another project names count as used in the new form and in 
   writeInventory(w, 'web', {
     kubernetes: [lab('b', 18013, 18014)], portforwards: { ssh: [way(18022)] }, targets: { kubernetes: [lab('c', 18015, 18016)], portforwards: { ssh: [way(18023), null] } },
   });
-  assert.deepEqual([...usedPorts(shop).used].sort(), [...before, [18021, 'project ops'], [18022, 'project web'], [18023, 'project web']].sort());
+  assert.deepEqual([...usedPorts(shop).used].sort(), [...before, [18021, 'project "ops"'], [18022, 'project "web"'], [18023, 'project "web"']].sort());
   // start skips a cluster with one of these ports: nothing is opened.
   for (const [port, owner] of [[18011, 'ops'], [18013, 'web'], [18015, 'web'], [18021, 'ops'], [18023, 'web']]) {
     writeInventory(w, 'shop', { targets: { kubernetes: [lab('d', port, 18018)] } });
     const run = launch({ env: shop }, { all: true });
     assert.equal(await run.done, 1);
-    assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'd', `port ${port} is also used by project ${owner}; give each project its own port`));
+    assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'd', `port ${port} is also used by project "${owner}"; give each project its own port`));
   }
   // ksproxy init takes none of them for its sample.
   writeInventory(w, 'ops', { targets: { kubernetes: [{ proxyPort: 8001, tunnel: { localPort: 16443 } }] } });
@@ -735,8 +735,8 @@ test('the page reads a valid file in the new form as one in the older form, and 
   assert.deepEqual([projects.older.error, projects.newer.error], [null, null]);
   assert.deepEqual(projects.newer.targets, projects.older.targets);
   assert.deepEqual(projects.newer.targets.map(({ name, tunnel }) => [name, tunnel]), [['web1', false], ['cache', true]]);
-  assert.equal(projects['bad-older'].error, 'inventory: unknown key "shh"');
-  assert.equal(projects['bad-newer'].error, 'inventory: targets: unknown key "shh"');
+  assert.equal(projects['bad-older'].error, 'inventory: unknown field "shh"');
+  assert.equal(projects['bad-newer'].error, 'inventory: targets: unknown field "shh"');
   assert.deepEqual(projects['bad-older'].targets, [item('ssh', web1), item('redis', redis[0])]);
   assert.deepEqual(projects['bad-newer'].targets, projects['bad-older'].targets);
   assert.equal(projects.mixed.error, BOTH('ssh'));
@@ -757,16 +757,16 @@ test('the page says why a file with a key twice is refused and shows the entries
     const { projects: [project] } = readProjects(w.env);
     return { error: project.error, names: project.targets.map(({ kind, name }) => `${kind} ${name}`) };
   };
-  const refused = (problem) => `inventory ${fileOf(w, 'ops')}: ${problem}`;
+  const refused = (problem) => `inventory "${fileOf(w, 'ops')}": ${problem}`;
   const [two, one] = [JSON.stringify(list('web1', 'web2')), JSON.stringify(list('web3'))];
   assert.deepEqual(read(`{"targets": {"ssh": ${two}},\n"targets": {"ssh": ${one}}}`), { error: refused(AGAIN('targets', '', 2, 1)), names: ['ssh web3'] });
   assert.deepEqual(read(`{"ssh": ${two},\n"ssh": ${one}}`), { error: refused(AGAIN('ssh', '', 2, 1)), names: ['ssh web3'] });
   for (const [text, problem] of REPEATED) assert.equal(read(text).error, refused(problem), text.slice(0, 80));
   // Only the places of the two forms hold targets for the page; the other readers look into every object of the file.
   assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') }, targets: { ssh: list('web2') }, ssh: list('web3') })), {
-    error: 'inventory: unknown key "target"', names: ['ssh web3', 'ssh web2'],
+    error: 'inventory: unknown field "target"', names: ['ssh web3', 'ssh web2'],
   });
-  assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') } })), { error: 'inventory: unknown key "target"', names: [] });
+  assert.deepEqual(read(JSON.stringify({ target: { ssh: list('web1') } })), { error: 'inventory: unknown field "target"', names: [] });
 });
 
 // init, then the commands on what it wrote.

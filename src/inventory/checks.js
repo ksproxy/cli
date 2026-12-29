@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { allowWarnings, validateRule } from '../rules/allowlist.js';
 import { expandHome } from './paths.js';
+import { sayText } from '../texts/say.js';
 
 export class InventoryError extends Error {}
 
@@ -61,7 +62,7 @@ export function isObject(v) {
 
 export function checkKeys(obj, allowed, where) {
   for (const key of Object.keys(obj)) {
-    if (!allowed.includes(key)) throw new InventoryError(`${where}: unknown key "${key}"`);
+    if (!allowed.includes(key)) throw new InventoryError(sayText('invUnknownField', { where, key }));
   }
 }
 

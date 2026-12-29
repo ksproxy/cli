@@ -94,8 +94,8 @@ test('an oracle entry has a service, port 1521 and the usual fields', () => {
   for (const service of [undefined, '', '-x', '.x', 'a/b', 'a:b', 'a b', 'a'.repeat(129)]) {
     assert.throws(() => one({ service }), { message: 'oracle "erp-db": service: must be 1 to 128 letters, digits, "_", "-" and ".", starting with a letter or a digit' }, String(service));
   }
-  assert.throws(() => one({ database: 'x' }), /unknown key "database"/);
-  assert.throws(() => one({ walletFolder: '/w' }), /unknown key "walletFolder"/);
+  assert.throws(() => one({ database: 'x' }), /unknown field "database"/);
+  assert.throws(() => one({ walletFolder: '/w' }), /unknown field "walletFolder"/);
 });
 
 test('tls: left out is plain, require is encrypted without a check, verify is checked and the default with a caFile', () => {
@@ -138,7 +138,7 @@ test('credentials take a user and a password, and no connection string', () => {
   const { user, ...rest } = entry();
   const target = validateInventory({ oracle: [{ ...rest, passwordEnv: undefined, credentials: { user: { from: 'secret', key: 'ERP_USER' }, password: { from: 'secret', key: 'ERP_PW' } } }] }).oracle[0];
   assert.equal(target.userEnv, 'secret ERP_USER');
-  assert.throws(() => one({ uriEnv: 'ERP_URI' }), /unknown key "uriEnv"/);
+  assert.throws(() => one({ uriEnv: 'ERP_URI' }), /unknown field "uriEnv"/);
 });
 
 test('the opening line names the target and the mode', () => {

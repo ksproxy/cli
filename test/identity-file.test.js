@@ -255,7 +255,7 @@ test('the ssh kind accepts and keeps both fields, keeps them out of its record, 
   // Without them the target is as before.
   const [plain] = validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] }).ssh;
   assert.equal(Object.hasOwn(plain, 'identityFile') || Object.hasOwn(plain, 'options'), false);
-  assert.throws(() => validateInventory({ ssh: [{ ...entry, identityFiles: '/k' }] }), { message: 'ssh "web1": unknown key "identityFiles"' });
+  assert.throws(() => validateInventory({ ssh: [{ ...entry, identityFiles: '/k' }] }), { message: 'ssh "web1": unknown field "identityFiles"' });
   assert.throws(() => validateInventory({ ssh: [{ ...entry, identityFile: 'k' }] }), {
     message: 'ssh "web1": identityFile: must be an absolute path or start with "~/"',
   });
@@ -290,7 +290,7 @@ test('the kubernetes tunnel accepts and keeps both fields, and still refuses an 
   const [plain] = validateInventory({ kubernetes: [kube({})] }).kubernetes;
   assert.deepEqual(plain.tunnel, { host: 'bastion1', localPort: 18443, remote: '127.0.0.1:6443' });
   assert.throws(() => validateInventory({ kubernetes: [kube({ identityFile: '/k', jumps: [] })] }), {
-    message: 'kubernetes "lab": tunnel: unknown key "jumps"',
+    message: 'kubernetes "lab": tunnel: unknown field "jumps"',
   });
   assert.throws(() => validateInventory({ kubernetes: [kube({ identityFile: '/k$' })] }), {
     message: 'kubernetes "lab": tunnel.identityFile: may not contain "%", "$" or a control character',
@@ -340,7 +340,7 @@ test('checkTunnel of a service target accepts and keeps both fields, and only wh
     host: 'bastion1', jumps: [], options: ['WarnWeakCrypto=no-pq-kex'],
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', identityFile: '/k', key: 1 }, 'redis "r1"'), {
-    message: 'redis "r1": tunnel: unknown key "key"',
+    message: 'redis "r1": tunnel: unknown field "key"',
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', identityFile: '/k%h' }, 'redis "r1"'), {
     message: 'redis "r1": tunnel.identityFile: may not contain "%", "$" or a control character',

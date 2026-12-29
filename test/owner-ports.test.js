@@ -717,7 +717,7 @@ test('ownerPorts: a port that another project names by the time of a reconnect i
     },
   });
   await p.made.openAll(() => false);
-  reason = 'port 15433 is also used by project ops; give each project its own port';
+  reason = 'port 15433 is also used by project "ops"; give each project its own port';
   p.lines.length = 0;
   assert.deepEqual(await p.made.reconnect('admin-ui', new AbortController().signal), result(`SKIPPED ${reason}`, 1));
   assert.deepEqual(texts(p.lines), [

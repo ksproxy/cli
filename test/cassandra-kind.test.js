@@ -93,8 +93,8 @@ test('tls: left out is plain, require, and verify by default with a caFile; no o
   for (const value of ['prefer', 'off']) {
     assert.throws(() => validate({ tls: value }), { message: 'entry "events-db": tls: must be "verify" or "require"' });
   }
-  assert.throws(() => validate({ database: 'x' }), /unknown key "database"/);
-  assert.throws(() => validate({ uriEnv: 'EVENTS_URI' }), /unknown key "uriEnv"/);
+  assert.throws(() => validate({ database: 'x' }), /unknown field "database"/);
+  assert.throws(() => validate({ uriEnv: 'EVENTS_URI' }), /unknown field "uriEnv"/);
 });
 
 test('the opening line names TLS only where the target has it', () => {

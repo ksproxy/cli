@@ -130,7 +130,7 @@ test('init makes a private folder and file, leaves a folder that is there as it 
   fs.mkdirSync(locked, { mode: 0o500 });
   const refused = fakeProcess();
   assert.equal(await main(['init'], { ...w.env, KSPROXY_CONFIG_DIR: locked }, { process: refused }), 1);
-  assert.equal(refused.stderr.text, `cannot write ${path.join(locked, 'inventory.json')}: no permission to write in ${locked} (EACCES)\n`);
+  assert.equal(refused.stderr.text, `could not write "${path.join(locked, 'inventory.json')}": no permission to write in "${locked}" (EACCES)\n`);
   fs.chmodSync(locked, 0o700);
   // Any other error is not turned into a text.
   fs.writeFileSync(path.join(base, 'file'), '');
@@ -154,7 +154,7 @@ test('init in a folder of root says that it needs sudo, and never advises sudo k
   const file = '/etc/ksproxy-test-init/inventory.json';
   const proc = fakeProcess();
   assert.equal(await main(['init'], { ...w.env, KSPROXY_CONFIG_DIR: '/etc/ksproxy-test-init' }, { process: proc }), 1);
-  assert.match(proc.stderr.text, new RegExp(`^cannot write ${file}: /etc is owned by root and you cannot write there, so it needs sudo to change`));
+  assert.match(proc.stderr.text, new RegExp(`^could not write "${file}": "/etc" is owned by root and you cannot write there, so it needs sudo to change`));
   assert.ok(!/sudo ksproxy[^:]/.test(proc.stderr.text.replace('not sudo ksproxy', '')));
 });
 

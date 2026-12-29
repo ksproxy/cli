@@ -592,7 +592,7 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
     assert.equal(listenerTotal(run.proc), 0);
   };
   const missing = path.join(w.env[CONFIG_KEY], 'projects', 'nope.json');
-  await check(['--project', 'shop,nope', '--all'], `inventory not found: ${missing}; run: ksproxy init --project nope`);
+  await check(['--project', 'shop,nope', '--all'], `inventory not found: "${missing}"; run ksproxy init --project nope to write one`);
 
   fs.mkdirSync(sessionDir, { recursive: true });
   writeSession(sessionDir, { version: 1, pid: process.pid, targets: [] });

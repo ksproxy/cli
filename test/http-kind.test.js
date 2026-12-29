@@ -160,7 +160,7 @@ test('an http entry is validated into a target, and every mistake is an inventor
     assert.equal(err.message, message);
     return true;
   });
-  fails({ foo: {} }, 'http "g": unknown key "foo"');
+  fails({ foo: {} }, 'http "g": unknown field "foo"');
   fails({ baseUrl: undefined }, 'http "g": baseUrl: must be a URL');
   // TLS is the owner's choice: plain http to another host is accepted (start and check warn of it).
   assert.equal(one({ baseUrl: 'http://grafana.example.com' }).baseUrl, 'http://grafana.example.com/');

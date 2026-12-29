@@ -96,7 +96,7 @@ test('a target of an own kind has its kind, the program of the kind and the args
 
 test('a target may not set program, ping or pingEvery, and its args must be a list of at most 50 with those of the kind', () => {
   for (const key of ['program', 'ping', 'pingEvery']) {
-    assert.throws(() => validate(shop, entry({ [key]: 'x' })), refusal(`shop "shop-eu": unknown key "${key}"`));
+    assert.throws(() => validate(shop, entry({ [key]: 'x' })), refusal(`shop "shop-eu": unknown field "${key}"`));
   }
   const args = 'shop "shop-eu": args: must be a list of at most 50 strings, each at most 1024 bytes and without control characters';
   assert.throws(() => validate(shop, entry({ args: '--json' })), refusal(args));

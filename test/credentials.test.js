@@ -320,7 +320,7 @@ test('the shape of credentials', () => {
   refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: { token: secret('A') } }] }, 'ssh "t": credentials: the keys here are password, identityFile');
   refuses({ http: [http('t', { credentials: { apiKey: secret('A') } })] }, 'http "t": credentials: the keys here are token, scheme, user, password, headers');
   refuses({ mcp: [{ name: 't', url: 'https://web1.example.com', allow: ['a'], credentials: { password: secret('A') } }] }, 'mcp "t": credentials: the keys here are token, user, headers');
-  refuses({ sqlite: [{ name: 't', file: '/db', allow: ['select'], credentials: {} }] }, 'sqlite "t": unknown key "credentials"');
+  refuses({ sqlite: [{ name: 't', file: '/db', allow: ['select'], credentials: {} }] }, 'sqlite "t": unknown field "credentials"');
   refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: 'x' } })] }, 'postgres "t": tunnel.credentials: must be an object');
   refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: { user: 'x' } } })] }, 'postgres "t": tunnel.credentials: the keys here are password, identityFile');
   refuses({ http: [http('t', { credentials: { headers: 'x' } })] }, 'http "t": credentials.headers: must be an object of header names, each with { from, key }');

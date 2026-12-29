@@ -80,7 +80,7 @@ test('validate: userEnv in place of user, never both; one of them is needed; the
     // A part that only holds such a word is fine.
     for (const name of ['PASSPORT_USER', 'SECRETARY_USER', 'TOKENS_USER', 'USERPASS', 'DB_PWDX_USER']) assert.equal(one({ userEnv: name }).userEnv, name);
     // The other checks of the entry still run, as for a written user.
-    fails(one, { shell: 1 }, `${label}: unknown key "shell"`);
+    fails(one, { shell: 1 }, `${label}: unknown field "shell"`);
     fails(one, { database: '-x' }, `${label}: database: ${NAME_TEXT}`);
   }
 });

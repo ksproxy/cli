@@ -301,7 +301,7 @@ test('two at once: each its own folder and its own routes; a port that the other
   const second = portforward(w, ['orders', 'reports', 'billing']);
   await opened(second);
   assert.match(second.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'orders', portInUse(w.ports[1])));
-  assert.match(second.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'billing', `port ${w.ports[2]} is also used by project ops; give each project its own port`));
+  assert.match(second.proc.stderr.text, rowRe('fwd', 'SKIPPED', 'billing', `port ${w.ports[2]} is also used by project "ops"; give each project its own port`));
   assert.match(second.proc.stderr.text, rowRe('fwd', 'UP', 'reports', '.*'));
   assert.equal(folders(w).length, 2);
   assert.equal(await stopWith(second), 0);

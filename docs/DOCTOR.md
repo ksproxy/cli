@@ -326,7 +326,7 @@ The `extra CAs` line appears only when an extra CA file is named. Doctor trusts 
 ```text
 $ ksproxy doctor tools --extra-ca-file ca.pem
 17:08:17  --    session     OK                no session is running
-17:08:17  --    extra CAs   OK                extra CA: Proxy Root CA, until 2028-01-21 (from /tmp/ksproxy-demo/ca.pem)
+17:08:17  --    extra CAs   OK                extra CA: Proxy Root CA, until 2028-01-21 (from "/tmp/ksproxy-demo/ca.pem")
 17:08:17  cmd   tools       OK                program found
 1 of 1 targets OK
 ```

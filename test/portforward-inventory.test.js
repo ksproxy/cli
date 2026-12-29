@@ -301,7 +301,7 @@ test('every refusal of the field in a target, with its exact text', () => {
   assert.equal(refused(pg({ portforward: 7 })), 'postgres "billing-db": portforward: must be the name of an entry of the portforwards section');
   assert.equal(refused(pg({ host: 'db9.example.com' })), 'postgres "billing-db": host and port come from portforward billing-pg; leave them out');
   assert.equal(refused(pg({ port: 5432 })), 'postgres "billing-db": host and port come from portforward billing-pg; leave them out');
-  assert.equal(refused({ ...section({ ssh: [SSH_FWD] }), http: [{ name: 'h', baseUrl: 'https://db1.example.com:5432', host: 'x', portforward: 'billing-pg' }] }), 'http "h": unknown key "host"');
+  assert.equal(refused({ ...section({ ssh: [SSH_FWD] }), http: [{ name: 'h', baseUrl: 'https://db1.example.com:5432', host: 'x', portforward: 'billing-pg' }] }), 'http "h": unknown field "host"');
   assert.equal(refused({
     ...section({ ssh: [{ ...PLAIN_FWD, to: 'db1_x.example.com:5432' }] }),
     postgres: [{ ...PG, portforward: 'f' }],
@@ -317,15 +317,15 @@ test('every refusal of the field in a target, with its exact text', () => {
 test('the section: where it stands, its keys and its lists', () => {
   assert.equal(refused({ portforwards: [] }), 'inventory: portforwards: must be an object with the lists ssh and kubernetes');
   assert.equal(refused({ portforwards: 7 }), 'inventory: portforwards: must be an object with the lists ssh and kubernetes');
-  assert.equal(refused({ portforwards: { http: [] } }), 'inventory: portforwards: unknown key "http"');
+  assert.equal(refused({ portforwards: { http: [] } }), 'inventory: portforwards: unknown field "http"');
   assert.equal(refused({ portforwards: { ssh: {} } }), 'inventory: portforwards.ssh: must be an array');
   assert.equal(refused({ portforwards: { kubernetes: 'x' } }), 'inventory: portforwards.kubernetes: must be an array');
   // The top-level list of the version before is no key of the file.
-  assert.equal(refused({ portforward: [] }), 'inventory: unknown key "portforward"');
+  assert.equal(refused({ portforward: [] }), 'inventory: unknown field "portforward"');
 });
 
 nodeTest('"portforwards" inside "targets" is refused with a text of its own', () => {
-  const message = 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level';
+  const message = 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level';
   for (const raw of [{ targets: { portforwards: {} } }, { targets: { ssh: [WEB], portforwards: { ssh: [VIA_WEB] } } }]) {
     assert.throws(() => validate(raw), { message });
   }
@@ -333,9 +333,9 @@ nodeTest('"portforwards" inside "targets" is refused with a text of its own', ()
   validate({ targets: { ssh: [WEB] }, portforwards: { ssh: [VIA_WEB] } });
   validate({ ssh: [WEB], portforwards: { ssh: [VIA_WEB] } });
   // A setting in "targets" keeps its text.
-  assert.throws(() => validate({ targets: { secrets: {} } }), { message: 'inventory: "secrets" is in "targets", but it is a setting of the whole file: move it to the top level' });
+  assert.throws(() => validate({ targets: { secrets: {} } }), { message: 'inventory: "secrets" is in "targets", but it is a setting of the whole file; move it to the top level' });
   // The setting of the version before is no setting: under "targets" it is an unknown key there.
-  assert.throws(() => validate({ targets: { portforward: [] } }), { message: 'inventory: targets: unknown key "portforward"' });
+  assert.throws(() => validate({ targets: { portforward: [] } }), { message: 'inventory: targets: unknown field "portforward"' });
 });
 
 test('every refusal of an entry, with its exact text', () => {
@@ -344,9 +344,9 @@ test('every refusal of an entry, with its exact text', () => {
   assert.equal(ssh(7), 'portforwards.ssh #0: must be an object');
   assert.equal(kube(null), 'portforwards.kubernetes #0: must be an object');
   assert.equal(ssh({ ...SSH_FWD, name: 'Bad' }), 'portforwards.ssh #0: name: must match /^[a-z0-9][a-z0-9-]{0,30}$/');
-  assert.equal(ssh({ ...SSH_FWD, port: 1 }), 'portforwards.ssh "billing-pg": unknown key "port"');
-  assert.equal(ssh({ ...SSH_FWD, tunnel: { host: 'x' } }), 'portforwards.ssh "billing-pg": unknown key "tunnel"');
-  assert.equal(kube({ ...NEW_KUBE, host: 'x' }), 'portforwards.kubernetes "reports": unknown key "host"');
+  assert.equal(ssh({ ...SSH_FWD, port: 1 }), 'portforwards.ssh "billing-pg": unknown field "port"');
+  assert.equal(ssh({ ...SSH_FWD, tunnel: { host: 'x' } }), 'portforwards.ssh "billing-pg": unknown field "tunnel"');
+  assert.equal(kube({ ...NEW_KUBE, host: 'x' }), 'portforwards.kubernetes "reports": unknown field "host"');
   assert.equal(ssh({ ...SSH_FWD, description: 1 }), 'portforwards.ssh "billing-pg": description: must be a string');
   // to.
   assert.equal(ssh({ ...SSH_FWD, to: undefined }), 'portforwards.ssh "billing-pg": to: the service address must be host:port or [IPv6]:port');

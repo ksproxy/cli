@@ -38,6 +38,7 @@ How to read the diagrams:
 - [src/texts/screen.js](#srctextsscreenjs)
 - [src/texts/status.js](#srctextsstatusjs)
 - [src/texts/validate.js](#srctextsvalidatejs)
+- [src/texts/inventory.js](#srctextsinventoryjs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
 - [src/log/log-read.js](#srcloglog-readjs)
@@ -344,12 +345,12 @@ flowchart TD
     T1 -->|"yes"| T2["trusted: host.extraCaResult, nothing is read or set here,<br/>undefined when a caller sets only the flag, which writeBundle takes as no bundle"]
     T1 -->|"no"| T3["trustCas of the extraCaFiles of the inventory, then host.extraCaFiles, those of --extra-ca-file, none when not given,<br/>each line cleaned by sanitizeForTerminal and printed as [trust] LINE, with host.tlsModule, the real node:tls when not given, the clock"]
     T3 --> T4{"an error?"}
-    T4 -->|"yes"| T5["print it, such as extra CA file PATH: could not be read, exit 1, nothing to clean, nothing opened"]
+    T4 -->|"yes"| T5["print it, such as extra CA file PATH: could not be read, with PATH in quotes, exit 1, nothing to clean, nothing opened"]
     T4 -->|"no: trusted, null without any file, else the default CAs of before, the system's CAs and the certificates"| Z1["continues in: 2a.2, clearing the stale state"]
     T2 --> Z1
 ```
 
-Without any extra CA file, neither in the inventory nor on the command line, `trustCas` touches nothing and prints nothing, so a start runs as before. A store of the system that cannot be read stops it, but only after its CAs were added: they count all the same, so the error is printed after the lines of the CAs. A second start in one process that names extra CA files is refused with `extra CAs were already set`; `startMany` trusts once for all its projects and gives `host.extraCasApplied`, which wins. A file named in both places is read once, under the text the inventory gives. The lines say what is trusted until when, such as `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, with `, expired` or `, expires within 30 days` at the end when it applies: see `trustLines` in `src/inventory/trust.js`. Each line goes through `sanitizeForTerminal` of `src/log/audit.js` first, since the name of a certificate comes from its file: a control character or a bidi mark in it, such as U+009B or U+202E, is shown as its code, `\u009b` or `\u202e`. Any other error than a `TrustError`, such as one of the `tls` module, is not caught: start rejects, as for an error that is not an `InventoryError` above.
+Without any extra CA file, neither in the inventory nor on the command line, `trustCas` touches nothing and prints nothing, so a start runs as before. A store of the system that cannot be read stops it, but only after its CAs were added: they count all the same, so the error is printed after the lines of the CAs. A second start in one process that names extra CA files is refused with `extra CAs were already set`; `startMany` trusts once for all its projects and gives `host.extraCasApplied`, which wins. A file named in both places is read once, under the text the inventory gives. The lines say what is trusted until when, such as `[trust] extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")`, with `, expired` or `, expires within 30 days` at the end when it applies: see `trustLines` in `src/inventory/trust.js`. Each line goes through `sanitizeForTerminal` of `src/log/audit.js` first, since the name of a certificate comes from its file: a control character or a bidi mark in it, such as U+009B or U+202E, is shown as its code, `\u009b` or `\u202e`. Any other error than a `TrustError`, such as one of the `tls` module, is not caught: start rejects, as for an error that is not an `InventoryError` above.
 
 #### 2a.2 Clearing the stale state
 
@@ -417,13 +418,13 @@ flowchart TD
     B17 -->|"no"| B5["OPENING with openingMessage of the kind, of the target and the context of open"]
     B18 --> B5
     B5 --> B5p{"portProblem of the kind, the target and the used ports, only a kind that has ports, today kubernetes?"}
-    B5p -->|"another file cannot be read, or a port of the target is named in another file or live session"| B5q["SKIPPED: could not read FILE to check its ports, or port N is also used by WHERE, give each project its own port, open is not called"]
+    B5p -->|"another file cannot be read, or a port of the target is named in another file or live session"| B5q["SKIPPED: could not read FILE to check its ports, or port N is also used by WHERE; give each project its own port, open is not called"]
     B5q --> B1
     B5p -->|"none"| B5a["open it: see 2b, continued: opening one target"]
     B5a -->|"done, next target"| B1
     B5a -->|"leave the loop"| B30
     B5a -->|"it throws"| B5t["SKIPPED: an error stopped the open of this kind, KIND_FAILED_WHY, a fixed text, for this target and each later one of its kind;<br/>a target that opened before the throw, onOpened gave its slot the entry, keeps its UP or WARN row and gets none.<br/>Recorded and shown as lifecycle entries; the error is thrown on: CLOSING error: MESSAGE, see the fatal path"]
-    B1 -->|"no slot left"| B31["owners.openAll, the ports of the owner, below the targets, none opened once a stop is asked,<br/>one that another project names SKIPPED with port N is also used by WHERE"]
+    B1 -->|"no slot left"| B31["owners.openAll, the ports of the owner, below the targets, none opened once a stop is asked,<br/>one that another project names SKIPPED with port N is also used by WHERE, as project NAME in quotes"]
     B30 --> B31
     B31 --> C0["diagram 2c"]
 ```
@@ -1278,7 +1279,7 @@ flowchart TD
     L2 --> L3["its calls entry is deleted, and its entry in reviewed is deleted: a skipped target is never reviewed"]
 ```
 
-The ports are read once when `start` begins, before any target opens; a reconnect reads them again for its target only, just before its open. So a Kubernetes target keeps the port of its inventory entry, and when another inventory file or the live session of another project names that port by now, or another inventory file cannot be read, the open fails with the text that `start` gives for it: `port N is also used by project NAME; give each project its own port`, or `could not read "FILE" to check its ports`. That is a failed open, as any other: the slot becomes skipped, and the result is `SKIPPED` with that text, never `the reconnect failed inside ksproxy start`. The old proxy of the target was closed before, as for every reconnect, and no new one is started.
+The ports are read once when `start` begins, before any target opens; a reconnect reads them again for its target only, just before its open. So a Kubernetes target keeps the port of its inventory entry, and when another inventory file or the live session of another project names that port by now, or another inventory file cannot be read, the open fails with the text that `start` gives for it: `port N is also used by project "NAME"; give each project its own port`, or `could not read "FILE" to check its ports`. That is a failed open, as any other: the slot becomes skipped, and the result is `SKIPPED` with that text, never `the reconnect failed inside ksproxy start`. The old proxy of the target was closed before, as for every reconnect, and no new one is started.
 
 A refused credential (the server refused the credential of the target while `start` runs, through `onRefused`) that comes during the reconnect's own open, before `openTarget` gives the entry (a browser login that had already ended tells `onRefused` at once), is only kept by the new refusal, which has no record yet. The reconnect then counts as failed, as drawn above: no `DOWN` line, and the result is the `SKIPPED` line with the reason of the refusal. As `openTarget` has written `UP` for the entry before the reconnect sees the reason, the terminal of `start` shows `OPENING`, `UP`, then `SKIPPED` with the reason, and the audit log has `target_up`, then `target_skipped`, as a refusal during an open of `start` itself shows `UP` first. A refusal that comes after the record is set is a refusal of an open target, as in "A refused credential" in the section of `src/start/start.js`.
 
@@ -2577,7 +2578,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js` and `src/texts/cli.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js` and `src/texts/inventory.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -2629,6 +2630,18 @@ The texts of `ksproxy validate`, in the frozen list `VALIDATE_TEXTS`: its rows a
 flowchart LR
     S["VALIDATE_TEXTS"] --> T["sayText of src/texts/say.js"]
     T --> V["the rows and the last line of src/cli/validate.js"]
+```
+
+## src/texts/inventory.js
+
+The errors of an inventory file as a whole, in two frozen lists. `INVENTORY_TEXTS`: a file that cannot be read, its JSON and its shape, who can change it, a port of another project, its extra CA files and the frame of a kind of its own. `INVENTORY_FIXED`: the two commands that fix who can change a file, which the owner copies and so are never reworded. In a refusal of one entry the place, `{where}`, stands first, since `rename` of `src/secrets/credentials.js` cuts it off.
+
+```mermaid
+flowchart LR
+    T["INVENTORY_TEXTS"] --> S["sayText of src/texts/say.js"]
+    F["INVENTORY_FIXED"] --> S
+    S --> L["the loader, checks, trust and access of src/inventory/"]
+    S --> O["checkedKind of src/kinds/own.js and checkSection of src/ports/portforward.js"]
 ```
 
 ## src/log/audit.js
@@ -3313,7 +3326,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/inventory/checks.js
 
-The checks that every kind of target shares when `src/inventory/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown keys), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/ports/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`. TLS is the owner's choice and is never required. `isSecretName` is the test of the form of such a name, which `checkSource` of `src/secrets/secret-sources.js` uses too. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
+The checks that every kind of target shares when `src/inventory/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown fields), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/ports/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`. TLS is the owner's choice and is never required. `isSecretName` is the test of the form of such a name, which `checkSource` of `src/secrets/secret-sources.js` uses too. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
 
 ### checkSecretVariable
 
@@ -3402,7 +3415,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     K1["checkKeys of an object"] --> K2{"every key in the allowed list?"}
-    K2 -->|"no"| KE1["ERROR: unknown key"]
+    K2 -->|"no"| KE1["ERROR: unknown field"]
     K2 -->|"yes"| K3["OK"]
     P1["checkPort of a value"] --> P2{"an integer from 1024 to 65535?"}
     P2 -->|"no"| PE1["ERROR: must be an integer between 1024 and 65535"]
@@ -3461,7 +3474,7 @@ flowchart TD
     V1["checkReview of an entry, the reviewers, allow and the options with programs"] --> V2{"review absent?"}
     V2 -->|"yes"| V3["OK: nothing added"]
     V2 -->|"no"| V4{"an object with only reviewer, policy, accept, programs?"}
-    V4 -->|"no"| E7["ERROR: must be an object, or unknown key"]
+    V4 -->|"no"| E7["ERROR: must be an object, or unknown field"]
     V4 -->|"yes"| V5{"allow is any?"}
     V5 -->|"yes"| E8["ERROR: review has no effect with allow any"]
     V5 -->|"no"| V6{"the options say programs are needed?"}
@@ -4325,7 +4338,7 @@ Every line is a line of the log, built by a printer of `src/log/log-format.js` i
 | --- | --- | --- |
 | `inventory` | `loaded "FILE"` | the InventoryError of `start` |
 | `session` | `no session is running` | the entry `sessionOpen` of `DOCTOR_TEXTS`: `a session of project NAME is running (pid N): start would stop here; see ksproxy status`. With `--all-projects` such a project gets one `SKIPPED` line instead, `already running (pid N)`, which is no failure |
-| `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file ~/certs/proxy-root.pem: could not be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
+| `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file "~/certs/proxy-root.pem": could not be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `stopped 1 program that an earlier run left: node (pid 4120)` | none |
 | `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing chosen` |
 | `sockets` | none | `socket path too long ...`: a path of `start`, or one in the temporary folder, the socket of a first server of the service tunnels included; or `the shared connections to X and Y would use the same socket; write one of them in another form` |
@@ -4743,7 +4756,7 @@ flowchart TD
     I2 -->|"yes"| I3["OK: no problem, no warn"]
     I2 -->|"no"| I4["next file: the path as given and its real path, realpathSync"]
     I4 -->|"ENOENT or ENOTDIR"| I5["the file is left out: loadInventory says not found"]
-    I4 -->|"another error"| I6["a problem: cannot be checked, with the code"]
+    I4 -->|"another error"| I6["a problem: could not be checked, with the code"]
     I4 -->|"OK"| I7["every prefix of both paths, lstatSync"]
     I7 -->|"throws"| I6
     I7 -->|"a link"| I16L["only its owner counts, and its target is added to the paths to walk"]
@@ -4805,9 +4818,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     L1["loadInventory of file and initHint, ksproxy init when not given"] --> L2{"readLimitedFile of the file without pipes, see src/inventory/trust.js, as UTF-8 text: works?"}
-    L2 -->|"ENOENT"| E1["ERROR: inventory not found: FILE, run: the initHint, for a project ksproxy init --project NAME"]
-    L2 -->|"another error"| E2["ERROR: cannot read inventory FILE: its message"]
-    L2 -->|"a FileProblem: a folder, any pipe or a device, at once, or over 4 MiB"| E8["ERROR: cannot read inventory FILE: is not a regular file, or: is larger than 4 MiB"]
+    L2 -->|"ENOENT"| E1["ERROR: inventory not found: FILE; run the initHint to write one, for a project ksproxy init --project NAME"]
+    L2 -->|"another error"| E2["ERROR: could not read inventory FILE: its message"]
+    L2 -->|"a FileProblem: a folder, any pipe or a device, at once, or over 4 MiB"| E8["ERROR: could not read inventory FILE: is not a regular file, or: is larger than 4 MiB"]
     L2 -->|"yes"| L3{"valid JSON?"}
     L3 -->|"no"| L5["jsonErrorPlace of the text, see src/inventory/json-place.js: the line and column of the mistake, or null"]
     L5 --> L4{"the text holds a backslash before a star, the backslash not itself after a backslash?"}
@@ -4833,7 +4846,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     K1["kindLists of a file that is an object, and the kinds: those of ksproxy, then its own"] --> K2{"only targets, the key of each of these kinds, the keys of SETTINGS and portforwards?"}
-    K2 -->|"no"| E1["ERROR: inventory: unknown key KEY"]
+    K2 -->|"no"| E1["ERROR: inventory: unknown field KEY"]
     K2 -->|"yes"| K3{"targets given?"}
     K3 -->|"no: the older form"| K4["the lists are in the file itself"]
     K3 -->|"yes"| K5{"targets an object?"}
@@ -4841,23 +4854,23 @@ flowchart TD
     K5 -->|"yes"| K6{"a kind at the top level too, also one with an empty list?"}
     K6 -->|"yes"| E3["ERROR: inventory: leftText of all these kinds, in the order of the file"]
     K6 -->|"no"| K6a{"portforwards in targets?"}
-    K6a -->|"yes"| E8["ERROR: inventory: portforwards is in targets, but the port forwards are a section of their own, beside targets: move it to the top level"]
+    K6a -->|"yes"| E8["ERROR: inventory: portforwards is in targets, but the port forwards are a section of their own, beside targets; move it to the top level"]
     K6a -->|"no"| K7{"a key of SETTINGS in targets?"}
-    K7 -->|"yes"| E4["ERROR: inventory: KEY is in targets, but it is a setting of the whole file: move it to the top level"]
+    K7 -->|"yes"| E4["ERROR: inventory: KEY is in targets, but it is a setting of the whole file; move it to the top level"]
     K7 -->|"no"| K8{"only the key of each kind in targets?"}
-    K8 -->|"no"| E5["ERROR: inventory: targets: unknown key KEY"]
+    K8 -->|"no"| E5["ERROR: inventory: targets: unknown field KEY"]
     K8 -->|"yes"| K9["the lists are in targets"]
     K4 --> K10{"each kind absent or an array?"}
     K9 --> K10
     K10 -->|"no, older form"| E6["ERROR: inventory: KIND: must be an array"]
     K10 -->|"no, in targets"| E7["ERROR: inventory: targets: KIND: must be an array"]
     K10 -->|"yes"| K11["OK: the object that holds the lists"]
-    T1["leftText of the kinds at the top level and targets"] --> T2["those that are in targets too:<br/>KIND is at the top level and in targets: put its entries into the list in targets"]
-    T2 --> T3["then the others:<br/>KIND is at the top level, but this file has targets: move it into targets"]
+    T1["leftText of the kinds at the top level and targets"] --> T2["those that are in targets too:<br/>KIND is at the top level and in targets; put its entries into the list in targets"]
+    T2 --> T3["then the others:<br/>KIND is at the top level, but this file has targets; move it into targets"]
     T3 --> T4["OK: the texts that name a kind, joined by a semicolon, each with all its kinds at once"]
 ```
 
-The real texts write a wrong key in double quotes, and `targets` too, as in `inventory: "postgres" is at the top level, but this file has "targets": move it into "targets"` and `inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level`, or for more than one `"postgres", "redis" are at the top level, but this file has "targets": move them into "targets"`. Two have no quotes: `inventory: targets: must be an object` and `inventory: targets: ssh: must be an array`. A kind at both places gets a text of its own, since moving its list would give `targets` two lists under one key. All kinds that are left at the top level are named. Of several other wrong keys, the first one of the file is named, but for kinds that are no list, where the first one in the list of kinds is named. The messages for an entry name its kind and its name, never the form.
+The real texts write a wrong field in double quotes, and `targets` too, as in `inventory: "postgres" is at the top level, but this file has "targets"; move it into "targets"` and `inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level`, or for more than one `"postgres", "redis" are at the top level, but this file has "targets"; move them into "targets"`. Two have no quotes: `inventory: targets: must be an object` and `inventory: targets: ssh: must be an array`. A kind at both places gets a text of its own, since moving its list would give `targets` two lists under one key. All kinds that are left at the top level are named. Of several other wrong keys, the first one of the file is named, but for kinds that are no list, where the first one in the list of kinds is named. The messages for an entry name its kind and its name, never the form.
 
 ### One entry: maxOutputKiB, fileRoots, the tunnel and the kind
 
@@ -4904,7 +4917,7 @@ flowchart TD
     S7 -->|"yes"| S8{"the entry an object?"}
     S8 -->|"no"| E4["ERROR: inventory: secrets: NAME: must be an object"]
     S8 -->|"yes"| S9{"checkKeys: only command?"}
-    S9 -->|"no"| E5["ERROR: inventory: secrets: NAME: unknown key"]
+    S9 -->|"no"| E5["ERROR: inventory: secrets: NAME: unknown field"]
     S9 -->|"yes"| S10{"command a list of 1 to 32 words, each a non-empty text without a NUL character?"}
     S10 -->|"no"| E6["ERROR: inventory: secrets: NAME: command: must be a list of 1 to 32 non-empty strings"]
     S10 -->|"yes"| S11{"the first word holds a slash and is not an absolute path?"}
@@ -4949,7 +4962,7 @@ The real texts write the position in square brackets, `extraCaFiles[1]`, and the
 flowchart TD
     T0["takeForward first: a target with portforward, see the src/ports/portforward.js section"] --> T1
     T1["takeTunnel of the kind, the entry without maxOutputKiB and fileRoots, and where"] --> T2{"the kind is brokered?"}
-    T2 -->|"no: ssh and local refuse tunnel as an unknown key, kubernetes checks its own"| T3["the entry goes to the kind as it is, no route"]
+    T2 -->|"no: ssh and local refuse tunnel as an unknown field, kubernetes checks its own"| T3["the entry goes to the kind as it is, no route"]
     T2 -->|"yes"| T4["tunnel taken off the entry"]
     T4 --> T5{"tunnel given?"}
     T5 -->|"no"| T6["the entry without it, no route of its own: the route of its port forward, or none"]
@@ -5017,7 +5030,7 @@ flowchart TD
     R2 -->|"no"| R4{"an object, each name matching the target name pattern?"}
     R4 -->|"no"| E1["ERROR: reviewers or the name is wrong"]
     R4 -->|"yes"| R5{"each entry an object with only baseUrl, model, keyEnv, timeoutSeconds, maxCalls?"}
-    R5 -->|"no"| E2["ERROR: must be an object, or unknown key"]
+    R5 -->|"no"| E2["ERROR: must be an object, or unknown field"]
     R5 -->|"yes"| R6{"checkServiceUrl of baseUrl at REVIEWER: baseUrl, in the src/inventory/checks.js section: http or https for any host, with no warning for plain http,<br/>no user name, password, query or fragment?"}
     R6 -->|"no"| E3["ERROR: baseUrl must be a URL of that kind"]
     R6 -->|"yes"| R7{"model 1 to 200 printable characters without spaces?"}
@@ -5246,7 +5259,7 @@ This diagram shows the checks of an ssh entry that come before the rules: the ke
 ```mermaid
 flowchart TD
     S0["checkCommon, see src/inventory/checks.js, run by validateInventory"] --> S1{"ssh: only the keys of SSH_KEYS, name, host, identityFile, options, jumps, passwordEnv, init, description, allow, block, review?"}
-    S1 -->|"no"| E5["ERROR: unknown key"]
+    S1 -->|"no"| E5["ERROR: unknown field"]
     S1 -->|"yes"| C1["sshConnection of the entry and where"]
     C1 --> S2{"host a string of letters, digits, dot, underscore, at and dash,<br/>starting with a letter or digit?"}
     S2 -->|"no"| E6["ERROR: host must match, no leading dash"]
@@ -5826,7 +5839,7 @@ This diagram shows the checks of the keys and the proxy port. The proxy port com
 ```mermaid
 flowchart TD
     K0["checkCommon, run by validateInventory"] --> K1{"only the keys of KUBE_KEYS, name, kubeconfig, proxyPort,<br/>tunnel, manifestRoots, description, allow, block, review?"}
-    K1 -->|"no"| E0["ERROR: unknown key"]
+    K1 -->|"no"| E0["ERROR: unknown field"]
     K1 -->|"yes"| K3{"checkPort of proxyPort: an integer from 1024 to 65535?"}
     K3 -->|"no"| E2["ERROR: proxyPort must be an integer between 1024 and 65535"]
     K3 -->|"yes"| K4{"port already used in the file?"}
@@ -5845,7 +5858,7 @@ flowchart TD
     K2 -->|"yes"| K5{"tunnel present?"}
     K5 -->|"no"| T0["OK: kubeconfig with the tilde expanded, tunnel null"]
     K5 -->|"yes"| T1{"an object with only host, localPort, remote, identityFile, options and passwordEnv?"}
-    T1 -->|"no"| E4["ERROR: tunnel must be an object, or unknown key"]
+    T1 -->|"no"| E4["ERROR: tunnel must be an object, or unknown field"]
     T1 -->|"yes"| T2{"host valid as for ssh?"}
     T2 -->|"no"| E5["ERROR: tunnel.host must match"]
     T2 -->|"yes"| T3{"localPort valid and unused, as for proxyPort, with seenPorts?"}
@@ -6050,7 +6063,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     L0["checkCommon, run by validateInventory"] --> L1{"only the keys name, cwd, description, allow, block, review, protect, paths, programs?"}
-    L1 -->|"no"| E0["ERROR: unknown key"]
+    L1 -->|"no"| E0["ERROR: unknown field"]
     L1 -->|"yes"| L2{"cwd a non-empty string, absolute after expanding a leading tilde?"}
     L2 -->|"no"| E1["ERROR: cwd must be a non-empty path, or absolute or start with tilde slash"]
     L2 -->|"yes"| L3["cwd normalised with path.resolve"]
@@ -9348,7 +9361,7 @@ A reader sees the old text or the new one, never a part of it. `revokeToken` in 
 
 ## src/ports/portforward.js
 
-The `portforwards` section of an inventory (`SECTION_KEY`). It stands at the top level of a file, beside `targets` or the kinds, in both forms, and holds one list for each kind that a port forward goes through: `FORWARD_KINDS`, `ssh` and then `kubernetes`, the order of `KINDS` and the order of the checks. Each entry is one way to one service, its `to`. It goes either through an existing target of its kind in the same file, `"target": "NAME"`, or through a new server or a new cluster, written with the connection fields of a target of that kind: `CONNECTION_KEYS`, which are `SSH_CONNECTION_KEYS` of `src/kinds/ssh/index.js` (`host`, `identityFile`, `options`, `jumps`, `passwordEnv`) and `KUBE_CONNECTION_KEYS` of `src/kinds/kubernetes/index.js` (`kubeconfig`, `tunnel`). The same function of the kind checks them in a target and in an entry (`sshConnection`, `kubeConnection`), so each field has the same check and the same message in both. `OWN_KEYS` are the fields of an entry of either kind: `name`, `to`, `localPort`, `description` and `target`. `AGENT_KEYS` are the fields of a target that are for the agent (`allow`, `block`, `review`, `init`, `manifestRoots`, `proxyPort`, `fileRoots`, `maxOutputKiB`): an entry with one is refused with the text of `agentText`, never as an unknown key. `A_KIND` is the kind with its article and `WAYS` the two ways of a kind, for the texts.
+The `portforwards` section of an inventory (`SECTION_KEY`). It stands at the top level of a file, beside `targets` or the kinds, in both forms, and holds one list for each kind that a port forward goes through: `FORWARD_KINDS`, `ssh` and then `kubernetes`, the order of `KINDS` and the order of the checks. Each entry is one way to one service, its `to`. It goes either through an existing target of its kind in the same file, `"target": "NAME"`, or through a new server or a new cluster, written with the connection fields of a target of that kind: `CONNECTION_KEYS`, which are `SSH_CONNECTION_KEYS` of `src/kinds/ssh/index.js` (`host`, `identityFile`, `options`, `jumps`, `passwordEnv`) and `KUBE_CONNECTION_KEYS` of `src/kinds/kubernetes/index.js` (`kubeconfig`, `tunnel`). The same function of the kind checks them in a target and in an entry (`sshConnection`, `kubeConnection`), so each field has the same check and the same message in both. `OWN_KEYS` are the fields of an entry of either kind: `name`, `to`, `localPort`, `description` and `target`. `AGENT_KEYS` are the fields of a target that are for the agent (`allow`, `block`, `review`, `init`, `manifestRoots`, `proxyPort`, `fileRoots`, `maxOutputKiB`): an entry with one is refused with the text of `agentText`, never as an unknown field. `A_KIND` is the kind with its article and `WAYS` the two ways of a kind, for the texts.
 
 A target names an entry with its field `portforward`. `FORWARD_KEY` is that word; it is also the flag `--portforward` of `start` and the prefix of the key of the route of an entry, `portforward:NAME`. `validateInventory` of `src/inventory/inventory.js` checks the section before the kinds, so that a target can name an entry, settles the routes of the entries once the ssh and kubernetes targets are checked, and keeps everything beside the inventory, as it keeps the routes: no spread, JSON or listing of the inventory holds an entry, and no agent gets one. The route of an entry through a cluster has the host `clusterHost` of the cluster, `CLUSTER_HOST` and its name (`kubernetes:NAME`), which no ssh host can be, as `HOST_RE` has no colon; it has no jumps, and it holds the place of the entry. `src/kinds/kubernetes/routes.js` takes it from there.
 
@@ -9368,7 +9381,7 @@ flowchart TD
     S2 -->|"yes"| S3["OK: no entry and no new cluster"]
     S2 -->|"no"| S4{"an object with only the keys ssh and kubernetes?"}
     S4 -->|"not an object"| E1["ERROR: inventory: portforwards: must be an object with the lists ssh and kubernetes"]
-    S4 -->|"another key"| E2["ERROR: inventory: portforwards: unknown key KEY"]
+    S4 -->|"another key"| E2["ERROR: inventory: portforwards: unknown field KEY"]
     S4 -->|"yes"| S5["next list: ssh, then kubernetes, an absent one passed over"]
     S5 --> S6{"an array?"}
     S6 -->|"no"| E3["ERROR: inventory: portforwards.KIND: must be an array"]
@@ -9395,7 +9408,7 @@ flowchart TD
     C2 -->|"proxyPort"| E1["ERROR: WHERE: proxyPort: a port forward needs none, since no agent uses it"]
     C2 -->|"any other"| E2["ERROR: WHERE: FIELD: a port forward has no rules, since the agent cannot use it"]
     C2 -->|"none"| C3{"checkKeys: only OWN_KEYS and the connection fields of the kind?"}
-    C3 -->|"no"| E3["ERROR: WHERE: unknown key KEY"]
+    C3 -->|"no"| E3["ERROR: WHERE: unknown field KEY"]
     C3 -->|"yes"| C4{"target given?"}
     C4 -->|"yes, and a connection field too"| E4["ERROR: WHERE: give one way, not both: WAYS of the kind"]
     C4 -->|"no, and no connection field"| E5["ERROR: WHERE: needed: WAYS of the kind"]
@@ -9593,7 +9606,7 @@ flowchart TD
     O2 -->|"yes"| O3["no more ports are opened"]
     O2 -->|"no"| O4["next port: the OPENING entry, with its description when it has one, for the log file"]
     O4 --> T1{"taken of its localPort, awaited, gives a text? A stop that came meanwhile ends openAll at once, and nothing more is said"}
-    T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE, give each project its own port,<br/>or could not read FILE to check its ports. Nothing of the route is opened"]
+    T1 -->|"yes"| T2["said: fwd NAME SKIPPED: port N is also used by WHERE; give each project its own port,<br/>or could not read FILE to check its ports. Nothing of the route is opened"]
     T1 -->|"no"| N1{"openMayAsk: a route that may ask on the terminal, a first server or a cluster that opens its own tunnel?"}
     N1 -->|"yes"| N2["now of the notice, awaited: the OPENING line on the screen before the route opens"]
     N1 -->|"no"| N3["start of the notice: the line only when the open takes long"]
@@ -9654,7 +9667,7 @@ flowchart TD
     F1["projectFileNames of the environment"] --> F2["readdir of projects/ in the config folder"]
     F2 --> F3{"it throws?"}
     F3 -->|"NO_FOLDER: ENOENT or ENOTDIR"| F4["OK: no names, no problem: no project file"]
-    F3 -->|"any other error"| F5["OK: no names, and the problem cannot read FOLDER: and the error"]
+    F3 -->|"any other error"| F5["OK: no names, and the problem could not read the folder FOLDER, in quotes: and the error"]
     F3 -->|"no"| F6["keep the files that end in .json, drop the ending, keep the names that match PROJECT_RE and are not default, sort them"]
     F6 --> F7["OK: the names, no problem"]
     N1["projectNames of the environment, its project does not matter"] --> N2["projectFileNames of it: the names and the problem"]
@@ -9808,7 +9821,7 @@ flowchart TD
     P4 -->|"yes"| P5["unreadableText: could not read FILE to check its ports,<br/>then reasonOf of the used ports: a colon and the reason, or nothing when it is null"]
     P4 -->|"no"| P6{"a port of the target, from ports of the kind, is in used?"}
     P6 -->|"no"| P3
-    P6 -->|"yes"| P7["usedText: port N is also used by WHERE, give each project its own port, for the first such port"]
+    P6 -->|"yes"| P7["usedText: port N is also used by WHERE; give each project its own port, for the first such port"]
     P5 --> P8["start records SKIPPED with it after the OPENING line, and open is not called"]
     P7 --> P8
     T1["portTaken of a port and the used ports"] --> T2{"no port, undefined?"}
@@ -9822,7 +9835,7 @@ flowchart TD
 
 `start` asks `portTaken` for each port of the owner before it opens (`taken` of `ownerPorts`, a SKIPPED line), and for the tunnel port of each cluster that is open for the port forwards only (the `problem` of that cluster in `clusterForwards`, see `src/kinds/kubernetes/routes.js`, so each route through it fails with `the forwards of NAME: ` and the text); `doctor` asks it for the tunnel port of each new cluster.
 
-The real text is `port N is also used by project NAME; give each project its own port`, with `the default inventory` in place of `project NAME` for the default, and `projects/default.json` for that file. The port is the only thing that ties a cluster to its proxy, so two files that name it would let a call of one project reach the cluster of another.
+The real text is `port N is also used by project "NAME"; give each project its own port`, with `the default inventory` in place of `project "NAME"` for the default, and `projects/default.json` for that file. The port is the only thing that ties a cluster to its proxy, so two files that name it would let a call of one project reach the cluster of another.
 
 ## src/inventory/raw-inventory.js
 
@@ -9847,7 +9860,7 @@ flowchart TD
     I2 -->|"no"| I4["an empty list"]
     K1["repeatedKeyProblem of a text that is JSON"] --> K2{"repeatedKey of it, with targets, portforwards and kinds, see src/inventory/json-place.js: null?"}
     K2 -->|"yes"| K3["OK: null"]
-    K2 -->|"no"| K4["KEY is written twice, again at line N, column M, then keep one for a key deep in the file,<br/>else in targets, portforwards or kinds when it stands there, and put both into one"]
+    K2 -->|"no"| K4["KEY is written twice, again at line N, column M, then a semicolon and keep one for a key deep in the file,<br/>else in targets, portforwards or kinds when it stands there, and put both into one"]
 ```
 
 ## src/cli/portforward-cli.js
@@ -11459,7 +11472,7 @@ flowchart TD
     T1["checkTunnel of value and where"] --> T2{"an object?"}
     T2 -->|"no"| E1["ERROR: tunnel: must be an object with host and optional jumps"]
     T2 -->|"yes"| T3{"only the keys host, jumps, identityFile, options and passwordEnv?"}
-    T3 -->|"no"| E2["ERROR: tunnel: unknown key"]
+    T3 -->|"no"| E2["ERROR: tunnel: unknown field"]
     T3 -->|"yes"| T4{"host passes checkHost?"}
     T4 -->|"no"| E3["ERROR: tunnel.host: must match HOST_RE"]
     T4 -->|"yes"| T5{"jumps missing, or a list of 0 to MAX_JUMPS?"}
@@ -11960,7 +11973,7 @@ flowchart TD
 flowchart TD
     T1["trustCas of entries, the extra CA files of the inventories and of --extra-ca-file in order, and tlsModule, say and now"] --> T2["applyExtraCas of src/inventory/trust.js with the entries, tlsModule, say and now"]
     T2 -->|"gives null without any entry, or before, the system's CAs and the certificates"| T3["OK: result, what it gave"]
-    T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: could not be read,<br/>and added: true when the error is marked added, the CAs were added before it came, else false"]
+    T2 -->|"throws a TrustError"| T4["error: its text, such as extra CA file PATH: could not be read, PATH in quotes,<br/>and added: true when the error is marked added, the CAs were added before it came, else false"]
     T2 -->|"throws any other error"| T5["rethrown: the caller rejects with it"]
     C1["the callers"] --> C2["start, diagram 2a.1: say prints [trust] LINE on stderr, LINE cleaned by sanitizeForTerminal,<br/>now is the clock, an error is printed, exit 1"]
     C1 --> C3["startMany: the same lines, cleaned the same way, once for all its projects, without a prefix,<br/>an error is refused, see src/start/start-many.js"]
@@ -12803,7 +12816,7 @@ flowchart TD
     A4 -->|"yes"| X3["print PREFIX a session is already running, pid N, the text of start, 1"]
     A4 -->|"no"| T1["trustCas of the extraCaFiles of every project in order, but for those skipped or left out by now, then plan.extraCaFiles, those of --extra-ca-file,<br/>each line cleaned by sanitizeForTerminal and printed once on stderr as [trust] LINE, without a prefix, with host.tlsModule and now"]
     T1 --> T2{"an error, the text of a TrustError?"}
-    T2 -->|"yes"| X6["print it, such as extra CA file PATH: could not be read, 1"]
+    T2 -->|"yes"| X6["print it, such as extra CA file PATH: could not be read, PATH in quotes, 1"]
     T2 -->|"no"| A13["with --view: openWebPage, the line Web page: ADDRESS on stderr, or the WARN; one finally closes the page"]
     A13 --> A10["chooseAll, 8, see the selection"]
     A10 --> A11{"an error?"}
@@ -14361,7 +14374,7 @@ The state folder hidden is the root, not the `stateDir` of the session, so a pat
 
 ## src/inventory/trust.js
 
-The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. `readLimitedFile` is the one reader of ksproxy's own files that are not its state: the extra CA files, the inventory (`loadInventory` of `src/inventory/inventory.js`), the inventories of other projects (`otherInventories` of `src/inventory/projects.js`) and the `--tls-cert` and `--tls-key` files of `--listen` (`readTls` of `src/start/start-many.js`). It reads only a regular file, at most `MAX_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks. With `pipes`, which only `readTls` gives, since only a TLS file can have a path that a process substitution gives, it also reads a pipe whose path is `/dev/fd/N` or `/proc/self/fd/N` (`SUBSTITUTION_RE`), what a process substitution such as `<(pass show ...)` gives on Linux and macOS: that pipe has a program that writes it, so it is opened with waiting and read with the same limit. Any other pipe, a named pipe made with `mkfifo`, is refused at once. It takes `fsModule` so that a test can give a file that grows. `FileProblem` is the error that gives its reason, `is not a regular file` or `is larger than 4 MiB`, and is exported so that each caller can put it after the file's name. The helpers: `readCaText` reads an extra CA file as UTF-8 with `readLimitedFile` without pipes, and `MAX_CA_FILE_BYTES` is `MAX_FILE_BYTES`; `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, `PLAIN_BEGIN` is the begin line of the one sort that is read, `-----BEGIN CERTIFICATE-----`, `SOON_MS` is 30 days in milliseconds, `done` is the `WeakMap` of the `setDefaultCACertificates` functions already called, each with the default CAs of before its first call, and `withNewline` gives a PEM text that ends with a newline, so that two texts of one CA are equal. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
+The extra CA files of the inventory (`extraCaFiles`, checked by `checkExtraCaFiles` in `src/inventory/inventory.js`): the root CA of a proxy that signs TLS with its own certificates, trusted by every TLS connection of the process on top of the usual CAs. This module is the one place that changes what the process trusts. It imports no kind, and it takes the file read and the `tls` module as arguments, so that a test can give its own and leave the real list of CAs alone. `readExtraCas` reads and parses the files, `trustExtraCas` adds the certificates to the default CAs of the process once, `trustLines` gives the lines that tell the owner what is trusted until when, and `bundleText` gives the text of a CA file for a client program such as psql or mysql: the default CAs of before, the system's CAs and the extra CAs, each once. `applyExtraCas` puts the first three together and reads the system's CAs with `systemCas`: it is what `start`, `startMany` and `doctor` call, through `trustCas` of `src/start/start.js`, with the extra CA files of the inventories and of `--extra-ca-file`. `writeBundle` writes the text of `bundleText` into a session folder as `BUNDLE_FILE`, `extra-ca-bundle.pem`, and `removeBundle` removes it again. `hasExpired` is the one test of an expired certificate, for `trustLines` and the `extra CAs` line of `doctor`. Every refusal is a `TrustError`, which names the file as written, says that the Node is too old or that the CAs were set already, or says that the system's CAs could not be read. An error of the `tls` module that is not a refusal, from `getCACertificates` of the default list or from `setDefaultCACertificates`, is not one: it passes through as it is. `readLimitedFile` is the one reader of ksproxy's own files that are not its state: the extra CA files, the inventory (`loadInventory` of `src/inventory/inventory.js`), the inventories of other projects (`otherInventories` of `src/inventory/projects.js`) and the `--tls-cert` and `--tls-key` files of `--listen` (`readTls` of `src/start/start-many.js`). It reads only a regular file, at most `MAX_FILE_BYTES` (4 MiB) and one byte of it whatever size it says it has, refuses a file that gives that byte, and opens it without waiting so that a named pipe never blocks. With `pipes`, which only `readTls` gives, since only a TLS file can have a path that a process substitution gives, it also reads a pipe whose path is `/dev/fd/N` or `/proc/self/fd/N` (`SUBSTITUTION_RE`), what a process substitution such as `<(pass show ...)` gives on Linux and macOS: that pipe has a program that writes it, so it is opened with waiting and read with the same limit. Any other pipe, a named pipe made with `mkfifo`, is refused at once. It takes `fsModule` so that a test can give a file that grows. `FileProblem` is the error that gives its reason, `is not a regular file` or `is larger than 4 MiB`, and is exported so that each caller can put it after the file's name. The helpers: `readCaText` reads an extra CA file as UTF-8 with `readLimitedFile` without pipes, and `MAX_CA_FILE_BYTES` is `MAX_FILE_BYTES`; `nameOf` gives the name of a certificate, `systemCas` reads the CAs of the operating system's store, `BLOCK_RE` finds the certificate blocks of a PEM text of every sort that ends in `CERTIFICATE`, none of which runs past another begin line, only a block that begins with `-----BEGIN CERTIFICATE-----` is read, `SOON_MS` is 30 days in milliseconds, `done` is the `WeakMap` of the `setDefaultCACertificates` functions already called, each with the default CAs of before its first call, and `withNewline` gives a PEM text that ends with a newline, so that two texts of one CA are equal. `tls.setDefaultCACertificates` came in Node 24.5.0 (Node's documentation: "Added in: v24.5.0, v22.19.0").
 
 ### readExtraCas and nameOf
 
@@ -14371,15 +14384,15 @@ flowchart TD
     R2 --> R3{"its path already read?"}
     R3 -->|"yes, the same file named twice"| R12
     R3 -->|"no"| R4["read of the path"]
-    R4 -->|"throws a FileProblem, see readCaText"| E4["THROWS TrustError: extra CA file WRITTEN: and its reason,<br/>is not a regular file or is larger than 4 MiB"]
-    R4 -->|"throws anything else, such as a missing file"| E1["THROWS TrustError: extra CA file WRITTEN: could not be read"]
+    R4 -->|"throws a FileProblem, see readCaText"| E4["THROWS TrustError: extra CA file WRITTEN in quotes: and its reason,<br/>is not a regular file or is larger than 4 MiB"]
+    R4 -->|"throws anything else, such as a missing file"| E1["THROWS TrustError: extra CA file WRITTEN in quotes: could not be read"]
     R4 -->|"OK"| R5["the blocks, BLOCK_RE: each BEGIN line of a sort that ends in CERTIFICATE, such as TRUSTED CERTIFICATE,<br/>up to the next END line of such a sort, else, with no END line first, up to the next BEGIN line of any sort or the end of the text"]
     R5 --> R6{"at least one block?"}
-    R6 -->|"no, such as an empty file, or one that holds only a key or a request"| E2["THROWS TrustError: extra CA file WRITTEN: holds no certificate"]
-    R6 -->|"yes"| R10{"next block starts with PLAIN_BEGIN, a plain CERTIFICATE?"}
+    R6 -->|"no, such as an empty file, or one that holds only a key or a request"| E2["THROWS TrustError: extra CA file WRITTEN in quotes: holds no certificate"]
+    R6 -->|"yes"| R10{"next block starts with the BEGIN CERTIFICATE line, a plain CERTIFICATE?"}
     R10 -->|"no, such as TRUSTED CERTIFICATE or X509 CERTIFICATE: refused, never skipped"| E3
     R10 -->|"yes"| R7["new crypto.X509Certificate of the block"]
-    R7 -->|"throws, such as a block cut short, one with no END line, or not base64"| E3["THROWS TrustError: extra CA file WRITTEN: holds a certificate that could not be read"]
+    R7 -->|"throws, such as a block cut short, one with no END line, or not base64"| E3["THROWS TrustError: extra CA file WRITTEN in quotes: holds a certificate that could not be read"]
     R7 -->|"OK"| R8["add pem: the clean PEM text of toString, whatever the line ends of the file,<br/>name: nameOf of the certificate, notAfter: validToDate, a Date, written"]
     R8 --> R9{"more blocks?"}
     R9 -->|"yes"| R10
@@ -14453,7 +14466,7 @@ A refused call sets nothing, so it does not count as the one call; nor does a ca
 
 ```mermaid
 flowchart TD
-    L1["trustLines of certificates and now"] --> L2["for each certificate, in order: extra CA: NAME, until YYYY-MM-DD (from WRITTEN),<br/>the date that of notAfter in UTC"]
+    L1["trustLines of certificates and now"] --> L2["for each certificate, in order: extra CA: NAME, until YYYY-MM-DD (from WRITTEN in quotes),<br/>the date that of notAfter in UTC"]
     L2 --> L3{"hasExpired of the certificate and now?"}
     L3 -->|"yes"| L4["the line ends in: , expired"]
     L3 -->|"no"| L5{"notAfter at most SOON_MS, 30 days, after now?"}
@@ -15698,7 +15711,7 @@ flowchart TD
     C1["checkedKind of a name and a definition"] --> C2{"name: a reserved word, or of a kind of ksproxy, or not OWN_NAME?"}
     C2 -->|"yes"| E1["ERROR: is a word that ksproxy uses itself, is a kind of ksproxy itself, or name: must be 2 to 16 lower-case letters and digits"]
     C2 -->|"no"| C3{"an object with only DEFINITION_KEYS?"}
-    C3 -->|"no"| E2["ERROR: must be an object, or unknown key"]
+    C3 -->|"no"| E2["ERROR: must be an object, or unknown field"]
     C3 -->|"yes"| C4{"label: OWN_LABEL when written, and neither it nor the default one that of ksproxy?"}
     C4 -->|"no"| E3["ERROR: label: must be 1 to 4 lower-case letters, digits and -, or is the label of a kind of ksproxy itself"]
     C4 -->|"yes"| C5{"description a text or absent?"}
@@ -16647,7 +16660,7 @@ The redis kind, brokered: `ksproxy start` holds the password and speaks the prot
 ```mermaid
 flowchart TD
     V1["validate of entry"] --> V2{"a key other than name, host, port, tls, db, userEnv, passwordEnv, description, allow, block, review?"}
-    V2 -->|"yes"| R1["ERROR: unknown key"]
+    V2 -->|"yes"| R1["ERROR: unknown field"]
     V2 -->|"no"| V3["checkHostName"]
     V3 --> V4{"an IP address, or a letter or digit then up to 252 letters, digits, dots and minus signs?"}
     V4 -->|"no"| R2["ERROR: host: must be a host name or an IP address"]
@@ -19082,7 +19095,7 @@ flowchart TD
 
 ## src/kinds/engines/sql-connection.js
 
-The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms` and `key`: a kind that `KIND_STRINGS` does not name reads no connection string, so its entries keep `uriEnv`, which it refuses as an unknown key. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. What `open` of the inner kind learns (`server`, `family`, `startupOptions` and `caBundle`) is in the extras of the opened entry, and `server` and `family` are in the recorded target too, as for a written target. `perform` and `doctor` get them from there, while the filled target is made new each time. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
+The parts of a `postgres` or `mysql` connection that come from the secrets: the whole connection string from `uriEnv`, and the user name from `userEnv`. `sqlServiceKind` of `src/kinds/engines/sql-service.js` returns its kind object through `withConnection(kind, spec)`, which changes `validate`, `secrets`, `hiddenForms`, `tunnelTo`, `open`, `perform` and `doctor`, adds `shownSecrets`, and leaves every other part as it is; `spec` gives `printedForms` and `key`: a kind that `KIND_STRINGS` does not name reads no connection string, so its entries keep `uriEnv`, which it refuses as an unknown field. The target that the inventory, `start` and `session.json` hold keeps the names of the variables, `host`, `port`, `user` and `database` as null where the entry left them out, and `tlsNamed`, never a value; only the target that a connection uses, which `connectionOf` makes each time and nothing keeps, has the parts. An entry without `uriEnv` and `userEnv` gives the same target object and the same arguments to the client as before. `namedAddress` gives `address` of `sql-service.js` the text `connection string from SHOP_DB_URI` or `user from CRM_DB_USER at crm-db.internal:3306/crm`, for the `OPENING` line of the log. What `open` of the inner kind learns (`server`, `family`, `startupOptions` and `caBundle`) is in the extras of the opened entry, and `server` and `family` are in the recorded target too, as for a written target. `perform` and `doctor` get them from there, while the filled target is made new each time. `PARTS` is the list of the parts in order: `uriPart`, then `userPart`. The string is read by `readConnectionString` of `src/kinds/engines/connection-string.js`, and every text names the variable, never a part of the string.
 
 ### The entry: validate, checkUserEnv and checkUriEnv (string-target.js)
 
@@ -19658,7 +19671,7 @@ The agent's statement goes to `sqlite3` on standard input only, exactly as writt
 ```mermaid
 flowchart TD
     V1["validate of an entry, which the core gave without tunnel and maxOutputKiB"] --> V2["checkKeys: name, file, readOnly, description, allow, block, review"]
-    V2 -->|"another key"| E0["ERROR: unknown key KEY"]
+    V2 -->|"another key"| E0["ERROR: unknown field KEY"]
     V2 --> F1{"checkFile: a text, a slash first, then only letters, digits, underscore, dot, slash and dash?"}
     F1 -->|"no"| E1["ERROR: file: must be an absolute path of letters, digits, underscore, dot, slash and dash"]
     F1 -->|"yes"| F2{"a part between two slashes is two dots?"}

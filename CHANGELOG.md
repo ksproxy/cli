@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Errors of an inventory file that does not load are reworded;** exit codes, streams, the commands they name and every JSON field and code are not.
+  - `unknown key "blok"` is now `unknown field "blok"`.
+  - `inventory not found: "FILE"; run ksproxy init to write one` and `could not read inventory "FILE": …` replace `inventory not found: FILE; run: ksproxy init` and `cannot read inventory FILE: …`.
+  - Paths, the name of another project and a CA file stand in quotes.
+  - `;` stands between a reason and its fix, and `could not` replaces `cannot` where this try failed.
+
 ## [0.33.1] - 2026-12-29
 
 ### Changed

@@ -22,7 +22,7 @@ after(() => {
 
 const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const trustText = (name, written) => `extra CA: ${name}, until 2049-12-31 (from ${written})`;
+const trustText = (name, written) => `extra CA: ${name}, until 2049-12-31 (from "${written}")`;
 
 // The default inventory with the local folder infra, and the projects shop and ops with a folder each, in one world;
 // certs is a folder outside them for CA files.
@@ -134,7 +134,7 @@ test('a bad extra CA file is a FAIL line of doctor, and then no target is checke
   assert.deepEqual(brief(r.out), [
     `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
-    `-- extra CAs FAIL extra CA file ${missing}: could not be read`,
+    `-- extra CAs FAIL extra CA file "${missing}": could not be read`,
     '0 of 0 targets OK',
   ]);
   assert.deepEqual(fake.sets, []);
@@ -147,7 +147,7 @@ test('a bad extra CA file is a FAIL line of doctor, and then no target is checke
   fs.writeFileSync(shopFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(shopFile, 'utf8')), extraCaFiles: [empty] }));
   const second = await runDoctor(['--project', 'shop'], w, { tlsModule: fake });
   assert.equal(second.code, 1);
-  assert.ok(brief(second.out).includes(`-- extra CAs FAIL extra CA file ${empty}: holds no certificate`), second.out);
+  assert.ok(brief(second.out).includes(`-- extra CAs FAIL extra CA file "${empty}": holds no certificate`), second.out);
   assert.ok(!second.out.includes('loc  infra'), second.out);
   assert.deepEqual(fake.sets, []);
 });
@@ -160,12 +160,12 @@ test('an expired extra CA makes the extra CAs line FAIL, still named expired, wh
   const soon = path.join(w.certs, 'soon-root.pem');
   fs.writeFileSync(old, until('Old Root CA', new Date('2029-12-01T00:00:00Z')));
   fs.writeFileSync(soon, until('Soon Root CA', new Date('2030-01-15T00:00:00Z')));
-  const soonText = `extra CA: Soon Root CA, until 2030-01-15 (from ${soon}), expires within 30 days`;
+  const soonText = `extra CA: Soon Root CA, until 2030-01-15 (from "${soon}"), expires within 30 days`;
   const fake = fakeTls();
   const r = await runDoctor(['--extra-ca-file', old, '--extra-ca-file', soon], w, { tlsModule: fake, now: () => at });
   assert.equal(r.code, 1, r.out);
   assert.deepEqual(afterWarn(r.out).slice(2), [
-    `-- extra CAs FAIL extra CA: Old Root CA, until 2029-12-01 (from ${old}), expired; ${soonText}`,
+    `-- extra CAs FAIL extra CA: Old Root CA, until 2029-12-01 (from "${old}"), expired; ${soonText}`,
     'loc infra OK folder checks passed',
     '1 of 1 targets OK',
   ]);

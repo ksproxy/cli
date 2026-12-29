@@ -524,7 +524,7 @@ test('doctor writes the bundle in its temporary folder before the targets open, 
   assert.equal(fake.systemGets, 1);
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
-  assert.match(out, /-- +extra CAs +OK +extra CA: Proxy Root CA, until 2049-12-31 \(from /);
+  assert.match(out, /-- +extra CAs +OK +extra CA: Proxy Root CA, until 2049-12-31 \(from "/);
   for (const [label, name] of [['pg', 'bundled'], ['pg', 'oldpq'], ['pg', 'req'], ['pg', 'own'], ['my', 'myver'], ['my', 'myown']]) {
     assert.match(out, new RegExp(`${label} +${name} +OK +select 1 answered\\n`), out);
   }

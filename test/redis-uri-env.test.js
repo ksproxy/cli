@@ -95,7 +95,7 @@ test('validate: uriEnv in place of host and port; db may be left out; tls is rem
   fails({ uriEnv: 'HOME' }, `${label}: uriEnv: HOME is a variable the session needs; name a variable that must hold only the connection string`);
   fails({ db: -1 }, `${label}: ${DB_TEXT}`);
   fails({ tls: 'yes' }, `${label}: tls: must be true or false`);
-  fails({ shell: 1 }, `${label}: unknown key "shell"`);
+  fails({ shell: 1 }, `${label}: unknown field "shell"`);
   // Without uriEnv, host is needed as before.
   fails({ uriEnv: undefined }, `${label}: ${HOST_TEXT}`);
 });

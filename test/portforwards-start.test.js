@@ -204,8 +204,8 @@ test('a port of a port forward that another project holds, and the tunnel port o
   await ready(run);
   try {
     const err = run.proc.stderr.text;
-    assert.match(err, rowRe('fwd', 'SKIPPED', 'orders', `port ${w.ports[1]} is also used by project ops; give each project its own port`));
-    assert.match(err, rowRe('fwd', 'SKIPPED', 'reports', `the reports page +the forwards of reports: port ${w.ports[5]} is also used by project ops; give each project its own port`));
+    assert.match(err, rowRe('fwd', 'SKIPPED', 'orders', `port ${w.ports[1]} is also used by project "ops"; give each project its own port`));
+    assert.match(err, rowRe('fwd', 'SKIPPED', 'reports', `the reports page +the forwards of reports: port ${w.ports[5]} is also used by project "ops"; give each project its own port`));
     assert.match(err, rowRe('fwd', 'UP', 'cache-route', '.*'));
     assert.deepEqual(leftovers(w).filter((n) => n.includes('reports')), []);
   } finally {
@@ -252,7 +252,7 @@ test('a reconnect of a port reads the ports of the other projects again: one tha
     fs.writeFileSync(path.join(projects, 'ops.json'), JSON.stringify({ portforwards: { ssh: [{ localPort: w.ports[1] }] } }));
     const again = await reconnect(w, 'orders');
     assert.equal(again.code, 1, again.out);
-    assert.equal(again.out, `fwd orders SKIPPED port ${w.ports[1]} is also used by project ops; give each project its own port\n`);
+    assert.equal(again.out, `fwd orders SKIPPED port ${w.ports[1]} is also used by project "ops"; give each project its own port\n`);
   } finally {
     assert.equal(await stopWith(run), 0);
   }
@@ -275,7 +275,7 @@ test('a reconnect of a port through a new cluster: one that answers keeps its tu
     await waitFor(() => / fwd +reports +DOWN /.test(run.proc.stderr.text), 10000, 'the DOWN line of reports');
     const again = await reconnect(w, 'reports');
     assert.equal(again.code, 1, again.out);
-    assert.equal(again.out, `fwd reports SKIPPED the forwards of reports: port ${w.ports[5]} is also used by project ops; give each project its own port\n`);
+    assert.equal(again.out, `fwd reports SKIPPED the forwards of reports: port ${w.ports[5]} is also used by project "ops"; give each project its own port\n`);
   } finally {
     assert.equal(await stopWith(run), 0);
   }

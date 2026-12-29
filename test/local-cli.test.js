@@ -79,7 +79,7 @@ test('check local says whether a command would be allowed', async () => {
 
 test('an inventory that carries allowOutsidePaths is an error naming it, for check and for start', async () => {
   const { env } = world([{ name: 'infra', allow: ['cat *'], allowOutsidePaths: true }]);
-  const message = 'local "infra": unknown key "allowOutsidePaths"\n';
+  const message = 'local "infra": unknown field "allowOutsidePaths"\n';
   const check = await cli(['check', 'local', 'infra', 'cat', '/etc/hosts'], env);
   assert.equal(check.code, 2);
   assert.equal(check.stderr, message);

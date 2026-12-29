@@ -62,7 +62,7 @@ test('a key that the session needs is refused', () => {
 test('an entry must be an object with only command', () => {
   rejects({ [CLOUD]: [] }, `inventory: secrets: ${CLOUD}: must be an object`);
   rejects({ [CLOUD]: 'op' }, `inventory: secrets: ${CLOUD}: must be an object`);
-  rejects({ [CLOUD]: { command: ['op'], shell: true } }, `inventory: secrets: ${CLOUD}: unknown key "shell"`);
+  rejects({ [CLOUD]: { command: ['op'], shell: true } }, `inventory: secrets: ${CLOUD}: unknown field "shell"`);
 });
 
 test('a command must be 1 to 32 non-empty strings', () => {

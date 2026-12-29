@@ -38,7 +38,7 @@ async function cli(args, env) {
   return { code, out: proc.stdout.text, err: proc.stderr.text };
 }
 
-const MESSAGE = (file) => `inventory ${file} is not valid JSON at line 2, column 20`;
+const MESSAGE = (file) => `inventory "${file}" is not valid JSON at line 2, column 20`;
 
 // No 3 characters of the secret, and no word of the parser, anywhere in the text. The paths of the files are taken out
 // first: the random name of a temporary folder can hold 3 characters of the secret by chance.

@@ -57,8 +57,8 @@ test('checkTunnel refuses a value that is not an object, an unknown key and a ba
   for (const value of [undefined, null, 'bastion1', 7, [], ['bastion1']]) {
     fails(value, `${W}: tunnel: must be an object with "host" and optional "jumps"`);
   }
-  fails({ host: 'b', localPort: 15432 }, `${W}: tunnel: unknown key "localPort"`);
-  fails({ host: 'b', remote: '10.0.0.5:5432' }, `${W}: tunnel: unknown key "remote"`);
+  fails({ host: 'b', localPort: 15432 }, `${W}: tunnel: unknown field "localPort"`);
+  fails({ host: 'b', remote: '10.0.0.5:5432' }, `${W}: tunnel: unknown field "remote"`);
   const hostRule = `${W}: tunnel.host: must match /^[A-Za-z0-9][A-Za-z0-9._@-]*$/ (no leading "-")`;
   for (const host of [undefined, '', '-oProxyCommand=x', 'a b', 'a;b', 'a/b', 7, null]) fails({ host }, hostRule);
   fails({}, hostRule);

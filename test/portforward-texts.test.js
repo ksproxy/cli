@@ -21,7 +21,7 @@ test('hideRoute hides hosts, addresses, paths and the word after one that names 
     ['channel 0: open failed: connect failed: Connection refused', 'channel 0: open failed: connect failed: Connection refused'],
     // The small words of the fixed texts of ksproxy stay after a word that names a place.
     ['its address is not the one of portforward admin-ui', 'its address is not the one of portforward admin-ui'],
-    ['port 18080 is also used by project ops; give each project its own port', 'port 18080 is also used by project ops; give each project its own port'],
+    ['port 18080 is also used by project "ops"; give each project its own port', 'port 18080 is also used by project "ops"; give each project its own port'],
     ['ssh: connect to bastion1 port 22: Connection refused', 'ssh: connect to <hidden> port 22: Connection refused'],
     ['', ''],
   ];

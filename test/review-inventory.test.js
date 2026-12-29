@@ -44,7 +44,7 @@ test('reviewer fields are validated', () => {
   fails({ reviewers: [] }, /reviewers: must be an object/);
   fails({ reviewers: { 'Bad Name': {} } }, /reviewer "Bad Name": name/);
   fails(r('x'), /reviewer "a": must be an object/);
-  fails(r({ baseUrl: 'https://x/v1', model: 'm', extra: 1 }), /unknown key "extra"/);
+  fails(r({ baseUrl: 'https://x/v1', model: 'm', extra: 1 }), /unknown field "extra"/);
   fails(r({ model: 'm' }), /baseUrl: must be a URL/);
   fails(r({ baseUrl: 'not a url', model: 'm' }), /baseUrl: must be a URL/);
   fails(r({ baseUrl: 'ftp://localhost/v1', model: 'm' }), /baseUrl: must use http or https$/);
@@ -83,7 +83,7 @@ test('http is accepted for any host: for the three local hosts and for another h
 test('review fields are validated', () => {
   const withReview = (review, extra = {}) => ({ reviewers, ssh: [ssh({ review, ...extra })] });
   fails(withReview('x'), /ssh "web1": review: must be an object/);
-  fails(withReview({ reviewer: 'groq', policy: 'p', extra: 1 }), /review: unknown key "extra"/);
+  fails(withReview({ reviewer: 'groq', policy: 'p', extra: 1 }), /review: unknown field "extra"/);
   fails(withReview({ reviewer: 'groq', policy: 'p' }, { allow: 'any' }), /review: has no effect with allow: "any"/);
   fails(withReview({ reviewer: 'nobody', policy: 'p' }), /review\.reviewer: must name an entry of "reviewers"/);
   fails(withReview({ reviewer: 'groq' }), /review\.policy: must be 1 to 1000 characters/);

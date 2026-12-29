@@ -78,7 +78,7 @@ test('an empty inventory has an empty local list, and the folder is tidied', () 
 
 test('allowOutsidePaths is no longer accepted, with any value: it is an unknown key like a typo', () => {
   for (const value of [true, false, 'yes', 1, null]) {
-    rejects({ local: [{ ...LOCAL, allowOutsidePaths: value }] }, /^local "infra": unknown key "allowOutsidePaths"$/);
+    rejects({ local: [{ ...LOCAL, allowOutsidePaths: value }] }, /^local "infra": unknown field "allowOutsidePaths"$/);
   }
 });
 
@@ -103,8 +103,8 @@ test('allow must be an array of valid rules', () => {
 });
 
 test('unknown keys and a bad description are errors', () => {
-  rejects({ local: [{ ...LOCAL, shell: true }] }, /^local "infra": unknown key "shell"$/);
-  rejects({ local: [{ ...LOCAL, host: 'h' }] }, /unknown key "host"/);
+  rejects({ local: [{ ...LOCAL, shell: true }] }, /^local "infra": unknown field "shell"$/);
+  rejects({ local: [{ ...LOCAL, host: 'h' }] }, /unknown field "host"/);
   rejects({ local: [{ ...LOCAL, description: 7 }] }, /^local "infra": description: must be a string$/);
 });
 

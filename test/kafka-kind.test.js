@@ -187,7 +187,7 @@ test('a kafka entry is validated into a target', () => {
 });
 
 test('every mistake in a kafka entry is an inventory error that names the field', () => {
-  fails({ shell: true }, 'kafka "k": unknown key "shell"');
+  fails({ shell: true }, 'kafka "k": unknown field "shell"');
   const bootstrap = 'kafka "k": bootstrap: must be one or more host:port joined by commas (a host of letters, digits, dots and "-" that does not start with "-", and a port from 1 to 65535)';
   for (const value of [undefined, '', 5, null, ['a:1'], 'host', 'host:', ':1', 'host:0', 'host:65536', 'host:070', 'host:1x', '-host:1', 'ho st:1', 'host:1,', ',host:1', 'a:1,,b:2', 'a:1, b:2', 'user@host:1', 'host:1/x', '[::1]:9092', 'h_h:1', `${'h'.repeat(254)}:1`, 'host:99999']) {
     fails({ bootstrap: value }, bootstrap);

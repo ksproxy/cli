@@ -101,7 +101,7 @@ test('validate: uriEnv in place of host and port; user and database may be left 
     fails(one, { uriEnv: 'HOME' }, `${label}: uriEnv: HOME is a variable the session needs; name a variable that must hold only the connection string`);
     fails(one, { database: 'x host=evil' }, `${label}: database: ${NAME_TEXT}`);
     fails(one, { user: '-x', passwordEnv: 'X_PASSWORD' }, `${label}: user: ${NAME_TEXT}`);
-    fails(one, { shell: 1 }, `${label}: unknown key "shell"`);
+    fails(one, { shell: 1 }, `${label}: unknown field "shell"`);
     fails(one, { tls: 'none' }, `${label}: tls: must be "verify", "require" or "prefer"`);
   }
   // Without uriEnv, host is needed as before.

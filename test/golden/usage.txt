@@ -1051,7 +1051,7 @@ Options:
 code: 1
 --- stdout
 --- stderr
-inventory not found: <tmp>/cfg3/projects/nope.json; run: ksproxy init --project nope
+inventory not found: "<tmp>/cfg3/projects/nope.json"; run ksproxy init --project nope to write one
 
 ### list without an inventory
 code: 1

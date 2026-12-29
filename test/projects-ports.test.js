@@ -75,8 +75,8 @@ test('two projects whose files name the same proxyPort, started at the same mome
   const ops = launch({ env: envOf(w, 'ops') }, { all: true }, { limits: KUBE_LIMITS });
   await ready(shop);
   await ready(ops);
-  assert.deepEqual(skippedLines(shop), [`kube SKIPPED lab port ${port} is also used by project ops; give each project its own port`]);
-  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(shop), [`kube SKIPPED lab port ${port} is also used by project "ops"; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project "shop"; give each project its own port`]);
   for (const who of ['shop', 'ops']) {
     assert.deepEqual(states(w, who), ['ssh:web1:up']);
     assert.equal(hasProxy(w, who), false, `${who} never started a proxy`);
@@ -99,14 +99,14 @@ test('after the proxy of a running project died, another project with that port 
 
   writeInventory(w, 'ops', { ssh: [web1('ops')], kubernetes: [cluster(w, 'lab', port)] });
   let ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project "shop"; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await stopWith(ops), 0);
 
   // shop's file no longer names the port, as when it was edited after shop started: its live session still does.
   writeInventory(w, 'shop', { ssh: [web1('shop')] });
   ops = await startedOf(w, 'ops');
-  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project shop; give each project its own port`]);
+  assert.deepEqual(skippedLines(ops), [`kube SKIPPED lab port ${port} is also used by project "shop"; give each project its own port`]);
   assert.equal(hasProxy(w, 'ops'), false);
   assert.equal(await portListening(port), false, 'nothing answers on the port');
   const listed = JSON.parse((await callTool('list_targets', {}, envOf(w, 'shop'))).text).targets;
@@ -125,8 +125,8 @@ test('a tunnel.localPort named in another file is refused the same way, in both 
   });
   const ops = await startedOf(w, 'ops');
   assert.deepEqual(skippedLines(ops), [
-    `kube SKIPPED lab port ${b} is also used by project shop; give each project its own port`,
-    `kube SKIPPED lab2 port ${e} is also used by project shop; give each project its own port`,
+    `kube SKIPPED lab port ${b} is also used by project "shop"; give each project its own port`,
+    `kube SKIPPED lab2 port ${e} is also used by project "shop"; give each project its own port`,
   ]);
   assert.deepEqual(states(w, 'ops'), ['ssh:web1:up', 'kubernetes:lab3:up']);
   assert.equal(await stopWith(ops), 0);
@@ -218,12 +218,12 @@ test('otherInventories reads every other file as JSON, skips its own and the mis
   for (const odd of ['Bad.json', 'notes.txt', '-x.json', '.json']) fs.writeFileSync(path.join(w.cfg, 'projects', odd), 'not json');
   // A link to a file that is gone is a missing file, as for the default inventory.
   fs.symlinkSync(path.join(w.base, 'missing.json'), path.join(w.cfg, 'projects', 'gone.json'));
-  assert.deepEqual(otherInventories(envOf(w, 'shop')), { others: [{ where: 'project ops', raw: { ssh: [] } }], unreadable: null, reason: null });
+  assert.deepEqual(otherInventories(envOf(w, 'shop')), { others: [{ where: 'project "ops"', raw: { ssh: [] } }], unreadable: null, reason: null });
   assert.deepEqual(otherInventories(envOf(w, null)), {
-    others: [{ where: 'project ops', raw: { ssh: [] } }, { where: 'project shop', raw: { kubernetes: [] } }], unreadable: null, reason: null,
+    others: [{ where: 'project "ops"', raw: { ssh: [] } }, { where: 'project "shop"', raw: { kubernetes: [] } }], unreadable: null, reason: null,
   });
   writeInventory(w, null, { local: [] });
-  assert.deepEqual(otherInventories(envOf(w, 'ops')).others.map((o) => o.where), ['the default inventory', 'project shop']);
+  assert.deepEqual(otherInventories(envOf(w, 'ops')).others.map((o) => o.where), ['the default inventory', 'project "shop"']);
   writeRaw(w, 'ops', '[');
   assert.deepEqual(otherInventories(envOf(w, 'shop')), {
     others: [{ where: 'the default inventory', raw: { local: [] } }], unreadable: fileOf(w, 'ops'), reason: null,
@@ -241,12 +241,12 @@ test('usedPorts takes the integer ports of the kind from every other file and ev
   session(path.join(stateOf(w, 'shop'), 'session'), [{ kind: 'kubernetes', proxyPort: 2008 }]);
   const { used, unreadable } = usedPorts(envOf(w, 'shop'));
   assert.equal(unreadable, null);
-  assert.deepEqual([...used], [[2001, 'the default inventory'], [2002, 'the default inventory'], [2006, 'project ops']]);
+  assert.deepEqual([...used], [[2001, 'the default inventory'], [2002, 'the default inventory'], [2006, 'project "ops"']]);
   assert.deepEqual(liveSessions(envOf(w, 'shop')).map((live) => live.project), ['ops', 'shop']);
 
   const blocked = usedPorts(envOf(w, 'shop'), { others: [], unreadable: '/cfg/projects/x.json', reason: null });
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000), blocked), 'could not read "/cfg/projects/x.json" to check its ports');
-  assert.equal(portProblem(kube, cluster(w, 'lab', 2006), { used, unreadable: null }), 'port 2006 is also used by project ops; give each project its own port');
+  assert.equal(portProblem(kube, cluster(w, 'lab', 2006), { used, unreadable: null }), 'port 2006 is also used by project "ops"; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: { localPort: 2002 } }), { used, unreadable: null }), 'port 2002 is also used by the default inventory; give each project its own port');
   assert.equal(portProblem(kube, cluster(w, 'lab', 3000, { tunnel: null }), { used, unreadable: null }), null);
   assert.equal(portProblem(kindByKey('ssh'), web1('shop'), blocked), null, 'a kind without ports is never refused here');
@@ -261,8 +261,8 @@ test('usedPorts takes the integer ports of the port forwards of another live ses
   session(path.join(stateOf(w, 'web'), 'session'), { forwardPorts: 'x' });
   session(path.join(stateOf(w, 'shop'), 'session'), { forwardPorts: [2013] });
   const ports = usedPorts(envOf(w, 'shop'));
-  assert.deepEqual([...ports.used], [[2010, 'project ops'], [2012, 'project ops']]);
-  assert.equal(portTaken(2010, ports), 'port 2010 is also used by project ops; give each project its own port');
+  assert.deepEqual([...ports.used], [[2010, 'project "ops"'], [2012, 'project "ops"']]);
+  assert.equal(portTaken(2010, ports), 'port 2010 is also used by project "ops"; give each project its own port');
   assert.equal(portTaken(2013, ports), null, 'the own session of the project is no other');
   assert.equal(portTaken(undefined, ports), null);
   const blocked = { used: new Map(), unreadable: '/cfg/projects/x.json', reason: null };
@@ -300,7 +300,7 @@ test('projectNames with no project file, or with a projects folder that cannot b
   fs.symlinkSync('projects', folder);
   const { names, problem } = projectNames(root);
   assert.deepEqual(names, [null], 'the default is still named');
-  assert.ok(problem.startsWith(`cannot read ${folder}: `), problem);
+  assert.ok(problem.startsWith(`could not read the folder "${folder}": `), problem);
   assert.deepEqual(projectFileNames(root), { names: [], problem });
   fs.rmSync(fileOf(w, null));
   assert.deepEqual(projectNames(root), { names: [], problem });

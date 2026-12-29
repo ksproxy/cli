@@ -121,7 +121,7 @@ test('kubernetes: a port that another project took meanwhile skips the target at
     targets: [{ kind: 'kubernetes', name: 'lab', proxyPort: port }],
   });
   const errBefore = run.proc.stderr.text.length;
-  const why = `port ${port} is also used by project ops; give each project its own port`;
+  const why = `port ${port} is also used by project "ops"; give each project its own port`;
   assert.deepEqual(await reconnect(w, 'lab'), { messages: [{ line: `kube lab SKIPPED ${why}` }], result: { end: 1 } });
   // A failed open: the SKIPPED line of start, never the text of a step that threw.
   const said = run.proc.stderr.text.slice(errBefore);

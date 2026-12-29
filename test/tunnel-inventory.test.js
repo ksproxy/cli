@@ -113,7 +113,7 @@ test('every refusal of a route on a kind with tunnelTo, with its exact text', ()
   const at = (tunnel) => refused({ vault: [{ ...VAULT, tunnel }] });
   assert.equal(at('bastion1'), 'vault "v1": tunnel: must be an object with "host" and optional "jumps"');
   assert.equal(at(null), 'vault "v1": tunnel: must be an object with "host" and optional "jumps"');
-  assert.equal(at({ host: HOST, nope: 1 }), 'vault "v1": tunnel: unknown key "nope"');
+  assert.equal(at({ host: HOST, nope: 1 }), 'vault "v1": tunnel: unknown field "nope"');
   assert.equal(at({ jumps: [] }), 'vault "v1": tunnel.host: must match /^[A-Za-z0-9][A-Za-z0-9._@-]*$/ (no leading "-")');
   assert.equal(at({ host: '-oProxyCommand=x' }), 'vault "v1": tunnel.host: must match /^[A-Za-z0-9][A-Za-z0-9._@-]*$/ (no leading "-")');
   assert.equal(at({ host: HOST, jumps: 'ssh a@b' }), 'vault "v1": tunnel.jumps: must be a list of 0 to 5 ssh commands');
@@ -196,11 +196,11 @@ test('http, elasticsearch and rabbitmq take a route: the target is the same as w
 test('ssh and local refuse tunnel as an unknown key, as before; kubernetes keeps its own tunnel', () => {
   assert.equal(
     refused({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'], tunnel: TUNNEL }] }),
-    'ssh "web1": unknown key "tunnel"',
+    'ssh "web1": unknown field "tunnel"',
   );
   assert.equal(
     refused({ local: [{ name: 'infra', cwd: '/srv/infra', allow: ['git status'], tunnel: TUNNEL }] }),
-    'local "infra": unknown key "tunnel"',
+    'local "infra": unknown field "tunnel"',
   );
   const kube = {
     name: 'lab', kubeconfig: '/srv/kube/lab.yaml', proxyPort: 18001, allow: ['get ...'],
@@ -210,7 +210,7 @@ test('ssh and local refuse tunnel as an unknown key, as before; kubernetes keeps
   assert.equal(tunnelRoute(inventory, 'kubernetes', 'lab'), null);
   assert.equal(
     refused({ kubernetes: [{ ...kube, tunnel: TUNNEL }] }),
-    'kubernetes "lab": tunnel: unknown key "jumps"',
+    'kubernetes "lab": tunnel: unknown field "jumps"',
   );
 });
 

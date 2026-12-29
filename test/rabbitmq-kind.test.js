@@ -94,8 +94,8 @@ test('a rabbitmq entry is validated into a target, and every mistake is an inven
     assert.equal(err.message, message);
     return true;
   });
-  fails({ apiKeyEnv: 'K' }, 'rabbitmq "m": unknown key "apiKeyEnv"');
-  fails({ baseUrl: 'https://x.example.com' }, 'rabbitmq "m": unknown key "baseUrl"');
+  fails({ apiKeyEnv: 'K' }, 'rabbitmq "m": unknown field "apiKeyEnv"');
+  fails({ baseUrl: 'https://x.example.com' }, 'rabbitmq "m": unknown field "baseUrl"');
   fails({ url: undefined }, 'rabbitmq "m": url: must be a URL');
   // TLS is the owner's choice: plain http to another host is accepted (start and check warn of it).
   assert.equal(one({ url: 'http://mq.example.com:15672' }).baseUrl, 'http://mq.example.com:15672/');

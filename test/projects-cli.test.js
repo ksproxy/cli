@@ -316,7 +316,7 @@ test('start and doctor with --all-projects and a projects folder that cannot be 
       for (const args of EVERY) {
         const r = await cli(args, env);
         assert.equal(r.code, 1, args.join(' '));
-        assert.ok(r.stderr.startsWith(`cannot read ${folder}: EACCES`), r.stderr);
+        assert.ok(r.stderr.startsWith(`could not read the folder "${folder}": EACCES`), r.stderr);
         assert.equal(r.stderr.indexOf('\n'), r.stderr.length - 1, 'one line');
         assert.equal(r.stdout, '');
       }
@@ -396,16 +396,16 @@ test('a missing project file names the file and the init command', async () => {
   const { env, cfg } = world();
   const r = await cli(['check', '--project', 'nope', 'ssh', 'web1', 'uptime'], env);
   assert.equal(r.code, 2);
-  assert.equal(r.stderr, `inventory not found: ${path.join(cfg, 'projects', 'nope.json')}; run: ksproxy init --project nope\n`);
+  assert.equal(r.stderr, `inventory not found: "${path.join(cfg, 'projects', 'nope.json')}"; run ksproxy init --project nope to write one\n`);
   const plain = await cli(['check', 'ssh', 'web1', 'uptime'], env);
-  assert.equal(plain.stderr, `inventory not found: ${path.join(cfg, 'inventory.json')}; run: ksproxy init\n`);
+  assert.equal(plain.stderr, `inventory not found: "${path.join(cfg, 'inventory.json')}"; run ksproxy init to write one\n`);
 });
 
 test('start --project with no project file names the file and the init command of that project', async () => {
   const { env, cfg, st } = world();
   const r = await cli(['start', '--project', 'nope', '--all'], env);
   assert.equal(r.code, 1);
-  assert.ok(r.stderr.includes(`inventory not found: ${path.join(cfg, 'projects', 'nope.json')}; run: ksproxy init --project nope`), r.stderr);
+  assert.ok(r.stderr.includes(`inventory not found: "${path.join(cfg, 'projects', 'nope.json')}"; run ksproxy init --project nope to write one`), r.stderr);
   assert.equal(fs.existsSync(path.join(st, 'p', 'nope')), false, 'nothing is made for a project that has no file');
 });
 

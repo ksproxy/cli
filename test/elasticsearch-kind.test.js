@@ -197,8 +197,8 @@ test('an elasticsearch entry is validated into a target, and every mistake is an
     assert.equal(err.message, message);
     return true;
   });
-  fails({ baseUrl: 'https://x.example.com' }, 'elasticsearch "e": unknown key "baseUrl"');
-  fails({ auth: {} }, 'elasticsearch "e": unknown key "auth"');
+  fails({ baseUrl: 'https://x.example.com' }, 'elasticsearch "e": unknown field "baseUrl"');
+  fails({ auth: {} }, 'elasticsearch "e": unknown field "auth"');
   fails({ url: undefined }, 'elasticsearch "e": url: must be a URL');
   // TLS is the owner's choice: plain http to another host is accepted (start and check warn of it).
   assert.equal(one({ url: 'http://es.example.com:9200' }).baseUrl, 'http://es.example.com:9200/');

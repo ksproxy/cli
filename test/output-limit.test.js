@@ -143,7 +143,7 @@ test('the inventory refuses a maxOutputKiB that is not an integer from 256 to 40
   const http = { http: [{ ...sample.http[0], maxOutputKiB: 5000 }] };
   assert.throws(() => validateInventory(http), { message: `http "${sample.http[0].name}": maxOutputKiB: must be an integer from 256 to 4096` });
   assert.throws(() => validateInventory({ ssh: [{ name: 'web1', host: 'web1.example.com', maxOutput: 1024 }] }), {
-    message: 'ssh "web1": unknown key "maxOutput"',
+    message: 'ssh "web1": unknown field "maxOutput"',
   });
 });
 

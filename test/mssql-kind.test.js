@@ -83,7 +83,7 @@ test('an entry takes verify and require only, and a host is one name or address'
   const host = 'mssql "orders": host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"';
   refused({ host: 'db1\\SQLEXPRESS' }, host);
   refused({ host: 'db1,1433' }, host);
-  assert.throws(() => one({ uriEnv: 'ORDERS_URI' }), /unknown key "uriEnv"/);
+  assert.throws(() => one({ uriEnv: 'ORDERS_URI' }), /unknown field "uriEnv"/);
 });
 
 test('the run of a call: the arguments, the file and the environment', async () => {

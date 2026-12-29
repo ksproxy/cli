@@ -156,7 +156,7 @@ test('a mongodb entry is validated into a target', () => {
 });
 
 test('every mistake in a mongodb entry is an inventory error that names the field', () => {
-  fails({ host: 'x' }, 'mongodb "o": unknown key "host"');
+  fails({ host: 'x' }, 'mongodb "o": unknown field "host"');
   const variable = 'mongodb "o": uriEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_';
   fails({ uriEnv: undefined }, 'mongodb "o": credentials.uri is needed: { from, key }');
   for (const value of ['', 'lower', 'KSPROXY_URI', 5]) fails({ uriEnv: value }, variable);

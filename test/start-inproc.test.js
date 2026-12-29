@@ -248,12 +248,12 @@ test('an invalid inventory and a missing inventory are reported', async () => {
   fs.writeFileSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'), '{broken');
   let run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `inventory ${path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json')} is not valid JSON at line 1, column 2\n`);
+  assert.equal(run.proc.stderr.text, `inventory "${path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json')}" is not valid JSON at line 1, column 2\n`);
 
   fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'));
   run = launch(world, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /inventory not found: .*; run: ksproxy init/);
+  assert.match(run.proc.stderr.text, /inventory not found: ".*"; run ksproxy init to write one/);
 });
 
 test('an error that is not an inventory error is thrown to the caller and the process listeners are removed', async () => {

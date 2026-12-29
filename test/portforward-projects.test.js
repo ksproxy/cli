@@ -65,7 +65,7 @@ test('the localPort and the tunnel port of the port forwards of another file are
   write(w, 'web', { portforwards: { ssh: { localPort: 3003 } }, targets: { portforwards: { ssh: [{ localPort: 3006 }] } } });
   const { used } = usedPorts(withProject(w.env, 'shop'));
   assert.deepEqual([...used].sort((a, b) => a[0] - b[0]), [
-    [3000, 'the default inventory'], [3002, 'project ops'], [3004, 'the default inventory'], [3005, 'the default inventory'], [3006, 'project web'],
+    [3000, 'the default inventory'], [3002, 'project "ops"'], [3004, 'the default inventory'], [3005, 'the default inventory'], [3006, 'project "web"'],
   ]);
 });
 

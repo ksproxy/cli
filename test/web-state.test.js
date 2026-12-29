@@ -1162,6 +1162,6 @@ test('the error of a project says it could not be read by the flag of the error,
   // A value that the API of the page sends.
   assert.equal(NOT_VALID, 'not valid');
   assert.equal(errorText('any words', true), CANNOT_READ);
-  assert.equal(errorText('cannot read inventory /x: y', undefined), NOT_VALID);
+  assert.equal(errorText('could not read inventory "/x": y', undefined), NOT_VALID);
   assert.equal(errorText(null, undefined), null);
 });

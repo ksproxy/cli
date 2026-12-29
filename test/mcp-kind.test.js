@@ -163,7 +163,7 @@ test('validate: every inventory error', () => {
     `${text} for ${JSON.stringify(entry)}`,
   );
   const words = 'command: must be a list of 1 to 50 words, the program and its arguments, each at most 1024 bytes and without control characters';
-  refused({ command: ['x'], nope: 1 }, 'unknown key "nope"');
+  refused({ command: ['x'], nope: 1 }, 'unknown field "nope"');
   refused({ command: ['x'], review: { reviewer: 'r' } }, 'review: is not supported for mcp targets in this version');
   refused({}, 'give exactly one of command (a local MCP server) and url (a remote one)');
   refused({ command: ['x'], url: 'https://example.com' }, 'give exactly one of command (a local MCP server) and url (a remote one)');

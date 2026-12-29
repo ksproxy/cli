@@ -159,7 +159,7 @@ test('list --project NAME with no such file says what loadInventory says, on std
   const r = await cli(['list', '--project', 'nope'], w.env);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, `inventory not found: ${path.join(w.config, 'projects', 'nope.json')}; run: ksproxy init --project nope\n`);
+  assert.equal(r.stderr, `inventory not found: "${path.join(w.config, 'projects', 'nope.json')}"; run ksproxy init --project nope to write one\n`);
 });
 
 test('list --project default with no default inventory says what loadInventory says', async () => {
@@ -168,7 +168,7 @@ test('list --project default with no default inventory says what loadInventory s
   const r = await cli(['list', '--project', 'default'], w.env);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, `inventory not found: ${path.join(w.config, 'inventory.json')}; run: ksproxy init\n`);
+  assert.equal(r.stderr, `inventory not found: "${path.join(w.config, 'inventory.json')}"; run ksproxy init to write one\n`);
 });
 
 test('list --project NAME with a broken file says the error, on stderr, with exit 1, and no kind line', async () => {
@@ -177,7 +177,7 @@ test('list --project NAME with a broken file says the error, on stderr, with exi
   const r = await cli(['list', '--project', 'shop', 'ssh'], w.env);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, `inventory ${path.join(w.config, 'projects', 'shop.json')} is not valid JSON at line 1, column 3\n`);
+  assert.equal(r.stderr, `inventory "${path.join(w.config, 'projects', 'shop.json')}" is not valid JSON at line 1, column 3\n`);
 });
 
 test('list with no inventory file at all says to run init, with exit 1', async () => {
@@ -206,7 +206,7 @@ test('list says it when the projects folder cannot be read, and still lists the 
   const r = await cli(['list'], w.env);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, 'project default\n  ssh\n    web1\n');
-  assert.match(r.stderr, /^cannot read .*projects: /);
+  assert.match(r.stderr, /^could not read the folder ".*projects": /);
 });
 
 test('list with only an unreadable projects folder says that, and not that there is no inventory', async () => {
@@ -216,7 +216,7 @@ test('list with only an unreadable projects folder says that, and not that there
   const r = await cli(['list'], w.env);
   assert.equal(r.code, 1);
   assert.equal(r.stdout, '');
-  assert.match(r.stderr, /^cannot read .*projects: [^\n]*\n$/);
+  assert.match(r.stderr, /^could not read the folder ".*projects": [^\n]*\n$/);
 });
 
 test('list shows the good projects and one stderr line for each broken file, with exit 1', async () => {
@@ -234,7 +234,7 @@ test('list shows the good projects and one stderr line for each broken file, wit
   ].join('\n'));
   const lines = r.stderr.split('\n');
   assert.equal(lines.length, 3);
-  assert.equal(lines[0], `project aaa: inventory ${path.join(w.config, 'projects', 'aaa.json')} is not valid JSON at line 1, column 3`);
+  assert.equal(lines[0], `project aaa: inventory "${path.join(w.config, 'projects', 'aaa.json')}" is not valid JSON at line 1, column 3`);
   assert.match(lines[1], /^project zzz: /);
   assert.equal(lines[2], '');
 });

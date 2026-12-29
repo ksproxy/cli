@@ -60,16 +60,16 @@ The fields that every kind shares, every rule token, `block`, and how to test a 
 A typo in a key, such as `"blok"` for `"block"`, stops `ksproxy check` with exit code 2:
 
 ```
-ssh "web1": unknown key "blok"
+ssh "web1": unknown field "blok"
 ```
 
 A key that is written twice in any object of the file is refused too, with the key and the place of the second:
 
 ```
-"allow" is written twice, again at line L, column C: keep one
+"allow" is written twice, again at line L, column C; keep one
 ```
 
-At the top level and directly in `targets`, `portforwards` and `kinds`, the text ends in `: put both into one`.
+At the top level and directly in `targets`, `portforwards` and `kinds`, the text ends in `; put both into one`.
 
 ## The fields
 

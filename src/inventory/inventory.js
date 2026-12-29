@@ -19,6 +19,7 @@ import {
 } from '../ports/portforward.js';
 import { repeatedKeyProblem } from './raw-inventory.js';
 import { readLimitedFile } from './trust.js';
+import { sayText } from '../texts/say.js';
 
 export { InventoryError };
 
@@ -67,7 +68,7 @@ const LONE_STAR_ESCAPE = /(?<!\\)\\\*/;
 
 function checkReviewers(raw, credentials) {
   if (raw === undefined) return {};
-  if (!isObject(raw)) throw new InventoryError('inventory: reviewers: must be an object');
+  if (!isObject(raw)) throw new InventoryError(sayText('invMustObject', { where: 'inventory: reviewers' }));
   const out = {};
   for (const [name, entry] of Object.entries(raw)) {
     const where = `reviewer "${name}"`;
@@ -100,13 +101,13 @@ function checkReviewers(raw, credentials) {
 // the absolute path.
 function checkExtraCaFiles(raw) {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) throw new InventoryError('inventory: extraCaFiles: must be a list of paths');
-  if (raw.length === 0) throw new InventoryError('inventory: extraCaFiles: must name at least one file');
+  if (!Array.isArray(raw)) throw new InventoryError(sayText('invCaList'));
+  if (raw.length === 0) throw new InventoryError(sayText('invCaNone'));
   const seen = new Map();
   return raw.map((written, i) => {
     const where = `inventory: extraCaFiles[${i}]`;
     const file = path.resolve(absolutePath(written, where));
-    if (seen.has(file)) throw new InventoryError(`${where}: names the same file as extraCaFiles[${seen.get(file)}]`);
+    if (seen.has(file)) throw new InventoryError(sayText('invCaSame', { where, first: seen.get(file) }));
     seen.set(file, i);
     return { written, path: file };
   });
@@ -187,7 +188,7 @@ function connectionsOf(inventory) {
 // key mistake never repeats the key, which may be a mistyped secret.
 function checkSecrets(raw, used) {
   if (raw === undefined) return {};
-  if (!isObject(raw)) throw new InventoryError('inventory: secrets: must be an object');
+  if (!isObject(raw)) throw new InventoryError(sayText('invMustObject', { where: 'inventory: secrets' }));
   const out = {};
   for (const [name, entry] of Object.entries(raw)) {
     if (!SECRET_VARIABLE_RE.test(name) || name.startsWith('KSPROXY_')) {
@@ -291,18 +292,21 @@ const SETTINGS = ['reviewers', 'extraCaFiles', 'secrets', 'kinds'];
 // What is wrong with the kinds in left, at least one, which stand at the top level beside "targets": one text that names
 // them all. A kind that is in "targets" too is not to be moved, since two lists under one key would lose one of them.
 function leftText(left, targets) {
-  const say = (keys, one, more) => (keys.length === 0 ? []
-    : [`${keys.map((key) => `"${key}"`).join(', ')} ${keys.length === 1 ? one : more}`]);
+  const say = (found, one, more) => {
+    const keys = found.map((key) => `"${key}"`).join(', ');
+    if (found.length === 0) return [];
+    return [found.length === 1 ? one(keys) : more(keys)];
+  };
   return [
     ...say(
       left.filter((key) => Object.hasOwn(targets, key)),
-      'is at the top level and in "targets": put its entries into the list in "targets"',
-      'are at the top level and in "targets": put their entries into the lists in "targets"',
+      (keys) => sayText('invTopBothOne', { keys }),
+      (keys) => sayText('invTopBothMany', { keys }),
     ),
     ...say(
       left.filter((key) => !Object.hasOwn(targets, key)),
-      'is at the top level, but this file has "targets": move it into "targets"',
-      'are at the top level, but this file has "targets": move them into "targets"',
+      (keys) => sayText('invTopMoveOne', { keys }),
+      (keys) => sayText('invTopMoveMany', { keys }),
     ),
   ].join('; ');
 }
@@ -310,7 +314,7 @@ function leftText(left, targets) {
 // The kinds that the file defines, the key kinds: none when left out. Each is checked, also one without a target.
 function checkKinds(raw) {
   if (raw === undefined) return [];
-  if (!isObject(raw)) throw new InventoryError('inventory: kinds: must be an object');
+  if (!isObject(raw)) throw new InventoryError(sayText('invMustObject', { where: 'inventory: kinds' }));
   return Object.entries(raw).map(([name, definition]) => checkedKind(name, definition));
 }
 
@@ -323,26 +327,26 @@ function kindLists(raw, all) {
   const { targets = raw } = raw;
   const where = targets === raw ? 'inventory' : 'inventory: targets';
   if (targets !== raw) {
-    if (!isObject(targets)) throw new InventoryError(`${where}: must be an object`);
+    if (!isObject(targets)) throw new InventoryError(sayText('invMustObject', { where }));
     const left = Object.keys(raw).filter((key) => kinds.includes(key));
     if (left.length > 0) throw new InventoryError(`inventory: ${leftText(left, targets)}`);
     if (Object.hasOwn(targets, SECTION_KEY)) {
-      throw new InventoryError(`inventory: "${SECTION_KEY}" is in "targets", but the port forwards are a section of their own, beside "targets": move it to the top level`);
+      throw new InventoryError(sayText('invForwardsInTargets', { key: SECTION_KEY }));
     }
     const setting = Object.keys(targets).find((key) => SETTINGS.includes(key));
     if (setting !== undefined) {
-      throw new InventoryError(`inventory: "${setting}" is in "targets", but it is a setting of the whole file: move it to the top level`);
+      throw new InventoryError(sayText('invSettingInTargets', { key: setting }));
     }
     checkKeys(targets, kinds, where);
   }
   for (const key of kinds) {
-    if (targets[key] !== undefined && !Array.isArray(targets[key])) throw new InventoryError(`${where}: ${key}: must be an array`);
+    if (targets[key] !== undefined && !Array.isArray(targets[key])) throw new InventoryError(sayText('invMustArray', { where: `${where}: ${key}` }));
   }
   return targets;
 }
 
 export function validateInventory(raw) {
-  if (!isObject(raw)) throw new InventoryError('inventory: top level must be an object');
+  if (!isObject(raw)) throw new InventoryError(sayText('invTopLevel'));
   const own = checkKinds(raw.kinds);
   const kinds = [...KINDS, ...own];
   const lists = kindLists(raw, kinds);
@@ -427,9 +431,9 @@ export function loadInventory(file, initHint = 'ksproxy init') {
     text = readLimitedFile(file).toString('utf8');
   } catch (err) {
     if (err.code === 'ENOENT') {
-      throw unreadable(`inventory not found: ${file}; run: ${initHint}`);
+      throw unreadable(sayText('invNotFound', { file, command: initHint }));
     }
-    throw unreadable(`cannot read inventory ${file}: ${err.message}`);
+    throw unreadable(sayText('invNotRead', { file, why: err.message }));
   }
   let raw;
   try {
@@ -437,12 +441,12 @@ export function loadInventory(file, initHint = 'ksproxy init') {
   } catch {
     // The message of the parser repeats text of the file next to the mistake, which can be a secret: only the place is said.
     const place = jsonErrorPlace(text);
-    const where = place === null ? '' : ` at line ${place.line}, column ${place.column}`;
-    const hint = LONE_STAR_ESCAPE.test(text) ? '; in the inventory file a backslash is written twice: \\\\*' : '';
-    throw new InventoryError(`inventory ${file} is not valid JSON${where}${hint}`);
+    const where = place === null ? '' : sayText('invAtLine', { line: place.line, column: place.column });
+    const hint = LONE_STAR_ESCAPE.test(text) ? sayText('invBackslash') : '';
+    throw new InventoryError(sayText('invNotJson', { file, where, hint }));
   }
   const problem = repeatedKeyProblem(text);
-  if (problem !== null) throw new InventoryError(`inventory ${file}: ${problem}`);
+  if (problem !== null) throw new InventoryError(sayText('invFileProblem', { file, problem }));
   try {
     return validateInventory(raw);
   } catch (err) {

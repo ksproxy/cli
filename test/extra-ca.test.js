@@ -372,7 +372,7 @@ test('after applyExtraCas with a file that holds the proxy CA, every kind trusts
   const applied = applyExtraCas([{ written: '~/certs/proxy-root.pem', path: file }], { say: (line) => said.push(line), now: new Date() });
   try {
     const until = new crypto.X509Certificate(caCert).validToDate.toISOString().slice(0, 10);
-    assert.deepEqual(said, [`extra CA: Proxy Root CA, until ${until} (from ~/certs/proxy-root.pem), expires within 30 days`]);
+    assert.deepEqual(said, [`extra CA: Proxy Root CA, until ${until} (from "~/certs/proxy-root.pem"), expires within 30 days`]);
     assert.deepEqual(fingerprints(applied.before), fingerprints(saved));
     assert.deepEqual(fingerprints(tls.getCACertificates('default')), fingerprints([...saved, caCert]));
     // The system's CAs as the real tls module gives them, for the bundle of psql and mysql, which holds every one of

@@ -164,8 +164,8 @@ test('a chain of links: the folder of each link on the way is checked, and a lin
   };
   assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'])), ['/opt/shared: owned by user 1001, not by you or root; writable by its group and others']);
   const denied = Object.assign(new Error('no'), { code: 'EACCES' });
-  assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': denied } })), ['/home/alice/l1: cannot be checked: EACCES']);
-  assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': new Error('odd') } })), ['/home/alice/l1: cannot be checked: odd']);
+  assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': denied } })), ['/home/alice/l1: could not be checked: EACCES']);
+  assert.deepEqual(texts(check(tree, ['/home/alice/l1/inventory.json'], { readlink: { '/home/alice/l1': new Error('odd') } })), ['/home/alice/l1: could not be checked: odd']);
 });
 
 test('the inventory file itself a link: its owner counts, and its target is checked', () => {
@@ -212,10 +212,10 @@ test('a file named twice, or two files in one folder, name the failing folder on
 
 test('a path that cannot be checked fails with its code: realpath, lstat, and an error with no code', () => {
   const denied = Object.assign(new Error('no'), { code: 'EACCES' });
-  assert.deepEqual(texts(check(home, [INVENTORY], { realpath: { [INVENTORY]: denied } })), [`${INVENTORY}: cannot be checked: EACCES`]);
-  assert.deepEqual(texts(check(home, [INVENTORY], { lstat: { '/home': denied } })), ['/home: cannot be checked: EACCES']);
-  assert.deepEqual(texts(check(home, [INVENTORY], { lstat: { '/home': new Error('odd') } })), ['/home: cannot be checked: odd']);
-  assert.deepEqual(texts(check(home, [INVENTORY], { realpath: { [INVENTORY]: new Error('odd') } })), [`${INVENTORY}: cannot be checked: odd`]);
+  assert.deepEqual(texts(check(home, [INVENTORY], { realpath: { [INVENTORY]: denied } })), [`${INVENTORY}: could not be checked: EACCES`]);
+  assert.deepEqual(texts(check(home, [INVENTORY], { lstat: { '/home': denied } })), ['/home: could not be checked: EACCES']);
+  assert.deepEqual(texts(check(home, [INVENTORY], { lstat: { '/home': new Error('odd') } })), ['/home: could not be checked: odd']);
+  assert.deepEqual(texts(check(home, [INVENTORY], { realpath: { [INVENTORY]: new Error('odd') } })), [`${INVENTORY}: could not be checked: odd`]);
   assert.deepEqual(check(home, [INVENTORY], { lstat: { '/home': denied } }).problems[0].fixes, []);
 });
 
@@ -232,12 +232,12 @@ test('ownUid is the id of the process, or null without getuid', () => {
 test('the refusal: a line that says why, then one line for each file or folder; or all as one line', () => {
   const problems = [
     { path: '/a b/x', reasons: ['writable by others'], fixes: ["chmod go-w '/a b/x'"] },
-    { path: '/c\u001b[31m', reasons: ['cannot be checked: EACCES'], fixes: [] },
+    { path: '/c\u001b[31m', reasons: ['could not be checked: EACCES'], fixes: [] },
   ];
   assert.deepEqual(refusalLines(problems), [
     'the inventory can be changed by other users, so it is not used:',
     "  /a b/x: writable by others; fix: chmod go-w '/a b/x'",
-    '  /c\\u001b[31m: cannot be checked: EACCES',
+    '  /c\\u001b[31m: could not be checked: EACCES',
   ]);
   assert.ok(!refusalLines(problems)[2].includes('\u001b'));
   assert.match(refusalText(problems), /^the inventory can be changed by other users, so it is not used: \/a b\/x: .* \| \/c.*EACCES$/);
@@ -279,15 +279,15 @@ const owners = (table) => ({
 test('init that cannot write: a folder of root needs sudo, and the text never advises sudo ksproxy', () => {
   const denied = Object.assign(new Error('no'), { code: 'EACCES' });
   const text = unwritableText('/etc/ksproxy/inventory.json', denied, owners({ '/etc': 0 }));
-  assert.match(text, /^cannot write \/etc\/ksproxy\/inventory\.json: \/etc is owned by root and you cannot write there, so it needs sudo to change/);
+  assert.match(text, /^could not write "\/etc\/ksproxy\/inventory\.json": "\/etc" is owned by root and you cannot write there, so it needs sudo to change/);
   assert.ok(text.includes('not sudo ksproxy'));
-  assert.equal(unwritableText('/etc/ksproxy/inventory.json', denied, owners({ '/etc/ksproxy': 0, '/etc': 0 })).includes('/etc/ksproxy is owned by root'), true);
+  assert.equal(unwritableText('/etc/ksproxy/inventory.json', denied, owners({ '/etc/ksproxy': 0, '/etc': 0 })).includes('"/etc/ksproxy" is owned by root'), true);
 });
 
 test('init that cannot write: a folder of another user, a folder that cannot be read at all, and an error that is not a refusal', () => {
   const readonly = Object.assign(new Error('no'), { code: 'EROFS' });
-  assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({ '/srv': 1001 })), 'cannot write /srv/a/inventory.json: no permission to write in /srv (EROFS)');
-  assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({})), 'cannot write /srv/a/inventory.json: no permission to write in / (EROFS)');
+  assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({ '/srv': 1001 })), 'could not write "/srv/a/inventory.json": no permission to write in "/srv" (EROFS)');
+  assert.equal(unwritableText('/srv/a/inventory.json', readonly, owners({})), 'could not write "/srv/a/inventory.json": no permission to write in "/" (EROFS)');
   assert.equal(unwritableText('/srv/a/inventory.json', Object.assign(new Error('x'), { code: 'ENOTDIR' })), null);
 });
 
@@ -393,7 +393,7 @@ test('a file that the inventory names and that is not there yet: its nearest fol
   // A new name in /tmp can be made by anyone: refused.
   assert.deepEqual(run('/tmp/kh', undefined).refusal, [
     'a file that the inventory names can be changed by other users, so it is not used:',
-    '  /tmp: writable by its group and others; the inventory names a file in it that is not there yet: name a file in a folder that only you can write',
+    '  /tmp: writable by its group and others; the inventory names a file in it that is not there yet; name a file in a folder that only you can write',
   ]);
   // The same folder met above a file that is there, where the sticky bit is fine, does not hide it.
   const both = checkNamed([{ extraCaFiles: [{ path: '/tmp/kh-dir/ca.pem' }], ssh: [{ options: ['UserKnownHostsFile=/tmp/kh'] }], kubernetes: [] }], { fsModule: standIn({ ...tree, '/tmp/kh-dir/ca.pem': file(1000, 0o600) }, {}, DEBIAN), uid: 1000, gid: 1000 });
@@ -403,7 +403,7 @@ test('a file that the inventory names and that is not there yet: its nearest fol
   // A folder that cannot be resolved is a problem.
   const denied = Object.assign(new Error('no'), { code: 'EACCES' });
   assert.deepEqual(run('/tmp/kh-dir/kh', { realpath: { '/tmp/kh-dir': denied } }).problems.map(({ path: name }) => name), ['/tmp/kh-dir']);
-  assert.deepEqual(run('/tmp/kh-dir/kh', { realpath: { '/tmp/kh-dir': new Error('odd') } }).problems[0].reasons, ['cannot be checked: odd']);
+  assert.deepEqual(run('/tmp/kh-dir/kh', { realpath: { '/tmp/kh-dir': new Error('odd') } }).problems[0].reasons, ['could not be checked: odd']);
   assert.deepEqual(namedFiles([{ extraCaFiles: [], ssh: [{ options: ['UserKnownHostsFile=/dev/null'] }], kubernetes: [] }]), []);
 });
 
@@ -427,7 +427,7 @@ test('the known hosts files of the routes of a real inventory are named too', as
 
 test('nothing there at all, not even the root: the root is the folder that cannot be checked', () => {
   const result = inspectFiles(['/nowhere/at/all'], { fsModule: standIn({}, {}, DEBIAN), uid: 1000, gid: 1000, missing: true });
-  assert.deepEqual(result.problems.map(({ path: name, reasons }) => [name, reasons]), [['/', ['cannot be checked: ENOENT']]]);
+  assert.deepEqual(result.problems.map(({ path: name, reasons }) => [name, reasons]), [['/', ['could not be checked: ENOENT']]]);
 });
 
 // The layout of macOS: /tmp and /var are links, with a relative target, to folders of /private that root owns.
@@ -469,7 +469,7 @@ test('a link to a folder that others can write and that has no sticky bit is sti
 test('a file named in the inventory and not there yet, on the layout of macOS: /tmp is refused with the note, a folder of yours is fine', () => {
   const run = (file) => checkNamed([{ extraCaFiles: [{ path: file }], ssh: [], kubernetes: [] }], { fsModule: standIn(mac, {}, {}), uid: 1000, gid: 1000 });
   assert.deepEqual(run('/tmp/new.json').problems.map(({ path: name, reasons, fixes }) => [name, reasons.at(-1), fixes]), [
-    ['/private/tmp', 'the inventory names a file in it that is not there yet: name a file in a folder that only you can write', []],
+    ['/private/tmp', 'the inventory names a file in it that is not there yet; name a file in a folder that only you can write', []],
   ]);
   assert.deepEqual(run('/tmp/x/new.json'), { refusal: null, problems: [] });
 });

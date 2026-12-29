@@ -162,7 +162,7 @@ test('a first entry that opens a shell is kept, and so are later entries that se
 test('init is an unknown key on a local target', () => {
   assert.throws(
     () => validateInventory({ local: [{ name: 'infra', cwd: '/srv/infra', allow: ['git status'], init: ['sudo su'] }] }),
-    { message: 'local "infra": unknown key "init"' },
+    { message: 'local "infra": unknown field "init"' },
   );
 });
 

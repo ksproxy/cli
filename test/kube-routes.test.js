@@ -99,7 +99,7 @@ test('the text of a cluster that is down, and the places of the routes through o
 
 test('a cluster that is open for the port forwards only: its proxy opens its tunnel itself and checks the version; a problem of it is said each time', async () => {
   const w = world({ own: true });
-  w.state.problem = 'port 16443 is also used by project ops; give each project its own port';
+  w.state.problem = 'port 16443 is also used by project "ops"; give each project its own port';
   assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
   assert.deepEqual(await w.clusters.openAgain('k8s-dev'), { ok: false, error: `the forwards of k8s-dev: ${w.state.problem}` });
   assert.deepEqual(w.log, [], 'nothing was opened');
@@ -146,7 +146,7 @@ test('a reconnect of a cluster for the port forwards only asks its problem again
   assert.deepEqual(await w.clusters.open('k8s-dev'), { ok: true });
   const opens = () => w.log.filter((entry) => entry[0] === 'open').length;
   // A proxy that answers well is kept, also when the port of its tunnel is named by another project since.
-  const problem = 'port 16443 is also used by project ops; give each project its own port';
+  const problem = 'port 16443 is also used by project "ops"; give each project its own port';
   w.state.againProblem = problem;
   w.state.again.length = 0;
   assert.deepEqual(await w.clusters.openAgain('k8s-dev', new AbortController().signal), { ok: true });

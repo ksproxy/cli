@@ -188,7 +188,7 @@ test('a redis entry is validated into a target, and every mistake is an inventor
     assert.equal(err.message, message);
     return true;
   });
-  fails({ password: 'x' }, 'redis "c": unknown key "password"');
+  fails({ password: 'x' }, 'redis "c": unknown field "password"');
   for (const host of [undefined, '', '-x', 'a b', 'user@h', 5, 'h_x', `${'a'.repeat(254)}`]) {
     fails({ host }, 'redis "c": host: must be a host name or an IP address');
   }

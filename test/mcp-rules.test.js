@@ -31,7 +31,7 @@ test('rules: a tool name or an object with tool and arguments; every refusal of 
   refusedWith(() => allowOf('jira_get_issue'), `${W}: allow: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}`);
   const nameError = `${W}: allow[0]: must be a tool name of letters, digits and _ . - (at most 128 characters), or {"tool": NAME, "arguments": {...}}`;
   for (const bad of ['', 'a b', 'regex(x)', 'jira/get', 'x'.repeat(129), 42, null, ['x']]) refusedWith(() => allowOf([bad]), nameError);
-  refusedWith(() => allowOf([{ tool: 'x', extra: 1 }]), `${W}: allow[0]: unknown key "extra"`);
+  refusedWith(() => allowOf([{ tool: 'x', extra: 1 }]), `${W}: allow[0]: unknown field "extra"`);
   refusedWith(() => allowOf([{ arguments: {} }]), `${W}: allow[0]: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)`);
   refusedWith(() => allowOf([{ tool: 'a b' }]), `${W}: allow[0]: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)`);
   const named = `${W}: allow[0]: arguments: must be an object of at most 50 arguments`;

@@ -82,7 +82,7 @@ ALLOWED by rule: orders list
 | `env` | Optional. As `env` of a [command target](command.md#the-fields). |
 | `description`, `allow`, `block`, `review` | As on a command target. |
 
-- **`program`, `ping` and `pingEvery`** belong to the kind. On a target they are unknown keys.
+- **`program`, `ping` and `pingEvery`** belong to the kind. On a target they are unknown fields.
 - **Arguments** of the kind and of the target count together: at most 50. The agent cannot repeat an option of either, unless a rule names it.
 - **A mistake in a definition** names the kind, also without a target: `inventory: kinds: shop: program: ...`.
 

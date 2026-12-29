@@ -12,8 +12,8 @@ after(cleanupAll);
 const KEY = '\\u001b[31m';
 const SHOWN = '\\u001b[31m';
 const FILES = [
-  ['an unknown key', `{"ssh": [], "${KEY}": 1}`],
-  ['an unknown key of a target', `{"ssh": [{"name": "web1", "host": "web1.example.com", "${KEY}": 1}]}`],
+  ['an unknown field', `{"ssh": [], "${KEY}": 1}`],
+  ['an unknown field of a target', `{"ssh": [{"name": "web1", "host": "web1.example.com", "${KEY}": 1}]}`],
   ['a key written twice', `{"ssh": [{"${KEY}": 1,\n"${KEY}": 2}]}`],
 ];
 const COMMANDS = [['list'], ['check', 'ssh', 'web1', 'uptime'], ['start', '--all'], ['expose', '--all', '--listen', '127.0.0.1:1']];

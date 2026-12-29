@@ -325,7 +325,7 @@ test('every pre-check of start fails, one run reports them all, and the targets 
   const missing = projectFile(w, 'nope');
   assert.deepEqual(brief(r.out), [
     `-- shop inventory OK loaded "${projectFile(w, 'shop')}"`,
-    `-- nope inventory FAIL inventory not found: ${missing}; run: ksproxy init --project nope`,
+    `-- nope inventory FAIL inventory not found: "${missing}"; run ksproxy init --project nope to write one`,
     `-- ops inventory OK loaded "${projectFile(w, 'ops')}"`,
     '-- shop session OK no session is running',
     '-- nope session OK no session is running',

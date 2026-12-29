@@ -175,7 +175,7 @@ test('loadInventory says the line and column of the mistake, and nothing else, w
   try {
     assert.throws(() => loadInventory(file), (err) => {
       assert.ok(err instanceof InventoryError);
-      assert.equal(err.message, `inventory ${file} is not valid JSON at line 4, column 3`);
+      assert.equal(err.message, `inventory "${file}" is not valid JSON at line 4, column 3`);
       return true;
     });
   } finally {
@@ -189,7 +189,7 @@ test('loadInventory says no place when the scan finds none', () => {
   try {
     JSON.parse = () => { throw new SyntaxError('stand-in'); };
     assert.throws(() => loadInventory(file), (err) => {
-      assert.equal(err.message, `inventory ${file} is not valid JSON`);
+      assert.equal(err.message, `inventory "${file}" is not valid JSON`);
       return true;
     });
   } finally {
@@ -200,7 +200,7 @@ test('loadInventory says no place when the scan finds none', () => {
   const second = brokenFile('{"a": "\\*"}');
   try {
     assert.throws(() => loadInventory(second.file), (err) => {
-      assert.equal(err.message, `inventory ${second.file} is not valid JSON at line 1, column 9${BACKSLASH_HINT}`);
+      assert.equal(err.message, `inventory "${second.file}" is not valid JSON at line 1, column 9${BACKSLASH_HINT}`);
       return true;
     });
   } finally {
@@ -223,7 +223,7 @@ test('loadInventory never shows text of the file next to the mistake, not even 3
     const { dir, file } = brokenFile(text);
     try {
       assert.throws(() => loadInventory(file), (err) => {
-        assert.equal(err.message, `inventory ${file} is not valid JSON at line 1, column ${column}`);
+        assert.equal(err.message, `inventory "${file}" is not valid JSON at line 1, column ${column}`);
         // The path is the only other text; its random folder name can hold 3 characters of the secret by chance.
         const rest = err.message.replace(file, '');
         for (let i = 0; i + 3 <= secret.length; i += 1) assert.ok(!rest.includes(secret.slice(i, i + 3)), rest);

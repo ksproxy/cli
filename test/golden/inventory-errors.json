@@ -13,7 +13,7 @@
   },
   {
     "label": "top level unknown key",
-    "message": "inventory: unknown key \"nope\""
+    "message": "inventory: unknown field \"nope\""
   },
   {
     "label": "top level ssh not an array",
@@ -73,7 +73,7 @@
   },
   {
     "label": "secrets an entry with a shell",
-    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: unknown key \"shell\""
+    "message": "inventory: secrets: CLOUDFLARE_API_TOKEN: unknown field \"shell\""
   },
   {
     "label": "secrets command missing",
@@ -153,11 +153,11 @@
   },
   {
     "label": "ssh unknown key",
-    "message": "ssh \"web1\": unknown key \"nope\""
+    "message": "ssh \"web1\": unknown field \"nope\""
   },
   {
     "label": "ssh kubeconfig key",
-    "message": "ssh \"web1\": unknown key \"kubeconfig\""
+    "message": "ssh \"web1\": unknown field \"kubeconfig\""
   },
   {
     "label": "ssh host missing",
@@ -281,7 +281,7 @@
   },
   {
     "label": "ssh review unknown key",
-    "message": "ssh \"web1\": review: unknown key \"nope\""
+    "message": "ssh \"web1\": review: unknown field \"nope\""
   },
   {
     "label": "ssh review with allow any",
@@ -361,15 +361,15 @@
   },
   {
     "label": "kubernetes unknown key",
-    "message": "kubernetes \"lab\": unknown key \"nope\""
+    "message": "kubernetes \"lab\": unknown field \"nope\""
   },
   {
     "label": "kubernetes jumps key",
-    "message": "kubernetes \"lab\": unknown key \"jumps\""
+    "message": "kubernetes \"lab\": unknown field \"jumps\""
   },
   {
     "label": "kubernetes host key",
-    "message": "kubernetes \"lab\": unknown key \"host\""
+    "message": "kubernetes \"lab\": unknown field \"host\""
   },
   {
     "label": "kubernetes kubeconfig missing",
@@ -417,7 +417,7 @@
   },
   {
     "label": "kubernetes tunnel unknown key",
-    "message": "kubernetes \"lab\": tunnel: unknown key \"nope\""
+    "message": "kubernetes \"lab\": tunnel: unknown field \"nope\""
   },
   {
     "label": "kubernetes tunnel host missing",
@@ -521,7 +521,7 @@
   },
   {
     "label": "kubernetes review unknown key",
-    "message": "kubernetes \"lab\": review: unknown key \"nope\""
+    "message": "kubernetes \"lab\": review: unknown field \"nope\""
   },
   {
     "label": "kubernetes review with allow any",
@@ -569,19 +569,19 @@
   },
   {
     "label": "local unknown key",
-    "message": "local \"infra\": unknown key \"nope\""
+    "message": "local \"infra\": unknown field \"nope\""
   },
   {
     "label": "local allowOutsidePaths key",
-    "message": "local \"infra\": unknown key \"allowOutsidePaths\""
+    "message": "local \"infra\": unknown field \"allowOutsidePaths\""
   },
   {
     "label": "local host key",
-    "message": "local \"infra\": unknown key \"host\""
+    "message": "local \"infra\": unknown field \"host\""
   },
   {
     "label": "local jumps key",
-    "message": "local \"infra\": unknown key \"jumps\""
+    "message": "local \"infra\": unknown field \"jumps\""
   },
   {
     "label": "local cwd missing",
@@ -657,7 +657,7 @@
   },
   {
     "label": "local review programs unknown key",
-    "message": "local \"infra\": review: unknown key \"nope\""
+    "message": "local \"infra\": review: unknown field \"nope\""
   },
   {
     "label": "local review with a missing reviewer",
@@ -717,7 +717,7 @@
   },
   {
     "label": "sqlite unknown key",
-    "message": "sqlite \"shop\": unknown key \"host\""
+    "message": "sqlite \"shop\": unknown field \"host\""
   },
   {
     "label": "sqlite file missing",
@@ -801,7 +801,7 @@
   },
   {
     "label": "reviewer unknown key",
-    "message": "reviewer \"rv\": unknown key \"nope\""
+    "message": "reviewer \"rv\": unknown field \"nope\""
   },
   {
     "label": "reviewer baseUrl missing",

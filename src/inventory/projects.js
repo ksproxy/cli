@@ -16,12 +16,13 @@ import {
 import { forwardItems, rawItems, repeatedKeyProblem } from './raw-inventory.js';
 import { liveSession } from '../server/session.js';
 import { FileProblem, readLimitedFile } from './trust.js';
+import { sayText } from '../texts/say.js';
 
 // Where a port comes from, in a message: a project, the default, or projects/default.json, which no command uses as a
 // project.
 function whereOf(project) {
-  if (project === null) return 'the default inventory';
-  return project === PROJECT_DEFAULT ? 'projects/default.json' : `project ${project}`;
+  if (project === null) return sayText('invDefaultInventory');
+  return project === PROJECT_DEFAULT ? 'projects/default.json' : sayText('invProject', { name: project });
 }
 
 // The errors of a projects folder that hold no project file: it is missing, or it is a file.
@@ -37,7 +38,7 @@ export function projectFileNames(env) {
       .filter((name) => PROJECT_RE.test(name) && name !== PROJECT_DEFAULT).sort();
     return { names, problem: null };
   } catch (e) {
-    return { names: [], problem: NO_FOLDER.includes(e.code) ? null : `cannot read ${folder}: ${e.message}` };
+    return { names: [], problem: NO_FOLDER.includes(e.code) ? null : sayText('invFolderNotRead', { folder, why: e.message }) };
   }
 }
 
@@ -242,13 +243,13 @@ export function everySecretFile(inventory, inventories) {
       ...credentialFiles(inventory),
       ...otherSecretFiles(inventories),
     ].filter((file) => !isSecretRef(file)),
-    problem: inventories.unreadable === null ? null : `could not read "${inventories.unreadable}" to protect the files it names${reasonOf(inventories)}`,
+    problem: inventories.unreadable === null ? null : sayText('invProtect', { file: inventories.unreadable, why: reasonOf(inventories) }),
   };
 }
 
 // The refusal of a port that another file or live session names, ports what usedPorts gave.
-const usedText = (port, ports) => `port ${port} is also used by ${ports.used.get(port)}; give each project its own port`;
-const unreadableText = (ports) => `could not read "${ports.unreadable}" to check its ports${reasonOf(ports)}`;
+const usedText = (port, ports) => sayText('invPortUsed', { port, where: ports.used.get(port) });
+const unreadableText = (ports) => sayText('invCheckPorts', { file: ports.unreadable, why: reasonOf(ports) });
 
 // Why a target may not open because of its ports, or null. Only a kind that has ports is checked: when another file
 // could not be read every such target is refused, else one whose port another file or live session names.

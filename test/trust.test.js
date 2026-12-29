@@ -94,7 +94,7 @@ test('a certificate with an empty subject is named by the first 16 hex digits of
   const dir = folder({ 'blank.pem': cert });
   const certificates = readExtraCas([entry(dir, 'blank.pem')]);
   assert.equal(certificates[0].name, `certificate ${hex}`);
-  assert.deepEqual(trustLines(certificates, NOW), [`extra CA: certificate ${hex}, until 2027-05-01 (from ~/certs/blank.pem)`]);
+  assert.deepEqual(trustLines(certificates, NOW), [`extra CA: certificate ${hex}, until 2027-05-01 (from "~/certs/blank.pem")`]);
 });
 
 test('a block of another sort of certificate, such as TRUSTED CERTIFICATE or X509 CERTIFICATE, is refused, not skipped', () => {
@@ -108,7 +108,7 @@ test('a block of another sort of certificate, such as TRUSTED CERTIFICATE or X50
     'with-request.pem': `${root}${other('CERTIFICATE REQUEST')}`,
   });
   for (const name of ['trusted.pem', 'x509.pem', 'only-trusted.pem']) {
-    refuses(() => readExtraCas([entry(dir, name)]), `extra CA file ~/certs/${name}: holds a certificate that could not be read`);
+    refuses(() => readExtraCas([entry(dir, name)]), `extra CA file "~/certs/${name}": holds a certificate that could not be read`);
   }
   // A block that is not a certificate at all, such as a request, is not a certificate block and is left out.
   assert.deepEqual(readExtraCas([entry(dir, 'with-request.pem')]).map((c) => c.pem), [root]);
@@ -127,17 +127,17 @@ test('a file that cannot be read, holds no certificate, or holds one that cannot
     'second-broken.pem': `${root}-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n`,
   });
   const one = (name) => () => readExtraCas([entry(dir, 'good.pem'), entry(dir, name)]);
-  refuses(one('missing.pem'), 'extra CA file ~/certs/missing.pem: could not be read');
-  for (const name of ['empty.pem', 'key.pem', 'text.pem']) refuses(one(name), `extra CA file ~/certs/${name}: holds no certificate`);
+  refuses(one('missing.pem'), 'extra CA file "~/certs/missing.pem": could not be read');
+  for (const name of ['empty.pem', 'key.pem', 'text.pem']) refuses(one(name), `extra CA file "~/certs/${name}": holds no certificate`);
   for (const name of ['broken.pem', 'cut.pem', 'second-broken.pem']) {
-    refuses(one(name), `extra CA file ~/certs/${name}: holds a certificate that could not be read`);
+    refuses(one(name), `extra CA file "~/certs/${name}": holds a certificate that could not be read`);
   }
   // The first file that fails is the one named, and a read that throws anything is a file that cannot be read.
-  refuses(() => readExtraCas([entry(dir, 'empty.pem'), entry(dir, 'missing.pem')]), 'extra CA file ~/certs/empty.pem: holds no certificate');
+  refuses(() => readExtraCas([entry(dir, 'empty.pem'), entry(dir, 'missing.pem')]), 'extra CA file "~/certs/empty.pem": holds no certificate');
   const read = () => {
     throw new Error('no');
   };
-  refuses(() => readExtraCas([entry(dir, 'good.pem')], { read }), 'extra CA file ~/certs/good.pem: could not be read');
+  refuses(() => readExtraCas([entry(dir, 'good.pem')], { read }), 'extra CA file "~/certs/good.pem": could not be read');
 });
 
 // readExtraCas of one entry in a child process with a time limit: what it printed, its message or read. A read that
@@ -168,12 +168,12 @@ test('an extra CA file must be a regular file of at most 4 MiB: a folder, a name
   sized('at-limit.pem', MAX_CA_FILE_BYTES);
   sized('over.pem', MAX_CA_FILE_BYTES + 1);
   const one = (second) => () => readExtraCas([entry(dir, 'good.pem'), second]);
-  refuses(one(entry(dir, 'a-folder.pem')), 'extra CA file ~/certs/a-folder.pem: is not a regular file');
-  assert.equal(readInChild(path.join(dir, 'pipe.pem'), '~/certs/pipe.pem'), 'extra CA file ~/certs/pipe.pem: is not a regular file');
+  refuses(one(entry(dir, 'a-folder.pem')), 'extra CA file "~/certs/a-folder.pem": is not a regular file');
+  assert.equal(readInChild(path.join(dir, 'pipe.pem'), '~/certs/pipe.pem'), 'extra CA file "~/certs/pipe.pem": is not a regular file');
   // A device that never ends: read whole, it would fill the memory.
-  refuses(one({ written: '/dev/zero', path: '/dev/zero' }), 'extra CA file /dev/zero: is not a regular file');
-  refuses(one(entry(dir, 'over.pem')), 'extra CA file ~/certs/over.pem: is larger than 4 MiB');
-  refuses(one(entry(dir, 'at-limit.pem')), 'extra CA file ~/certs/at-limit.pem: holds no certificate');
+  refuses(one({ written: '/dev/zero', path: '/dev/zero' }), 'extra CA file "/dev/zero": is not a regular file');
+  refuses(one(entry(dir, 'over.pem')), 'extra CA file "~/certs/over.pem": is larger than 4 MiB');
+  refuses(one(entry(dir, 'at-limit.pem')), 'extra CA file "~/certs/at-limit.pem": holds no certificate');
 });
 
 test('the read of an extra CA file stops one byte past the limit, whatever size the file says it has, and the file is closed in every case', () => {
@@ -193,7 +193,7 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
     closeSync: (fd) => calls.push(`close ${fd}`),
   };
   const read = (file) => readCaText(file, { fsModule: growing });
-  refuses(() => readExtraCas([{ written: 'grows.pem', path: '/x/grows.pem' }], { read }), 'extra CA file grows.pem: is larger than 4 MiB');
+  refuses(() => readExtraCas([{ written: 'grows.pem', path: '/x/grows.pem' }], { read }), 'extra CA file "grows.pem": is larger than 4 MiB');
   const asked = calls.filter((call) => typeof call === 'number');
   assert.ok(asked.every((length) => length > 0));
   assert.equal(asked.reduce((sum, length) => sum + Math.min(length, 65536), 0), MAX_CA_FILE_BYTES + 1);
@@ -203,7 +203,7 @@ test('the read of an extra CA file stops one byte past the limit, whatever size 
   for (const broken of [{ fstatSync: () => { throw new Error('EIO'); } }, { readSync: () => { throw new Error('EIO'); } }]) {
     calls.length = 0;
     const fsModule = { ...growing, ...broken };
-    refuses(() => readExtraCas([{ written: 'bad.pem', path: '/x/bad.pem' }], { read: (file) => readCaText(file, { fsModule }) }), 'extra CA file bad.pem: could not be read');
+    refuses(() => readExtraCas([{ written: 'bad.pem', path: '/x/bad.pem' }], { read: (file) => readCaText(file, { fsModule }) }), 'extra CA file "bad.pem": could not be read');
     assert.deepEqual(calls.filter((call) => typeof call === 'string'), ['close 7']);
   }
   // Short reads that end: the text comes back whole and in order, as UTF-8 also where a character is split between two
@@ -309,7 +309,7 @@ test('a block with no END line stops at the next BEGIN line, so it is refused an
   // of the second, crypto would give the first and drop the second without a word.
   const noEnd = root.replace('-----END CERTIFICATE-----\n', '');
   const dir = folder({ 'no-end.pem': `${noEnd}${other}` });
-  refuses(() => readExtraCas([entry(dir, 'no-end.pem')]), 'extra CA file ~/certs/no-end.pem: holds a certificate that could not be read');
+  refuses(() => readExtraCas([entry(dir, 'no-end.pem')]), 'extra CA file "~/certs/no-end.pem": holds a certificate that could not be read');
 });
 
 test('trustExtraCas with no certificate does nothing and gives null', () => {
@@ -395,15 +395,15 @@ test('trustExtraCas on the real tls module makes a plain connection trust the fi
 
 test('trustLines gives one line per certificate, with a warning when it has expired or ends within 30 days', () => {
   const line = (notAfter) => trustLines([{ name: 'Proxy Root CA', notAfter, written: '~/certs/proxy-root.pem' }], NOW)[0];
-  assert.equal(line(at(-1)), 'extra CA: Proxy Root CA, until 2026-11-30 (from ~/certs/proxy-root.pem), expired');
-  assert.equal(line(at(0, -1)), 'extra CA: Proxy Root CA, until 2026-11-30 (from ~/certs/proxy-root.pem), expired');
-  assert.equal(line(at(0)), 'extra CA: Proxy Root CA, until 2026-12-01 (from ~/certs/proxy-root.pem), expires within 30 days');
-  assert.equal(line(at(10)), 'extra CA: Proxy Root CA, until 2026-12-11 (from ~/certs/proxy-root.pem), expires within 30 days');
-  assert.equal(line(at(30)), 'extra CA: Proxy Root CA, until 2026-12-31 (from ~/certs/proxy-root.pem), expires within 30 days');
-  assert.equal(line(at(30, 1)), 'extra CA: Proxy Root CA, until 2026-12-31 (from ~/certs/proxy-root.pem)');
-  assert.equal(line(new Date('2027-05-01T00:00:00Z')), 'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)');
+  assert.equal(line(at(-1)), 'extra CA: Proxy Root CA, until 2026-11-30 (from "~/certs/proxy-root.pem"), expired');
+  assert.equal(line(at(0, -1)), 'extra CA: Proxy Root CA, until 2026-11-30 (from "~/certs/proxy-root.pem"), expired');
+  assert.equal(line(at(0)), 'extra CA: Proxy Root CA, until 2026-12-01 (from "~/certs/proxy-root.pem"), expires within 30 days');
+  assert.equal(line(at(10)), 'extra CA: Proxy Root CA, until 2026-12-11 (from "~/certs/proxy-root.pem"), expires within 30 days');
+  assert.equal(line(at(30)), 'extra CA: Proxy Root CA, until 2026-12-31 (from "~/certs/proxy-root.pem"), expires within 30 days');
+  assert.equal(line(at(30, 1)), 'extra CA: Proxy Root CA, until 2026-12-31 (from "~/certs/proxy-root.pem")');
+  assert.equal(line(new Date('2027-05-01T00:00:00Z')), 'extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")');
   // The date is the UTC one, as the certificate holds it.
-  assert.equal(line(new Date('2027-05-01T23:59:59Z')), 'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)');
+  assert.equal(line(new Date('2027-05-01T23:59:59Z')), 'extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")');
   assert.deepEqual(trustLines([], NOW), []);
 });
 
@@ -418,8 +418,8 @@ test('hasExpired, the one test of an expired certificate that trustLines and doc
 test('trustLines names each certificate of the files read, in order', () => {
   const dir = folder({ 'a.pem': `${certOf(PROXY_ROOT)}${certOf([['O', 'Example Proxy']], at(5))}` });
   assert.deepEqual(trustLines(readExtraCas([entry(dir, 'a.pem')]), NOW), [
-    'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/a.pem)',
-    'extra CA: O=Example Proxy, until 2026-12-06 (from ~/certs/a.pem), expires within 30 days',
+    'extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/a.pem")',
+    'extra CA: O=Example Proxy, until 2026-12-06 (from "~/certs/a.pem"), expires within 30 days',
   ]);
 });
 
@@ -518,8 +518,8 @@ test('applyExtraCas reads the files, says each line of trustLines, sets them, th
   assert.deepEqual(reads, [path.join(dir, 'proxy-root.pem'), path.join(dir, 'second.pem')]);
   // The system CAs are read once, after the default list was set, and given as the tls module gave them.
   assert.deepEqual(calls, [
-    ['say', 'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)'],
-    ['say', 'extra CA: Proxy Second CA, until 2026-12-11 (from /certs/second.pem), expires within 30 days'],
+    ['say', 'extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")'],
+    ['say', 'extra CA: Proxy Second CA, until 2026-12-11 (from "/certs/second.pem"), expires within 30 days'],
     ['get', 'default'],
     ['set', ['A', root, soon]],
     ['get', 'system'],
@@ -546,7 +546,7 @@ test('applyExtraCas whose read of the system CAs throws gives a TrustError with 
     return true;
   });
   assert.deepEqual(calls.map(([what, value]) => (what === 'set' ? [what, value.length] : [what, value])), [
-    ['say', 'extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)'],
+    ['say', 'extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")'],
     ['get', 'default'],
     ['set', 2],
     ['get', 'system'],
@@ -559,10 +559,10 @@ test('applyExtraCas throws the TrustError of a bad file before it says or sets a
   const say = (line) => calls.push(['say', line]);
   refuses(() => applyExtraCas([entry(dir, 'proxy-root.pem'), entry(dir, 'empty.pem')], {
     tlsModule: recordingTls(['A'], calls), say, now: NOW,
-  }), 'extra CA file ~/certs/empty.pem: holds no certificate');
+  }), 'extra CA file "~/certs/empty.pem": holds no certificate');
   refuses(() => applyExtraCas([entry(dir, 'missing.pem')], {
     tlsModule: recordingTls(['A'], calls), say, now: NOW,
-  }), 'extra CA file ~/certs/missing.pem: could not be read');
+  }), 'extra CA file "~/certs/missing.pem": could not be read');
   assert.deepEqual(calls, []);
 });
 
@@ -572,5 +572,5 @@ test('applyExtraCas on a Node without setDefaultCACertificates has said its line
   refuses(() => applyExtraCas([entry(dir, 'proxy-root.pem')], {
     tlsModule: { getCACertificates: () => assert.fail('read the defaults') }, say: (line) => said.push(line), now: NOW,
   }), 'extra CA files need Node 24.5 or later');
-  assert.deepEqual(said, ['extra CA: Proxy Root CA, until 2027-05-01 (from ~/certs/proxy-root.pem)']);
+  assert.deepEqual(said, ['extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")']);
 });

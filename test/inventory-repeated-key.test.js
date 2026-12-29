@@ -11,7 +11,7 @@ import { tempDir } from './temp.js';
 
 after(cleanupAll);
 
-const keep = (key, line, column) => `"${key}" is written twice, again at line ${line}, column ${column}: keep one`;
+const keep = (key, line, column) => `"${key}" is written twice, again at line ${line}, column ${column}; keep one`;
 const ssh = '"name": "web1", "host": "web1.example.com"';
 
 // The text of a file, one line break before the second of the two keys, and what is said of it.
@@ -32,7 +32,7 @@ test('a key written twice in any object of the file is refused with the key and 
   for (const [what, text, problem] of CASES) {
     assert.doesNotThrow(() => JSON.parse(text), what);
     fs.writeFileSync(file, text, { mode: 0o600 });
-    assert.throws(() => loadInventory(file), (err) => err instanceof InventoryError && err.message === `inventory ${file}: ${problem}`, what);
+    assert.throws(() => loadInventory(file), (err) => err instanceof InventoryError && err.message === `inventory "${file}": ${problem}`, what);
   }
 });
 

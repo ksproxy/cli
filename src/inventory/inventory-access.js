@@ -4,6 +4,7 @@ import { sanitizeForTerminal } from '../log/audit.js';
 import { routeKnownHosts } from './inventory.js';
 import { knownHostsFiles } from '../kinds/ssh/master.js';
 import { inventoryPath, withProject } from './paths.js';
+import { sayText } from '../texts/say.js';
 
 // Who can change the inventory files, checked before ksproxy opens anything, as ssh checks its key files with
 // StrictModes. A file that another user can change is a file that decides what ksproxy runs, written by that user: so
@@ -99,9 +100,9 @@ function reasonsOf(st, uid, isFile, file, link, groupOk) {
   const fixes = [];
   const word = shellWord(file);
   if (st.uid !== uid && st.uid !== 0) {
-    reasons.push(`owned by user ${st.uid}, not by you or root`);
+    reasons.push(sayText('invOwnedBy', { uid: st.uid }));
     // As root, chown to root's own name would hand a folder of another user to root: run ksproxy as that user instead.
-    if (uid !== 0) fixes.push(`sudo chown $(id -un) ${word}`);
+    if (uid !== 0) fixes.push(sayText('chownFix', { path: word }));
   }
   if (link) return { reasons, fixes };
   // A sticky folder of root is a folder of the system: it is no fix to change its mode, even when it is used as the file.
@@ -110,8 +111,12 @@ function reasonsOf(st, uid, isFile, file, link, groupOk) {
   const group = !sticky && (st.mode & GROUP_WRITE) !== 0 && !groupOk();
   const others = !sticky && (st.mode & OTHER_WRITE) !== 0;
   if (group || others) {
-    reasons.push(`writable by ${group ? `its group${others ? ' and ' : ''}` : ''}${others ? 'others' : ''}`);
-    if (!system) fixes.push(`${st.uid === uid ? '' : 'sudo '}chmod ${group && others ? 'go' : (group ? 'g' : 'o')}-w ${word}`);
+    if (group && others) reasons.push(sayText('invWritableBoth'));
+    else reasons.push(group ? sayText('invWritableGroup') : sayText('invWritableOthers'));
+    if (!system) {
+      const who = group && others ? 'go' : (group ? 'g' : 'o');
+      fixes.push(sayText('chmodFix', { sudo: st.uid === uid ? '' : 'sudo ', who, path: word }));
+    }
   }
   return { reasons, fixes };
 }
@@ -159,7 +164,7 @@ export function inspectFiles(files, {
       real = fsModule.realpathSync(given);
     } catch (err) {
       if (!MISSING.includes(err.code)) {
-        refuse(given, given, [`cannot be checked: ${err.code ?? err.message}`], []);
+        refuse(given, given, [sayText('invNotChecked', { code: err.code ?? err.message })], []);
         continue;
       }
       if (!missing) continue;
@@ -170,7 +175,7 @@ export function inspectFiles(files, {
       try {
         real = fsModule.realpathSync(given);
       } catch (inner) {
-        refuse(given, given, [`cannot be checked: ${inner.code ?? inner.message}`], []);
+        refuse(given, given, [sayText('invNotChecked', { code: inner.code ?? inner.message })], []);
         continue;
       }
     }
@@ -186,7 +191,7 @@ export function inspectFiles(files, {
         try {
           st = fsModule.lstatSync(name);
         } catch (err) {
-          refuse(name, name, [`cannot be checked: ${err.code ?? err.message}`], []);
+          refuse(name, name, [sayText('invNotChecked', { code: err.code ?? err.message })], []);
           continue;
         }
         // A node that is checked strictly (the file, or the folder that stands in for it) is told apart from the same node
@@ -200,7 +205,7 @@ export function inspectFiles(files, {
         const { reasons, fixes } = reasonsOf(st, uid, strictNode, name, link, () => groupOk(st));
         if (reasons.length > 0 && standsIn && strictNode && at < 2) {
           // The folder is not the file: its mode is not ours to fix, so the advice is to name another file.
-          refuse(key, name, [...reasons, 'the inventory names a file in it that is not there yet: name a file in a folder that only you can write'], []);
+          refuse(key, name, [...reasons, sayText('invNamesFile')], []);
         } else if (reasons.length > 0) {
           refuse(key, name, reasons, fixes);
         }
@@ -208,7 +213,7 @@ export function inspectFiles(files, {
           try {
             queue.push({ file: path.resolve(path.dirname(name), fsModule.readlinkSync(name)), strict: strictNode });
           } catch (err) {
-            refuse(name, name, [`cannot be checked: ${err.code ?? err.message}`], []);
+            refuse(name, name, [sayText('invNotChecked', { code: err.code ?? err.message })], []);
           }
         }
       }
@@ -219,19 +224,20 @@ export function inspectFiles(files, {
 
 
 // One file or folder that fails, with its reasons and its fix.
-const refused = (what) => `${what} can be changed by other users, so it is not used`;
+const refused = (what) => sayText('invCanBeChanged', { what });
 
 function describe({ path: name, reasons, fixes }) {
-  return sanitizeForTerminal(`${name}: ${reasons.join('; ')}${fixes.length === 0 ? '' : `; fix: ${fixes.join('; ')}`}`);
+  const what = `${name}: ${reasons.join('; ')}`;
+  return sanitizeForTerminal(fixes.length === 0 ? what : sayText('invFix', { what, commands: fixes.join('; ') }));
 }
 
 // The lines of a refusal: one that says what is wrong, then one for each file or folder.
-export function refusalLines(problems, what = 'the inventory') {
+export function refusalLines(problems, what = sayText('invWhole')) {
   return [`${refused(what)}:`, ...problems.map((problem) => `  ${describe(problem)}`)];
 }
 
 // The refusal as one line, for a line of doctor.
-export function refusalText(problems, what = 'the inventory') {
+export function refusalText(problems, what = sayText('invWhole')) {
   return `${refused(what)}: ${problems.map(describe).join(' | ')}`;
 }
 
@@ -272,9 +278,9 @@ export function unwritableText(file, err, fsModule = fs) {
   if (!NOT_ALLOWED.includes(err.code)) return null;
   const { dir, uid } = blockingFolder(file, fsModule);
   if (uid === 0) {
-    return `cannot write ${file}: ${dir} is owned by root and you cannot write there, so it needs sudo to change (not sudo ksproxy: its home folder would be the one of root); see Inventory permissions in the README`;
+    return sayText('invWriteRoot', { file, folder: dir });
   }
-  return `cannot write ${file}: no permission to write in ${dir} (${err.code})`;
+  return sayText('invWriteRefused', { file, folder: dir, code: err.code });
 }
 
 // The files that inventories name and that ksproxy trusts or hands to ssh: the extra CA files (a CA there makes every TLS
@@ -294,5 +300,5 @@ export function namedFiles(inventories) {
 // The check of namedFiles(inventories): { refusal, problems }, refusal a list of lines or null. There is no warn.
 export function checkNamed(inventories, options) {
   const { problems } = inspectFiles(namedFiles(inventories), { ...options, missing: true });
-  return { refusal: problems.length > 0 ? refusalLines(problems, 'a file that the inventory names') : null, problems };
+  return { refusal: problems.length > 0 ? refusalLines(problems, sayText('namedFiles')) : null, problems };
 }

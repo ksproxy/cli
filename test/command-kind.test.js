@@ -133,7 +133,7 @@ test('a command entry is validated into a target', () => {
 });
 
 test('every mistake in a command entry is an inventory error that names the field', () => {
-  fails({ shell: true }, 'command "r": unknown key "shell"');
+  fails({ shell: true }, 'command "r": unknown field "shell"');
   const program = 'command "r": program: must be an absolute path, a path that starts with "~/", or a program name of letters, digits and _ . + - that is looked up on PATH';
   for (const value of [undefined, '', 5, './report', 'bin/report', '-x', '.hidden', 'a b', '~', '~user/x', 'x\ny', `/${'p'.repeat(1024)}`]) fails({ program: value }, program);
   const args = 'command "r": args: must be a list of at most 50 strings, each at most 1024 bytes and without control characters';

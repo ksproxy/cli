@@ -102,12 +102,12 @@ test('"any" together with jumps is an inventory error, and "any" without jumps i
 });
 
 test('jumps is an unknown key on local and cluster targets', () => {
-  rejects({ local: [{ name: 'infra', cwd: '/srv/infra', allow: ['git status'], jumps: ['ssh h'] }] }, /local "infra": unknown key "jumps"/);
+  rejects({ local: [{ name: 'infra', cwd: '/srv/infra', allow: ['git status'], jumps: ['ssh h'] }] }, /local "infra": unknown field "jumps"/);
   rejects({
     kubernetes: [{
       name: 'lab', kubeconfig: '/k.yaml', proxyPort: 8001, allow: ['get ...'], jumps: ['ssh h'],
     }],
-  }, /kubernetes "lab": unknown key "jumps"/);
+  }, /kubernetes "lab": unknown field "jumps"/);
 });
 
 test('a target with jumps may still use review', () => {

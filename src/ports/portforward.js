@@ -7,6 +7,7 @@ import { KUBE_CONNECTION_KEYS, checkKubeconfigPath, kubeConnection } from '../ki
 import { SSH_CONNECTION_KEYS, sshConnection } from '../kinds/ssh/index.js';
 import { knownHostsFiles } from '../kinds/ssh/master.js';
 import { notSetName } from '../secrets/secret-sources.js';
+import { sayText } from '../texts/say.js';
 import { forwardAbout } from '../secrets/credentials.js';
 
 // The section of the port forwards: "portforwards" at the top level of an inventory file, beside "targets" or the kinds,
@@ -226,13 +227,13 @@ export function checkSection(raw, {
   // The ssh targets as the file holds them, by name, for a refusal that names one.
   const written = held.written;
   if (raw === undefined) return { entries, clusters, written };
-  if (!isObject(raw)) throw new InventoryError(`inventory: ${SECTION_KEY}: must be an object with the lists ${FORWARD_KINDS.join(' and ')}`);
+  if (!isObject(raw)) throw new InventoryError(sayText('invForwardsShape', { section: SECTION_KEY, lists: FORWARD_KINDS.join(' and ') }));
   checkKeys(raw, FORWARD_KINDS, `inventory: ${SECTION_KEY}`);
   for (const kindKey of FORWARD_KINDS) {
     const list = raw[kindKey];
     if (list === undefined) continue;
     const label = `${SECTION_KEY}.${kindKey}`;
-    if (!Array.isArray(list)) throw new InventoryError(`inventory: ${label}: must be an array`);
+    if (!Array.isArray(list)) throw new InventoryError(sayText('invMustArray', { where: `inventory: ${label}` }));
     list.forEach((entry, i) => {
       // An entry of the other list with the same name: said here, as checkCommon would call it a target.
       const other = isObject(entry) ? seenNames.get(entry.name) : undefined;

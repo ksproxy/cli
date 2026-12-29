@@ -17,6 +17,7 @@ import { HELP_TEXTS } from '../src/texts/help.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
 import { VALIDATE_TEXTS } from '../src/texts/validate.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
+import { INVENTORY_FIXED, INVENTORY_TEXTS } from '../src/texts/inventory.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
 // in the list comes from it, every entry is used, and every entry follows docs/LANGUAGE.md. The word test reads the list
@@ -43,6 +44,7 @@ const SURFACE = [
   'src/inventory/select.js', 'src/cli/terminal.js',
   // The server side of the web page: its words for the page are those of src/web/page/words.js.
   'src/web/process.js', 'src/web/project-lines.js',
+  'src/inventory/projects.js', 'src/inventory/inventory-access.js', 'src/inventory/trust.js', 'src/inventory/raw-inventory.js',
 ];
 
 // What these files still write themselves, by reason. This list may only shrink.
@@ -110,7 +112,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -125,7 +127,7 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
@@ -156,7 +158,7 @@ test('the form check finds each broken form, and passes a good text', () => {
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   const lists = {
-    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS,
+    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS,
   };
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });
@@ -213,6 +215,8 @@ test('the fixed lines stay as scripts read them, and the word test leaves out th
     targetsOk: '{ok} of {total} targets OK',
     portForwardsOk: '; {ok} of {total} port forwards OK',
   });
+  // The commands of a refusal for a file that others can change: the owner copies them.
+  assert.deepEqual(INVENTORY_FIXED, { chownFix: 'sudo chown $(id -un) {path}', chmodFix: '{sudo}chmod {who}-w {path}' });
   assert.deepEqual(FIXED_LINES.map(({ text }) => text), [FIXED_TEXTS.webLine]);
   // The error texts of the HTTP API of the web page that a program receives, and the one that a running start answers.
   assert.deepEqual(FIXED_ERRORS.map(({ file, text }) => [file, text]), [['src/web/server.js', 'not allowed'], ['src/rules/rule-tester.js', 'no such target in this start'], ['src/web/tester-route.js', 'no such target in this start']]);

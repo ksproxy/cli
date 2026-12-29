@@ -55,7 +55,7 @@ test('checkMcpBlock: the forms of an allow rule, and every refusal of the invent
     refusedWith(() => blockOf([bad]), name(0));
   }
   refusedWith(() => blockOf(['get_issue', 'a b']), name(1));
-  refusedWith(() => blockOf([{ tool: 'x', extra: 1 }]), `${W}: block[0]: unknown key "extra"`);
+  refusedWith(() => blockOf([{ tool: 'x', extra: 1 }]), `${W}: block[0]: unknown field "extra"`);
   refusedWith(() => blockOf([{ tool: ' x' }]), `${W}: block[0]: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)`);
   refusedWith(() => blockOf([{ tool: 'x', arguments: [] }]), `${W}: block[0]: arguments: must be an object of at most 50 arguments`);
   refusedWith(() => blockOf([{ tool: 'x', arguments: { k: null } }]), `${W}: block[0]: arguments.k: must be a string of at most 1000 characters, a number, true or false`);

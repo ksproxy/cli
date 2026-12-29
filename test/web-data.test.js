@@ -263,10 +263,10 @@ test('readProjects: a broken inventory has the error of ksproxy list in place of
     assert.equal(byName.shop.error, null);
     assert.match(byName.billing.error, /is not valid JSON at line 1/);
     assert.equal(byName.billing.unreadable, false);
-    assert.match(byName.ops.error, /unknown key "nope"/);
+    assert.match(byName.ops.error, /unknown field "nope"/);
     assert.match(byName.lists.error, /top level must be an object/);
     assert.match(byName.folder.error, /is not a regular file/);
-    assert.match(byName.locked.error, /^cannot read inventory/);
+    assert.match(byName.locked.error, /^could not read inventory/);
     assert.equal(byName.locked.unreadable, true);
     const { err } = await listOutput(env);
     for (const name of ['billing', 'ops', 'lists', 'folder', 'locked', 'many']) {
@@ -300,7 +300,7 @@ test('readProjects: a projects folder that cannot be read is a problem, and the 
   try {
     const second = readProjects(env, first);
     assert.notEqual(second, first);
-    assert.match(second.problem, /^cannot read .*projects: /);
+    assert.match(second.problem, /^could not read the folder ".*projects": /);
     assert.deepEqual(second.projects.map((p) => p.name), [null]);
     assert.equal(second.projects[0], first.projects[0]);
   } finally {
