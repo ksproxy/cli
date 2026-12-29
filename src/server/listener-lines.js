@@ -15,7 +15,7 @@ export const LISTEN = '[listen] ';
 export const WARN_MS = 24 * 60 * 60 * 1000;
 // A new token is printed only on a terminal, never into a file or a pipe such as tee.
 const NO_TERMINAL = sayText('terminalOnly');
-const NO_TERMINAL_START = `${NO_TERMINAL}: run this expose once with its output on a terminal`;
+const NO_TERMINAL_START = sayText('newTokenNeedsTerminal', { what: NO_TERMINAL });
 
 // The line that an owner pastes on another machine, for one project of the listener.
 const addCommand = ({ name, url }, token) => `claude mcp add --transport http ksproxy-${name} ${url} --header "Authorization: Bearer ${token}"`;
@@ -52,13 +52,13 @@ export function readTls(files) {
     try {
       tls[key] = readLimitedFile(files[key], { pipes: true });
     } catch (err) {
-      return { error: `${flag}: cannot read ${files[key]}${err instanceof FileProblem ? `: ${err.message}` : ''}` };
+      return { error: sayText('tlsFileUnreadable', { flag, file: files[key], why: err instanceof FileProblem ? `: ${err.message}` : '' }) };
     }
   }
   try {
     createSecureContext({ cert: tls.cert, key: tls.key });
   } catch (err) {
-    return { error: `--tls-cert and --tls-key cannot be used together: ${err.message}` };
+    return { error: sayText('tlsNotTogether', { why: err.message }) };
   }
   return { tls };
 }
@@ -66,14 +66,14 @@ export function readTls(files) {
 // Pre-check 5: the text when another listener is live, else null.
 function listenerProblem(env) {
   const pid = liveListener(env);
-  return pid === null ? null : `another ksproxy expose is listening (pid ${pid})`;
+  return pid === null ? null : sayText('listenerRunning', { pid });
 }
 
 // Pre-checks 6 and 7: the token file can be read unless --new-token replaces it, and a new token is made only when
 // stdout is a terminal. The text of the first that fails, else null.
 function tokenProblem(plan, env, now, terminal) {
   const { state } = tokenState(env, now());
-  if (!plan.newToken && state === 'unreadable') return `cannot read ${tokenPath(env)}: run expose with --new-token to replace it`;
+  if (!plan.newToken && state === 'unreadable') return sayText('tokenFileReplace', { file: tokenPath(env) });
   if ((plan.newToken || state !== 'ok') && !terminal) return NO_TERMINAL_START;
   return null;
 }

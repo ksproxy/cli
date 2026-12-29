@@ -224,23 +224,23 @@ test('takeProject: a list only for start, default as no project, a name twice re
   });
   assert.deepEqual(takeProject([], { list: true }), { project: null, projects: [null], rest: [] });
   assert.deepEqual(takeProject(['--project=shop'], { list: true }), { project: 'shop', projects: ['shop'], rest: [] });
-  assert.deepEqual(takeProject(['--project', 'shop,ops']), { error: 'a list of projects works only with start' });
-  assert.deepEqual(takeProject(['--project', 'shop,shop'], { list: true }), { error: '--project names shop twice' });
-  assert.deepEqual(takeProject(['--project', 'default,ops,default'], { list: true }), { error: '--project names default twice' });
+  assert.deepEqual(takeProject(['--project', 'shop,ops']), { error: 'a list of projects works only with start, doctor, portforward and expose' });
+  assert.deepEqual(takeProject(['--project', 'shop,shop'], { list: true }), { error: '--project names "shop" twice' });
+  assert.deepEqual(takeProject(['--project', 'default,ops,default'], { list: true }), { error: '--project names "default" twice' });
   assert.deepEqual(takeProject(['--project', 'shop,'], { list: true }), { error: PROJECT_RULE });
   assert.deepEqual(takeProject(['--project', 'shop,Ops'], { list: true }), { error: PROJECT_RULE });
 });
 
 test('the command line: lists and the kind flags of several projects, each a usage error', async () => {
   const cases = [
-    [['start', '--project', 'shop,shop'], '--project names shop twice'],
-    [['start', '--project=default,default', '--all'], '--project names default twice'],
+    [['start', '--project', 'shop,shop'], '--project names "shop" twice'],
+    [['start', '--project=default,default', '--all'], '--project names "default" twice'],
     [['start', '--project', 'shop,'], PROJECT_RULE],
-    [['status', '--project', 'shop,ops'], 'a list of projects works only with start'],
-    [['log', '--project=shop,ops'], 'a list of projects works only with start'],
-    [['init', '--project', 'shop,ops'], 'a list of projects works only with start'],
-    [['mcp', '--project', 'shop,ops'], 'a list of projects works only with start'],
-    [['check', '--project', 'shop,ops', 'ssh', 'web1', 'uptime'], 'a list of projects works only with start'],
+    [['status', '--project', 'shop,ops'], 'a list of projects works only with start, doctor, portforward and expose'],
+    [['log', '--project=shop,ops'], 'a list of projects works only with start, doctor, portforward and expose'],
+    [['init', '--project', 'shop,ops'], 'a list of projects works only with start, doctor, portforward and expose'],
+    [['mcp', '--project', 'shop,ops'], 'a list of projects works only with start, doctor, portforward and expose'],
+    [['check', '--project', 'shop,ops', 'ssh', 'web1', 'uptime'], 'a list of projects works only with start, doctor, portforward and expose'],
     [['start', '--project', 'shop,ops', '--ssh', 'web1'], '--ssh names targets of one project; use it with a single --project'],
     [['start', '--project', 'shop,ops', '--all', '--vault='], '--vault names targets of one project; use it with a single --project'],
   ];
@@ -266,9 +266,9 @@ test('--log-format: without a value, given twice, a pattern it cannot read, or o
     [['start', '--all-projects', '--all', '--log-format', 'plain'], `--log-format: the pattern has no field; ${FIELD_LIST}`],
     [['start', '--project', 'shop,ops', '--all', '--log-format', '{time}\u001b[2J'],
       '--log-format: the pattern holds a sign that a terminal does not show as it is: \\u001b'],
-    [['doctor', '--log-format', 'json'], 'unknown option for doctor: --log-format'],
-    [['doctor', '--project', 'shop,ops', '--log-format={time}'], 'unknown option for doctor: --log-format={time}'],
-    [['doctor', '--log-format'], 'unknown option for doctor: --log-format'],
+    [['doctor', '--log-format', 'json'], 'unknown option for doctor: "--log-format"'],
+    [['doctor', '--project', 'shop,ops', '--log-format={time}'], 'unknown option for doctor: "--log-format={time}"'],
+    [['doctor', '--log-format'], 'unknown option for doctor: "--log-format"'],
   ];
   for (const [argv, message] of cases) {
     const proc = fakeProcess();
@@ -567,11 +567,11 @@ test('--tls-cert and --tls-key may come from a process substitution, <(...); a n
   fs.writeFileSync(over, '');
   fs.truncateSync(over, 4 * 1024 * 1024 + 1);
   Object.assign(env, { FIFO: fifo, OVER: over });
-  assert.equal(inBash(READ_TLS, '"$FIFO" "$KEY_FILE"', { env }), `--tls-cert: cannot read ${fifo}: is not a regular file`);
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$FIFO"', { env }), `--tls-key: cannot read ${fifo}: is not a regular file`);
-  assert.equal(inBash(READ_TLS, '/dev/zero "$KEY_FILE"', { env }), '--tls-cert: cannot read /dev/zero: is not a regular file');
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$OVER"', { env }), `--tls-key: cannot read ${over}: is larger than 4 MiB`);
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$KEY_FILE"x', { env }), `--tls-key: cannot read ${key}x`);
+  assert.equal(inBash(READ_TLS, '"$FIFO" "$KEY_FILE"', { env }), `--tls-cert: cannot read "${fifo}": is not a regular file`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$FIFO"', { env }), `--tls-key: cannot read "${fifo}": is not a regular file`);
+  assert.equal(inBash(READ_TLS, '/dev/zero "$KEY_FILE"', { env }), '--tls-cert: cannot read "/dev/zero": is not a regular file');
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$OVER"', { env }), `--tls-key: cannot read "${over}": is larger than 4 MiB`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$KEY_FILE"x', { env }), `--tls-key: cannot read "${key}x"`);
 });
 
 test('each pre-check in order: the first failure is printed, exit 1, and nothing opens', async () => {
@@ -687,7 +687,7 @@ test('startMany with one project: its own errors carry no project prefix, and a 
     return proc.stderr.text;
   };
   assert.match(await refusedWith('nope', { all: true }), /^inventory not found: /m);
-  assert.match(await refusedWith('ops', {}), /^no targets selected: use --ssh, .* or --all when not running in a terminal$/m);
+  assert.match(await refusedWith('ops', {}), /^no targets chosen; without a terminal, use --ssh, .* or --all$/m);
   const port = await refusedWith('ops', { portforward: ['nosuch'] });
   assert.match(port, /nosuch/);
   assert.doesNotMatch(port, /\[ops\]/);

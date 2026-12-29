@@ -252,7 +252,7 @@ ALLOWED by rule: regex(find /srv/app [^-\s]\S*)
 
 ```
 $ ksproxy check ssh web6 df -h
-WARNING: ssh "web6": allow[0]: this pattern can be very slow on some inputs
+WARN ssh "web6": allow[0]: this pattern can be very slow on some inputs
 DENIED: not on the allowlist for this target. Allowed: regex((a+)+b)
 ```
 
@@ -433,10 +433,10 @@ Example: a target whose `allow` holds `regex((a+)+b)`, whose block list holds th
 
 ```
 $ ksproxy check ssh web7 df -h
-WARNING: ssh "web7": block[0]: this pattern can be very slow on some inputs
-WARNING: ssh "web7": allow[1]: this pattern can be very slow on some inputs
-WARNING: ssh "web7": allow[0]: this rule never allows anything: block[1] blocks every command it matches
-WARNING: ssh "web7": allow[1]: this rule never allows anything: block[0] blocks every command it matches
+WARN ssh "web7": block[0]: this pattern can be very slow on some inputs
+WARN ssh "web7": allow[1]: this pattern can be very slow on some inputs
+WARN ssh "web7": allow[0]: this rule never allows anything: block[1] blocks every command it matches
+WARN ssh "web7": allow[1]: this rule never allows anything: block[0] blocks every command it matches
 DENIED: blocked for this target by the rule block[1]: df -h
 ```
 

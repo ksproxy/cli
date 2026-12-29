@@ -52,18 +52,18 @@ import {
 import { reviewRoute, targetState } from '../server/tools.js';
 import { sayText } from '../texts/say.js';
 
-export const WEB_NEEDS_TERMINAL = '--view needs a terminal';
+export const WEB_NEEDS_TERMINAL = sayText('viewNeedsTerminal');
 const START_INDENT = '        ';
 const USAGE_WIDTH = 78;
-const PROJECT_USAGE = '[--project NAME]';
+const PROJECT_USAGE = sayText('usageProject');
 // The last item of the start lines: the extra CA files, which doctor takes as start ... too.
-const EXTRA_CA_USAGE = '[--extra-ca-file FILE]...';
+const EXTRA_CA_USAGE = `${sayText('usageExtraCa')}...`;
 const ALL_PROJECTS = '--all-projects';
-const INTERACTIVE_NEEDS_TERMINAL = '--interactive needs a terminal';
+const INTERACTIVE_NEEDS_TERMINAL = sayText('interactiveNeedsTerminal');
 // The commands that take a list of projects and --all-projects, as start does.
 const START_LIKE = ['start', 'doctor', 'portforward'];
-const NAMES_OF_ONE = 'target names belong to one project; use them with a single --project';
-const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
+const NAMES_OF_ONE = sayText('namesOfOne');
+const ALL_AND_ONE = sayText('allAndProject', { flag: ALL_PROJECTS });
 
 // The start line of the usage, from the list of kinds: the flag of each kind that is not brokered, then --all and
 // --verbose, then the flags of the brokered kinds and --portforward, --project and --extra-ca-file on lines of their
@@ -71,7 +71,7 @@ const ALL_AND_ONE = `${ALL_PROJECTS} and --project cannot be given together`;
 function startUsage() {
   const shown = flaggedKinds().map((kind, i) => ({ brokered: kind.brokered === true, text: `[--${kind.flag} ${i % 2 === 0 ? 'a,b' : 'x,y'}]` }));
   const first = shown.filter((s) => !s.brokered).map((s) => s.text);
-  const lines = [`  start ${[...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')}`];
+  const lines = [['  start', ...first, '[--all]', '[-v|--verbose]', '[--view]'].join(' ')];
   let line = '';
   for (const text of ['[-i|--interactive]', ...shown.filter((s) => s.brokered).map((s) => s.text), `[--${FORWARD_KEY} a,b]`, PROJECT_USAGE, EXTRA_CA_USAGE]) {
     if (line !== '' && START_INDENT.length + line.length + 1 + text.length > USAGE_WIDTH) {
@@ -89,7 +89,7 @@ const checkKinds = () => `<${KINDS.map(cliName).join('|')}>`;
 
 // The page of ksproxy --help, from src/texts/help.js, with the parts that come from the list of kinds.
 const usage = () => sayText('usage', {
-  start: startUsage(), checkKinds: checkKinds(), pattern: '{time} {status} {name} {command}',
+  start: startUsage(), checkKinds: checkKinds(), pattern: ['time', 'status', 'name', 'command'].map((field) => `{${field}}`).join(' '),
 });
 
 function makeContext(proc) {
@@ -118,8 +118,7 @@ function oldDefaultProject(env) {
 // Why the default cannot be used while an old project of that name is still there, or null.
 function oldDefaultRefusal(env) {
   const old = oldDefaultProject(env);
-  return old === null ? null
-    : `--project default now means inventory.json, but an old project named default is still here (${old}); rename it, for example to default-old, and update its agent configs`;
+  return old === null ? null : sayText('oldDefault', { path: old });
 }
 
 // --project NAME or --project=NAME, once. With beforeKind (check) only the words before the first word that does not
@@ -142,8 +141,8 @@ export function takeProject(args, {
     const arg = args[i];
     if (beforeKind && !arg.startsWith('-')) open = false;
     if (open && arg === ALL_PROJECTS) {
-      if (!allProjects) return { error: `${ALL_PROJECTS} works only with start, doctor, validate, portforward, expose, mcp and mcp-template` };
-      if (every) return { error: `${ALL_PROJECTS} given twice` };
+      if (!allProjects) return { error: sayText('allOnlyWith', { flag: ALL_PROJECTS }) };
+      if (every) return { error: sayText('givenTwice', { flag: ALL_PROJECTS }) };
       if (given) return { error: ALL_AND_ONE };
       every = true;
       continue;
@@ -153,15 +152,15 @@ export function takeProject(args, {
       continue;
     }
     if (every) return { error: ALL_AND_ONE };
-    if (given) return { error: '--project given twice' };
+    if (given) return { error: sayText('givenTwice', { flag: '--project' }) };
     const value = arg === '--project' ? args[i + 1] : arg.slice('--project='.length);
     if (arg === '--project') i += 1;
-    if (value === undefined || value === '') return { error: '--project needs a project name' };
+    if (value === undefined || value === '') return { error: sayText('projectNeedsName') };
     const names = value.split(',');
-    if (names.length > 1 && !list) return { error: 'a list of projects works only with start' };
+    if (names.length > 1 && !list) return { error: sayText('listOnlyWith') };
     if (!names.every((name) => PROJECT_RE.test(name))) return { error: PROJECT_RULE };
     const twice = names.find((name, at) => names.indexOf(name) !== at);
-    if (twice !== undefined) return { error: `--project names ${twice} twice` };
+    if (twice !== undefined) return { error: sayText('projectTwice', { name: twice }) };
     const old = names.includes(PROJECT_DEFAULT) && env !== null ? oldDefaultRefusal(env) : null;
     if (old !== null) return { error: old };
     given = true;
@@ -180,7 +179,7 @@ export function takeProject(args, {
 // does not take. VALUE_NEEDS says what each needs when its value is missing or empty.
 const VALUE_FLAG = /^(--extra-ca-file|--log-format)(?:=(.*))?$/;
 const LOG_FORMAT_FLAG = /^--log-format(?:=(.*))?$/;
-const VALUE_NEEDS = { '--extra-ca-file': 'a path', '--log-format': 'a pattern or json' };
+const VALUE_NEEDS = { '--extra-ca-file': sayText('aPath'), '--log-format': sayText('aPatternOrJson') };
 
 // The options that start and doctor had for the listener.
 const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
@@ -188,19 +187,21 @@ const LISTENER_FLAG = /^(--listen|--new-token|--tls-cert|--tls-key)(?:=|$)/;
 // The flags with which expose serves every target of the projects that start or doctor serve, those of taken, as
 // takeProject gave them.
 function exposeAllFlags(taken) {
-  if (taken.allProjects) return `${ALL_PROJECTS} --all`;
+  if (taken.allProjects) return sayText('exposeEverything', { flag: ALL_PROJECTS });
   if (taken.projects.length === 1 && taken.projects[0] === null) return '--all';
-  return `--project ${taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',')} --all`;
+  return sayText('exposeProjects', { names: taken.projects.map((project) => project ?? PROJECT_DEFAULT).join(',') });
 }
 
 // Why start or doctor does not take the options of the listener in given, in the order of the line, and what to run for
 // them. It names the first, and the line to run has every one, so that who copies it does not go from https to http. It
 // serves the projects that start served and no other: those of taken, as takeProject gave them.
 function movedText(command, given, taken) {
-  const tls = given.includes('--tls-cert') || given.includes('--tls-key') ? ' --tls-cert FILE --tls-key FILE' : '';
+  const tls = given.includes('--tls-cert') || given.includes('--tls-key') ? sayText('listenerTls') : '';
   const token = given.includes('--new-token') ? ' --new-token' : '';
-  const beside = command === 'start' ? 'it' : 'ksproxy start';
-  return `${command} has no ${given[0]} any more: run "ksproxy expose ${exposeAllFlags(taken)} --listen HOST:PORT${tls}${token}" beside ${beside}`;
+  const other = command === 'start' ? 'it' : sayText('besideStart');
+  return sayText('listenerMoved', {
+    command, flag: given[0], other, targets: exposeAllFlags(taken), options: `${tls}${token}`,
+  });
 }
 
 // One value of --extra-ca-file as checkExtraCaFiles of the inventory gives an entry: { written, path }, written the
@@ -216,7 +217,7 @@ function extraCaFile(written) {
 // Puts the format that parseLogFormat reads from the value of --log-format into options.logFormat: null when it did, or
 // the error: the flag given twice, or a pattern that parseLogFormat refuses.
 function setLogFormat(options, value) {
-  if (options.logFormat !== undefined) return { error: '--log-format given twice' };
+  if (options.logFormat !== undefined) return { error: sayText('givenTwice', { flag: '--log-format' }) };
   const read = parseLogFormat(value);
   if (read.error !== undefined) return read;
   options.logFormat = read.format;
@@ -262,13 +263,13 @@ function parseStartArgs(args, count, command = 'start') {
     const valued = VALUE_FLAG.exec(arg);
     if (valued) {
       const [, flag] = valued;
-      if (flag === '--log-format' && command === 'doctor') return { error: `unknown option for doctor: ${arg}` };
+      if (flag === '--log-format' && command === 'doctor') return { error: sayText('unknownOptionFor', { command, option: arg }) };
       let value = valued[2];
       if (value === undefined) {
         i += 1;
         value = args[i];
       }
-      if (value === undefined || value === '') return { error: `${flag} needs ${VALUE_NEEDS[flag]}` };
+      if (value === undefined || value === '') return { error: sayText('needsValue', { flag, what: VALUE_NEEDS[flag] }) };
       if (flag === '--extra-ca-file') {
         const entry = extraCaFile(value);
         if (entry.error !== undefined) return entry;
@@ -284,12 +285,12 @@ function parseStartArgs(args, count, command = 'start') {
       plain.push(arg);
       continue;
     }
-    if (read === null) return { error: `unknown option for ${command}: ${arg}` };
+    if (read === null) return { error: sayText('unknownOptionFor', { command, option: arg }) };
     if (read.error !== undefined) return read;
     options[read.key] = [...(options[read.key] ?? []), ...read.names];
     i = read.at;
   }
-  if (options.interactive === true && options.logFormat !== undefined) return { error: '--interactive cannot be used with --log-format' };
+  if (options.interactive === true && options.logFormat !== undefined) return { error: sayText('interactiveWithFormat') };
   const many = manyProjectsProblem(options, flags, count);
   if (many !== null) return { error: many };
   if (count > 1 && plain.length > 0) return { error: NAMES_OF_ONE };
@@ -328,7 +329,7 @@ function parseLogArgs(args) {
         i += 1;
         value = args[i];
       }
-      if (value === undefined || value === '') return { error: `--log-format needs ${VALUE_NEEDS['--log-format']}` };
+      if (value === undefined || value === '') return { error: sayText('needsValue', { flag: '--log-format', what: VALUE_NEEDS['--log-format'] }) };
       const refused = setLogFormat(options, value);
       if (refused !== null) return refused;
     } else if (arg === '--denied') {
@@ -337,20 +338,20 @@ function parseLogArgs(args) {
       options.json = true;
     } else if (arg === '--from') {
       i += 1;
-      if (args[i] === undefined) return { error: '--from needs an address' };
+      if (args[i] === undefined) return { error: sayText('fromNeedsAddress') };
       options.from = args[i];
     } else if (arg === '-n') {
       i += 1;
       const value = args[i];
-      if (value === undefined || !/^\d+$/.test(value)) return { error: '-n needs a number from 1 to 5000' };
+      if (value === undefined || !/^\d+$/.test(value)) return { error: sayText('countNeedsNumber') };
       const count = Number(value);
-      if (count < 1 || count > 5000) return { error: '-n needs a number from 1 to 5000' };
+      if (count < 1 || count > 5000) return { error: sayText('countNeedsNumber') };
       options.count = count;
     } else {
-      return { error: `unknown option for log: ${arg}` };
+      return { error: sayText('unknownOptionFor', { command: 'log', option: arg }) };
     }
   }
-  if (options.json && options.logFormat !== undefined) return { error: '--json and --log-format cannot be used together' };
+  if (options.json && options.logFormat !== undefined) return { error: sayText('jsonWithFormat') };
   if (options.logFormat?.json === true) {
     options.json = true;
     delete options.logFormat;
@@ -391,7 +392,7 @@ function showLog(options, env, { proc, out }) {
 function init(env, { out, err }) {
   const file = inventoryPath(env);
   if (fs.existsSync(file)) {
-    out(`already exists: ${file}`);
+    out(sayText('alreadyExists', { file }));
     return 0;
   }
   // The ports of the sample are ones that no other inventory file or live session uses.
@@ -407,7 +408,7 @@ function init(env, { out, err }) {
     err(text);
     return 1;
   }
-  out(`wrote ${file} — edit it, then run: ${startCommand(env)}`);
+  out(sayText('wrote', { file, command: startCommand(env) }));
   return 0;
 }
 
@@ -418,7 +419,9 @@ const stateCell = (state) => (state.length > 6 ? `${state} ` : state.padEnd(6));
 // whose state cannot be found, or whose state is not a text. Such a session is left out, as one that is not live. A
 // selected target without a record is skipped: it has a line and does not change up.
 async function sessionLines({ project, session, env }, stateOf) {
-  const lines = [`${project === null ? '' : `project ${project}: `}session pid ${session.pid}, started ${session.startedAt}`];
+  const lines = [sayText('sessionLine', {
+    project: project === null ? '' : sayText('sessionOfProject', { project }), pid: session.pid, time: session.startedAt,
+  })];
   let up = true;
   try {
     const kinds = kindsOfSession(session);
@@ -451,7 +454,7 @@ async function status(env, { out }, stateOf) {
     if (block !== null) shown.push(block);
   }
   if (shown.length === 0) {
-    out(`no session — run: ${startCommand(env)}`);
+    out(sayText('noSessionToShow', { command: startCommand(env) }));
     return 1;
   }
   for (const { lines } of shown) {
@@ -461,7 +464,7 @@ async function status(env, { out }, stateOf) {
   return shown.every((block) => block.up) ? 0 : 1;
 }
 
-const NO_INVENTORY = 'no inventory \u2014 run: ksproxy init';
+const NO_INVENTORY = sayText('noInventory');
 
 // The lines of one project: its name, then each kind that has targets (only, when it is not null, is the one kind to
 // show) with the names of its targets, then, when no kind is asked for, its port forwards. A project without any target
@@ -470,10 +473,10 @@ function projectLines(name, inventory, only) {
   const kinds = kindsOf(inventory).filter((kind) => (only === null || kind === only) && inventory[kind.key].length > 0);
   // The port forwards, without a kind word only: by name, and the description of one that has it. Never where it leads.
   const forwards = only === null ? forwardsOf(inventory) : [];
-  if (kinds.length === 0 && forwards.length === 0) return only === null ? [`project ${name}`, '  (no targets)'] : [];
+  if (kinds.length === 0 && forwards.length === 0) return only === null ? [sayText('listProject', { name }), sayText('listNoTargets')] : [];
   const described = (f) => (f.description === '' ? '' : ` - ${sanitizeForTerminal(f.description)}`);
   return [
-    `project ${name}`,
+    sayText('listProject', { name }),
     ...kinds.flatMap((kind) => [`  ${kind.key}`, ...inventory[kind.key].map((target) => `    ${target.name}`)]),
     ...(forwards.length === 0 ? [] : [`  ${SECTION_KEY}`, ...forwards.map((f) => `    ${f.name}${described(f)}`)]),
   ];
@@ -485,8 +488,8 @@ function projectLines(name, inventory, only) {
 function list(taken, env, ctx) {
   const { out, err } = ctx;
   const option = taken.rest.find((arg) => arg.startsWith('-'));
-  if (option !== undefined) return usageError(ctx, `unknown option: ${option}`);
-  if (taken.rest.length > 1) return usageError(ctx, 'list takes at most one kind');
+  if (option !== undefined) return usageError(ctx, sayText('unknownOption', { option }));
+  if (taken.rest.length > 1) return usageError(ctx, sayText('listOneKind'));
   const [word] = taken.rest;
   // The key of a kind, or the word that check takes. A word that is no kind of ksproxy is looked up in each inventory
   // that loads, which may define it.
@@ -496,7 +499,7 @@ function list(taken, env, ctx) {
   const files = taken.named ? { names: [], problem: null } : projectFileNames(env);
   const sources = taken.named ? [taken.project] : [...(fs.existsSync(inventoryPath(env)) ? [null] : []), ...files.names];
   if (sources.length === 0 && files.problem === null) {
-    if (!found) return usageError(ctx, `unknown kind: ${word}`);
+    if (!found) return usageError(ctx, sayText('unknownKindWord', { word }));
     err(NO_INVENTORY);
     return 1;
   }
@@ -515,12 +518,12 @@ function list(taken, env, ctx) {
       for (const line of lines) out(line);
       if (lines.length > 0) shown += 1;
     } catch (e) {
-      err(taken.named ? e.message : `project ${project ?? PROJECT_DEFAULT}: ${e.message}`);
+      err(taken.named ? e.message : sayText('listProjectProblem', { name: project ?? PROJECT_DEFAULT, problem: e.message }));
       failed = true;
     }
   }
-  if (!found && !failed) return usageError(ctx, `unknown kind: ${word}`);
-  if (only !== null && shown === 0 && !failed) out(`no ${only?.key ?? word} targets`);
+  if (!found && !failed) return usageError(ctx, sayText('unknownKindWord', { word }));
+  if (only !== null && shown === 0 && !failed) out(sayText('listNoneOfKind', { kind: only?.key ?? word }));
   return failed ? 1 : 0;
 }
 
@@ -535,7 +538,7 @@ function check(args, env, ctx) {
   if (kindByCliName(kindArg) === undefined && !fs.existsSync(inventoryPath(env))) return wrongKind();
   // A target name never starts with a dash: the flag was written after the kind.
   if (name.startsWith('--project')) {
-    return usageError(ctx, '--project must come before the kind: ksproxy check --project NAME <kind> <name> <command...>');
+    return usageError(ctx, sayText('checkProjectFirst'));
   }
   let inventory;
   try {
@@ -552,12 +555,12 @@ function check(args, env, ctx) {
   const list = inventory[kindOfArg.key];
   const target = list.find((t) => t.name === name);
   if (!target) {
-    err(`unknown ${kindArg} target "${name}"; known: ${list.map((t) => t.name).join(', ') || 'none'}`);
+    err(sayText('unknownKindTarget', { kind: kindArg, name, known: list.map((t) => t.name).join(', ') || 'none' }));
     return 2;
   }
   const warnings = targetWarnings(kindOfArg, target);
-  for (const warning of warnings) err(`WARNING: ${kindOfArg.key} "${target.name}": ${warning}`);
-  for (const warning of forwardWarnings(inventory)) err(`WARNING: ${warning}`);
+  for (const warning of warnings) err(sayText('checkWarning', { kind: kindOfArg.key, name: target.name, warning }));
+  for (const warning of forwardWarnings(inventory)) err(sayText('checkForwardWarning', { warning }));
   // The files of every inventory file, as start protects them, and the route of a target with a tunnel.
   const secret = kindOfArg.forCheck === undefined ? null : everySecretFile(inventory, otherInventories(env));
   const prepared = secret === null
@@ -566,14 +569,14 @@ function check(args, env, ctx) {
       env, secretFiles: secret.files, secretFilesProblem: secret.problem, route: tunnelRoute(inventory, kindOfArg.key, target.name),
     });
   if (prepared.refusal !== undefined) {
-    out(`DENIED: ${prepared.refusal}`);
+    out(sayText('checkDenied', { reason: prepared.refusal, note: '' }));
     return 1;
   }
   let input = kindOfArg.tool.detailIsArray ? rest : rest.join(' ');
   if (kindOfArg.checkInput !== undefined) input = kindOfArg.checkInput(rest);
   const decision = kindOfArg.decide(prepared.target, input, env);
   if (decision.allowed) {
-    out(`ALLOWED by rule: ${decision.rule}`);
+    out(sayText('checkAllowed', { rule: decision.rule }));
     if (kindOfArg.checkExtra !== undefined) {
       for (const line of kindOfArg.checkExtra(target, decision)) out(line);
     }
@@ -582,20 +585,20 @@ function check(args, env, ctx) {
   // A kind of the inventory is not found by its key.
   const route = reviewRoute(kindOfArg.base === undefined ? kindOfArg.key : kindOfArg, decision, target.review !== undefined);
   if (route?.argv) {
-    out(`NOT ON THE ALLOWLIST: a running session asks reviewer "${target.review.reviewer}"`);
+    out(sayText('checkAsksReviewer', { reviewer: target.review.reviewer }));
     return 1;
   }
-  out(`DENIED: ${decision.reason}${route?.note ? `. ${route.note}` : ''}`);
+  out(sayText('checkDenied', { reason: decision.reason, note: route?.note ? `. ${route.note}` : '' }));
   return 1;
 }
 
-const NEW_TOKEN_HINT = 'run expose with --new-token to replace it';
+const NEW_TOKEN_HINT = sayText('tokenNewHint');
 
 // What ksproxy token revoke prints for each result of revokeToken but unreadable.
 const REVOKE_TEXTS = {
-  none: 'there is no token',
-  revoked: `the token is revoked; ${NEW_TOKEN_HINT}`,
-  already: `the token was already revoked; ${NEW_TOKEN_HINT}`,
+  none: sayText('tokenNone'),
+  revoked: sayText('tokenRevoked', { hint: NEW_TOKEN_HINT }),
+  already: sayText('tokenAlreadyRevoked', { hint: NEW_TOKEN_HINT }),
 };
 
 // ksproxy token and ksproxy token revoke. The token is the same for every project, so neither takes --project, and any
@@ -607,13 +610,13 @@ function token(args, env, ctx) {
   }
   const { state, record } = revoke ? { state: revokeToken(env), record: null } : tokenState(env);
   if (state === 'unreadable') {
-    ctx.err(`cannot read ${tokenPath(env)}: no request is let in while it cannot be read; run expose with --new-token to replace it`);
+    ctx.err(sayText('tokenFileUnreadable', { file: tokenPath(env) }));
     return 1;
   }
   if (revoke) {
     ctx.out(REVOKE_TEXTS[state]);
   } else if (state === 'none') {
-    ctx.out('no token yet: run ksproxy expose to make one');
+    ctx.out(sayText('tokenNotYet'));
   } else {
     for (const line of tokenLines(record)) ctx.out(line);
   }
@@ -736,7 +739,7 @@ export async function main(argv, env = process.env, host = {}) {
         screen = makeScreen({
           process: proc,
           env,
-          label: taken.allProjects || taken.projects.length > 1 ? 'all projects' : (taken.projects[0] ?? PROJECT_DEFAULT),
+          label: taken.allProjects || taken.projects.length > 1 ? sayText('allProjectsLabel') : (taken.projects[0] ?? PROJECT_DEFAULT),
           several: taken.allProjects === true || taken.projects.length > 1,
           serves: exposeAllFlags(taken),
           verbose: parsed.options.verbose,
@@ -744,7 +747,7 @@ export async function main(argv, env = process.env, host = {}) {
           // Only a start that goes on to show the screen installs the font: one that ends before writes nothing.
           beforeOpen: () => {
             const font = installIcons({ env, platform: host.platform ?? process.platform });
-            if (font !== null) ctx.err(`installed the font for the icons: ${sanitizeForTerminal(font)}`);
+            if (font !== null) ctx.err(sayText('fontInstalled', { file: sanitizeForTerminal(font) }));
           },
         });
       }
@@ -776,7 +779,7 @@ export async function main(argv, env = process.env, host = {}) {
       return doctor({ ...chosen, ...parsed }, withProject(env, null), { ...host, process: proc });
     }
     case 'validate': {
-      if (taken.rest.length > 0) return usageError(ctx, `unknown option for validate: ${sanitizeForTerminal(taken.rest[0])}`);
+      if (taken.rest.length > 0) return usageError(ctx, sayText('unknownOptionFor', { command, option: sanitizeForTerminal(taken.rest[0]) }));
       const chosen = projectsOf({ ...taken, projects: [taken.project] }, env, ctx);
       if (chosen.code !== undefined) return chosen.code;
       return validate(chosen, withProject(env, null), { ...host, process: proc });
@@ -805,7 +808,7 @@ export async function main(argv, env = process.env, host = {}) {
     case 'mcp': {
       // mcp ignores a word that it does not know, but not a near miss of the flag: the agent would get one project only.
       const near = taken.rest.find((arg) => arg.startsWith('--all'));
-      if (near !== undefined) return usageError(ctx, `unknown option: ${near} (did you mean ${ALL_PROJECTS}?)`);
+      if (near !== undefined) return usageError(ctx, sayText('unknownOptionNear', { option: near, flag: ALL_PROJECTS }));
       const streams = {
         input: proc.stdin, output: proc.stdout, env: projectEnv, signals: proc,
       };
@@ -818,10 +821,12 @@ export async function main(argv, env = process.env, host = {}) {
     case 'mcp-template': {
       const [agent, ...more] = taken.rest;
       const known = [...ADD_AGENTS, 'json'];
-      const wrong = !known.includes(agent)
-        ? (agent === undefined ? 'no agent given' : `unknown agent: ${sanitizeForTerminal(agent)}`)
-        : (more.length > 0 ? `unexpected word: ${sanitizeForTerminal(more[0])}` : null);
-      if (wrong !== null) return usageError(ctx, `${wrong}: use ${known.slice(0, -1).join(', ')} or ${known.at(-1)}`);
+      const use = { agents: known.slice(0, -1).join(', '), last: known.at(-1) };
+      let wrong = null;
+      if (agent === undefined) wrong = sayText('noAgent', use);
+      else if (!known.includes(agent)) wrong = sayText('unknownAgent', { word: sanitizeForTerminal(agent), ...use });
+      else if (more.length > 0) wrong = sayText('unexpectedWord', { word: sanitizeForTerminal(more[0]), ...use });
+      if (wrong !== null) return usageError(ctx, wrong);
       const every = taken.allProjects === true;
       ctx.out(agent === 'json'
         ? JSON.stringify(mcpConfig(proc.execPath, BIN_PATH, taken.project, every), null, 2)
@@ -829,13 +834,13 @@ export async function main(argv, env = process.env, host = {}) {
       return 0;
     }
     default:
-      return usageError(ctx, `unknown command: ${command}`);
+      return usageError(ctx, sayText('unknownCommand', { command }));
   }
 }
 
 export function runCli(argv, proc = process, mainFn = main) {
   return mainFn(argv, proc.env, { process: proc }).then(
     (code) => { proc.exitCode = code; },
-    (err) => { proc.stderr.write(`ksproxy: ${err?.message ?? err}\n`); proc.exitCode = 1; },
+    (err) => { proc.stderr.write(`${sayText('unexpectedProblem', { message: err?.message ?? err })}\n`); proc.exitCode = 1; },
   );
 }

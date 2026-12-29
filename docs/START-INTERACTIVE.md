@@ -101,7 +101,7 @@ ksproxy brings its own small font, `ksproxy icons`, with one drawing for each ki
 
 - **No icon.** `cmd` and a kind that you define have only a blank there.
 - **Only here.** The log, the boxes, `start`, `list`, `status` and the web page have no icons. No option turns them off.
-- **Where the font goes.** `start --interactive` writes it before the screen opens, and prints `installed the font for the icons: PATH`.
+- **Where the font goes.** `start --interactive` writes it before the screen opens, and prints `installed the font for the icons: "PATH"`.
   - macOS: `~/Library/Fonts/ksproxy-icons.ttf`.
   - Linux: `$XDG_DATA_HOME/fonts/ksproxy-icons.ttf` when that variable is an absolute path, else `~/.local/share/fonts/ksproxy-icons.ttf`.
 - **Only when needed.** A file with the same bytes stays as it is, with no line. ksproxy replaces other bytes under that name.

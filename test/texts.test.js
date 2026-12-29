@@ -11,6 +11,7 @@ import { main } from '../src/cli/cli.js';
 import { hideRoute } from '../src/ports/portforward.js';
 import { feedTally, newTally } from '../src/web/tally.js';
 import { sayText, TEXTS } from '../src/texts/say.js';
+import { CLI_TEXTS } from '../src/texts/cli.js';
 import { DOCTOR_TEXTS } from '../src/texts/doctor.js';
 import { HELP_TEXTS } from '../src/texts/help.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
@@ -24,9 +25,9 @@ import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-// The files of the surfaces "log lines and status rows", "the screen of start --interactive", "doctor and validate" and
-// the server side of the web page. The files that the browser loads are held by test/web-page-safety.test.js.
-// The help page is a list of its own, src/texts/help.js: src/cli/cli.js prints it and also holds errors of a later step.
+// The files of the surfaces "log lines and status rows", "the screen of start --interactive", "doctor and validate", the
+// errors and outputs of the commands (cli.js, expose and its list) and the server side of the web page. The files that the browser loads are held by test/web-page-safety.test.js.
+// The help page is a list of its own, src/texts/help.js, which src/cli/cli.js prints.
 const SURFACE = [
   'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/install-icons.js',
   'src/start/screen/keys.js', 'src/start/screen/places.js', 'src/start/screen/state.js', 'src/start/screen/view.js',
@@ -36,6 +37,7 @@ const SURFACE = [
   'src/server/listen-status.js', 'src/server/listener-lines.js', 'src/server/token.js',
   'src/ports/owner-ports.js', 'src/kinds/kubernetes/routes.js',
   'src/cli/doctor.js', 'src/cli/validate.js', 'src/kinds/engines/doctor.js',
+  'src/cli/cli.js', 'src/cli/expose-cli.js', 'src/server/expose.js',
   // The server side of the web page: its words for the page are those of src/web/page/words.js.
   'src/web/process.js', 'src/web/project-lines.js',
 ];
@@ -54,31 +56,11 @@ const NOT_IN_THE_LIST = {
     ['src/start/start.js', 'no check'], ['src/start/start.js', 'tunnel gone'],
     ['src/server/listener-lines.js', 'claude mcp add --transport http ksproxy-${} ${} --header "Authorization: Bearer ${}"'],
   ],
-  'an error of a command: a later step': [
+  'an error of ksproxy portforward: a later step': [
     ['src/ports/owner-ports.js', '${} "${}" has no localPort, so it opens with the target that uses it'],
-    ['src/log/log-format.js', 'the fields are ${} and {${}}'],
-    ['src/log/log-format.js', 'the pattern holds a sign that a terminal does not show as it is: ${}'],
-    ['src/log/log-format.js', 'the } at character ${} has no {; write }} for a brace'],
-    ['src/log/log-format.js', 'the { at character ${} has no }; write {{ for a brace'],
-    ['src/log/log-format.js', 'unknown field {${}}; ${}'],
-    ['src/log/log-format.js', 'the pattern has no field; ${}'],
-    ['src/start/start.js', 'unknown ${} target "${}"; known ${} targets: ${}'],
-    ['src/start/start.js', '--${} needs a comma-separated list of names'],
-    ['src/start/start.js', '--${} names targets of one project; use it with a single --project'],
-    ['src/start/start.js', 'no targets selected: use ${} or --all when not running in a terminal'],
-    ['src/start/start-many.js', 'several projects need --all when not running in a terminal'],
-    ['src/server/listener-lines.js', '${}: run this expose once with its output on a terminal'],
-    ['src/server/listener-lines.js', '${}: cannot read ${}${}'],
-    ['src/server/listener-lines.js', '--tls-cert and --tls-key cannot be used together: ${}'],
-    ['src/server/listener-lines.js', 'another ksproxy expose is listening (pid ${})'],
-    ['src/server/listener-lines.js', 'cannot read ${}: run expose with --new-token to replace it'],
   ],
   'the same text as the check of the inventory: a later step': [
     ['src/kinds/kubernetes/routes.js', 'its address is not the one of portforward ${}'],
-  ],
-  'the output of ksproxy token: a later step': [
-    ['src/server/token.js', 'created ${}'], ['src/server/token.js', 'revoked ${}'],
-    ['src/server/token.js', 'last used never'], ['src/server/token.js', 'last used ${} from ${}'],
   ],
   'a question of the picker: a later step': [
     ['src/start/start.js', 'Which ${} targets?'], ['src/start/start.js', 'Which ports for yourself?'],
@@ -86,7 +68,7 @@ const NOT_IN_THE_LIST = {
   ],
 };
 // The number of the texts above. Lower it when the list shrinks. Never raise it to keep a text out of src/texts/.
-const CEILING = 39;
+const CEILING = 19;
 
 const key = ([file, text]) => JSON.stringify([file, text]);
 
@@ -132,7 +114,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -147,7 +129,7 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
@@ -178,7 +160,7 @@ test('the form check finds each broken form, and passes a good text', () => {
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   const lists = {
-    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS,
+    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS,
   };
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });

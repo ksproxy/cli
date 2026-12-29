@@ -47,7 +47,7 @@ test('parseExpose counts an entry given twice once, however it is written', () =
 });
 
 test('parseExpose names a word that is no kind of target', () => {
-  assert.deepEqual(parseExpose(['default/s/dev']), { error: 'default/s/dev: s is no kind of target' });
+  assert.deepEqual(parseExpose(['default/s/dev']), { error: 'default/s/dev: unknown kind: "s"' });
 });
 
 test('parseExpose refuses every other form', () => {
@@ -60,7 +60,7 @@ test('parseExpose refuses every other form', () => {
   }
   assert.deepEqual(parseExpose(['a,']), { error: `"": ${form}` });
   assert.deepEqual(parseExpose(['a', '']), { error: `"": ${form}` });
-  assert.deepEqual(parseExpose([]), { error: `nothing is named: ${form}` });
+  assert.deepEqual(parseExpose([]), { error: `nothing is named; ${form}` });
 });
 
 const inventories = new Map([[null, INVENTORY], ['staging', { ssh: [{ name: 'web1' }] }], ['empty', {}]]);
@@ -71,13 +71,13 @@ test('exposeProblem is null when every entry matches a target', () => {
 
 test('exposeProblem names the first entry that matches nothing', () => {
   const problem = (word) => exposeProblem(entriesOf(word), inventories);
-  assert.equal(problem('default/ssh/dve'), 'default/ssh/dve: the project default has no ssh target dve');
-  assert.equal(problem('prod'), 'prod: there is no project prod');
-  assert.equal(problem('prod/ssh/dev'), 'prod/ssh/dev: there is no project prod');
-  assert.equal(problem('staging/local'), 'staging/local: the project staging has no local target');
-  assert.equal(problem('empty'), 'empty: the project empty has no target');
-  assert.equal(problem('staging,default/redis,prod'), 'default/redis: the project default has no redis target');
-  assert.equal(exposeProblem(entriesOf('default'), new Map()), 'default: there is no project default');
+  assert.equal(problem('default/ssh/dve'), 'default/ssh/dve: project "default" has no ssh target dve');
+  assert.equal(problem('prod'), 'prod: project "prod" not found');
+  assert.equal(problem('prod/ssh/dev'), 'prod/ssh/dev: project "prod" not found');
+  assert.equal(problem('staging/local'), 'staging/local: project "staging" has no local target');
+  assert.equal(problem('empty'), 'empty: project "empty" has no target');
+  assert.equal(problem('staging,default/redis,prod'), 'default/redis: project "default" has no redis target');
+  assert.equal(exposeProblem(entriesOf('default'), new Map()), 'default: project "default" not found');
 });
 
 test('exposedOf is null for a project of which nothing is named', () => {

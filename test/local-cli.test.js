@@ -170,10 +170,10 @@ test('check local reports an unknown target, and an inventory that has no local 
   const { env } = world();
   let r = await cli(['check', 'local', 'nope', 'ls'], env);
   assert.equal(r.code, 2);
-  assert.equal(r.stderr, 'unknown local target "nope"; known: infra\n');
+  assert.equal(r.stderr, 'unknown local target "nope"; known local targets: infra\n');
   const none = world([]);
   r = await cli(['check', 'local', 'x', 'ls'], none.env);
-  assert.equal(r.stderr, 'unknown local target "x"; known: none\n');
+  assert.equal(r.stderr, 'unknown local target "x"; known local targets: none\n');
   r = await cli(['check', 'local', 'infra'], env);
   assert.equal(r.code, 2);
   assert.ok(r.stderr.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>\nUsage:'), r.stderr);

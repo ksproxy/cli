@@ -31,7 +31,7 @@ const PROJECTS = [
   [['--project', 'default,shop'], '--project default,shop --all'],
   [['--all-projects'], '--all-projects --all'],
 ];
-const line = (command, flag, which, rest) => `${command} has no ${flag} any more: run "ksproxy expose ${which} --listen HOST:PORT${rest}" beside ${command === 'start' ? 'it' : 'ksproxy start'}\n`;
+const line = (command, flag, which, rest) => `${command} has no ${flag} any more; beside ${command === 'start' ? 'it' : 'ksproxy start'}, run: ksproxy expose ${which} --listen HOST:PORT${rest}\n`;
 
 async function answer(args) {
   const world = await makeWorld();

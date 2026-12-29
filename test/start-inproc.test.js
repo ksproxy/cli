@@ -123,7 +123,7 @@ test('without a selection and without a terminal start asks for a flag', async (
   const world = await makeWorld();
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets chosen; without a terminal, use --ssh, --kube, --local or --all\n`);
 });
 
 test('unknown names are reported with the known ones, and an empty kind says none', async () => {

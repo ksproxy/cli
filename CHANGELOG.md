@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template` and of the flags of commands are reworded;** exit codes, streams, `--json` forms, the usage lines and the `DENIED`, `ALLOWED` and `NOT ON THE ALLOWLIST` lines of `check` are not.
+  - A word or a path that you typed stands in quotes: `unknown command: "x"`, `wrote "FILE"; edit it, then run: …`.
+  - `no inventory; run ksproxy init to write one` and `no session is running; run ksproxy start to open one` replace the lines with a long dash.
+  - `ksproxy check` warns with `WARN` in place of `WARNING:`, and names the kind in `known ssh targets: …`.
+  - `ksproxy token` with no token says `there is no token; run ksproxy expose to make one`.
+  - `start` without a terminal says `no targets chosen; without a terminal, use …`.
+  - A word of `expose` that is no kind says `unknown kind: "x"`, and a missing project `project "x" not found`.
+
 - **Words of the web page of `start --view` are reworded;** the JSON of the page, its URLs and its codes are not. See [the words and forms](docs/LANGUAGE.md).
   - `Forwards` is `Port forwards`, and an empty log table says `No log lines`.
   - The banners say `Session stopped. Run ksproxy start again.` and `Too many tabs`.
@@ -16,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Commands screen uses the words of `ksproxy --help`: `choose`, `running session`, `log lines`, `refused`, `expires`.
   - A project whose file cannot be read says `could not read the inventory`.
 - When the web page cannot start, two reasons are reworded: `the page process stopped` and `no address within 5 seconds`.
+
+### Fixed
+
+- The refusal of a list such as `--project a,b` named only `start`. It now names every command that takes a list: `start`, `doctor`, `portforward` and `expose`.
 
 ## [0.33.0] - 2026-12-27
 

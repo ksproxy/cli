@@ -59,7 +59,7 @@ test('-i is the short form of --interactive, for start only: the same answers, a
     assert.equal(short.code, long.code, command);
     assert.equal(short.err.split('\n')[0], long.err.split('\n')[0].replace('--interactive', '-i'), command);
   }
-  assert.match((await answer(['doctor', '-i'])).err, /^unknown option for doctor: -i\n/);
+  assert.match((await answer(['doctor', '-i'])).err, /^unknown option for doctor: "-i"\n/);
 });
 
 test('start --interactive: the normal screen first, the full screen once ready, the terminal given back at Ctrl-C, CLOSING after it', async (t) => {
@@ -287,7 +287,7 @@ test('start --interactive installs the font of the icons once, says so on one li
   };
   const first = await run();
   assert.equal(first.split(INSTALLED).length, 2);
-  assert.ok(first.includes(`${INSTALLED}${file}\n`), first);
+  assert.ok(first.includes(`${INSTALLED}"${file}"\n`), first);
   assert.ok(first.indexOf(INSTALLED) < first.indexOf(FULL));
   assert.ok(fs.statSync(file).isFile());
   assert.ok(!(await run()).includes(INSTALLED));

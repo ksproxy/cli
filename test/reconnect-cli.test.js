@@ -83,7 +83,7 @@ test('a wrong line of arguments is a usage error and sends nothing', TIMEOUT, as
 test('the errors of --project are the ones the other commands give', TIMEOUT, async () => {
   const w = world();
   for (const [args, text] of [
-    [['reconnect', '--project', 'shop,ops', 'web1'], 'a list of projects works only with start'],
+    [['reconnect', '--project', 'shop,ops', 'web1'], 'a list of projects works only with start, doctor, portforward and expose'],
     [['reconnect', '--project'], '--project needs a project name'],
     [['reconnect', '--project=shop', '--project', 'ops', 'web1'], '--project given twice'],
   ]) {

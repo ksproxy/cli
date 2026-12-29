@@ -207,7 +207,7 @@ test('check, list, validate and doctor work with the own kind of the inventory',
   assert.equal(denied.code, 1);
   assert.match(denied.out, /^DENIED: not on the allowlist/);
   const unknownTarget = await run(world, ['check', 'shop', 'nope', 'x']);
-  assert.equal(unknownTarget.err, 'unknown shop target "nope"; known: shop-eu\n');
+  assert.equal(unknownTarget.err, 'unknown shop target "nope"; known shop targets: shop-eu\n');
   const unknownKind = await run(world, ['check', 'shopp', 'shop-eu', 'x']);
   assert.equal(unknownKind.code, 2);
   assert.match(unknownKind.err, /^usage: ksproxy check /);
@@ -218,7 +218,7 @@ test('check, list, validate and doctor work with the own kind of the inventory',
   assert.match((await run(world, ['list'])).out, /\n {2}ssh\n {4}web1\n {2}shop\n {4}shop-eu\n$/);
   const nothing = await run(world, ['list', 'shopp']);
   assert.equal(nothing.code, 2);
-  assert.match(nothing.err, /^unknown kind: shopp\n/);
+  assert.match(nothing.err, /^unknown kind: "shopp"\n/);
 
   const doctor = await run(world, ['doctor', 'shop-eu']);
   assert.equal(doctor.code, 0, doctor.out + doctor.err);
@@ -251,7 +251,7 @@ test('check with no inventory file, or one that does not load, keeps to the usag
   assert.deepEqual([broken.code, broken.err], [2, 'inventory: kinds: must be an object\n']);
   fs.rmSync(path.join(world.env.KSPROXY_CONFIG_DIR, 'inventory.json'));
   assert.match((await run(world, ['check', 'shop', 'shop-eu', 'x'])).err, /^usage: ksproxy check /);
-  assert.match((await run(world, ['list', 'shop'])).err, /^unknown kind: shop\n/);
+  assert.match((await run(world, ['list', 'shop'])).err, /^unknown kind: "shop"\n/);
 });
 
 test('start of another target runs in a project with own kinds, and portforward opens its ports there', async () => {

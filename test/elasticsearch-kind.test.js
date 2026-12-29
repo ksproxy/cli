@@ -512,7 +512,7 @@ test('ksproxy check elasticsearch runs the fixed refusals before the rules', asy
   });
   const check = (...words) => cli(['check', 'es', 'es1', ...words], world.env);
   assert.deepEqual(await cli(['check', 'es', 'far', 'GET', '/_cat/indices'], world.env), {
-    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARNING: elasticsearch "far": allow[1]: ${SLOW}\n`,
+    code: 0, stdout: 'ALLOWED by rule: GET /_cat/...\n', stderr: `WARN elasticsearch "far": allow[1]: ${SLOW}\n`,
   });
   assert.deepEqual(await check('GET', '/_cat/indices'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const bulk = await check('POST', '/_bulk');

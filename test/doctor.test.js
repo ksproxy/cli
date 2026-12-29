@@ -650,9 +650,9 @@ test('the socket paths: a path of start over its limit is reported, and one of t
 test('the command line: start\'s usage errors, exit 2, and the doctor line of the usage', async () => {
   const w = await world();
   for (const [args, message] of [
-    [['--bogus'], 'unknown option for doctor: --bogus'],
+    [['--bogus'], 'unknown option for doctor: "--bogus"'],
     [['--project', 'shop,ops', '--ssh', 'web1'], '--ssh names targets of one project; use it with a single --project'],
-    [['--project', 'shop,shop'], '--project names shop twice'],
+    [['--project', 'shop,shop'], '--project names "shop" twice'],
     [['--ssh'], '--ssh needs a comma-separated list of names'],
   ]) {
     const r = await runDoctor(args, w);
@@ -662,7 +662,7 @@ test('the command line: start\'s usage errors, exit 2, and the doctor line of th
   }
   const start = fakeProcess();
   assert.equal(await main(['start', 'web1'], w.env, { process: start }), 2);
-  assert.ok(start.stderr.text.startsWith('unknown option for start: web1\n'), 'a plain word is still refused by start');
+  assert.ok(start.stderr.text.startsWith('unknown option for start: "web1"\n'), 'a plain word is still refused by start');
   const help = fakeProcess();
   assert.equal(await main(['--help'], w.env, { process: help }), 0);
   assert.match(help.stdout.text, /\n {2}doctor \.\.\. \[NAME\.\.\.\] +check each target start \.\.\. would open, then close it\n/);

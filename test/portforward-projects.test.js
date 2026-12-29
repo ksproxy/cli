@@ -85,8 +85,8 @@ test('ksproxy check warns about each port forward that no target uses and that h
   assert.deepEqual(await check(w, ['ssh', 'web1', 'uptime']), {
     code: 0,
     out: 'ALLOWED by rule: uptime\n',
-    err: 'WARNING: portforwards.ssh "idle": no target uses it and it has no localPort, so it does nothing\n'
-      + 'WARNING: portforwards.ssh "quiet": no target uses it and it has no localPort, so it does nothing\n',
+    err: 'WARN portforwards.ssh "idle": no target uses it and it has no localPort, so it does nothing\n'
+      + 'WARN portforwards.ssh "quiet": no target uses it and it has no localPort, so it does nothing\n',
   });
   write(w, null, inventory);
   assert.deepEqual(await check(w, ['ssh', 'web1', 'uptime']), { code: 0, out: 'ALLOWED by rule: uptime\n', err: '' });

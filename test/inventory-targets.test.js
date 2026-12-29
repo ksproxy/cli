@@ -774,7 +774,7 @@ test('the page says why a file with a key twice is refused and shows the entries
 test('ksproxy init writes the kinds under "targets", and check, list, start and doctor work on that file', async () => {
   const w = await world();
   const file = fileOf(w, null);
-  assert.deepEqual(await cli(w, ['init']), { code: 0, out: `wrote ${file} — edit it, then run: ksproxy start\n`, err: '' });
+  assert.deepEqual(await cli(w, ['init']), { code: 0, out: `wrote "${file}"; edit it, then run: ksproxy start\n`, err: '' });
   const written = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(Object.keys(written), ['targets']);
   assert.deepEqual(Object.keys(written.targets), KINDS.filter((kind) => kind.sample.length > 0).map((kind) => kind.key));

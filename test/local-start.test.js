@@ -243,7 +243,7 @@ test('without a terminal and without a selection start names --local too', async
   const world = await makeWorld({ local: [{}] });
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets chosen; without a terminal, use --ssh, --kube, --local or --all\n`);
 });
 
 test('on a terminal the three kinds are offered, in the order ssh, kubernetes, local', async () => {

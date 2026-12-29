@@ -81,18 +81,18 @@ test('mcp-template checks the project as mcp does', async () => {
   assert.match((await template(['json', '--project', 'a', '--project', 'b'])).stderr, /^--project given twice\n/);
   assert.match((await template(['claude', '--all-projects', '--project', 'shop'])).stderr, /^--all-projects and --project cannot be given together\n/);
   assert.match((await template(['claude', '--all-projects', '--all-projects'])).stderr, /^--all-projects given twice\n/);
-  assert.match((await template(['claude', '--project', 'a,b'])).stderr, /^a list of projects works only with start\n/);
+  assert.match((await template(['claude', '--project', 'a,b'])).stderr, /^a list of projects works only with start, doctor, portforward and expose\n/);
 });
 
 test('mcp-template without an agent, with an unknown one or with a word too many is a usage error that names every name', async () => {
   for (const [args, first] of [
     [[], 'no agent given'],
     [['--project', 'shop'], 'no agent given'],
-    [['cursor'], 'unknown agent: cursor'],
-    [['\u001b[31mred'], 'unknown agent: '],
-    [['claude', 'json'], 'unexpected word: json'],
-    [['constructor'], 'unknown agent: constructor'],
-    [['json', '\u001b[2Jx'], 'unexpected word: '],
+    [['cursor'], 'unknown agent: "cursor"'],
+    [['\u001b[31mred'], 'unknown agent: "'],
+    [['claude', 'json'], 'unexpected word: "json"'],
+    [['constructor'], 'unknown agent: "constructor"'],
+    [['json', '\u001b[2Jx'], 'unexpected word: "'],
   ]) {
     const run = await template(args);
     assert.equal(run.code, 2, args.join(' '));

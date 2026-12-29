@@ -25,7 +25,7 @@ Use projects when two agents work in two repositories at once and each should be
 
    ```
    $ ksproxy init --project shop
-   wrote /home/alice/.config/ksproxy/projects/shop.json — edit it, then run: ksproxy start --project shop
+   wrote "/home/alice/.config/ksproxy/projects/shop.json"; edit it, then run: ksproxy start --project shop
    ```
 
    The file has the format of `inventory.json`, with its own `reviewers`.
@@ -59,7 +59,7 @@ Use projects when two agents work in two repositories at once and each should be
 
 ## Several projects in one start
 
-This runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start`, `doctor` and `portforward`. All three also take `--all-projects` in place of a list ([below](#start---all-projects-and-doctor---all-projects)).
+This runs several projects in one process and one terminal. `--project` takes a comma-separated list only for `start`, `doctor`, `portforward` and `expose`. All four also take `--all-projects` in place of a list ([below](#start---all-projects-and-doctor---all-projects)).
 
 ```
 ksproxy start --project shop,ops --all
@@ -205,8 +205,8 @@ project shop
 <summary>Kinds, ordering rules and errors in the files</summary>
 
 - **Order.** The default inventory comes first, then each project by name. A default inventory that does not exist is left out. Targets keep the order of the inventory.
-- **No inventory file at all:** `no inventory — run: ksproxy init`, exit 1.
-- **Usage errors (exit 2):** a word that is not a kind, a second word, an unknown option, or a list of projects such as `--project a,b` (`a list of projects works only with start`; as for every command but `start`, `doctor`, `portforward` and `expose`).
+- **No inventory file at all:** `no inventory; run ksproxy init to write one`, exit 1.
+- **Usage errors (exit 2):** a word that is not a kind, a second word, an unknown option, or a list of projects such as `--project a,b` (`a list of projects works only with start, doctor, portforward and expose`, as for every other command).
 - **The kinds,** in this order, by the key of the kind: `ssh`, `kubernetes`, `local`, `http`, `command`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `sqlite`, `oracle`, `mongodb`, `kafka`, `cassandra`, `mcp`, `mssql`. A project without any target shows `(no targets)`.
 - **The short words** that `ksproxy check` takes also work: `kube`, `es`, `mq`, `pg`, `mongo`.
 - **Errors in the files** give exit code 1 in each case:
@@ -219,7 +219,7 @@ project shop
 ## Sessions, status, log and check
 
 - **Sessions run side by side.** Each project, and the default, has its own ssh connections, proxies, sockets, working folders and log. Only one session runs at a time for each project, and for the default (no project).
-- **`ksproxy status`** lists every live session, the default first, then each project by name. `ksproxy status --project shop` shows that session only; with none live it says `no session — run: ksproxy start --project shop`. It exits 0 when a session is live and every target is up.
+- **`ksproxy status`** lists every live session, the default first, then each project by name. `ksproxy status --project shop` shows that session only; with none live it says `no session is running; run ksproxy start --project shop to open one`. It exits 0 when a session is live and every target is up.
 - **`ksproxy check`** reads the file of the project you name. `--project` must come before the kind:
 
   ```
@@ -274,12 +274,12 @@ $ ksproxy init --project Bad_Name
 - **An old `projects/default.json` is still read.** No command uses it as a project, but ksproxy still reads it, so the files it protects stay protected and its ports stay taken.
 
 > [!IMPORTANT]
-> While an old project named `default` exists (a file `projects/default.json` in the config folder, or a folder `p/default` in the state folder), every command given `--project default` is refused. Rename it, for example to `default-old`, and update its agent configs.
+> While an old project named `default` exists (a file `projects/default.json` in the config folder, or a folder `p/default` in the state folder), every command given `--project default` is refused. Rename it, for example to `default-old`, and update your agent entries.
 
 <details>
 <summary>The refusal text</summary>
 
-`--project default now means inventory.json, but an old project named default is still here (PATH); rename it, for example to default-old, and update its agent configs`, where PATH is the file or the folder.
+`--project default now means inventory.json, but an old project named "default" is still here: "PATH"; rename it, for example to "default-old", and update your agent entries`, where PATH is the file or the folder.
 
 </details>
 

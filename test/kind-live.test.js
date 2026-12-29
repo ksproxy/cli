@@ -128,12 +128,12 @@ test('the usage shows no flag for a kind without one, and names it by its key fo
 test('no argument of start or doctor reads as the flag of a kind without one', async () => {
   const world = await liveWorld([{}]);
   for (const [argv, message] of [
-    [['start', '--undefined', 'l1'], 'unknown option for start: --undefined'],
-    [['start', '--undefined=l1'], 'unknown option for start: --undefined=l1'],
-    [['start', '--live', 'l1'], 'unknown option for start: --live'],
-    [['doctor', '--undefined', 'l1'], 'unknown option for doctor: --undefined'],
-    [['doctor', '--live=l1'], 'unknown option for doctor: --live=l1'],
-    [['start', '--project', 'shop,ops', '--undefined', 'l1'], 'unknown option for start: --undefined'],
+    [['start', '--undefined', 'l1'], 'unknown option for start: "--undefined"'],
+    [['start', '--undefined=l1'], 'unknown option for start: "--undefined=l1"'],
+    [['start', '--live', 'l1'], 'unknown option for start: "--live"'],
+    [['doctor', '--undefined', 'l1'], 'unknown option for doctor: "--undefined"'],
+    [['doctor', '--live=l1'], 'unknown option for doctor: "--live=l1"'],
+    [['start', '--project', 'shop,ops', '--undefined', 'l1'], 'unknown option for start: "--undefined"'],
   ]) {
     const run = runMain(world, argv);
     assert.equal(await run.done, 2, argv.join(' '));
@@ -148,7 +148,7 @@ test('without a terminal, the message names the flags of the other kinds and non
   const world = await liveWorld([{}]);
   const proc = fakeProcess();
   assert.equal(await start({}, world.env, { process: proc }), 1);
-  assert.equal(proc.stderr.text, 'no targets selected: use --ssh, --kube, --local or --all when not running in a terminal\n');
+  assert.equal(proc.stderr.text, 'no targets chosen; without a terminal, use --ssh, --kube, --local or --all\n');
 });
 
 test('ksproxy check finds a target of a kind without a flag by the key of the kind', async () => {
@@ -162,7 +162,7 @@ test('ksproxy check finds a target of a kind without a flag by the key of the ki
   const refused = await check(['live', 'l1', 'write', 'x']);
   assert.equal(refused.code, 1);
   assert.match(refused.out, /^DENIED: not on the allowlist for this target/);
-  assert.deepEqual(await check(['live', 'nope', 'ping']), { code: 2, out: '', err: 'unknown live target "nope"; known: l1\n' });
+  assert.deepEqual(await check(['live', 'nope', 'ping']), { code: 2, out: '', err: 'unknown live target "nope"; known live targets: l1\n' });
   const byWord = await check(['live_call', 'l1', 'ping']);
   assert.equal(byWord.code, 2);
 });

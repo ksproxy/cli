@@ -25,7 +25,7 @@ test('a word that could be the name of an own kind is kept until the project is 
   assert.deepEqual(entriesOf('default/shop/shop-eu'), [{
     text: 'default/shop/shop-eu', project: null, kind: 'shop', name: 'shop-eu',
   }]);
-  assert.deepEqual(parseExpose(['default/targets']), { error: 'default/targets: targets is no kind of target' });
+  assert.deepEqual(parseExpose(['default/targets']), { error: 'default/targets: unknown kind: "targets"' });
 });
 
 test('an own kind and its targets are exposed as any other, and command does not hold them', () => {
@@ -42,11 +42,11 @@ test('an own kind and its targets are exposed as any other, and command does not
 });
 
 test('a word that is no kind of the project is named once the project is loaded', () => {
-  const problem = 'default/dns: dns is no kind of target';
+  const problem = 'default/dns: unknown kind: "dns"';
   assert.equal(exposeProblem(entriesOf('default/dns'), inventories()), problem);
   assert.equal(unknownKind(entriesOf('default', 'default/dns'), inventories()), problem);
   assert.equal(unknownKind(entriesOf('default', 'default/shop', 'nope/dns'), inventories()), null);
-  assert.equal(exposeProblem(entriesOf('default/shop/x'), inventories()), 'default/shop/x: the project default has no shop target x');
+  assert.equal(exposeProblem(entriesOf('default/shop/x'), inventories()), 'default/shop/x: project "default" has no shop target x');
 });
 
 test('expose gives such a word to the usage, and without one says it and gives 2', async () => {
@@ -60,7 +60,7 @@ test('expose gives such a word to the usage, and without one says it and gives 2
   });
   const given = [];
   assert.equal(await run({ usage: (message) => { given.push(message); return 7; } }), 7);
-  assert.deepEqual(given, ['default/dns: dns is no kind of target']);
+  assert.deepEqual(given, ['default/dns: unknown kind: "dns"']);
   assert.equal(await run({}), 2);
-  assert.deepEqual(said, ['default/dns: dns is no kind of target\n']);
+  assert.deepEqual(said, ['default/dns: unknown kind: "dns"\n']);
 });

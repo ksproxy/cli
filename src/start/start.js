@@ -148,7 +148,7 @@ function pickByName(label, names, list) {
   const known = list.map((t) => t.name);
   const unknown = names.find((n) => !known.includes(n));
   if (unknown !== undefined) {
-    return { error: `unknown ${label} target "${unknown}"; known ${label} targets: ${known.join(', ') || 'none'}` };
+    return { error: sayText('unknownKindTarget', { kind: label, name: unknown, known: known.join(', ') || 'none' }) };
   }
   return { list: list.filter((t) => names.includes(t.name)) };
 }
@@ -181,7 +181,7 @@ export function namesFlag(args, i, flags) {
   if (value === undefined) {
     at += 1;
     value = args[at];
-    if (value === undefined) return { error: `--${key} needs a comma-separated list of names` };
+    if (value === undefined) return { error: sayText('flagNeedsList', { flag: key }) };
   }
   return { key, names: value.split(',').map((n) => n.trim()).filter(Boolean), at };
 }
@@ -190,7 +190,7 @@ export function namesFlag(args, i, flags) {
 // order, that options has; else null.
 export function manyProjectsProblem(options, flags, count) {
   const given = count > 1 ? flags.find((flag) => (options[flag] ?? null) !== null) : undefined;
-  return given === undefined ? null : `--${given} names targets of one project; use it with a single --project`;
+  return given === undefined ? null : sayText('flagOfOneProject', { flag: given });
 }
 
 export async function chooseTargets(inventory, options, proc, pick) {
@@ -223,7 +223,7 @@ export async function chooseTargets(inventory, options, proc, pick) {
     // without a flag is named by none; then --portforward when the inventory has a port of the owner.
     const flags = flaggedKinds().filter((kind) => kind.brokered !== true || inventory[kind.key].length > 0).map((kind) => `--${kind.flag}`);
     if (owners.length > 0) flags.push(`--${FORWARD_KEY}`);
-    return { error: `no targets selected: use ${flags.join(', ')} or --all when not running in a terminal` };
+    return { error: sayText('noTargetsChosen', { flags: flags.join(', ') }) };
   }
 
   // One group per kind that has targets, and one for the ports of the owner, last, when the inventory has one: never

@@ -166,7 +166,7 @@ test('a kind of the owner from the inventory to the agent, the network, the log 
   assert.equal(await stop(served), 0);
   const unknown = await run(w, ['expose', 'default/dns', '--listen', `127.0.0.1:${w.port}`]);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.said, /default\/dns: dns is no kind of target/);
+  assert.match(unknown.said, /default\/dns: unknown kind: "dns"/);
 
   const reconnected = await run(w, ['reconnect', 'shop-eu']);
   assert.equal(reconnected.code, 0, reconnected.said);

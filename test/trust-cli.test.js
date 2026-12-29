@@ -62,7 +62,7 @@ test('log and check still refuse --extra-ca-file, as any flag they do not know',
   const { env } = world({ ssh: [{ name: 'web1', host: 'web1.example.com', allow: ['uptime'] }] });
   const log = await cli(['log', '--extra-ca-file', '/certs/proxy-root.pem'], env);
   assert.equal(log.code, 2);
-  assert.ok(log.err.startsWith('unknown option for log: --extra-ca-file\nUsage:'), log.err);
+  assert.ok(log.err.startsWith('unknown option for log: "--extra-ca-file"\nUsage:'), log.err);
   const check = await cli(['check', '--extra-ca-file', '/certs/proxy-root.pem', 'ssh', 'web1', 'uptime'], env);
   assert.equal(check.code, 2);
   assert.ok(check.err.startsWith('usage: ksproxy check [--project NAME] <'), check.err);

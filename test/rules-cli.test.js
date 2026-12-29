@@ -78,11 +78,11 @@ test('ksproxy check prints the regex rule that allowed a command, and warns firs
     const ok = await cli(['check', 'ssh', 'web1', 'uptime'], env);
     assert.equal(ok.code, 0);
     assert.equal(ok.stdout, 'ALLOWED by rule: regex(uptime)\n');
-    assert.equal(ok.stderr, `WARNING: ssh "web1": allow[1]: ${SLOW}\nWARNING: ssh "web1": allow[3]: ${SLOW}\n`);
+    assert.equal(ok.stderr, `WARN ssh "web1": allow[1]: ${SLOW}\nWARN ssh "web1": allow[3]: ${SLOW}\n`);
     const no = await cli(['check', 'ssh', 'web1', 'uptime', '-a'], env);
     assert.equal(no.code, 1);
     assert.match(no.stdout, /^DENIED: not on the allowlist for this target/);
-    assert.ok(no.stderr.startsWith('WARNING: ssh "web1": allow[1]: '));
+    assert.ok(no.stderr.startsWith('WARN ssh "web1": allow[1]: '));
     const kube = await cli(['check', 'kube', 'lab', 'get', 'nodes'], env);
     assert.equal(kube.code, 0);
     assert.equal(kube.stdout, 'ALLOWED by rule: regex(get (pods|nodes))\n');

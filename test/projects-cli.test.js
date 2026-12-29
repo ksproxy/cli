@@ -216,12 +216,12 @@ test('start and doctor with --all-projects: a wrong line of arguments is the usa
     [['start', '--kube=lab', '--all', '--all-projects'], ofOne('kube')],
     [['doctor', '--all-projects', '--local', 'infra'], ofOne('local')],
     [['doctor', '--all-projects', 'web1'], 'target names belong to one project; use them with a single --project'],
-    [['start', '--all-projects', 'web1'], 'unknown option for start: web1'],
+    [['start', '--all-projects', 'web1'], 'unknown option for start: "web1"'],
     [['start', '--all-projects', '--project', 'shop'], ALL_TOGETHER],
     [['doctor', '--project=shop', '--all-projects'], ALL_TOGETHER],
     [['start', '--all-projects', '--all-projects'], ALL_TWICE],
-    [['start', '--all-project', '--all'], 'unknown option for start: --all-project'],
-    [['doctor', '--all-projects=shop'], 'unknown option for doctor: --all-projects=shop'],
+    [['start', '--all-project', '--all'], 'unknown option for start: "--all-project"'],
+    [['doctor', '--all-projects=shop'], 'unknown option for doctor: "--all-projects=shop"'],
   ];
   for (const [args, message] of cases) {
     const r = await cli(args, env);
@@ -277,7 +277,7 @@ test('mcp without the flag serves one project as before, and ends the process it
 
 test('mcp refuses a word that starts with --all and is not the flag, with the flag or without it, and the flag beside --project', async () => {
   const { env } = world();
-  const near = (word) => `unknown option: ${word} (did you mean --all-projects?)`;
+  const near = (word) => `unknown option: "${word}"; did you mean --all-projects?`;
   for (const [args, message] of [
     [['--all-project'], near('--all-project')],
     [['--all'], near('--all')],
@@ -298,7 +298,7 @@ test('mcp refuses a word that starts with --all and is not the flag, with the fl
 
 test('start and doctor with --all-projects and no inventory file say so, exit 1; an old projects/default.json is none', async () => {
   const { env, cfg, st } = world();
-  const none = { code: 1, stdout: '', stderr: 'no inventory — run: ksproxy init\n' };
+  const none = { code: 1, stdout: '', stderr: 'no inventory; run ksproxy init to write one\n' };
   for (const args of EVERY) assert.deepEqual(await cli(args, env), none, args.join(' '));
   writeInventory(path.join(cfg, 'projects', 'default.json'), inventoryOf('old'));
   for (const args of EVERY) assert.deepEqual(await cli(args, env), none, args.join(' '));
@@ -341,7 +341,7 @@ test('init --project writes the sample into the project folder and says how to s
   const file = path.join(cfg, 'projects', 'shop.json');
   const first = await cli(['init', '--project', 'shop'], env);
   assert.equal(first.code, 0);
-  assert.equal(first.stdout, `wrote ${file} — edit it, then run: ksproxy start --project shop\n`);
+  assert.equal(first.stdout, `wrote "${file}"; edit it, then run: ksproxy start --project shop\n`);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), sampleInventory());
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.join(cfg, 'projects')).mode & 0o777, 0o700);
@@ -349,14 +349,14 @@ test('init --project writes the sample into the project folder and says how to s
   fs.writeFileSync(file, '{"ssh":[]}');
   const second = await cli(['init', '--project=shop'], env);
   assert.equal(second.code, 0);
-  assert.equal(second.stdout, `already exists: ${file}\n`);
+  assert.equal(second.stdout, `already exists: "${file}"\n`);
   assert.equal(fs.readFileSync(file, 'utf8'), '{"ssh":[]}');
 });
 
 test('init without a project still writes inventory.json', async () => {
   const { env, cfg } = world();
   const r = await cli(['init'], env);
-  assert.equal(r.stdout, `wrote ${path.join(cfg, 'inventory.json')} — edit it, then run: ksproxy start\n`);
+  assert.equal(r.stdout, `wrote "${path.join(cfg, 'inventory.json')}"; edit it, then run: ksproxy start\n`);
   assert.ok(!fs.existsSync(path.join(cfg, 'projects')));
 });
 
@@ -444,10 +444,10 @@ test('status without a session says how to start, for the default and for a proj
   const { env } = world();
   let r = await cli(['status'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'no session — run: ksproxy start\n');
+  assert.equal(r.stdout, 'no session is running; run ksproxy start to open one\n');
   r = await cli(['status', '--project', 'shop'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'no session — run: ksproxy start --project shop\n');
+  assert.equal(r.stdout, 'no session is running; run ksproxy start --project shop to open one\n');
 });
 
 test('status lists the default first, then each live project in name order', async () => {
@@ -529,7 +529,7 @@ test('status never follows a link under p, and a session file that is malformed 
     for (const name of ['linked', 'aa', 'bb', 'cc']) {
       r = await cli(['status', '--project', name], env);
       assert.equal(r.code, 1, name);
-      assert.equal(r.stdout, `no session — run: ksproxy start --project ${name}\n`, name);
+      assert.equal(r.stdout, `no session is running; run ksproxy start --project ${name} to open one\n`, name);
     }
   } finally {
     await new Promise((resolve) => { server.close(resolve); });
@@ -546,7 +546,7 @@ test('status --project shows that project only, under its header line', async ()
   assert.equal(r.stdout, `project shop: session pid ${process.pid}, started s\n  up    ssh   web2\n`);
   const none = await cli(['status', '--project', 'other'], env);
   assert.equal(none.code, 1);
-  assert.equal(none.stdout, 'no session — run: ksproxy start --project other\n');
+  assert.equal(none.stdout, 'no session is running; run ksproxy start --project other to open one\n');
 });
 
 async function mcpListTargets(env) {
@@ -593,7 +593,7 @@ test('an inherited project variable never chooses a project, for any command or 
     const fresh = world();
     fresh.env[PROJECT_KEY] = inherited;
     r = await cli(['init'], fresh.env);
-    assert.equal(r.stdout, `wrote ${path.join(fresh.cfg, 'inventory.json')} — edit it, then run: ksproxy start\n`, inherited);
+    assert.equal(r.stdout, `wrote "${path.join(fresh.cfg, 'inventory.json')}"; edit it, then run: ksproxy start\n`, inherited);
 
     const exits = [[['--help'], 0], [['-h'], 0], [[], 0], [['--version'], 0], [['frobnicate'], 2], [['log', '-n', '0'], 2], [['start', '--bogus'], 2]];
     for (const [args, code] of exits) {
@@ -624,7 +624,7 @@ test('an old project named default makes --project default a usage error, whiche
     const w = world();
     make(w);
     const path1 = where === 'cfg' ? path.join(w.cfg, 'projects', 'default.json') : path.join(w.st, 'p', 'default');
-    const message = `--project default now means inventory.json, but an old project named default is still here (${path1}); rename it, for example to default-old, and update its agent configs`;
+    const message = `--project default now means inventory.json, but an old project named "default" is still here: "${path1}"; rename it, for example to "default-old", and update your agent entries`;
     for (const args of [['status', '--project', 'default'], ['start', '--project=default,shop'], ['mcp', '--project', 'default'], ['check', '--project', 'default', 'ssh', 'web1', 'uptime']]) {
       const result = await cli(args, w.env);
       assert.equal(result.code, 2, args.join(' '));
@@ -649,7 +649,7 @@ test('the message names the file first when both an old file and an old folder e
   writeInventory(path.join(w.cfg, 'projects', 'default.json'), inventoryOf('old'));
   fs.mkdirSync(path.join(w.st, 'p', 'default'), { recursive: true });
   const { error } = takeProject(['--project', 'default'], { env: w.env });
-  assert.ok(error.includes(`(${path.join(w.cfg, 'projects', 'default.json')})`), error);
+  assert.ok(error.includes(`is still here: "${path.join(w.cfg, 'projects', 'default.json')}"`), error);
 });
 
 test('--project default still works without an old project of that name', async () => {

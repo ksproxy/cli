@@ -355,7 +355,7 @@ test('the capitals warning: a regex block rule with DELETE in capitals blocks no
   const code = await main(['check', 'pg', 'shop', 'DELETE FROM orders where id = 1'], world.env, { process: proc });
   assert.equal(code, 0);
   assert.equal(proc.stdout.text, 'ALLOWED by rule: delete from orders where id = *\n');
-  assert.equal(proc.stderr.text, [0, 1].map((n) => `WARNING: postgres "shop": block[${n}]: ${CAPITALS_WARNING}\n`).join(''));
+  assert.equal(proc.stderr.text, [0, 1].map((n) => `WARN postgres "shop": block[${n}]: ${CAPITALS_WARNING}\n`).join(''));
 });
 
 test('patternCapitals: a capital letter written outside a quoted part and outside a (?i: group, as a literal or in a class that leaves out its small letter', () => {
@@ -428,7 +428,7 @@ test('the warning for a name that starts with digits and letters: a regex block 
   const proc = fakeProcess();
   assert.equal(await main(['check', 'pg', 'shop', 'select 1'], world.env, { process: proc }), 0);
   assert.equal(proc.stdout.text, 'ALLOWED by rule: select ...\n');
-  assert.equal(proc.stderr.text, `WARNING: postgres "shop": block[0]: ${NUMBER_NAME_WARNING}\n`);
+  assert.equal(proc.stderr.text, `WARN postgres "shop": block[0]: ${NUMBER_NAME_WARNING}\n`);
 });
 
 test('patternNumberName: what the reader refuses as a number that touches a word, written as plain characters outside a quoted part', () => {

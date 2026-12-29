@@ -310,9 +310,9 @@ test('the command line: --view needs a terminal on standard error, and is an unk
   assert.equal(r.stderr, '--view needs a terminal\n');
   assert.equal(page.opened, 0);
   for (const [args, text] of [
-    [['start', '--all', '--view=yes'], 'unknown option for start: --view=yes'],
-    [['start', '--all', '--view='], 'unknown option for start: --view='],
-    [['doctor', '--all', '--view'], 'unknown option for doctor: --view'],
+    [['start', '--all', '--view=yes'], 'unknown option for start: "--view=yes"'],
+    [['start', '--all', '--view='], 'unknown option for start: "--view="'],
+    [['doctor', '--all', '--view'], 'unknown option for doctor: "--view"'],
   ]) {
     r = await cli(args, world.env, host);
     assert.equal(r.code, 2, args.join(' '));

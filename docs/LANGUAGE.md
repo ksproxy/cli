@@ -231,7 +231,7 @@ The summary of a session counts refused calls as `denied`: that word stays too.
 
 Many texts have a name in a list of `src/texts/`: those of the files that `test/texts.test.js` lists in `SURFACE`.
 Of the screen, those are the files of `src/start/screen/` but `term.js` and `history.js`, which hold no text that the screen shows: the reason its input closed, an error of the code and the id of an old row.
-The help page is a list of its own: `src/cli/cli.js` prints it, and holds errors that are not there yet.
+The help page is a list of its own, which `src/cli/cli.js` prints.
 
 | List | File | Holds |
 |---|---|---|
@@ -241,11 +241,12 @@ The help page is a list of its own: `src/cli/cli.js` prints it, and holds errors
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
+| `CLI_TEXTS` | `src/texts/cli.js` | the errors and outputs of `init`, `status`, `list`, `check`, `log`, `token`, `expose`, `mcp-template` and of the flags of commands |
 | `COMMANDS` | `src/web/page/commands.js` | the Commands screen of the web page; its sentences are a long text |
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-The words of each kind, its check in `ksproxy doctor` too, and of `ksproxy portforward` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors and outputs of `ksproxy secrets`, `portforward` and `reconnect` and the questions of which targets; the errors of an inventory, of its values and of its rules; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.

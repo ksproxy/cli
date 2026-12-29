@@ -136,7 +136,7 @@ test('ksproxy check echo says whether a command would be allowed', async () => {
   assert.match(refused.proc.stdout.text, /^DENIED: not on the allowlist for this target/);
   const unknown = runMain(world, ['check', 'echo', 'nope', 'say', 'hi']);
   assert.equal(await unknown.done, 2);
-  assert.match(unknown.proc.stderr.text, /^unknown echo target "nope"; known: x\n$/);
+  assert.match(unknown.proc.stderr.text, /^unknown echo target "nope"; known echo targets: x\n$/);
 });
 
 test('start --echo with a name that is not in the inventory is refused, and --all opens echo too', async () => {

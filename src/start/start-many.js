@@ -203,7 +203,7 @@ async function chooseAll(entries, options, proc, pick, label, leaveOut) {
     return { chosen };
   }
   const several = leaveOut !== null || entries.length > 1;
-  if (several && !proc.stdin.isTTY) return { error: 'several projects need --all when not running in a terminal' };
+  if (several && !proc.stdin.isTTY) return { error: sayText('severalNeedAll') };
   const chosen = [];
   for (const entry of entries) {
     const { project, inventory } = entry;

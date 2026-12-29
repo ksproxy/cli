@@ -4,6 +4,7 @@ import {
 import { NAME_RE } from '../inventory/checks.js';
 import { PROJECT_DEFAULT } from '../inventory/paths.js';
 import { clip } from '../cli/text.js';
+import { sayText } from '../texts/say.js';
 
 // The lines of the live log of ksproxy start and of ksproxy log, and of ksproxy doctor: the format, read once from the
 // owner's --log-format, and a printer that builds each line with it. A format is { json: true } or { parts }, a list of { text } and
@@ -12,7 +13,9 @@ import { clip } from '../cli/text.js';
 
 const FLAG = '--log-format';
 export const FIELDS = ['id', 'time', 'date', 'kind', 'project', 'target', 'name', 'status', 'duration', 'command'];
-const FIELD_LIST = `the fields are ${FIELDS.slice(0, -1).map((field) => `{${field}}`).join(', ')} and {${FIELDS.at(-1)}}`;
+const FIELD_LIST = sayText('formatFields', { list: FIELDS.slice(0, -1).map((field) => `{${field}}`).join(', '), last: `{${FIELDS.at(-1)}}` });
+// The two signs of a field, which a text of the list takes as values.
+const BRACES = { open: '{', close: '}' };
 // The width that a field is padded to when another field follows it; project, target and name get theirs from
 // setNames, and command is never padded. duration is set to the right.
 export const ID_WIDTH = 8;
@@ -41,7 +44,7 @@ function failed(text) {
 export function parseLogFormat(text) {
   if (text === 'json') return { format: { json: true } };
   const unsafe = [...text].find((ch) => sanitizeForTerminal(ch) !== ch);
-  if (unsafe !== undefined) return failed(`the pattern holds a sign that a terminal does not show as it is: ${sanitizeForTerminal(unsafe)}`);
+  if (unsafe !== undefined) return failed(sayText('formatUnsafeSign', { sign: sanitizeForTerminal(unsafe) }));
   const parts = [];
   let plain = '';
   let at = 0;
@@ -51,13 +54,13 @@ export function parseLogFormat(text) {
       plain += pair[0];
       at += 2;
     } else if (text[at] === '}') {
-      return failed(`the } at character ${at + 1} has no {; write }} for a brace`);
+      return failed(sayText('formatNoOpen', { at: at + 1, ...BRACES }));
     } else if (text[at] === '{') {
       const end = text.indexOf('}', at + 1);
       const open = text.indexOf('{', at + 1);
-      if (end === -1 || (open !== -1 && open < end)) return failed(`the { at character ${at + 1} has no }; write {{ for a brace`);
+      if (end === -1 || (open !== -1 && open < end)) return failed(sayText('formatNoClose', { at: at + 1, ...BRACES }));
       const field = text.slice(at + 1, end);
-      if (!FIELDS.includes(field)) return failed(`unknown field {${field}}; ${FIELD_LIST}`);
+      if (!FIELDS.includes(field)) return failed(sayText('formatUnknownField', { field: `{${field}}`, fields: FIELD_LIST }));
       if (plain !== '') parts.push({ text: plain });
       plain = '';
       parts.push({ field });
@@ -68,7 +71,7 @@ export function parseLogFormat(text) {
     }
   }
   if (plain !== '') parts.push({ text: plain });
-  if (!parts.some((part) => part.field !== undefined)) return failed(`the pattern has no field; ${FIELD_LIST}`);
+  if (!parts.some((part) => part.field !== undefined)) return failed(sayText('formatNoField', { fields: FIELD_LIST }));
   return { format: { parts } };
 }
 

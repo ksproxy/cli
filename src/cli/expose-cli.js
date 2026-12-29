@@ -26,23 +26,23 @@ import { sayText } from '../texts/say.js';
 // network. Its own texts are here, in one place.
 
 export const TEXTS = Object.freeze({
-  needsListen: 'expose needs --listen HOST:PORT',
-  needsWhat: 'expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev',
-  listAndFlag: (flag) => `a list and ${flag} cannot be given together`,
+  needsListen: sayText('exposeNeedsListen'),
+  needsWhat: sayText('exposeNeedsWhat'),
+  listAndFlag: (flag) => sayText('exposeListAndFlag', { flag }),
   nothingSelected: sayText('nothingChosen'),
-  noInventory: 'no inventory \u2014 run: ksproxy init',
-  nothing: 'no project has anything to open',
+  noInventory: sayText('noInventory'),
+  nothing: sayText('exposeNothingAnywhere'),
   counts: (name, text) => `${LISTEN}${name}: ${text}`,
-  notRunning: (name) => `${LISTEN}${name} is not running: its calls are refused until you start it`,
-  cannotListen: (message) => `${LISTEN}cannot listen: ${message}`,
-  crash: (message) => `${LISTEN}error: ${message}`,
+  notRunning: (name) => sayText('exposeNotRunning', { listen: LISTEN, name }),
+  cannotListen: (message) => sayText('exposeCannotListen', { listen: LISTEN, message }),
+  crash: (message) => sayText('exposeCrash', { listen: LISTEN, message }),
   // The two rows in the log of each project, which the terminal of its start shows.
-  exposed: (count, bound) => `${count} on ${bound}`,
-  unexposed: (bound) => `no longer exposed on ${bound}`,
+  exposed: (count, bound) => sayText('exposeOn', { count, bound }),
+  unexposed: (bound) => sayText('exposeNoLonger', { bound }),
 });
 
 const VALUE_FLAG = /^(--listen|--tls-cert|--tls-key)(?:=(.*))?$/;
-const VALUE_NEEDS = { '--listen': 'HOST:PORT', '--tls-cert': 'a file', '--tls-key': 'a file' };
+const VALUE_NEEDS = { '--listen': 'HOST:PORT', '--tls-cert': sayText('exposeFileValue'), '--tls-key': sayText('exposeFileValue') };
 
 // The words of expose, but for --project and --all-projects, which takeProject of src/cli/cli.js read: { plan: { words, all,
 // named, listen, newToken, tls } } or { error }. A word that does not start with a dash is part of the list. named holds
@@ -74,12 +74,12 @@ export function parseExposeArgs(args, count) {
         i += 1;
         value = args[i];
       }
-      if (value === undefined || value === '') return { error: `${flag} needs ${VALUE_NEEDS[flag]}` };
+      if (value === undefined || value === '') return { error: sayText('needsValue', { flag, what: VALUE_NEEDS[flag] }) };
       if (flag === '--listen') listen.push(value);
-      else if (files[flag] !== null) return { error: `${flag} given twice` };
+      else if (files[flag] !== null) return { error: sayText('givenTwice', { flag }) };
       else files[flag] = value;
     } else if (arg.startsWith('-')) {
-      return { error: `unknown option for expose: ${sanitizeForTerminal(arg)}` };
+      return { error: sayText('unknownOptionFor', { command: 'expose', option: sanitizeForTerminal(arg) }) };
     } else {
       words.push(arg);
     }
@@ -87,7 +87,7 @@ export function parseExposeArgs(args, count) {
   const many = manyProjectsProblem(named, flags, count);
   if (many !== null) return { error: many };
   const { '--tls-cert': cert, '--tls-key': key } = files;
-  if ((cert === null) !== (key === null)) return { error: '--tls-cert and --tls-key go together' };
+  if ((cert === null) !== (key === null)) return { error: sayText('exposeTlsTogether') };
   return {
     plan: {
       words, all, named: Object.keys(named).length > 0 ? named : null, listen, newToken, tls: cert === null ? null : { cert, key },
@@ -230,7 +230,7 @@ export async function exposeCommand(choice, plan, env, host) {
         ensureDir(logDir(own));
         appendAudit(auditLogPath(own), { event, message: message(targets.split(':')[0]) });
       } catch (err) {
-        complain(`ksproxy: could not write audit log: ${err.message}`);
+        complain(sayText('auditNotWritten', { message: err.message }));
       }
     }
   };

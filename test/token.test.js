@@ -321,7 +321,7 @@ test('expiryWarning in the last 30 days only, and not for a revoked or expired t
 test('ksproxy token prints the dates, never the token, and says when there is none', async () => {
   const { env, st } = world();
   let r = await cli(['token'], env);
-  assert.deepEqual(r, { code: 0, stdout: 'no token yet: run ksproxy expose to make one\n', stderr: '' });
+  assert.deepEqual(r, { code: 0, stdout: 'there is no token; run ksproxy expose to make one\n', stderr: '' });
   assert.ok(!fs.existsSync(path.join(st, 'listen')), 'nothing is made');
   const now = new Date();
   const token = newToken(env, now);
@@ -354,7 +354,7 @@ test('ksproxy token revoke: revoked, already, none, from any terminal', async ()
 test('ksproxy token and token revoke with a file that cannot be read say so and exit 1', async () => {
   const { env, file } = world();
   writeRecord(file, 'not json');
-  const text = `cannot read ${file}: no request is let in while it cannot be read; run expose with --new-token to replace it\n`;
+  const text = `cannot read "${file}": no request is let in while it cannot be read; run expose with --new-token to replace it\n`;
   for (const args of [['token'], ['token', 'revoke']]) {
     const r = await cli(args, env);
     assert.deepEqual(r, { code: 1, stdout: '', stderr: text }, args.join(' '));
@@ -404,10 +404,10 @@ test('init --project default writes inventory.json, never projects/default.json'
   const { env, cfg } = world();
   const r = await cli(['init', '--project', 'default'], env);
   assert.equal(r.code, 0);
-  assert.equal(r.stdout, `wrote ${path.join(cfg, 'inventory.json')} — edit it, then run: ksproxy start\n`);
+  assert.equal(r.stdout, `wrote "${path.join(cfg, 'inventory.json')}"; edit it, then run: ksproxy start\n`);
   assert.ok(!fs.existsSync(path.join(cfg, 'projects')));
   const again = await cli(['init', '--project=default'], env);
-  assert.equal(again.stdout, `already exists: ${path.join(cfg, 'inventory.json')}\n`);
+  assert.equal(again.stdout, `already exists: "${path.join(cfg, 'inventory.json')}"\n`);
 });
 
 test('check --project default reads inventory.json, and is refused while projects/default.json exists', async () => {
@@ -418,7 +418,7 @@ test('check --project default reads inventory.json, and is refused while project
   writeInventory(path.join(cfg, 'projects', 'default.json'), inventoryOf('other'));
   r = await cli(['check', '--project=default', 'ssh', 'other', 'uptime'], env);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /^--project default now means inventory.json, but an old project named default is still here/);
+  assert.match(r.stderr, /^--project default now means inventory.json, but an old project named "default" is still here/);
   fs.rmSync(path.join(cfg, 'projects', 'default.json'));
   fs.rmSync(path.join(cfg, 'inventory.json'));
   r = await cli(['check', '--project', 'default', 'ssh', 'web1', 'uptime'], env);
@@ -428,7 +428,7 @@ test('check --project default reads inventory.json, and is refused while project
 test('status --project default is status without a project: every live session', async () => {
   const { env, st } = world();
   let r = await cli(['status', '--project', 'default'], env);
-  assert.deepEqual(r, { code: 1, stdout: 'no session — run: ksproxy start\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'no session is running; run ksproxy start to open one\n', stderr: '' });
   const live = (dir, startedAt, name) => {
     const sockets = path.join(path.dirname(dir), 's');
     writeSession(dir, {

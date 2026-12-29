@@ -179,10 +179,10 @@ export function revokeToken(env, now = new Date()) {
 export function tokenLines(record, now = new Date()) {
   const expired = now.getTime() >= Date.parse(record.expires);
   return [
-    `created ${dayOf(record.created)}`,
+    sayText('tokenCreated', { day: dayOf(record.created) }),
     `${expired ? 'expired' : 'expires'} ${dayOf(record.expires)}`,
-    `revoked ${record.revoked === null ? 'no' : dayOf(record.revoked)}`,
-    record.lastUsed === null ? 'last used never' : `last used ${dayOf(record.lastUsed)} from ${record.lastAddress}`,
+    sayText('tokenRevokedOn', { day: record.revoked === null ? 'no' : dayOf(record.revoked) }),
+    record.lastUsed === null ? sayText('tokenNeverUsed') : sayText('tokenLastUsed', { day: dayOf(record.lastUsed), address: record.lastAddress }),
   ];
 }
 

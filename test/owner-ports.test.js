@@ -183,9 +183,9 @@ test('--portforward refuses a name that is not in the section, and one of an ent
 test('without a terminal the text names --portforward when the inventory has an entry with localPort, and only then', async () => {
   const noTerminal = { stdin: { isTTY: false } };
   const withPorts = await chooseTargets(inventory, {}, noTerminal, null);
-  assert.equal(withPorts.error, 'no targets selected: use --ssh, --kube, --local, --pg, --portforward or --all when not running in a terminal');
+  assert.equal(withPorts.error, 'no targets chosen; without a terminal, use --ssh, --kube, --local, --pg, --portforward or --all');
   const without = await chooseTargets(validateInventory({ ...ssh(PLAIN), postgres: [{ ...PG, portforward: 'billing-pg' }] }), {}, noTerminal, null);
-  assert.equal(without.error, 'no targets selected: use --ssh, --kube, --local, --pg or --all when not running in a terminal');
+  assert.equal(without.error, 'no targets chosen; without a terminal, use --ssh, --kube, --local, --pg or --all');
 });
 
 test('listenOwner: 127.0.0.1 at its port, at most max connections, a connect that throws closes the connection, each end is told', async (t) => {

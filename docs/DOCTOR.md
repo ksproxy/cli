@@ -75,7 +75,7 @@ ALLOWED by rule: ls
 | `NAME...` | Target names as plain words: `ksproxy doctor web1 shop-db`. A name means one target; the same name in two projects is told apart by `--project`. |
 
 > [!NOTE]
-> Doctor has no flag of its own. It checks no port for yourself, so `--portforward` is a usage error: `unknown option for doctor: --portforward`. `--log-format` is refused the same way.
+> Doctor has no flag of its own. It checks no port for yourself, so `--portforward` is a usage error: `unknown option for doctor: "--portforward"`. `--log-format` is refused the same way.
 
 ```
 ksproxy doctor --project shop,ops
@@ -88,7 +88,7 @@ ksproxy doctor --ssh web1 --extra-ca-file ~/certs/proxy-root.pem
 
 ```text
 $ ksproxy doctor --portforward x
-unknown option for doctor: --portforward
+unknown option for doctor: "--portforward"
 $ ksproxy doctor --project a --all-projects
 --all-projects and --project cannot be given together
 ```
@@ -99,7 +99,7 @@ The options of the network are those of [`ksproxy expose`](NETWORK-ACCESS.md) no
 
 ```text
 $ ksproxy doctor --listen 127.0.0.1:7443
-doctor has no --listen any more: run "ksproxy expose --all --listen HOST:PORT" beside ksproxy start
+doctor has no --listen any more; beside ksproxy start, run: ksproxy expose --all --listen HOST:PORT
 ```
 
 A name that is not in the inventory:

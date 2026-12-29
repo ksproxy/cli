@@ -108,9 +108,9 @@ Every entry starts with a project. `default` is the default project.
 
 A name that matches nothing is an error, and nothing is served:
 
-- `default/ssh/dve: the project default has no ssh target dve`
-- `prod: there is no project prod`
-- `default/shh/dev: shh is no kind of target`
+- `default/ssh/dve: project "default" has no ssh target dve`
+- `prod: project "prod" not found`
+- `default/shh/dev: unknown kind: "shh"`
 - With the flags of `start`, the text of `start`: `unknown ssh target "dve"; known ssh targets: dev, web1`
 
 <details>
@@ -173,7 +173,7 @@ ksproxy token revoke
 
 - Output is a file or a pipe and a new token is needed: `expose` ends before it listens and says `a new token is shown only on a terminal`.
 - A typed `new-token` then prints `[listen] a new token is shown only on a terminal`.
-- The token file cannot be read: `expose` ends with `cannot read FILE`. Run it with `--new-token` to replace the file.
+- The token file cannot be read: `expose` ends with `cannot read "FILE"`. Run it with `--new-token` to replace the file.
 
 </details>
 
@@ -195,8 +195,8 @@ ksproxy expose staging --listen 192.0.2.20:7443 --tls-cert cert.pem --tls-key <(
 <details>
 <summary>TLS messages</summary>
 
-- A folder, a named pipe made with `mkfifo` or a device is refused at once with `--tls-cert: cannot read FILE: is not a regular file` (or `--tls-key: ...`), and a larger file with `: is larger than 4 MiB`.
-- A file that cannot be read for another reason, such as a missing file: `--tls-cert: cannot read FILE`.
+- A folder, a named pipe made with `mkfifo` or a device is refused at once with `--tls-cert: cannot read "FILE": is not a regular file` (or `--tls-key: ...`), and a larger file with `: is larger than 4 MiB`.
+- A file that cannot be read for another reason, such as a missing file: `--tls-cert: cannot read "FILE"`.
 - A pair that does not belong together is refused with `--tls-cert and --tls-key cannot be used together: MESSAGE`.
 
 </details>

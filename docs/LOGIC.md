@@ -31,6 +31,7 @@ How to read the diagrams:
 - [src/rules/rules-id.js](#srcrulesrules-idjs)
 - [src/rules/rules-history.js](#srcrulesrules-historyjs)
 - [src/rules/rule-tester.js](#srcrulesrule-testerjs)
+- [src/texts/cli.js](#srctextsclijs)
 - [src/texts/doctor.js](#srctextsdoctorjs)
 - [src/texts/help.js](#srctextshelpjs)
 - [src/texts/say.js](#srctextssayjs)
@@ -2538,6 +2539,18 @@ flowchart TD
     T6 -->|"yes"| T8["decideNow inside marked, verdictOf, ruleAtOf, ruleTextOf, cleanReason, placesOf"]
 ```
 
+## src/texts/cli.js
+
+The errors and outputs of the commands, in the frozen list `CLI_TEXTS`: what `src/cli/cli.js`, `ksproxy expose` (`src/cli/expose-cli.js`, `src/server/expose.js`, `src/server/listener-lines.js`), `ksproxy token`, `--log-format` and the target flags of `start` print. A brace that a text shows, such as that of a `--log-format` field, is a value of the call.
+
+```mermaid
+flowchart LR
+    S["CLI_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> C["the usage errors and outputs of src/cli/cli.js"]
+    T --> E["expose: its command line, its list and its start"]
+    T --> O["token lines, --log-format errors, target flags of start"]
+```
+
 ## src/texts/doctor.js
 
 The texts of `ksproxy doctor`, in the frozen list `DOCTOR_TEXTS`: its rows and the results of the checks of `src/kinds/engines/doctor.js`, which the trial of `start` gives too. The words of a kind's own check stay in the file of the kind. The last line stands in `FIXED_TEXTS` of `src/texts/status.js`.
@@ -2562,7 +2575,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js` and `src/texts/help.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js` and `src/texts/cli.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -3653,7 +3666,7 @@ flowchart TD
     J4 --> J5{"the folder projects/ could not be read?"}
     J5 -->|"yes"| J6["print on stderr: cannot read FOLDER: and the error, code 1, also when inventory.json exists"]
     J5 -->|"no"| J7{"no name at all?"}
-    J7 -->|"yes"| J8["print on stderr NO_INVENTORY: no inventory, a dash, run: ksproxy init, code 1"]
+    J7 -->|"yes"| J8["print on stderr NO_INVENTORY: no inventory; run ksproxy init to write one, code 1"]
     J7 -->|"no"| J9{"the default is one of them, as inventory.json exists, and oldDefaultRefusal gives a text?"}
     J9 -->|"yes"| J10["usageError of that text, the one of --project default, code 2"]
     J9 -->|"no"| J11["OK: the projects, null for the default first, and everyProject true.<br/>projects/default.json is never one of them"]
@@ -3672,7 +3685,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A1["mcp with the arguments left and the project environment"] --> A2{"a word that starts with --all is left: not the flag, which takeProject took?"}
-    A2 -->|"yes, with the flag or without it"| A3["usageError: unknown option: WORD (did you mean --all-projects?), 2"]
+    A2 -->|"yes, with the flag or without it"| A3["usageError: unknown option: WORD quoted; did you mean --all-projects?, 2"]
     A2 -->|"no"| A4{"--all-projects given?"}
     A4 -->|"no"| A5["serve on stdin and stdout with the project environment, with the signals of the process, until the input ends,<br/>the client is gone or a signal comes: its exit code"]
     A4 -->|"yes"| A6["serveAll on stdin and stdout, with the signals of the process, until the input ends, the client is gone or a signal comes: its exit code"]
@@ -3758,7 +3771,7 @@ flowchart TD
     P4 --> P5{"no value or an empty one?"}
     P5 -->|"yes"| E2["ERROR: --project needs a project name"]
     P5 -->|"no"| P6{"the value split on commas gives more than one name, and list is false: not start, doctor, portforward or expose?"}
-    P6 -->|"yes"| E4["ERROR: a list of projects works only with start, the text of every command but start, doctor, portforward and expose"]
+    P6 -->|"yes"| E4["ERROR: a list of projects works only with start, doctor, portforward and expose, for every command but start, doctor, portforward and expose"]
     P6 -->|"no"| P7{"every name matches PROJECT_RE?"}
     P7 -->|"no"| E3["ERROR: the PROJECT_RULE text, also for an empty name"]
     P7 -->|"yes"| P8{"a name twice?"}
@@ -3942,7 +3955,7 @@ flowchart TD
     K8 -->|"revoked"| K9["OK: print the token is revoked and NEW_TOKEN_HINT, 0"]
     K8 -->|"already"| K10["OK: print the token was already revoked and NEW_TOKEN_HINT, 0, the first date stays"]
     K8 -->|"none, from revokeToken"| K11["OK: print there is no token, 0, nothing is made"]
-    K8 -->|"none, from tokenState"| K12["OK: print no token yet: run ksproxy expose to make one, 0, nothing is made"]
+    K8 -->|"none, from tokenState"| K12["OK: print there is no token; run ksproxy expose to make one, 0, nothing is made"]
     K8 -->|"ok, revoked or expired"| K13["OK: print the lines of tokenLines, 0, never the token"]
 ```
 
@@ -3965,7 +3978,7 @@ flowchart TD
     S11 --> S12
     S12 -->|"yes"| S8
     S12 -->|"no"| S6{"none kept?"}
-    S6 -->|"yes"| S7["print on stdout: no session, a dash, run: and startCommand, which names the project when there is one, 1"]
+    S6 -->|"yes"| S7["print on stdout: no session is running; run startCommand to open one, which names the project when there is one, 1"]
     S6 -->|"no"| S13["print the lines of each kept session, in order"]
     S13 --> S14["then print listenerLines, in src/server/listen-status.js: nothing when no live listener is recorded"]
     S14 --> S15{"every target of every kept session up?"}
@@ -4022,7 +4035,7 @@ The header is `session pid N, started T` for the default and `project NAME: sess
 ```mermaid
 flowchart TD
     LS1["list of what takeProject gave with named, the environment without a project and the writers"] --> LS2{"a word in rest that starts with a dash?"}
-    LS2 -->|"yes"| LS3["usage error, 2: unknown option: WORD"]
+    LS2 -->|"yes"| LS3["usage error, 2: unknown option: WORD quoted"]
     LS2 -->|"no"| LS4{"more than one word?"}
     LS4 -->|"yes"| LS5["usage error, 2: list takes at most one kind"]
     LS4 -->|"no"| LS6["the kind of the word by kindByKey or kindByCliName; a word of no kind of ksproxy may be a kind of an inventory"]
@@ -4030,7 +4043,7 @@ flowchart TD
     LS8 -->|"yes"| LS9["the one project: NAME, or the default inventory"]
     LS8 -->|"no"| LS10["projectFileNames of the environment, in src/inventory/projects.js, and the default inventory first when inventory.json exists"]
     LS10 --> LS11{"no project at all and no problem with the folder?"}
-    LS11 -->|"yes"| LS12["a word of no kind of ksproxy: usage error, 2: unknown kind: WORD<br/>else print on stderr: no inventory, a dash, run: ksproxy init, 1"]
+    LS11 -->|"yes"| LS12["a word of no kind of ksproxy: usage error, 2: unknown kind: WORD quoted<br/>else print on stderr: no inventory; run ksproxy init to write one, 1"]
     LS11 -->|"no"| LS13{"the folder could not be read?"}
     LS13 -->|"yes"| LS14["print on stderr: cannot read FOLDER: and the error, the exit code will be 1"]
     LS13 -->|"no"| LS15["continues in: list, the projects"]
@@ -4047,7 +4060,7 @@ flowchart TD
     LP4 --> LP5
     LP5 -->|"yes"| LP1
     LP5 -->|"no"| LP9{"a word that no inventory has as a kind, and nothing failed?"}
-    LP9 -->|"yes"| LP10["usage error, 2: unknown kind: WORD"]
+    LP9 -->|"yes"| LP10["usage error, 2: unknown kind: WORD quoted"]
     LP9 -->|"no"| LP6{"a kind was asked for, no project gave a line and nothing failed?"}
     LP6 -->|"yes"| LP7["print no KIND targets, with the key of the kind"]
     LP6 -->|"no"| LP8["OK: 1 when anything failed, else 0"]
@@ -4106,9 +4119,9 @@ flowchart TD
     C8 -->|"no"| C9["print unknown KIND target NAME and known: the names joined by comma and space, or none when the kind has no targets, 2"]
     C8 -->|"yes"| W1["targetWarnings of the kind and the target, in the src/inventory/checks.js section: ruleWarnings of the kind when it has it, else allowWarnings of its allow list"]
     W1 --> W2{"a rule at index N has a warning?"}
-    W2 -->|"yes"| W3["print on stderr, one line per such rule: WARNING: KEY 'NAME': allow[N]: the warning, as in start"]
+    W2 -->|"yes"| W3["print on stderr, one line per such rule: WARN KEY 'NAME': allow[N]: the warning, as in start"]
     W2 -->|"no"| W4
-    W3 --> W4["forwardWarnings of the inventory, one line each on stderr: WARNING: and the text"]
+    W3 --> W4["forwardWarnings of the inventory, one line each on stderr: WARN and the text"]
     W4 --> C10["see check, the verdict"]
 ```
 
@@ -4675,13 +4688,13 @@ flowchart TD
     E2 --> E3{"the project matches PROJECT_RE, the others NAME_RE?"}
     E3 -->|"no, also an empty part or another star"| E4["error: TEXT: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME"]
     E3 -->|"yes"| E5{"keyOfWord of a second part finds nothing: no key and no flag of a kind,<br/>and not the shape of the name of an own kind, ownNameOfTool?"}
-    E5 -->|"yes"| E6["error of noKind: TEXT: WORD is no kind of target"]
+    E5 -->|"yes"| E6["error of noKind: TEXT: unknown kind: WORD quoted"]
     E5 -->|"no"| E7["entry: text, project, null for default, kind as its key or null, name or null"]
     E4 --> P3["the first error is the answer"]
     E6 --> P3
     E7 --> P4["kept unless an entry with the same project, kind and name is there"]
     P4 --> P5{"any entry?"}
-    P5 -->|"no"| P6["error: nothing is named"]
+    P5 -->|"no"| P6["error: nothing is named; then the form"]
     P5 -->|"yes"| P7["OK: entries, in the order given"]
 ```
 
@@ -4692,12 +4705,12 @@ flowchart TD
     X1["exposeProblem of the entries and the inventories, a Map from project to inventory"] --> X2{"next entry?"}
     X2 -->|"no more"| X3["null"]
     X2 -->|"yes"| X4{"its project in the Map?"}
-    X4 -->|"no"| X5["TEXT: there is no project PROJECT"]
+    X4 -->|"no"| X5["TEXT: project PROJECT quoted, not found"]
     X4 -->|"yes"| X8{"lacksKind: the entry names a kind that its project does not have?"}
-    X8 -->|"yes"| X9["noKind: TEXT: WORD is no kind of target"]
+    X8 -->|"yes"| X9["noKind: TEXT: unknown kind: WORD quoted"]
     X8 -->|"no"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
     X6 -->|"yes"| X2
-    X6 -->|"no"| X7["TEXT: the project PROJECT has no KIND target NAME, less the parts that the entry does not have"]
+    X6 -->|"no"| X7["TEXT: project PROJECT quoted, has no KIND target NAME, less the parts that the entry does not have"]
 ```
 
 A word that could be the name of an own kind is kept by `parseExpose`, which reads no file. `lacksKind` then says whether the project has that kind, and `unknownKind` gives the text of the first entry whose project has not, or null. `targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of `kindsOf` the inventory, its own kinds included. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
@@ -6155,7 +6168,7 @@ The real messages put a colon after the field (`WHERE: programs: ...`, `WHERE: p
 
 ### ruleWarnings
 
-What `ksproxy start` prints as a `WARN` line before the target opens, and `ksproxy check` as `WARNING: local "NAME": ...` before its answer.
+What `ksproxy start` prints as a `WARN` line before the target opens, and `ksproxy check` as `WARN local "NAME": ...` before its answer.
 
 ```mermaid
 flowchart TD
@@ -9952,7 +9965,7 @@ flowchart TD
     F3 -->|"no"| F5["the pool is every live session"]
     F4 --> F6{"the pool is empty?"}
     F5 --> F6
-    F6 -->|"yes"| F7["PROBLEM: no session, a dash, run: ksproxy start, with --project NAME for a project, as ksproxy status says"]
+    F6 -->|"yes"| F7["PROBLEM: no session, a dash, run: ksproxy start, with --project NAME for a project"]
     F6 -->|"no"| F8["the holders are the sessions of the pool for which selects is true"]
     F8 --> F9{"how many holders?"}
     F9 -->|"more than one"| F10["PROBLEM: NAME is in more than one running project, the names in the order of the pool with default for the default one, add --project NAME"]
@@ -12184,7 +12197,7 @@ flowchart TD
     C6 -->|"yes"| C7["ERROR: unknown LABEL target NAME, with the known LABEL targets or none, the first such kind wins,<br/>the ports of the owner last: for an entry without localPort, portforward NAME has no localPort, so it opens with the target that uses it"]
     C6 -->|"no"| C8["OK: the named targets, in inventory order, and the named ports of the owner"]
     C4 -->|"no"| C9{"stdin is a terminal?"}
-    C9 -->|"no"| C10["ERROR: no targets selected: use FLAGS or --all when not running in a terminal, FLAGS the flag of each kind of flaggedKinds<br/>in list order that is not brokered or has a target in the inventory, then --portforward when an entry has a localPort,<br/>joined by commas, a kind without a flag named by none"]
+    C9 -->|"no"| C10["ERROR: no targets chosen; without a terminal, use FLAGS or --all, FLAGS the flag of each kind of flaggedKinds<br/>in list order that is not brokered or has a target in the inventory, then --portforward when an entry has a localPort,<br/>joined by commas, a kind without a flag named by none"]
     C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
     C11 --> C12{"how many such kinds?"}
     C12 -->|"none"| C20
@@ -12832,7 +12845,7 @@ flowchart TD
     C4 -->|"no"| C5["next project, in the order given"]
     C5 --> C6["chooseTargets of src/start/start.js with its inventory and the real process,<br/>through pick with the title after PREFIX, such as [shop] Which kinds of proxy?, noting a picker that was cancelled"]
     C6 --> C7{"an error? Only one project gets here without a terminal"}
-    C7 -->|"yes"| X2["ERROR: its text, no targets selected: use FLAGS or --all when not running in a terminal"]
+    C7 -->|"yes"| X2["ERROR: its text, no targets chosen; without a terminal, use FLAGS or --all"]
     C7 -->|"no"| C9{"a name in some kind?"}
     C9 -->|"yes"| C8["the names picked, by kind key and by FORWARD_KEY for the ports of the owner, become named in the options of that project, which reaches a kind without a flag too.<br/>names: chosenNames of the project and the targets picked"]
     C9 -->|"no"| C12{"a list, or the picker was cancelled?"}
@@ -12969,9 +12982,9 @@ flowchart TD
     L7 -->|"yes"| X3["ERROR: another ksproxy expose is listening, pid N"]
     L7 -->|"no"| L11["tokenProblem: tokenState of env at now"]
     L11 --> L8{"no --new-token, and the state is unreadable?"}
-    L8 -->|"yes"| X4["ERROR: cannot read FILE: run expose with --new-token to replace it"]
+    L8 -->|"yes"| X4["ERROR: cannot read FILE quoted; run expose with --new-token to replace it"]
     L8 -->|"no"| L12{"a new token would be made, --new-token or a state that is not ok,<br/>and terminal is false: stdout is a file or a pipe?"}
-    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal: run this expose once with its output on a terminal"]
+    L12 -->|"yes"| X6["ERROR: a new token is shown only on a terminal; run this expose once with its output on a terminal"]
     L12 -->|"no"| L9["OK: the addresses and tls"]
 ```
 

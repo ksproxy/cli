@@ -150,14 +150,14 @@ test('expose: what it needs, and each word that cannot be read, before anything 
   assert.deepEqual(await plain([]), { code: 1, line: 'expose needs --listen HOST:PORT', usage: false });
   assert.deepEqual(await plain(listen), { code: 1, line: 'expose needs --all, a flag such as --ssh dev, or a list such as default/ssh/dev', usage: false });
   assert.deepEqual(await plain(['--all', 'staging', ...listen]), { code: 2, line: 'a list and --all cannot be given together', usage: true });
-  assert.deepEqual(await plain(['staging/dns', ...listen]), { code: 2, line: 'staging/dns: dns is no kind of target', usage: true });
-  assert.deepEqual(await plain(['--view', ...listen]), { code: 2, line: 'unknown option for expose: --view', usage: true });
+  assert.deepEqual(await plain(['staging/dns', ...listen]), { code: 2, line: 'staging/dns: unknown kind: "dns"', usage: true });
+  assert.deepEqual(await plain(['--view', ...listen]), { code: 2, line: 'unknown option for expose: "--view"', usage: true });
   assert.deepEqual(await plain(['--all', '--listen']), { code: 2, line: '--listen needs HOST:PORT', usage: true });
   assert.deepEqual(await plain(['--all', '--listen=', '--new-token']), { code: 2, line: '--listen needs HOST:PORT', usage: true });
   assert.deepEqual(await plain(['--all', ...listen, '--tls-cert', 'c']), { code: 2, line: '--tls-cert and --tls-key go together', usage: true });
   assert.deepEqual(await plain(['--all', ...listen, '--tls-key=a', '--tls-key=b']), { code: 2, line: '--tls-key given twice', usage: true });
-  assert.deepEqual(await plain(['nope', ...listen]), { code: 1, line: 'nope: there is no project nope', usage: false });
-  assert.deepEqual(await plain(['staging/local', ...listen]), { code: 1, line: 'staging/local: the project staging has no local target', usage: false });
+  assert.deepEqual(await plain(['nope', ...listen]), { code: 1, line: 'nope: project "nope" not found', usage: false });
+  assert.deepEqual(await plain(['staging/local', ...listen]), { code: 1, line: 'staging/local: project "staging" has no local target', usage: false });
   assert.deepEqual(await plain(['--all', '--listen=web1:1']), {
     code: 1, line: '--listen: HOST must be an IP address, IPv6 in brackets; a name is not accepted', usage: false,
   });
@@ -177,12 +177,12 @@ test('expose: an inventory that does not load, no inventory at all, nothing to s
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'projects'), { recursive: true });
   fs.writeFileSync(path.join(w.env[CONFIG_KEY], 'inventory.json'), '{}');
   assert.deepEqual(await refusedRun(w, ['expose', '--all-projects', '--all', ...listen]), { code: 1, out: '', err: 'no project has anything to open\n' });
-  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: 'default: the project default has no target\n' });
+  assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: 'default: project "default" has no target\n' });
   writeInventory(w, 'default', { ssh: [sshTarget('web1')] });
   for (const words of [['--all-projects', '--all'], ['--project', 'default', '--all'], ['--project=default', '--ssh', 'web1'], ['default/ssh']]) {
     const { code, err } = await refusedRun(w, ['expose', ...words, ...listen]);
     assert.equal(code, 2);
-    assert.match(err, /an old project named default is still here/);
+    assert.match(err, /an old project named "default" is still here/);
   }
   fs.chmodSync(path.join(w.env[CONFIG_KEY], 'projects'), 0o000);
   for (const words of [['--all'], ['--all-projects', '--all']]) {
@@ -196,7 +196,7 @@ test('expose: an inventory that does not load, no inventory at all, nothing to s
   assert.match((await refusedRun(w, ['expose', 'default', ...listen])).err, /^\[default\] /);
   fs.writeFileSync(sample, good);
   fs.rmSync(path.join(w.env[CONFIG_KEY], 'inventory.json'));
-  assert.deepEqual(await refusedRun(w, ['expose', '--all-projects', '--all', ...listen]), { code: 1, out: '', err: 'no inventory — run: ksproxy init\n' });
+  assert.deepEqual(await refusedRun(w, ['expose', '--all-projects', '--all', ...listen]), { code: 1, out: '', err: 'no inventory; run ksproxy init to write one\n' });
   assert.deepEqual(await refusedRun(w, ['expose', '--all', ...listen]), { code: 1, out: '', err: `inventory not found: ${sample}; run: ksproxy init\n` });
 });
 
@@ -264,7 +264,7 @@ test('a token that is there: its dates and the addresses; --new-token and a type
     return proc;
   };
   assert.match((await refusedRun(w, ['expose', '--all', '--listen', `127.0.0.1:${w.port}`], piped())).err,
-    /^a new token is shown only on a terminal: run this expose once with its output on a terminal\n$/);
+    /^a new token is shown only on a terminal; run this expose once with its output on a terminal\n$/);
   const first = await exposeOf(w, ['staging']);
   assert.equal(await stop(first), 0);
 
@@ -464,8 +464,8 @@ test('each check before it listens: the first failure is printed, exit 1, and th
   };
   const listen = ['--listen', at];
   await check([...listen, '--listen', '192.0.2.10:7443'], '--listen: 192.0.2.10 is not a loopback or private address of this machine');
-  await check([...listen, '--tls-cert', `${cert}x`, '--tls-key', cert], `--tls-cert: cannot read ${cert}x`);
-  await check([...listen, '--tls-cert', cert, '--tls-key', `${cert}y`], `--tls-key: cannot read ${cert}y`);
+  await check([...listen, '--tls-cert', `${cert}x`, '--tls-key', cert], `--tls-cert: cannot read "${cert}x"`);
+  await check([...listen, '--tls-cert', cert, '--tls-key', `${cert}y`], `--tls-key: cannot read "${cert}y"`);
   await check([...listen, '--tls-cert', cert, '--tls-key', cert], /^--tls-cert and --tls-key cannot be used together: .*\n$/);
   // Another live listener: refused also with --new-token, so its token stays as it is.
   fs.writeFileSync(listenPath(w.env), JSON.stringify({ version: 1, pid: process.ppid }));
@@ -475,9 +475,9 @@ test('each check before it listens: the first failure is printed, exit 1, and th
   fs.rmSync(listenPath(w.env));
   assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText);
   fs.writeFileSync(tokenPath(w.env), 'not a token file');
-  await check(listen, `cannot read ${tokenPath(w.env)}: run expose with --new-token to replace it`);
+  await check(listen, `cannot read "${tokenPath(w.env)}"; run expose with --new-token to replace it`);
   const piped = () => Object.assign(fakeProcess(), { exit: () => {} });
-  await check([...listen, '--new-token'], 'a new token is shown only on a terminal: run this expose once with its output on a terminal', piped());
+  await check([...listen, '--new-token'], 'a new token is shown only on a terminal; run this expose once with its output on a terminal', piped());
   // An unreadable token is replaced with --new-token.
   const served = await exposeOf(w, ['staging', '--new-token']);
   assert.ok(served.token);
@@ -535,7 +535,7 @@ test('expose: the flags of start that are not enough, or that do not go together
     [['--project', 'staging', '--all-projects'], '--all-projects and --project cannot be given together'],
     [['--all-projects', '--all-projects'], '--all-projects given twice'],
     [['--project', 'staging', '--project=staging'], '--project given twice'],
-    [['--project', 'staging,staging', '--all'], '--project names staging twice'],
+    [['--project', 'staging,staging', '--all'], '--project names "staging" twice'],
     [['--project', 'Shop', '--all'], '--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit'],
     [['--all', '--project='], '--project needs a project name'],
   ];
@@ -543,7 +543,7 @@ test('expose: the flags of start that are not enough, or that do not go together
   const last = await refusedRun(w, ['expose', ...LISTEN_AT, '--ssh']);
   assert.deepEqual([last.code, last.err.split('\n')[0]], [2, '--ssh needs a comma-separated list of names']);
   for (const flag of ['--portforward', '--extra-ca-file', '-i', '--view', '-v', '--log-format', '--interactive', '--verbose', '--sqlite', '--mcp']) {
-    assert.deepEqual(await refusal(w, ['--all', flag]), [2, `unknown option for expose: ${flag}`, true], flag);
+    assert.deepEqual(await refusal(w, ['--all', flag]), [2, `unknown option for expose: "${flag}"`, true], flag);
   }
   assert.equal(fs.existsSync(listenPath(w.env)), false);
 });
@@ -570,7 +570,7 @@ test('expose: a target or a project that does not exist is said as start says it
   assert.deepEqual(await both(['--project', 'nope', '--ssh', 'web1']), gone);
   assert.deepEqual(await both(['--project', 'staging,nope', '--all']), gone);
   writeInventory(w, 'empty', {});
-  assert.deepEqual(await said(['expose', '--project', 'empty', '--all', ...LISTEN_AT]), [1, 'empty: the project empty has no target\n']);
+  assert.deepEqual(await said(['expose', '--project', 'empty', '--all', ...LISTEN_AT]), [1, 'empty: project "empty" has no target\n']);
   assert.equal(fs.existsSync(listenPath(w.env)), false);
 });
 
@@ -632,7 +632,7 @@ test('expose --project a,b --all leaves out the projects without a target, and s
   writeInventory(w, 'ports', ports);
   writeInventory(w, 'empty', {});
   const refused = await refusedRun(w, ['expose', '--project', 'ports,empty', '--all', ...LISTEN_AT]);
-  assert.deepEqual([refused.code, refused.err], [1, 'ports: the project ports has no target\n']);
+  assert.deepEqual([refused.code, refused.err], [1, 'ports: project "ports" has no target\n']);
   const served = await exposeOf(w, ['--project', 'default,ports,empty,staging', '--all', '--new-token']);
   assert.deepEqual(served.proc.stdout.text.split('\n').filter((line) => / targets?\b|ports|empty/.test(line)), [
     '[listen] default: all 3 targets', '[listen] staging: all 1 target',

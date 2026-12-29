@@ -227,7 +227,7 @@ test('ksproxy check rabbitmq runs the fixed refusals before the rules', async ()
   });
   const check = (...words) => cli(['check', 'mq', 'mq1', ...words], world.env);
   assert.deepEqual(await cli(['check', 'mq', 'far', 'GET', '/api/nodes'], world.env), {
-    code: 0, stdout: 'ALLOWED by rule: GET /api/nodes\n', stderr: `WARNING: rabbitmq "far": allow[1]: ${SLOW}\n`,
+    code: 0, stdout: 'ALLOWED by rule: GET /api/nodes\n', stderr: `WARN rabbitmq "far": allow[1]: ${SLOW}\n`,
   });
   assert.deepEqual(await check('GET', '/api/nodes'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const publish = await check('POST', '/api/exchanges/v/e/publish', '+body');

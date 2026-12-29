@@ -79,7 +79,7 @@ Any other line of arguments (no name, two names, a word that starts with `-`) is
 $ ksproxy reconnect
 usage: ksproxy reconnect [--project NAME] TARGET
 $ ksproxy reconnect --project a,b web1
-a list of projects works only with start
+a list of projects works only with start, doctor, portforward and expose
 ```
 
 </details>
@@ -118,7 +118,7 @@ The command asks for the targets in the list `selected` of the file `session.jso
 - **In `selected`:** asked for, also when it is not among the `targets` of the file.
 - **Not in `selected`:** refused by the command itself, before anything is sent.
 - **No `selected` list in the session file:** cannot be asked. With one session found, or with `--project`, the text is `the running start does not take reconnect requests: stop it and start it again`, exit code 1. Among several sessions, one without the list counts as a session that selects nothing.
-- **No session at all:** `no session — run: ksproxy start`, or `ksproxy start --project NAME` for a project, exit code 1 (the text of `ksproxy status`).
+- **No session at all:** `no session — run: ksproxy start`, or `ksproxy start --project NAME` for a project, exit code 1. `ksproxy status` says this as `no session is running; run ksproxy start to open one`.
 
 ```text
 $ ksproxy reconnect web1

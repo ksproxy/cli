@@ -94,7 +94,7 @@ test('an unknown command and an unknown start flag return 2', async () => {
   const { env } = tempEnv();
   const a = await cli(['nope'], env);
   assert.equal(a.code, 2);
-  assert.ok(a.stderr.includes('unknown command: nope'));
+  assert.ok(a.stderr.includes('unknown command: "nope"'));
   const b = await cli(['start', '--bogus'], env);
   assert.equal(b.code, 2);
   const c = await cli(['start', '--ssh'], env);

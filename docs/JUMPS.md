@@ -113,7 +113,7 @@ a word with characters other than letters, digits and _ @ % + = : , . / - needs 
 A word rule with a token that is not plain (other than `*` and `...`) gets `allow[N]: this rule never allows anything: ` and the text above. Real output of `ksproxy check ssh app1 uptime` when `app1` also has the rule `ps aux | grep *` as `allow[2]`:
 
 ```text
-WARNING: ssh "app1": allow[2]: this rule never allows anything: a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it
+WARN ssh "app1": allow[2]: this rule never allows anything: a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it
 ```
 
 </details>

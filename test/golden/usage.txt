@@ -52,7 +52,7 @@ Options:
 code: 2
 --- stdout
 --- stderr
-unknown command: help
+unknown command: "help"
 Usage: ksproxy <command>
 
 Commands:
@@ -103,7 +103,7 @@ Options:
 code: 2
 --- stdout
 --- stderr
-unknown option for start: --bogus
+unknown option for start: "--bogus"
 Usage: ksproxy <command>
 
 Commands:
@@ -527,7 +527,7 @@ ALLOWED by rule: any
 code: 2
 --- stdout
 --- stderr
-unknown ssh target "nope"; known: web1, web2, jmp, anyx
+unknown ssh target "nope"; known ssh targets: web1, web2, jmp, anyx
 
 ### check kube lab get pods
 code: 0
@@ -575,7 +575,7 @@ ALLOWED by rule: get ...
 code: 2
 --- stdout
 --- stderr
-unknown kube target "nope"; known: lab, plain
+unknown kube target "nope"; known kube targets: lab, plain
 
 ### check local infra cat a.txt
 code: 0
@@ -641,7 +641,7 @@ DENIED: the argument <tmp>/kube.yaml is not a plain name or path; a wildcard in 
 code: 2
 --- stdout
 --- stderr
-unknown local target "nope"; known: infra, bad, broad, plainl
+unknown local target "nope"; known local targets: infra, bad, broad, plainl
 
 ### check without arguments
 code: 2
@@ -799,7 +799,7 @@ Options:
 ### status without a session
 code: 1
 --- stdout
-no session — run: ksproxy start
+no session is running; run ksproxy start to open one
 --- stderr
 
 ### status with a session
@@ -898,7 +898,7 @@ no mongodb targets
 code: 2
 --- stdout
 --- stderr
-unknown kind: db
+unknown kind: "db"
 Usage: ksproxy <command>
 
 Commands:
@@ -1000,7 +1000,7 @@ Options:
 code: 2
 --- stdout
 --- stderr
-unknown option: --all
+unknown option: "--all"
 Usage: ksproxy <command>
 
 Commands:
@@ -1057,5 +1057,5 @@ inventory not found: <tmp>/cfg3/projects/nope.json; run: ksproxy init --project 
 code: 1
 --- stdout
 --- stderr
-no inventory — run: ksproxy init
+no inventory; run ksproxy init to write one
 

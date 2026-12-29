@@ -427,7 +427,7 @@ test('ksproxy check redis judges the words as the tool would', async () => {
   });
   const check = (...words) => cli(['check', 'redis', ...words], world.env);
   assert.deepEqual(await check('dead', 'GET', 'k'), {
-    code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: 'WARNING: redis "dead": allow[1]: this rule never allows anything: ksproxy cannot read the answer to SYNC\n',
+    code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: 'WARN redis "dead": allow[1]: this rule never allows anything: ksproxy cannot read the answer to SYNC\n',
   });
   assert.deepEqual(await check('cache', 'get', 'user:1'), { code: 0, stdout: 'ALLOWED by rule: GET *\n', stderr: '' });
   assert.deepEqual(await check('cache', 'KEYS', '*'), { code: 0, stdout: 'ALLOWED by rule: KEYS \\*\n', stderr: '' });
@@ -457,7 +457,7 @@ test('tools/list, AGENT.md and the usage name the redis kind', async () => {
   assert.ok(help.stdout.includes('[--mq a,b]\n        [--redis x,y] [--pg a,b]'), help.stdout);
   const run = launch(world, {});
   assert.equal(await run.done, 1);
-  assert.equal(run.proc.stderr.text, `no targets selected: use --ssh, --kube, --local, --redis or --all when not running in a terminal\n`);
+  assert.equal(run.proc.stderr.text, `no targets chosen; without a terminal, use --ssh, --kube, --local, --redis or --all\n`);
 });
 
 test('a session with redis targets: rules on the wire, refusals before the server, every audit once, no password anywhere', async () => {

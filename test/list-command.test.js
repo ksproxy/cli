@@ -147,7 +147,7 @@ test('list --project refuses a list of projects, and a bad name, as the other co
   const many = await cli(['list', '--project', 'ops,shop'], w.env);
   assert.equal(many.code, 2);
   assert.equal(many.stdout, '');
-  assert.match(many.stderr, /^a list of projects works only with start\nUsage: ksproxy <command>/);
+  assert.match(many.stderr, /^a list of projects works only with start, doctor, portforward and expose\nUsage: ksproxy <command>/);
   const bad = await cli(['list', '--project', 'Bad'], w.env);
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /^--project: a project name is 1 to 24 characters/);
@@ -184,11 +184,11 @@ test('list with no inventory file at all says to run init, with exit 1', async (
   const w = world();
   for (const args of [['list'], ['list', 'ssh']]) {
     const r = await cli(args, w.env);
-    assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no inventory — run: ksproxy init\n']);
+    assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no inventory; run ksproxy init to write one\n']);
   }
   fs.mkdirSync(path.join(w.config, 'projects'), { recursive: true });
   const r = await cli(['list'], w.env);
-  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no inventory — run: ksproxy init\n']);
+  assert.deepEqual([r.code, r.stdout, r.stderr], [1, '', 'no inventory; run ksproxy init to write one\n']);
 });
 
 test('list with a projects entry that is a file counts as no project files', async () => {
@@ -299,12 +299,12 @@ test('list refuses an unknown kind, a second word and an unknown option as usage
   const w = world();
   shop(w);
   for (const [args, text] of [
-    [['list', 'db'], 'unknown kind: db'],
+    [['list', 'db'], 'unknown kind: "db"'],
     [['list', 'ssh', 'kube'], 'list takes at most one kind'],
     [['list', 'db', 'kube'], 'list takes at most one kind'],
-    [['list', '--all'], 'unknown option: --all'],
-    [['list', 'ssh', '-v'], 'unknown option: -v'],
-    [['list', '--project', 'ops', '--bogus', 'ssh'], 'unknown option: --bogus'],
+    [['list', '--all'], 'unknown option: "--all"'],
+    [['list', 'ssh', '-v'], 'unknown option: "-v"'],
+    [['list', '--project', 'ops', '--bogus', 'ssh'], 'unknown option: "--bogus"'],
   ]) {
     const r = await cli(args, w.env);
     assert.equal(r.code, 2, args.join(' '));

@@ -586,7 +586,7 @@ test('ksproxy check kafka: the words of a call, a client that is missing, and a 
   const world = await kafkaWorld();
   const check = (...words) => cli(['check', 'kafka', 'kafka-prod', ...words], world.env);
   assert.deepEqual(await check('topics', '--describe', '--topic', 'orders'), {
-    code: 0, stdout: 'ALLOWED by rule: topics --describe --topic *\n', stderr: 'WARNING: kafka "kafka-prod": allow[8]: this rule never allows anything: set "writes": true on the target\n',
+    code: 0, stdout: 'ALLOWED by rule: topics --describe --topic *\n', stderr: 'WARN kafka "kafka-prod": allow[8]: this rule never allows anything: set "writes": true on the target\n',
   });
   assert.equal((await check('topics', '--list', '--bootstrap-server', 'x:1')).stdout, 'DENIED: the option --bootstrap-server is set by ksproxy for this target and cannot be given\n');
   assert.equal((await check('topics', '--delete', '--topic', 'x')).stdout, 'DENIED: "--delete" is a write flag and writes are off for this target\n');

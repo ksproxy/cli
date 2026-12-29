@@ -51,9 +51,9 @@ test('--portforward without a value, with several projects, or on doctor is a us
     [['start', '--project', 'shop,ops', '--portforward', 'admin-ui'], ofOne],
     [['start', '--project', 'shop,ops', '--all', '--portforward='], ofOne],
     [['start', '--all-projects', '--all', '--portforward=admin-ui'], ofOne],
-    [['doctor', '--portforward', 'admin-ui'], 'unknown option for doctor: --portforward'],
-    [['doctor', '--portforward=admin-ui'], 'unknown option for doctor: --portforward=admin-ui'],
-    [['start', '--portforwards', 'admin-ui'], 'unknown option for start: --portforwards'],
+    [['doctor', '--portforward', 'admin-ui'], 'unknown option for doctor: "--portforward"'],
+    [['doctor', '--portforward=admin-ui'], 'unknown option for doctor: "--portforward=admin-ui"'],
+    [['start', '--portforwards', 'admin-ui'], 'unknown option for start: "--portforwards"'],
   ];
   for (const [argv, message] of cases) {
     const r = await run(argv, env);

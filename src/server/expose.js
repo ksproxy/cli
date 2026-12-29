@@ -6,10 +6,11 @@ import { NAME_RE } from '../inventory/checks.js';
 import { KINDS } from '../kinds/index.js';
 import { kindsOf, ownNameOfTool } from '../kinds/own.js';
 import { PROJECT_DEFAULT, PROJECT_RE } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
-const FORM = 'write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME';
+const FORM = sayText('entryForm');
 
-const noKind = (text, word) => `${text}: ${word} is no kind of target`;
+const noKind = (entry, word) => sayText('entryUnknownKind', { entry, word });
 
 // The key of the kind that a word names, by its key or its flag; a word that could be the name of an own kind is kept
 // as it is, since no file is read yet (unknownKind asks the project); else undefined.
@@ -47,7 +48,7 @@ export function parseExpose(words) {
     const key = JSON.stringify([entry.project, entry.kind, entry.name]);
     if (!entries.has(key)) entries.set(key, entry);
   }
-  return entries.size === 0 ? { error: `nothing is named: ${FORM}` } : { entries: [...entries.values()] };
+  return entries.size === 0 ? { error: sayText('entryNothing', { form: FORM }) } : { entries: [...entries.values()] };
 }
 
 // Whether an entry of this project names the target name of the kind with the key kind.
@@ -75,11 +76,11 @@ export function exposeProblem(entries, inventories) {
     } = entry;
     const shown = project ?? PROJECT_DEFAULT;
     const inventory = inventories.get(project);
-    if (inventory === undefined) return `${text}: there is no project ${shown}`;
+    if (inventory === undefined) return sayText('entryNoProject', { entry: text, project: shown });
     if (lacksKind(entry, inventories)) return noKind(text, kind);
     if (targetsOf(inventory).some((target) => names(entry, target.kind, target.name))) continue;
     const what = [kind, 'target', name].filter((part) => part !== null).join(' ');
-    return `${text}: the project ${shown} has no ${what}`;
+    return sayText('entryNoTarget', { entry: text, project: shown, what });
   }
   return null;
 }
@@ -97,8 +98,7 @@ export function exposedOf(entries, project) {
 export function countText(only, inventory) {
   const all = targetsOf(inventory);
   const exposed = all.filter(({ kind, name }) => only(kind, name)).map(({ kind, name }) => `${kind}/${name}`).sort();
-  const noun = all.length === 1 ? 'target' : 'targets';
-  if (exposed.length === all.length) return `all ${all.length} ${noun}`;
-  const count = `${exposed.length} of ${all.length} ${noun}`;
+  if (exposed.length === all.length) return sayText('exposeCountAll', { n: all.length });
+  const count = sayText('exposeCountSome', { count: exposed.length, n: all.length });
   return exposed.length === 0 ? count : `${count}: ${exposed.join(', ')}`;
 }

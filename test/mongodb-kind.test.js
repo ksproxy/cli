@@ -879,8 +879,8 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
   assert.equal((await check('orders', 'find', 'orders')).stdout.startsWith('DENIED: command must be one JSON object'), true);
   assert.equal((await check('rev', '{"count": "orders"}')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
   assert.equal((await check('rev', '{"insert": "orders"}')).stdout, 'DENIED: not on the allowlist for this target. Allowed: find orders. It was not sent to the reviewer: a command outside the read list runs only when a rule allows it.\n');
-  const warning = 'WARNING: mongodb "named": allow[0]: this rule never allows anything: set "writes": true on the target\n'
-    + 'WARNING: mongodb "named": allow[1]: the ending +key:$out never opens anything: set "writes": true on the target\n';
+  const warning = 'WARN mongodb "named": allow[0]: this rule never allows anything: set "writes": true on the target\n'
+    + 'WARN mongodb "named": allow[1]: the ending +key:$out never opens anything: set "writes": true on the target\n';
   assert.deepEqual(await check('named', '{"insert": "orders"}'), {
     code: 1, stdout: 'DENIED: the command insert is not a read command, and this target does not allow writes\n', stderr: warning,
   });

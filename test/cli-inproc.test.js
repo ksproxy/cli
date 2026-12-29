@@ -64,12 +64,12 @@ test('help, no arguments and the version print to stdout and succeed', async () 
 test('an unknown command is a usage error', async () => {
   const r = await cli(['frobnicate'], {});
   assert.equal(r.code, 2);
-  assert.ok(r.stderr.startsWith('unknown command: frobnicate\nUsage: ksproxy <command>'));
+  assert.ok(r.stderr.startsWith('unknown command: "frobnicate"\nUsage: ksproxy <command>'));
   assert.equal(r.stdout, '');
   // The full-screen mode is gone: its flag is any other unknown first word.
   const gone = await cli(['--interactive'], {});
   assert.equal(gone.code, 2);
-  assert.ok(gone.stderr.startsWith('unknown command: --interactive\nUsage: ksproxy <command>'));
+  assert.ok(gone.stderr.startsWith('unknown command: "--interactive"\nUsage: ksproxy <command>'));
   assert.equal(gone.stdout, '');
 });
 
@@ -78,20 +78,20 @@ test('init writes the sample inventory once and never overwrites it', async () =
   const first = await cli(['init'], env);
   const file = path.join(env.KSPROXY_CONFIG_DIR, 'inventory.json');
   assert.equal(first.code, 0);
-  assert.equal(first.stdout, `wrote ${file} — edit it, then run: ksproxy start\n`);
+  assert.equal(first.stdout, `wrote "${file}"; edit it, then run: ksproxy start\n`);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), SAMPLE_INVENTORY);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(fs.statSync(env.KSPROXY_CONFIG_DIR).mode & 0o777, 0o700);
   fs.writeFileSync(file, '{"ssh":[]}');
   const second = await cli(['init'], env);
   assert.equal(second.code, 0);
-  assert.equal(second.stdout, `already exists: ${file}\n`);
+  assert.equal(second.stdout, `already exists: "${file}"\n`);
   assert.equal(fs.readFileSync(file, 'utf8'), '{"ssh":[]}');
 });
 
 test('start arguments are parsed: unknown options and missing values are usage errors', async () => {
   for (const [args, message] of [
-    [['start', '--bogus'], 'unknown option for start: --bogus'],
+    [['start', '--bogus'], 'unknown option for start: "--bogus"'],
     [['start', '--ssh'], '--ssh needs a comma-separated list of names'],
     [['start', '--kube'], '--kube needs a comma-separated list of names'],
   ]) {
@@ -120,7 +120,7 @@ test('log arguments are validated', async () => {
     [['log', '-n', 'abc'], '-n needs a number from 1 to 5000'],
     [['log', '-n', '0'], '-n needs a number from 1 to 5000'],
     [['log', '-n', '5001'], '-n needs a number from 1 to 5000'],
-    [['log', '--bogus'], 'unknown option for log: --bogus'],
+    [['log', '--bogus'], 'unknown option for log: "--bogus"'],
   ]) {
     const r = await cli(args, {});
     assert.equal(r.code, 2, args.join(' '));
@@ -196,7 +196,7 @@ test('status reports no session, then each target and the calls so far', async (
   const { env, sessionDir, socketDir } = world();
   let r = await cli(['status'], env);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'no session — run: ksproxy start\n');
+  assert.equal(r.stdout, 'no session is running; run ksproxy start to open one\n');
 
   fs.mkdirSync(socketDir, { recursive: true });
   fs.writeFileSync(path.join(socketDir, 'ssh-web1'), '');
@@ -266,12 +266,12 @@ test('check reports an inventory problem, an unknown target, and a decision', as
   const { env } = world(INVENTORY);
   r = await cli(['check', 'ssh', 'nope', 'df'], env);
   assert.equal(r.code, 2);
-  assert.equal(r.stderr, 'unknown ssh target "nope"; known: web1\n');
+  assert.equal(r.stderr, 'unknown ssh target "nope"; known ssh targets: web1\n');
   r = await cli(['check', 'kube', 'nope', 'get', 'pods'], env);
-  assert.equal(r.stderr, 'unknown kube target "nope"; known: lab\n');
+  assert.equal(r.stderr, 'unknown kube target "nope"; known kube targets: lab\n');
   const none = world({ ssh: [], kubernetes: [] });
   r = await cli(['check', 'ssh', 'nope', 'df'], none.env);
-  assert.equal(r.stderr, 'unknown ssh target "nope"; known: none\n');
+  assert.equal(r.stderr, 'unknown ssh target "nope"; known ssh targets: none\n');
 
   r = await cli(['check', 'ssh', 'web1', 'df', '-h'], env);
   assert.equal(r.code, 0);
@@ -348,5 +348,5 @@ test('runCli runs the real main with the process-like object', async () => {
 test('--web is no longer a flag of start: it is an unknown option like any other, and --view is the flag', async () => {
   const r = await cli(['start', '--web'], {});
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /unknown option for start: --web/);
+  assert.match(r.stderr, /unknown option for start: "--web"/);
 });

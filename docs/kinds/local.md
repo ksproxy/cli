@@ -477,7 +477,7 @@ A `block` rule refuses a command whatever `allow` holds. `block` never allows an
 - **A rule that allows nothing** gets a warning. In the example, `rm *` is dead, because `rm ...` blocks every command it matches:
 
 ```text
-WARNING: local "shop-clean": allow[3]: this rule never allows anything: block[0] blocks every command it matches
+WARN local "shop-clean": allow[3]: this rule never allows anything: block[0] blocks every command it matches
 ```
 
 - **The agent is told** with one line in the notes of the target. `list_targets` gives `block`.

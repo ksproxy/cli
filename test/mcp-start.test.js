@@ -240,7 +240,7 @@ test('a remote server over plain http to another host: start and check say nothi
     const proc = fakeProcess();
     const code = await main(['check', 'mcp', 'far', 'get_issue'], world.env, { process: proc });
     assert.deepEqual({ code, out: proc.stdout.text, err: proc.stderr.text }, {
-      code: 0, out: 'ALLOWED by rule: get_issue\n', err: `WARNING: mcp "far": ${slow}\n`,
+      code: 0, out: 'ALLOWED by rule: get_issue\n', err: `WARN mcp "far": ${slow}\n`,
     });
   } finally {
     await server.close();
@@ -529,7 +529,7 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
     const code = await main(['check', ...args], world.env, { process: proc });
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
-  const slow = 'WARNING: mcp "jira": allow[1].arguments.body: this pattern can be very slow on some inputs\n';
+  const slow = 'WARN mcp "jira": allow[1].arguments.body: this pattern can be very slow on some inputs\n';
   assert.deepEqual(await check(['mcp', 'jira', 'get_issue']), { code: 0, out: 'ALLOWED by rule: get_issue\n', err: slow });
   assert.deepEqual(await check(['mcp', 'jira', 'add_comment', '{"issue_key":', '"SHOP-3",', '"body":', '"aa"}']), {
     code: 0, out: 'ALLOWED by rule: add_comment {"issue_key":"regex(SHOP-[0-9]+)","body":"regex((a+)+)"}\n', err: slow,
@@ -539,7 +539,7 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
   assert.match(refused.out, /^DENIED: no rule allows delete_issue\. Allowed: /);
   assert.equal((await check(['mcp', 'jira', 'get_issue', 'not', 'json'])).out, 'DENIED: arguments must be a JSON object\n');
   assert.equal((await check(['mcp', 'jira', 'get_issue', '{"cloudId":"c2"}'])).out, 'DENIED: the argument cloudId is fixed to "c1" for this target; leave it out\n');
-  assert.equal((await check(['mcp', 'nope', 'get_issue'])).err, 'unknown mcp target "nope"; known: jira\n');
+  assert.equal((await check(['mcp', 'nope', 'get_issue'])).err, 'unknown mcp target "nope"; known mcp targets: jira\n');
   const usage = await check(['mcp', 'jira']);
   assert.equal(usage.code, 2);
   assert.ok(usage.err.startsWith('usage: ksproxy check [--project NAME] <ssh|kube|local|http|command|es|mq|redis|pg|mysql|sqlite|oracle|mongo|kafka|cassandra|mcp|mssql> <name> <command...>\n'));
@@ -557,7 +557,7 @@ test('block through start and check: a blocked call is refused and never sent, a
     const code = await main(['check', ...args], world.env, { process: proc });
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
-  const dead = 'WARNING: mcp "jm": allow[1]: this rule never allows anything: block[0] blocks every call it matches\n';
+  const dead = 'WARN mcp "jm": allow[1]: this rule never allows anything: block[0] blocks every call it matches\n';
   assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'DENIED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":"SHOP-9"}']), {
     code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
