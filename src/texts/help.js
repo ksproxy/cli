@@ -3,6 +3,8 @@
 // words of that page hold. src/cli/cli.js fills the holes: the start lines from the list of kinds, the kind names of
 // check, and the pattern of --log-format, whose braces are no holes.
 
+import { SHARED } from '../web/page/words.js';
+
 export const HELP_TEXTS = Object.freeze({
   usage: `Usage: ksproxy <command>
 
@@ -12,7 +14,7 @@ Commands:
                                             choose targets, open them, stay in the foreground
   start ... --project a,b                   run several projects in one start
   start ... --all-projects                  run every project in one start
-  start ... --log-format FORMAT             the log lines as a pattern of fields, such as '{pattern}', or json
+  start ... --log-format FORMAT             ${SHARED.logFormat}
   doctor ... [NAME...]                      check each target start ... would open, then close it
   validate [--project NAME | --all-projects]
                                             check the inventory, secrets and variables; connect and run nothing
@@ -45,7 +47,7 @@ Commands:
 Options:
   -h, --help                                show this help
   --version                                 show the version
-  --project NAME                            use the project NAME (projects/NAME.json), or default (inventory.json)
+  --project NAME                            ${SHARED.project}
 `,
   usageCheck: 'usage: ksproxy check {project} {kinds} <name> <command...>',
   usageToken: 'usage: ksproxy token [revoke]; the token serves every project, so it takes no --project',

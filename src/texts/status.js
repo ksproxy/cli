@@ -44,6 +44,21 @@ export const STATUS_TEXTS = Object.freeze({
   helperMayRun: 'WARN a helper of an earlier run may still run: {programs}',
   // The web page.
   webStopped: 'WARN the web page stopped',
+  // Why the web page did not start (the {why} of webFailed), from src/web/process.js.
+  pageNoSwitch: 'this Node has no permission switch',
+  pageUnsafeName: 'a folder name holds a comma or a star',
+  pageStoreReadable: 'the store would be readable',
+  pageNoCode: 'the code folder cannot be read',
+  pageNoProcess: 'the page process did not start',
+  pageProcessStopped: 'the page process stopped',
+  pageStopAsked: 'a stop was asked',
+  pageNoAddress: 'no address within {n} {n|second|seconds}',
+  // What stands in the log in place of a server that an error of a connection names (src/log/log-read.js).
+  unnamedTunnels: 'the shared connections of two tunnels',
+  unnamedTunnel: 'the shared connection of its tunnel',
+  unnamedFirst: 'its first server',
+  unnamedOnWay: 'anyone on the way to the server',
+  unnamedHost: 'the host name of the server',
   webFailed: 'WARN the web page could not start: {why}',
   pageModule: 'the page module did not load',
   pageStart: 'the page did not start',

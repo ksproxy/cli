@@ -202,6 +202,7 @@ Write a new text as on the right.
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
 | lines that scripts wait for | `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
+| two `error` texts of the web page's HTTP API, which a program receives | `not allowed`, `no such target in this start` |
 | a reason that scripts read as a word | `terminated`, after `CLOSING` |
 | what another program returns | the text and codes of a server, a client program, ssh or an MCP server |
 | an answer in its own form | what ksproxy shows as that program does, such as `(nil)` of redis |
@@ -239,6 +240,10 @@ The help page is a list of its own: `src/cli/cli.js` prints it, and holds errors
 | `DOCTOR_TEXTS` | `src/texts/doctor.js` | the rows of `ksproxy doctor` and the check results of the shared engines |
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
+| `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
+| `COMMANDS` | `src/web/page/commands.js` | the Commands screen of the web page; its sentences are a long text |
+
+The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on a shown text, title or `aria-label` that is not of these two files or of the data.
 
 The words of each kind, its check in `ksproxy doctor` too, and of `ksproxy portforward` are not there yet. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
@@ -305,6 +310,8 @@ Also the `denied` count in the summary of a session.
 | `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a session |
 | `Web page: <address>   (only on this machine, ends with this start)`, the whole line | scripts wait for it |
 | `q quit` | the word beside the key `q` on the keys bar of the screen |
+| `Settings`, the title of a panel of the web page | the owner keeps this name; it shows the fields of a target |
+| `not allowed` in `src/web/server.js`, `no such target in this start` in `src/web/tester-route.js` | `error` texts of the HTTP API, which a program receives; only that text in that file |
 | `kill -KILL "$PPID"`, SQL and script text | a program that another tool runs |
 
 **To add an exception:**

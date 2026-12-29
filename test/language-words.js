@@ -24,6 +24,13 @@ export const FIXED_LINES = Object.freeze([
   },
 ]);
 
+// Error texts of the HTTP API of the web page: what a program receives, so they stay byte for byte. The page never shows
+// them. Only that text in that file is left out.
+export const FIXED_ERRORS = Object.freeze([
+  { file: 'src/web/server.js', text: 'not allowed', reason: 'the error of an answer 403 of the web server, which a program receives' },
+  { file: 'src/web/tester-route.js', text: 'no such target in this start', reason: 'the error of an answer 404 of the rule test, which a program receives' },
+]);
+
 // A word that is allowed in a named context. It is taken out of a text before the words are looked for.
 export const ALLOWED = Object.freeze([
   {

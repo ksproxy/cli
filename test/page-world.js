@@ -129,7 +129,7 @@ export function manyProjects() {
       items: [{ name: 'CRM_DB_PASSWORD', source: null, since: null, state: null, usedBy: [{ kind: 'ssh', name: 'web1' }] }],
     }),
     projectLine({
-      project: 'shop', word: 'stopped', own: false, error: 'cannot read the inventory', startedAt: null, calls: 0, lastCall: null, more: 0, targets: [], forwards: [],
+      project: 'shop', word: 'stopped', own: false, error: 'could not read the inventory', startedAt: null, calls: 0, lastCall: null, more: 0, targets: [], forwards: [],
     }),
     logOf('default', call({ target: 'web1', command: 'df -h /data', exitCode: 1 }), '1:2:100', 3000),
     logOf('default', call({ kind: 'kube', tool: 'kubectl', target: 'k8s-dev', args: ['get', 'pods', '-n', 'web'] }), '1:2:200', 1000),

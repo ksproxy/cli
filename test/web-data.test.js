@@ -261,10 +261,12 @@ test('readProjects: a broken inventory has the error of ksproxy list in place of
     assert.deepEqual(Object.keys(byName).sort(), ['billing', 'folder', 'lists', 'locked', 'many', 'ops', 'shop']);
     assert.equal(byName.shop.error, null);
     assert.match(byName.billing.error, /is not valid JSON at line 1/);
+    assert.equal(byName.billing.unreadable, false);
     assert.match(byName.ops.error, /unknown key "nope"/);
     assert.match(byName.lists.error, /top level must be an object/);
     assert.match(byName.folder.error, /is not a regular file/);
     assert.match(byName.locked.error, /^cannot read inventory/);
+    assert.equal(byName.locked.unreadable, true);
     const { err } = await listOutput(env);
     for (const name of ['billing', 'ops', 'lists', 'folder', 'locked', 'many']) {
       assert.ok(err.includes(`project ${name}: ${byName[name].error}\n`), `${name}: ${err}`);

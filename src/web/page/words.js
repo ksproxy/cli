@@ -1,5 +1,7 @@
 // The single list of the words of the page. Every text of its own that a screen shows stands here, and views.js takes
 // it from here. Titles and labels begin with a capital, values do not. The words of the CLI are used where there is one.
+// The server side of the page and ksproxy --help take their shared texts from here too: this file imports nothing, so the
+// browser and Node both read it (docs/LANGUAGE.md, "The one list of texts").
 
 export const WORDS = Object.freeze({
   brand: 'ksproxy',
@@ -26,7 +28,7 @@ export const WORDS = Object.freeze({
   theme: 'Theme',
   themes: Object.freeze({ system: 'System', light: 'Light', dark: 'Dark' }),
   copied: '✓',
-  noLogs: 'No logs',
+  noLogs: 'No log lines',
   noSecrets: 'No secrets',
   noCommands: 'No commands',
   // The Commands screen: the titles of its parts (the text of the commands is in commands.js) and the label of its filter.
@@ -37,7 +39,7 @@ export const WORDS = Object.freeze({
     minute: 'Calls per minute', hour: 'Calls per hour', ten: 'Last 10 minutes',
   }),
   projects: 'Projects',
-  forwards: 'Forwards',
+  forwards: 'Port forwards',
   listener: 'Listener',
   settings: 'Settings',
   // The two views of Settings, and the text of a value that the JSON view does not show (with the legend under it: "[hidden]" = not shown).
@@ -52,8 +54,8 @@ export const WORDS = Object.freeze({
   ruleLinks: Object.freeze({ noRule: 'No rule', check: 'ksproxy check' }),
   // The tooltips of the two links of Rules.
   why: Object.freeze({
-    noRule: 'Denied because no rule of the file allows the call, or the list is empty.',
-    builtIn: 'Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names.',
+    noRule: 'Refused because no rule of the inventory allows the call, or the allowlist is empty',
+    builtIn: 'Refused by a check of ksproxy itself: a shell trick, a refused flag, a write on a read-only target, or a word that no rule names',
   }),
   // The rule test: its title and the name of the flask button of a record, the three verdicts, the label of the field of each kind,
   // the words that stand for no rule, a check and the reviewer, the line of a rule that was pressed (the one that decided, when it is another), the two things that the
@@ -70,7 +72,7 @@ export const WORDS = Object.freeze({
   noMarks: 'Kind has no marks',
   notHighlighted: 'Not highlighted:',
   notHighlightedWhy: Object.freeze({
-    differs: 'the result differs now', clipped: 'only part is logged', closed: 'is not open in this start',
+    differs: 'the result differs now', clipped: 'only part is logged', closed: 'is not open in this session',
   }),
   secretsOf: 'Secrets',
   // The state of a secret, and of one whose project another terminal runs.
@@ -122,11 +124,22 @@ export const WORDS = Object.freeze({
   token: 'Token',
   // The texts of a stream that is not there.
   messages: Object.freeze({
-    ended: 'Start ended. Run it again.',
+    ended: 'Session stopped. Run ksproxy start again.',
     lost: 'No connection to the page. Trying again.',
-    tabs: 'too many tabs',
+    tabs: 'Too many tabs',
     key: 'Key needed',
   }),
+});
+
+// The text of a project that the page cannot use: the server side sends it as the project's error, so for a screen it is
+// data. Never the error itself, which can name a path or a value of the file.
+export const PROJECT_ERRORS = Object.freeze({ unreadable: 'could not read the inventory', notValid: 'not valid' });
+
+// The sentences that ksproxy --help and the Commands screen share, in the form of the help: the page adds the capital and
+// the full stop (commands.js). {pattern} is the pattern of a log line: each of the two fills it.
+export const SHARED = Object.freeze({
+  project: 'use the project NAME (projects/NAME.json), or default (inventory.json)',
+  logFormat: "the log lines as a pattern of fields, such as '{pattern}', or json",
 });
 
 // A count with its noun in the right number: counted(1, 'call') is 1 call, counted(3, 'call') is 3 calls.

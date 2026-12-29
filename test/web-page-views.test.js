@@ -30,7 +30,7 @@ test('each screen draws with no project, with one and with many, and the menu st
       assert.ok([...tagsOf(doc.body)].every((tag) => KNOWN_TAGS.has(tag)), `${label} ${hash}`);
     }
   }
-  assert.ok(joined(draw(modelOf(noProject(), '#/overview'))).includes('No logs'));
+  assert.ok(joined(draw(modelOf(noProject(), '#/overview'))).includes('No log lines'));
   assert.ok(joined(draw(modelOf(noProject(), '#/secrets'))).includes('No secrets'));
 });
 
@@ -40,7 +40,7 @@ test('Overview: what needs him, a lane for each target, the table, projects, por
   assert.ok(text.includes('billing/cache down 13:41'));
   assert.ok(text.includes('default/web2 down 13:41'));
   assert.ok(text.includes('INVOICES_API_KEY missing'));
-  assert.ok(text.includes('shop cannot read the inventory'));
+  assert.ok(text.includes('shop could not read the inventory'));
   assert.ok(/Token \d{4}-\d{2}-\d{2}/.test(text), 'a token that ends soon');
   assert.equal(nodesWhere(doc.body, (n) => (n.getAttribute('class') ?? '').split(' ')[0] === 'lane').length, 6);
   assert.ok(text.includes('127.0.0.1:3000'));
@@ -140,7 +140,7 @@ test('Settings: Table shows the rows as before with the switch and no copy butto
 test('Targets: the list by project with the port forwards, one target with its rules, hours, settings, secrets and logs', () => {
   const doc = draw(modelOf(manyProjects(), '#/targets'));
   const text = joined(doc);
-  for (const word of ['billing', 'default', 'billing-db', 'k8s-dev', 'grafana-ui', 'Forwards', 'Rules', 'Settings', 'Calls per hour', 'BILLING_DB_PASSWORD', 'readOnly', 'the billing-db target', 'select count(*) from invoices']) {
+  for (const word of ['billing', 'default', 'billing-db', 'k8s-dev', 'grafana-ui', 'Port forwards', 'Rules', 'Settings', 'Calls per hour', 'BILLING_DB_PASSWORD', 'readOnly', 'the billing-db target', 'select count(*) from invoices']) {
     assert.ok(text.includes(word), word);
   }
   assert.ok(text.includes('4 up'));
@@ -195,7 +195,7 @@ test('Targets: the search finds targets by name, kind and description, and shows
   assert.equal(list('the web2 target').length, 1);
   assert.deepEqual(list('.*'), []);
   assert.deepEqual(list('('), []);
-  assert.ok(!joined(draw(model('.*'))).includes('Forwards'));
+  assert.ok(!joined(draw(model('.*'))).includes('Port forwards'));
   // A target line that has not come yet still has its place in the list.
   const early = modelOf(manyProjects(), '#/targets', (ui, data) => { data.targets.delete('default\u0000ssh\u0000web1'); });
   assert.equal(nodesWhere(draw(early).body, (n) => (n.getAttribute('class') ?? '').startsWith('item')).length, 7);
@@ -538,7 +538,7 @@ test('Agents: program, machine and projects choose the text; warnings for the ot
 });
 
 test('a message of the stream is shown above the screen', () => {
-  for (const [key, text] of [['ended', 'Start ended. Run it again.'], ['lost', 'No connection to the page. Trying again.'], ['tabs', 'too many tabs'], ['key', 'Key needed']]) {
+  for (const [key, text] of [['ended', 'Session stopped. Run ksproxy start again.'], ['lost', 'No connection to the page. Trying again.'], ['tabs', 'Too many tabs'], ['key', 'Key needed']]) {
     const doc = draw(modelOf(noProject(), '#/overview', (ui) => { ui.message = key; }));
     assert.ok(joined(doc).includes(text), key);
     assert.equal(nodesWhere(doc.body, (n) => n.getAttribute('role') === 'status')[0].textContent, text);
@@ -918,7 +918,7 @@ test('Targets: the list has a heading with the count of targets, and a row with 
   const doc = draw(modelOf(manyProjects(), '#/targets/billing/pg/billing-db'));
   const list = nodesWhere(doc.body, (n) => n.getAttribute('class') === 'a-list list')[0];
   const heads = nodesWhere(list, (n) => n.tagName === 'H3');
-  assert.deepEqual(heads.map((h) => h.textContent), ['billing3 targets', 'default3 targets', 'Forwards']);
+  assert.deepEqual(heads.map((h) => h.textContent), ['billing3 targets', 'default3 targets', 'Port forwards']);
   const [first] = heads;
   assert.deepEqual(first.childNodes.map((n) => n.getAttribute('class')), ['toggle']);
   assert.deepEqual(first.childNodes[0].childNodes.map((n) => (n.getAttribute('class') ?? '').split(' ')[0]), ['icon', 'gname', 'cnt']);

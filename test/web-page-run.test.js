@@ -88,7 +88,7 @@ test('the stream ends: Start ended after stopping, else No connection and a new 
   await third.push([{ t: 'hello', stopping: true }]);
   await third.end();
   await settle();
-  assert.ok(text(w.doc).includes('Start ended. Run it again.'));
+  assert.ok(text(w.doc).includes('Session stopped. Run ksproxy start again.'));
   await w.clock.advance(120_000);
   assert.equal(w.fetched.filter(([p]) => p === '/api/stream').length, 3);
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 9].map(retryAfter), [1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
@@ -100,7 +100,7 @@ test('a refused or broken connection: 401 is Key needed, 429 is too many tabs, a
   assert.ok(text(w.doc).includes('Key needed'));
   await w.clock.advance(120_000);
   assert.equal(w.fetched.length, 1);
-  for (const [answer, message] of [[streamAnswer(429), 'too many tabs'], [streamAnswer(500), 'No connection to the page. Trying again.'], [new Error('refused'), 'No connection to the page. Trying again.']]) {
+  for (const [answer, message] of [[streamAnswer(429), 'Too many tabs'], [streamAnswer(500), 'No connection to the page. Trying again.'], [new Error('refused'), 'No connection to the page. Trying again.']]) {
     const good = streamAnswer();
     const v = world({ answers: [answer, good] });
     await start(v.env).done;
@@ -273,7 +273,7 @@ test('the search and the filters: typing keeps the field, Escape empties the sea
   w.doc.fire('input', w.doc.body);
   typed('.*');
   assert.equal(rowsOf(w.doc).length, 0);
-  assert.ok(text(w.doc).includes('No logs'));
+  assert.ok(text(w.doc).includes('No log lines'));
   typed('(');
   typed('');
   assert.equal(w.doc.body.find('[data-act="search"]'), field);

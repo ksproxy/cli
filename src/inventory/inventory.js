@@ -418,15 +418,18 @@ export function validateInventory(raw) {
   return inventory;
 }
 
+// The error of a file that could not be read. The flag tells the web page this, so that no code reads the printed words.
+const unreadable = (message) => Object.assign(new InventoryError(message), { unreadable: true });
+
 export function loadInventory(file, initHint = 'ksproxy init') {
   let text;
   try {
     text = readLimitedFile(file).toString('utf8');
   } catch (err) {
     if (err.code === 'ENOENT') {
-      throw new InventoryError(`inventory not found: ${file}; run: ${initHint}`);
+      throw unreadable(`inventory not found: ${file}; run: ${initHint}`);
     }
-    throw new InventoryError(`cannot read inventory ${file}: ${err.message}`);
+    throw unreadable(`cannot read inventory ${file}: ${err.message}`);
   }
   let raw;
   try {

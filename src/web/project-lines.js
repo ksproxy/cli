@@ -12,6 +12,7 @@ import {
   forwardLine, projectLine, secretsLine, targetLine,
 } from './lines.js';
 import { secretNameOf } from '../secrets/credentials.js';
+import { PROJECT_ERRORS, WORDS as PAGE } from './page/words.js';
 
 // The lines of one project for the web page, from what the state holds of it (a Watched, see src/web/state.js) and what
 // start told: never from a raw entry of a file. Settings, rules and the JSON view come only from fieldsOf, rulesOf and jsonOf of
@@ -21,11 +22,10 @@ import { secretNameOf } from '../secrets/credentials.js';
 const RUNNING = new Set([WORDS.here, WORDS.elsewhere, WORDS.noRequests, WORDS.closing]);
 // The text of a project whose inventory file cannot be read, and of one that is not valid: the error itself can name a
 // path or a value of the file.
-export const CANNOT_READ = 'cannot read the inventory';
-export const NOT_VALID = 'not valid';
-const CANNOT_READ_RE = /^(cannot read inventory |inventory not found)/;
-// The state of a secret.
-export const SECRET_STATES = Object.freeze({ set: 'set', missing: 'missing', notUsed: 'not used' });
+export const CANNOT_READ = PROJECT_ERRORS.unreadable;
+export const NOT_VALID = PROJECT_ERRORS.notValid;
+// The state of a secret: the page compares what it gets with the same words.
+export const SECRET_STATES = Object.freeze({ set: PAGE.secret.set, missing: PAGE.secret.missing, notUsed: PAGE.secret.notUsed });
 
 export const outName = (name) => name ?? PROJECT_DEFAULT;
 // The label of the kind of a Target or a TargetView: that of an own kind is on it.
@@ -40,10 +40,10 @@ export function settingsOf(item) {
   return MADE.get(item);
 }
 
-// The text of the error of a Project.
-export function errorText(error) {
+// The text of the error of a Project. unreadable: the file could not be read (the flag of the InventoryError).
+export function errorText(error, unreadable) {
   if (error === null) return null;
-  return CANNOT_READ_RE.test(error) ? CANNOT_READ : NOT_VALID;
+  return unreadable === true ? CANNOT_READ : NOT_VALID;
 }
 
 // The Targets of the inventory of a watched project, by KIND LABEL:NAME; a raw entry without a name is left out.
@@ -129,7 +129,7 @@ export function projectLineOf(w, own, targets) {
     project: outName(w.name),
     word: view.word ?? null,
     own,
-    error: errorText(w.project.error),
+    error: errorText(w.project.error, w.project.unreadable),
     startedAt: view.startedAt ?? null,
     calls: view.calls ?? 0,
     lastCall: view.lastCall ?? null,

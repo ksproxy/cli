@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Words of the web page of `start --view` are reworded;** the JSON of the page, its URLs and its codes are not. See [the words and forms](docs/LANGUAGE.md).
+  - `Forwards` is `Port forwards`, and an empty log table says `No log lines`.
+  - The banners say `Session stopped. Run ksproxy start again.` and `Too many tabs`.
+  - The two tooltips of Rules say `Refused` and `allowlist`. A target of the rule test `is not open in this session`.
+  - The Commands screen uses the words of `ksproxy --help`: `choose`, `running session`, `log lines`, `refused`, `expires`.
+  - A project whose file cannot be read says `could not read the inventory`.
+- When the web page cannot start, two reasons are reworded: `the page process stopped` and `no address within 5 seconds`.
+
 ## [0.33.0] - 2026-12-27
 
 ### Changed

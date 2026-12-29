@@ -77,7 +77,7 @@ export const ICON_NAMES = Object.freeze(Object.keys(SHAPES));
 
 // The tree of an icon, size units wide and high (18 as a rule); an unknown name is a mistake of the code, not of the data.
 export function icon(name, size = 18) {
-  if (!Object.hasOwn(SHAPES, name)) throw new Error(`no such icon: ${name}`);
+  if (!Object.hasOwn(SHAPES, name)) throw new Error(`unknown icon: ${name}`);
   return ['svg', {
     ...LINE, class: `icon i-${name}`, viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', focusable: 'false',
   }, ...SHAPES[name]];

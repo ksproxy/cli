@@ -116,7 +116,7 @@ test('a process that ends before its address', async () => {
 
 test('no address within the time: the page is killed', async () => {
   const { promise, seen, child } = open({ readyMs: 30 });
-  assert.deepEqual(await promise, { failed: 'no address within 1 s' });
+  assert.deepEqual(await promise, { failed: 'no address within 1 second' });
   assert.deepEqual(seen.kills, [[4242, 'SIGKILL']]);
   assert.ok(child.stdin.destroyed && child.stdout.destroyed);
   child.signalCode = 'SIGKILL';

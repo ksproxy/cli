@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isText, literals, sourceFiles } from './language-reader.js';
-import { FIXED_LINES } from './language-words.js';
+import { FIXED_ERRORS, FIXED_LINES } from './language-words.js';
 import { fakeProcess } from './start-helpers.js';
 import { tempDir } from './temp.js';
 import { main } from '../src/cli/cli.js';
@@ -24,7 +24,8 @@ import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-// The files of the surfaces "log lines and status rows", "the screen of start --interactive" and "doctor and validate".
+// The files of the surfaces "log lines and status rows", "the screen of start --interactive", "doctor and validate" and
+// the server side of the web page. The files that the browser loads are held by test/web-page-safety.test.js.
 // The help page is a list of its own, src/texts/help.js: src/cli/cli.js prints it and also holds errors of a later step.
 const SURFACE = [
   'src/start/screen/boxes.js', 'src/start/screen/connect.js', 'src/start/screen/index.js', 'src/start/screen/install-icons.js',
@@ -35,6 +36,8 @@ const SURFACE = [
   'src/server/listen-status.js', 'src/server/listener-lines.js', 'src/server/token.js',
   'src/ports/owner-ports.js', 'src/kinds/kubernetes/routes.js',
   'src/cli/doctor.js', 'src/cli/validate.js', 'src/kinds/engines/doctor.js',
+  // The server side of the web page: its words for the page are those of src/web/page/words.js.
+  'src/web/process.js', 'src/web/project-lines.js',
 ];
 
 // What these files still write themselves, by reason. This list may only shrink.
@@ -81,14 +84,9 @@ const NOT_IN_THE_LIST = {
     ['src/start/start.js', 'Which ${} targets?'], ['src/start/start.js', 'Which ports for yourself?'],
     ['src/start/start.js', 'Which kinds of proxy?'],
   ],
-  'a word that hides a server name on the screen and the page: a later step': [
-    ['src/log/log-read.js', 'the shared connections of two tunnels'],
-    ['src/log/log-read.js', 'the shared connection of its tunnel'], ['src/log/log-read.js', 'its first server'],
-    ['src/log/log-read.js', 'anyone on the way to the server'], ['src/log/log-read.js', 'the host name of the server'],
-  ],
 };
 // The number of the texts above. Lower it when the list shrinks. Never raise it to keep a text out of src/texts/.
-const CEILING = 44;
+const CEILING = 39;
 
 const key = ([file, text]) => JSON.stringify([file, text]);
 
@@ -214,6 +212,8 @@ test('the fixed lines stay as scripts read them, and the word test leaves out th
     portForwardsOk: '; {ok} of {total} port forwards OK',
   });
   assert.deepEqual(FIXED_LINES.map(({ text }) => text), [FIXED_TEXTS.webLine]);
+  // The two error texts of the HTTP API of the web page that a program receives.
+  assert.deepEqual(FIXED_ERRORS.map(({ file, text }) => [file, text]), [['src/web/server.js', 'not allowed'], ['src/web/tester-route.js', 'no such target in this start']]);
 });
 
 test('sayText fills the holes and takes the word for one or for many', () => {

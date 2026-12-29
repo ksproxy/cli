@@ -14,11 +14,11 @@ export function isCall(entry) {
 // server of a tunnel, the server that plain http goes to, or the host of a certificate, and its text can be cut with …
 // anywhere, so no pattern needs what follows the name. Each part that repeats is bounded, for a long line of any file.
 const UNNAMED = [
-  [/the shared connections to [^\s…]{1,300}(?: and [^\s…]{1,300})?/g, 'the shared connections of two tunnels'],
-  [/the shared connection to [^\s…]{1,300}/g, 'the shared connection of its tunnel'],
-  [/the first server [^\s…]{1,300}/g, 'its first server'],
-  [/anyone on the way to (?!the (?:login )?server\b).{1,300}?(?= can\b|…)/g, 'anyone on the way to the server'],
-  [/the host name (?!of the server)[^\s;…]{1,300}(?=;|…)/g, 'the host name of the server'],
+  [/the shared connections to [^\s…]{1,300}(?: and [^\s…]{1,300})?/g, sayText('unnamedTunnels')],
+  [/the shared connection to [^\s…]{1,300}/g, sayText('unnamedTunnel')],
+  [/the first server [^\s…]{1,300}/g, sayText('unnamedFirst')],
+  [/anyone on the way to (?!the (?:login )?server\b).{1,300}?(?= can\b|…)/g, sayText('unnamedOnWay')],
+  [/the host name (?!of the server)[^\s;…]{1,300}(?=;|…)/g, sayText('unnamedHost')],
 ];
 
 // An entry of the log as a screen or the web page shows it: an OPENING line without its text, which says where the target

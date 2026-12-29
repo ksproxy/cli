@@ -8,7 +8,7 @@ import {
   compareWithKnown, failingTexts, isText, literals, problems, sourceFiles,
 } from './language-reader.js';
 import {
-  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_LINES, FROZEN,
+  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_ERRORS, FIXED_LINES, FROZEN,
 } from './language-words.js';
 
 // The test of docs/LANGUAGE.md: a sentence of ksproxy uses no word that the page says not to use. Today's failures are
@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 200;
+const CEILING = 189;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);
@@ -361,6 +361,15 @@ test('what is never changed is left out: status words, flags, names, codes', () 
   assert.deepEqual(problems('the call was denied'), ['refused'], 'the word in a sentence is not the status word');
   assert.deepEqual(problems('the call ENDED here'), ['closed or stopped, not "end"'], 'a word in capitals that starts with E is no code');
   assert.equal(problems('it was--denied').length, 1, 'two dashes inside a word are no flag');
+});
+
+test('an error text that a program receives from the web page is left out, in its own file only', () => {
+  const root = tempDir('ks-words-');
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.mkdirSync(path.join(root, 'src', 'web'), { recursive: true });
+  for (const file of ['server.js', 'other.js']) fs.writeFileSync(path.join(root, 'src', 'web', file), "send({ error: 'not allowed' });\n");
+  assert.deepEqual(failingTexts(root), [{ file: 'src/web/other.js', text: 'not allowed', words: ['refused'] }]);
+  for (const one of FIXED_ERRORS) assert.ok(one.reason.length > 10, one.text);
 });
 
 test('a line that scripts wait for is left out, the whole line only', () => {

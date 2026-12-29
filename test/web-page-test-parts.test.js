@@ -96,7 +96,7 @@ test('the short reason that there are no marks: fixed words, the name of the tar
   assert.equal(whyText('kind', 'web1'), 'Kind has no marks');
   assert.equal(whyText('differs', 'web1'), 'Not highlighted: the result differs now');
   assert.equal(whyText('clipped', 'web1'), 'Not highlighted: only part is logged');
-  assert.equal(whyText('closed', 'web1'), 'Not highlighted: web1 is not open in this start');
+  assert.equal(whyText('closed', 'web1'), 'Not highlighted: web1 is not open in this session');
   for (const none of ['old', null, 'else']) assert.equal(whyText(none, 'web1'), null);
 });
 

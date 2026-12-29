@@ -158,7 +158,9 @@ function readProject(env, name, previous) {
   try {
     inventory = loadInventory(file, initCommand(own));
   } catch (err) {
-    return { ...base, error: err.message, targets: rawTargets(file) };
+    return {
+      ...base, error: err.message, unreadable: err.unreadable === true, targets: rawTargets(file),
+    };
   }
   // The file is read once more for the entries as they are written (for the JSON view of the web page); an entry that is
   // not found there, as when the file changed in between, is none, and the page falls back to the validated target.

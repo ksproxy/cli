@@ -83,7 +83,7 @@ const countOf = (list, wanted) => list.filter((item) => item === wanted).length;
 
 test('the texts of the page', () => {
   assert.equal(webLine(ADDRESS), LINE);
-  assert.equal(webFailed('no address within 5 s'), 'WARN the web page could not start: no address within 5 s');
+  assert.equal(webFailed('no address within 5 seconds'), 'WARN the web page could not start: no address within 5 seconds');
   assert.equal(WEB_ENDED, 'WARN the web page stopped');
   assert.equal(WEB_NEEDS_TERMINAL, '--view needs a terminal');
 });
@@ -164,10 +164,10 @@ test('each early end ends the page exactly once: nothing chosen, a name that is 
 
 test('the page cannot start: the WARN, and start goes on and works', async () => {
   const world = await makeWorld();
-  const page = fakePage({ failed: 'no address within 5 s' });
+  const page = fakePage({ failed: 'no address within 5 seconds' });
   const run = ownRuns(launch(world, { all: true, web: true }, { openPage: page.openPage }));
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(`WARN the web page could not start: no address within 5 s\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`WARN the web page could not start: no address within 5 seconds\n`), run.proc.stderr.text);
   assert.ok(!run.proc.stderr.text.includes('Web page:'));
   assert.equal(await stopWith(run), 0);
   assert.deepEqual(page.sent, []);
@@ -405,11 +405,11 @@ test('--view with --all-projects: the page is told every project', async () => {
 
 test('startMany: the page fails, then ends by itself, and a failed page gives its WARN once while the projects run', async () => {
   const w = await projectsWorld();
-  const failing = fakePage({ failed: 'the page process ended' });
+  const failing = fakePage({ failed: 'the page process stopped' });
   let proc = terminalProcess([]);
   let done = main(['start', '--project', 'shop,ops', '--all', '--view'], w.env, { process: proc, openPage: failing.openPage, limits: { followMs: 50 } });
   await manyReady(proc, 2);
-  assert.equal(countOf(proc.stderr.text.split('\n'), 'WARN the web page could not start: the page process ended'), 1);
+  assert.equal(countOf(proc.stderr.text.split('\n'), 'WARN the web page could not start: the page process stopped'), 1);
   proc.emit('SIGINT');
   assert.equal(await done, 0);
   assert.deepEqual(failing.sent, []);

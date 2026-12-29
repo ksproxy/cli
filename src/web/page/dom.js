@@ -52,7 +52,7 @@ function setAttribute(node, name, value) {
 
 function check(attrs) {
   for (const [name, value] of Object.entries(attrs)) {
-    if (FORBIDDEN.test(name) || (name === 'style' && typeof value === 'string')) throw new Error(`attribute not allowed: ${name}`);
+    if (FORBIDDEN.test(name) || (name === 'style' && typeof value === 'string')) throw new Error(`attribute refused: ${name}`);
     if (name === 'href' && !String(value).startsWith('#')) throw new Error('only a place of this page can be a link');
   }
 }

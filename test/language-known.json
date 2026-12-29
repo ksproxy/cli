@@ -187,16 +187,5 @@
 {"file":"src/server/tools.js","text":"the rest was left out"},
 {"file":"src/server/tools.js","text":"the stream did not end on its own, so its end was left out"},
 {"file":"src/server/tools.js","text":"folder not allowed"},
-{"file":"src/server/tools.js","text":"this target is being connected again by the owner; try again in a moment"},
-{"file":"src/web/page/commands.js","text":"Opens the targets you pick and stays in the foreground, so your agent can use them."},
-{"file":"src/web/page/commands.js","text":"Show only the calls that were denied."},
-{"file":"src/web/page/commands.js","text":"Shows when the network token was made, when it ends and when it was last used."},
-{"file":"src/web/page/dom.js","text":"attribute not allowed: ${}"},
-{"file":"src/web/page/icons.js","text":"no such icon: ${}"},
-{"file":"src/web/page/words.js","text":"Denied because no rule of the file allows the call, or the list is empty."},
-{"file":"src/web/page/words.js","text":"Denied by a check of ksproxy itself: a shell trick, a closed flag, a write on a read-only target, or a word that no rule names."},
-{"file":"src/web/page/words.js","text":"Start ended. Run it again."},
-{"file":"src/web/process.js","text":"the page process ended"},
-{"file":"src/web/server.js","text":"not allowed"},
-{"file":"src/web/tester-route.js","text":"no such target in this start"}
+{"file":"src/server/tools.js","text":"this target is being connected again by the owner; try again in a moment"}
 ]

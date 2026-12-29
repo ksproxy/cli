@@ -28,7 +28,7 @@ test('markup in a text stays text, and a tag, an attribute or an address from te
   assert.equal(doc.body.childNodes[0].childNodes.length, 0);
   assert.equal(doc.body.childNodes[0].textContent, evil);
   for (const attrs of [{ onclick: 'x' }, { onError: 'x' }, { srcdoc: 'x' }, { style: 'color: red' }, { href: 'https://example.com/' }, { href: 'javascript:1' }]) {
-    assert.throws(() => patch(doc, doc.body, [['a', attrs, 'x']]), /not allowed|a link/, JSON.stringify(attrs));
+    assert.throws(() => patch(doc, doc.body, [['a', attrs, 'x']]), /attribute refused|a link/, JSON.stringify(attrs));
   }
   patch(doc, doc.body, [['a', { href: '#/targets' }, 'x']]);
   assert.equal(doc.body.childNodes[0].getAttribute('href'), '#/targets');
@@ -139,8 +139,8 @@ test('the seven SVG names are made in the SVG space with attributes only; every 
   assert.equal(doc.touched.length, 0);
   patch(doc, doc.body, [['span', {}, ['svg', { viewBox: '0 0 24 24', class: 'icon' }, ['rect', { width: 4 }]]]]);
   assert.deepEqual(doc.body.childNodes[0].childNodes[0].childNodes.map((n) => n.tagName), ['rect']);
-  assert.throws(() => patch(doc, doc.body, [['svg', { onload: 'x' }]]), /not allowed/);
-  assert.throws(() => patch(doc, doc.body, [['svg', { style: 'fill: red' }]]), /not allowed/);
+  assert.throws(() => patch(doc, doc.body, [['svg', { onload: 'x' }]]), /attribute refused/);
+  assert.throws(() => patch(doc, doc.body, [['svg', { style: 'fill: red' }]]), /attribute refused/);
   // A tag that is not in the list is made as an HTML element, also when it is a SVG name such as use or script.
   patch(doc, doc.body, [['use', {}], ['script', {}]]);
   assert.ok(doc.body.childNodes.every((n) => n.space === undefined));
@@ -169,6 +169,6 @@ test('icons: a name gives a tree of SVG shapes that follows the colour of the te
   // The size is 18 as a rule, and the info icon of the page is 24.
   assert.equal(icon('info')[1].width, 18);
   assert.deepEqual([icon('info', 24)[1].width, icon('info', 24)[1].height], [24, 24]);
-  assert.throws(() => icon('toString'), /no such icon/);
-  assert.throws(() => icon('nothing'), /no such icon: nothing/);
+  assert.throws(() => icon('toString'), /unknown icon/);
+  assert.throws(() => icon('nothing'), /unknown icon: nothing/);
 });

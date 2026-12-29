@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { configDir, rootStateDir, vaultDir } from '../inventory/paths.js';
 import { isInside, realish } from '../kinds/local/folder.js';
 import { IN_PROGRAM, PART_VARIABLE } from '../cli/self.js';
+import { sayText } from '../texts/say.js';
 
 // ksproxy start --view: the page runs in a process of its own, which start begins and ends. Nothing here may hold up,
 // end or outlive start: no error of the page becomes an error of start, nothing waits for the page but the one wait
@@ -27,13 +28,13 @@ const KEY_RE = /^[0-9a-f]{64}$/;
 const UNSAFE_RE = /[,*]/;
 
 export const REASONS = Object.freeze({
-  noSwitch: 'this Node has no permission switch',
-  unsafeName: 'a folder name holds a comma or a star',
-  store: 'the store would be readable',
-  noCode: 'the code folder cannot be read',
-  noStart: 'the page process did not start',
-  ended: 'the page process ended',
-  stopped: 'a stop was asked',
+  noSwitch: sayText('pageNoSwitch'),
+  unsafeName: sayText('pageUnsafeName'),
+  store: sayText('pageStoreReadable'),
+  noCode: sayText('pageNoCode'),
+  noStart: sayText('pageNoProcess'),
+  ended: sayText('pageProcessStopped'),
+  stopped: sayText('pageStopAsked'),
 });
 
 // A function that takes text as it comes and calls onLine for each whole line of at most max characters. A longer
@@ -260,7 +261,7 @@ export function openPage({
         setImmediate(flush);
       }));
       // This timer keeps start alive while it waits; nothing else of the page does.
-      timer = setTimeout(() => fail(`no address within ${Math.ceil(readyMs / 1000)} s`), readyMs);
+      timer = setTimeout(() => fail(sayText('pageNoAddress', { n: Math.ceil(readyMs / 1000) })), readyMs);
       // signal ends the wait for the address: the timer is cleared and the page is killed. After the address it does nothing.
       if (signal !== undefined) {
         if (signal.aborted) fail(REASONS.stopped);

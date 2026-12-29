@@ -10,10 +10,12 @@ import { listenDir, auditLogPath, inventoryPath, sessionDir, withProject } from 
 import { newToken } from '../src/server/token.js';
 import { PAGE_DIR, PAGE_TYPES, VENDOR_FILE, pageFiles } from '../src/web/page-process.js';
 import { makeState } from '../src/web/state.js';
-import { allWords, WORDS } from '../src/web/page/words.js';
+import { allWords, PROJECT_ERRORS, WORDS } from '../src/web/page/words.js';
+import { COMMANDS, GROUPS } from '../src/web/page/commands.js';
+import { KIND_NAMES } from '../src/web/page/icons.js';
 import { apply, newStore, release, targetKey } from '../src/web/page/store.js';
 import { newUi } from '../src/web/page/run.js';
-import { routeOf } from '../src/web/page/views.js';
+import { agentOf, routeOf, secretCommands, secretRows } from '../src/web/page/views.js';
 import { logEntries, portEntries } from './golden-entries.js';
 import { CONNECTION, FULL, MARK } from './web-fixtures.js';
 import { waitFor } from './start-helpers.js';
@@ -254,7 +256,7 @@ test('every word of the list is used on some screen, and every word of the table
   // The "Word" column of the table "The words" of the plan.
   const planned = ['Overview', 'Targets', 'Logs', 'Secrets', 'Agents', 'Commands', 'target', 'Name', 'call', 'Command', 'allowed', 'denied', 'Duration', 'allow', 'block', 'no rule', 'ksproxy check', 'reviewer', 'set', 'missing', 'not used',
     'variable', 'command', 'store', 'question', 'Source', 'Used by', 'Set', 'Reconnect', 'Forget', 'Calls per minute', 'Calls per hour', 'Last 10 minutes', 'Program', 'Machine', 'Projects',
-    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No logs', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
+    'Copy', 'Copy JSON', 'Pause', 'Resume', 'Page', 'Close', 'No log lines', 'No secrets', 'Commands', 'No commands', 'Syntax', 'Options', 'Examples'];
   const listed = allWords().join('\n').toLowerCase();
   for (const word of planned) assert.ok(listed.includes(word.toLowerCase()), `the plan has "${word}"`);
   // DENIED is a status, and the words of a project are those of src/web/data.js: they come with the data.
@@ -272,6 +274,9 @@ test('every word of the list is used on some screen, and every word of the table
   const ownList = allWords({
     ...WORDS,
     messages: {},
+    // The two tooltips of Rules say Refused, the word of docs/LANGUAGE.md, and the empty table says No log lines.
+    why: {},
+    noLogs: '',
     verdicts: { allowed: WORDS.verdicts.allowed, reviewer: WORDS.verdicts.reviewer },
     legend: { matched: WORDS.legend.matched },
     inputs: { command: WORDS.inputs.command, query: WORDS.inputs.query },
@@ -283,10 +288,10 @@ test('every word of the list is used on some screen, and every word of the table
 
 test('titles and labels begin with a capital, values do not, and a warning has at most 8 words', () => {
   const capital = ['menu', 'columns', 'filters', 'search', 'filter', 'pause', 'resume', 'close', 'pager', 'copy', 'copyJson', 'copyShown', 'pretty', 'asRun', 'theme', 'themes', 'charts', 'projects', 'forwards', 'listener', 'settings', 'settingsView', 'rules', 'ruleBlocks', 'everything', 'ruleLinks.noRule', 'why', 'secretsOf', 'secretColumns',
-    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.key',
+    'secretActions', 'detail', 'agents', 'network', 'networkColumns', 'token', 'noLogs', 'noSecrets', 'noCommands', 'commands', 'warnings.plain', 'warnings.token', 'messages.ended', 'messages.lost', 'messages.tabs', 'messages.key',
     // The rule test: its title, the flask button, the verdicts, the labels of the field, the fixed word of a test with no answer, and the first words of the info icon.
     'test', 'testThis', 'verdicts', 'inputs', 'unavailable', 'noMarks', 'notHighlighted'];
-  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'messages.tabs', 'notShown',
+  const lower = ['nouns', 'of', 'newLine', 'newLines', 'bytes', 'states', 'allowed', 'denied', 'secret', 'sources', 'clientStates', 'never', 'ruleLinks.check', 'warnings.notListening', 'notShown',
     // The rule test: the words for no rule, a check and the reviewer, the line of a pinned rule, the legend, and the reasons that there are no marks.
     'tags', 'pin', 'legend', 'notHighlightedWhy'];
   const at = (path) => path.split('.').reduce((one, key) => one[key], WORDS);
@@ -378,12 +383,77 @@ test('the Commands screen: its sentences are at most 20 words, and no option sen
 
 test('no sentence: a text of its own is a word or a few, only a warning is longer', () => {
   const sentences = allWords().filter((w) => /[.!?]$/.test(w));
-  // (The two tooltips of Rules are sentences, shown only as titles: they are no text of the screen.)
-  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.why.noRule, WORDS.why.builtIn].sort());
+  // (The two tooltips of Rules have no full stop, as no message of one sentence has: they are only long.)
+  assert.deepEqual(sentences.sort(), [WORDS.messages.ended, WORDS.messages.lost].sort());
   const long = allWords().filter((w) => w.split(' ').length > 4 && !Object.values(WORDS.warnings).includes(w));
   // (The pager and the tooltip of the pill are texts of the feature.)
   // (And the reason of the info icon that a target is not open: a tooltip, and a line shown only when the icon is pressed.)
   assert.deepEqual(long.sort(), [WORDS.messages.ended, WORDS.messages.lost, WORDS.newLine, WORDS.newLines, WORDS.why.noRule, WORDS.why.builtIn, WORDS.notHighlightedWhy.closed].sort());
+});
+
+// ------------------------------------------------------------------------------------- where each text comes from
+
+// Every string and number of a value, and the keys of the JSON view of a target, which the screen shows too.
+function dataOf(value, out, keys = false) {
+  if (typeof value === 'string' || typeof value === 'number') out.add(String(value));
+  else if (value instanceof Map) for (const [key, one] of value) { dataOf(key, out); dataOf(one, out, keys); }
+  else if (value !== null && typeof value === 'object') {
+    for (const [key, one] of Object.entries(value)) {
+      if (keys && !Array.isArray(value)) out.add(key);
+      dataOf(one, out, keys || key === 'json');
+    }
+  }
+  return out;
+}
+
+const commandTexts = () => [...GROUPS, ...COMMANDS.flatMap((one) => [one.name, one.syntax, one.what,
+  ...one.options.flatMap((o) => [o.flag, o.what]),
+  ...(one.kinds === null ? [] : one.kinds.rows.flatMap((k) => [k.flag, k.label, k.what])),
+  ...(one.formats === null ? [] : [...one.formats.fields.map((name) => `{${name}}`), one.formats.word]),
+  ...one.examples.map((e) => e.text)])];
+
+// What a screen may show: the words of the list, the texts of the Commands screen, the data of the model, the names of
+// the kinds, and the commands that the page builds from the data to be copied.
+function allowedFor(model) {
+  const built = [agentOf(model).text, ...secretRows(model.data).flatMap((row) => Object.values(secretCommands(row)))];
+  return [...allWords(), ...Object.values(WORDS.nouns).map((noun) => noun.slice(0, -1)), ...commandTexts(),
+    ...dataOf(model.data, new Set()), ...dataOf(model.ui, new Set()), ...Object.values(KIND_NAMES), ...built.filter((one) => one !== null)]
+    .filter((one) => /[A-Za-z]/.test(one)).sort((a, b) => b.length - a.length);
+}
+
+// The elements that hold data only, cut into pieces by the marks: a command, the text of a rule, the text of a test.
+// (sw-m and sw-x are the sample letters ab of the legend of the marks: a picture of a mark, no word.)
+const DATA_BOXES = ['rtext', 'hl-rule', 'hl-in', 'sw-m', 'sw-x'];
+const isDataBox = (node) => node.tagName === 'PRE' || DATA_BOXES.includes(node.getAttribute('class'));
+
+// Each shown text, title, aria-label and placeholder of a drawn page.
+const spoken = (node) => [
+  ...['title', 'aria-label', 'placeholder'].map((name) => node.getAttribute(name)).filter((one) => one !== null),
+  ...(isDataBox(node) ? [] : [...(node.childNodes.length === 0 && node.text !== '' ? [node.text] : []), ...node.childNodes.flatMap(spoken)]),
+];
+
+// The texts that hold a word that is in none of the allowed ones. A date of a month and a size in bytes are made by the page.
+function foreign(texts, allowed) {
+  const escaped = allowed.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const known = new RegExp(`(?<![A-Za-z0-9])(?:${escaped.join('|')})(?![A-Za-z0-9])`, 'g');
+  return texts.filter((text) => /[A-Za-z]/.test(text.replace(known, ' ')
+    .replace(/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b|\d+B\b/g, ' ')));
+}
+
+test('the check of the texts finds a word that neither the lists nor the data have', () => {
+  const allowed = ['Close', 'web1', 'No log lines'];
+  assert.deepEqual(foreign(['Close', 'web1 3', 'No log lines', '15 Dec', '12B'], allowed), []);
+  assert.deepEqual(foreign(['Shut', 'Close web1 now', 'No logs'], allowed), ['Shut', 'Close web1 now', 'No logs']);
+});
+
+test('every shown text, title and aria-label of every screen and popup is of words.js, of commands.js or of the data', () => {
+  const banners = ['ended', 'lost', 'tabs', 'key'].map((key) => ['#/overview', modelOf(noProject(), '#/overview', (ui) => { ui.message = key; })]);
+  const broken = modelOf(manyProjects(), '#/overview', (ui, data) => {
+    data.projects.set('shop', { ...data.projects.get('shop'), error: PROJECT_ERRORS.notValid });
+  });
+  for (const [hash, model] of [...scenes(), ...banners, ['#/overview', broken]]) {
+    assert.deepEqual(foreign(spoken(draw(model).body), allowedFor(model)), [], hash);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ the cells

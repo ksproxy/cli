@@ -16,7 +16,7 @@ import { rulesId } from '../src/rules/rules-id.js';
 import {
   MAX_BYTES, MAX_LINES, OLDER_LINES, makeState,
 } from '../src/web/state.js';
-import { CANNOT_READ, NOT_VALID } from '../src/web/project-lines.js';
+import { CANNOT_READ, NOT_VALID, errorText } from '../src/web/project-lines.js';
 import { CELL_MAX } from '../src/web/lines.js';
 import { CONNECTION, FULL, MARK } from './web-fixtures.js';
 import { waitFor } from './start-helpers.js';
@@ -1155,4 +1155,11 @@ test('told {ended}: the project is no longer run by this start, with its secrets
   } finally {
     s.state.close();
   }
+});
+
+test('the error of a project says it could not be read by the flag of the error, not by its text', () => {
+  assert.equal(CANNOT_READ, 'could not read the inventory');
+  assert.equal(errorText('any words', true), CANNOT_READ);
+  assert.equal(errorText('cannot read inventory /x: y', undefined), NOT_VALID);
+  assert.equal(errorText(null, undefined), null);
 });

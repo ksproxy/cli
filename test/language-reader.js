@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_LINES, FROZEN,
+  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_ERRORS, FIXED_LINES, FROZEN,
 } from './language-words.js';
 
 // What test/language.test.js reads the texts of ksproxy with. Node has no JavaScript parser to import, so this is a
@@ -177,7 +177,8 @@ export function failingTexts(root) {
   const failing = new Map();
   for (const file of sourceFiles(root).filter((one) => !code.has(one))) {
     for (const { text, compared } of literals(fs.readFileSync(path.join(root, file), 'utf8'), file)) {
-      const words = compared || !isText(text) ? [] : problems(text);
+      const fixed = FIXED_ERRORS.some((one) => one.file === file && one.text === text);
+      const words = compared || fixed || !isText(text) ? [] : problems(text);
       if (words.length > 0) failing.set(JSON.stringify([file, text]), { file, text, words });
     }
   }

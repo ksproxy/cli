@@ -3,6 +3,9 @@
 // network, and nothing here is ever run; the page only shows these texts and copies them. A test (test/web-page-commands.test.js)
 // compares this list with the real help text, so a command or option that the help gains or loses must change here too.
 // Hosts in the examples are only web1, db1 and the loopback address (the screens of the page may hold no other address).
+// Two sentences are those of --help (SHARED of words.js); the others say more than the narrow column of the help holds.
+
+import { SHARED } from './words.js';
 
 // The groups, in the order of the screen.
 export const GROUPS = Object.freeze(['Set up', 'Run', 'Log', 'Agents', 'Network', 'Secrets', 'Global options']);
@@ -36,7 +39,8 @@ const FORMATS = Object.freeze({
 });
 
 const option = (flag, what) => Object.freeze({ flag, what });
-const PROJECT_OF = 'Use the project NAME (projects/NAME.json), or default (inventory.json).';
+const sentenceOf = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
+const PROJECT_OF = sentenceOf(SHARED.project);
 const PROJECT_OPTION = option('--project NAME', PROJECT_OF);
 
 // One command: id (also its name in a copy button), group, name (what a person types to find it), syntax, one sentence, options,
@@ -51,7 +55,7 @@ function command(id, group, name, syntax, what, more) {
   });
 }
 
-const LOG_FORMAT_OPTION = option('--log-format FORMAT', 'The log lines as a pattern of fields, such as \'{time} {status} {name} {command}\', or json.');
+const LOG_FORMAT_OPTION = option('--log-format FORMAT', sentenceOf(SHARED.logFormat.replace('{pattern}', '{time} {status} {name} {command}')));
 
 export const COMMANDS = Object.freeze([
   command('init', 'Set up', 'init', 'init [--project NAME]', 'Writes a sample inventory file for you to edit. It never overwrites a file.', {
@@ -60,12 +64,12 @@ export const COMMANDS = Object.freeze([
   }),
   command('start', 'Run', 'start',
     'start [--ssh a,b] [--kube x,y] [--local a,b] [--all] [-v|--verbose] [--view] [-i|--interactive] [--http x,y] [--command a,b] [--es x,y] [--mq a,b] [--redis x,y] [--pg a,b] [--mysql x,y] [--mongo a,b] [--kafka x,y] [--portforward a,b] [--project NAME] [--extra-ca-file FILE]...',
-    'Opens the targets you pick and stays in the foreground, so your agent can use them.', {
+    'Opens the targets you choose and stays in the foreground, so your agent can use them.', {
       options: [
-        option('--all', 'Open every target, without the picker.'),
+        option('--all', 'Open every target, without asking which.'),
         option('-v, --verbose', 'Show more lines while it runs.'),
         option('-i, --interactive', 'Show a full screen: the targets, and the log with the id of each call. Needs a terminal; not with --log-format.'),
-        option('--view', 'Print the address of a read-only page for your browser: the targets, the logs and the names of the secrets.'),
+        option('--view', 'Print the address of a read-only page for your browser: the targets, the log and the names of the secrets.'),
         PROJECT_OPTION,
         option('--extra-ca-file FILE', 'Trust the certificates in FILE too. You can give it more than once.'),
       ],
@@ -101,7 +105,7 @@ export const COMMANDS = Object.freeze([
       ],
       examples: ['ksproxy portforward --all', 'ksproxy portforward --project billing db1'],
     }),
-  command('status', 'Run', 'status', 'status [--project NAME]', 'Shows every live session and the state of each target.', {
+  command('status', 'Run', 'status', 'status [--project NAME]', 'Shows every running session and the state of each target.', {
     options: [PROJECT_OPTION],
     examples: ['ksproxy status', 'ksproxy status --project billing'],
   }),
@@ -109,7 +113,7 @@ export const COMMANDS = Object.freeze([
     options: [PROJECT_OPTION],
     examples: ['ksproxy list', 'ksproxy list --project billing pg'],
   }),
-  command('reconnect', 'Run', 'reconnect', 'reconnect [--project NAME] TARGET', 'Connects one target of the running start again.', {
+  command('reconnect', 'Run', 'reconnect', 'reconnect [--project NAME] TARGET', 'Connects one target of the running session again.', {
     options: [PROJECT_OPTION],
     examples: ['ksproxy reconnect db1', 'ksproxy reconnect --project billing db1'],
   }),
@@ -119,11 +123,11 @@ export const COMMANDS = Object.freeze([
       kinds: CHECK_KINDS,
       examples: ['ksproxy check ssh web1 uptime', 'ksproxy check pg db1 "select 1"'],
     }),
-  command('log', 'Log', 'log', 'log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]', 'Shows the last log entries, 50 by default.', {
+  command('log', 'Log', 'log', 'log [-n N] [--denied] [--json] [--from ADDRESS] [--project NAME]', 'Shows the last log lines, 50 by default.', {
     options: [
-      option('-n N', 'How many entries to show, from 1 to 5000.'),
-      option('--denied', 'Show only the calls that were denied.'),
-      option('--json', 'Print each entry as JSON.'),
+      option('-n N', 'How many lines to show, from 1 to 5000.'),
+      option('--denied', 'Show only the calls that were refused.'),
+      option('--json', 'Print each line as JSON.'),
       option('--from ADDRESS', 'Show only the calls that came from this address.'),
       PROJECT_OPTION,
     ],
@@ -142,14 +146,14 @@ export const COMMANDS = Object.freeze([
     options: [PROJECT_OPTION, option('--all-projects', 'Every project that has an inventory file.')],
     examples: ['ksproxy mcp-template claude', 'ksproxy mcp-template json --all-projects'],
   }),
-  command('token', 'Network', 'token', 'token', 'Shows when the network token was made, when it ends and when it was last used.', {
+  command('token', 'Network', 'token', 'token', 'Shows when the network token was made, when it expires and when it was last used.', {
     examples: ['ksproxy token'],
   }),
   command('token-revoke', 'Network', 'token revoke', 'token revoke', 'Revokes the network token at once.', {
     examples: ['ksproxy token revoke'],
   }),
   command('expose', 'Network', 'expose', 'expose (--all | --ssh a,b ... | ENTRY[,ENTRY...]) --listen HOST:PORT [--project a,b | --all-projects] [--new-token] [--tls-cert FILE --tls-key FILE]',
-    'Serves targets of the running starts over HTTP on the local network.', {
+    'Serves targets of the running sessions over HTTP on the local network.', {
       options: [
         option('--all', 'Every target of the default project, or of the projects of --project or --all-projects. In its place, a list of entries such as default/ssh serves only those.'),
         option('--ssh a,b', 'Only these targets of one project. Each kind that has a flag of start takes it here too.'),

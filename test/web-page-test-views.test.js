@@ -322,7 +322,7 @@ test('no marks and a reason: an info icon beside the rule line with the fixed wo
   const expected = {
     differs: 'Not highlighted: the result differs now',
     clipped: 'Not highlighted: only part is logged',
-    closed: 'Not highlighted: billing-db is not open in this start',
+    closed: 'Not highlighted: billing-db is not open in this session',
     kind: 'Kind has no marks',
   };
   for (const [why, words] of Object.entries(expected)) {
@@ -336,9 +336,9 @@ test('no marks and a reason: an info icon beside the rule line with the fixed wo
     // The words are not in the text of the popup, but the one that says a target is not open (without Not highlighted).
     const shownText = lineDialog(doc).textContent;
     assert.ok(!shownText.includes('Not highlighted') && !shownText.includes(WORDS.noMarks), why);
-    assert.equal(shownText.includes('billing-db is not open in this start'), why === 'closed', why);
+    assert.equal(shownText.includes('billing-db is not open in this session'), why === 'closed', why);
   }
-  assert.equal(classed(lineDialog(withLine(testAnswer({ marks: null, why: 'closed', text: null }))), 'infotip')[0].textContent, 'billing-db is not open in this start');
+  assert.equal(classed(lineDialog(withLine(testAnswer({ marks: null, why: 'closed', text: null }))), 'infotip')[0].textContent, 'billing-db is not open in this session');
   assert.equal(classed(lineDialog(withLine(testAnswer({ marks: null, why: 'differs', text: null }))), 'infotip').length, 0);
   // An old line (the answer says old) or no reason: no icon, no line; and marks: no icon.
   for (const answer of [testAnswer({ marks: null, why: 'old', text: null }), testAnswer({ marks: null, why: null, text: null }), testAnswer({}), null]) {

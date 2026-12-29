@@ -334,7 +334,7 @@ Under the reason, a muted line says which rule decided the line and since when t
 
 The popup asks the test route for the line (mode `line`) when it opens. When deciding the line again agrees with it, the marks are drawn on the command in the dark block, as it was run, and the Pretty button is not shown (laying the text out would move the marks).
 
-The command is as before, and an info icon of 44 px sits beside the rule line with the reason as its name and tooltip only: `Not highlighted: the result differs now`, `Not highlighted: only part is logged`, `Not highlighted: web1 is not open in this start` (with the name of the target) or `Kind has no marks`. Only the last of the target that is not open is also a line, `web1 is not open in this start`, under the rule line. An answer that comes after the popup was closed or another line was opened is ignored.
+The command is as before, and an info icon of 44 px sits beside the rule line with the reason as its name and tooltip only: `Not highlighted: the result differs now`, `Not highlighted: only part is logged`, `Not highlighted: web1 is not open in this session` (with the name of the target) or `Kind has no marks`. Only the last of the target that is not open is also a line, `web1 is not open in this session`, under the rule line. An answer that comes after the popup was closed or another line was opened is ignored.
 
 </details>
 
@@ -505,7 +505,7 @@ For a line, `verdict` and `ruleAt` are the line's, and the marks come only when 
 
 `role` of a mark is `match` (a word the rule names), `wild` (taken by `*`, `...` or a pattern), `group` (a group of a regex rule, `g` its number), `block` (matched by the block rule) or `refuse` (the word or character refused).
 
-`why` is `kind` (this kind has no marks: redis, mongodb, kafka, mcp, elasticsearch, rabbitmq), `old` (the line has no `rulesVersion`; it is not decided again), `closed` (the target is not open in this start), `clipped` (the log keeps only part of this call: a command of 2,000 characters that ends in `…`, 50 arguments or an argument of 500 that ends in `…`, an http request with a query or a body, or a method or path at its clip), `differs` (deciding it again now gives another rule or outcome, or the target's rules are not the line's).
+`why` is `kind` (this kind has no marks: redis, mongodb, kafka, mcp, elasticsearch, rabbitmq), `old` (the line has no `rulesVersion`; it is not decided again), `closed` (the target is not open in this session), `clipped` (the log keeps only part of this call: a command of 2,000 characters that ends in `…`, 50 arguments or an argument of 500 that ends in `…`, an http request with a query or a body, or a method or path at its clip), `differs` (deciding it again now gives another rule or outcome, or the target's rules are not the line's).
 
 </details>
 
@@ -592,7 +592,7 @@ The page writes `{"test":{"id","mode","project","kind","name","input","logged"}}
 <details>
 <summary>Tabs and memory</summary>
 
-- **Without an open tab it reads nothing.** It reads the logs and sessions only while at least one tab is open. At most 4 tabs are served; a fifth gets `too many tabs`.
+- **Without an open tab it reads nothing.** It reads the logs and sessions only while at least one tab is open. At most 4 tabs are served; a fifth shows `Too many tabs`.
 - **Little memory.** The process has a limit of 64 MiB for its heap and a low priority, and it keeps the last 2,000 lines or 8 MB for all projects, whichever is less.
 
 </details>
