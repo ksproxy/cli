@@ -5689,7 +5689,7 @@ The field `init` of an ssh target: commands that run on the server before each c
 
 `MAX_INIT` is 10, the most entries. `NOT_AFTER_FIRST` is the list of programs a later entry may not start with: `sudo doas su pkexec runuser sg newgrp chroot unshare nsenter setpriv capsh fakeroot`, `sh bash rbash dash zsh ksh mksh fish csh tcsh ash busybox`, `ssh`, and `env exec command builtin eval nohup nice time timeout setsid script`; it does not hold every such program. `INIT_OK`, `ksproxy-init-ok`, is the answer of the check, and `INIT_CHECK_MS`, 30000, its time limit. `checkInitList` checks the shape of the list, `parseInit` the whole value with the private `initWords` for each entry, and `usableInit` is the one way the other files read `init` of a target, of the inventory and of the session file alike. `initInput` gives the text for standard input. `initCheckArgs` and `checkInitRuns` are the check that `open` of the ssh kind runs once a connection opened, with the private `firstLine` and `answered`.
 
-The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word may not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/rules/allowlist.js` and `clip` of `src/cli/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through `logFields` of `src/log/audit.js`, which the printer of `src/log/log-format.js` uses, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
+The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word must not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/rules/allowlist.js` and `clip` of `src/cli/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through `logFields` of `src/log/audit.js`, which the printer of `src/log/log-format.js` uses, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
 
 ### checkInitList
 
@@ -5710,7 +5710,7 @@ flowchart TD
     W3 --> W4{"refused?"}
     W4 -->|"yes"| E2["ERROR: init[J]: and the message of the tokenizer"]
     W4 -->|"no"| W5{"a word that zshEqualsWord names?"}
-    W5 -->|"yes"| E3["ERROR: init[J]: a word may not start with '=' or contain '==' or ':='"]
+    W5 -->|"yes"| E3["ERROR: init[J]: a word must not start with '=' or contain '==' or ':='"]
     W5 -->|"no"| W6{"J is 1 or more and the first word, after its last slash, is in NOT_AFTER_FIRST?"}
     W6 -->|"yes"| E4["ERROR: init[J]: only the first entry may open a shell or change the user,<br/>NAME, the word as written, is not accepted in a later entry"]
     W6 -->|"no"| W7["OK: the words"]

@@ -290,5 +290,6 @@
 [{"portforwards":{"kubernetes":[{"name":"f","proxyPort":1}]}},"portforwards.kubernetes \"f\": proxyPort: a port forward needs none, since no agent uses it"],
 [{"postgres":[{"name":"p","database":"d","allow":[],"credentials":{"uri":{"from":"bash","args":""}}}]},"postgres \"p\": credentials.uri: args: must be one line that is not empty"],
 [{"postgres":[{"name":"p","database":"d","allow":[],"credentials":{"password":{"from":"secret","key":"bad"}}}]},"postgres \"p\": credentials.password: key: must be a name of capitals, digits and \"_\", at most 64, that does not start with a digit or KSPROXY_ and is not a variable the session needs, such as PATH"],
-[{"sqlite":[{"name":"s","file":"/a/b","readOnly":false,"allow":[],"tunnel":{"host":"b"}}]},"sqlite \"s\": tunnel: \"readOnly\": false cannot be used through a tunnel: a statement cut short on its way to the server would still run, so a file on a server is read-only"]
+[{"sqlite":[{"name":"s","file":"/a/b","readOnly":false,"allow":[],"tunnel":{"host":"b"}}]},"sqlite \"s\": tunnel: \"readOnly\": false cannot be used through a tunnel: a statement cut short on its way to the server would still run, so a file on a server is read-only"],
+[{"ssh":[{"name":"w","host":"w.example.com","allow":["uptime"],"init":["sudo su","export A==b"]}]},"ssh \"w\": init[1]: a word must not start with \"=\" or contain \"==\" or \":=\""]
 ]

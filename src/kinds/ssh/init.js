@@ -4,6 +4,7 @@ import { sshBin } from '../../inventory/paths.js';
 import { clip } from '../../cli/text.js';
 import { isolationArgs } from '../engines/tunnel.js';
 import { jumpPrefix, zshEqualsWord } from './master.js';
+import { sayText } from '../../texts/say.js';
 
 // The field init of an ssh target: commands that run on the server before each command of the agent. The first entry
 // goes on the ssh command line in place of the agent's command and opens a shell there; the other entries and the
@@ -41,7 +42,7 @@ function initWords(entry, j) {
   } catch (err) {
     throw new Error(`init[${j}]: ${err.message}`);
   }
-  if (words.some(zshEqualsWord)) throw new Error(`init[${j}]: a word may not start with "=" or contain "==" or ":="`);
+  if (words.some(zshEqualsWord)) throw new Error(sayText('valAt', { where: `init[${j}]`, problem: sayText('valJumpWord') }));
   const program = words[0].slice(words[0].lastIndexOf('/') + 1);
   if (j > 0 && NOT_AFTER_FIRST.includes(program)) {
     throw new Error(`init[${j}]: only the first entry may open a shell or change the user; ${words[0]} is not accepted in a later entry`);

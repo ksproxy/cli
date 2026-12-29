@@ -18,7 +18,7 @@ const JUMP = 'ssh deploy@192.0.2.20';
 const PREFIX = 'ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.0.2.20 --';
 const SHAPE = 'init: must be a list of 1 to 10 commands, for example ["sudo su"]';
 const NOT_COMMAND = (j) => `init[${j}]: must be a command, for example "sudo su"`;
-const ZSH = (j) => `init[${j}]: a word may not start with "=" or contain "==" or ":="`;
+const ZSH = (j) => `init[${j}]: a word must not start with "=" or contain "==" or ":="`;
 const LATER = (j, name) => `init[${j}]: only the first entry may open a shell or change the user; ${name} is not accepted in a later entry`;
 const LINE = '- Your command runs in a shell that the user set up for this server: it may run as another user or start in another folder.';
 
