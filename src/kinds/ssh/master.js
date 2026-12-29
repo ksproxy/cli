@@ -11,6 +11,8 @@ import {
 import { commandLine, holdsSocket, pidGone, processStartTime } from '../../server/session.js';
 import { noted } from '../../start/started.js';
 import { connectionMask } from './connection-words.js';
+import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 export const MAX_JUMPS = 5;
 const JUMP_OPTIONS = ['-i', '-p', '-l', '-o', '-J'];
@@ -42,14 +44,14 @@ const HOP_DASH_RE = /(?:,|@|\/\/)-/;
 // Names the key as the owner wrote it. Throws an Error.
 function checkSetting(value) {
   const match = SETTING_RE.exec(value);
-  if (match === null) throw new Error('the value of -o must have the form Key=Value');
+  if (match === null) throw new Error(sayText('valSettingForm'));
   const key = match[1].toLowerCase();
   if (!JUMP_SETTINGS.some((setting) => setting.toLowerCase() === key)) {
-    throw new Error(`the setting ${match[1]} is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}`);
+    throw new Error(sayText('valSettingInJump', { setting: match[1], supported: JUMP_SETTINGS.join(' ') }));
   }
   if (key !== 'proxyjump') return;
-  if (match[2].startsWith('-')) throw new Error(`the value of ${match[1]} may not start with "-"`);
-  if (HOP_DASH_RE.test(match[2])) throw new Error(`a hop of ${match[1]} may not start with "-"`);
+  if (match[2].startsWith('-')) throw new Error(sayText('valSettingValueDash', { setting: match[1] }));
+  if (HOP_DASH_RE.test(match[2])) throw new Error(sayText('valSettingHopDash', { setting: match[1] }));
 }
 
 export const MAX_SSH_OPTIONS = 16;
@@ -66,31 +68,31 @@ export const MAX_SSH_OPTIONS = 16;
 export function checkSshOptions(value, where) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_SSH_OPTIONS) {
-    throw new InventoryError(`${where}: must be a list of 1 to ${MAX_SSH_OPTIONS} ssh settings, each "Key=Value"`);
+    throw new InventoryError(sayText('valOptionList', { where, max: MAX_SSH_OPTIONS }));
   }
   const seen = new Set();
   value.forEach((item, j) => {
     const at = `${where}[${j}]`;
     const match = typeof item === 'string' && SAFE_TOKEN.test(item) ? SETTING_RE.exec(item) : null;
     if (match === null) {
-      throw new InventoryError(`${at}: must have the form Key=Value, with only letters, digits and _ @ % + = : , . / -`);
+      throw new InventoryError(sayText('valOptionForm', { where: at }));
     }
-    if (zshEqualsWord(item)) throw new InventoryError(`${at}: a word may not start with "=" or contain "==" or ":="`);
+    if (zshEqualsWord(item)) throw new InventoryError(sayText('valOptionWord', { where: at }));
     const key = match[1].toLowerCase();
-    if (key === 'identityfile') throw new InventoryError(`${at}: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }`);
+    if (key === 'identityfile') throw new InventoryError(sayText('valOptionIdentityFile', { where: at, ...BRACES }));
     if (!OPTION_SETTINGS.some((setting) => setting.toLowerCase() === key)) {
-      throw new InventoryError(`${at}: the setting ${match[1]} is not supported; supported: ${OPTION_SETTINGS.join(' ')}`);
+      throw new InventoryError(sayText('valOptionUnknown', { where: at, setting: match[1], supported: OPTION_SETTINGS.join(' ') }));
     }
     // A value that ssh could read as an option, as -oProxyCommand=... after ProxyJump=, also as the login or the host
     // of a hop of it.
-    if (match[2].startsWith('-')) throw new InventoryError(`${at}: the value of ${match[1]} may not start with "-"`);
+    if (match[2].startsWith('-')) throw new InventoryError(sayText('valOptionValueDash', { where: at, setting: match[1] }));
     if (key === 'proxyjump' && HOP_DASH_RE.test(match[2])) {
-      throw new InventoryError(`${at}: a hop of ${match[1]} may not start with "-"`);
+      throw new InventoryError(sayText('valOptionHopDash', { where: at, setting: match[1] }));
     }
     if (key === 'proxyjump' && match[2].includes('%')) {
-      throw new InventoryError(`${at}: the value of ${match[1]} may not contain "%"`);
+      throw new InventoryError(sayText('valOptionPercent', { where: at, setting: match[1] }));
     }
-    if (seen.has(key)) throw new InventoryError(`${at}: names ${match[1]} twice`);
+    if (seen.has(key)) throw new InventoryError(sayText('valOptionTwice', { where: at, setting: match[1] }));
     seen.add(key);
   });
   return [...value];
@@ -116,27 +118,27 @@ export function knownHostsFiles(options) {
 // -J, as the value of -o ProxyJump=, may not start with "-" and no hop of it may (HOP_DASH_RE), so that neither the
 // login nor the host of a hop can be read by ssh as an option. A "%" stays allowed here.
 export function parseJump(words) {
-  if (words[0] !== 'ssh') throw new Error('must start with "ssh"');
-  if (words.some(zshEqualsWord)) throw new Error('a word may not start with "=" or contain "==" or ":="');
+  if (words[0] !== 'ssh') throw new Error(sayText('valJumpStart'));
+  if (words.some(zshEqualsWord)) throw new Error(sayText('valJumpWord'));
   const options = [];
   let i = 1;
   while (i < words.length && words[i].startsWith('-')) {
     const flag = words[i];
     if (!JUMP_OPTIONS.includes(flag)) {
-      throw new Error(`option ${flag} is not supported; the supported options are ${JUMP_OPTIONS.join(' ')}, each followed by its value as a separate word; for other settings use -o Key=Value`);
+      throw new Error(sayText('valJumpFlag', { flag, supported: JUMP_OPTIONS.join(' ') }));
     }
     const value = words[i + 1];
-    if (value === undefined) throw new Error(`option ${flag} needs a value`);
-    if (value.startsWith('-')) throw new Error(`the value of ${flag} may not start with "-"`);
-    if (flag === '-J' && HOP_DASH_RE.test(value)) throw new Error('a hop of -J may not start with "-"');
+    if (value === undefined) throw new Error(sayText('valJumpFlagValue', { flag }));
+    if (value.startsWith('-')) throw new Error(sayText('valJumpFlagDash', { flag }));
+    if (flag === '-J' && HOP_DASH_RE.test(value)) throw new Error(sayText('valJumpHopDash'));
     if (flag === '-o') checkSetting(value);
     options.push(flag, value);
     i += 2;
   }
   const server = words[i];
-  if (server === undefined) throw new Error('needs a server after the options');
-  if (!HOST_RE.test(server)) throw new Error(`server must match ${HOST_RE} (no leading "-")`);
-  if (i + 1 < words.length) throw new Error('nothing may follow the server; the command comes from the allow list');
+  if (server === undefined) throw new Error(sayText('valJumpNoServer'));
+  if (!HOST_RE.test(server)) throw new Error(sayText('valJumpServer', { pattern: HOST_RE }));
+  if (i + 1 < words.length) throw new Error(sayText('valJumpAfterServer'));
   return { options, server };
 }
 

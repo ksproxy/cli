@@ -18,6 +18,8 @@ import { WORK_FOLDER, runClient } from '../engines/command.js';
 import { limitsChecker } from '../../secrets/secret-file.js';
 import { hideSecrets, trimmedForms } from '../engines/http.js';
 import { neverBlocksText, ruleWords } from './block-words.js';
+import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 const COMMAND_KEYS = ['name', 'program', 'args', 'env', 'description', 'allow', 'block', 'review', 'ping', 'pingEvery'];
 const PROGRAM_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$/;
@@ -45,13 +47,13 @@ const withHome = (text) => (text.startsWith(HOME_PREFIX) ? expandHome(text) : te
 
 // The program: a plain name, looked up on PATH when the target opens, or an absolute path, written or after ~/.
 export function checkProgram(value, where) {
-  const message = `${where}: program: must be an absolute path, a path that starts with "~/", or a program name of letters, digits and _ . + - that is looked up on PATH`;
+  const wrong = () => new InventoryError(sayText('valProgram', { where }));
   if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_PROGRAM_BYTES || CONTROL_CHAR.test(value)) {
-    throw new InventoryError(message);
+    throw wrong();
   }
   if (PROGRAM_NAME.test(value)) return value;
   const expanded = withHome(value);
-  if (!path.isAbsolute(expanded)) throw new InventoryError(message);
+  if (!path.isAbsolute(expanded)) throw wrong();
   return path.resolve(expanded);
 }
 
@@ -61,7 +63,7 @@ function checkArgs(value, where) {
   const ok = Array.isArray(value) && value.length <= MAX_ARGS
     && value.every((arg) => typeof arg === 'string' && Buffer.byteLength(arg) <= MAX_ARG_BYTES && !CONTROL_CHAR.test(arg));
   if (!ok) {
-    throw new InventoryError(`${where}: args: must be a list of at most ${MAX_ARGS} strings, each at most ${MAX_ARG_BYTES} bytes and without control characters`);
+    throw new InventoryError(sayText('valArgs', { where, max: MAX_ARGS, bytes: MAX_ARG_BYTES }));
   }
   return value.map(withHome);
 }
@@ -69,12 +71,12 @@ function checkArgs(value, where) {
 // The ping of a target, the words of one command: { ping, pingEvery }, or {} without ping.
 function checkPing(entry, where) {
   if (entry.ping === undefined) {
-    if (entry.pingEvery !== undefined) throw new InventoryError(`${where}: pingEvery: needs "ping"`);
+    if (entry.pingEvery !== undefined) throw new InventoryError(sayText('valPingEvery', { where }));
     return {};
   }
   const { ping } = entry;
   if (typeof ping !== 'string' || Buffer.byteLength(ping) > MAX_PING_BYTES || CONTROL_CHAR.test(ping.replaceAll('\t', ' ')) || ping.trim() === '') {
-    throw new InventoryError(`${where}: ping: must be the words of a command: a text of at most ${MAX_PING_BYTES} bytes, not empty, without control characters`);
+    throw new InventoryError(sayText('valPing', { where, bytes: MAX_PING_BYTES }));
   }
   const { fallback, min, max } = PING_EVERY;
   return { ping, pingEvery: checkInteger(entry.pingEvery, fallback, min, max, `${where}: pingEvery`) };
@@ -108,37 +110,37 @@ const switchesOffPager = (name, value) => value === '' && (name.toUpperCase() ==
 function checkEnv(value, where) {
   if (value === undefined) return { env: {}, plainEnv: {} };
   if (!isObject(value) || Object.keys(value).length > MAX_ENV) {
-    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or { "from": "secret", "key": NAME }`);
+    throw new InventoryError(sayText('valEnvObject', { where, max: MAX_ENV, ...BRACES }));
   }
   const env = {};
   const plainEnv = {};
   const seen = new Set();
   for (const [name, source] of Object.entries(value)) {
     const at = `${where}: env[${JSON.stringify(clip(name, 64))}]`;
-    if (!VARIABLE.test(name)) throw new InventoryError(`${at}: must be the name of an environment variable: letters, digits and "_", not starting with a digit`);
+    if (!VARIABLE.test(name)) throw new InventoryError(sayText('valVariableName', { where: at }));
     const upper = name.toUpperCase();
-    if (seen.has(upper)) throw new InventoryError(`${at}: another variable has the same name in other letter case`);
+    if (seen.has(upper)) throw new InventoryError(sayText('valVariableCase', { where: at }));
     seen.add(upper);
     if (upper.startsWith('KSPROXY_') || sessionVariable(upper)) {
-      throw new InventoryError(`${at}: ${name} is a variable the session needs or one of ksproxy's own; name another variable`);
+      throw new InventoryError(sayText('valVariableSession', { where: at, name }));
     }
     if (LOADER_PREFIXES.some((prefix) => upper.startsWith(prefix))) {
-      throw new InventoryError(`${at}: ${name} changes how programs are loaded; name another variable`);
+      throw new InventoryError(sayText('valVariableLoader', { where: at, name }));
     }
     if (typeof source === 'string') {
       if (Buffer.byteLength(source) > MAX_VALUE_BYTES || CONTROL_CHAR.test(source)) {
-        throw new InventoryError(`${at}: a text value is at most ${MAX_VALUE_BYTES} bytes, without control characters`);
+        throw new InventoryError(sayText('valTextValue', { where: at, bytes: MAX_VALUE_BYTES }));
       }
       if (refusedName(name) && !switchesOffPager(name, source)) {
-        throw new InventoryError(`${at}: ${name} makes a program run other code, another file or another program; name another variable`);
+        throw new InventoryError(sayText('valVariableRefused', { where: at, name }));
       }
       if (secretStrength(name, source) === 'strong') {
-        throw new InventoryError(`${at}: looks like a secret; remember it with ksproxy secrets set NAME and write { "from": "secret", "key": NAME }`);
+        throw new InventoryError(sayText('valTextSecret', { where: at, ...BRACES }));
       }
       plainEnv[name] = source;
     } else {
       if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
-        throw new InventoryError(`${at}: must be a text or { "from": "secret", "key": NAME }`);
+        throw new InventoryError(sayText('valTextSource', { where: at, ...BRACES }));
       }
       env[name] = checkSecretVariable(source.fromEnv, `${at}.fromEnv`);
     }
@@ -167,12 +169,12 @@ export function hasLookaround(source) {
 // A flag written inside a lookaround would count as written by the pattern, so such a rule is refused here.
 function checkCommandAllow(entry, where, key) {
   if (entry.allow === 'any') {
-    throw new InventoryError(`${where}: allow: "any" is not supported for ${key} targets; list the commands`);
+    throw new InventoryError(sayText('valNoAny', { where, targets: `${key} targets`, things: 'commands' }));
   }
   const allow = checkAllow(entry, where, { any: false });
   allow.forEach((rule, i) => {
     if (isRegexRule(rule) && hasLookaround(regexSource(rule))) {
-      throw new InventoryError(`${where}: allow[${i}]: a regex rule of a ${key} target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`);
+      throw new InventoryError(sayText('valLookaround', { where: `${where}: allow[${i}]`, kind: key }));
     }
   });
   return allow;

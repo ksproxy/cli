@@ -537,9 +537,9 @@ test('ownerPorts: a route that fails, a connector that throws, a port that is ta
   assert.equal(route.made.count(), 0);
   assert.deepEqual(route.made.list(), [{ name: 'admin-ui', description: 'the admin page', state: 'skipped' }]);
 
-  const thrown = ports([admin], { connector: 'its address is not the one of portforward admin-ui' });
+  const thrown = ports([admin], { connector: 'its address is not the one of portforward "admin-ui"' });
   await thrown.made.openAll(() => false);
-  assert.deepEqual(texts(thrown.lines).slice(1), ['fwd admin-ui target_skipped its address is not the one of portforward admin-ui']);
+  assert.deepEqual(texts(thrown.lines).slice(1), ['fwd admin-ui target_skipped its address is not the one of portforward "admin-ui"']);
 
   const taken = ports([admin], {}, { listenFails: true });
   await taken.made.openAll(() => false);

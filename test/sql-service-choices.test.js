@@ -337,7 +337,7 @@ test('cassandra, mssql and oracle take user and password in credentials, and no 
     assert.equal(typeof taken.entry.passwordEnv, 'string', kind);
     const named = take({ user: { from: 'env', key: 'SHOP_DB_USER' }, password: { from: 'env', key: 'SHOP_DB_PASSWORD' } });
     assert.equal(typeof named.entry.userEnv, 'string', kind);
-    assert.throws(() => take({ uri: { from: 'env', key: 'SHOP_DB_URI' } }), /credentials: the keys here are user, password/, kind);
+    assert.throws(() => take({ uri: { from: 'env', key: 'SHOP_DB_URI' } }), /credentials: the fields here are user, password/, kind);
   }
 });
 

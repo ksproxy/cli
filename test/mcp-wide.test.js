@@ -42,7 +42,7 @@ const REFUSED = {
 const WHY = {
   connection: 'is set by ksproxy or by Node for the connection, so it is refused',
   body: 'is set by ksproxy for the body and the answer, so it is refused',
-  login: 'is a login: give it through "auth", not as a header',
+  login: 'is a login; give it through "auth", not as a header',
   route: 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused',
   who: 'says who asks or from where, so it is refused',
   mcp: 'is set by ksproxy for an MCP server, so it is refused',

@@ -307,7 +307,7 @@ test('socketFor: a cluster that opens its own ssh tunnel has the socket of that 
 
 test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {
   const w = world();
-  assert.throws(() => w.clusters.connector(ROUTE, 'other.billing.svc:6379'), { message: 'its address is not the one of portforward cache-k8s' });
+  assert.throws(() => w.clusters.connector(ROUTE, 'other.billing.svc:6379'), { message: 'its address is not the one of portforward "cache-k8s"' });
   const connect = w.clusters.connector(ROUTE, 'CACHE.billing.svc:6379');
   assert.throws(connect, { message: clusterDown('k8s-dev') });
   await w.clusters.open('k8s-dev');

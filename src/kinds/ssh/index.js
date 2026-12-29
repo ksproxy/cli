@@ -21,6 +21,7 @@ import { REVIEWED } from '../shared.js';
 import { commandPlaces } from '../../rules/spans.js';
 import { keyAloneText, notNeeded, savedPasswordLogin } from './password-login.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 // The fields of the connection to a server: an ssh target has them, and so has a new server of a port forward
 // (src/ports/portforward.js). sshConnection checks them for both.
@@ -126,21 +127,21 @@ function checkJumps(entry, where) {
   const list = entry.jumps;
   if (list === undefined) return undefined;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_JUMPS) {
-    throw new InventoryError(`${where}: jumps: must be a list of 1 to ${MAX_JUMPS} ssh commands`);
+    throw new InventoryError(sayText('valJumps', { where, max: MAX_JUMPS }));
   }
   return list.map((jump, j) => {
     if (typeof jump !== 'string' || jump.trim() === '') {
-      throw new InventoryError(`${where}: jumps[${j}]: must be an ssh command, for example "ssh -i .ssh/key user@server"`);
+      throw new InventoryError(sayText('valJumpCommand', { where: `${where}: jumps[${j}]` }));
     }
     if (jump.includes('~')) {
-      throw new InventoryError(`${where}: jumps[${j}]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`);
+      throw new InventoryError(sayText('valJumpHome', { where: `${where}: jumps[${j}]` }));
     }
     try {
       const words = tokenizeSshCommand(jump);
       parseJump(words);
       return words.join(' ');
     } catch (err) {
-      throw new InventoryError(`${where}: jumps[${j}]: ${err.message}`);
+      throw new InventoryError(sayText('valAt', { where: `${where}: jumps[${j}]`, problem: err.message }));
     }
   });
 }
@@ -175,7 +176,7 @@ export function checkPasswordEnv(value, at, options) {
   for (const setting of options) {
     const match = HOST_KEY_SETTING.exec(setting);
     if (match !== null && !HOST_KEY_CHECKED.includes(match[1].toLowerCase())) {
-      throw new InventoryError(`${at}: options may set StrictHostKeyChecking only to yes, true or ask: with ${match[1]} ssh would give the password to any server that answers`);
+      throw new InventoryError(sayText('valHostKeyCheck', { where: at, value: match[1] }));
     }
   }
   return name;
@@ -427,7 +428,7 @@ function checkInit(entry, where, allow) {
     if (allow === 'any') throw new Error('init: a target with init needs a list of rules, not "any"');
     return { init: parseInit(list) };
   } catch (err) {
-    throw new InventoryError(`${where}: ${err.message}`);
+    throw new InventoryError(sayText('valAt', { where, problem: err.message }));
   }
 }
 
@@ -460,7 +461,7 @@ export default {
     const allow = checkAllow(entry, where);
     const block = checkBlock(entry, where);
     if (connection.jumps !== undefined && allow === 'any') {
-      throw new InventoryError(`${where}: jumps: a target with jumps needs a list of rules, not "any"`);
+      throw new InventoryError(sayText('valJumpsAny', { where }));
     }
     return {
       kind: 'ssh',

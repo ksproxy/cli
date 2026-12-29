@@ -12,6 +12,7 @@ import {
   MAX_JSON_DEPTH, echoForms, jsonBodyForms, tooDeep,
 } from '../shared.js';
 import { streamConnector } from './resp.js';
+import { sayText } from '../../texts/say.js';
 
 // The http engine: the strict reader of a request, its words for the rules, and the one request it sends.
 // Host, port and scheme come from the target's baseUrl only; the agent gives a method, a path, a query and a body.
@@ -486,11 +487,11 @@ export function schemePrefix(scheme) {
 // one that makes a server act on another method, path or host than the rule allowed (the group "route" of headerGroup).
 export function headerNameProblem(name) {
   if (typeof name === 'string' && HEADER_NAME_RE.test(name) && headerGroup(name) === 'route') {
-    return 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused';
+    return sayText('valHeaderRoute');
   }
   return typeof name === 'string' && HEADER_NAME_RE.test(name) && !FORBIDDEN_HEADERS.includes(name.toLowerCase())
     ? null
-    : `must be letters, digits and "-", and not one of ${FORBIDDEN_HEADERS.join(', ')}`;
+    : sayText('valHeaderForm', { names: FORBIDDEN_HEADERS.join(', ') });
 }
 
 // The warning for a header name of auth that ksproxy or the server reads for another purpose than a login (the groups

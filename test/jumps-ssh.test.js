@@ -86,7 +86,7 @@ test('a setting that is not listed is refused with the list', () => {
   for (const key of keys) {
     assert.throws(
       () => parseJump(['ssh', '-o', `${key}=x`, 'h']),
-      { message: `the setting ${key} is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}` },
+      { message: `the setting "${key}" is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}` },
       key,
     );
   }
@@ -95,7 +95,7 @@ test('a setting that is not listed is refused with the list', () => {
 test('WarnWeakCrypto is not a setting of a jump, though options of a target accepts it', () => {
   assert.throws(
     () => parseJump(['ssh', '-o', 'WarnWeakCrypto=no', 'h']),
-    { message: `the setting WarnWeakCrypto is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}` },
+    { message: `the setting "WarnWeakCrypto" is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}` },
   );
 });
 
@@ -106,7 +106,7 @@ test('-o needs Key=Value with a value', () => {
 });
 
 test('a word that zsh may rewrite is refused', () => {
-  const message = 'a word may not start with "=" or contain "==" or ":="';
+  const message = 'a word must not start with "=" or contain "==" or ":="';
   for (const bad of ['=h', 'x==h', 'a=b:=c']) {
     assert.throws(() => parseJump(['ssh', bad]), { message }, bad);
   }
@@ -114,7 +114,7 @@ test('a word that zsh may rewrite is refused', () => {
 });
 
 test('a flag that is not supported points to -o Key=Value', () => {
-  assert.throws(() => parseJump(['ssh', '-A', 'h']), /; for other settings use -o Key=Value$/);
+  assert.throws(() => parseJump(['ssh', '-A', 'h']), /; for other ssh settings use -o Key=Value$/);
 });
 
 test('zshEqualsWord names the three shapes', () => {
@@ -126,17 +126,17 @@ test('zshEqualsWord names the three shapes', () => {
 
 test('a hop of -J or ProxyJump that starts with "-" is refused, with the key as written', () => {
   const refuse = (words, message) => assert.throws(() => parseJump(words), { message }, words.join(' '));
-  refuse(['ssh', '-J', 'a,-oProxyCommand=x', 'b'], 'a hop of -J may not start with "-"');
-  refuse(['ssh', '-J', 'bastion1,ssh://-x', 'web2'], 'a hop of -J may not start with "-"');
-  refuse(['ssh', '-J', 'a@-x', 'web2'], 'a hop of -J may not start with "-"');
-  refuse(['ssh', '-J', 'ssh://-user@bastion1', 'web2'], 'a hop of -J may not start with "-"');
-  refuse(['ssh', '-J', 'a,-user@bastion1', 'web2'], 'a hop of -J may not start with "-"');
-  refuse(['ssh', '-J', '-x', 'web2'], 'the value of -J may not start with "-"');
-  refuse(['ssh', '-o', 'ProxyJump=a@-x', 'b'], 'a hop of ProxyJump may not start with "-"');
-  refuse(['ssh', '-o', 'proxyjump=bastion1,-x', 'web2'], 'a hop of proxyjump may not start with "-"');
-  refuse(['ssh', '-o', 'PROXYJUMP=a@-x', 'web2'], 'a hop of PROXYJUMP may not start with "-"');
-  refuse(['ssh', '-o', 'ProxyJump=-x', 'b'], 'the value of ProxyJump may not start with "-"');
-  refuse(['ssh', '-o', 'ProxyJump=ssh://-x', 'b'], 'a hop of ProxyJump may not start with "-"');
+  refuse(['ssh', '-J', 'a,-oProxyCommand=x', 'b'], 'a hop of -J must not start with "-"');
+  refuse(['ssh', '-J', 'bastion1,ssh://-x', 'web2'], 'a hop of -J must not start with "-"');
+  refuse(['ssh', '-J', 'a@-x', 'web2'], 'a hop of -J must not start with "-"');
+  refuse(['ssh', '-J', 'ssh://-user@bastion1', 'web2'], 'a hop of -J must not start with "-"');
+  refuse(['ssh', '-J', 'a,-user@bastion1', 'web2'], 'a hop of -J must not start with "-"');
+  refuse(['ssh', '-J', '-x', 'web2'], 'the value of -J must not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=a@-x', 'b'], 'a hop of "ProxyJump" must not start with "-"');
+  refuse(['ssh', '-o', 'proxyjump=bastion1,-x', 'web2'], 'a hop of "proxyjump" must not start with "-"');
+  refuse(['ssh', '-o', 'PROXYJUMP=a@-x', 'web2'], 'a hop of "PROXYJUMP" must not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=-x', 'b'], 'the value of "ProxyJump" must not start with "-"');
+  refuse(['ssh', '-o', 'ProxyJump=ssh://-x', 'b'], 'a hop of "ProxyJump" must not start with "-"');
 });
 
 test('a hop with a "-" inside, and a "%", are still accepted with the same result', () => {

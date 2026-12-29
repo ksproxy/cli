@@ -74,18 +74,18 @@ test('checkTunnel refuses each jump as an ssh target does, with its place', () =
   for (const jump of [7, null, '', '   ', {}]) {
     fails({ host: 'b', jumps: ['ssh h', jump] }, `${at(1)}: must be an ssh command, for example "ssh -i .ssh/key user@server"`);
   }
-  fails({ host: 'b', jumps: ['ssh -i ~/.ssh/k h'] }, `${at(0)}: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`);
+  fails({ host: 'b', jumps: ['ssh -i ~/.ssh/k h'] }, `${at(0)}: "~" is refused; a path without a leading "/" starts in the home folder of that login`);
   const cases = [
     ['ls h', 'must start with "ssh"'],
-    ['ssh -A h', 'option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other settings use -o Key=Value'],
+    ['ssh -A h', 'option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other ssh settings use -o Key=Value'],
     ['ssh -i', 'option -i needs a value'],
-    ['ssh -i -x h', 'the value of -i may not start with "-"'],
-    ['ssh -o ProxyCommand=x h', `the setting ProxyCommand is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}`],
+    ['ssh -i -x h', 'the value of -i must not start with "-"'],
+    ['ssh -o ProxyCommand=x h', `the setting "ProxyCommand" is not supported in a jump; supported: ${JUMP_SETTINGS.join(' ')}`],
     ['ssh -o Port h', 'the value of -o must have the form Key=Value'],
-    ['ssh =h', 'a word may not start with "=" or contain "==" or ":="'],
+    ['ssh =h', 'a word must not start with "=" or contain "==" or ":="'],
     ['ssh', 'needs a server after the options'],
-    ['ssh h -W 10.0.0.5:5432', 'nothing may follow the server; the command comes from the allow list'],
-    ['ssh h uptime', 'nothing may follow the server; the command comes from the allow list'],
+    ['ssh h -W 10.0.0.5:5432', 'the server must be the last word; the command comes from the allowlist'],
+    ['ssh h uptime', 'the server must be the last word; the command comes from the allowlist'],
   ];
   for (const [jump, message] of cases) fails({ host: 'b', jumps: [jump] }, `${at(0)}: ${message}`);
   for (const ch of [';', '|', '&', '$', '`', '"', "'", '(', '*', '?', '[', '>', '<', '\\', '!', '{', '#']) {
@@ -161,9 +161,9 @@ test('jumps that are not a list of at most five, or a jump that breaks the gramm
   }
   assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h; id'], to: 'db:5432' }), /character ";" is not allowed/);
   assert.throws(() => streamArgs({ socket: SOCKET, jumps: ["ssh 'h'"], to: 'db:5432' }), /is not allowed/);
-  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh -o ProxyCommand=id h'], to: 'db:5432' }), /the setting ProxyCommand is not supported/);
-  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h id'], to: 'db:5432' }), /nothing may follow the server/);
-  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh =h'], to: 'db:5432' }), /a word may not start with "="/);
+  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh -o ProxyCommand=id h'], to: 'db:5432' }), /the setting "ProxyCommand" is not supported/);
+  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h id'], to: 'db:5432' }), /the server must be the last word/);
+  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh =h'], to: 'db:5432' }), /a word must not start with "="/);
 });
 
 // The real OpenSSH client, given the isolation options and a socket that does not exist, must fail by itself and

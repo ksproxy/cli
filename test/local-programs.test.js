@@ -165,7 +165,7 @@ test('a programs list that is not 1 to 50 bare names without repeats is an inven
   for (const name of [5, null, '', '-x', '--', './run.sh', '/usr/bin/cat', 'docs/cat', 'a b', 'a*', 'cat;', 'ca$t', 'é', 'a:b', 'a@b']) {
     rejects({ programs: ['cat', name], paths: ['docs'] }, bare);
   }
-  rejects({ programs: ['cat', 'grep', 'cat'], paths: ['docs'] }, /^local "docs": programs\[2\]: cat is listed twice$/);
+  rejects({ programs: ['cat', 'grep', 'cat'], paths: ['docs'] }, /^local "docs": programs\[2\]: "cat" is listed twice$/);
   rejects({ programs: ['-x'] }, /^local "docs": programs\[0\]: must be a bare program name/);
 });
 
@@ -184,9 +184,9 @@ test('bad paths entries are inventory errors, like bad protect entries, and come
   for (const entry of [5, '', 'a'.repeat(513), 'docs\u0000x', 'docs\nx']) rejects({ paths: [entry] }, size);
   const relative = /^local "docs": paths\[0\]: must be relative to the folder, not an absolute path or one that starts with "~"$/;
   for (const entry of ['/srv/docs', '~/docs']) rejects({ paths: [entry] }, relative);
-  for (const entry of ['..', 'docs/../src', '../x']) rejects({ paths: [entry] }, /^local "docs": paths\[0\]: may not contain "\.\."$/);
-  rejects({ paths: ['docs', './docs/'] }, /^local "docs": paths\[1\]: docs is listed twice$/);
-  rejects({ paths: ['.', './'] }, /^local "docs": paths\[1\]: \. is listed twice$/);
+  for (const entry of ['..', 'docs/../src', '../x']) rejects({ paths: [entry] }, /^local "docs": paths\[0\]: must not contain "\.\."$/);
+  rejects({ paths: ['docs', './docs/'] }, /^local "docs": paths\[1\]: "docs" is listed twice$/);
+  rejects({ paths: ['.', './'] }, /^local "docs": paths\[1\]: "\." is listed twice$/);
   for (const entry of ['docs/**.md', 'a**', '**b/x']) {
     rejects({ paths: [entry] }, /^local "docs": paths\[0\]: "\*\*" must be a whole part, as in docs\/\*\*\/\*\.md$/);
   }
@@ -201,7 +201,7 @@ test('paths and programs are for local targets only', () => {
 
 test('protect keeps its own messages after sharing its entry checks with paths', () => {
   rejects({ protect: ['.'] }, /^local "docs": protect\[0\]: names the folder itself; list a file or folder inside it$/);
-  rejects({ protect: ['a/../b'] }, /^local "docs": protect\[0\]: may not contain "\.\."$/);
+  rejects({ protect: ['a/../b'] }, /^local "docs": protect\[0\]: must not contain "\.\."$/);
   rejects({ protect: ['/a'] }, /^local "docs": protect\[0\]: must be relative to the folder/);
   rejects({ protect: [''] }, /^local "docs": protect\[0\]: must be a path of 1 to 512 bytes without control characters$/);
 });

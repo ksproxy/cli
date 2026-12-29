@@ -10,6 +10,7 @@ import {
   ORACLE_LINE_BYTES, ORACLE_SERVER_STARTS, forUpdateAt, inlineRoutineAt, sequenceNextAt,
 } from '../engines/sql.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 // Oracle through sqlplus of the Instant Client. sqlplus reads everything on its standard input, so neither the password
 // nor the statement is on a command line. sqlplus takes no CA file, only an Oracle wallet, so with tls ksproxy makes the
@@ -209,14 +210,14 @@ const serverCode = (target, program, result) => (result.exitCode === 0 ? null : 
 
 function checkUser(value, at) {
   if (typeof value !== 'string' || !USER.test(value)) {
-    throw new InventoryError(`${at}: must be 1 to 128 letters, digits, "_", "-", ".", "$" and "#", not starting with "-", "$" or "#", or such characters in double quotes`);
+    throw new InventoryError(sayText('valOracleUser', { where: at }));
   }
   return value;
 }
 
 function checkService(value, at) {
   if (typeof value !== 'string' || !SERVICE.test(value)) {
-    throw new InventoryError(`${at}: must be 1 to 128 letters, digits, "_", "-" and ".", starting with a letter or a digit`);
+    throw new InventoryError(sayText('valOracleService', { where: at }));
   }
   return value;
 }

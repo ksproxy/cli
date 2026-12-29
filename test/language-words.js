@@ -54,7 +54,7 @@ export const ALLOWED = Object.freeze([
   { id: 'quotedSetting', pattern: /\bthe "config" command\b|\bverb "config"/g, reason: 'a word of kubectl, as it is typed' },
   {
     id: 'otherSettings',
-    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b|(?<=to \$\{\} )ssh settings\b/g,
+    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b|(?<=to (\$\{\}|\{max\}) )ssh settings\b|(?<=for other )ssh settings\b/g,
     reason: 'the settings of a client, a cluster or ssh, and the folder of ksproxy that holds the inventory',
   },
   {

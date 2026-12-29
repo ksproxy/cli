@@ -40,13 +40,13 @@ test('each entry is a path of 1 to 512 bytes without control characters', () => 
 test('an entry is relative to the folder and stays inside it', () => {
   rejects(withProtect(['/etc/hosts']), /protect\[0\]: must be relative to the folder/);
   rejects(withProtect(['~/x']), /protect\[0\]: must be relative to the folder/);
-  rejects(withProtect(['a/../b']), /protect\[0\]: may not contain "\.\."/);
-  rejects(withProtect(['..']), /protect\[0\]: may not contain "\.\."/);
+  rejects(withProtect(['a/../b']), /protect\[0\]: must not contain "\.\."/);
+  rejects(withProtect(['..']), /protect\[0\]: must not contain "\.\."/);
   for (const self of ['.', './', './/.']) rejects(withProtect([self]), /protect\[0\]: names the folder itself/);
 });
 
 test('an entry may not be listed twice, also in another spelling', () => {
-  rejects(withProtect(['secrets', './secrets/']), /protect\[1\]: secrets is listed twice/);
+  rejects(withProtect(['secrets', './secrets/']), /protect\[1\]: "secrets" is listed twice/);
 });
 
 test('protect is an unknown key on the other kinds of target', () => {

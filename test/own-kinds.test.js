@@ -109,7 +109,7 @@ test('the refusals that name the kind of command targets name the own kind', () 
   assert.throws(() => validate(shop, { name: 'shop-eu', allow: 'any' }), refusal('shop "shop-eu": allow: "any" is not supported for shop targets; list the commands'));
   assert.throws(
     () => validate(shop, entry({ allow: ['regex(a(?=b))'] })),
-    refusal('shop "shop-eu": allow[0]: a regex rule of a shop target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows'),
+    refusal('shop "shop-eu": allow[0]: a regex rule of a shop target must not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows'),
   );
   assert.throws(() => validate(commandKind, { name: 'c', program: 'x', allow: 'any' }), refusal('command "c": allow: "any" is not supported for command targets; list the commands'));
 });

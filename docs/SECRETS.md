@@ -36,7 +36,7 @@ An entry says where each credential comes from, never the value:
 ```
 
 - **One form for every kind.** `{ "from": ..., "key": ... }`, or `{ "from": "bash", "args": ... }`: [The four sources](#the-four-sources).
-- **Plain text only for `user`.** Every other key with a plain text is refused: `credentials.password must be { from, key }, never the password itself`. The refusal does not repeat the text.
+- **Plain text only for `user`.** Every other key with a plain text is refused: `credentials.password: must be { from, key }, never the password itself`. The refusal does not repeat the text.
 - **One source per key.** ksproxy tries no other one.
 - **Only chosen targets.** Nothing is looked up or asked for a target you did not choose.
 - **No value, no target.** The target is skipped, with the reason; the other targets open.

@@ -20,6 +20,8 @@ import {
 } from './cluster.js';
 import { REVIEWED } from '../shared.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 const REMOTE_RE = /^[A-Za-z0-9.-]+:\d{1,5}$/;
 // The fields of the connection to a cluster: a kubernetes target has them, and so has a new cluster of a port forward
@@ -49,7 +51,7 @@ const SAMPLE = [
 
 // The kubeconfig of an entry, expanded. One that was not written at all is asked for by its key of credentials.
 export function checkKubeconfigPath(value, where) {
-  if (value === undefined) throw new InventoryError(`${where}: credentials.kubeconfig is needed: { from, key }`);
+  if (value === undefined) throw new InventoryError(sayText('valKubeconfigNeeded', { where, ...BRACES }));
   return absolutePath(value, `${where}: kubeconfig`);
 }
 
@@ -61,14 +63,14 @@ export function checkKubeconfigPath(value, where) {
 export function kubeConnection(entry, where, seenPorts) {
   const kubeconfig = checkKubeconfigPath(entry.kubeconfig, where);
   if (entry.tunnel === undefined) return { kubeconfig, tunnel: null };
-  if (!isObject(entry.tunnel)) throw new InventoryError(`${where}: tunnel: must be an object`);
+  if (!isObject(entry.tunnel)) throw new InventoryError(sayText('invMustObject', { where: `${where}: tunnel` }));
   checkKeys(entry.tunnel, TUNNEL_KEYS, `${where}: tunnel`);
   checkHost(entry.tunnel.host, `${where}: tunnel.host`);
   checkPort(entry.tunnel.localPort, `${where}: tunnel.localPort`, seenPorts);
   const remotePort = typeof entry.tunnel.remote === 'string' ? Number(entry.tunnel.remote.split(':').pop()) : NaN;
   if (typeof entry.tunnel.remote !== 'string' || !REMOTE_RE.test(entry.tunnel.remote)
     || remotePort < 1 || remotePort > 65535) {
-    throw new InventoryError(`${where}: tunnel.remote: must be host:port`);
+    throw new InventoryError(sayText('valRemote', { where }));
   }
   const identityFile = checkIdentityFile(entry.tunnel.identityFile, `${where}: tunnel.identityFile`);
   const options = checkSshOptions(entry.tunnel.options, `${where}: tunnel.options`);
@@ -184,7 +186,7 @@ export default {
 
     let manifestRoots = [];
     if (entry.manifestRoots !== undefined) {
-      if (!Array.isArray(entry.manifestRoots)) throw new InventoryError(`${where}: manifestRoots: must be an array`);
+      if (!Array.isArray(entry.manifestRoots)) throw new InventoryError(sayText('valArray', { where, field: 'manifestRoots' }));
       manifestRoots = entry.manifestRoots.map((root, j) => absolutePath(root, `${where}: manifestRoots[${j}]`));
     }
 

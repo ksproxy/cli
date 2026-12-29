@@ -72,14 +72,14 @@ function checkReviewers(raw, credentials) {
   const out = {};
   for (const [name, entry] of Object.entries(raw)) {
     const where = `reviewer "${name}"`;
-    if (!NAME_RE.test(name)) throw new InventoryError(`${where}: name: must match ${NAME_RE}`);
-    if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
+    if (!NAME_RE.test(name)) throw new InventoryError(sayText('valNameMatch', { where, pattern: NAME_RE }));
+    if (!isObject(entry)) throw new InventoryError(sayText('invMustObject', { where }));
     const taken = credentials.take('reviewer', entry, where, reviewerAbout(name));
     credentials.keep(`reviewer:${name}`, taken.warnings);
     checkKeys(taken.entry, REVIEWER_KEYS, where);
     const url = checkServiceUrl(entry.baseUrl, `${where}: baseUrl`);
     if (typeof entry.model !== 'string' || !MODEL_RE.test(entry.model)) {
-      throw new InventoryError(`${where}: model: must be 1 to 200 printable characters without spaces`);
+      throw new InventoryError(sayText('valModel', { where }));
     }
     const { keyEnv } = taken.entry;
     if (keyEnv !== undefined) checkSecretVariable(keyEnv, `${where}: keyEnv`, 'the key');
@@ -192,21 +192,21 @@ function checkSecrets(raw, used) {
   const out = {};
   for (const [name, entry] of Object.entries(raw)) {
     if (!SECRET_VARIABLE_RE.test(name) || name.startsWith('KSPROXY_')) {
-      throw new InventoryError('inventory: secrets: a key must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
+      throw new InventoryError(sayText('valSecretsKey'));
     }
     const where = `inventory: secrets: ${name}`;
     checkSecretVariable(name, where);
-    if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
+    if (!isObject(entry)) throw new InventoryError(sayText('invMustObject', { where }));
     checkKeys(entry, ['command'], where);
     const { command } = entry;
     if (!Array.isArray(command) || command.length < 1 || command.length > 32
       || command.some((word) => typeof word !== 'string' || word === '' || word.includes('\0'))) {
-      throw new InventoryError(`${where}: command: must be a list of 1 to 32 non-empty strings`);
+      throw new InventoryError(sayText('valSecretsCommand', { where }));
     }
     if (command[0].includes('/') && !path.isAbsolute(command[0])) {
-      throw new InventoryError(`${where}: command: the program must be a name found on PATH or an absolute path`);
+      throw new InventoryError(sayText('valSecretsProgram', { where }));
     }
-    if (!used.includes(name)) throw new InventoryError(`${where}: no target or reviewer uses it`);
+    if (!used.includes(name)) throw new InventoryError(sayText('valSecretsUnused', { where }));
     out[name] = { command: [...command] };
   }
   return out;
@@ -257,7 +257,7 @@ function takeTunnel(kind, entry, where) {
   if (kind.brokered !== true) return { own: entry, route: null };
   const { tunnel, ...own } = entry;
   if (tunnel === undefined) return { own, route: null };
-  if (kind.tunnelTo === undefined && kind.tunnelRuns !== true) throw new InventoryError(`${where}: this kind cannot use a tunnel`);
+  if (kind.tunnelTo === undefined && kind.tunnelRuns !== true) throw new InventoryError(sayText('valNoTunnel', { where }));
   return { own, route: checkTunnel(tunnel, where) };
 }
 
@@ -265,7 +265,9 @@ function takeTunnel(kind, entry, where) {
 // and port forwards behind one first server share one connection.
 const TUNNEL_SHARED = (host) => (where, old) => {
   const [identityFile, options, password] = sharedNames(old, 'tunnel.');
-  return `${where}: tunnel: every target behind ${host} must give the same ${identityFile}, ${options} and ${password}, or none (they share one connection)`;
+  return sayText('valSharedTunnel', {
+    where, host, identityFile, options, password,
+  });
 };
 
 // The frozen route that tunnelRoute gives: host and jumps, and identityFile, options and passwordEnv only when they are given. For
@@ -329,7 +331,7 @@ function kindLists(raw, all) {
   if (targets !== raw) {
     if (!isObject(targets)) throw new InventoryError(sayText('invMustObject', { where }));
     const left = Object.keys(raw).filter((key) => kinds.includes(key));
-    if (left.length > 0) throw new InventoryError(`inventory: ${leftText(left, targets)}`);
+    if (left.length > 0) throw new InventoryError(sayText('valAt', { where: 'inventory', problem: leftText(left, targets) }));
     if (Object.hasOwn(targets, SECTION_KEY)) {
       throw new InventoryError(sayText('invForwardsInTargets', { key: SECTION_KEY }));
     }
@@ -400,7 +402,7 @@ export function validateInventory(raw) {
         if (route !== null) {
           // tunnelProblem is pure and sees no secret: a text it gives refuses the route of this target.
           const problem = kind.tunnelProblem === undefined ? null : kind.tunnelProblem(target);
-          if (typeof problem === 'string') throw new InventoryError(`${where}: tunnel: ${problem}`);
+          if (typeof problem === 'string') throw new InventoryError(sayText('valAt', { where: `${where}: tunnel`, problem }));
           if (forward === null) checkSharedRoute(route, where, shared, TUNNEL_SHARED(route.host), rest.tunnel);
           routes.set(`${kind.key}:${target.name}`, frozenRoute(route, forward));
         }
@@ -423,7 +425,7 @@ export function validateInventory(raw) {
 }
 
 // The error of a file that could not be read. The flag tells the web page this, so that no code reads the printed words.
-const unreadable = (message) => Object.assign(new InventoryError(message), { unreadable: true });
+const unreadable = (error) => Object.assign(error, { unreadable: true });
 
 export function loadInventory(file, initHint = 'ksproxy init') {
   let text;
@@ -431,9 +433,9 @@ export function loadInventory(file, initHint = 'ksproxy init') {
     text = readLimitedFile(file).toString('utf8');
   } catch (err) {
     if (err.code === 'ENOENT') {
-      throw unreadable(sayText('invNotFound', { file, command: initHint }));
+      throw unreadable(new InventoryError(sayText('invNotFound', { file, command: initHint })));
     }
-    throw unreadable(sayText('invNotRead', { file, why: err.message }));
+    throw unreadable(new InventoryError(sayText('invNotRead', { file, why: err.message })));
   }
   let raw;
   try {

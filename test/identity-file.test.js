@@ -59,7 +59,7 @@ test('checkIdentityFile: every refusal with its exact text', () => {
   assert.equal(refusal(() => checkIdentityFile(7, at)), `${at}: must be a non-empty path`);
   assert.equal(refusal(() => checkIdentityFile('', at)), `${at}: must be a non-empty path`);
   assert.equal(refusal(() => checkIdentityFile('keys/shop', at)), `${at}: must be an absolute path or start with "~/"`);
-  const bad = `${at}: may not contain "%", "$" or a control character`;
+  const bad = `${at}: must not contain "%", "$" or a control character`;
   for (const value of ['/keys/shop %h', '/keys/${HOME}', '/keys/$x', '/keys/a\nb', '/keys/a\u0000b', '/keys/a\u001fb', '/keys/a\u007fb', '/keys/\tx']) {
     assert.equal(refusal(() => checkIdentityFile(value, at)), bad, JSON.stringify(value));
   }
@@ -97,11 +97,11 @@ test('checkSshOptions: WarnWeakCrypto is kept in any letter case and in order, a
 
 test('checkSshOptions: WarnWeakCrypto follows the common rules, with their exact text', () => {
   const at = 'ssh "web1": options';
-  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=no', 'warnweakcrypto=yes'], at)), `${at}[1]: names warnweakcrypto twice`);
-  const zsh = `${at}[%]: a word may not start with "=" or contain "==" or ":="`;
+  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=no', 'warnweakcrypto=yes'], at)), `${at}[1]: names "warnweakcrypto" twice`);
+  const zsh = `${at}[%]: a word must not start with "=" or contain "==" or ":="`;
   assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto==no'], at)), zsh.replace('%', '0'));
   assert.equal(refusal(() => checkSshOptions(['User=a', 'WarnWeakCrypto=a:=b'], at)), zsh.replace('%', '1'));
-  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=-x'], at)), `${at}[0]: the value of WarnWeakCrypto may not start with "-"`);
+  assert.equal(refusal(() => checkSshOptions(['WarnWeakCrypto=-x'], at)), `${at}[0]: the value of "WarnWeakCrypto" must not start with "-"`);
 });
 
 test('checkSshOptions: every refusal with its exact text', () => {
@@ -116,34 +116,34 @@ test('checkSshOptions: every refusal with its exact text', () => {
   }
   const supported = OPTION_SETTINGS.join(' ');
   assert.ok(supported.endsWith(' PreferredAuthentications WarnWeakCrypto'));
-  assert.equal(refusal(() => checkSshOptions(['ProxyCommand=/bin/false'], at)), `${at}[0]: the setting ProxyCommand is not supported; supported: ${supported}`);
-  assert.equal(refusal(() => checkSshOptions(['LocalCommand=x'], at)), `${at}[0]: the setting LocalCommand is not supported; supported: ${supported}`);
+  assert.equal(refusal(() => checkSshOptions(['ProxyCommand=/bin/false'], at)), `${at}[0]: the setting "ProxyCommand" is not supported; supported: ${supported}`);
+  assert.equal(refusal(() => checkSshOptions(['LocalCommand=x'], at)), `${at}[0]: the setting "LocalCommand" is not supported; supported: ${supported}`);
   for (const key of ['IdentityFile', 'identityfile', 'IDENTITYFILE']) {
     assert.equal(refusal(() => checkSshOptions([`${key}=/k`], at)), `${at}[0]: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }`);
   }
-  assert.equal(refusal(() => checkSshOptions(['Port=22', 'User=a', 'port=2222'], at)), `${at}[2]: names port twice`);
+  assert.equal(refusal(() => checkSshOptions(['Port=22', 'User=a', 'port=2222'], at)), `${at}[2]: names "port" twice`);
   // The zsh rule of a jump: ssh runs ProxyJump through the user's shell, so a word that zsh may rewrite is refused.
-  const zsh = (j) => `${at}[${j}]: a word may not start with "=" or contain "==" or ":="`;
+  const zsh = (j) => `${at}[${j}]: a word must not start with "=" or contain "==" or ":="`;
   assert.equal(refusal(() => checkSshOptions(['Port==22'], at)), zsh(0));
   assert.equal(refusal(() => checkSshOptions(['User=a', 'ProxyJump==ls'], at)), zsh(1));
   assert.equal(refusal(() => checkSshOptions(['ProxyJump=a:=b'], at)), zsh(0));
   // A value may not start with "-", for every key, named as the owner wrote it.
-  assert.equal(refusal(() => checkSshOptions(['ProxyJump=-oProxyCommand=/x/run'], at)), `${at}[0]: the value of ProxyJump may not start with "-"`);
-  assert.equal(refusal(() => checkSshOptions(['User=a', 'port=-1'], at)), `${at}[1]: the value of port may not start with "-"`);
+  assert.equal(refusal(() => checkSshOptions(['ProxyJump=-oProxyCommand=/x/run'], at)), `${at}[0]: the value of "ProxyJump" must not start with "-"`);
+  assert.equal(refusal(() => checkSshOptions(['User=a', 'port=-1'], at)), `${at}[1]: the value of "port" must not start with "-"`);
   assert.deepEqual(checkSshOptions(['User=a-b', 'HostKeyAlias=x-'], at), ['User=a-b', 'HostKeyAlias=x-']);
   // A ProxyJump value is a list of hops: no hop may start with "-".
-  assert.equal(refusal(() => checkSshOptions(['ProxyJump=bastion1,-oProxyCommand=/x/run'], at)), `${at}[0]: a hop of ProxyJump may not start with "-"`);
-  assert.equal(refusal(() => checkSshOptions(['proxyjump=-x,bastion1'], at)), `${at}[0]: the value of proxyjump may not start with "-"`);
+  assert.equal(refusal(() => checkSshOptions(['ProxyJump=bastion1,-oProxyCommand=/x/run'], at)), `${at}[0]: a hop of "ProxyJump" must not start with "-"`);
+  assert.equal(refusal(() => checkSshOptions(['proxyjump=-x,bastion1'], at)), `${at}[0]: the value of "proxyjump" must not start with "-"`);
   assert.deepEqual(checkSshOptions(['ProxyJump=bastion1,bastion2'], at), ['ProxyJump=bastion1,bastion2']);
   assert.deepEqual(checkSshOptions(['ProxyJump=deploy@bastion1:2222,bastion2'], at), ['ProxyJump=deploy@bastion1:2222,bastion2']);
   assert.deepEqual(checkSshOptions(['User=a,-b'], at), ['User=a,-b']);
   // ssh takes ssh:// and user@ off each hop: the host part may not start with "-" either.
   for (const item of ['ProxyJump=ssh://-oProxyCommand=x', 'ProxyJump=bastion1,ssh://-x', 'ProxyJump=a@-x']) {
-    assert.equal(refusal(() => checkSshOptions([item], at)), `${at}[0]: a hop of ProxyJump may not start with "-"`, item);
+    assert.equal(refusal(() => checkSshOptions([item], at)), `${at}[0]: a hop of "ProxyJump" must not start with "-"`, item);
   }
   // ssh replaces % tokens in a ProxyJump value after this check, so a ProxyJump may not hold "%"; other keys may.
-  assert.equal(refusal(() => checkSshOptions(['ProxyJump=%k,bastion1'], at)), `${at}[0]: the value of ProxyJump may not contain "%"`);
-  assert.equal(refusal(() => checkSshOptions(['User=a', 'proxyjump=bastion1,%h'], at)), `${at}[1]: the value of proxyjump may not contain "%"`);
+  assert.equal(refusal(() => checkSshOptions(['ProxyJump=%k,bastion1'], at)), `${at}[0]: the value of "ProxyJump" must not contain "%"`);
+  assert.equal(refusal(() => checkSshOptions(['User=a', 'proxyjump=bastion1,%h'], at)), `${at}[1]: the value of "proxyjump" must not contain "%"`);
   assert.deepEqual(checkSshOptions(['UserKnownHostsFile=/x/%h'], at), ['UserKnownHostsFile=/x/%h']);
   for (const item of ['ProxyJump=deploy@bastion1:2222,ssh://ops@bastion2:22', 'ProxyJump=a-b@bastion-1']) {
     assert.deepEqual(checkSshOptions([item], at), [item]);
@@ -260,7 +260,7 @@ test('the ssh kind accepts and keeps both fields, keeps them out of its record, 
     message: 'ssh "web1": identityFile: must be an absolute path or start with "~/"',
   });
   assert.throws(() => validateInventory({ ssh: [{ ...entry, options: ['Port=1', 'Port=2'] }] }), {
-    message: 'ssh "web1": options[1]: names Port twice',
+    message: 'ssh "web1": options[1]: names "Port" twice',
   });
   const [warn] = validateInventory({ ssh: [{ ...entry, options: ['WarnWeakCrypto=no-pq-kex'] }] }).ssh;
   assert.deepEqual(warn.options, ['WarnWeakCrypto=no-pq-kex']);
@@ -293,7 +293,7 @@ test('the kubernetes tunnel accepts and keeps both fields, and still refuses an 
     message: 'kubernetes "lab": tunnel: unknown field "jumps"',
   });
   assert.throws(() => validateInventory({ kubernetes: [kube({ identityFile: '/k$' })] }), {
-    message: 'kubernetes "lab": tunnel.identityFile: may not contain "%", "$" or a control character',
+    message: 'kubernetes "lab": tunnel.identityFile: must not contain "%", "$" or a control character',
   });
   assert.throws(() => validateInventory({ kubernetes: [kube({ options: [] })] }), {
     message: 'kubernetes "lab": tunnel.options: must be a list of 1 to 16 ssh settings, each "Key=Value"',
@@ -343,7 +343,7 @@ test('checkTunnel of a service target accepts and keeps both fields, and only wh
     message: 'redis "r1": tunnel: unknown field "key"',
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', identityFile: '/k%h' }, 'redis "r1"'), {
-    message: 'redis "r1": tunnel.identityFile: may not contain "%", "$" or a control character',
+    message: 'redis "r1": tunnel.identityFile: must not contain "%", "$" or a control character',
   });
   assert.throws(() => checkTunnel({ host: 'bastion1', options: ['IdentityFile=/k'] }, 'redis "r1"'), {
     message: 'redis "r1": tunnel.options[0]: the setting IdentityFile is not supported here; use "credentials": { "identityFile": ... }',

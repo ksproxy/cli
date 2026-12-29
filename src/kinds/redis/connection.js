@@ -6,6 +6,7 @@ import { escapeText } from '../engines/resp.js';
 import {
   NO_CONNECTION, STAND_IN_HOST, checkUriEnv, hiddenEntries, withTarget,
 } from '../engines/string-target.js';
+import { sayText } from '../../texts/say.js';
 
 export { NO_CONNECTION };
 
@@ -17,7 +18,6 @@ export { NO_CONNECTION };
 
 // The default port of redis, for a string without one.
 const DEFAULT_PORT = 6379;
-const DB_TEXT = 'db: must be an integer from 0 to 65535';
 
 // The text, after the name of the variable, of a string that asks for TLS when the entry does not name tls.
 export const TLS_ASKED = ' asks for TLS; set "tls": true on the target, or name "tls" yourself to accept less';
@@ -30,7 +30,7 @@ function stringChecks(checkHost) {
     host: (value) => checkHost(value, ''),
     port: (value) => checkInteger(value, null, 1, 65535, 'port'),
     database: (value) => {
-      if (!/^[0-9]{1,5}$/.test(value)) throw new InventoryError(DB_TEXT);
+      if (!/^[0-9]{1,5}$/.test(value)) throw new InventoryError(sayText('valDbNumber'));
       return checkInteger(Number(value), null, 0, 65535, 'db');
     },
   };

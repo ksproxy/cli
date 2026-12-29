@@ -99,8 +99,8 @@ test('checkSource gives a frozen copy of each form', () => {
 
 test('checkSource refuses anything that is no object, and never repeats it', () => {
   for (const raw of ['hunter2', 4711, null, undefined, ['hunter2'], true]) {
-    assert.equal(refusal(raw), `${AT} must be { from, key }, never the value itself`);
-    assert.equal(refusal(raw, 'password'), `${AT} must be { from, key }, never the password itself`);
+    assert.equal(refusal(raw), `${AT}: must be { from, key }, never the value itself`);
+    assert.equal(refusal(raw, 'password'), `${AT}: must be { from, key }, never the password itself`);
   }
 });
 
@@ -109,7 +109,7 @@ test('checkSource refuses an unknown from and any other set of keys, and never r
   for (const raw of [{}, { key: NAME }, { from: 'hunter2', key: NAME }, { from: ['env'], key: NAME }, { from: 'constructor', key: NAME }, { from: null }]) {
     assert.equal(refusal(raw), from);
   }
-  const keys = (word, field) => `${AT}: with "from": "${word}", the keys must be exactly "from" and "${field}"`;
+  const keys = (word, field) => `${AT}: with "from": "${word}", the fields must be exactly "from" and "${field}"`;
   assert.equal(refusal({ from: 'env' }), keys('env', 'key'));
   assert.equal(refusal({ from: 'secret', args: NAME }), keys('secret', 'key'));
   assert.equal(refusal({ from: 'secret', key: NAME, hunter2: 'x' }), keys('secret', 'key'));
@@ -130,7 +130,7 @@ test('checkSource: the path of file is absolute or after ~/, the args of bash on
   assert.equal(refusal({ from: 'file', key: 'hunter2' }), `${AT}: key: must be an absolute path or start with "~/"`);
   for (const key of ['', 7]) assert.equal(refusal({ from: 'file', key }), `${AT}: key: must be a non-empty path`);
   for (const key of ['/hunter2\n', '/hunter2\u0000', '~/hunter2\u001b', '/hunter2\u007f']) {
-    assert.equal(refusal({ from: 'file', key }), `${AT}: key: may not contain a control character`);
+    assert.equal(refusal({ from: 'file', key }), `${AT}: key: must not contain a control character`);
   }
   for (const args of ['', ' \t', 'echo hunter2\necho b', 'echo hunter2\r', 'echo hunter2\u0000', ['echo', 'hunter2'], 7]) {
     assert.equal(refusal({ from: 'bash', args }), `${AT}: args: must be one line that is not empty`);

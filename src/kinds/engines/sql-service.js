@@ -18,6 +18,7 @@ import {
   calledFunction, heldStart, judgeFindings, matchStatementRule, namedStatementWords, plainName, readStatement, ruleStatement, splitRule,
   sqlBlockRuleWarnings, sqlRuleWarnings, statementTokens,
 } from './sql.js';
+import { sayText } from '../../texts/say.js';
 
 // What postgres and mysql share: the inventory fields, the session, the decision and running the client. A kind
 // gives its names, its dialect, its fixed refusals, how its client is called and its notes, and may choose what CHOICES
@@ -102,14 +103,14 @@ const oneOf = (words) => {
 
 export function checkDbHost(value, where) {
   if (typeof value !== 'string' || value.length > MAX_HOST || !HOST.test(value)) {
-    throw new InventoryError(`${where}: host: must be a host name or address of letters, digits, "." and "-", at most ${MAX_HOST} characters, not starting with "-"`);
+    throw new InventoryError(sayText('valDbHost', { where, max: MAX_HOST }));
   }
   return value;
 }
 
 export function checkDbName(value, at) {
   if (typeof value !== 'string' || !DB_NAME.test(value)) {
-    throw new InventoryError(`${at}: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"`);
+    throw new InventoryError(sayText('valDbName', { where: at }));
   }
   return value;
 }
@@ -117,7 +118,7 @@ export function checkDbName(value, at) {
 // readOnly of an entry: true when absent. The sqlite kind uses it too.
 export function checkReadOnly(value, where) {
   if (value === undefined) return true;
-  if (typeof value !== 'boolean') throw new InventoryError(`${where}: readOnly: must be true or false`);
+  if (typeof value !== 'boolean') throw new InventoryError(sayText('valFieldBool', { where, field: 'readOnly' }));
   return value;
 }
 
@@ -126,7 +127,7 @@ export function checkReadOnly(value, where) {
 // uses it).
 function checkTls(entry, where, tls) {
   if (entry.tls === undefined) return entry.caFile === undefined ? tls.byDefault : tls.withCaFile;
-  if (!tls.modes.includes(entry.tls)) throw new InventoryError(`${where}: tls: must be ${oneOf(tls.modes)}`);
+  if (!tls.modes.includes(entry.tls)) throw new InventoryError(sayText('valTlsModes', { where, modes: oneOf(tls.modes) }));
   return entry.tls;
 }
 
@@ -135,7 +136,7 @@ function checkTls(entry, where, tls) {
 function checkCaFile(entry, tls, where) {
   if (entry.caFile === undefined) return null;
   const file = path.resolve(absolutePath(entry.caFile, `${where}: caFile`));
-  if (tls !== 'verify') throw new InventoryError(`${where}: caFile: is used only with "tls": "verify"; this target has "tls": "${tls}"`);
+  if (tls !== 'verify') throw new InventoryError(sayText('valCaFileVerify', { where, tls }));
   return file;
 }
 
@@ -414,7 +415,7 @@ function tlsText(target, caBundle) {
 // A list of rules, never "any", each word rule split by the SQL reader. The sqlite kind uses it too.
 export function checkSqlAllow(entry, where, noun, dialect) {
   if (entry.allow === 'any') {
-    throw new InventoryError(`${where}: allow: "any" is not supported for ${noun}s; list the statements`);
+    throw new InventoryError(sayText('valNoAny', { where, targets: `${noun}s`, things: 'statements' }));
   }
   const allow = checkAllow(entry, where, { any: false });
   allow.forEach((rule, i) => {

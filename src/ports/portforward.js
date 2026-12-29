@@ -33,12 +33,10 @@ export const AGENT_KEYS = Object.freeze(['allow', 'block', 'review', 'init', 'ma
 // The kind of a list with its article, in a text.
 const A_KIND = { ssh: 'an ssh', kubernetes: 'a kubernetes' };
 const WAYS = {
-  ssh: 'either "target", the name of an ssh target of this file, or a new server: "host", with optional "credentials", "options" and "jumps"',
-  kubernetes: 'either "target", the name of a kubernetes target of this file, or a new cluster: "credentials" with a "kubeconfig", and an optional "tunnel"',
+  ssh: sayText('valWaysSsh'),
+  kubernetes: sayText('valWaysKubernetes'),
 };
-const agentText = (key) => (key === 'proxyPort'
-  ? 'a port forward needs none, since no agent uses it'
-  : 'a port forward has no rules, since the agent cannot use it');
+const agentText = (key) => (key === 'proxyPort' ? sayText('valForwardAgentPort') : sayText('valForwardAgentRules'));
 
 // The kinds that take their host and port from "to", unless a connection string (uriEnv) names the server; every other
 // kind that takes a portforward keeps its address. An address of the target must be the one of "to".
@@ -47,7 +45,7 @@ const ADDRESS_KINDS = ['postgres', 'mysql', 'redis', 'oracle', 'cassandra', 'mss
 // The host of the route through a cluster: no ssh host has a ":" (HOST_RE), so none is ever taken for one.
 export const CLUSTER_HOST = 'kubernetes:';
 export const clusterHost = (name) => `${CLUSTER_HOST}${name}`;
-export const BAD_CLUSTER_TO = 'through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT';
+export const BAD_CLUSTER_TO = sayText('valClusterTo');
 
 // A part of a name in a cluster (an RFC 1123 label): small letters, digits and "-", not at either end, at most 63. So
 // no part can become an option, another path or a part of a URL.
@@ -126,7 +124,7 @@ function checkSshTo(to, where, jumped) {
   try {
     checkTo(to, jumped);
   } catch (err) {
-    throw new InventoryError(`${where}: to: ${err.message}`);
+    throw new InventoryError(sayText('valAt', { where: `${where}: to`, problem: err.message }));
   }
 }
 
@@ -139,22 +137,22 @@ function checkEntry(kindKey, entry, where, {
   seenPorts, held, clusters, credentials,
 }) {
   const agent = AGENT_KEYS.find((key) => Object.hasOwn(entry, key));
-  if (agent !== undefined) throw new InventoryError(`${where}: ${agent}: ${agentText(agent)}`);
+  if (agent !== undefined) throw new InventoryError(sayText('valAt', { where: `${where}: ${agent}`, problem: agentText(agent) }));
   const connectionKeys = CONNECTION_KEYS[kindKey];
   checkKeys(entry, [...OWN_KEYS, ...connectionKeys], where);
   const existing = entry.target !== undefined;
   if (existing && connectionKeys.some((key) => entry[key] !== undefined)) {
-    throw new InventoryError(`${where}: give one way, not both: ${WAYS[kindKey]}`);
+    throw new InventoryError(sayText('valForwardBothWays', { where, ways: WAYS[kindKey] }));
   }
   if (!existing && connectionKeys.every((key) => entry[key] === undefined)) {
-    throw new InventoryError(`${where}: needed: ${WAYS[kindKey]}`);
+    throw new InventoryError(sayText('valForwardNeedsWay', { where, ways: WAYS[kindKey] }));
   }
   let place = null;
   if (kindKey === 'kubernetes') {
     try {
       place = clusterTo(entry.to);
     } catch (err) {
-      throw new InventoryError(`${where}: to: ${err.message}`);
+      throw new InventoryError(sayText('valAt', { where: `${where}: to`, problem: err.message }));
     }
   }
   // A new server or cluster takes credentials as a target of its kind does: check gets the entry with them written
@@ -173,10 +171,12 @@ function checkEntry(kindKey, entry, where, {
   };
   let connection = null;
   if (existing) {
-    if (typeof entry.target !== 'string') throw new InventoryError(`${where}: target: must be the name of ${A_KIND[kindKey]} target of this file`);
+    if (typeof entry.target !== 'string') throw new InventoryError(sayText('valForwardTargetName', { where, a: A_KIND[kindKey] }));
     const holder = held.names.get(entry.target);
-    if (holder === undefined) throw new InventoryError(`${where}: target: there is no ${kindKey} target "${entry.target}" in this file`);
-    if (holder !== kindKey) throw new InventoryError(`${where}: target: "${entry.target}" is not ${A_KIND[kindKey]} target: its kind is ${holder}`);
+    if (holder === undefined) throw new InventoryError(sayText('valForwardNoTarget', { where, kind: kindKey, name: entry.target }));
+    if (holder !== kindKey) throw new InventoryError(sayText('valForwardOtherKind', {
+      where, name: entry.target, a: A_KIND[kindKey], holder,
+    }));
     // The jumps of the target are not known yet: an IPv6 address with them is refused once they are (settleForwards).
     if (kindKey === 'ssh') checkSshTo(entry.to, where, false);
   } else if (kindKey === 'ssh') {
@@ -189,12 +189,12 @@ function checkEntry(kindKey, entry, where, {
     const file = clusterKey(entry);
     // That cluster is a kubernetes target of the file, whatever its tunnel: the entry goes through it.
     const same = held.kubeconfigs.get(file);
-    if (same !== undefined) throw new InventoryError(`${where}: kubeconfig: it is the one of the kubernetes target "${same}": write "target": "${same}"`);
+    if (same !== undefined) throw new InventoryError(sayText('valForwardSameCluster', { where, name: same }));
     const first = clusters.get(file);
     connection = connect(written, (own) => kubeConnection(own, where, portsOf(seenPorts, held.ports, first?.tunnel?.localPort)));
     if (first === undefined) clusters.set(file, { name: entry.name, file, ...connection });
     else if (JSON.stringify(first.tunnel) !== JSON.stringify(connection.tunnel)) {
-      throw new InventoryError(`${where}: tunnel: must be the one of portforwards.kubernetes "${first.name}", which has the same kubeconfig: they share one cluster`);
+      throw new InventoryError(sayText('valForwardClusterTunnel', { where, name: first.name }));
     }
   }
   if (entry.localPort !== undefined) checkPort(entry.localPort, `${where}: localPort`, portsOf(seenPorts, held.ports));
@@ -238,11 +238,11 @@ export function checkSection(raw, {
       // An entry of the other list with the same name: said here, as checkCommon would call it a target.
       const other = isObject(entry) ? seenNames.get(entry.name) : undefined;
       if (other !== undefined && other !== label) {
-        throw new InventoryError(`${label} "${entry.name}": name: duplicate name: ${other} already has an entry of this name`);
+        throw new InventoryError(sayText('valNameOfSection', { section: label, name: entry.name, other }));
       }
       const where = checkCommon(label, entry, i, seenNames);
       const holder = held.names.get(entry.name);
-      if (holder !== undefined) throw new InventoryError(`${where}: name: duplicate name: "${holder}" already has a target of this name`);
+      if (holder !== undefined) throw new InventoryError(sayText('valNameOfKind', { where, kind: holder }));
       entries.set(entry.name, checkEntry(kindKey, entry, where, {
         seenPorts, held, clusters, credentials,
       }));
@@ -284,8 +284,8 @@ export function checkSharedRoute(route, where, seen, said, written) {
     // question only: they can give two values for one connection, so they are not the same.
     const [a, b] = [JSON.parse(first.fields)[2], route.passwordEnv ?? null];
     const older = [a, b].find((name) => name !== null && [a, b].includes(`secret ${name}`));
-    const why = older === undefined ? '' : `. The old field with "${older}" and the secret "${older}" are not the same: the old field reads the variable first`;
-    throw new InventoryError(`${said(where, first.old || wroteOld(written))}${why}`);
+    const why = older === undefined ? '' : sayText('valOldSecret', { name: older });
+    throw new InventoryError(sayText('valWithWhy', { text: said(where, first.old || wroteOld(written)), why }));
   }
 }
 // The refusal of the same-server rule for an entry: one with a new server gives the fields itself; one through a target
@@ -293,8 +293,12 @@ export function checkSharedRoute(route, where, seen, said, written) {
 const FORWARD_SHARED = (where, target, old) => {
   const [identityFile, options, password] = sharedNames(old);
   return target === null
-    ? `${where}: every port forward and every tunnel through one first server must give the same ${identityFile}, ${options} and ${password}, or none (they share one connection)`
-    : `${where}: target: the ssh target "${target}" gives other ${identityFile}, ${options} or ${password} than another port forward or tunnel through its first server; they share one connection, so give them the same ones`;
+    ? sayText('valForwardShared', {
+      where, identityFile, options, password,
+    })
+    : sayText('valForwardSharedTarget', {
+      where, target, identityFile, options, password,
+    });
 };
 
 // The routes of the entries once the ssh and kubernetes targets are checked (validated holds their lists): each entry
@@ -337,16 +341,16 @@ function addressOf(to) {
 export function takeForward(kind, entry, where, forwards) {
   const { [FORWARD_KEY]: name, ...own } = entry;
   if (name === undefined) return { own: entry, forward: null };
-  if (kind.brokered !== true || kind.tunnelTo === undefined) throw new InventoryError(`${where}: this kind cannot use a portforward`);
-  if (own.tunnel !== undefined) throw new InventoryError(`${where}: portforward and tunnel cannot be used together`);
+  if (kind.brokered !== true || kind.tunnelTo === undefined) throw new InventoryError(sayText('valNoForward', { where }));
+  if (own.tunnel !== undefined) throw new InventoryError(sayText('valForwardAndTunnel', { where }));
   if (typeof name !== 'string') {
-    throw new InventoryError(`${where}: portforward: must be the name of an entry of the ${SECTION_KEY} section`);
+    throw new InventoryError(sayText('valForwardEntryName', { where, section: SECTION_KEY }));
   }
   const forward = forwards.get(name);
-  if (forward === undefined) throw new InventoryError(`${where}: portforward: there is no entry "${name}" in the ${SECTION_KEY} section of this file`);
+  if (forward === undefined) throw new InventoryError(sayText('valForwardNoEntry', { where, name, section: SECTION_KEY }));
   if (!ADDRESS_KINDS.includes(kind.key) || own.uriEnv !== undefined) return { own, forward };
   if (own.host !== undefined || own.port !== undefined) {
-    throw new InventoryError(`${where}: host and port come from portforward ${name}; leave them out`);
+    throw new InventoryError(sayText('valForwardAddressGiven', { where, name }));
   }
   return { own: { ...own, ...addressOf(forward.to) }, forward };
 }
@@ -360,7 +364,7 @@ export function validateForwarded(kind, own, where, ctx, forward) {
   } catch (err) {
     const field = [`${where}: host`, `${where}: port`].find((start) => err.message.startsWith(start));
     if (!(err instanceof InventoryError) || field === undefined) throw err;
-    throw new InventoryError(`${where}: portforward ${forward.name}: its "to" cannot be used by this kind: ${err.message.slice(where.length + 2)}`);
+    throw new InventoryError(sayText('valForwardUnused', { where, name: forward.name, problem: err.message.slice(where.length + 2) }));
   }
 }
 
@@ -376,7 +380,7 @@ export function checkForwardAddress(kind, target, where, forward) {
     return;
   }
   if (typeof address === 'string' && address.toLowerCase() !== forward.to.toLowerCase()) {
-    throw new InventoryError(`${where}: its address is not the one of portforward ${forward.name}`);
+    throw new InventoryError(sayText('valAt', { where, problem: sayText('valForwardAddress', { name: forward.name }) }));
   }
 }
 

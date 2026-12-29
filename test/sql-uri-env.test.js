@@ -1003,7 +1003,7 @@ test('start, a reconnect and doctor: a target with a string and a portforward op
   const movingFile = path.join(tempDir('ks-urienv-pf-'), 'value');
   trackDir(path.dirname(movingFile));
   fs.writeFileSync(movingFile, MY_URI);
-  const OTHER = 'its address is not the one of portforward shop-way';
+  const OTHER = 'its address is not the one of portforward "shop-way"';
   const world = await sqlWorld({
     portforwards: { ssh: [{ name: 'shop-way', to: `${HOST.toUpperCase()}:${PORT}`, host: 'bastion1' }] },
     postgres: [
@@ -1047,7 +1047,7 @@ test('start, a reconnect and doctor: a target with a string and a portforward op
       return JSON.stringify(messages);
     };
     fs.writeFileSync(movingFile, `mysql://other_7f3a:pw-other-7f3a@other-7f3a.example.test:6544/${DB}`);
-    assert.ok((await again(1)).includes(`my moving SKIPPED ${OTHER}`));
+    assert.ok((await again(1)).includes(`my moving SKIPPED ${JSON.stringify(OTHER).slice(1, -1)}`));
     fs.writeFileSync(movingFile, MY_URI);
     assert.ok(!(await again(0)).includes(MOVED));
   } finally {

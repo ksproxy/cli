@@ -5,6 +5,7 @@ import { INVENTORY_FIXED, INVENTORY_TEXTS } from './inventory.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from './screen.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from './status.js';
 import { VALIDATE_TEXTS } from './validate.js';
+import { VALUE_TEXTS } from './values.js';
 
 // Prints a text of the lists in src/texts/. A hole is {name}; {name|one|many} gives the word for one or for many, by the
 // value of name. A missing or an extra value is a mistake of the caller and throws, so that no line is printed half.
@@ -12,7 +13,7 @@ import { VALIDATE_TEXTS } from './validate.js';
 const HOLE = /\{([a-zA-Z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g;
 export const TEXTS = Object.freeze({
   ...STATUS_TEXTS, ...FIXED_TEXTS, ...SCREEN_TEXTS, ...SCREEN_LABELS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...HELP_TEXTS,
-  ...CLI_TEXTS, ...CLI_LABELS, ...INVENTORY_FIXED, ...INVENTORY_TEXTS,
+  ...CLI_TEXTS, ...CLI_LABELS, ...INVENTORY_FIXED, ...INVENTORY_TEXTS, ...VALUE_TEXTS,
 });
 
 export function sayText(name, values = {}) {

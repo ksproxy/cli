@@ -251,7 +251,7 @@ export function clusterForwards({
     connector({
       kubernetes: name, namespace, service, pod, port, expect, forward,
     }, to) {
-      if (to.toLowerCase() !== expect.toLowerCase()) throw new Error(`its address is not the one of portforward ${forward}`);
+      if (to.toLowerCase() !== expect.toLowerCase()) throw new Error(sayText('valForwardAddress', { name: forward }));
       const place = {
         namespace, service, ...(pod === undefined ? {} : { pod }), port,
       };

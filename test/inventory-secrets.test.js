@@ -49,7 +49,7 @@ test('secrets must be an object', () => {
 });
 
 test('a key must be a variable name, and is never repeated', () => {
-  const message = 'inventory: secrets: a key must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_';
+  const message = 'inventory: secrets: the name of a field must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_';
   rejects({ lower: { command: ['op'] } }, message);
   rejects({ [['KSPROXY', 'X'].join('_')]: { command: ['op'] } }, message);
 });

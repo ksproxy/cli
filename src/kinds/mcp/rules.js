@@ -5,6 +5,7 @@ import { negativeLook } from '../../rules/block.js';
 import { InventoryError, checkKeys, isObject } from '../../inventory/checks.js';
 import { clip } from '../../cli/text.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
+import { sayText } from '../../texts/say.js';
 
 // The rules of an mcp target and its pinned arguments. A rule is a tool name, which allows that tool with any
 // arguments, or { tool, arguments }, which also requires each named top-level argument to be present and to match: a
@@ -54,9 +55,9 @@ export function sortedJson(value, max = MAX_VALUE_CHARS + 1) {
 
 // The name of an argument in a rule or among the pinned arguments: never a name of the object prototype.
 function checkArgumentName(name, at) {
-  if (PROTOTYPE_KEYS.includes(name)) throw new InventoryError(`${at}: "${name}" is not an argument name ksproxy takes`);
+  if (PROTOTYPE_KEYS.includes(name)) throw new InventoryError(sayText('valArgumentReserved', { where: at, name }));
   if (!ARGUMENT_NAME.test(name)) {
-    throw new InventoryError(`${at}: ${JSON.stringify(clip(name, 64))} must be an argument name of letters, digits and _ . - (at most 64 characters)`);
+    throw new InventoryError(sayText('valArgumentName', { where: at, name: JSON.stringify(clip(name, 64)) }));
   }
 }
 
@@ -65,7 +66,7 @@ function checkArgumentName(name, at) {
 function checkRuleValue(value, at) {
   if (typeof value === 'number' || typeof value === 'boolean') return;
   if (typeof value !== 'string' || value.length > MAX_VALUE_CHARS) {
-    throw new InventoryError(`${at}: must be a string of at most ${MAX_VALUE_CHARS} characters, a number, true or false`);
+    throw new InventoryError(sayText('valArgumentValue', { where: at, max: MAX_VALUE_CHARS }));
   }
   if (!value.trim().startsWith(REGEX_OPEN)) return;
   if (!isRegexRule(value)) throw new InventoryError(`${at}: regex(...) must be the whole value`);
@@ -84,7 +85,7 @@ function checkRuleValue(value, at) {
 // The named arguments of a rule, or the pinned arguments of a target: at most MAX_NAMED, each name checked.
 function checkNamed(value, at, checkValue) {
   if (!isObject(value) || Object.keys(value).length > MAX_NAMED) {
-    throw new InventoryError(`${at}: must be an object of at most ${MAX_NAMED} arguments`);
+    throw new InventoryError(sayText('valArguments', { where: at, max: MAX_NAMED }));
   }
   for (const [name, item] of Object.entries(value)) {
     checkArgumentName(name, at);
@@ -94,12 +95,12 @@ function checkNamed(value, at, checkValue) {
 }
 
 function checkRule(rule, at) {
-  const toolProblem = `${at}: must be a tool name of letters, digits and _ . - (at most 128 characters), or {"tool": NAME, "arguments": {...}}`;
+  const toolProblem = () => new InventoryError(sayText('valToolName', { where: at, form: '{"tool": NAME, "arguments": {...}}' }));
   if (typeof rule === 'string') {
-    if (!TOOL_NAME.test(rule)) throw new InventoryError(toolProblem);
+    if (!TOOL_NAME.test(rule)) throw toolProblem();
     return rule;
   }
-  if (!isObject(rule)) throw new InventoryError(toolProblem);
+  if (!isObject(rule)) throw toolProblem();
   checkKeys(rule, CALL_KEYS, at);
   if (typeof rule.tool !== 'string' || !TOOL_NAME.test(rule.tool)) {
     throw new InventoryError(`${at}: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)`);
@@ -111,7 +112,7 @@ function checkRule(rule, at) {
 // The allow list of an inventory entry: a list of rules; "any" is refused, as for the command and SQL kinds.
 export function checkMcpAllow(entry, where) {
   if (entry.allow === undefined) return [];
-  if (entry.allow === 'any') throw new InventoryError(`${where}: allow: "any" is not supported for mcp targets; list the tools`);
+  if (entry.allow === 'any') throw new InventoryError(sayText('valNoAny', { where, targets: 'mcp targets', things: 'tools' }));
   if (!Array.isArray(entry.allow)) {
     throw new InventoryError(`${where}: allow: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}`);
   }
@@ -133,7 +134,7 @@ export function checkPinned(value, where) {
   if (value === undefined) return {};
   return checkNamed(value, `${where}: arguments`, (item, at) => {
     if (!['string', 'number', 'boolean'].includes(typeof item) || (typeof item === 'string' && item.length > MAX_VALUE_CHARS)) {
-      throw new InventoryError(`${at}: must be a string of at most ${MAX_VALUE_CHARS} characters, a number, true or false`);
+      throw new InventoryError(sayText('valArgumentValue', { where: at, max: MAX_VALUE_CHARS }));
     }
   });
 }

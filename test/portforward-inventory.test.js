@@ -217,14 +217,14 @@ test('http, elasticsearch and rabbitmq keep their address, which must be the one
   assert.equal(refused({
     ...ui('grafana.internal.example.com:3000'),
     http: [{ name: 'grafana', baseUrl: 'https://grafana.internal.example.com', allow: ['GET /api/*'], portforward: 'ui' }],
-  }), 'http "grafana": its address is not the one of portforward ui');
+  }), 'http "grafana": its address is not the one of portforward "ui"');
   for (const [key, entry] of [
     ['elasticsearch', { name: 'logs', url: 'https://es1.example.com:9200', allow: ['GET /_cat/indices'] }],
     ['rabbitmq', { name: 'mq', url: 'https://mq1.example.com:15671', allow: ['GET /api/queues'] }]]) {
     const address = new URL(entry.url).host;
     const ok = validateInventory({ ...section({ ssh: [{ ...PLAIN_FWD, to: address }] }), [key]: [{ ...entry, portforward: 'f' }] });
     assert.equal(tunnelRoute(ok, key, entry.name).expect, address);
-    assert.equal(refused({ ...section({ ssh: [{ ...PLAIN_FWD, to: 'other.example.com:1' }] }), [key]: [{ ...entry, portforward: 'f' }] }), `${key} "${entry.name}": its address is not the one of portforward f`);
+    assert.equal(refused({ ...section({ ssh: [{ ...PLAIN_FWD, to: 'other.example.com:1' }] }), [key]: [{ ...entry, portforward: 'f' }] }), `${key} "${entry.name}": its address is not the one of portforward "f"`);
   }
 });
 
@@ -236,7 +236,7 @@ test('mongodb: its address is in a secret, so it is compared when the connection
   const route = tunnelRoute(inventory, 'mongodb', 'docs');
   assert.equal(route.expect, 'mongo1.example.com:27017');
   const masters = sharedMasters({ ...process.env, KSPROXY_STATE_DIR: '/tmp/ks-pf-unit' });
-  assert.throws(() => masters.connector(route, 'mongo2.example.com:27017'), { message: 'its address is not the one of portforward f' });
+  assert.throws(() => masters.connector(route, 'mongo2.example.com:27017'), { message: 'its address is not the one of portforward "f"' });
   assert.throws(() => masters.connector(route, 'MONGO1.example.com:27017')(), { message: 'the shared connection is not open' }, 'a matching address gets as far as the connection');
   assert.equal(typeof masters.connector({ host: 'bastion1', jumps: [] }, 'mongo2.example.com:27017'), 'function');
 });
@@ -244,7 +244,7 @@ test('mongodb: its address is in a secret, so it is compared when the connection
 test('postgres, mysql and redis with uriEnv: the string names the server, so it is compared with "to" when the connection is made', () => {
   const masters = sharedMasters({ ...process.env, KSPROXY_STATE_DIR: '/tmp/ks-pf-unit' });
   const OPEN = { message: 'the shared connection is not open' };
-  const OTHER = { message: 'its address is not the one of portforward f' };
+  const OTHER = { message: 'its address is not the one of portforward "f"' };
   for (const [kind, to, same, others] of [
     [postgres, 'DB1.example.com:5432', ['db1.example.com', 'Db1.Example.Com:5432'], ['db2.example.com', 'db1.example.com:5433']],
     [redis, '[2001:db8::5]:5433', ['[2001:db8::5]:5433'], ['[2001:db8::5]', '[2001:db8::6]:5433']],
@@ -299,13 +299,13 @@ test('every refusal of the field in a target, with its exact text', () => {
   assert.equal(refused(pg({ tunnel: { host: 'bastion1' } })), 'postgres "billing-db": portforward and tunnel cannot be used together');
   assert.equal(refused(pg({ portforward: 'nope' })), 'postgres "billing-db": portforward: there is no entry "nope" in the portforwards section of this file');
   assert.equal(refused(pg({ portforward: 7 })), 'postgres "billing-db": portforward: must be the name of an entry of the portforwards section');
-  assert.equal(refused(pg({ host: 'db9.example.com' })), 'postgres "billing-db": host and port come from portforward billing-pg; leave them out');
-  assert.equal(refused(pg({ port: 5432 })), 'postgres "billing-db": host and port come from portforward billing-pg; leave them out');
+  assert.equal(refused(pg({ host: 'db9.example.com' })), 'postgres "billing-db": host and port come from portforward "billing-pg"; leave them out');
+  assert.equal(refused(pg({ port: 5432 })), 'postgres "billing-db": host and port come from portforward "billing-pg"; leave them out');
   assert.equal(refused({ ...section({ ssh: [SSH_FWD] }), http: [{ name: 'h', baseUrl: 'https://db1.example.com:5432', host: 'x', portforward: 'billing-pg' }] }), 'http "h": unknown field "host"');
   assert.equal(refused({
     ...section({ ssh: [{ ...PLAIN_FWD, to: 'db1_x.example.com:5432' }] }),
     postgres: [{ ...PG, portforward: 'f' }],
-  }), 'postgres "billing-db": portforward f: its "to" cannot be used by this kind: host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"');
+  }), 'postgres "billing-db": portforward "f": its "to" cannot be used by this kind: host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"');
   assert.match(refused({
     ...section({ ssh: [{ ...PLAIN_FWD, to: 'db1.example.com:3306' }] }),
     mysql: [{
@@ -381,11 +381,11 @@ test('one way of exactly two: an existing target or a new server or cluster, nev
   for (const field of ['kubeconfig', 'tunnel']) {
     assert.equal(kube({ ...KUBE_FWD, [field]: NEW_KUBE[field] }), `portforwards.kubernetes "billing-k8s": give one way, not both: ${KUBE_WAYS}`);
   }
-  assert.equal(ssh({ name: 'f', to: 'db1.example.com:5432' }), `portforwards.ssh "f": needed: ${SSH_WAYS}`);
-  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', localPort: 3000 }), `portforwards.kubernetes "f": needed: ${KUBE_WAYS}`);
+  assert.equal(ssh({ name: 'f', to: 'db1.example.com:5432' }), `portforwards.ssh "f": needs ${SSH_WAYS}`);
+  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', localPort: 3000 }), `portforwards.kubernetes "f": needs ${KUBE_WAYS}`);
   // One field of a new server or cluster is a new one: its other fields are checked as those of a target.
   assert.equal(ssh({ name: 'f', to: 'db1.example.com:5432', jumps: ['ssh a@b'] }), 'portforwards.ssh "f": host: must match /^[A-Za-z0-9][A-Za-z0-9._@-]*$/ (no leading "-")');
-  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', tunnel: NEW_KUBE.tunnel }), 'portforwards.kubernetes "f": credentials.kubeconfig is needed: { from, key }');
+  assert.equal(kube({ name: 'f', to: 'a.b.svc:1', tunnel: NEW_KUBE.tunnel }), 'portforwards.kubernetes "f": needs credentials.kubeconfig: { from, key }');
 });
 
 test('the fields of an agent are refused, not ignored, each with its own text', () => {
@@ -452,7 +452,7 @@ test('two new entries with the same kubeconfig share one cluster, named after th
 });
 
 test('a new cluster with the kubeconfig of a kubernetes target of the file is refused: write "target"', () => {
-  const said = 'portforwards.kubernetes "reports": kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"';
+  const said = 'portforwards.kubernetes "reports": kubeconfig: it is the one of the kubernetes target "k8s-dev"; write "target": "k8s-dev"';
   assert.equal(refused({ kubernetes: [KUBE], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: '/home/me/.kube/./dev.yaml', tunnel: undefined }] }) }), said);
   // Also with the tunnel of the target copied: that text, before its port is said to be taken.
   assert.equal(refused({ kubernetes: [{ ...KUBE, tunnel: NEW_KUBE.tunnel }], ...section({ kubernetes: [{ ...NEW_KUBE, kubeconfig: KUBE.kubeconfig }] }) }), said);

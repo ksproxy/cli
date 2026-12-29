@@ -1,4 +1,5 @@
 import { InventoryError, checkSecretVariable } from '../../inventory/checks.js';
+import { sayText } from '../../texts/say.js';
 
 // What the kinds that take a connection string from a variable (uriEnv) share, whatever they connect to: postgres and
 // mysql (src/kinds/engines/sql-connection.js) and redis (src/kinds/redis/connection.js). Each wraps its kind object so
@@ -19,20 +20,20 @@ export const NO_CONNECTION = 'the secrets of this target no longer give a connec
 export function checkUriEnv(entry, where, logins = ['user', 'userEnv']) {
   if (entry.uriEnv === undefined) return null;
   for (const field of ['host', 'port']) {
-    if (entry[field] !== undefined) throw new InventoryError(`${where}: give uriEnv or ${field}, not both`);
+    if (entry[field] !== undefined) throw new InventoryError(sayText('valUriTwice', { where, field }));
   }
   const uriEnv = checkSecretVariable(entry.uriEnv, `${where}: uriEnv`, 'the connection string');
   for (const [field, holds] of [['passwordEnv', 'the password'], ['userEnv', 'the user name']]) {
     if (entry[field] === uriEnv) {
-      throw new InventoryError(`${where}: uriEnv: names the same variable as ${field}; the connection string and ${holds} each need a variable of their own`);
+      throw new InventoryError(sayText('valUriSame', { where, field, holds }));
     }
   }
   if (entry.userEnv !== undefined && entry.userEnv === entry.passwordEnv) {
-    throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
+    throw new InventoryError(sayText('valUserSameAsPassword', { where }));
   }
   const login = logins.find((field) => entry[field] !== undefined);
   if (login !== undefined && entry.passwordEnv === undefined) {
-    throw new InventoryError(`${where}: ${login} next to uriEnv needs passwordEnv; the password in the string belongs to the user in the string`);
+    throw new InventoryError(sayText('valUriLogin', { where, login }));
   }
   return { uriEnv, tlsNamed: entry.tls !== undefined };
 }

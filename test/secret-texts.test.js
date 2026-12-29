@@ -145,7 +145,7 @@ test('a text of start names the key and the source, never a path or a line of ba
 
 test('a key that nothing was written for is named as a key of credentials', () => {
   const orders = (more) => ({ targets: { mongodb: [{ name: 'orders', database: 'shop', allow: ['find orders'], ...more }] } });
-  assert.throws(() => validateInventory(orders({})), { message: 'mongodb "orders": credentials.uri is needed: { from, key }' });
+  assert.throws(() => validateInventory(orders({})), { message: 'mongodb "orders": needs credentials.uri: { from, key }' });
   assert.throws(() => validateInventory(orders({ uriEnv: 'a b' })), { message: /^mongodb "orders": uriEnv: must be / });
 });
 

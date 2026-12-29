@@ -205,7 +205,7 @@ test('every mistake in a kafka entry is an inventory error that names the field'
   fails({ allow: ['regex(topics (x)'] }, `kafka "k": allow[0]: regex does not compile: ${(() => { try { RegExp('topics (x'); } catch (err) { return err.message; } return ''; })()}`);
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'kafka "k": review.programs: is only for local targets');
   fails({ review: { reviewer: 'nope', policy: 'p' } }, 'kafka "k": review.reviewer: must name an entry of "reviewers"');
-  const lookaround = (i) => `kafka "k": allow[${i}]: a regex rule of a kafka target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`;
+  const lookaround = (i) => `kafka "k": allow[${i}]: a regex rule of a kafka target must not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`;
   for (const rule of ['regex(topics (?!(--delete))\\S+( \\S+)*)', 'regex(topics(?= --list) --list)', 'regex((?<=x)topics)', 'regex((?<!x)topics --list)']) {
     fails({ allow: ['topics --list', rule] }, lookaround(1));
   }

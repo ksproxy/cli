@@ -120,9 +120,9 @@ Old fields: `tunnel.identityFile` and `tunnel.passwordEnv` still work with a war
 - **Not the kubernetes `tunnel`.** The `tunnel` of a `kubernetes` target is another field with the same name (`host`, `localPort` and `remote`). It is not changed.
 
 - Different key source, `options` or password source behind one `host`: `KIND "NAME": tunnel: every target behind HOST must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)`. When one of the two targets wrote an old field, the names are `identityFile, options and passwordEnv`.
-- An old `passwordEnv: "P"` and a secret `P` behind one `host`: that text with the old names, then `. The old field with "P" and the secret "P" are not the same: the old field reads the variable first`
+- An old `passwordEnv: "P"` and a secret `P` behind one `host`: that text with the old names, then `; the old field with "P" and the secret "P" are not the same: the old field reads the variable first`
 - A `tunnel` on a kind that cannot use one: `this kind cannot use a tunnel`
-- A `~` in a jump: `tunnel.jumps[0]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`
+- A `~` in a jump: `tunnel.jumps[0]: "~" is refused; a path without a leading "/" starts in the home folder of that login`
 
 </details>
 

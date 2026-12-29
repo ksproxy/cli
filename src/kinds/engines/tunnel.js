@@ -19,6 +19,7 @@ import {
 } from '../ssh/password-login.js';
 import { runClient } from './command.js';
 import { forwardAbout, shownAbout } from '../../secrets/credentials.js';
+import { sayText } from '../../texts/say.js';
 
 // The service tunnels: one ssh child per connection to a service, each a plain byte stream (-W) over a shared
 // connection (a ControlMaster) to the first server, through the jumps of the route when it has some. The same route
@@ -41,27 +42,27 @@ const EXIT_GRACE_MS = 1000;
 // an ssh target) of the shared connection to host. Gives { host, jumps }, jumps always a list of the jump texts with
 // their words joined by single spaces, with identityFile, options and passwordEnv only when they are given.
 export function checkTunnel(value, where) {
-  if (!isObject(value)) throw new InventoryError(`${where}: tunnel: must be an object with "host" and optional "jumps"`);
+  if (!isObject(value)) throw new InventoryError(sayText('valTunnelShape', { where }));
   checkKeys(value, TUNNEL_KEYS, `${where}: tunnel`);
   checkHost(value.host, `${where}: tunnel.host`);
   const list = value.jumps === undefined ? [] : value.jumps;
   if (!Array.isArray(list) || list.length > MAX_JUMPS) {
-    throw new InventoryError(`${where}: tunnel.jumps: must be a list of 0 to ${MAX_JUMPS} ssh commands`);
+    throw new InventoryError(sayText('valTunnelJumps', { where, max: MAX_JUMPS }));
   }
   const jumps = list.map((jump, j) => {
     const at = `${where}: tunnel.jumps[${j}]`;
     if (typeof jump !== 'string' || jump.trim() === '') {
-      throw new InventoryError(`${at}: must be an ssh command, for example "ssh -i .ssh/key user@server"`);
+      throw new InventoryError(sayText('valJumpCommand', { where: at }));
     }
     if (jump.includes('~')) {
-      throw new InventoryError(`${at}: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`);
+      throw new InventoryError(sayText('valJumpHome', { where: at }));
     }
     try {
       const words = tokenizeSshCommand(jump);
       parseJump(words);
       return words.join(' ');
     } catch (err) {
-      throw new InventoryError(`${at}: ${err.message}`);
+      throw new InventoryError(sayText('valAt', { where: at, problem: err.message }));
     }
   });
   const identityFile = checkIdentityFile(value.identityFile, `${where}: tunnel.identityFile`);
@@ -80,7 +81,7 @@ const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9])?';
 const NAME_RE = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`);
 const V6_RE = /^\[([0-9A-Fa-f:.]+)\]:([^:]+)$/;
 const PORT_RE = /^[1-9][0-9]{0,4}$/;
-const BAD_TO = 'the service address must be host:port or [IPv6]:port';
+const BAD_TO = sayText('valBadTo');
 
 // The -W address: host:port with a host name or an IPv4 address, or [v6]:port without jumps. The value is never in
 // the message: it may come from a secret. The "to" of a portforward entry through ssh is checked with it too.
@@ -98,7 +99,7 @@ export function checkTo(to, jumped) {
     port = to.slice(at + 1);
   }
   if (!PORT_RE.test(port) || Number(port) > 65535) throw new Error(BAD_TO);
-  if (v6 !== null && jumped) throw new Error('an IPv6 service address cannot be used with jumps');
+  if (v6 !== null && jumped) throw new Error(sayText('valJumpsIpv'));
 }
 
 // The options that tie a stream ssh to the shared connection at socket and to nothing else: no configuration file of
@@ -650,7 +651,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
       const master = entry(host);
       const args = streamArgs({ socket: master.socket, jumps, to });
       if (expect !== undefined && to.toLowerCase() !== expect.toLowerCase()) {
-        throw new Error(`its address is not the one of portforward ${forward}`);
+        throw new Error(sayText('valForwardAddress', { name: forward }));
       }
       const jumped = jumps.length > 0;
       let mine = 0;

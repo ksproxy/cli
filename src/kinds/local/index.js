@@ -20,6 +20,7 @@ import {
   BARE_PROGRAM, REFUSED_OPTIONS, listedPathsProblem, programsOf, programsProblem,
 } from './scope.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const LOCAL_KEYS = ['name', 'cwd', 'description', 'allow', 'block', 'review', 'protect', 'paths', 'programs'];
 const MAX_PROTECT = 50;
@@ -31,13 +32,13 @@ const CONTROL_RUNS = /[\u0000-\u001f\u007f]+/g;
 // The parts of one protect or paths entry, empty and "." parts dropped; at names the entry in the errors.
 function entryParts(item, at) {
   if (typeof item !== 'string' || item === '' || Buffer.byteLength(item) > MAX_PROTECT_BYTES || CONTROL_CHAR.test(item)) {
-    throw new InventoryError(`${at}: must be a path of 1 to ${MAX_PROTECT_BYTES} bytes without control characters`);
+    throw new InventoryError(sayText('valInsidePath', { where: at, bytes: MAX_PROTECT_BYTES }));
   }
   if (item.startsWith('/') || item.startsWith('~')) {
-    throw new InventoryError(`${at}: must be relative to the folder, not an absolute path or one that starts with "~"`);
+    throw new InventoryError(sayText('valRelativePath', { where: at }));
   }
   const parts = item.split('/').filter((part) => part !== '' && part !== '.');
-  if (parts.includes('..')) throw new InventoryError(`${at}: may not contain ".."`);
+  if (parts.includes('..')) throw new InventoryError(sayText('valDotDot', { where: at }));
   return parts;
 }
 
@@ -45,15 +46,15 @@ function checkProtect(entry, where) {
   const list = entry.protect;
   if (list === undefined) return {};
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_PROTECT) {
-    throw new InventoryError(`${where}: protect: must be a list of 1 to ${MAX_PROTECT} paths inside the folder`);
+    throw new InventoryError(sayText('valProtect', { where, max: MAX_PROTECT }));
   }
   const out = [];
   list.forEach((item, j) => {
     const at = `${where}: protect[${j}]`;
     const parts = entryParts(item, at);
-    if (parts.length === 0) throw new InventoryError(`${at}: names the folder itself; list a file or folder inside it`);
+    if (parts.length === 0) throw new InventoryError(sayText('valFolderItself', { where: at }));
     const clean = parts.join('/');
-    if (out.includes(clean)) throw new InventoryError(`${at}: ${clean} is listed twice`);
+    if (out.includes(clean)) throw new InventoryError(sayText('valListTwice', { where: at, item: clean }));
     out.push(clean);
   });
   return { protect: out };
@@ -65,17 +66,17 @@ function checkPaths(entry, where) {
   const list = entry.paths;
   if (list === undefined) return {};
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_PROTECT) {
-    throw new InventoryError(`${where}: paths: must be a list of 1 to ${MAX_PROTECT} paths or patterns inside the folder`);
+    throw new InventoryError(sayText('valPaths', { where, max: MAX_PROTECT }));
   }
   const out = [];
   list.forEach((item, j) => {
     const at = `${where}: paths[${j}]`;
     const parts = entryParts(item, at);
     if (parts.some((part) => part.includes('**') && part !== '**')) {
-      throw new InventoryError(`${at}: "**" must be a whole part, as in docs/**/*.md`);
+      throw new InventoryError(sayText('valStars', { where: at }));
     }
     const clean = parts.length === 0 ? '.' : parts.join('/');
-    if (out.includes(clean)) throw new InventoryError(`${at}: ${clean} is listed twice`);
+    if (out.includes(clean)) throw new InventoryError(sayText('valListTwice', { where: at, item: clean }));
     out.push(clean);
   });
   return { paths: out };
@@ -86,17 +87,17 @@ function checkPrograms(entry, where) {
   const list = entry.programs;
   if (list === undefined) return {};
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_PROGRAMS) {
-    throw new InventoryError(`${where}: programs: must be a list of 1 to ${MAX_PROGRAMS} program names, for example ["cat", "grep"]`);
+    throw new InventoryError(sayText('valPrograms', { where, max: MAX_PROGRAMS }));
   }
   list.forEach((name, j) => {
     const at = `${where}: programs[${j}]`;
     if (typeof name !== 'string' || !BARE_PROGRAM.test(name)) {
-      throw new InventoryError(`${at}: must be a bare program name: letters, digits and _ . + -, not starting with "-", and no "/"`);
+      throw new InventoryError(sayText('valBareProgram', { where: at }));
     }
-    if (list.indexOf(name) !== j) throw new InventoryError(`${at}: ${name} is listed twice`);
+    if (list.indexOf(name) !== j) throw new InventoryError(sayText('valListTwice', { where: at, item: name }));
   });
   if (entry.paths === undefined) {
-    throw new InventoryError(`${where}: programs: needs "paths", the files and folders its commands may name`);
+    throw new InventoryError(sayText('valProgramsNeedPaths', { where }));
   }
   return { programs: [...list] };
 }
@@ -168,7 +169,7 @@ function regexProblem(words, named, rule, target, env, scope) {
 function checkRegexRules(allow, where) {
   allow.forEach((rule, i) => {
     if (isRegexRule(rule) && regexProgram(rule) === null) {
-      throw new InventoryError(`${where}: allow[${i}]: a regex rule of a local target must start with the program name`);
+      throw new InventoryError(sayText('valRuleProgram', { where: `${where}: allow[${i}]` }));
     }
   });
 }

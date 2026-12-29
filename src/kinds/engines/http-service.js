@@ -15,6 +15,7 @@ import {
   PAGING_HINT, authHeader, authProblem, authSecrets, connectOf, decideRequest, encodedForms, endingProblem, notNamed,
   readRequest, requestRefusal, reviewWords, ruleEndings, ruleProblem, send, splitRule, urlAddress, validateBaseUrl,
 } from './http.js';
+import { sayText } from '../../texts/say.js';
 
 // The shape that two brokered kinds on the http engine share: elasticsearch and rabbitmq. A kind gives its names, its
 // sample, its notes and its fixed refusals; this file gives the inventory checks for url and the auth fields, the
@@ -37,9 +38,9 @@ function readAuth(entry, where) {
   const password = entry.passwordEnv !== undefined;
   const apiKey = entry.apiKeyEnv !== undefined;
   if (apiKey && (user || password)) {
-    throw new InventoryError(`${where}: give userEnv and passwordEnv, or apiKeyEnv, not both`);
+    throw new InventoryError(sayText('valUserAndKey', { where }));
   }
-  if (user !== password) throw new InventoryError(`${where}: userEnv and passwordEnv must be given together`);
+  if (user !== password) throw new InventoryError(sayText('valUserPasswordTogether', { where }));
   if (apiKey) return { apiKeyEnv: checkSecretVariable(entry.apiKeyEnv, `${where}: apiKeyEnv`, 'the API key') };
   if (!user) return null;
   return {

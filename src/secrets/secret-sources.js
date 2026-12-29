@@ -6,6 +6,8 @@ import {
   SECRET_MAX_BYTES, UNUSABLE_VALUE, runSecretCommand, valueOf,
 } from './secret-command.js';
 import { FileProblem, readLimitedFile } from '../inventory/trust.js';
+import { sayText } from '../texts/say.js';
+import { BRACES } from '../texts/values.js';
 
 // The field beside from in a source object of the inventory, by the word of from.
 const SOURCE_FIELDS = {
@@ -24,29 +26,29 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 // repeats anything of raw, not even a key of it or a name that the session needs: a credential may stand there by
 // mistake.
 export function checkSource(raw, at, holds = 'value') {
-  if (!isObject(raw)) throw new InventoryError(`${at} must be { from, key }, never the ${holds} itself`);
+  if (!isObject(raw)) throw new InventoryError(sayText('valSourceShape', { where: at, holds, ...BRACES }));
   const { from } = raw;
   if (typeof from !== 'string' || !Object.hasOwn(SOURCE_FIELDS, from)) {
-    throw new InventoryError(`${at}: from: must be "secret", "env", "file" or "bash"`);
+    throw new InventoryError(sayText('valSourceFrom', { where: at }));
   }
   const field = SOURCE_FIELDS[from];
   if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, field)) {
-    throw new InventoryError(`${at}: with "from": "${from}", the keys must be exactly "from" and "${field}"`);
+    throw new InventoryError(sayText('valSourceFields', { where: at, from, field }));
   }
   const text = raw[field];
   if (from === 'bash') {
     if (typeof text !== 'string' || text.trim() === '' || NOT_ONE_LINE.test(text)) {
-      throw new InventoryError(`${at}: args: must be one line that is not empty`);
+      throw new InventoryError(sayText('valSourceArgs', { where: at }));
     }
     return Object.freeze({ from, args: text });
   }
   if (from === 'file') {
     const file = absolutePath(text, `${at}: key`);
-    if (CONTROL.test(file)) throw new InventoryError(`${at}: key: may not contain a control character`);
+    if (CONTROL.test(file)) throw new InventoryError(sayText('valSourceFile', { where: at }));
     return Object.freeze({ from, key: file });
   }
   if (!isSecretName(text) || sessionVariable(text)) {
-    throw new InventoryError(`${at}: key: must be a name of capitals, digits and "_", at most 64, that does not start with a digit or KSPROXY_ and is not a variable the session needs, such as PATH`);
+    throw new InventoryError(sayText('valSourceName', { where: at }));
   }
   return Object.freeze({ from, key: text });
 }

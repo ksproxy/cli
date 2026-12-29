@@ -2,6 +2,7 @@ import path from 'node:path';
 import { allowWarnings, validateRule } from '../rules/allowlist.js';
 import { expandHome } from './paths.js';
 import { sayText } from '../texts/say.js';
+import { BRACES } from '../texts/values.js';
 
 export class InventoryError extends Error {}
 
@@ -30,10 +31,10 @@ function parseUrl(value) {
 // name, password, query or fragment. at names the field.
 export function checkServiceUrl(value, at) {
   const url = typeof value === 'string' ? parseUrl(value) : null;
-  if (url === null) throw new InventoryError(`${at}: must be a URL`);
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new InventoryError(`${at}: must use http or https`);
+  if (url === null) throw new InventoryError(sayText('valUrl', { where: at }));
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new InventoryError(sayText('valUrlProtocol', { where: at }));
   if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
-    throw new InventoryError(`${at}: must not contain a user name, a password, a query or a fragment`);
+    throw new InventoryError(sayText('valUrlParts', { where: at }));
   }
   return url;
 }
@@ -48,10 +49,11 @@ export const isSecretName = (value) => typeof value === 'string' && SECRET_VARIA
 
 export function checkSecretVariable(value, at, holds = 'the secret') {
   if (!isSecretName(value)) {
-    throw new InventoryError(`${at}: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`);
+    // The property tells credentials.js this refusal from any other, whatever its words.
+    throw Object.assign(new InventoryError(sayText('valEnvName', { where: at })), { notAName: true });
   }
   if (sessionVariable(value)) {
-    throw new InventoryError(`${at}: ${value} is a variable the session needs; name a variable that must hold only ${holds}`);
+    throw new InventoryError(sayText('valEnvSession', { where: at, name: value, holds }));
   }
   return value;
 }
@@ -66,11 +68,11 @@ export function checkKeys(obj, allowed, where) {
   }
 }
 
-export const portUsed = (where, value) => new InventoryError(`${where}: port ${value} is already used elsewhere in the inventory`);
+export const portUsed = (where, value) => new InventoryError(sayText('valPortUsed', { where, port: value }));
 
 export function checkPort(value, where, seenPorts) {
   if (!Number.isInteger(value) || value < 1024 || value > 65535) {
-    throw new InventoryError(`${where}: must be an integer between 1024 and 65535`);
+    throw new InventoryError(sayText('valPortRange', { where }));
   }
   if (seenPorts.has(value)) throw portUsed(where, value);
   seenPorts.add(value);
@@ -78,14 +80,14 @@ export function checkPort(value, where, seenPorts) {
 
 export function checkHost(value, where) {
   if (typeof value !== 'string' || !HOST_RE.test(value)) {
-    throw new InventoryError(`${where}: must match ${HOST_RE} (no leading "-")`);
+    throw new InventoryError(sayText('valHostMatch', { where, pattern: HOST_RE }));
   }
 }
 
 export function absolutePath(value, where) {
-  if (typeof value !== 'string' || value === '') throw new InventoryError(`${where}: must be a non-empty path`);
+  if (typeof value !== 'string' || value === '') throw new InventoryError(sayText('valPath', { where }));
   const expanded = expandHome(value);
-  if (!path.isAbsolute(expanded)) throw new InventoryError(`${where}: must be an absolute path or start with "~/"`);
+  if (!path.isAbsolute(expanded)) throw new InventoryError(sayText('valAbsolutePath', { where }));
   return expanded;
 }
 
@@ -94,7 +96,7 @@ export function absolutePath(value, where) {
 // path may be there twice, and the count has no limit. where names the entry, for example: ssh "web1".
 export function checkFileRoots(value, where) {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new InventoryError(`${where}: fileRoots: must be an array`);
+  if (!Array.isArray(value)) throw new InventoryError(sayText('valArray', { where, field: 'fileRoots' }));
   return value.map((entry, j) => absolutePath(entry, `${where}: fileRoots[${j}]`));
 }
 
@@ -108,14 +110,14 @@ const NOT_IN_KEY_PATH = /[%$\u0000-\u001f\u007f]/;
 export function checkIdentityFile(value, where) {
   if (value === undefined) return undefined;
   const file = absolutePath(value, where);
-  if (NOT_IN_KEY_PATH.test(file)) throw new InventoryError(`${where}: may not contain "%", "$" or a control character`);
+  if (NOT_IN_KEY_PATH.test(file)) throw new InventoryError(sayText('valKeyPath', { where }));
   return file;
 }
 
 export function checkAllow(entry, where, { any = true, program = false } = {}) {
   if (entry.allow === undefined) return [];
   if (entry.allow === 'any') {
-    if (!any) throw new InventoryError(`${where}: allow: "any" is not supported for local targets; list the commands`);
+    if (!any) throw new InventoryError(sayText('valNoAny', { where, targets: 'local targets', things: 'commands' }));
     return 'any';
   }
   if (!Array.isArray(entry.allow)) {
@@ -158,19 +160,19 @@ function entryLabel(kind, entry, index) {
 
 export function checkCommon(kind, entry, index, seenNames) {
   const where = entryLabel(kind, entry, index);
-  if (!isObject(entry)) throw new InventoryError(`${where}: must be an object`);
+  if (!isObject(entry)) throw new InventoryError(sayText('invMustObject', { where }));
   if (typeof entry.name !== 'string' || !NAME_RE.test(entry.name)) {
-    throw new InventoryError(`${where}: name: must match ${NAME_RE}`);
+    throw new InventoryError(sayText('valNameMatch', { where, pattern: NAME_RE }));
   }
   // seenNames maps a name to the inventory key of the kind that holds it: a name is used once in one inventory file.
   const holder = seenNames.get(entry.name);
-  if (holder === kind) throw new InventoryError(`${where}: name: duplicate name`);
+  if (holder === kind) throw new InventoryError(sayText('valNameTwice', { where }));
   if (holder !== undefined) {
-    throw new InventoryError(`${where}: name: duplicate name: "${holder}" already has a target of this name`);
+    throw new InventoryError(sayText('valNameOfKind', { where, kind: holder }));
   }
   seenNames.set(entry.name, kind);
   if (entry.description !== undefined && typeof entry.description !== 'string') {
-    throw new InventoryError(`${where}: description: must be a string`);
+    throw new InventoryError(sayText('valDescription', { where }));
   }
   return where;
 }
@@ -178,7 +180,7 @@ export function checkCommon(kind, entry, index, seenNames) {
 export function checkInteger(value, fallback, min, max, where) {
   if (value === undefined) return fallback;
   if (!Number.isInteger(value) || value < min || value > max) {
-    throw new InventoryError(`${where}: must be an integer from ${min} to ${max}`);
+    throw new InventoryError(sayText('valIntegerRange', { where, min, max }));
   }
   return value;
 }
@@ -199,9 +201,9 @@ export function outputKiB(target) {
 export function checkReview(entry, where, reviewers, allow, { programs: needsPrograms }) {
   if (entry.review === undefined) return {};
   const at = `${where}: review`;
-  if (!isObject(entry.review)) throw new InventoryError(`${at}: must be an object`);
+  if (!isObject(entry.review)) throw new InventoryError(sayText('invMustObject', { where: at }));
   checkKeys(entry.review, REVIEW_KEYS, at);
-  if (allow === 'any') throw new InventoryError(`${at}: has no effect with allow: "any"; remove one of them`);
+  if (allow === 'any') throw new InventoryError(sayText('valReviewNoEffect', { where: at }));
   const {
     reviewer, policy, accept, programs,
   } = entry.review;
@@ -211,23 +213,23 @@ export function checkReview(entry, where, reviewers, allow, { programs: needsPro
       && programs.every((p) => typeof p === 'string' && PROGRAM_RE.test(p) && p !== '...')
       && new Set(programs).size === programs.length;
     if (!ok) {
-      throw new InventoryError(`${at}.programs: must be a list of 1 to 50 program names or paths without repeats, for example ["git", "ls"]`);
+      throw new InventoryError(sayText('valReviewPrograms', { where: `${at}.programs` }));
     }
     listed = { programs: [...programs] };
   } else if (programs !== undefined) {
-    throw new InventoryError(`${at}.programs: is only for local targets`);
+    throw new InventoryError(sayText('valReviewLocalOnly', { where: `${at}.programs` }));
   }
   if (typeof reviewer !== 'string' || !Object.hasOwn(reviewers, reviewer)) {
-    throw new InventoryError(`${at}.reviewer: must name an entry of "reviewers"`);
+    throw new InventoryError(sayText('valReviewName', { where: `${at}.reviewer` }));
   }
   if (typeof policy !== 'string' || policy.trim() === '' || policy.length > 1000) {
-    throw new InventoryError(`${at}.policy: must be 1 to 1000 characters`);
+    throw new InventoryError(sayText('valReviewPolicy', { where: `${at}.policy` }));
   }
   let levels = ['sure'];
   if (accept !== undefined) {
     const ok = Array.isArray(accept) && accept.length > 0
       && accept.every((a) => ACCEPTABLE.includes(a)) && new Set(accept).size === accept.length;
-    if (!ok) throw new InventoryError(`${at}.accept: must be a list of "sure" and "likely", for example ["sure"]`);
+    if (!ok) throw new InventoryError(sayText('valReviewAccept', { where: `${at}.accept` }));
     levels = [...accept];
   }
   return {
@@ -394,12 +396,12 @@ const HEADER_TEXT = /^[\x20-\x7e]{1,256}$/;
 export const MAX_HEADERS = { headers: 16, secretHeaders: 8 };
 const HEADER_FIELDS = ['secretHeaders', 'headers'];
 const REFUSED_WHY = {
-  connection: 'is set by ksproxy or by Node for the connection, so it is refused',
-  body: 'is set by ksproxy for the body and the answer, so it is refused',
-  login: 'is a login: give it through "auth", not as a header',
-  route: 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused',
-  who: 'says who asks or from where, so it is refused',
-  mcp: 'is set by ksproxy for an MCP server, so it is refused',
+  connection: sayText('valHeaderConnection'),
+  body: sayText('valHeaderBody'),
+  login: sayText('valHeaderLogin'),
+  route: sayText('valHeaderRoute'),
+  who: sayText('valHeaderWho'),
+  mcp: sayText('valHeaderMcp'),
 };
 
 // The text that says why a header name may not be given, or null. mcp: the target is a remote MCP server, which refuses the
@@ -425,24 +427,24 @@ export function checkHeaderFields(entry, where, { mcp }) {
     if (given === undefined) continue;
     const limit = MAX_HEADERS[field];
     const size = isObject(given) ? Object.keys(given).length : 0;
-    if (size < 1 || size > limit) throw new InventoryError(`${where}: ${field}: must be an object of 1 to ${limit} entries`);
+    if (size < 1 || size > limit) throw new InventoryError(sayText('valHeaderCount', { where, field, limit }));
     out[field] = {};
     Object.entries(given).forEach(([name, value], n) => {
       const at = `${where}: ${headerPlace(field, name, n)}`;
-      if (!HEADER_NAME.test(name)) throw new InventoryError(`${at}: a header name is letters, digits and "-", 1 to 64 characters`);
+      if (!HEADER_NAME.test(name)) throw new InventoryError(sayText('valHeaderName', { where: at }));
       const refusal = headerNameRefusal(name, { mcp, plain: field === 'headers' });
-      if (refusal !== null) throw new InventoryError(`${at}: ${refusal}`);
+      if (refusal !== null) throw new InventoryError(sayText('valAt', { where: at, problem: refusal }));
       const before = seen.get(name.toLowerCase());
-      if (before !== undefined) throw new InventoryError(`${at}: the name is also given in ${before}; names that differ only in letter case are the same name`);
+      if (before !== undefined) throw new InventoryError(sayText('valHeaderTwice', { where: at, before }));
       seen.set(name.toLowerCase(), headerPlace(field, name, n));
       if (field === 'secretHeaders') {
         checkSecretVariable(value, at, 'the header value');
       } else {
         if (typeof value !== 'string' || !HEADER_TEXT.test(value) || value !== value.trim()) {
-          throw new InventoryError(`${at}: must be 1 to 256 printable ASCII characters, with no space at its ends`);
+          throw new InventoryError(sayText('valHeaderValue', { where: at }));
         }
         if (secretStrength(name, value) === 'strong') {
-          throw new InventoryError(`${at}: looks like a secret; remember it with ksproxy secrets set NAME and name it in "credentials": { "headers": { ... } }`);
+          throw new InventoryError(sayText('valHeaderSecret', { where: at, ...BRACES }));
         }
       }
       out[field][name] = value;

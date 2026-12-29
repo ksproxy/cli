@@ -8,6 +8,7 @@ import { checkDbHost, checkDbName } from './sql-service.js';
 import {
   NO_CONNECTION, STAND_IN_HOST, checkUriEnv, hiddenEntries, withTarget,
 } from './string-target.js';
+import { sayText } from '../../texts/say.js';
 
 export { NO_CONNECTION };
 
@@ -76,13 +77,13 @@ const RANKS = ['nothing', 'require', 'verify'];
 // name, on its command line and in its error.
 function checkUserEnv(entry, where) {
   if (entry.userEnv === undefined) return null;
-  if (entry.user !== undefined) throw new InventoryError(`${where}: give user or userEnv, not both`);
+  if (entry.user !== undefined) throw new InventoryError(sayText('valUserTwice', { where }));
   const userEnv = checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
   if (userEnv === entry.passwordEnv) {
-    throw new InventoryError(`${where}: userEnv: names the same variable as passwordEnv; the user name and the password each need a variable of their own`);
+    throw new InventoryError(sayText('valUserSameAsPassword', { where }));
   }
   if (userEnv.split('_').some((part) => SECRET_NAME_PARTS.has(part))) {
-    throw new InventoryError(`${where}: userEnv: ${userEnv} is named like a password; a password belongs in passwordEnv, and userEnv names the variable of the user name`);
+    throw new InventoryError(sayText('valUserLikePassword', { where, name: userEnv }));
   }
   return { userEnv };
 }

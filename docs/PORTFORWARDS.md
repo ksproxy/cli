@@ -162,9 +162,9 @@ A target that reaches `redis` through the ssh route of `web1`:
 <details>
 <summary>Texts of the uses</summary>
 
-- `host` and `port` beside `portforward`: `host and port come from portforward NAME; leave them out`.
-- A connection string for another server: `SKIPPED its address is not the one of portforward NAME`. This is checked when the target opens, also at a reconnect. No text shows the server of the string.
-- An address of `http`, `elasticsearch`, `rabbitmq` or `mongodb` that differs from `to`: `its address is not the one of portforward NAME`. A `mongodb` address is in a secret, so this is checked when the connection is made.
+- `host` and `port` beside `portforward`: `host and port come from portforward "NAME"; leave them out`.
+- A connection string for another server: `SKIPPED its address is not the one of portforward "NAME"`. This is checked when the target opens, also at a reconnect. No text shows the server of the string.
+- An address of `http`, `elasticsearch`, `rabbitmq` or `mongodb` that differs from `to`: `its address is not the one of portforward "NAME"`. A `mongodb` address is in a secret, so this is checked when the connection is made.
 - Another kind: `this kind cannot use a portforward`.
 - A name that is not in the section: `portforward: there is no entry "NAME" in the portforwards section of this file`.
 - With `tunnel`: `portforward and tunnel cannot be used together`.
@@ -340,7 +340,7 @@ A new server of the list `ssh` may have `credentials.password`, and the `tunnel`
 - The shared connection stops answering: the target is `DOWN` with `the route of the port forward "NAME" does not answer; if it stays down, run ksproxy reconnect TARGET or ksproxy start again`, where `TARGET` is the target of the line. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - Other settings on one server: `portforwards.ssh "orders": every port forward and every tunnel through one first server must give the same credentials.identityFile, options and credentials.password, or none (they share one connection)`.
 - Through an ssh target with other settings: `portforwards.ssh "cache-2": target: the ssh target "web2" gives other credentials.identityFile, options or credentials.password than another port forward or tunnel through its first server; they share one connection, so give them the same ones`.
-- When one side wrote an old field, both texts name `identityFile`, `options` and `passwordEnv`. An old `passwordEnv: "P"` and a secret `P` for one server are refused too, and the text goes on: `. The old field with "P" and the secret "P" are not the same: the old field reads the variable first`.
+- When one side wrote an old field, both texts name `identityFile`, `options` and `passwordEnv`. An old `passwordEnv: "P"` and a secret `P` for one server are refused too, and the text goes on: `; the old field with "P" and the secret "P" are not the same: the old field reads the variable first`.
 - Any other question of ssh (a host key) is asked in its terminal.
 - A missing value of a `secret` source in `ksproxy portforward`: `credentials.password: secrets NAME is not set; run ksproxy secrets set NAME` (`tunnel.credentials.password` for a cluster). A refused key ends `ssh exited with code 255; the key alone was tried: ` and that text.
 - A tunnel port of a cluster that another program holds: `port PORT of its tunnel is already in use`, also when `ksproxy portforward` holds it. It is not taken for a wrong password.
@@ -445,7 +445,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 
 - A second proxy that cannot do its job at start: `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. In a stream: `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
 - Two port forwards with the same kubeconfig and another tunnel: `tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`.
-- A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`.
+- A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev"; write "target": "k8s-dev"`.
 - A cluster that does not answer: `DOWN its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).
 - The proxy of a picked target is gone, or the login has ended: `its cluster "k8s-dev" is down; run ksproxy reconnect k8s-dev`.
 - A `tunnel.localPort` that another project names: `SKIPPED the forwards of NAME: port PORT is also used by project "NAME"; give each project its own port`.

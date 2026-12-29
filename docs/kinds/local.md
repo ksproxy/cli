@@ -197,7 +197,7 @@ The errors read, with `local "docs"` before each:
 |---|---|
 | `programs: must be a list of 1 to 50 program names, for example ["cat", "grep"]` | `programs` is not a list, is empty or has more than 50 entries |
 | `programs[N]: must be a bare program name: letters, digits and _ . + -, not starting with "-", and no "/"` | an entry is not such a name, for example `./run.sh` or `/usr/bin/cat` |
-| `programs[N]: NAME is listed twice` | a repeat |
+| `programs[N]: "NAME" is listed twice` | a repeat |
 | `programs: needs "paths", the files and folders its commands may name` | `programs` without `paths` |
 | `allow[N]: a local rule must start with the program name` | a rule that starts with `*` or `...` |
 

@@ -29,6 +29,8 @@ import {
   regexWarnings, sortedJson,
 } from './rules.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 // The mcp kind: an MCP server that ksproxy start runs (command, over stdio) or reaches (url, over HTTP) with the
 // credential it holds. open starts it, lists its tools and keeps the live client in the opened entry; perform calls one
@@ -111,11 +113,11 @@ function checkCommand(value, where) {
   const ok = Array.isArray(value) && value.length >= 1 && value.length <= MAX_WORDS
     && value.every((word) => typeof word === 'string' && Buffer.byteLength(word) <= MAX_WORD_BYTES && !CONTROL.test(word));
   if (!ok) {
-    throw new InventoryError(`${where}: command: must be a list of 1 to ${MAX_WORDS} words, the program and its arguments, each at most ${MAX_WORD_BYTES} bytes and without control characters`);
+    throw new InventoryError(sayText('valMcpCommand', { where, words: MAX_WORDS, bytes: MAX_WORD_BYTES }));
   }
   const argv = [checkProgram(value[0], `${where}: command[0]`), ...value.slice(1)];
   const problem = pinProblem(argv);
-  if (problem !== null) throw new InventoryError(`${where}: command: ${problem}`);
+  if (problem !== null) throw new InventoryError(sayText('valAt', { where: `${where}: command`, problem }));
   return argv;
 }
 
@@ -123,22 +125,22 @@ function checkCommand(value, where) {
 function checkServerEnv(value, where) {
   if (value === undefined) return {};
   if (!isObject(value) || Object.keys(value).length > MAX_ENV) {
-    throw new InventoryError(`${where}: env: must be an object of at most ${MAX_ENV} variables, each a text or { "from": "secret", "key": NAME }`);
+    throw new InventoryError(sayText('valEnvObject', { where, max: MAX_ENV, ...BRACES }));
   }
   return Object.fromEntries(Object.entries(value).map(([name, source]) => {
     const at = `${where}: env[${JSON.stringify(clip(name, 64))}]`;
-    if (!VARIABLE.test(name)) throw new InventoryError(`${at}: must be the name of an environment variable: letters, digits and "_", not starting with a digit`);
+    if (!VARIABLE.test(name)) throw new InventoryError(sayText('valVariableName', { where: at }));
     if (LOADER_PREFIXES.some((prefix) => name.startsWith(prefix))) {
-      throw new InventoryError(`${at}: ${name} changes how programs are loaded; name another variable`);
+      throw new InventoryError(sayText('valVariableLoader', { where: at, name }));
     }
     if (typeof source === 'string') {
       if (Buffer.byteLength(source) > MAX_VALUE_BYTES || CONTROL.test(source)) {
-        throw new InventoryError(`${at}: a text value is at most ${MAX_VALUE_BYTES} bytes, without control characters`);
+        throw new InventoryError(sayText('valTextValue', { where: at, bytes: MAX_VALUE_BYTES }));
       }
       return [name, source];
     }
     if (!isObject(source) || Object.keys(source).length !== 1 || !Object.hasOwn(source, 'fromEnv')) {
-      throw new InventoryError(`${at}: must be a text or { "from": "secret", "key": NAME }`);
+      throw new InventoryError(sayText('valTextSource', { where: at, ...BRACES }));
     }
     return [name, { fromEnv: checkSecretVariable(source.fromEnv, `${at}.fromEnv`) }];
   }));
@@ -153,10 +155,10 @@ function checkUrl(value, where) {
   } catch {
     // not a URL
   }
-  if (url === null) throw new InventoryError(`${where}: url: must be a URL`);
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new InventoryError(`${where}: url: must use http or https`);
+  if (url === null) throw new InventoryError(sayText('valMcpUrl', { where }));
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new InventoryError(sayText('valMcpUrlProtocol', { where }));
   if (url.username !== '' || url.password !== '' || url.hash !== '') {
-    throw new InventoryError(`${where}: url: must not contain a user name, a password or a fragment`);
+    throw new InventoryError(sayText('valMcpUrlLogin', { where }));
   }
   return url.href;
 }
@@ -165,7 +167,7 @@ function checkUrl(value, where) {
 function checkScopes(value, where) {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length < 1 || value.length > 64 || !value.every((name) => typeof name === 'string' && SCOPE_RE.test(name))) {
-    throw new InventoryError(`${where}: scopes: must be a list of 1 to 64 scope names, each 1 to 128 characters without spaces, double quotes or backslashes`);
+    throw new InventoryError(sayText('valScopes', { where }));
   }
   return value;
 }
@@ -174,23 +176,23 @@ function checkScopes(value, where) {
 // (a login in the owner's browser, with optional scopes and callbackPort and no variable).
 function checkLogin(entry, where) {
   const login = entry.login ?? 'none';
-  if (!LOGINS.includes(login)) throw new InventoryError(`${where}: login: must be "none", "token", "basic" or "oauth"`);
+  if (!LOGINS.includes(login)) throw new InventoryError(sayText('valLogin', { where }));
   if (login === 'oauth') {
     for (const key of ['tokenEnv', 'userEnv']) {
-      if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: is not used with login "oauth"`);
+      if (entry[key] !== undefined) throw new InventoryError(sayText('valNotWithOauth', { where, field: key }));
     }
     const scopes = checkScopes(entry.scopes, where);
     const callbackPort = checkInteger(entry.callbackPort, null, 1024, 65535, `${where}: callbackPort`);
     return { login, tokenEnv: null, userEnv: null, scopes, callbackPort };
   }
   for (const key of ['scopes', 'callbackPort']) {
-    if (entry[key] !== undefined) throw new InventoryError(`${where}: ${key}: goes only with login "oauth"`);
+    if (entry[key] !== undefined) throw new InventoryError(sayText('valOnlyOauth', { where, field: key }));
   }
   const tokenEnv = entry.tokenEnv === undefined ? null : checkSecretVariable(entry.tokenEnv, `${where}: tokenEnv`, 'the token');
   const userEnv = entry.userEnv === undefined ? null : checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
-  if (login !== 'none' && tokenEnv === null) throw new InventoryError(`${where}: login "${login}" needs credentials.token`);
-  if (login === 'none' && tokenEnv !== null) throw new InventoryError(`${where}: tokenEnv needs login "token" or "basic"`);
-  if ((login === 'basic') !== (userEnv !== null)) throw new InventoryError(`${where}: userEnv goes with login "basic", and login "basic" needs it`);
+  if (login !== 'none' && tokenEnv === null) throw new InventoryError(sayText('valLoginNeedsToken', { where, login }));
+  if (login === 'none' && tokenEnv !== null) throw new InventoryError(sayText('valTokenNeedsLogin', { where }));
+  if ((login === 'basic') !== (userEnv !== null)) throw new InventoryError(sayText('valUserGoesWithBasic', { where }));
   return { login, tokenEnv, userEnv };
 }
 
@@ -616,10 +618,10 @@ export default {
   }],
   validate(entry, where) {
     checkKeys(entry, MCP_KEYS, where);
-    if (entry.review !== undefined) throw new InventoryError(`${where}: review: is not supported for mcp targets in this version`);
+    if (entry.review !== undefined) throw new InventoryError(sayText('valMcpReview', { where }));
     const local = entry.command !== undefined;
     if (local === (entry.url !== undefined)) {
-      throw new InventoryError(`${where}: give exactly one of command (a local MCP server) and url (a remote one)`);
+      throw new InventoryError(sayText('valMcpOneWay', { where }));
     }
     const common = {
       kind: 'mcp',
@@ -632,10 +634,10 @@ export default {
     };
     if (local) {
       const remote = REMOTE_KEYS.find((key) => entry[key] !== undefined);
-      if (remote !== undefined) throw new InventoryError(`${where}: ${remote}: is only for a remote MCP server (url)`);
+      if (remote !== undefined) throw new InventoryError(sayText('valRemoteOnly', { where, field: remote }));
       return { ...common, command: checkCommand(entry.command, where), env: checkServerEnv(entry.env, where) };
     }
-    if (entry.env !== undefined) throw new InventoryError(`${where}: env: is only for a local MCP server (command)`);
+    if (entry.env !== undefined) throw new InventoryError(sayText('valLocalOnly', { where }));
     const pingTimeoutSeconds = entry.pingTimeoutSeconds === undefined
       ? undefined
       : checkInteger(entry.pingTimeoutSeconds, null, 1, 60, `${where}: pingTimeoutSeconds`);

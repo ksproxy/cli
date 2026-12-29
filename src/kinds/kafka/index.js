@@ -19,6 +19,7 @@ import { neverBlocksText, ruleWords } from '../command/block-words.js';
 import { runClient } from '../engines/command.js';
 import { DOCTOR_MAX_BYTES, clientVerdict, hiddenOf, shown } from '../engines/doctor.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const KAFKA_KEYS = ['name', 'bootstrap', 'clientConfig', 'binDir', 'writes', 'description', 'allow', 'block', 'review'];
 const PROGRAMS = new Map([
@@ -102,7 +103,7 @@ function checkBootstrap(value, where) {
     return match !== null && Number(match[2]) <= MAX_PORT;
   };
   if (entries.length === 0 || !entries.every(valid)) {
-    throw new InventoryError(`${where}: bootstrap: must be one or more host:port joined by commas (a host of letters, digits, dots and "-" that does not start with "-", and a port from 1 to 65535)`);
+    throw new InventoryError(sayText('valBootstrap', { where }));
   }
   return value;
 }
@@ -112,7 +113,7 @@ const optionalPath = (value, at) => (value === undefined ? null : path.resolve(a
 
 function checkWrites(value, where) {
   if (value === undefined) return false;
-  if (typeof value !== 'boolean') throw new InventoryError(`${where}: writes: must be true or false`);
+  if (typeof value !== 'boolean') throw new InventoryError(sayText('valFieldBool', { where, field: 'writes' }));
   return value;
 }
 
@@ -120,12 +121,12 @@ function checkWrites(value, where) {
 // pattern, so such a rule is refused here.
 function checkKafkaAllow(entry, where) {
   if (entry.allow === 'any') {
-    throw new InventoryError(`${where}: allow: "any" is not supported for kafka targets; list the commands`);
+    throw new InventoryError(sayText('valNoAny', { where, targets: 'kafka targets', things: 'commands' }));
   }
   const allow = checkAllow(entry, where, { any: false });
   allow.forEach((rule, i) => {
     if (isRegexRule(rule) && hasLookaround(regexSource(rule))) {
-      throw new InventoryError(`${where}: allow[${i}]: a regex rule of a kafka target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`);
+      throw new InventoryError(sayText('valLookaround', { where: `${where}: allow[${i}]`, kind: 'kafka' }));
     }
   });
   return allow;

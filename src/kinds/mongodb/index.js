@@ -18,6 +18,7 @@ import {
 } from './document.js';
 import { CLIENT_ARGS } from './script.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const MONGODB_KEYS = ['name', 'uriEnv', 'database', 'writes', 'joins', 'description', 'allow', 'block', 'review'];
 const DATABASE_BAD = /[/\\. "$*<>:|?\p{Cc}]/u;
@@ -41,7 +42,7 @@ const ENDING_EXAMPLE = 'for example "aggregate orders +key:$out"';
 function checkDatabase(value, where) {
   const ok = typeof value === 'string' && value.length >= 1 && [...value].length <= MAX_DATABASE && !DATABASE_BAD.test(value);
   if (!ok) {
-    throw new InventoryError(`${where}: database: must be 1 to ${MAX_DATABASE} characters without / \\ . " $ * < > : | ?, spaces or control characters`);
+    throw new InventoryError(sayText('valMongoDatabase', { where, max: MAX_DATABASE }));
   }
   return value;
 }
@@ -49,7 +50,7 @@ function checkDatabase(value, where) {
 // writes and joins: false when absent.
 function checkFlag(value, where, key) {
   if (value === undefined) return false;
-  if (typeof value !== 'boolean') throw new InventoryError(`${where}: ${key}: must be true or false`);
+  if (typeof value !== 'boolean') throw new InventoryError(sayText('valFieldBool', { where, field: key }));
   return value;
 }
 
@@ -87,7 +88,7 @@ function endingProblem(rule) {
 // allow: not "any"; each rule with right endings, and its words a rule as checkAllow checks it.
 function checkMongoAllow(entry, where) {
   if (entry.allow === 'any') {
-    throw new InventoryError(`${where}: allow: "any" is not supported for mongodb targets; list the commands`);
+    throw new InventoryError(sayText('valNoAny', { where, targets: 'mongodb targets', things: 'commands' }));
   }
   if (!Array.isArray(entry.allow)) return checkAllow(entry, where, { any: false });
   entry.allow.forEach((rule, i) => {

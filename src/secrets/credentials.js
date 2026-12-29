@@ -1,6 +1,7 @@
 import { InventoryError, headerPlace, isObject } from '../inventory/checks.js';
 import { checkSource } from './secret-sources.js';
 import { sayText } from '../texts/say.js';
+import { BRACES } from '../texts/values.js';
 
 // The object credentials of an entry, the same keys in every kind, and a source object { from, key } or { from, args }
 // as a value of env of a command target and of a local mcp server. Before the kind checks an entry, each key is written
@@ -180,18 +181,18 @@ export function credentialRefs(commands = {}) {
     }
     const sourceAt = (value, field, holds) => checkSource(value, `${where}: ${field}`, holds);
     const both = (old, field) => {
-      throw new InventoryError(`${where}: give ${old} or ${field}, not both`);
+      throw new InventoryError(sayText('valGiveOne', { where, one: old, other: field }));
     };
     const userName = (value, field) => {
       if (value.length > MAX_USER || !PRINTABLE.test(value)) {
-        throw new InventoryError(`${where}: ${field}: a user name is 1 to ${MAX_USER} printable characters`);
+        throw new InventoryError(sayText('valUserName', { where, field, max: MAX_USER }));
       }
       return value;
     };
 
     // What to write in place of an old field that names the variable name.
     const newForm = (name) => (Object.hasOwn(commands, name) ? '{ "from": "bash", "args": "..." }' : `{ "from": "secret", "key": "${name}" }`);
-    const old = (field, text) => found.push(`${field} is old; write ${text}`);
+    const old = (field, text) => found.push(sayText('valOldField', { field, form: text }));
     const inCredentials = (key, value) => `"credentials": { "${key}": ${value} }`;
     const inTunnel = (key, value) => `"tunnel": { ${inCredentials(key, value)} }`;
 
@@ -253,12 +254,12 @@ export function credentialRefs(commands = {}) {
     }
 
     const objectAt = (value, name) => {
-      if (!isObject(value)) throw new InventoryError(`${where}: ${name}: must be an object`);
+      if (!isObject(value)) throw new InventoryError(sayText('valCredentialObject', { where, field: name }));
       return value;
     };
     const keysOf = (given, allowed, name) => {
       if (Object.keys(given).some((key) => !allowed.includes(key))) {
-        throw new InventoryError(`${where}: ${name}: the keys here are ${allowed.join(', ')}`);
+        throw new InventoryError(sayText('valCredentialFields', { where, field: name, fields: allowed.join(', ') }));
       }
     };
 
@@ -266,7 +267,7 @@ export function credentialRefs(commands = {}) {
     function takeHeaders(headers) {
       if (entry.secretHeaders !== undefined) both('secretHeaders', 'credentials.headers');
       used.push(['secretHeaders', 'credentials.headers']);
-      if (!isObject(headers)) throw new InventoryError(`${where}: credentials.headers: must be an object of header names, each with { from, key }`);
+      if (!isObject(headers)) throw new InventoryError(sayText('valCredentialHeaders', { where, ...BRACES }));
       entry.secretHeaders = Object.fromEntries(Object.entries(headers).map(([name, value], n) => {
         const at = headerPlace('credentials.headers', name, n);
         const source = sourceAt(value, at, 'header value');
@@ -282,12 +283,12 @@ export function credentialRefs(commands = {}) {
       if (token === undefined && scheme === undefined && user === undefined && password === undefined) return;
       if (entry.auth !== undefined) both('auth', 'credentials.token, credentials.user or credentials.password');
       if (typeof scheme === 'string' && scheme.toLowerCase() === 'basic') {
-        throw new InventoryError(`${where}: credentials.scheme: Basic is sent by credentials.user and credentials.password`);
+        throw new InventoryError(sayText('valBasicScheme', { where }));
       }
-      if (scheme !== undefined && token === undefined) throw new InventoryError(`${where}: credentials.scheme: needs credentials.token`);
+      if (scheme !== undefined && token === undefined) throw new InventoryError(sayText('valSchemeNeedsToken', { where }));
       if (token !== undefined) {
         if (user !== undefined || password !== undefined) {
-          throw new InventoryError(`${where}: give credentials.token, or credentials.user and credentials.password, not both`);
+          throw new InventoryError(sayText('valTokenOrUser', { where }));
         }
         const source = sourceAt(token, 'credentials.token', HOLDS.token);
         if (scheme === undefined || scheme === 'Bearer') {
@@ -300,7 +301,7 @@ export function credentialRefs(commands = {}) {
         return;
       }
       if (user === undefined || password === undefined) {
-        throw new InventoryError(`${where}: credentials.user and credentials.password must be given together`);
+        throw new InventoryError(sayText('valCredentialsTogether', { where }));
       }
       const auth = {};
       fill(entry, 'user', 'basicUserEnv', user, '', auth);
@@ -380,7 +381,9 @@ export function credentialRefs(commands = {}) {
         const same = beside.source === undefined
           ? beside.variable === given.variable
           : JSON.stringify(given.source) === JSON.stringify(beside.source);
-        if (same) throw new InventoryError(`${where}: ${one.name} and ${other.name} use the same ${SOURCE_WORDS[given.source.from]}; each needs a source of its own`);
+        if (same) throw new InventoryError(sayText('valSameSource', {
+          where, one: one.name, other: other.name, what: SOURCE_WORDS[given.source.from],
+        }));
       }
     }
 
@@ -417,15 +420,17 @@ export function credentialRefs(commands = {}) {
       // Every refusal of a check of an entry starts with its place.
       const head = `${where}: `;
       const text = err.message.slice(head.length);
+      const named = text.replace(pattern, (word) => names[word]);
       // A key that was not given is needed, rather than a name that is not one.
-      const named = text.replace(pattern, (word) => names[word]).replace(/^(credentials\.[A-Za-z]+): must be the name of an environment variable.*$/, '$1 is needed: { from, key }');
-      return new InventoryError(`${head}${named}`);
+      const needed = err.notAName ? /^(credentials\.[A-Za-z]+): /.exec(named) : null;
+      if (needed !== null) return new InventoryError(sayText('valNeedsCredential', { where, credential: needed[1], ...BRACES }));
+      return new InventoryError(sayText('valAt', { where, problem: named }));
     }
 
     function missing(err) {
       const found = Object.entries(FIELD_KEYS[kind] ?? {}).find(([, field]) => raw[field] === undefined
-        && err.message.startsWith(`${where}: ${field}: must be the name of an environment variable`));
-      return found === undefined ? err : new InventoryError(`${where}: credentials.${found[0]} is needed: { from, key }`);
+        && err.notAName && err.message.startsWith(`${where}: ${field}: `));
+      return found === undefined ? err : new InventoryError(sayText('valNeedsCredential', { where, credential: `credentials.${found[0]}`, ...BRACES }));
     }
 
     // The fields of the kind that a refusal may name though the entry did not give them.

@@ -18,6 +18,7 @@ import {
   LINE_ENDS, calledFunction, calledFunctions, plainName, readStatement, sqlRuleWarnings, wordStarts,
 } from '../engines/sql.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 // The sqlite kind: a SQLite database file, on this machine or on the last server of a route (tunnelRuns), read by the
 // sqlite3 client with fixed arguments. The agent's statement goes to sqlite3 on standard input only, exactly as
@@ -73,14 +74,14 @@ const ANYWHERE_WHY = {
 const WRITE_FUNCTIONS = ['optimize'];
 export const OWN_FILES = "ksproxy's own files are off limits";
 export const NOT_ON_SERVER = 'sqlite3 was not found on the server';
-export const READ_WRITE_TUNNEL = '"readOnly": false cannot be used through a tunnel: a statement cut short on its way to the server would still run, so a file on a server is read-only';
+export const READ_WRITE_TUNNEL = sayText('valSqliteWriteTunnel');
 
 // The file of an entry: an absolute path of letters, digits and _ . / -, without a ".." part.
 export function checkFile(value, where) {
   if (typeof value !== 'string' || !FILE.test(value)) {
-    throw new InventoryError(`${where}: file: must be an absolute path of letters, digits, "_", ".", "/" and "-"`);
+    throw new InventoryError(sayText('valSqliteFile', { where }));
   }
-  if (value.split('/').includes('..')) throw new InventoryError(`${where}: file: must not have a ".." part`);
+  if (value.split('/').includes('..')) throw new InventoryError(sayText('valSqliteDotDot', { where }));
   return value;
 }
 

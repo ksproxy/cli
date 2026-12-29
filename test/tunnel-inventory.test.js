@@ -119,7 +119,7 @@ test('every refusal of a route on a kind with tunnelTo, with its exact text', ()
   assert.equal(at({ host: HOST, jumps: 'ssh a@b' }), 'vault "v1": tunnel.jumps: must be a list of 0 to 5 ssh commands');
   assert.equal(at({ host: HOST, jumps: Array(6).fill('ssh a@b') }), 'vault "v1": tunnel.jumps: must be a list of 0 to 5 ssh commands');
   assert.equal(at({ host: HOST, jumps: [' '] }), 'vault "v1": tunnel.jumps[0]: must be an ssh command, for example "ssh -i .ssh/key user@server"');
-  assert.equal(at({ host: HOST, jumps: ['ssh a@b', 'ssh -i ~/k a@b'] }), 'vault "v1": tunnel.jumps[1]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login');
+  assert.equal(at({ host: HOST, jumps: ['ssh a@b', 'ssh -i ~/k a@b'] }), 'vault "v1": tunnel.jumps[1]: "~" is refused; a path without a leading "/" starts in the home folder of that login');
   assert.match(at({ host: HOST, jumps: ['scp a@b'] }), /^vault "v1": tunnel\.jumps\[0\]: /);
 });
 
@@ -277,6 +277,6 @@ test('a session of a target with a route: session.json, AGENT.md, list_targets a
 
 test('a service tunnel jump with a hop that starts with "-" is refused with the full text the owner sees', () => {
   const at = (jump) => refused({ vault: [{ ...VAULT, tunnel: { host: HOST, jumps: [jump] } }] });
-  assert.equal(at('ssh -J a,-oProxyCommand=x web2'), 'vault "v1": tunnel.jumps[0]: a hop of -J may not start with "-"');
-  assert.equal(at('ssh -o ProxyJump=a@-x web2'), 'vault "v1": tunnel.jumps[0]: a hop of ProxyJump may not start with "-"');
+  assert.equal(at('ssh -J a,-oProxyCommand=x web2'), 'vault "v1": tunnel.jumps[0]: a hop of -J must not start with "-"');
+  assert.equal(at('ssh -o ProxyJump=a@-x web2'), 'vault "v1": tunnel.jumps[0]: a hop of "ProxyJump" must not start with "-"');
 });

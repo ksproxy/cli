@@ -42,7 +42,7 @@ const REFUSED = {
 const WHY = {
   connection: 'is set by ksproxy or by Node for the connection, so it is refused',
   body: 'is set by ksproxy for the body and the answer, so it is refused',
-  login: 'is a login: give it through "auth", not as a header',
+  login: 'is a login; give it through "auth", not as a header',
   route: 'is a name that can make the server use another method, path or host than the rule allowed, so it is refused',
   who: 'says who asks or from where, so it is refused',
   mcp: 'is set by ksproxy for an MCP server, so it is refused',
@@ -139,12 +139,12 @@ test('auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, w
     fails({ auth: { scheme, tokenEnv: 'K_VAR' } }, shape);
   }
   for (const scheme of cases('Bearer')) {
-    fails({ auth: { scheme, tokenEnv: 'K_VAR' } }, `http "g": auth.scheme: ${scheme} is sent by "bearerEnv": use auth {"bearerEnv": NAME}`);
+    fails({ auth: { scheme, tokenEnv: 'K_VAR' } }, `http "g": auth.scheme: ${scheme} is sent by "bearerEnv"; use auth {"bearerEnv": NAME}`);
   }
   for (const scheme of [...cases('Basic'), 'Bearer token=', 'basic user=']) {
     const word = scheme.split(' ')[0];
-    const use = word.toLowerCase() === 'bearer' ? 'is sent by "bearerEnv": use auth {"bearerEnv": NAME}'
-      : 'is sent by "basicUserEnv" and "basicPasswordEnv": use auth {"basicUserEnv": NAME, "basicPasswordEnv": NAME}';
+    const use = word.toLowerCase() === 'bearer' ? 'is sent by "bearerEnv"; use auth {"bearerEnv": NAME}'
+      : 'is sent by "basicUserEnv" and "basicPasswordEnv"; use auth {"basicUserEnv": NAME, "basicPasswordEnv": NAME}';
     fails({ auth: { scheme, tokenEnv: 'K_VAR' } }, `http "g": auth.scheme: ${word} ${use}`);
   }
   fails({ auth: { scheme: 'GenieKey', tokenEnv: 'PATH' } }, 'http "g": auth.tokenEnv: PATH is a variable the session needs; name a variable that must hold only the key');

@@ -168,7 +168,7 @@ test('every mistake in a command entry is an inventory error that names the fiel
 });
 
 test('a regex rule with a lookaround is an inventory error on a command target', () => {
-  const message = (i) => `command "r": allow[${i}]: a regex rule of a command target may not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`;
+  const message = (i) => `command "r": allow[${i}]: a regex rule of a command target must not use a lookaround, (?= (?! (?<= or (?<!, because ksproxy could not tell which options the rule allows`;
   for (const rule of ['regex(deploy (?!(--force))\\S+( \\S+)*)', 'regex(a(?=b)b)', 'regex((?<=x)y)', 'regex((?<!x)y)', 'regex([a](?!-x).*)']) {
     fails({ allow: ['summary', rule] }, message(1));
   }

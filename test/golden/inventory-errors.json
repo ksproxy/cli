@@ -61,7 +61,7 @@
   },
   {
     "label": "secrets a key in lower case",
-    "message": "inventory: secrets: a key must be the name of an environment variable (capitals, digits and \"_\") that does not start with KSPROXY_"
+    "message": "inventory: secrets: the name of a field must be the name of an environment variable (capitals, digits and \"_\") that does not start with KSPROXY_"
   },
   {
     "label": "secrets a key the session needs",
@@ -201,7 +201,7 @@
   },
   {
     "label": "ssh jumps item with a tilde",
-    "message": "ssh \"web1\": jumps[0]: \"~\" is not allowed; a path without a leading \"/\" starts in the home folder of that login"
+    "message": "ssh \"web1\": jumps[0]: \"~\" is refused; a path without a leading \"/\" starts in the home folder of that login"
   },
   {
     "label": "ssh jumps item not ssh",
@@ -209,7 +209,7 @@
   },
   {
     "label": "ssh jumps item with an unsupported option",
-    "message": "ssh \"web1\": jumps[0]: option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other settings use -o Key=Value"
+    "message": "ssh \"web1\": jumps[0]: option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other ssh settings use -o Key=Value"
   },
   {
     "label": "ssh jumps item option without a value",
@@ -217,7 +217,7 @@
   },
   {
     "label": "ssh jumps item value with a dash",
-    "message": "ssh \"web1\": jumps[0]: the value of -i may not start with \"-\""
+    "message": "ssh \"web1\": jumps[0]: the value of -i must not start with \"-\""
   },
   {
     "label": "ssh jumps item -o without Key=Value",
@@ -225,7 +225,7 @@
   },
   {
     "label": "ssh jumps item -o unsupported setting",
-    "message": "ssh \"web1\": jumps[0]: the setting ProxyCommand is not supported in a jump; supported: Port User IdentityFile IdentitiesOnly StrictHostKeyChecking UserKnownHostsFile HostKeyAlias ConnectTimeout AddressFamily LogLevel ServerAliveInterval ServerAliveCountMax ProxyJump Compression HostKeyAlgorithms PubkeyAcceptedAlgorithms KexAlgorithms Ciphers MACs PreferredAuthentications"
+    "message": "ssh \"web1\": jumps[0]: the setting \"ProxyCommand\" is not supported in a jump; supported: Port User IdentityFile IdentitiesOnly StrictHostKeyChecking UserKnownHostsFile HostKeyAlias ConnectTimeout AddressFamily LogLevel ServerAliveInterval ServerAliveCountMax ProxyJump Compression HostKeyAlgorithms PubkeyAcceptedAlgorithms KexAlgorithms Ciphers MACs PreferredAuthentications"
   },
   {
     "label": "ssh jumps item without a server",
@@ -237,11 +237,11 @@
   },
   {
     "label": "ssh jumps item with words after the server",
-    "message": "ssh \"web1\": jumps[0]: nothing may follow the server; the command comes from the allow list"
+    "message": "ssh \"web1\": jumps[0]: the server must be the last word; the command comes from the allowlist"
   },
   {
     "label": "ssh jumps item with an equals word",
-    "message": "ssh \"web1\": jumps[0]: a word may not start with \"=\" or contain \"==\" or \":=\""
+    "message": "ssh \"web1\": jumps[0]: a word must not start with \"=\" or contain \"==\" or \":=\""
   },
   {
     "label": "ssh jumps item with a shell character",
@@ -373,7 +373,7 @@
   },
   {
     "label": "kubernetes kubeconfig missing",
-    "message": "kubernetes \"lab\": credentials.kubeconfig is needed: { from, key }"
+    "message": "kubernetes \"lab\": needs credentials.kubeconfig: { from, key }"
   },
   {
     "label": "kubernetes kubeconfig empty",
@@ -701,7 +701,7 @@
   },
   {
     "label": "local protect item with dot dot",
-    "message": "local \"infra\": protect[0]: may not contain \"..\""
+    "message": "local \"infra\": protect[0]: must not contain \"..\""
   },
   {
     "label": "local protect item the folder itself",
@@ -713,7 +713,7 @@
   },
   {
     "label": "local protect item repeated",
-    "message": "local \"infra\": protect[1]: a/b is listed twice"
+    "message": "local \"infra\": protect[1]: \"a/b\" is listed twice"
   },
   {
     "label": "sqlite unknown key",

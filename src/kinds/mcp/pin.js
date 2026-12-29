@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { sayText } from '../../texts/say.js';
 
 // The pinned-version check of a local MCP server's command. A program that downloads and runs a package at every start
 // (npx, bunx, uvx, pipx, docker run, podman run) must name an exact version or an image tag other than latest. Each
@@ -113,10 +114,10 @@ function npmRunner(table, runner) {
     const read = readOptions(words, table, runner);
     if (read.problem !== undefined) return read.problem;
     const bad = unpinnedSpec(read, table, pinnedNpm);
-    if (bad !== undefined) return `${runner} ${bad[0]} ${bad[1]} has no exact version; ${NPM_HINT}`;
+    if (bad !== undefined) return sayText('valPinRunnerValue', { what: `${runner} ${bad[0]} ${bad[1]}`, hint: NPM_HINT });
     const packaged = read.options.some(([name]) => table.specs.includes(name));
-    if (read.positional === undefined) return `${runner} names nothing to run; ${NPM_HINT}`;
-    if (!packaged && !pinnedNpm(read.positional)) return `${runner} runs ${read.positional} without an exact version; ${NPM_HINT}`;
+    if (read.positional === undefined) return sayText('valPinNothing', { runner, hint: NPM_HINT });
+    if (!packaged && !pinnedNpm(read.positional)) return sayText('valPinRuns', { runner, what: read.positional, hint: NPM_HINT });
     return null;
   };
 }
@@ -126,30 +127,30 @@ function uvx(words) {
   const read = readOptions(words, UVX, 'uvx');
   if (read.problem !== undefined) return read.problem;
   const bad = unpinnedSpec(read, UVX, pinnedPython);
-  if (bad !== undefined) return `uvx ${bad[0]} ${bad[1]} has no exact version; ${UVX_HINT}`;
-  if (read.positional === undefined) return `uvx names nothing to run; ${UVX_HINT}`;
+  if (bad !== undefined) return sayText('valPinRunnerValue', { what: `uvx ${bad[0]} ${bad[1]}`, hint: UVX_HINT });
+  if (read.positional === undefined) return sayText('valPinNothing', { runner: 'uvx', hint: UVX_HINT });
   const from = read.options.some(([name]) => name === '--from');
-  if (!from && !PY_AT.test(read.positional)) return `uvx runs ${read.positional} without an exact version; ${UVX_HINT}`;
+  if (!from && !PY_AT.test(read.positional)) return sayText('valPinRuns', { runner: 'uvx', what: read.positional, hint: UVX_HINT });
   return null;
 }
 
 // pipx run: --spec is pinned; without it, the package word is name==version.
 function pipx(words) {
-  if (words[0] !== 'run') return `pipx is accepted only as pipx run; ${PIPX_HINT}`;
+  if (words[0] !== 'run') return sayText('valPinOnlyRun', { runner: 'pipx', use: 'pipx run', hint: PIPX_HINT });
   const read = readOptions(words.slice(1), PIPX_RUN, 'pipx run');
   if (read.problem !== undefined) return read.problem;
   const bad = unpinnedSpec(read, PIPX_RUN, pinnedPython);
-  if (bad !== undefined) return `pipx run ${bad[0]} ${bad[1]} has no exact version; ${PIPX_HINT}`;
-  if (read.positional === undefined) return `pipx run names nothing to run; ${PIPX_HINT}`;
+  if (bad !== undefined) return sayText('valPinRunnerValue', { what: `pipx run ${bad[0]} ${bad[1]}`, hint: PIPX_HINT });
+  if (read.positional === undefined) return sayText('valPinNothing', { runner: 'pipx run', hint: PIPX_HINT });
   const spec = read.options.some(([name]) => name === '--spec');
-  if (!spec && !PY_EXACT.test(read.positional)) return `pipx run runs ${read.positional} without an exact version; ${PIPX_HINT}`;
+  if (!spec && !PY_EXACT.test(read.positional)) return sayText('valPinRuns', { runner: 'pipx run', what: read.positional, hint: PIPX_HINT });
   return null;
 }
 
 // The tag of an image: the part after the last "/", then after its ":"; host:5000/img has none. A digest is enough,
 // and an image with "@" must have one.
 function imageProblem(image, runner) {
-  const problem = `${runner} runs the image ${image} without a fixed tag; ${IMAGE_HINT}`;
+  const problem = sayText('valPinImage', { runner, image, hint: IMAGE_HINT });
   if (image.includes('@')) return DIGEST.test(image) ? null : problem;
   const last = image.slice(image.lastIndexOf('/') + 1);
   const at = last.indexOf(':');
@@ -160,13 +161,13 @@ function imageProblem(image, runner) {
 // docker run and podman run: -i and --rm are required, the image is the first word after the options.
 function containerRunner(runner) {
   return (words) => {
-    if (words[0] !== 'run') return `${runner} is accepted only as ${runner} run -i --rm IMAGE:TAG`;
+    if (words[0] !== 'run') return sayText('valPinContainerOnlyRun', { runner });
     const read = readOptions(words.slice(1), CONTAINER_RUN, `${runner} run`);
     if (read.problem !== undefined) return read.problem;
     const names = read.options.map(([name]) => name);
-    if (!names.includes('-i') && !names.includes('--interactive')) return `${runner} run needs -i, so that the server reads its messages`;
-    if (!names.includes('--rm')) return `${runner} run needs --rm, so that no container is left behind`;
-    if (read.positional === undefined) return `${runner} run names no image; ${IMAGE_HINT}`;
+    if (!names.includes('-i') && !names.includes('--interactive')) return sayText('valPinInput', { runner });
+    if (!names.includes('--rm')) return sayText('valPinRm', { runner });
+    if (read.positional === undefined) return sayText('valPinNoImage', { runner, hint: IMAGE_HINT });
     return imageProblem(read.positional, runner);
   };
 }
@@ -241,7 +242,7 @@ export function pinProblem(argv) {
   const written = path.basename(argv[0]);
   const program = written.toLowerCase();
   if (Object.hasOwn(RUNNERS, program)) return RUNNERS[program](argv.slice(1));
-  const refused = (what, use) => `${what} is not accepted: it can download and run a package that ksproxy cannot see pinned; use ${use}`;
+  const refused = (what, use) => sayText('valPinRefused', { what, use });
   if (Object.hasOwn(REFUSED_PROGRAMS, program)) return refused(written, REFUSED_PROGRAMS[program]);
   const module = PYTHON.test(program) ? pythonModule(argv.slice(1)) : null;
   return module === null ? null : refused(`${written} -m ${module}`, PYTHON_MODULES[module]);

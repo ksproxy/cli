@@ -46,7 +46,7 @@ test('an entry must start with ssh', () => {
 });
 
 test('an unsupported or glued option is named and the supported ones are listed', () => {
-  rejects(withJumps(['ssh -A u@h']), /jumps\[0\]: option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other settings use -o Key=Value$/);
+  rejects(withJumps(['ssh -A u@h']), /jumps\[0\]: option -A is not supported; the supported options are -i -p -l -o -J, each followed by its value as a separate word; for other ssh settings use -o Key=Value$/);
   rejects(withJumps(['ssh -t u@h']), /option -t is not supported/);
   rejects(withJumps(['ssh -p2222 u@h']), /option -p2222 is not supported/);
   rejects(withJumps(['ssh --help u@h']), /option --help is not supported/);
@@ -54,15 +54,15 @@ test('an unsupported or glued option is named and the supported ones are listed'
 
 test('an option needs a value that does not start with "-"', () => {
   rejects(withJumps(['ssh -i']), /jumps\[0\]: option -i needs a value/);
-  rejects(withJumps(['ssh -i -p 22 u@h']), /the value of -i may not start with "-"/);
-  rejects(withJumps(['ssh -o -J u@h']), /the value of -o may not start with "-"/);
+  rejects(withJumps(['ssh -i -p 22 u@h']), /the value of -i must not start with "-"/);
+  rejects(withJumps(['ssh -o -J u@h']), /the value of -o must not start with "-"/);
 });
 
 test('exactly one server must follow the options', () => {
   rejects(withJumps(['ssh']), /jumps\[0\]: needs a server after the options/);
   rejects(withJumps(['ssh -i a']), /needs a server after the options/);
-  rejects(withJumps(['ssh u@h uptime']), /nothing may follow the server/);
-  rejects(withJumps(['ssh -i a u@h -p 22']), /nothing may follow the server/);
+  rejects(withJumps(['ssh u@h uptime']), /the server must be the last word/);
+  rejects(withJumps(['ssh -i a u@h -p 22']), /the server must be the last word/);
 });
 
 test('the server must pass the host check', () => {
@@ -71,8 +71,8 @@ test('the server must pass the host check', () => {
 });
 
 test('a word that starts with "=" is refused', () => {
-  const rule = /a word may not start with "=" or contain "==" or ":="$/;
-  rejects(withJumps(['ssh =u@h']), /jumps\[0\]: a word may not start with "=" or contain "==" or ":="$/);
+  const rule = /a word must not start with "=" or contain "==" or ":="$/;
+  rejects(withJumps(['ssh =u@h']), /jumps\[0\]: a word must not start with "=" or contain "==" or ":="$/);
   rejects(withJumps(['ssh -i =key u@h']), rule);
   rejects(withJumps(['ssh x==h']), rule);
   rejects(withJumps(['ssh -i a=b:=c u@h']), rule);
@@ -86,13 +86,13 @@ test('an entry that is not a command says what is expected', () => {
 test('a "~" is refused and the reason is given', () => {
   rejects(
     withJumps(['ssh -i ~/.ssh/k u@h']),
-    /ssh "app1": jumps\[0\]: "~" is not allowed; a path without a leading "\/" starts in the home folder of that login$/,
+    /ssh "app1": jumps\[0\]: "~" is refused; a path without a leading "\/" starts in the home folder of that login$/,
   );
 });
 
 test('an option that is not a listed setting is refused', () => {
-  rejects(withJumps(['ssh -o ProxyCommand=x h']), /jumps\[0\]: the setting ProxyCommand is not supported in a jump; supported: Port User /);
-  rejects(withJumps(['ssh -o WarnWeakCrypto=no h']), /jumps\[0\]: the setting WarnWeakCrypto is not supported in a jump; supported: Port User /);
+  rejects(withJumps(['ssh -o ProxyCommand=x h']), /jumps\[0\]: the setting "ProxyCommand" is not supported in a jump; supported: Port User /);
+  rejects(withJumps(['ssh -o WarnWeakCrypto=no h']), /jumps\[0\]: the setting "WarnWeakCrypto" is not supported in a jump; supported: Port User /);
   rejects(withJumps(['ssh -o Port h']), /jumps\[0\]: the value of -o must have the form Key=Value/);
 });
 
@@ -119,6 +119,6 @@ test('a target with jumps may still use review', () => {
 });
 
 test('a jump with a hop that starts with "-" is refused with the full text the owner sees', () => {
-  rejects(withJumps(['ssh -J a,-oProxyCommand=x web2']), /^ssh "app1": jumps\[0\]: a hop of -J may not start with "-"$/);
-  rejects(withJumps(['ssh -o ProxyJump=-x web2']), /^ssh "app1": jumps\[0\]: the value of ProxyJump may not start with "-"$/);
+  rejects(withJumps(['ssh -J a,-oProxyCommand=x web2']), /^ssh "app1": jumps\[0\]: a hop of -J must not start with "-"$/);
+  rejects(withJumps(['ssh -o ProxyJump=-x web2']), /^ssh "app1": jumps\[0\]: the value of "ProxyJump" must not start with "-"$/);
 });

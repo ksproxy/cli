@@ -187,7 +187,7 @@ test('a new cluster of the port forwards takes a kubeconfig from a source; the s
   assert.throws(() => validateInventory({
     targets: { kubernetes: [kube('lab', { credentials: { kubeconfig: secret('LAB') } })] },
     portforwards: { kubernetes: [forward('a', 8001, secret('LAB'))] },
-  }), { message: 'portforwards.kubernetes "a": kubeconfig: it is the one of the kubernetes target "lab": write "target": "lab"' });
+  }), { message: 'portforwards.kubernetes "a": kubeconfig: it is the one of the kubernetes target "lab"; write "target": "lab"' });
 });
 
 test('a tunnel takes password and identityFile in its own credentials', () => {
@@ -223,7 +223,7 @@ test('a new server and a new cluster of the port forwards take credentials, a wa
   assert.throws(() => validateInventory({
     targets: { kubernetes: [kube('lab', { credentials: { kubeconfig: file('/keys/kube') } })] },
     portforwards: { kubernetes: [{ name: 'pf2', to: 'web.shop.svc:80', credentials: { kubeconfig: file('/keys/kube') } }] },
-  }), { message: 'portforwards.kubernetes "pf2": kubeconfig: it is the one of the kubernetes target "lab": write "target": "lab"' });
+  }), { message: 'portforwards.kubernetes "pf2": kubeconfig: it is the one of the kubernetes target "lab"; write "target": "lab"' });
   assert.throws(() => validateInventory({
     targets: { ssh: [{ name: 'web1', host: 'web1', allow: ['ls'] }] },
     portforwards: {
@@ -252,7 +252,7 @@ test('env of a command target and of a local mcp server takes a source object pe
   assert.deepEqual(mcp.env, { A: { fromEnv: 'secret AK' }, C: 'plain' });
   refuses(
     { command: [{ name: 'r', program: 'echo', allow: ['now'], env: { A: { from: 'secret', name: 'x' } } }] },
-    'command "r": env["A"]: with "from": "secret", the keys must be exactly "from" and "key"',
+    'command "r": env["A"]: with "from": "secret", the fields must be exactly "from" and "key"',
   );
 });
 
@@ -261,7 +261,7 @@ test('a reviewer takes apiKey', () => {
   const inventory = load({}, { reviewers });
   assert.equal(inventory.reviewers.r1.keyEnv, 'secret RK');
   assert.deepEqual(credentialVariables(inventory), ['RK']);
-  refuses({}, 'reviewer "r1": credentials.apiKey must be { from, key }, never the API key itself', {
+  refuses({}, 'reviewer "r1": credentials.apiKey: must be { from, key }, never the API key itself', {
     reviewers: { r1: { ...reviewers.r1, credentials: { apiKey: 'sk-made-up-123' } } },
   });
 });
@@ -269,23 +269,23 @@ test('a reviewer takes apiKey', () => {
 test('only a user takes a plain text; every other key refuses it without repeating it', () => {
   refuses(
     { postgres: [sql('shop-db', { credentials: { user: 'u', password: 'made-up-pass' } })] },
-    'postgres "shop-db": credentials.password must be { from, key }, never the password itself',
+    'postgres "shop-db": credentials.password: must be { from, key }, never the password itself',
   );
   refuses(
     { mongodb: [{ name: 't', database: 'shop', allow: ['find a'], credentials: { uri: 'mongodb://u:p@db1' } }] },
-    'mongodb "t": credentials.uri must be { from, key }, never the connection string itself',
+    'mongodb "t": credentials.uri: must be { from, key }, never the connection string itself',
   );
   refuses(
     { http: [http('t', { credentials: { token: 'made-up-token' } })] },
-    'http "t": credentials.token must be { from, key }, never the token itself',
+    'http "t": credentials.token: must be { from, key }, never the token itself',
   );
   refuses(
     { http: [http('t', { credentials: { headers: { 'X-Key': 'made-up' } } })] },
-    'http "t": credentials.headers["X-Key"] must be { from, key }, never the header value itself',
+    'http "t": credentials.headers["X-Key"]: must be { from, key }, never the header value itself',
   );
   refuses(
     { http: [http('t', { credentials: { headers: { 'bad name': 'made-up' } } })] },
-    'http "t": credentials.headers[#1] must be { from, key }, never the header value itself',
+    'http "t": credentials.headers[#1]: must be { from, key }, never the header value itself',
   );
   refuses(
     { redis: [{ name: 't', host: 'db1', allow: ['get'], credentials: { user: 'u'.repeat(257), password: secret('PW') } }] },
@@ -297,7 +297,7 @@ test('only a user takes a plain text; every other key refuses it without repeati
   );
   refuses(
     { redis: [{ name: 't', host: 'db1', allow: ['get'], credentials: { user: '', password: secret('PW') } }] },
-    'redis "t": credentials.user must be { from, key }, never the user name itself',
+    'redis "t": credentials.user: must be { from, key }, never the user name itself',
   );
 });
 
@@ -317,12 +317,12 @@ test('old and new for the same key in one entry are refused', () => {
 
 test('the shape of credentials', () => {
   refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: 'made-up' }] }, 'ssh "t": credentials: must be an object');
-  refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: { token: secret('A') } }] }, 'ssh "t": credentials: the keys here are password, identityFile');
-  refuses({ http: [http('t', { credentials: { apiKey: secret('A') } })] }, 'http "t": credentials: the keys here are token, scheme, user, password, headers');
-  refuses({ mcp: [{ name: 't', url: 'https://web1.example.com', allow: ['a'], credentials: { password: secret('A') } }] }, 'mcp "t": credentials: the keys here are token, user, headers');
+  refuses({ ssh: [{ name: 't', host: 'web1', allow: ['ls'], credentials: { token: secret('A') } }] }, 'ssh "t": credentials: the fields here are password, identityFile');
+  refuses({ http: [http('t', { credentials: { apiKey: secret('A') } })] }, 'http "t": credentials: the fields here are token, scheme, user, password, headers');
+  refuses({ mcp: [{ name: 't', url: 'https://web1.example.com', allow: ['a'], credentials: { password: secret('A') } }] }, 'mcp "t": credentials: the fields here are token, user, headers');
   refuses({ sqlite: [{ name: 't', file: '/db', allow: ['select'], credentials: {} }] }, 'sqlite "t": unknown field "credentials"');
   refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: 'x' } })] }, 'postgres "t": tunnel.credentials: must be an object');
-  refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: { user: 'x' } } })] }, 'postgres "t": tunnel.credentials: the keys here are password, identityFile');
+  refuses({ postgres: [sql('t', { user: 'u', passwordEnv: 'P', tunnel: { host: 'b', credentials: { user: 'x' } } })] }, 'postgres "t": tunnel.credentials: the fields here are password, identityFile');
   refuses({ http: [http('t', { credentials: { headers: 'x' } })] }, 'http "t": credentials.headers: must be an object of header names, each with { from, key }');
 });
 
@@ -615,7 +615,7 @@ test('a lookup names the key that asked: of the target, of its tunnel, and a hea
 });
 
 test('a key that is needed and not given is said as needed', () => {
-  refuses({ postgres: [sql('t', { credentials: { user: 'u' } })] }, 'postgres "t": credentials.password is needed: { from, key }');
+  refuses({ postgres: [sql('t', { credentials: { user: 'u' } })] }, 'postgres "t": needs credentials.password: { from, key }');
 });
 
 test('the way out of a refused password is one that can be typed, for every source', () => {
@@ -660,7 +660,7 @@ test('passwordEnv and a secret source of the same name behind one server are not
   });
   assert.throws(
     () => load({ redis: [server('a', { passwordEnv: 'P' }), server('b', { credentials: { password: secret('P') } })] }),
-    { message: /must give the same .* \(they share one connection\)\. The old field with "P" and the secret "P" are not the same: the old field reads the variable first$/ },
+    { message: /must give the same .* \(they share one connection\); the old field with "P" and the secret "P" are not the same: the old field reads the variable first$/ },
   );
   assert.throws(
     () => load({ redis: [server('a', { credentials: { password: secret('P') } }), server('b', {})] }),

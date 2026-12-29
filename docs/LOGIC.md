@@ -39,6 +39,7 @@ How to read the diagrams:
 - [src/texts/status.js](#srctextsstatusjs)
 - [src/texts/validate.js](#srctextsvalidatejs)
 - [src/texts/inventory.js](#srctextsinventoryjs)
+- [src/texts/values.js](#srctextsvaluesjs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
 - [src/log/log-read.js](#srcloglog-readjs)
@@ -2578,7 +2579,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js` and `src/texts/inventory.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js` and `src/texts/values.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -2642,6 +2643,18 @@ flowchart LR
     F["INVENTORY_FIXED"] --> S
     S --> L["the loader, checks, trust and access of src/inventory/"]
     S --> O["checkedKind of src/kinds/own.js and checkSection of src/ports/portforward.js"]
+```
+
+## src/texts/values.js
+
+The refusals of a wrong value in an entry or a field of an inventory, in the frozen list `VALUE_TEXTS`, and `BRACES`, the two braces that a text shows, since a brace in an entry of a list is a hole. The place stands first in each refusal: `rename` of `src/secrets/credentials.js` cuts it off, and `validateForwarded` of `src/ports/portforward.js` looks for the field `host` or `port` right after it. The names of old fields are words of the texts, since `rename` puts the keys of credentials in their place.
+
+```mermaid
+flowchart LR
+    T["VALUE_TEXTS and BRACES"] --> S["sayText of src/texts/say.js"]
+    S --> C["the checks of src/inventory/ and of each kind of src/kinds/"]
+    S --> P["the entries of src/ports/portforward.js"]
+    S --> K["the credentials and sources of src/secrets/"]
 ```
 
 ## src/log/audit.js
@@ -3447,7 +3460,7 @@ flowchart TD
     F2 -->|"yes"| F3["undefined: nothing changes for that target"]
     F2 -->|"no"| F4["absolutePath of the value at AT, with its errors, a leading tilde expanded"]
     F4 --> F5{"the path holds a percent sign, a dollar sign or a control character, U+0000 to U+001F or U+007F?"}
-    F5 -->|"yes"| E1["ERROR: AT: may not contain a percent sign, a dollar sign or a control character:<br/>ssh replaces percent tokens and dollar names in that path when it connects"]
+    F5 -->|"yes"| E1["ERROR: AT: must not contain a percent sign, a dollar sign or a control character:<br/>ssh replaces percent tokens and dollar names in that path when it connects"]
     F5 -->|"no"| F6["OK: the expanded path"]
 ```
 
@@ -4911,7 +4924,7 @@ flowchart TD
     S4 -->|"no"| E1["ERROR: inventory: secrets: must be an object"]
     S4 -->|"yes"| S5["next key NAME, in order"]
     S5 --> S6{"capitals, digits and underscore, at most 64, not starting with a digit, and not starting with KSPROXY_?"}
-    S6 -->|"no"| E2["ERROR: inventory: secrets: a key must be the name of an environment variable, with the rule: the key itself is never repeated"]
+    S6 -->|"no"| E2["ERROR: inventory: secrets: the name of a field must be the name of an environment variable, with the rule: the field itself is never repeated"]
     S6 -->|"yes"| S7{"checkSecretVariable of NAME: not a variable the session needs?"}
     S7 -->|"no"| E3["ERROR: inventory: secrets: NAME: NAME is a variable the session needs, name a variable that must hold only the secret"]
     S7 -->|"yes"| S8{"the entry an object?"}
@@ -5344,7 +5357,7 @@ flowchart TD
     J7 --> J8["OK: ssh target with jumps, init and review when present"]
 ```
 
-The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `checkHost`, `checkIdentityFile`, `checkSshOptions`, `checkAllow`, `checkJumps`, `checkInit`, then `checkReview`, so a jumps error is reported before an init error, and an init error before a review error. The jumps messages read `WHERE: jumps[J]: must be an ssh command, for example "ssh -i .ssh/key user@server"` and `WHERE: jumps[J]: "~" is not allowed; a path without a leading "/" starts in the home folder of that login`, where WHERE names the entry.
+The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `checkHost`, `checkIdentityFile`, `checkSshOptions`, `checkAllow`, `checkJumps`, `checkInit`, then `checkReview`, so a jumps error is reported before an init error, and an init error before a review error. The jumps messages read `WHERE: jumps[J]: must be an ssh command, for example "ssh -i .ssh/key user@server"` and `WHERE: jumps[J]: "~" is refused; a path without a leading "/" starts in the home folder of that login`, where WHERE names the entry.
 
 #### ruleWarnings, sshRuleWarning, blockRuleWarning, writesNotPlain, patternWords, ruleIsPlain and rulesMayName
 
@@ -6112,7 +6125,7 @@ flowchart TD
     EP3 -->|"yes"| PE3["ERROR: AT must be relative to the folder, not an absolute path or one that starts with a tilde"]
     EP3 -->|"no"| EP4["split on slash, drop empty parts and single-dot parts"]
     EP4 --> EP5{"a part is two dots?"}
-    EP5 -->|"yes"| PE4["ERROR: AT may not contain '..'"]
+    EP5 -->|"yes"| PE4["ERROR: AT must not contain '..'"]
     EP5 -->|"no"| EP6["the parts"]
 ```
 
@@ -6127,7 +6140,7 @@ flowchart TD
     PR6 --> PR10{"no part left?"}
     PR10 -->|"yes"| PE5["ERROR: protect[J] names the folder itself, list a file or folder inside it"]
     PR10 -->|"no"| PR11{"the parts joined by a slash already in the list?"}
-    PR11 -->|"yes"| PE6["ERROR: protect[J] PATH is listed twice"]
+    PR11 -->|"yes"| PE6["ERROR: protect[J] PATH in quotes is listed twice"]
     PR11 -->|"no"| PR12{"more entries?"}
     PR12 -->|"yes"| PR5
     PR12 -->|"no"| PR13["OK: protect, the cleaned paths in order"]
@@ -6149,7 +6162,7 @@ flowchart TD
     PA7 -->|"yes"| PAE2["ERROR: paths[J] two stars must be a whole part, as in docs/**/*.md"]
     PA7 -->|"no"| PA8["clean: the parts joined by a slash, or a single dot when no part is left"]
     PA8 --> PA9{"clean already in the list?"}
-    PA9 -->|"yes"| PAE3["ERROR: paths[J] CLEAN is listed twice"]
+    PA9 -->|"yes"| PAE3["ERROR: paths[J] CLEAN in quotes is listed twice"]
     PA9 -->|"no"| PA10{"more entries?"}
     PA10 -->|"yes"| PA5
     PA10 -->|"no"| PA11["OK: paths, the cleaned entries in order"]
@@ -6171,7 +6184,7 @@ flowchart TD
     PG5 --> PG6{"a string that BARE_PROGRAM matches: letters, digits and _ . + -, not starting with a dash, no slash?"}
     PG6 -->|"no"| PGE2["ERROR: programs[J] must be a bare program name"]
     PG6 -->|"yes"| PG7{"the same name earlier in the list?"}
-    PG7 -->|"yes"| PGE3["ERROR: programs[J] NAME is listed twice"]
+    PG7 -->|"yes"| PGE3["ERROR: programs[J] NAME in quotes is listed twice"]
     PG7 -->|"no"| PG8{"more entries?"}
     PG8 -->|"yes"| PG5
     PG8 -->|"no"| PG9{"paths absent?"}
@@ -9411,7 +9424,7 @@ flowchart TD
     C3 -->|"no"| E3["ERROR: WHERE: unknown field KEY"]
     C3 -->|"yes"| C4{"target given?"}
     C4 -->|"yes, and a connection field too"| E4["ERROR: WHERE: give one way, not both: WAYS of the kind"]
-    C4 -->|"no, and no connection field"| E5["ERROR: WHERE: needed: WAYS of the kind"]
+    C4 -->|"no, and no connection field"| E5["ERROR: WHERE: needs WAYS of the kind"]
     C4 -->|"one way"| C5{"kubernetes: clusterTo of to, see below?"}
     C5 -->|"refused"| E6["ERROR: WHERE: to: through a cluster it must be SERVICE.NAMESPACE.svc:PORT or POD.SERVICE.NAMESPACE.svc:PORT"]
     C5 -->|"OK: the place, or ssh, no place"| C6{"which way?"}
@@ -9439,7 +9452,7 @@ flowchart TD
     T3 -->|"yes, of this kind"| T4["ssh: checkSshTo of to as without jumps:<br/>the jumps of the target are not known yet, settleForwards checks it again"]
     N1["a new cluster"] --> N2["absolutePath of kubeconfig, then path.resolve: the file of the cluster"]
     N2 --> N2k{"held.kubeconfigs has that file: a kubernetes target of the file has it?"}
-    N2k -->|"yes"| E5["ERROR: WHERE: kubeconfig: it is the one of the kubernetes target NAME: write target: NAME"]
+    N2k -->|"yes"| E5["ERROR: WHERE: kubeconfig: it is the one of the kubernetes target NAME; write target: NAME"]
     N2k -->|"no"| N3["kubeConnection of the entry, see src/kinds/kubernetes/index.js, with portsOf:<br/>the tunnel port of the first entry of the same file is not taken"]
     N3 --> N4{"clusters has that file already?"}
     N4 -->|"no"| N5["a new cluster: the name of this entry, the file, kubeconfig and tunnel, kept in clusters"]
@@ -9513,13 +9526,13 @@ flowchart TD
     T5 -->|"no"| E2["ERROR: portforward and tunnel cannot be used together, or portforward: must be the name of an entry of the portforwards section,<br/>or portforward: there is no entry NAME in the portforwards section of this file"]
     T5 -->|"yes"| T7{"postgres, mysql, redis, oracle, cassandra or mssql, ADDRESS_KINDS, without uriEnv?"}
     T7 -->|"yes"| T8{"host and port left out?"}
-    T8 -->|"no"| E4["ERROR: host and port come from portforward NAME; leave them out"]
+    T8 -->|"no"| E4["ERROR: host and port come from portforward NAME in quotes; leave them out"]
     T8 -->|"yes"| T9["host and port taken from to by addressOf, an IPv6 address without its brackets"]
     T7 -->|"no"| T10["the entry keeps its own address; with uriEnv the string names the server,<br/>and checkUriEnv of the kind refuses host and port beside it"]
     T9 --> T11["validateForwarded: the validate of the kind; a refusal of host or port names the entry and its to"]
     T10 --> T11
     T11 --> T12{"checkForwardAddress: a kind that keeps its address, and tunnelTo gives it without a secret?"}
-    T12 -->|"yes, not the one of to in any letter case"| E5["ERROR: KIND NAME: its address is not the one of portforward NAME"]
+    T12 -->|"yes, not the one of to in any letter case"| E5["ERROR: KIND NAME: its address is not the one of portforward NAME in quotes"]
     T12 -->|"otherwise"| T13["the route of the entry, with forward and expect, and the place through a cluster, kept for the target;<br/>tunnelProblem as for a tunnel. The same-server rule is not asked again: the route of the entry met it"]
 ```
 
@@ -9567,7 +9580,7 @@ flowchart TD
     R2 -->|"no"| R4["the text as it is"]
 ```
 
-`HIDDEN` is the word hidden in angle brackets. So `ssh: connect to host bastion1.example.com port 22: Connection refused` is said as `ssh: connect to <hidden> port 22: Connection refused`, and `identity file not found: /home/someone/.ssh/id_bastion` as `identity file not found: <hidden>`, while `its address is not the one of portforward admin-ui`, the fixed reasons of a pod stream and `the forwards of k8s-dev: ` before one stay as they are. `ownerPorts` of `src/ports/owner-ports.js` uses `hideRoute` for the reason of a port that did not open, `checkForward` of `src/cli/doctor.js` for a port forward that failed, and `openTunnel` of `src/start/start.js` uses `routeSaid` for a target whose route is that of a port forward.
+`HIDDEN` is the word hidden in angle brackets. So `ssh: connect to host bastion1.example.com port 22: Connection refused` is said as `ssh: connect to <hidden> port 22: Connection refused`, and `identity file not found: /home/someone/.ssh/id_bastion` as `identity file not found: <hidden>`, while `its address is not the one of portforward "admin-ui"`, the fixed reasons of a pod stream and `the forwards of k8s-dev: ` before one stay as they are. `ownerPorts` of `src/ports/owner-ports.js` uses `hideRoute` for the reason of a port that did not open, `checkForward` of `src/cli/doctor.js` for a port forward that failed, and `openTunnel` of `src/start/start.js` uses `routeSaid` for a target whose route is that of a port forward.
 
 ## src/ports/owner-ports.js
 
@@ -11091,19 +11104,19 @@ flowchart TD
     C5 --> C6{"a string that matches SAFE_TOKEN of src/rules/allowlist.js, of the form Key=Value with both parts not empty?"}
     C6 -->|"no"| E2["ERROR: AT and J: must have the form Key=Value, with only letters, digits and the allowed signs"]
     C6 -->|"yes"| C6a{"zshEqualsWord of the item: it starts with an equals sign, or holds two equals signs, or a colon and an equals sign?"}
-    C6a -->|"yes"| E6["ERROR: AT and J: a word may not start with an equals sign or contain two equals signs or a colon and an equals sign"]
+    C6a -->|"yes"| E6["ERROR: AT and J: a word must not start with an equals sign or contain two equals signs or a colon and an equals sign"]
     C6a -->|"no"| C7{"the key is IdentityFile, in any letter case?"}
     C7 -->|"yes"| E3["ERROR: AT and J: the setting IdentityFile is not supported here, use identityFile"]
     C7 -->|"no"| C8{"the key, in any letter case, is one of OPTION_SETTINGS, the settings of a jump but IdentityFile, and WarnWeakCrypto?"}
     C8 -->|"no"| E4["ERROR: AT and J: the setting KEY is not supported, the supported settings are listed"]
     C8 -->|"yes"| C8a{"the value starts with a dash?"}
-    C8a -->|"yes"| E7["ERROR: AT and J: the value of KEY may not start with a dash"]
+    C8a -->|"yes"| E7["ERROR: AT and J: the value of KEY, in quotes, must not start with a dash"]
     C8a -->|"no"| C8b{"the key is ProxyJump, in any letter case, and the login or the host of a hop starts with a dash:<br/>a dash after a comma, an at sign or two slashes?"}
-    C8b -->|"yes"| E8["ERROR: AT and J: a hop of KEY may not start with a dash, for the login or the host of a hop"]
+    C8b -->|"yes"| E8["ERROR: AT and J: a hop of KEY, in quotes, must not start with a dash, for the login or the host of a hop"]
     C8b -->|"no"| C8c{"the key is ProxyJump, in any letter case, and the value holds a percent sign?"}
-    C8c -->|"yes"| E9["ERROR: AT and J: the value of KEY may not contain a percent sign"]
+    C8c -->|"yes"| E9["ERROR: AT and J: the value of KEY, in quotes, must not contain a percent sign"]
     C8c -->|"no"| C9{"the key, in any letter case, was named before?"}
-    C9 -->|"yes"| E5["ERROR: AT and J: names KEY twice"]
+    C9 -->|"yes"| E5["ERROR: AT and J: names KEY, in quotes, twice"]
     C9 -->|"no"| C10{"more items?"}
     C10 -->|"yes"| C5
     C10 -->|"no"| C11["OK: a copy of the list, in its order"]
@@ -11213,16 +11226,16 @@ flowchart TD
     P1["parseJump of the words of one jump"] --> P2{"first word is exactly ssh?"}
     P2 -->|"no"| E1["ERROR: must start with ssh"]
     P2 -->|"yes"| P3{"zshEqualsWord of a word: it starts with an equals sign, or contains two equals signs, or a colon and an equals sign?"}
-    P3 -->|"yes"| E2["ERROR: a word may not start with an equals sign or contain two equals signs or a colon and an equals sign"]
+    P3 -->|"yes"| E2["ERROR: a word must not start with an equals sign or contain two equals signs or a colon and an equals sign"]
     P3 -->|"no"| P4{"next word starts with a dash?"}
     P4 -->|"yes"| P5{"one of -i -p -l -o -J?"}
     P5 -->|"no"| E3["ERROR: the option is named, the supported options are listed, other settings go in -o Key=Value"]
     P5 -->|"yes"| P6{"a value word follows?"}
     P6 -->|"no"| E4["ERROR: the option needs a value"]
     P6 -->|"yes"| P7{"the value starts with a dash?"}
-    P7 -->|"yes"| E5["ERROR: the value may not start with a dash"]
+    P7 -->|"yes"| E5["ERROR: the value must not start with a dash"]
     P7 -->|"no"| P7a{"the flag is -J and a hop of the value starts with a dash: after a comma, an at sign or two slashes?"}
-    P7a -->|"yes"| E11["ERROR: a hop of -J may not start with a dash"]
+    P7a -->|"yes"| E11["ERROR: a hop of -J must not start with a dash"]
     P7a -->|"no"| P7b{"the flag is -o?"}
     P7b -->|"no"| P8["keep the flag and its value, move past both"]
     P7b -->|"yes"| P7c["checkSetting of the value, see the next diagram"]
@@ -11244,9 +11257,9 @@ flowchart TD
     C3 -->|"yes"| C4{"the key is ProxyJump in any letter case?"}
     C4 -->|"no"| C7["OK: the setting is accepted"]
     C4 -->|"yes"| C5{"the value starts with a dash?"}
-    C5 -->|"yes"| E12["ERROR: the value of the key may not start with a dash"]
+    C5 -->|"yes"| E12["ERROR: the value of the key must not start with a dash"]
     C5 -->|"no"| C6{"HOP_DASH_RE matches: a dash after a comma, an at sign or two slashes?"}
-    C6 -->|"yes"| E13["ERROR: a hop of the key may not start with a dash"]
+    C6 -->|"yes"| E13["ERROR: a hop of the key must not start with a dash"]
     C6 -->|"no"| C7
 ```
 
@@ -11261,7 +11274,7 @@ flowchart TD
     P9 -->|"yes"| P10{"the server matches HOST_RE?"}
     P10 -->|"no"| E7["ERROR: server must match, no leading dash"]
     P10 -->|"yes"| P11{"a word follows the server?"}
-    P11 -->|"yes"| E8["ERROR: nothing may follow the server"]
+    P11 -->|"yes"| E8["ERROR: the server must be the last word"]
     P11 -->|"no"| P12["OK: the options and the server"]
 ```
 
@@ -11657,7 +11670,7 @@ flowchart TD
     O0 -->|"no"| O2{"socketFor throws?"}
     O2 -->|"yes"| O3["FAIL: ok false and its message"]
     O2 -->|"no"| O4["openMaster once, with the identityFile and options of this first call, the inventory gives every target behind one host the same,<br/>or with passwordEnv savedLogin with passwords and the label, see below,<br/>kept as opening: the same promise on every later call, or the one of a later masters.openAgain, ok is kept,<br/>the pid it gave, or null, is kept for closeAll and left out of the result, so is the password of openMaster: ok, or ok false and the error"]
-    N1["connector of host, jumps, expect, forward and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw,<br/>then, with expect given, THROWS its address is not the one of portforward FORWARD when to is not expect in any letter case"]
+    N1["connector of host, jumps, expect, forward and to"] --> N2["the entry of the host, which throws for a path too long or a socket of another host, then streamArgs now, which may throw,<br/>then, with expect given, THROWS its address is not the one of portforward FORWARD, in quotes, when to is not expect in any letter case"]
     N2 --> N3["connect"]
     N3 --> N4{"the connection is open, and closeAll was not called, for any host?"}
     N4 -->|"no"| E2["ERROR: the shared connection is not open"]
@@ -15027,11 +15040,11 @@ The form of a source object: `{ "from": "secret" | "env" | "file", "key": ... }`
 ```mermaid
 flowchart TD
     K1["checkSource of raw, at the entry and field, holds what it holds, value by default"] --> K2{"an object, no list?"}
-    K2 -->|"no"| K3["ERROR: AT must be an object of from and key, never the HOLDS itself"]
+    K2 -->|"no"| K3["ERROR: AT: must be an object of from and key, never the HOLDS itself"]
     K2 -->|"yes"| K4{"from is secret, env, file or bash?"}
     K4 -->|"no"| K5["ERROR: AT: from: must be one of the four words"]
     K4 -->|"yes"| K6{"exactly from and key, or from and args for bash?"}
-    K6 -->|"no"| K7["ERROR: AT: the keys must be exactly these two"]
+    K6 -->|"no"| K7["ERROR: AT: the fields must be exactly these two"]
     K6 -->|"yes"| K8{"which from?"}
     K8 -->|"secret or env"| K9{"key a name with the rule of checkSecretVariable, see src/inventory/checks.js?"}
     K9 -->|"no"| K10["ERROR: AT: key: the rule of the name, a name the session needs not repeated"]
@@ -15502,7 +15515,7 @@ flowchart TD
     K3 -->|"no"| K5{"an open square bracket?"}
     K5 -->|"yes"| K6["skip to the close square bracket that is not escaped, or to the end, and past it"]
     K5 -->|"no"| K7{"here starts one of LOOKAROUNDS: open bracket and question mark, then equals, bang, or angle bracket and equals or bang?"}
-    K7 -->|"yes"| E5["ERROR: allow N: a regex rule of a command target may not use a lookaround, because ksproxy could not tell which options the rule allows"]
+    K7 -->|"yes"| E5["ERROR: allow N: a regex rule of a command target must not use a lookaround, because ksproxy could not tell which options the rule allows"]
     K7 -->|"no"| K8["next character"]
     K4 --> K9{"past the end?"}
     K6 --> K9
@@ -16895,7 +16908,7 @@ flowchart TD
     A2 -->|"yes"| E3["ERROR: allow: any is not supported for kafka targets, list the commands"]
     A2 -->|"no"| A3["checkAllow without any: absent is empty, rules are checked and regex rules compiled"]
     A3 --> A5{"a regex rule whose regexSource has a lookaround, hasLookaround of the command kind?"}
-    A5 -->|"yes"| E4["ERROR: allow N: a regex rule of a kafka target may not use a lookaround, because ksproxy could not tell which options the rule allows"]
+    A5 -->|"yes"| E4["ERROR: allow N: a regex rule of a kafka target must not use a lookaround, because ksproxy could not tell which options the rule allows"]
     A5 -->|"no"| A7["checkBlock of the entry: an empty list when block is absent, else each rule checked like an allow rule, a regex rule with a lookaround is fine"]
     A7 --> A6["checkReview without programs. A word rule whose first word cannot be a client loads, and ruleWarnings warns about it"]
     A6 --> A4["OK: kind kafka, name, bootstrap, clientConfig or null, binDir or null, writes, description or empty, allow, block, review"]
@@ -21340,8 +21353,8 @@ The pinned-version check of a local server's command, `pinProblem(argv)`: `null`
 | `pipx run` | `--spec`, `--python` | `--no-cache`, `--verbose`, `-v`, `--quiet`, `-q`, `--system-site-packages` | `--pip-args`; any subcommand but `run` | `--spec`; without it, the word is `name==1.2.3` |
 | `docker run`, `podman run`, `nerdctl run`, `finch run` | `-e`, `--env`, `--env-file`, `-v`, `--volume`, `--mount`, `--name`, `--network`, `--net`, `-w`, `--workdir`, `-u`, `--user`, `--entrypoint`, `--platform`, `--pull`, `-m`, `--memory`, `--cpus`, `-l`, `--label`, `--add-host`, `--cap-add`, `--cap-drop`, `--security-opt`, `--tmpfs`, `-h`, `--hostname`, `--dns`, `--ulimit`, `--shm-size`, `--log-driver`, `--log-opt`, `--userns`, `--pids-limit` | `-i`, `--interactive`, `--rm`, `--init`, `--read-only`, `-q`, `--quiet`, `--privileged`, `--no-healthcheck` | `-t`, `--tty`, `-d`, `--detach`; any subcommand but `run`; `-i` and `--rm` are required | the image: a tag other than `latest` after the last `/`, or `@sha256:` and 64 hex digits |
 | `go run`, the function `go` | | | | each word that is a module query (a host with a dot, a path, then `@VERSION`) names `vX.Y.Z`; a word such as an email address is not one, and any other `go` command is not checked |
-| `python`, `python3`, `python3.N` with `-m pipx` or `-m uv` among the options before the script (`-W` and `-X` take a value) | | | always: `PYTHON -m MODULE is not accepted: it can download and run a package that ksproxy cannot see pinned; use X`, X is `pipx run with an exact version` or `uvx with an exact version`; any other module is not checked | |
-| `npm`, `pnpm`, `pnpx`, `yarn`, `bun`, `uv`, `deno`, `dnx`, `pixi`, `mise`, `corepack` | | | always, whatever the words: `PROGRAM is not accepted: it can download and run a package that ksproxy cannot see pinned; use X`, where PROGRAM is the base name as written and X is in the table below | |
+| `python`, `python3`, `python3.N` with `-m pipx` or `-m uv` among the options before the script (`-W` and `-X` take a value) | | | always: `PYTHON -m MODULE is refused: it can download and run a package that ksproxy cannot see pinned; use X`, X is `pipx run with an exact version` or `uvx with an exact version`; any other module is not checked | |
+| `npm`, `pnpm`, `pnpx`, `yarn`, `bun`, `uv`, `deno`, `dnx`, `pixi`, `mise`, `corepack` | | | always, whatever the words: `PROGRAM is refused: it can download and run a package that ksproxy cannot see pinned; use X`, where PROGRAM is the base name as written and X is in the table below | |
 
 | Program | X |
 |---|---|
@@ -21406,8 +21419,8 @@ The exact texts. RUNNER is `npx`, `bunx`, `uvx`, `pipx run`, `docker run` or `po
 
 | Text | When |
 |---|---|
-| `PROGRAM is not accepted: it can download and run a package that ksproxy cannot see pinned; use X` | the program is `npm`, `pnpm`, `pnpx`, `yarn`, `bun`, `uv`, `deno`, `dnx`, `pixi`, `mise` or `corepack`, whatever its words |
-| `PYTHON -m MODULE is not accepted: it can download and run a package that ksproxy cannot see pinned; use X` | a Python with `-m pipx` or `-m uv` before its script |
+| `PROGRAM is refused: it can download and run a package that ksproxy cannot see pinned; use X` | the program is `npm`, `pnpm`, `pnpx`, `yarn`, `bun`, `uv`, `deno`, `dnx`, `pixi`, `mise` or `corepack`, whatever its words |
+| `PYTHON -m MODULE is refused: it can download and run a package that ksproxy cannot see pinned; use X` | a Python with `-m pipx` or `-m uv` before its script |
 | `go run runs WORD without an exact version; write the module as path@v1.2.3` | a module query of `go run` without `vX.Y.Z` |
 | `RUNNER NAME REASON` | an option the table refuses, with the reason of the table |
 | `RUNNER NAME needs a value` | an option with a value that is last |

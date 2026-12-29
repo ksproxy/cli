@@ -18,6 +18,7 @@ import { SCREEN_LABELS, SCREEN_TEXTS } from '../src/texts/screen.js';
 import { VALIDATE_TEXTS } from '../src/texts/validate.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 import { INVENTORY_FIXED, INVENTORY_TEXTS } from '../src/texts/inventory.js';
+import { VALUE_TEXTS } from '../src/texts/values.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
 // in the list comes from it, every entry is used, and every entry follows docs/LANGUAGE.md. The word test reads the list
@@ -61,12 +62,9 @@ const NOT_IN_THE_LIST = {
     ['src/start/start.js', 'no check'], ['src/start/start.js', 'tunnel gone'],
     ['src/server/listener-lines.js', 'claude mcp add --transport http ksproxy-${} ${} --header "Authorization: Bearer ${}"'],
   ],
-  'the same text as the check of the inventory: a later step': [
-    ['src/kinds/kubernetes/routes.js', 'its address is not the one of portforward ${}'],
-  ],
 };
 // The number of the texts above. Lower it when the list shrinks. Never raise it to keep a text out of src/texts/.
-const CEILING = 15;
+const CEILING = 14;
 
 const key = ([file, text]) => JSON.stringify([file, text]);
 
@@ -112,7 +110,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -127,9 +125,33 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
+});
+
+// The refusals of the rules of an inventory, which a later step moves to src/texts/: each by its file and the start of
+// what it throws. This list may only shrink.
+const RULE_REFUSALS = [
+  ['src/inventory/checks.js', '`${where}: allow'], ['src/inventory/checks.js', '`${where}: allow'], ['src/inventory/checks.js', '`${where}: allow'],
+  ['src/inventory/checks.js', '`${where}: block'], ['src/inventory/checks.js', '`${where}: block'],
+  ['src/kinds/engines/http-block.js', '`${at}: ${NO_E'], ['src/kinds/engines/http-block.js', '`${at}: ${prob'],
+  ['src/kinds/engines/http-service.js', '`${where}: allow'], ['src/kinds/http/index.js', '`${where}: allow'],
+  ['src/kinds/engines/sql-service.js', '`${where}: allow'], ['src/kinds/engines/sql-service.js', '`${where}: block'],
+  ['src/kinds/mongodb/index.js', '`${where}: allow'], ['src/kinds/mongodb/index.js', '`${where}: block'],
+  ['src/kinds/mcp/rules.js', '`${at}: regex('], ['src/kinds/mcp/rules.js', '`${at}: the reg'], ['src/kinds/mcp/rules.js', '`${at}: the reg'],
+  ['src/kinds/mcp/rules.js', '`${at}: ${probl'], ['src/kinds/mcp/rules.js', '`${at}: tool: m'],
+  ['src/kinds/mcp/rules.js', '`${where}: allow'], ['src/kinds/mcp/rules.js', '`${where}: block'],
+];
+
+// What it cannot see: the words that fill a hole (a problem that another function words, such as the message of a rule
+// or of the reader of a command), a plain Error whose message a refusal takes, a refusal made under another name than
+// new InventoryError, and a message that is changed after it was made.
+test('every InventoryError that src/ throws gets its words from sayText', () => {
+  const found = sourceFiles(ROOT).flatMap((file) => [...read(file).matchAll(/\bnew InventoryError\((?!sayText\(')/g)]
+    .map((match) => [file, read(file).slice(match.index + match[0].length, match.index + match[0].length + 15)]));
+  const sorted = (list) => list.map((one) => JSON.stringify([one[0], one[1].slice(0, 14)])).sort();
+  assert.deepEqual(sorted(found), sorted(RULE_REFUSALS));
 });
 
 // What the word test cannot see, on the list alone.
@@ -158,7 +180,7 @@ test('the form check finds each broken form, and passes a good text', () => {
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   const lists = {
-    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS,
+    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS, ...VALUE_TEXTS,
   };
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });

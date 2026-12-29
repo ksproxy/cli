@@ -18,6 +18,7 @@ import {
   secretHeadersProblem, send, splitRule, trimmedForms, urlAddress, validateBaseUrl,
 } from '../engines/http.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const HTTP_KEYS = ['name', 'baseUrl', 'auth', 'description', 'allow', 'block', 'review', 'headers', 'secretHeaders'];
 const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['headerName', 'headerEnv'], ['scheme', 'tokenEnv']];
@@ -26,8 +27,8 @@ const AUTH_FORMS = [['bearerEnv'], ['basicUserEnv', 'basicPasswordEnv'], ['heade
 const SCHEME_RE = /^(?:[A-Za-z-]+(?: [A-Za-z-]+=)?)?$/;
 const MAX_SCHEME = 32;
 const SCHEME_USE = {
-  bearer: 'is sent by "bearerEnv": use auth {"bearerEnv": NAME}',
-  basic: 'is sent by "basicUserEnv" and "basicPasswordEnv": use auth {"basicUserEnv": NAME, "basicPasswordEnv": NAME}',
+  bearer: sayText('valAuthBearer', { form: '{"bearerEnv": NAME}' }),
+  basic: sayText('valAuthBasic', { form: '{"basicUserEnv": NAME, "basicPasswordEnv": NAME}' }),
 };
 const HOLDS = {
   bearerEnv: 'the token', basicUserEnv: 'the user name', basicPasswordEnv: 'the password', headerEnv: 'the header value', tokenEnv: 'the key',
@@ -59,19 +60,25 @@ function checkAuth(auth, where) {
   const at = `${where}: auth`;
   const form = isObject(auth) ? AUTH_FORMS.find((f) => sameKeys(f, Object.keys(auth))) : undefined;
   if (form === undefined) {
-    throw new InventoryError(`${at}: must be {"bearerEnv": NAME}, {"basicUserEnv": NAME, "basicPasswordEnv": NAME}, {"headerName": HEADER, "headerEnv": NAME} or {"scheme": SCHEME, "tokenEnv": NAME}`);
+    throw new InventoryError(sayText('valAuthForms', {
+      where: at,
+      bearer: '{"bearerEnv": NAME}',
+      basic: '{"basicUserEnv": NAME, "basicPasswordEnv": NAME}',
+      header: '{"headerName": HEADER, "headerEnv": NAME}',
+      scheme: '{"scheme": SCHEME, "tokenEnv": NAME}',
+    }));
   }
   if (form[0] === 'scheme') {
     const { scheme } = auth;
     const word = typeof scheme === 'string' ? scheme.split(' ')[0].toLowerCase() : '';
-    if (SCHEME_USE[word] !== undefined) throw new InventoryError(`${at}.scheme: ${scheme.split(' ')[0]} ${SCHEME_USE[word]}`);
+    if (SCHEME_USE[word] !== undefined) throw new InventoryError(sayText('valAuthSent', { where: `${at}.scheme`, word: scheme.split(' ')[0], use: SCHEME_USE[word] }));
     if (typeof scheme !== 'string' || scheme.length > MAX_SCHEME || !SCHEME_RE.test(scheme)) {
-      throw new InventoryError(`${at}.scheme: must be letters and "-", at most 32 characters, and then, when the service wants it, one space and name= (Token token=); "" sends the key alone`);
+      throw new InventoryError(sayText('valAuthScheme', { where: `${at}.scheme` }));
     }
   }
   if (form[0] === 'headerName') {
     const problem = headerNameProblem(auth.headerName);
-    if (problem !== null) throw new InventoryError(`${at}.headerName: ${problem}`);
+    if (problem !== null) throw new InventoryError(sayText('valAt', { where: `${at}.headerName`, problem }));
   }
   for (const key of form.filter((k) => k.endsWith('Env'))) checkSecretVariable(auth[key], `${at}.${key}`, HOLDS[key]);
   return Object.fromEntries(form.map((key) => [key, auth[key]]));
@@ -92,7 +99,7 @@ function sameHeaderName(auth, fields, where) {
   const name = auth?.headerName?.toLowerCase();
   for (const field of ['secretHeaders', 'headers']) {
     const twin = Object.keys(fields[field] ?? {}).find((other) => other.toLowerCase() === name);
-    if (twin !== undefined) throw new InventoryError(`${where}: ${field}["${twin}"]: the name is also given in auth.headerName; names that differ only in letter case are the same name`);
+    if (twin !== undefined) throw new InventoryError(sayText('valHeaderAuthTwice', { where: `${where}: ${field}["${twin}"]` }));
   }
 }
 

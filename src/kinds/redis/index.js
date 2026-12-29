@@ -14,6 +14,7 @@ import {
 } from './words.js';
 import { withUri } from './connection.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
 // The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.
@@ -22,12 +23,12 @@ const HOSTNAME_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 
 export function checkHostName(value, where) {
   if (typeof value === 'string' && (net.isIP(value) !== 0 || HOSTNAME_RE.test(value))) return value;
-  throw new InventoryError(`${where}: host: must be a host name or an IP address`);
+  throw new InventoryError(sayText('valHostName', { where }));
 }
 
 function checkTls(value, where) {
   if (value === undefined) return false;
-  if (typeof value !== 'boolean') throw new InventoryError(`${where}: tls: must be true or false`);
+  if (typeof value !== 'boolean') throw new InventoryError(sayText('valFieldBool', { where, field: 'tls' }));
   return value;
 }
 
@@ -36,7 +37,7 @@ function checkCredentials(entry, where) {
   const passwordEnv = entry.passwordEnv === undefined ? null : checkSecretVariable(entry.passwordEnv, `${where}: passwordEnv`, 'the password');
   if (entry.userEnv === undefined) return { userEnv: null, passwordEnv };
   const userEnv = checkSecretVariable(entry.userEnv, `${where}: userEnv`, 'the user name');
-  if (passwordEnv === null) throw new InventoryError(`${where}: userEnv: needs passwordEnv as well`);
+  if (passwordEnv === null) throw new InventoryError(sayText('valUserNeedsPassword', { where }));
   return { userEnv, passwordEnv };
 }
 
