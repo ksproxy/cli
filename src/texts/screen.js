@@ -66,7 +66,6 @@ export const SCREEN_TEXTS = Object.freeze({
   screenNoReconnect: 'this target cannot be reconnected now',
   screenNoChange: 'this target cannot be changed now',
   screenReconnectFailed: 'the reconnect failed',
-  screenNothingChanged: 'nothing changed',
   screenRemembered: 'remembered {name}',
   // Rows that the screen itself adds to the log.
   screenWaiting: 'waiting for the passphrase of the store',

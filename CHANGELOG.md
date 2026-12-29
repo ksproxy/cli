@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Errors and outputs of `secrets`, `portforward`, `reconnect` and the pickers are reworded;** exit codes, streams and the lines that scripts read (`remembered NAME, …`, `Leave this running. …`, the hidden questions) are not.
   - The picker counts in real plurals (`1 port`, `2 ports`), asks `Which kinds of target?` and names its keys `↑↓`, `Space`, `Enter`.
   - `reconnect` speaks of the session: `the session stopped before the reconnect was done`, and with no session it says what `status` says.
-  - A target name or a path that you typed stands in quotes; the name of a secret does not.
+  - A target name or an option that you typed, and the path of a damaged entry, stand in quotes; the name of a secret does not.
   - `the remembered login could not be read` and `the file could not be read (CODE)` replace `cannot be read`.
   - `portforward` with nothing picked says `nothing chosen`.
 

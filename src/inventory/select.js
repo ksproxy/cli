@@ -94,15 +94,15 @@ async function rawCheckbox({
 
   const draw = () => {
     const width = Number.isInteger(output.columns) ? output.columns - 1 : Infinity;
-    const rows = [
-      title,
-      ...items.map((item, i) => {
-        const mark = state.selected.includes(i) ? 'x' : ' ';
-        const pointer = i === state.cursor ? '>' : ' ';
-        return `${pointer} [${mark}] ${describe(item)}`;
-      }),
-      sayText('pickerKeys'),
-    ].map((row) => (row.length > width ? row.slice(0, Math.max(width, 1)) : row));
+    const cut = (row, limit) => (row.length > limit ? row.slice(0, Math.max(limit, 1)) : row);
+    const choices = items.map((item, i) => {
+      const mark = state.selected.includes(i) ? 'x' : ' ';
+      const pointer = i === state.cursor ? '>' : ' ';
+      return `${pointer} [${mark}] ${describe(item)}`;
+    });
+    // Two less for the hint: a terminal may draw each of its two arrows two columns wide, and a line that wraps would
+    // stay behind at the next draw.
+    const rows = [...[title, ...choices].map((row) => cut(row, width)), cut(sayText('pickerKeys'), width - 2)];
     const rewind = drawn > 0 ? `\u001b[${drawn}A\r\u001b[J` : '';
     output.write(`${rewind}${rows.join('\n')}\n`);
     drawn = rows.length;

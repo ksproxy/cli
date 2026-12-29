@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { main } from '../src/cli/cli.js';
 import * as ports from '../src/cli/portforward-cli.js';
 import { validateInventory } from '../src/inventory/inventory.js';
+import { checkbox, parseNumberSelection } from '../src/inventory/select.js';
 import { KINDS } from '../src/kinds/index.js';
 import * as store from '../src/secrets/vault-access.js';
 import { secretsCommand } from '../src/secrets/secrets-cli.js';
@@ -93,4 +95,72 @@ test('reconnect with no session takes the line of status', async () => {
   const proc = fakeProcess();
   assert.equal(await main(['reconnect', 'web1'], env, { process: proc }), 1);
   assert.equal(proc.stderr.text, 'no session is running; run ksproxy start to open one\n');
+});
+
+test('the other texts of ksproxy portforward', () => {
+  assert.equal(ports.NAMES_OF_ONE, 'the names of port forwards belong to one project; use them with a single --project');
+  assert.equal(ports.NOTHING_OPENED, 'nothing could be opened');
+  assert.equal(ports.NONE_HERE, 'nothing to open: no port forward has a localPort');
+});
+
+test('each kind, and what the picker counts for it', () => {
+  assert.deepEqual(Object.fromEntries(KINDS.map((kind) => [kind.key, kind.countNoun])), {
+    ssh: 'server',
+    kubernetes: 'cluster',
+    local: 'folder',
+    http: 'http target',
+    command: 'command target',
+    elasticsearch: 'elasticsearch target',
+    rabbitmq: 'rabbitmq target',
+    redis: 'redis target',
+    postgres: 'postgres target',
+    mysql: 'mysql target',
+    sqlite: 'sqlite target',
+    oracle: 'oracle target',
+    mongodb: 'mongodb target',
+    kafka: 'kafka target',
+    cassandra: 'cassandra target',
+    mcp: 'MCP server',
+    mssql: 'mssql target',
+  });
+});
+
+const KEYS = '(↑↓ or j/k move, Space toggles, a toggles all, Enter confirms, q cancels)';
+const ITEM = { label: 'a', hint: 'h' };
+
+// The raw picker on a terminal of this many columns: a key that moves, so that it draws twice, then Enter.
+async function drawn(columns) {
+  const input = new PassThrough();
+  input.isTTY = true;
+  input.setRawMode = () => {};
+  const output = {
+    columns, isTTY: true, text: '', write(text) { this.text += text; },
+  };
+  const done = checkbox({ title: 'T', items: [ITEM], input, output, signals: new PassThrough() });
+  input.write('j');
+  input.write('\r');
+  await done;
+  return output.text;
+}
+
+test('the hint of the keys is cut early enough for arrows that a terminal draws two columns wide', async () => {
+  // columns, and how much of the hint is printed: two less than the other rows, one for each arrow.
+  for (const [columns, length] of [[73, 70], [74, 71], [75, 72], [76, 73], [120, 73]]) {
+    const text = await drawn(columns);
+    const [, hint] = /\n(\(↑↓[^\n]*)\n/.exec(text);
+    assert.equal(hint, KEYS.slice(0, length), String(columns));
+    assert.ok(hint.length + 2 < columns, `${columns}: it would wrap with wide arrows`);
+    // The next draw goes up as many lines as were printed: the title, the item and the hint.
+    assert.ok(text.includes('\u001b[3A\r\u001b[J'), String(columns));
+  }
+});
+
+test('the line form of the picker asks, and says which choice is none', async () => {
+  const input = new PassThrough();
+  const output = { text: '', write(text) { this.text += text; } };
+  const done = checkbox({ title: 'T', items: [ITEM], input, output, signals: new PassThrough() });
+  input.end('9\n1\n');
+  assert.deepEqual(await done, [0]);
+  assert.ok(output.text.includes('Choose (numbers like 1,3 or "all", empty for none): '), output.text);
+  assert.throws(() => parseNumberSelection('9', 1), { message: 'invalid choice "9": enter numbers from 1 to 1, or "all"' });
 });

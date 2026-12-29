@@ -51,7 +51,7 @@ export const ALL_OR_NAMES = sayText('forwardAllOrNames');
 export const PORT_GONE = sayText('forwardRouteGone');
 // The SKIPPED text of a port that something holds already, such as a start of the same project, as the listen says it.
 export const portInUse = (port) => sayText('portNotOpened', { port, why: 'EADDRINUSE' });
-export const NOTHING_OPENED = sayText('forwardNothingOpened');
+export const NOTHING_OPENED = sayText('nothingOpened');
 export const NONE_HERE = sayText('forwardNoneHere');
 export const NOTHING_ANYWHERE = sayText('nothingAnywhere');
 export const LEAVE_RUNNING = sayText('leaveRunningPorts');
@@ -302,7 +302,7 @@ export async function portforwardCommand(plan, env, host = {}) {
   }
 
   const onSigint = () => requestStop('Ctrl-C');
-  const onSigterm = () => requestStop('terminated');
+  const onSigterm = () => requestStop(sayText('stopSigterm'));
   const onSighup = () => requestStop(sayText('stopTerminal'));
   // An error that nothing caught ends the run as a stop does, with exit code 1, so that every port and route closes.
   // Its text is shown with each host, address and path hidden, as every text that a route may give.

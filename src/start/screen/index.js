@@ -349,7 +349,7 @@ export function makeScreen({
     }
     const answer = await askBottom(sayText('screenSecretAsk', { name }));
     if (answer.cancelled || answer.value === undefined || answer.value === '') {
-      note(sayText('screenNothingChanged'));
+      note(sayText('nothingChanged'));
       return;
     }
     const written = await reg.vault.write('secret', name, answer.value);

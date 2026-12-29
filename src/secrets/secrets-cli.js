@@ -22,7 +22,7 @@ import { sayText } from '../texts/say.js';
 
 export const SECRETS_USAGE = sayText('usageSecrets');
 export const NOTHING_REMEMBERED = sayText('secretsNothing');
-export const NOTHING_CHANGED = sayText('secretsUnchanged');
+export const NOTHING_CHANGED = sayText('nothingChanged');
 export const TOO_LONG = sayText('secretTooLong');
 export const NEEDS_TERMINAL = sayText('secretNeedsTerminal');
 export const EMPTY_VALUE = sayText('secretEmpty');

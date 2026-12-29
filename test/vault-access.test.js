@@ -540,7 +540,7 @@ test('a hard link that fails for another reason than an existing key.json: the s
 });
 
 test('a store whose folder cannot be made is not made, with a text that holds no path', async (t) => {
-  assert.equal(STORE_NOT_MADE, 'the store cannot be made: vault/key.json cannot be written');
+  assert.equal(STORE_NOT_MADE, 'the store cannot be made: "vault/key.json" cannot be written');
   if (process.getuid() === 0) {
     t.skip('root can make a folder in a read-only folder');
     return;

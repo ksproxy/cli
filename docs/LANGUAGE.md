@@ -235,7 +235,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 | List | File | Holds |
 |---|---|---|
-| `STATUS_TEXTS`, `FIXED_TEXTS` | `src/texts/status.js` | the log lines and the status rows |
+| `STATUS_TEXTS`, `FIXED_TEXTS` | `src/texts/status.js` | the log lines and the status rows; `FIXED_TEXTS` also holds the lines of `ksproxy secrets` that scripts read and the hidden questions of `secrets` and of the store |
 | `SCREEN_TEXTS`, `SCREEN_LABELS` | `src/texts/screen.js` | the screen of `start --interactive`: bars, boxes, counts, questions, hints and notes; `SCREEN_LABELS` holds its titles and headings, which may start with a capital |
 | `DOCTOR_TEXTS` | `src/texts/doctor.js` | the rows of `ksproxy doctor` and the check results of the shared engines |
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
@@ -252,7 +252,7 @@ Not there yet: the words of each kind, its check in `ksproxy doctor` too; the er
 - There is no optional part: write two entries.
 - A line of the table above that is never changed stands in `FIXED_TEXTS`; the others in the list of their surface.
 
-`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS`), a full stop at its end or a backtick. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
+`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS` and `CLI_LABELS`), a full stop at its end or a backtick. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
 ## How the test holds this
 

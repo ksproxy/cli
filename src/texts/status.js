@@ -83,6 +83,7 @@ export const STATUS_TEXTS = Object.freeze({
   trustLine: '[trust] {line}',
   nothingChosen: 'nothing chosen',
   nothingOpened: 'nothing could be opened',
+  nothingChanged: 'nothing changed',
   sessionRunning: 'a session is already running (pid {pid}); stop it with Ctrl-C in its terminal',
   // The routes of the tunnels and the port forwards.
   addressNotFound: 'the address of the server could not be found',

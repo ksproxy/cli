@@ -2610,7 +2610,7 @@ flowchart LR
 
 ## src/texts/status.js
 
-The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for, the connect line and the counts of the last line (`N of M targets OK` of `doctor` and `validate`, `N of M port forwards OK` of `doctor`, also for one), which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
+The texts of the log lines and the status rows, in two frozen lists by name. `STATUS_TEXTS` follows `docs/LANGUAGE.md`. `FIXED_TEXTS` holds the lines that scripts wait for, among them the lines of `ksproxy secrets` and the hidden questions of `secrets` and of the store, the connect line and the counts of the last line (`N of M targets OK` of `doctor` and `validate`, `N of M port forwards OK` of `doctor`, also for one), which are never reworded. `test/texts.test.js` holds that the files of this surface write no other text, that every entry is used and that each follows the forms.
 
 ```mermaid
 flowchart LR
@@ -9967,7 +9967,7 @@ flowchart TD
     F3 -->|"no"| F5["the pool is every live session"]
     F4 --> F6{"the pool is empty?"}
     F5 --> F6
-    F6 -->|"yes"| F7["PROBLEM: no session, a dash, run: ksproxy start, with --project NAME for a project"]
+    F6 -->|"yes"| F7["PROBLEM: no session is running, run ksproxy start to open one, with --project NAME for a project"]
     F6 -->|"no"| F8["the holders are the sessions of the pool for which selects is true"]
     F8 --> F9{"how many holders?"}
     F9 -->|"more than one"| F10["PROBLEM: NAME quoted, is in more than one running project, the names in the order of the pool with default for the default one; add --project NAME"]
@@ -10439,7 +10439,7 @@ flowchart TD
     C2 --> C3{"it throws?"}
     C3 -->|"not a regular file"| C4["problem: the file is not a regular file"]
     C3 -->|"past 64 KiB"| C5["problem: the file is larger than 64 KiB"]
-    C3 -->|"another failure"| C6["problem: the file cannot be read, with the code of the system, and unopened"]
+    C3 -->|"another failure"| C6["problem: the file could not be read, with the code of the system, and unopened"]
     C3 -->|"no"| C7{"0 bytes?"}
     C7 -->|"yes"| C8["problem: the file is empty"]
     C7 -->|"no"| C9{"a NUL byte, or bytes that are not UTF-8?"}
@@ -12200,7 +12200,7 @@ flowchart TD
     C6 -->|"no"| C8["OK: the named targets, in inventory order, and the named ports of the owner"]
     C4 -->|"no"| C9{"stdin is a terminal?"}
     C9 -->|"no"| C10["ERROR: no targets chosen; without a terminal, use FLAGS or --all, FLAGS the flag of each kind of flaggedKinds<br/>in list order that is not brokered or has a target in the inventory, then --portforward when an entry has a localPort,<br/>joined by commas, a kind without a flag named by none"]
-    C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun"]
+    C9 -->|"yes"| C11["kinds that have at least one target, in list order, then the group portforward when an entry has a localPort,<br/>each item: the key as key and label, the hint N and the kind's countNoun, with an s unless N is 1"]
     C11 --> C12{"how many such kinds?"}
     C12 -->|"none"| C20
     C12 -->|"more than one"| C13["picker: Which kinds of target?"]
@@ -14925,7 +14925,7 @@ flowchart TD
     MS -->|"no, also a terminal without stopped"| M10["publish of the record"]
     M10 -->|"made"| M11["OK: the key"]
     M10 -->|"lost, another maker was first"| M12["this key is dropped: unlock of the key.json there"]
-    M10 -->|"failed"| M13["ERROR: the store cannot be made: vault/key.json cannot be written"]
+    M10 -->|"failed"| M13["ERROR: the store cannot be made: vault/key.json quoted, cannot be written"]
     A1["askNewPassphrase"] --> A2{"terminal canAsk?"}
     A2 -->|"no"| A3["ERROR: the store is locked: no terminal to ask for the passphrase"]
     A2 -->|"yes"| A4["askSafely: inside one terminal exclusive, up to 3 rounds: ask the new passphrase.<br/>a failure of exclusive, ask or note: the store is locked"]
