@@ -7,6 +7,7 @@ import childProcess, { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { main } from '../src/cli/cli.js';
 import { startControlServer } from '../src/server/control.js';
+import { errorText } from '../src/web/project-lines.js';
 import {
   CONTROL_WAIT_MS, FOLLOW_MS, LINE_STATES, MAX_READ_BYTES, MAX_TARGETS, WORDS, feedLogTally, inventoryOf, newLogTally, readProjects, sessionTargets, sessionView, writtenOf,
 } from '../src/web/data.js';
@@ -333,6 +334,8 @@ test('readProjects: with the last result, only a file that changed is read again
   const gone = fifth.projects.find((p) => p.name === 'gone');
   assert.equal(gone.stamp, null);
   assert.match(gone.error, /^inventory not found: /);
+  assert.equal(gone.unreadable, true);
+  assert.equal(errorText(gone.error, gone.unreadable), 'could not read the inventory');
   const sixth = readProjects(env, fifth);
   assert.notEqual(sixth, fifth);
   assert.deepEqual(sixth, fifth);

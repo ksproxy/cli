@@ -408,3 +408,21 @@ test('an option sentence that repeats is shown once, at its first place on the s
   // The copy text, the syntax and the examples are the data, whatever is shown.
   assert.equal(commandCopy('cmd:init'), COMMANDS.find((c) => c.id === 'init').syntax);
 });
+
+test('the sentences that use the words of ksproxy --help, whole', () => {
+  const byId = (id) => COMMANDS.find((one) => one.id === id);
+  const what = (id, flag) => (flag === undefined ? byId(id).what : byId(id).options.find((o) => o.flag === flag).what);
+  for (const [id, flag, sentence] of [
+    ['start', undefined, 'Opens the targets you choose and stays in the foreground, so your agent can use them.'],
+    ['start', '--all', 'Open every target, without asking which.'],
+    ['start', '--view', 'Print the address of a read-only page for your browser: the targets, the log and the names of the secrets.'],
+    ['status', undefined, 'Shows every running session and the state of each target.'],
+    ['reconnect', undefined, 'Connects one target of the running session again.'],
+    ['expose', undefined, 'Serves targets of the running sessions over HTTP on the local network.'],
+    ['log', undefined, 'Shows the last log lines, 50 by default.'],
+    ['log', '-n N', 'How many lines to show, from 1 to 5000.'],
+    ['log', '--denied', 'Show only the calls that were refused.'],
+    ['log', '--json', 'Print each line as JSON.'],
+    ['token', undefined, 'Shows when the network token was made, when it expires and when it was last used.'],
+  ]) assert.equal(what(id, flag), sentence, `${id} ${flag ?? ''}`);
+});

@@ -214,6 +214,8 @@ test('the fixed lines stay as scripts read them, and the word test leaves out th
   assert.deepEqual(FIXED_LINES.map(({ text }) => text), [FIXED_TEXTS.webLine]);
   // The two error texts of the HTTP API of the web page that a program receives.
   assert.deepEqual(FIXED_ERRORS.map(({ file, text }) => [file, text]), [['src/web/server.js', 'not allowed'], ['src/web/tester-route.js', 'no such target in this start']]);
+  // And each stands in its file, so that a reworded one is not left out unseen.
+  for (const { file, text } of FIXED_ERRORS) assert.ok(literals(read(file), file).some((one) => one.text === text), `${file}: ${text}`);
 });
 
 test('sayText fills the holes and takes the word for one or for many', () => {

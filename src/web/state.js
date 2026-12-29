@@ -49,7 +49,7 @@ import {
 //   {t:'projects', names, problem}                                 problem: the projects folder cannot be read
 //   {t:'project', project, word, own, error, startedAt, calls, lastCall, more, targets:[{kind,name}], forwards:[name]}
 //       word one of WORDS of src/web/data.js or null while not known; own: this start runs it; error null,
-//       'cannot read the inventory' or 'not valid'; calls and lastCall of this session; more: targets not listed
+//       'could not read the inventory' or 'not valid'; calls and lastCall of this session; more: targets not listed
 //   {t:'target', project, kind, like, name, description, state, since, otherRules, running, fields:[{name,value}],
 //       like only for a target of an own kind: the label that the page treats its kind as (cmd)
 //       rules:{allow,block}|null, json}   state up, down, connecting, skipped or null; fields and rules as fieldsOf and rulesOf;

@@ -451,3 +451,10 @@ test('permissionFlags without a code folder: only the folders of ksproxy', () =>
   assert.deepEqual(flags, ['--permission', '--allow-fs-read=/cfg/projects/*', '--allow-fs-read=/st/session/*',
     '--allow-fs-read=/st/logs/*', '--allow-fs-read=/st/p/*', '--allow-fs-read=/st/listen/*', '--allow-fs-read=/cfg/inventory.json']);
 });
+
+test('the reasons that the page cannot start, as start prints them', () => {
+  assert.equal(REASONS.ended, 'the page process stopped');
+  assert.equal(REASONS.noSwitch, 'this Node has no permission switch');
+  assert.equal(REASONS.store, 'the store would be readable');
+  assert.equal(REASONS.noCode, 'the code folder cannot be read');
+});

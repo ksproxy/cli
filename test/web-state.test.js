@@ -1159,6 +1159,8 @@ test('told {ended}: the project is no longer run by this start, with its secrets
 
 test('the error of a project says it could not be read by the flag of the error, not by its text', () => {
   assert.equal(CANNOT_READ, 'could not read the inventory');
+  // A value that the API of the page sends.
+  assert.equal(NOT_VALID, 'not valid');
   assert.equal(errorText('any words', true), CANNOT_READ);
   assert.equal(errorText('cannot read inventory /x: y', undefined), NOT_VALID);
   assert.equal(errorText(null, undefined), null);

@@ -23127,7 +23127,7 @@ The icons of the page, as data: `icon` gives a name a tree for `dom.js`, made of
 ```mermaid
 flowchart TD
     I1["icon of a name"] --> I2{"a name of SHAPES?"}
-    I2 -->|"no"| I3["throws: no such icon"]
+    I2 -->|"no"| I3["throws: unknown icon"]
     I2 -->|"yes"| I4["an svg with LINE and the class icon NAME, the viewBox 24 by 24, aria-hidden, and the shapes of the name"]
     I4 --> I5["a shape that is filled has SOLID: currentColor, no stroke"]
     I4 --> I6["the size is 18 square as a rule; the info icon of the page asks for 24"]
@@ -23199,7 +23199,7 @@ flowchart TD
     L2 -->|"yes"| L4["kept"]
     L4 --> L5["logTable: a header row and rowTree for each row; the Kind cell is kindTag of its label"]
     L5 --> L6{"no rows?"}
-    L6 -->|"yes"| L7["the word No logs"]
+    L6 -->|"yes"| L7["the word No log lines"]
     L6 -->|"no"| L8["the box"]
     L9["logBar"] --> L10["searchBox with its magnifier, filterGroup of filterBox for project, name, status, pauseButton with its icon"]
 ```
@@ -23337,7 +23337,7 @@ flowchart TD
     P5 -->|"no"| P6["the place only (allow[3]); the command as before, Pretty works"]
     P5 -->|"yes, with marks and text"| P7["the command as run with its marks, no Pretty toggle; the time of the rules after the place"]
     P5 -->|"yes, no marks"| P8{"whyText of why: differs, clipped, closed or kind?"}
-    P8 -->|"yes"| P9["the info icon beside the rule line, the words as its tooltip only; for closed also the line NAME is not open in this start"]
+    P8 -->|"yes"| P9["the info icon beside the rule line, the words as its tooltip only; for closed also the line NAME is not open in this session"]
     P8 -->|"no: old, or none"| P6
 ```
 

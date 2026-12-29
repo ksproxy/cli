@@ -143,3 +143,8 @@ test('the folded Settings in JSON mode hides its block and keeps the choice of t
   assert.equal(settings.childNodes[1].getAttribute('hidden'), '');
   assert.equal(nodesWhere(settings, (n) => n.tagName === 'PRE').length, 1);
 });
+
+test('the tooltips of the two links of Rules, whole', () => {
+  assert.equal(WORDS.why.noRule, 'Refused because no rule of the inventory allows the call, or the allowlist is empty');
+  assert.equal(WORDS.why.builtIn, 'Refused by a check of ksproxy itself: a shell trick, a refused flag, a write on a read-only target, or a word that no rule names');
+});

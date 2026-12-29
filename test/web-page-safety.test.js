@@ -268,21 +268,26 @@ test('every word of the list is used on some screen, and every word of the table
   assert.deepEqual(allWords(WORDS.states), ['up', 'down']);
   // (The text of the stream that is gone has the words of the plan: No connection to the page.)
   // (The verdict of the rule test is the word Refused, as the design has it, and its legend says refused: these two exact strings are
-  // the only own texts allowed to hold the never-word refused. The log table says denied. The label of the field of an http test is
+  // the only own texts allowed to hold the never-word refused, with the two tooltips of Rules, which say Refused, the word of
+  // docs/LANGUAGE.md; the empty table says No log lines. Each of those three may hold that one word and no other never-word.
+  // The log table says denied. The label of the field of an http test is
   // the word Request, as the design has it: that exact string is the only own text allowed to hold the never-word request.)
   assert.deepEqual([WORDS.verdicts.refused, WORDS.legend.refused, WORDS.inputs.request], ['Refused', 'refused', 'Request']);
   const ownList = allWords({
     ...WORDS,
     messages: {},
-    // The two tooltips of Rules say Refused, the word of docs/LANGUAGE.md, and the empty table says No log lines.
     why: {},
     noLogs: '',
     verdicts: { allowed: WORDS.verdicts.allowed, reviewer: WORDS.verdicts.reviewer },
     legend: { matched: WORDS.legend.matched },
     inputs: { command: WORDS.inputs.command, query: WORDS.inputs.query },
   });
-  const wholeWords = ownList.flatMap((w) => w.toLowerCase().split(/[^a-z']+/));
+  const wordsOf = (w) => w.toLowerCase().split(/[^a-z']+/);
+  const wholeWords = ownList.flatMap(wordsOf);
   for (const word of never) assert.ok(!wholeWords.includes(word.toLowerCase()) && !ownList.map((w) => w.toLowerCase()).includes(word.toLowerCase()), word);
+  for (const [text, may] of [[WORDS.why.noRule, 'refused'], [WORDS.why.builtIn, 'refused'], [WORDS.noLogs, 'log']]) {
+    for (const word of never.map((one) => one.toLowerCase()).filter((one) => one !== may)) assert.ok(!wordsOf(text).includes(word), `${word}: ${text}`);
+  }
   for (const word of ['Connections', 'Live log', 'Connect an agent', 'Took', 'Comes from', 'Goes to', 'No line matches']) assert.ok(!all.includes(word), word);
 });
 

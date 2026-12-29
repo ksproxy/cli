@@ -172,6 +172,8 @@ test('Host and Origin are checked first, on every route', async () => {
         for (const auth of [null, `Bearer ${KEY}`]) {
           const a = await ask(page, path, { ...extra, auth });
           assert.equal(a.status, 403, `${path} ${JSON.stringify(extra)}`);
+          // What a program receives: it stays byte for byte.
+          assert.equal(a.text, '{"error":"not allowed"}');
           assertSafe(a);
         }
       }

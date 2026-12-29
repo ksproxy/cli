@@ -59,7 +59,7 @@ test('the stream: the key goes in the header, lines come in pieces, and the pict
   await app.done;
 });
 
-test('the stream ends: Start ended after stopping, else No connection and a new try after a wait that grows', async () => {
+test('the stream ends: Session stopped after stopping, else No connection and a new try after a wait that grows', async () => {
   const first = streamAnswer();
   const second = streamAnswer();
   const third = streamAnswer();

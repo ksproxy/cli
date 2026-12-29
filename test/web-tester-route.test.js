@@ -42,6 +42,8 @@ test('the limits and the codes', () => {
     bad_request: 400, too_large: 413, busy: 429, timeout: 503, unknown_target: 404, closed: 409, unsupported: 422,
   });
   assert.deepEqual(failed('timeout'), { status: 503, value: { ok: false, code: 'timeout', error: 'the test took too long' } });
+  // What a program receives: it stays byte for byte.
+  assert.equal(failed('unknown_target').value.error, 'no such target in this start');
 });
 
 test('the message of each mode: exact fields, the label of the page made the kind key, the input checked', () => {
@@ -246,7 +248,8 @@ test('POST /api/test: its checks and limits, each with a fixed answer; then ask\
     // Host, Origin (required on POST), the key.
     assert.deepEqual((await request(page, { body: good, headers: { Host: 'evil.example:80' } })).json, { error: 'not allowed' });
     assert.equal((await request(page, { body: good, headers: { Origin: 'http://evil.example' } })).status, 403);
-    assert.equal((await request(page, { body: good, headers: { Origin: null } })).status, 403);
+    const bare = await request(page, { body: good, headers: { Origin: null } });
+    assert.deepEqual([bare.status, bare.json], [403, { error: 'not allowed' }]);
     assert.equal((await request(page, { body: good, headers: { Authorization: null } })).status, 401);
     assert.equal((await request(page, { body: good, headers: { Authorization: `Bearer ${'0'.repeat(64)}` } })).status, 401);
     // The method: POST only here, GET only elsewhere.
