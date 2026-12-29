@@ -662,6 +662,11 @@ test('passwordEnv and a secret source of the same name behind one server are not
     () => load({ redis: [server('a', { passwordEnv: 'P' }), server('b', { credentials: { password: secret('P') } })] }),
     { message: /must give the same .* \(they share one connection\); the old field with "P" and the secret "P" are not the same: the old field reads the variable first$/ },
   );
+  // In the other order the secret comes first: the text names the old field all the same, not "secret P".
+  assert.throws(
+    () => load({ redis: [server('a', { credentials: { password: secret('P') } }), server('b', { passwordEnv: 'P' })] }),
+    { message: /must give the same .* \(they share one connection\); the old field with "P" and the secret "P" are not the same: the old field reads the variable first$/ },
+  );
   assert.throws(
     () => load({ redis: [server('a', { credentials: { password: secret('P') } }), server('b', {})] }),
     { message: 'redis "b": tunnel: every target behind bastion1 must give the same tunnel.credentials.identityFile, tunnel.options and tunnel.credentials.password, or none (they share one connection)' },

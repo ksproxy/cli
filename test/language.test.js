@@ -8,7 +8,7 @@ import {
   compareWithKnown, failingTexts, isText, literals, problems, sourceFiles,
 } from './language-reader.js';
 import {
-  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_ERRORS, FIXED_LINES, FROZEN,
+  ALLOWED, BANNED, CODE_FILES, CODE_TEXTS, FIXED_ERRORS, FIXED_LINES, FROZEN, SSH_SETTING_ENTRIES,
 } from './language-words.js';
 
 // The test of docs/LANGUAGE.md: a sentence of ksproxy uses no word that the page says not to use. Today's failures are
@@ -307,8 +307,7 @@ const EXCEPTED = {
   quotedSetting: ['the "config" command', 'verb "config" unavailable'],
   otherSettings: ['no client configuration', 'with a client configuration file', 'the server and the client configuration',
     'the server or the client configuration', 'the server address and the client configuration',
-    'the ksproxy configuration folder', 'changing cluster settings', 'the secure settings', 'the query settings',
-    'a list of 1 to ${} ssh settings', 'a list of 1 to {max} ssh settings', 'for other ssh settings use -o Key=Value'],
+    'the ksproxy configuration folder', 'changing cluster settings', 'the secure settings', 'the query settings'],
   codeWords: ['write EXIT or QUIT here', 'a KILL here', 'DATA or INDEX DIRECTORY here', 'CONFIG GET ${}', 'CLIENT REPLY ${}'],
   redisBlocking: ['blocking command'],
   quitKey: [' ↑↓ select  ? more  q quit', ' ↑↓  v view  ? more  q quit'],
@@ -323,6 +322,18 @@ test('every exception is needed for each of its sentences', () => {
       assert.notEqual(sentence.replace(pattern, ' '), sentence, `${id}: the exception does not match "${sentence}"`);
     }
   }
+});
+
+test('the entries that name the settings of ssh are left out in their own file only, word for word', () => {
+  for (const { file, text, reason } of SSH_SETTING_ENTRIES) {
+    assert.ok(reason.length > 10, text);
+    assert.ok(literals(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).some((one) => one.text === text), `${file}: ${text}`);
+    assert.deepEqual(problems(text), ['inventory, for the file of ksproxy'], text);
+    const root = tree({ 'bin/a.js': '', 'src/a.js': `say(${JSON.stringify(text)});`, [file]: `say(${JSON.stringify(`x: ${text}`)});` });
+    assert.deepEqual(failingTexts(root).map((one) => one.file), ['src/a.js', file], text);
+  }
+  // Neither "for other" nor "to {max}" lets the words through in another text.
+  for (const other of ['for other ssh settings write it again', 'a list of 1 to {max} ssh settings']) assert.notDeepEqual(problems(other), [], other);
 });
 
 test('the word beside the key q passes at the end of a keys bar only', () => {

@@ -144,14 +144,53 @@ const RULE_REFUSALS = [
   ['src/kinds/mcp/rules.js', '`${where}: allow'], ['src/kinds/mcp/rules.js', '`${where}: block'],
 ];
 
+// The place after the ")" that closes the "(" at from, past the texts between them.
+function closing(source, from) {
+  let depth = 0;
+  for (let at = from; at < source.length; at += 1) {
+    const sign = source[at];
+    if (sign === '\'' || sign === '"' || sign === '`') {
+      for (at += 1; at < source.length && source[at] !== sign; at += 1) if (source[at] === '\\') at += 1;
+    } else if (sign === '(') depth += 1;
+    else if (sign === ')') {
+      depth -= 1;
+      if (depth === 0) return at + 1;
+    }
+  }
+  return source.length;
+}
+
+// The start of what each new InventoryError of source is given, when that is not one call of sayText and nothing else.
+function otherRefusals(source) {
+  return [...source.matchAll(/\bnew InventoryError\s*\(/g)].flatMap((match) => {
+    const given = source.slice(match.index + match[0].length);
+    const call = /^\s*sayText\s*\(/.exec(given);
+    if (call !== null && /^\s*,?\s*\)/.test(given.slice(closing(given, call[0].length - 1)))) return [];
+    return [given.slice(0, 14)];
+  });
+}
+
+test('the check of the refusals finds a space before "(", a joined text and another maker of words', () => {
+  const bad = [
+    'new InventoryError (\'x\');', 'new InventoryError\n(`x`);', 'new InventoryError(sayText(\'a\') + \' more\');',
+    'new InventoryError(sayText(\'a\', { b: f(\')\') }) + tail);', 'new InventoryError(said(where));', 'new InventoryError(sayText(\'a\') || \'x\');',
+  ];
+  for (const source of bad) assert.equal(otherRefusals(source).length, 1, source);
+  const good = 'new InventoryError(sayText(\'a\'));\nnew InventoryError (sayText(\'a\', {\n  b: f(\')\'),\n}));\nnew InventoryError(\n  sayText(\'a\'),\n);';
+  assert.deepEqual(otherRefusals(good), []);
+});
+
 // What it cannot see: the words that fill a hole (a problem that another function words, such as the message of a rule
 // or of the reader of a command), a plain Error whose message a refusal takes, a refusal made under another name than
 // new InventoryError, and a message that is changed after it was made.
 test('every InventoryError that src/ throws gets its words from sayText', () => {
-  const found = sourceFiles(ROOT).flatMap((file) => [...read(file).matchAll(/\bnew InventoryError\((?!sayText\(')/g)]
-    .map((match) => [file, read(file).slice(match.index + match[0].length, match.index + match[0].length + 15)]));
+  const found = sourceFiles(ROOT).flatMap((file) => otherRefusals(read(file)).map((given) => [file, given]));
   const sorted = (list) => list.map((one) => JSON.stringify([one[0], one[1].slice(0, 14)])).sort();
   assert.deepEqual(sorted(found), sorted(RULE_REFUSALS));
+});
+
+test('no refusal of a value says "may not" or "unknown key"', () => {
+  for (const [name, text] of Object.entries(VALUE_TEXTS)) assert.doesNotMatch(text, /\bmay not\b|\bunknown key\b/, name);
 });
 
 // What the word test cannot see, on the list alone.

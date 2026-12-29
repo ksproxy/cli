@@ -24,6 +24,20 @@ export const FIXED_LINES = Object.freeze([
   },
 ]);
 
+// Entries that name the settings of ssh, which ssh calls so. Only that whole text in that file is left out.
+export const SSH_SETTING_ENTRIES = Object.freeze([
+  {
+    file: 'src/texts/values.js',
+    text: '{where}: must be a list of 1 to {max} ssh settings, each "Key=Value"',
+    reason: 'what ssh takes after -o is a setting of ssh',
+  },
+  {
+    file: 'src/texts/values.js',
+    text: 'option {flag} is not supported; the supported options are {supported}, each followed by its value as a separate word; for other ssh settings use -o Key=Value',
+    reason: 'what ssh takes after -o is a setting of ssh',
+  },
+]);
+
 // Error texts of the HTTP API of the web page: what a program receives, so they stay byte for byte. The page never shows
 // them. Only that text in that file is left out.
 export const FIXED_ERRORS = Object.freeze([
@@ -54,8 +68,8 @@ export const ALLOWED = Object.freeze([
   { id: 'quotedSetting', pattern: /\bthe "config" command\b|\bverb "config"/g, reason: 'a word of kubectl, as it is typed' },
   {
     id: 'otherSettings',
-    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b|(?<=to (\$\{\}|\{max\}) )ssh settings\b|(?<=for other )ssh settings\b/g,
-    reason: 'the settings of a client, a cluster or ssh, and the folder of ksproxy that holds the inventory',
+    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b/g,
+    reason: 'the settings of a client or a cluster, and the folder of ksproxy that holds the inventory',
   },
   {
     id: 'codeWords',

@@ -5324,7 +5324,7 @@ flowchart TD
     J4 --> J4a{"a string that is not blank?"}
     J4a -->|"no"| E14["ERROR: jumps[J] must be an ssh command, for example 'ssh -i .ssh/key user@server'"]
     J4a -->|"yes"| J4b{"contains a tilde?"}
-    J4b -->|"yes"| E15["ERROR: jumps[J] a tilde is not allowed, a path without a leading slash starts in the home folder of that login"]
+    J4b -->|"yes"| E15["ERROR: jumps[J] a tilde is refused, a path without a leading slash starts in the home folder of that login"]
     J4b -->|"no"| J4c["tokenizeSshCommand, then parseJump"]
     J4c --> J5{"passes?"}
     J5 -->|"no"| E13["ERROR: jumps index and the error text"]
@@ -9461,7 +9461,7 @@ flowchart TD
     N6 -->|"no"| E4["ERROR: WHERE: tunnel: must be the one of portforwards.kubernetes FIRST, which has the same kubeconfig: they share one cluster"]
 ```
 
-The real texts put the names in double quotes, as in `portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file` and `portforwards.kubernetes "reports-ui": tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`. The kubeconfig of a target is checked before the ports, so a new cluster that copies the kubeconfig and the tunnel of a kubernetes target gets `kubeconfig: it is the one of the kubernetes target "k8s-dev": write "target": "k8s-dev"`, not a text about its tunnel port: that cluster is the target, so a second proxy of it is never opened.
+The real texts put the names in double quotes, as in `portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file` and `portforwards.kubernetes "reports-ui": tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`. The kubeconfig of a target is checked before the ports, so a new cluster that copies the kubeconfig and the tunnel of a kubernetes target gets `kubeconfig: it is the one of the kubernetes target "k8s-dev"; write "target": "k8s-dev"`, not a text about its tunnel port: that cluster is the target, so a second proxy of it is never opened.
 
 ### settleForwards: the routes
 
@@ -11229,7 +11229,7 @@ flowchart TD
     P3 -->|"yes"| E2["ERROR: a word must not start with an equals sign or contain two equals signs or a colon and an equals sign"]
     P3 -->|"no"| P4{"next word starts with a dash?"}
     P4 -->|"yes"| P5{"one of -i -p -l -o -J?"}
-    P5 -->|"no"| E3["ERROR: the option is named, the supported options are listed, other settings go in -o Key=Value"]
+    P5 -->|"no"| E3["ERROR: the option is named, the supported options are listed, other ssh settings go in -o Key=Value"]
     P5 -->|"yes"| P6{"a value word follows?"}
     P6 -->|"no"| E4["ERROR: the option needs a value"]
     P6 -->|"yes"| P7{"the value starts with a dash?"}
@@ -11493,7 +11493,7 @@ flowchart TD
     T5 -->|"yes"| T6{"each jump: a string that is not blank?"}
     T6 -->|"no"| E5["ERROR: tunnel.jumps N: must be an ssh command"]
     T6 -->|"yes"| T7{"contains a tilde?"}
-    T7 -->|"yes"| E6["ERROR: tunnel.jumps N: the tilde is not allowed"]
+    T7 -->|"yes"| E6["ERROR: tunnel.jumps N: the tilde is refused"]
     T7 -->|"no"| T8{"tokenizeSshCommand and parseJump pass?"}
     T8 -->|"no"| E7["ERROR: tunnel.jumps N: their message"]
     T8 -->|"yes"| T10["checkIdentityFile at WHERE: tunnel.identityFile, then checkSshOptions at WHERE: tunnel.options, with their errors"]
@@ -14971,7 +14971,7 @@ The numbers of scrypt in a `key.json` have upper limits, N 2^18, r 8 and p 2, so
 
 A lookup asks under a name, by which `refs` finds the field of each place: a target name, or the name that `forwardAbout`, `tunnelAbout` or `reviewerAbout` gives for a port forward, for the tunnel of a target and for a reviewer. These names are code values and are never reworded; `shownAbout` gives what a person reads in their place, from the list of `src/texts/status.js`. A new cluster of the port forwards records each secret under both `forwardAbout` and `tunnelAbout` of its name, as its proxy asks by the second, where the first field that names it stays; a reconnect of a port forward looks up under the name that the connection or the cluster asks with.
 
-The object `credentials` of an entry, the same keys in every kind, and a source object as a value of `env` of a `command` target or of a local `mcp` server. `credentialRefs` gives, for one inventory, `take`, which `validateInventory` of `src/inventory/inventory.js` calls for every target and reviewer, and `checkEntry` of `src/ports/portforward.js` for every new server or cluster. The kinds know nothing of it: before a kind checks an entry, each key is written into the field that the kind reads (`FIELD_KEYS`, `TUNNEL_FIELDS`), so every rule of the kind holds for the new keys too. In place of a variable's name the field holds a placeholder, the key of the source for `secret` and `env`, so that a rule about the name holds, else `KSREF_N`; a whole file (`kubeconfig`, `identityFile`, `clientConfig`) from another source than `file` gets `/KSREF_N`, since its field holds a path. After the check `restore` puts the reference of the source there: `secret NAME`, `env NAME`, `file (KEY)`, `bash (KEY)` or `user (KEY)` with the key that names the source, such as `bash (password)`, the same for the same source and key, with a number when a key has more than one source. A text says them as they are, and `isPlainUser` tells a plain user name, which is no secret. A reference stands wherever a variable's name stands: `secrets` of a kind, `ctx.secrets`, `lookup`. A variable's name holds no space, so the two never meet, and `secretNameOf` gives the name that a reference stands for, or null. `rename` puts the keys of `credentials` in place of the field names in a refusal of the kind; for an entry that wrote nothing for a key that it needs, `missing` names that key too. `shownRef` is what a text of `start` calls a value: an old name as it is, else `credentials.KEY (SOURCE)`, `SOURCE` being `secret NAME`, `env NAME`, `bash` or `file`. `refs` maps each reference to its source and to the key that asked, by the name of the entry; `files` holds the paths of the `file` sources; `keep` and `warnings` hold the warnings for the old fields. No text repeats a value that was written where a source belongs. `oneSourceEach` refuses one source for the two parts of one login (`user` and `password` or `token`, `uri` and `user` or `password`), in every kind, naming the two keys and what they share; also an old field beside `credentials` that names the variable of the other part (`partOf`). Two old fields keep the rules of their kind.
+The object `credentials` of an entry, the same keys in every kind, and a source object as a value of `env` of a `command` target or of a local `mcp` server. `credentialRefs` gives, for one inventory, `take`, which `validateInventory` of `src/inventory/inventory.js` calls for every target and reviewer, and `checkEntry` of `src/ports/portforward.js` for every new server or cluster. The kinds know nothing of it: before a kind checks an entry, each key is written into the field that the kind reads (`FIELD_KEYS`, `TUNNEL_FIELDS`), so every rule of the kind holds for the new keys too. In place of a variable's name the field holds a placeholder, the key of the source for `secret` and `env`, so that a rule about the name holds, else `KSREF_N`; a whole file (`kubeconfig`, `identityFile`, `clientConfig`) from another source than `file` gets `/KSREF_N`, since its field holds a path. After the check `restore` puts the reference of the source there: `secret NAME`, `env NAME`, `file (KEY)`, `bash (KEY)` or `user (KEY)` with the key that names the source, such as `bash (password)`, the same for the same source and key, with a number when a key has more than one source. A text says them as they are, and `isPlainUser` tells a plain user name, which is no secret. A reference stands wherever a variable's name stands: `secrets` of a kind, `ctx.secrets`, `lookup`. A variable's name holds no space, so the two never meet, and `secretNameOf` gives the name that a reference stands for, or null. `rename` puts the keys of `credentials` in place of the field names in a refusal of the kind; for an entry that wrote nothing for a key that it needs, `missing` names that key too. Both know the refusal of a name that is not one by the property `notAName`, which `checkSecretVariable` of `src/inventory/checks.js` puts on the error, not by its words. `shownRef` is what a text of `start` calls a value: an old name as it is, else `credentials.KEY (SOURCE)`, `SOURCE` being `secret NAME`, `env NAME`, `bash` or `file`. `refs` maps each reference to its source and to the key that asked, by the name of the entry; `files` holds the paths of the `file` sources; `keep` and `warnings` hold the warnings for the old fields. No text repeats a value that was written where a source belongs. `oneSourceEach` refuses one source for the two parts of one login (`user` and `password` or `token`, `uri` and `user` or `password`), in every kind, naming the two keys and what they share; also an old field beside `credentials` that names the variable of the other part (`partOf`). Two old fields keep the rules of their kind.
 
 ```mermaid
 flowchart TD
@@ -21372,9 +21372,9 @@ flowchart TD
     P2 --> P3{"npx, bunx, uvx, pipx, docker, podman, nerdctl, finch or go?"}
     P3 -->|"yes"| P4["the check of that runner on the other words"]
     P3 -->|"no"| P5{"npm, pnpm, pnpx, yarn, bun, uv, deno, dnx, pixi, mise or corepack?"}
-    P5 -->|"yes"| E1["PROBLEM: PROGRAM is not accepted, it can download and run a package unseen, use X"]
+    P5 -->|"yes"| E1["PROBLEM: PROGRAM is refused, it can download and run a package unseen, use X"]
     P5 -->|"no"| P7{"a Python, and pythonModule finds -m pipx or -m uv before its script?"}
-    P7 -->|"yes"| E4["PROBLEM: PYTHON -m MODULE is not accepted, use pipx run or uvx"]
+    P7 -->|"yes"| E4["PROBLEM: PYTHON -m MODULE is refused, use pipx run or uvx"]
     P7 -->|"no"| P6["OK null: the owner's own program"]
     R1["readOptions of the words, the table and the runner"] --> R2{"for each word: --?"}
     R2 -->|"yes"| R3["the options end, the next word is the positional"]

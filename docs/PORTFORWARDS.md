@@ -93,7 +93,7 @@ Each field has the same rules and the same refusal texts as on a target.
 <details>
 <summary>The refusal text</summary>
 
-Both ways: `portforwards.ssh "orders": give one way, not both: either "target", the name of an ssh target of this file, or a new server: "host", with optional "identityFile", "options" and "jumps"`. Neither way gives `needed:` and the same words.
+Both ways: `portforwards.ssh "orders": give one way, not both: either "target", the name of an ssh target of this file, or a new server: "host", with optional "credentials", "options" and "jumps"`. Neither way gives `needs` in place of `give one way, not both:`, with the same words after it.
 
 </details>
 

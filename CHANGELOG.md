@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Refusals of a wrong value in an inventory are reworded;** exit codes, streams, every JSON field and code and what the agent receives are not.
-  - `must not` replaces `may not`, `needs` replaces `is needed` and `needed:`, `is refused` replaces `is not allowed` and `is not accepted`, and `field` replaces `key`.
+  - `must not` replaces `may not`, `needs` replaces `is needed` and `needed:`, and `field` replaces `key`.
+  - `is refused` replaces `is not allowed` for a `~` in an ssh jump, and `is not accepted` for a program of an MCP server that could run a package which is not pinned.
   - What you typed stands in quotes: an ssh setting, a path listed twice, the name of a port forward.
   - `;` stands between a reason and its fix.
   - An ssh jump with a word after the server now says `the server must be the last word; the command comes from the allowlist`.

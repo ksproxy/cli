@@ -249,7 +249,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of the rules of an inventory; the reasons of a secret source and of the store. The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of the rules of an inventory; the reasons of a secret source and of the store. Nor are six texts that reach a refusal as its `{problem}`, so they are written where they are made: in `src/kinds/ssh/init.js`, that `init` is not a list of commands, that an entry is not a command and that a later entry may not open a shell or change the user; and in `readOptions` of `src/kinds/mcp/pin.js`, the three about an option of a runner (refused, without its value, or unknown). The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.
@@ -307,7 +307,8 @@ Also the `denied` count in the summary of a session.
 | `at the end`, `ends with a space`, `end of input`, `line end` and their like | they name a place in a text, a line, a path or a stream |
 | `takes no ending`, `an ending is written`, `ending +key`, `ending of a rule` and their like | the part of a rule after its words |
 | `kind: Config`, the `"config"` command, `auth-provider.config` | a word or a path of kubectl, as written |
-| `no client configuration`, `cluster settings`, `ssh settings` and their like | what a client, a cluster or ssh keeps as its own |
+| `no client configuration`, `cluster settings` and their like | what a client or a cluster keeps as its own |
+| `ssh settings`, in two entries of `src/texts/values.js` | what ssh takes after `-o`; only the whole text of the entry is left out |
 | `ksproxy configuration folder` | the folder of ksproxy that holds the inventory |
 | `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
 | `blocking command`, alone | what redis calls a command that waits for data |
