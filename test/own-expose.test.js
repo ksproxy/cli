@@ -46,7 +46,7 @@ test('a word that is no kind of the project is named once the project is loaded'
   assert.equal(exposeProblem(entriesOf('default/dns'), inventories()), problem);
   assert.equal(unknownKind(entriesOf('default', 'default/dns'), inventories()), problem);
   assert.equal(unknownKind(entriesOf('default', 'default/shop', 'nope/dns'), inventories()), null);
-  assert.equal(exposeProblem(entriesOf('default/shop/x'), inventories()), 'default/shop/x: project "default" has no shop target x');
+  assert.equal(exposeProblem(entriesOf('default/shop/x'), inventories()), 'default/shop/x: project "default" has no shop target "x"');
 });
 
 test('expose gives such a word to the usage, and without one says it and gives 2', async () => {

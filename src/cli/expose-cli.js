@@ -23,7 +23,7 @@ import { sayText } from '../texts/say.js';
 
 // ksproxy expose: it serves targets of the running starts to the network (src/server/listen.js). It opens no target and asks
 // for no password: as ksproxy mcp, it hands each call to the session that runs, and it takes the calls from the
-// network. Its own texts are here, in one place.
+// network. TEXTS holds what a run says; the words come from src/texts/cli.js.
 
 export const TEXTS = Object.freeze({
   needsListen: sayText('exposeNeedsListen'),

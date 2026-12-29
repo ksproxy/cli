@@ -145,13 +145,20 @@ test('each entry of the list of expose that cannot be served', async () => {
   for (const [word, code, line] of [
     ['default/nope', 2, 'default/nope: unknown kind: "nope"'],
     ['default/redis', 1, 'default/redis: project "default" has no redis target'],
-    ['default/ssh/web2', 1, 'default/ssh/web2: project "default" has no ssh target web2'],
+    ['default/ssh/web2', 1, 'default/ssh/web2: project "default" has no ssh target "web2"'],
     ['other', 1, 'other: project "other" not found'],
     ['a/b/c/d', 2, 'a/b/c/d: write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME'],
-    [',', 2, ': write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME'],
+    [',', 2, '"": write PROJECT, PROJECT/KIND or PROJECT/KIND/NAME'],
   ]) {
     const [exit, said] = first(await run(['expose', word, ...listen], env));
-    if (word !== ',') assert.deepEqual([exit, said], [code, line], word);
+    assert.deepEqual([exit, said], [code, line], word);
+  }
+});
+
+test('a flag of a file without its value says that it needs a file', async () => {
+  const { env } = setup();
+  for (const flag of ['--tls-cert', '--tls-key']) {
+    assert.deepEqual(first(await run(['expose', '--all', flag], env)), [2, `${flag} needs a file`], flag);
   }
 });
 

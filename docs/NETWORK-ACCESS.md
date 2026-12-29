@@ -108,7 +108,7 @@ Every entry starts with a project. `default` is the default project.
 
 A name that matches nothing is an error, and nothing is served:
 
-- `default/ssh/dve: project "default" has no ssh target dve`
+- `default/ssh/dve: project "default" has no ssh target "dve"`
 - `prod: project "prod" not found`
 - `default/shh/dev: unknown kind: "shh"`
 - With the flags of `start`, the text of `start`: `unknown ssh target "dve"; known ssh targets: dev, web1`

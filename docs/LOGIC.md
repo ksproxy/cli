@@ -3589,7 +3589,7 @@ Parses the command line and runs one command (`main`), and turns its result into
 
 ### main
 
-`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start/screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return. The `beforeOpen` that it gives the screen puts the font of the icons into place with `installIcons` of `src/start/screen/install-icons.js` (the platform is `host.platform`, else that of the process) and, when that wrote a file, says `installed the font for the icons: PATH` on standard error. So a start that ends before the screen opens writes no font.
+`start --interactive` or `start -i`, only for `start`, sets `options.interactive`; any other command answers `-i` as an unknown option. With `--log-format` it is a usage error, `--interactive cannot be used with --log-format`. Without a terminal on standard input and error, or with `TERM=dumb`, `main` prints `--interactive needs a terminal` (`INTERACTIVE_NEEDS_TERMINAL`) and gives 2. Otherwise it makes the screen with `makeScreen` of `src/start/screen/index.js`, gives it to `start` or `startMany` as `host.screen`, `host.rows` and `host.terminal`, and closes it when they return. The `beforeOpen` that it gives the screen puts the font of the icons into place with `installIcons` of `src/start/screen/install-icons.js` (the platform is `host.platform`, else that of the process) and, when that wrote a file, says `installed the font for the icons: "PATH"` on standard error. So a start that ends before the screen opens writes no font.
 
 ```mermaid
 flowchart TD
@@ -3614,7 +3614,7 @@ flowchart TD
     M6 -->|"log"| M12["parseLogArgs of the arguments left: an error is a usageError, else showLog with the project environment"]
     M6 -->|"mcp"| M16["continues in: main, mcp"]
     M6 -->|"mcp-template"| M17["continues in: main, mcp-template"]
-    M6 -->|"anything else"| U2["usage error: unknown command: NAME, 2"]
+    M6 -->|"anything else"| U2["usage error: unknown command: NAME quoted, 2"]
 ```
 
 ### main, expose
@@ -3700,9 +3700,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     T1["mcp-template with the arguments left, and the project and allProjects of takeProject"] --> T2{"the first word is one of ADD_AGENTS, or json?"}
-    T2 -->|"no word, or another one"| T3["usageError: no agent given, or unknown agent: WORD cleaned, then use claude, codex, gemini, cline or json, 2"]
+    T2 -->|"no word, or another one"| T3["usageError: no agent given, or unknown agent: WORD cleaned and quoted, then use claude, codex, gemini, cline or json, 2"]
     T2 -->|"yes"| T4{"more words?"}
-    T4 -->|"yes"| T5["usageError: unexpected word: WORD cleaned, then use claude, codex, gemini, cline or json, 2"]
+    T4 -->|"yes"| T5["usageError: unexpected word: WORD cleaned and quoted, then use claude, codex, gemini, cline or json, 2"]
     T4 -->|"no"| T6{"which agent?"}
     T6 -->|"claude, codex, gemini or cline"| T7["print the one line of agentCommand with the word, process.execPath, BIN_PATH, the project and everyProject, 0"]
     T6 -->|"json"| T8["print mcpConfig of the same words as JSON with an indent of 2, 0"]
@@ -3775,7 +3775,7 @@ flowchart TD
     P6 -->|"no"| P7{"every name matches PROJECT_RE?"}
     P7 -->|"no"| E3["ERROR: the PROJECT_RULE text, also for an empty name"]
     P7 -->|"yes"| P8{"a name twice?"}
-    P8 -->|"yes"| E5["ERROR: --project names NAME twice"]
+    P8 -->|"yes"| E5["ERROR: --project names NAME quoted, twice"]
     P8 -->|"no"| P9{"env given, and a name is default, and oldDefaultRefusal of env gives a text, see projectsOf:<br/>an old project of that name is still there?"}
     P9 -->|"yes"| E6["ERROR: that text, of the table below, with PATH the place that oldDefaultProject found"]
     P9 -->|"no"| P10["given: the projects are the names in order, default, PROJECT_DEFAULT, as null:<br/>the default inventory, projects/default.json is not used as a project"]
@@ -3783,7 +3783,7 @@ flowchart TD
 
 | Text | Where |
 | --- | --- |
-| `--project default now means inventory.json, but an old project named default is still here (PATH); rename it, for example to default-old, and update its agent configs` | the error of a project named `default` while an old project of that name is still there |
+| `--project default now means inventory.json, but an old project named "default" is still here: "PATH"; rename it, for example to "default-old", and update your agent entries` | the error of a project named `default` while an old project of that name is still there |
 
 ### startUsage
 
@@ -3829,7 +3829,7 @@ flowchart TD
     V1 -->|"no"| P6{"namesFlag of src/start/start.js: the flag of a kind that has one, flaggedKinds, or for start only --portforward, alone or with an equals sign and value? A kind without a flag gives no option"}
     P6 -->|"no"| PW{"the command is doctor, and the word does not start with a dash?"}
     PW -->|"yes"| PX["a target name: append it to the names"]
-    PW -->|"no"| E1["ERROR: unknown option for COMMAND: ARG, the command being start or doctor"]
+    PW -->|"no"| E1["ERROR: unknown option for COMMAND: ARG quoted, the command being start or doctor"]
     P6 -->|"yes"| P7{"a value after an equals sign, even an empty one, else a next argument, which is consumed?"}
     P7 -->|"yes"| P9["split the value on commas, trim, drop empty names"]
     P7 -->|"no"| E2["ERROR: FLAG needs a comma-separated list of names"]
@@ -3841,7 +3841,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     V1["--extra-ca-file or --log-format, VALUE_FLAG"] --> V0{"--log-format, and the command is doctor?"}
-    V0 -->|"yes"| E6["ERROR: unknown option for doctor: ARG, before any value is read"]
+    V0 -->|"yes"| E6["ERROR: unknown option for doctor: ARG quoted, before any value is read"]
     V0 -->|"no"| V2["the value: after the equals sign, else the next argument, which is consumed"]
     V2 --> V3{"no value, or an empty one?"}
     V3 -->|"yes"| E3["ERROR: FLAG needs what VALUE_NEEDS names: --extra-ca-file needs a path,<br/>--log-format needs a pattern or json"]
@@ -3872,7 +3872,7 @@ flowchart TD
     C4 -->|"no"| P12["OK: options, one list per kind flag that was given and null for the others, all, verbose, and logFormat when given.<br/>Apart from them: names, empty for start,<br/>and extraCaFiles, the entries of --extra-ca-file in order, empty when not given"]
 ```
 
-The exact texts behind the last two errors: `--ssh names targets of one project; use it with a single --project`, with the flag that was given, and `target names belong to one project; use them with a single --project`. Every error here is a usage error: the message, then the usage on stderr, exit 2. For `start` a plain word is refused as before (`unknown option for start: WORD`); for `doctor` it is a target name, and an unknown option reads `unknown option for doctor: ARG`. A kind without a flag puts nothing into the options and nothing into the pattern of the kind flags, so `--undefined` and `--KEY` of such a kind are unknown options; its targets are chosen with the picker or `--all`, and in `doctor` by their names. `--portforward`, `FORWARD_KEY`, is read by `start` as the kind flags are, into `options.portforward`, and named by the error of several projects after them: `--portforward names targets of one project; use it with a single --project`. `doctor` checks no port of the owner, so for it the flag is an unknown option: `unknown option for doctor: --portforward`.
+The exact texts behind the last two errors: `--ssh names targets of one project; use it with a single --project`, with the flag that was given, and `target names belong to one project; use them with a single --project`. Every error here is a usage error: the message, then the usage on stderr, exit 2. For `start` a plain word is refused as before (`unknown option for start: "WORD"`); for `doctor` it is a target name, and an unknown option reads `unknown option for doctor: "ARG"`. A kind without a flag puts nothing into the options and nothing into the pattern of the kind flags, so `--undefined` and `--KEY` of such a kind are unknown options; its targets are chosen with the picker or `--all`, and in `doctor` by their names. `--portforward`, `FORWARD_KEY`, is read by `start` as the kind flags are, into `options.portforward`, and named by the error of several projects after them: `--portforward names targets of one project; use it with a single --project`. `doctor` checks no port of the owner, so for it the flag is an unknown option: `unknown option for doctor: "--portforward"`.
 
 ### parseLogArgs and showLog
 
@@ -3896,7 +3896,7 @@ flowchart TD
     A10 -->|"yes"| A11{"setLogFormat of the value: given twice, or parseLogFormat gives an error?"}
     A11 -->|"yes"| E5["ERROR: --log-format given twice, or the text of parseLogFormat"]
     A11 -->|"no"| A12["logFormat"]
-    A2 -->|"anything else"| E2["ERROR: unknown option for log: ARG"]
+    A2 -->|"anything else"| E2["ERROR: unknown option for log: ARG quoted"]
     A3 --> A7{"all read: json true from --json and a format too?"}
     A4 --> A7
     A6 --> A7
@@ -3950,7 +3950,7 @@ flowchart TD
     K2 -->|"no word"| K5["tokenState, in src/server/token.js"]
     K4 --> K6{"unreadable?"}
     K5 --> K6
-    K6 -->|"yes"| K7["print on stderr: cannot read FILE: no request is let in while it cannot be read, run expose with --new-token to replace it, 1"]
+    K6 -->|"yes"| K7["print on stderr: cannot read FILE quoted: no request is let in while it cannot be read, run expose with --new-token to replace it, 1"]
     K6 -->|"no"| K8{"which?"}
     K8 -->|"revoked"| K9["OK: print the token is revoked and NEW_TOKEN_HINT, 0"]
     K8 -->|"already"| K10["OK: print the token was already revoked and NEW_TOKEN_HINT, 0, the first date stays"]
@@ -3959,7 +3959,7 @@ flowchart TD
     K8 -->|"ok, revoked or expired"| K13["OK: print the lines of tokenLines, 0, never the token"]
 ```
 
-In the real texts a semicolon stands where the diagram has a comma before a new part: `usage: ksproxy token [revoke]; the token serves every project, so it takes no --project`, `cannot read FILE: no request is let in while it cannot be read; run expose with --new-token to replace it`, and `the token is revoked; ` followed by `NEW_TOKEN_HINT`, which reads `run expose with --new-token to replace it`. Any process of the user can revoke the token, from any terminal; a new one is made by `ksproxy expose`.
+In the real texts a semicolon stands where the diagram has a comma before a new part: `usage: ksproxy token [revoke]; the token serves every project, so it takes no --project`, `cannot read "FILE": no request is let in while it cannot be read; run expose with --new-token to replace it`, and `the token is revoked; ` followed by `NEW_TOKEN_HINT`, which reads `run expose with --new-token to replace it`. Any process of the user can revoke the token, from any terminal; a new one is made by `ksproxy expose`.
 
 ### status
 
@@ -4116,7 +4116,7 @@ flowchart TD
     C5 -->|"no"| CK{"kindByCliName finds KIND in kindsOf of the inventory: the flag of a kind, or the key of a kind without one?"}
     CK -->|"no"| C3
     CK -->|"yes"| C8{"a target of that kind with that name?"}
-    C8 -->|"no"| C9["print unknown KIND target NAME and known: the names joined by comma and space, or none when the kind has no targets, 2"]
+    C8 -->|"no"| C9["print unknown KIND target NAME quoted; known KIND targets: the names joined by comma and space, or none when the kind has no targets, 2"]
     C8 -->|"yes"| W1["targetWarnings of the kind and the target, in the src/inventory/checks.js section: ruleWarnings of the kind when it has it, else allowWarnings of its allow list"]
     W1 --> W2{"a rule at index N has a warning?"}
     W2 -->|"yes"| W3["print on stderr, one line per such rule: WARN KEY 'NAME': allow[N]: the warning, as in start"]
@@ -4710,7 +4710,7 @@ flowchart TD
     X8 -->|"yes"| X9["noKind: TEXT: unknown kind: WORD quoted"]
     X8 -->|"no"| X6{"names: one of targetsOf the inventory is of its kind and has its name?"}
     X6 -->|"yes"| X2
-    X6 -->|"no"| X7["TEXT: project PROJECT quoted, has no KIND target NAME, less the parts that the entry does not have"]
+    X6 -->|"no"| X7["TEXT: project PROJECT quoted, has no KIND target NAME quoted, less the parts that the entry does not have"]
 ```
 
 A word that could be the name of an own kind is kept by `parseExpose`, which reads no file. `lacksKind` then says whether the project has that kind, and `unknownKind` gives the text of the first entry whose project has not, or null. `targetsOf` gives the targets of an inventory, each with the key of its kind and its name, in the order of `kindsOf` the inventory, its own kinds included. `names` says whether an entry names a target: an entry with no kind names every kind, one with no name every name.
@@ -9525,7 +9525,7 @@ flowchart TD
     F2 -->|"forwardWarnings"| F8["OK: for each entry without localPort that no target uses:<br/>portforwards.KIND NAME: no target uses it and it has no localPort, so it does nothing"]
 ```
 
-`validateInventory` calls `keepForwards` at its end. `forwardCluster` is only for the opener of a cluster (`start` and `doctor`), as the kubeconfig and the tunnel are never shown. `newClusterFiles` goes into `routeKeyFiles` of `src/inventory/inventory.js`, so no local target reaches the files of a new cluster; the files of a new server are those of its route, which `routeKeyFiles` gives too. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARNING: ` and the text, in which NAME is in double quotes: `portforwards.ssh "billing-pg": no target uses it and it has no localPort, so it does nothing`. `ksproxy list` shows the name and the description of each entry (`projectLines` of `src/cli/cli.js`). `usedPorts` of `src/inventory/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` the key and known hosts files of their new servers and the files of their new clusters.
+`validateInventory` calls `keepForwards` at its end. `forwardCluster` is only for the opener of a cluster (`start` and `doctor`), as the kubeconfig and the tunnel are never shown. `newClusterFiles` goes into `routeKeyFiles` of `src/inventory/inventory.js`, so no local target reaches the files of a new cluster; the files of a new server are those of its route, which `routeKeyFiles` gives too. `ksproxy check` prints each warning of `forwardWarnings` after the warnings of the target's rules, as `WARN ` and the text, in which NAME is in double quotes: `portforwards.ssh "billing-pg": no target uses it and it has no localPort, so it does nothing`. `ksproxy list` shows the name and the description of each entry (`projectLines` of `src/cli/cli.js`). `usedPorts` of `src/inventory/projects.js` takes the `localPort` of each entry of the other inventory files, and `otherSecretFiles` the key and known hosts files of their new servers and the files of their new clusters.
 
 ### hideRoute and routeSaid
 
@@ -12972,8 +12972,8 @@ flowchart TD
     L2 -->|"no"| L3{"readTls of the two file names: TLS files given?"}
     L3 -->|"no"| L6["tls null"]
     L3 -->|"yes"| L4{"the cert file, then the key file: readLimitedFile with pipes, see src/inventory/trust.js,<br/>so a process substitution such as a pass command works: can it be read?"}
-    L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
-    L4 -->|"no, another error"| X2["ERROR: --tls-cert: cannot read FILE, or --tls-key: cannot read FILE"]
+    L4 -->|"no, a FileProblem: a folder, a named pipe or a device, at once, or over 4 MiB"| X6["ERROR: --tls-cert: cannot read FILE quoted: is not a regular file, or: is larger than 4 MiB, --tls-key the same"]
+    L4 -->|"no, another error"| X2["ERROR: --tls-cert: cannot read FILE quoted, or --tls-key: cannot read FILE quoted"]
     L4 -->|"yes"| L5["tls: both files as buffers, read once here and kept in memory"]
     L5 --> L10{"createSecureContext of the cert and the key throws?"}
     L10 -->|"yes: not PEM, or a key of another certificate"| X5["ERROR: --tls-cert and --tls-key cannot be used together: MESSAGE"]

@@ -79,7 +79,7 @@ export function exposeProblem(entries, inventories) {
     if (inventory === undefined) return sayText('entryNoProject', { entry: text, project: shown });
     if (lacksKind(entry, inventories)) return noKind(text, kind);
     if (targetsOf(inventory).some((target) => names(entry, target.kind, target.name))) continue;
-    const what = [kind, 'target', name].filter((part) => part !== null).join(' ');
+    const what = [kind, 'target', name === null ? null : `"${name}"`].filter((part) => part !== null).join(' ');
     return sayText('entryNoTarget', { entry: text, project: shown, what });
   }
   return null;

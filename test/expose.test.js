@@ -71,7 +71,7 @@ test('exposeProblem is null when every entry matches a target', () => {
 
 test('exposeProblem names the first entry that matches nothing', () => {
   const problem = (word) => exposeProblem(entriesOf(word), inventories);
-  assert.equal(problem('default/ssh/dve'), 'default/ssh/dve: project "default" has no ssh target dve');
+  assert.equal(problem('default/ssh/dve'), 'default/ssh/dve: project "default" has no ssh target "dve"');
   assert.equal(problem('prod'), 'prod: project "prod" not found');
   assert.equal(problem('prod/ssh/dev'), 'prod/ssh/dev: project "prod" not found');
   assert.equal(problem('staging/local'), 'staging/local: project "staging" has no local target');
