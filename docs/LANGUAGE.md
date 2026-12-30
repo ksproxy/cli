@@ -254,8 +254,13 @@ Not there yet: the words of each kind, its check in `ksproxy doctor` too; the re
 
 - The reasons that a refused call gets too, which a warning or an error of a rule quotes: that a word needs `init` on a target with jumps, what the reader of a command or of a statement says, what the reader of a request says, what the gate of kubernetes says, what `cqlsh` commands are refused for, and that ksproxy sets an option of kafka.
 - The warning of a kubernetes rule that holds a guarded word which no command names.
-- The warning of a header name in `auth`.
-- The twins at run time of two refusals of a value: that a word must not start with a character, on a target with jumps and in a tunnel.
+- What the SQL reader says of a rule with words after `...`: `"..." is only allowed as the last word` (`splitRule` of `src/kinds/engines/sql.js`). It differs from `"..." must be the last word of the rule`, which the other kinds say.
+- The warnings of a rule that names what an MCP server does not list, in `src/kinds/mcp/export.js`: `the MCP server does not list the tool X` and `the tool X declares no argument Y`.
+- `init: a target with init needs a list of rules, not "any"`, in `src/kinds/ssh/index.js`.
+
+Nor is the warning of a header name in `auth` there.
+
+Nor are the twins at run time of two refusals of a value: that a word must not start with a character, on a target with jumps and in a tunnel.
 
 The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
@@ -263,7 +268,7 @@ The code of a listed file prints one with `sayText(name, values)` and writes no 
 - There is no optional part: write two entries.
 - A line of the table above that is never changed stands in `FIXED_TEXTS` or `INVENTORY_FIXED`; the others in the list of their surface.
 
-`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS` and `CLI_LABELS`), a full stop at its end or a backtick. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
+`test/texts.test.js` fails when a listed file writes a text of its own, when an entry is not used, and when an entry has a capital first letter (but in `SCREEN_LABELS` and `CLI_LABELS`), a full stop at its end or a backtick. Two forms pass: a first word `Node.js`, a name that is written with a capital, and an end in `...`, the dots of a rule. Of the help it checks only the holes. It does not see a text of one word: an entry of one word is for a reviewer to check.
 
 ## How the test holds this
 
