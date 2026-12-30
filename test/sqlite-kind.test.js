@@ -705,8 +705,8 @@ test('doctor on this machine: select 1 through the program open found', async ()
     [{ stderr: 'Error: unable to open database "/srv/x.db": unable to open database file\n', code: 1 }, 'Error: unable to open database "/srv/x.db": unable to open database file'],
     [{ stderr: 'Parse error near line 1: file is not a database (26)\n\u001b[1mmore\n', code: 1 }, 'Parse error near line 1: file is not a database (26)'],
     [{ code: 3 }, 'sqlite3 exited with code 3'],
-    [{ stdout: '2\n' }, 'sqlite3 gave an answer that was not as expected'],
-    [{ stdout: '' }, 'sqlite3 gave an answer that was not as expected'],
+    [{ stdout: '2\n' }, 'sqlite3 printed output that was not as expected'],
+    [{ stdout: '' }, 'sqlite3 printed output that was not as expected'],
   ]) {
     w.reply({ run: { stdout: '', ...run } });
     assert.deepEqual(await sqlite.doctor(local(w), ctx()), { ok: false, detail }, detail);

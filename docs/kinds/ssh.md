@@ -300,7 +300,7 @@ To refuse a word wherever it stands, write `regex(.*WORD.*)`, for example `regex
 
 ### Warnings of `ksproxy start` and `ksproxy check`
 
-A block rule that never blocks, or a rule that allows nothing, gets a warning. The agent's notes hold `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`; `list_targets` gives `block`, and the session file records it, so the proxy decides with the same list. The texts are in [RULES.md](../RULES.md#block-rules). On ssh, a word rule with a control character in a word never blocks (`block[N]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`), and a `regex(...)` rule that starts or ends with a space, writes two spaces in a row, a tab or a line break surely never matches.
+A block rule that never blocks, or a rule that allows nothing, gets a warning. The agent's notes hold `- Block rules: RULE; RULE (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`; `list_targets` gives `block`, and the session file records it, so the proxy decides with the same list. The texts are in [RULES.md](../RULES.md#block-rules). On ssh, a word rule with a control character in a word never blocks (`block[N]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`), and a `regex(...)` rule that starts or ends with a space, writes two spaces in a row, a tab or a line break surely never matches.
 
 </details>
 

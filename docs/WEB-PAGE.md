@@ -501,7 +501,7 @@ For a line, `verdict` and `ruleAt` are the line's, and the marks come only when 
 <details>
 <summary>The fixed texts of `reason`, the roles of `marks` and the values of `why`</summary>
 
-`reason` is exactly one of: the kind's own text of the refusal; `goes to the reviewer` for `reviewer`; `the check could not be made` when the decision failed; `refused: the reason names a setting of this target, so it is not shown here` when the text holds a value of the target that the page never shows.
+`reason` is exactly one of: the kind's own text of the refusal; `goes to the reviewer` for `reviewer`; `the check could not be made` when the decision failed; `refused: the reason names a field of this target, so it is not shown here` when the text holds a value of the target that the page never shows.
 
 `role` of a mark is `match` (a word the rule names), `wild` (taken by `*`, `...` or a pattern), `group` (a group of a regex rule, `g` its number), `block` (matched by the block rule) or `refuse` (the word or character refused).
 
@@ -553,7 +553,7 @@ A failure is `{"ok":false,"code","error"}` with a fixed text, for example `{"ok"
 </details>
 
 > [!IMPORTANT]
-> No answer holds a host, port, user, database, URL, folder, program, tunnel, jump, a value of the environment or the text of an error. A `reason` that holds a value of the target that the page never shows is replaced by `refused: the reason names a setting of this target, so it is not shown here`.
+> No answer holds a host, port, user, database, URL, folder, program, tunnel, jump, a value of the environment or the text of an error. A `reason` that holds a value of the target that the page never shows is replaced by `refused: the reason names a field of this target, so it is not shown here`.
 
 ### Between the page and `start`
 

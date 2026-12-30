@@ -295,7 +295,7 @@ test('tar options that only share a prefix with a refused option are not refused
   for (const command of ['tar -czf docs/a.tgz docs/sub', 'tar czf docs/a.tgz docs/sub', 'tar -tf docs/a.tgz -- docs/sub']) allowed(command);
 });
 
-test('tar, cpio and pax refuse every argument that holds ":", which "they" can read as a remote archive', () => {
+test('tar, cpio and pax refuse every argument that holds ":", which they can read as a remote archive', () => {
   const d = refused('tar -cf web1.example.com:docs/a.tar docs', 'remote archive');
   assert.equal(d.reason, 'the argument "web1.example.com:docs/a.tar" holds ":", which "tar" can read as a remote archive (HOST:FILE): no rule of this target names it');
   for (const command of [

@@ -2803,16 +2803,16 @@ input: "CONFIG GET requirepass"
   reason: CONFIG GET requirepass is refused here: a pattern or a name that holds pass, auth or masteruser can return credentials, and no rule of this target names it
   short: config pattern or credential refused
 input: "CONFIG"
-  reason: CONFIG without a subcommand is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough, and no rule of this target names it
+  reason: CONFIG without a subcommand is refused here: of CONFIG, any rule that matches is enough only for CONFIG GET, and no rule of this target names it
   short: subcommand refused
 input: "CONFIG SET a b"
-  reason: CONFIG SET is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough, and no rule of this target names it
+  reason: CONFIG SET is refused here: of CONFIG, any rule that matches is enough only for CONFIG GET, and no rule of this target names it
   short: subcommand refused
 input: "CLIENT KILL x"
-  reason: CLIENT KILL is refused here: of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand; any rule that matches one of them is enough, and no rule of this target names it
+  reason: CLIENT KILL is refused here: of CLIENT, any rule that matches is enough only for CLIENT INFO, CLIENT ID and CLIENT GETNAME, and no rule of this target names it
   short: subcommand refused
 input: "ACL SETUSER x"
-  reason: ACL SETUSER is refused here: of ACL only ACL WHOAMI needs no rule that names the subcommand; any rule that matches ACL WHOAMI is enough, and no rule of this target names it
+  reason: ACL SETUSER is refused here: of ACL, any rule that matches is enough only for ACL WHOAMI, and no rule of this target names it
   short: subcommand refused
 input: "XREAD BLOCK 0 STREAMS s 0"
   reason: XREAD with BLOCK is refused here: it waits for data or never returns, and no rule of this target names it
@@ -2821,7 +2821,7 @@ input: "XREADGROUP GROUP g c BLOCK 0 STREAMS s >"
   reason: XREADGROUP with BLOCK is refused here: it waits for data or never returns, and no rule of this target names it
   short: blocking command
 input: "CLUSTER RESET"
-  reason: CLUSTER RESET is refused here: of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand; any rule that matches one of them is enough, and no rule of this target names it
+  reason: CLUSTER RESET is refused here: of CLUSTER, any rule that matches is enough only for CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID, and no rule of this target names it
   short: subcommand refused
 input: "SCRIPT LOAD x"
   reason: SCRIPT is refused here: it runs code on the server, and no rule of this target names it
@@ -3374,7 +3374,7 @@ input: "describe t"
   reason: "describe" does not start a statement that sqlplus sends to the database
   short: client command
 input: "select '<"a" x 4100>' from dual"
-  reason: an oracle statement is at most 4000 bytes with its ";", and this one is 4120: sqlplus cannot read a longer line
+  reason: an Oracle statement is at most 4000 bytes with its ";", and this one is 4120: sqlplus cannot read a longer line
   short: statement too long
 -- target: the database reads a character as a quote
 input: "select 'a’b' from dual"

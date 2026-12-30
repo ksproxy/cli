@@ -346,7 +346,7 @@ mcp   UP       cloudflare  1 of 12 tools
 <summary>Logins: more cases and the exact texts</summary>
 
 - **When a login ends** (renewal refused, no long token to renew with, or `401` again after a renewal), ksproxy renews nothing more and sends nothing to that server for the target. The call answers `the target "TARGET" is not available: the user must renew its login`, later calls are refused at once, and one `DOWN` line says `the login expired or was revoked; log in again`. ksproxy opens no browser by itself while `start` runs. To log in again: `ksproxy reconnect TARGET` ([After a reconnect](#after-a-reconnect)).
-- **Permissions.** On `403` with `insufficient_scope`, the call answers `the login does not allow this: the server asks for SCOPES; add them to "scopes" and start again`. A `403` never opens the browser: you choose what ksproxy asks for.
+- **Permissions.** On `403` with `insufficient_scope`, the call answers `the login does not allow this: the server asks for SCOPES; ask the user to add them to "scopes" and run ksproxy start again`. A `403` never opens the browser: you choose what ksproxy asks for.
 - **One login for each target.** It belongs to the project, the target name and its `url`: two targets with the same `url` are two logins (two accounts); a changed `url` makes a new login.
 - **Without a terminal,** a target with a remembered login opens; one without is skipped with `not logged in; run ksproxy start in a terminal once, or ksproxy reconnect for this target while the session runs`.
 - **`ksproxy doctor`** uses the remembered login, renews it when it is about to end, never opens a browser and asks no question of the login (the passphrase of the store may still be asked). Without a login it reports `FAIL` with that same text.
@@ -428,7 +428,7 @@ A block rule matches when the tool is its tool and every argument it names match
 - **Other types and patterns.** A text read as a number (`"5"` for `5`), a number for its text, `true` and `false` as `1` and `0` all count as the same value. A `regex(...)` value that takes longer than 100 ms, or a value longer than 1,000 characters, counts as matching.
 - **Pinned arguments.** The block list is checked with the pinned values put over the call's own.
 - **Order.** Shape of the call, then the block list, then a pinned argument given another value, then `allow`.
-- **The agent** reads `- Blocked tools: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)` under the allowed tools, and `list_targets` gives `block` when the list is not empty. Without `block`, or with `[]`, every decision, warning, tool list and note for the agent is as before.
+- **The agent** reads `- Block rules: RULE; RULE (a call that matches one is refused whatever is allowed, and is never sent to a reviewer)` under the allowed tools, and `list_targets` gives `block` when the list is not empty. Without `block`, or with `[]`, every decision, warning, tool list and note for the agent is as before.
 
 <details>
 <summary>Exact matching rules, errors, warnings and refusal texts</summary>

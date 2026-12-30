@@ -235,7 +235,7 @@ function checkVerdict(result, signal) {
   if (result.exitCode !== 0) return { ok: false, detail: failureText(result, 'sqlite3') };
   return result.stdout.trim() === '1'
     ? { ok: true, detail: 'select 1 answered' }
-    : { ok: false, detail: 'sqlite3 gave an answer that was not as expected' };
+    : { ok: false, detail: sayText('programUnexpected', { name: 'sqlite3' }) };
 }
 
 // The word that makes a statement write, or undefined: its first word when writesData says it writes, else a call of

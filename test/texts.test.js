@@ -179,8 +179,8 @@ test('every InventoryError that src/ throws gets its words from sayText', () => 
   assert.deepEqual(found, []);
 });
 
-test('no text of a value or of a rule says "may not" or "unknown key"', () => {
-  for (const [name, text] of Object.entries({ ...VALUE_TEXTS, ...RULE_TEXTS })) assert.doesNotMatch(text, /\bmay not\b|\bunknown key\b/, name);
+test('no text of a value, of a rule or of a reason says "may not" or "unknown key"', () => {
+  for (const [name, text] of Object.entries({ ...VALUE_TEXTS, ...RULE_TEXTS, ...SHARED_TEXTS, ...REASON_TEXTS, ...KIND_TEXTS, ...SERVICE_TEXTS })) assert.doesNotMatch(text, /\bmay not\b|\bunknown key\b/, name);
 });
 
 // What the word test cannot see, on the list alone.

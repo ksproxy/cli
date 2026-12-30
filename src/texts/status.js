@@ -52,11 +52,11 @@ export const STATUS_TEXTS = Object.freeze({
   program: '{name} (pid {pid})',
   programsStopped: 'stopped {n} {n|program|programs} that an earlier session left: {programs}',
   helperMayRun: 'WARN a helper of an earlier session may still be running: {programs}',
-  // The web page.
   // A status word in front of a reason that another part gives, and the answer of a reconnect about one line of a target.
   statusWarnWhy: 'WARN {why}',
   statusSkippedWhy: 'SKIPPED {why}',
   statusWarnOfTarget: '{kind} {name} WARN {why}',
+  // The web page.
   webStopped: 'WARN the web page stopped',
   // Why the web page did not start (the {why} of webFailed), from src/web/process.js.
   pageNoSwitch: 'this Node has no permission switch',

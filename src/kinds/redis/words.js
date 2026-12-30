@@ -167,7 +167,7 @@ export function fixedRefusal(words, named = []) {
     if (sub !== null && only.includes(sub)) return null;
     if (named[0] === true && (sub === null || named[1] === true)) return null;
     const allowed = only.map((s) => `${name} ${s}`);
-    return closed(sub === null ? `${name} without a subcommand` : `${name} ${sub}`, allowed.length === 1 ? sayText('svcRedisSubcommand', { name, only: allowed[0] }) : sayText('svcRedisSubcommands', { name, list: listOf(allowed) }), sayText('svcSubcommandRefused'));
+    return closed(sub === null ? `${name} without a subcommand` : `${name} ${sub}`, sayText('svcRedisSubcommands', { name, list: listOf(allowed) }), sayText('svcSubcommandRefused'));
   }
   if (BLOCKING_READS.includes(name)) {
     const blocks = words.flatMap((word, i) => (asciiUpper(word) === 'BLOCK' ? [i] : []));

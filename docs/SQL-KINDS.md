@@ -87,13 +87,13 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 | Kind | Text |
 |---|---|
 | `postgres` | `a number that touches a word is refused: "1union": write a space after the number, or, when it is a name, quote it with "..."` |
-| `mysql` | `a number that touches a word is not allowed (2fa_codes): write a space after the number, or, when it is a name, quote it with backticks` |
+| `mysql` | `a number that touches a word is refused: "2fa_codes"; write a space after the number, or, when it is a name, quote it with backticks` |
 | `sqlite` | `a number that touches a word is refused: "1union": write a space after the number, or, when it is a name, quote it with "...", backticks or [...]` |
 
 - **Rules.** A word rule with such a number or name is an inventory error with the same text, after `allow[N]: ` or `block[N]: `.
 - **`regex(...)` rules.** They get no error. A pattern that writes such a name without quotes matches only when it also lets the quotes through.
 - **Block rules.** One of that kind gets a [warning](#block-rules).
-- **Comments.** The comment texts name the kind (`a comment is refused in a mysql statement`). `mysql` also refuses `#` and `/*! ... */`, with `a comment is not allowed; mysql runs the text of a /*! comment as SQL`.
+- **Comments.** The comment texts name the kind (`a comment is refused in a mysql statement`). `mysql` also refuses `#` and `/*! ... */`, with `a comment is refused: mysql runs the text of a /*! comment as SQL`.
 - **Backslash in a string.** `postgres`: `a backslash inside a quoted text is refused: postgres reads it as an escape when standard_conforming_strings is off`. `mysql`: `a backslash inside a quoted text is refused: mysql reads it as an escape`. `sqlite`: `a backslash inside a quoted text is refused: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`.
 
 </details>
@@ -116,7 +116,7 @@ The reader also knows the dialects below. `cql` is that of the [cassandra kind](
 - **Example, `oracle`.** `SELECT Name FROM Users@other WHERE id = 1` becomes the words `select name from users @ other where id = 1`.
 - **Numbers.** No letter, digit or other sign of a name may touch a number: `2024_sales` needs quotes.
 - **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
-- **One line.** A statement is one line, inside a quoted text too. The refusal is `a CQL statement is one line: write it without a line break` (`a T-SQL statement` or `an oracle statement` for the others).
+- **One line.** A statement is one line, inside a quoted text too. The refusal is `a CQL statement is one line: write it without a line break` (`a T-SQL statement` or `an Oracle statement` for the others).
 - **Length, `oracle`.** `sqlplus` drops or cuts a long line, so a statement with its `;` may have at most 4000 bytes.
 - **Batches, `cql`.** Write a batch without `;` inside, up to `APPLY BATCH`. The refusal is `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
 - **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is refused: the server may read the sign and the first digits as one number; write a space between them`.

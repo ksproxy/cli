@@ -255,6 +255,8 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
+Three texts that still fail the word test are in `test/language-known.json`: the long line of the agent guide of kafka about its options (`has no such option`), the short reason `config pattern or credential refused` of a redis target, and a comment of the shell script in `src/kinds/ssh/askpass.js`.
+
 Not in a list: the long texts that the agent reads, which are the agent guide and the tool descriptions and stay where they are made; a message of a kind, an engine, a rule or the server whose words did not change when its file was reworded; the errors of a mistake of the code itself; `a program name`, which fills a hole of a kubeconfig text in `src/secrets/secret-file.js`; and the words still written in `src/secrets/credentials.js`, such as `the tunnel of ` and the `write …` forms of an old field. A file with such a text is not in `SURFACE`, so only the word test reads it.
 
 The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.

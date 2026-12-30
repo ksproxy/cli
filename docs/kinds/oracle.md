@@ -170,7 +170,7 @@ ksproxy check oracle erp-db "select serial# from v$session"
 <summary>The refusal texts</summary>
 
 - **Another first word:** `"WORD" does not start a statement that sqlplus sends to the database` (`client command` in the log).
-- **A long statement:** `an oracle statement is at most 4000 bytes with its ";", and this one is N: sqlplus cannot read a longer line` (`statement too long`).
+- **A long statement:** `an Oracle statement is at most 4000 bytes with its ";", and this one is N: sqlplus cannot read a longer line` (`statement too long`).
 
 </details>
 

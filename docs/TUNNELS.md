@@ -1,6 +1,6 @@
 # A service behind a server
 
-Reach a database, a cache or a web service that only a server of yours can reach, with the `tunnel` field on its target. This page lists every rule and every limit.
+Reach a database, a cache or an HTTP API that only a server of yours can reach, with the `tunnel` field on its target. This page lists every rule and every limit.
 
 **Contents**
 
@@ -221,7 +221,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 
 - **A connection is closed** when the ones that were running when it was made have ended, also when later calls still run.
 - **Not in the checked list.** These ports are not in the list of ports that ksproxy checks across inventory files. The kubernetes `proxyPort` and `tunnel.localPort` are unchanged.
-- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The shared connection stays until the next `ksproxy start`, `doctor` or `portforward`, of any project, which ends every program that the killed run started and says so: `stopped 2 programs that an earlier run left: ssh (pid 4120), node (pid 4133)`. A helper that such a program had started, and that outlived it, is not ended: a `WARN` line names it, but not for what a `kubectl proxy` of an agent started, such as the browser of a login, which is left alone. A list from another computer or container that shares the home folder is left alone too.
+- **After SIGKILL** the port is gone with the process, and the ssh children end when their streams close. The shared connection stays until the next `ksproxy start`, `doctor` or `portforward`, of any project, which ends every program that the killed run started and says so: `stopped 2 programs that an earlier session left: ssh (pid 4120), node (pid 4133)`. A helper that such a program had started, and that outlived it, is not ended: a `WARN` line names it, but not for what a `kubectl proxy` of an agent started, such as the browser of a login, which is left alone. A list from another computer or container that shares the home folder is left alone too.
 
 </details>
 
@@ -328,7 +328,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **The trial** runs before anything of this machine is reached. The audit log entry `target_opening` ends with `, through web1`.
 - **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - **Run limits.** With jumps each run is a full ssh login on every hop after the first server. The time limit and the output limit are those of every kind: the output limit stops the `ssh` of the run. `at most 6 runs may be open at once for one target` and `at most 8 runs and connections with jumps may be open at once over one shared connection`.
-- **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there stopped with exit code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after Ns` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
+- **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there stopped with exit code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after N seconds` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
 - **Trial: program not found.** `sqlite3 was not found on the server` (exit code 127 and a first line of error that names `sqlite3` and says `not found`). Any other code 127, such as `ssh` missing on a jump server or a `sqlite3` that cannot load its libraries, gives its first line.
 - **Trial: version too old.** `-safe needs sqlite3 3.37 or later (found 3.31.1)`
 - **Trial: failed route.** `the route failed: ...`, as for a service.

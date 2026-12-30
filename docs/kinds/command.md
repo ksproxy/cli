@@ -54,7 +54,7 @@ The three rules mean:
 - `summary` allows exactly `summary`.
 - `regex(usage (daily|weekly))` allows `usage daily` and `usage weekly`.
 
-Output of step 2 once the program is installed (else `DENIED: program /usr/local/bin/report is not an executable file`):
+Output of step 2 once the program is installed (else `DENIED: program "/usr/local/bin/report" is not an executable file`):
 
 ```text
 ALLOWED by rule: usage *
@@ -182,7 +182,7 @@ The agent may run `usage disk`, but not `usage secrets`. A command with the lett
   - A word rule that starts with the name of the program, or with its whole `program` value, unless a word rule of `allow` starts with the same word. The words do not hold the program, so the rule sees only a command whose first word is that name, such as `report x` with `allow: ["regex(.*)"]` and `block: ["report ..."]`, and not `usage disk`. The warning reads `block[N]: the first word of this rule is "report", the name of the program: the words of a command come after the program and its fixed arguments, so this rule only sees a command whose first word is "report"`. A program that takes its own name as a word (a rule of `allow` starts with it) gets no warning.
   - The program name written inside a pattern, such as `regex(report .*)`: it sees only a command whose first word is `report`, not the program. It does not see `usage disk`, and it gets no warning.
 - **A rule that allows nothing.** When a block rule matches every command that a rule of `allow` matches, `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] refuses every command it matches`. A `regex(...)` rule is judged only against a rule with the same text: no warning when it is not sure.
-- **The agent is told.** The notes of the target hold one line after the allowed commands: `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`. `list_targets` gives `block` when the list is not empty, and the session file records it, so the proxy decides with the same list.
+- **The agent is told.** The notes of the target hold one line after the allowed commands: `- Block rules: RULE; RULE (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`. `list_targets` gives `block` when the list is not empty, and the session file records it, so the proxy decides with the same list.
 - **One judgement.** `decide` is the only place that judges a command of this kind: a command that a reviewer approves and `ksproxy check` go through it, so no second check is needed.
 
 </details>

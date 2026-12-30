@@ -85,7 +85,7 @@ Run one CQL statement at a time on a Cassandra or ScyllaDB cluster, through Cass
 <summary>The refusal texts</summary>
 
 - `this cqlsh is not the one of Apache Cassandra: its --help has no --disable-history`
-- `could not run PROGRAM --help`
+- `could not run "PROGRAM" --help`
 - `the password starts or ends with a space or holds a line end, which the credentials file of cqlsh cannot hold`
 
 </details>

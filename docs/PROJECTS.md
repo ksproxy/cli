@@ -47,7 +47,7 @@ Use projects when two agents work in two repositories at once and each should be
 
    `<node>` and the path are full paths on your machine. With the program file the line is `claude mcp add ksproxy -- <path to ksproxy> mcp --project shop`. For Codex CLI, Gemini CLI or Cline, use `codex`, `gemini` or `cline` in place of `claude`. For any other agent program, use `ksproxy mcp-template json --project shop` ([AGENTS.md](AGENTS.md)).
 
-- **`mcp --project shop` reads the session of `shop` only.** With no live session, every tool answers `No active session. Ask the user to run` and the command `ksproxy start --project shop`.
+- **`mcp --project shop` reads the session of `shop` only.** With no live session, every tool answers `no session is running; ask the user to run "ksproxy start --project shop" in a terminal`.
 
 <details>
 <summary>Refusals: missing file, wrong kind of file, larger than 4 MiB</summary>

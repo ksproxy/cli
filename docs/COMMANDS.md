@@ -80,9 +80,9 @@ pg    shop-db     OK        user: plain; password: bash, not run (start and doct
 5. **Connect your agent once.** `start` prints the command that gives you the line. For Claude Code, `ksproxy mcp-template claude` prints one line, `claude mcp add ksproxy -- <node> --disable-sigusr1 <path to bin/ksproxy.js> mcp` (with the program file, `claude mcp add ksproxy -- <path to ksproxy> mcp`), that you can copy or pipe to your shell. For Codex CLI, Gemini CLI or Cline, use `codex`, `gemini` or `cline` in place of `claude`. For every other agent, `ksproxy mcp-template json` prints the `mcpServers` JSON ([AGENTS.md](AGENTS.md)).
 6. **Ctrl-C** closes every connection and proxy. The log in `~/.ksproxy/logs/` is kept ([SESSION-AND-LOG.md](SESSION-AND-LOG.md)).
 
-**`--view`.** `ksproxy start --all --view` prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it ends with `start` ([WEB-PAGE.md](WEB-PAGE.md)).
+**`--view`.** `ksproxy start --all --view` prints an address with a key on standard error. Open it on this machine to see your projects, targets, logs as they grow and secrets by name, and to copy the text that connects an agent. The page shows no host and no secret value, and it stops with `start` ([WEB-PAGE.md](WEB-PAGE.md)).
 
-**One session at a time per project.** `start` refuses while one is live. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal.
+**One session at a time per project.** `start` refuses while one is running. To connect one target again while `start` runs, for example after its server was restarted, run `ksproxy reconnect TARGET` in another terminal.
 
 ## The log
 

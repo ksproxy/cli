@@ -292,10 +292,10 @@ test('every fixed refusal, in upper, lower and mixed case, is refused before any
     for (const name of names) check(`${name} x`, short, closedText(name, REASONS[short]));
   }
   const only = {
-    CONFIG: 'of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough',
-    ACL: 'of ACL only ACL WHOAMI needs no rule that names the subcommand; any rule that matches ACL WHOAMI is enough',
-    CLIENT: 'of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand; any rule that matches one of them is enough',
-    CLUSTER: 'of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand; any rule that matches one of them is enough',
+    CONFIG: 'of CONFIG, any rule that matches is enough only for CONFIG GET',
+    ACL: 'of ACL, any rule that matches is enough only for ACL WHOAMI',
+    CLIENT: 'of CLIENT, any rule that matches is enough only for CLIENT INFO, CLIENT ID and CLIENT GETNAME',
+    CLUSTER: 'of CLUSTER, any rule that matches is enough only for CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID',
   };
   for (const command of SUBCOMMAND_REFUSED) {
     const [name, sub] = command.split(' ');
@@ -437,7 +437,7 @@ test('ksproxy check redis judges the words as the tool would', async () => {
   assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: `DENIED: ${closedText('FLUSHALL', 'it changes the whole server or all of its data')}\n`, stderr: '' });
   assert.equal((await check('cache', 'DEL', 'x')).stdout, 'DENIED: not on the allowlist for this target. Allowed: GET *; KEYS \\*\n');
   assert.equal((await check('rev', 'DEL', 'x')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
-  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `DENIED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough')}\n`);
+  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `DENIED: ${closedText('CONFIG SET', 'of CONFIG, any rule that matches is enough only for CONFIG GET')}\n`);
   assert.equal(reviewer.asked.length, 0);
 });
 

@@ -379,7 +379,7 @@ To block a word wherever it stands among the words, write `regex(.*WORD.*)`, as 
 - **`*` on other kinds.** On postgres, mysql, oracle, cassandra, mssql and sqlite `*` is one value, such as `42`, `-1` or a quoted string. On an `mcp` target the value `"*"` is any value. On the http kinds no word starts with `-`.
 - **When it runs.** The command is read into its words first, with the checks of shape and their texts. Then the block list. Then everything else. So a blocked command gets the block text, not another one.
 - **No ending.** On the kinds whose `allow` rules take an ending (`+body`, `+query:NAME`, `+key:NAME`), a block rule with an ending is an error: it blocks the request whatever comes with it.
-- **The agent is told.** `list_targets` gives the `block` list of a target when it is not empty, and the session file records it, so the proxy decides with the same list. The notes for the agent hold `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`.
+- **The agent is told.** `list_targets` gives the `block` list of a target when it is not empty, and the session file records it, so the proxy decides with the same list. The notes for the agent hold `- Block rules: RULE; RULE (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`.
 - **Warnings.** `ksproxy start` and `ksproxy check` warn for a slow block pattern, for a block rule that never blocks or blocks less than it seems, and for an `allow` rule that a block rule makes useless. The texts are in the last fold.
 
 A `regex(...)` block rule sees the command as the reader of its kind gives it:

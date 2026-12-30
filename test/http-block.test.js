@@ -327,7 +327,7 @@ test('the agent is told the block list, and list_targets and the record give it 
     const notes = kind.agentSection(target);
     assert.ok(notes.includes('- Allowed requests: GET /api/x\n- Block rules: DELETE /...; regex(.*secret.*) (a request that matches one is refused whatever is allowed, and is never sent to a reviewer)\n'), notes);
     const bare = one(key, { allow: ['GET /api/x'] });
-    assert.ok(!kind.agentSection(bare).includes('Blocked'));
+    assert.ok(!kind.agentSection(bare).includes('Block rules'));
     assert.equal(kind.agentSection(bare), kind.agentSection({ ...bare, block: undefined }));
     assert.deepEqual(kind.record({ target }, { reviewed: false }).block, ['DELETE /...', 'regex(.*secret.*)']);
     const record = kind.record({ target: bare }, { reviewed: false });

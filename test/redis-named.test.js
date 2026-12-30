@@ -305,7 +305,7 @@ test('the match tells which words a rule names, in capitals for the command name
   assert.equal(named('EVAL x 0', 'regex(eval .*)'), null);
 });
 
-// A stand-in server that answers every command at once, except the the pop commands that wait, to which it never answers; it
+// A stand-in server that answers every command at once, except the pop commands that wait, to which it never answers; it
 // keeps each connection so a test can see that the call closed it.
 let server;
 const connections = [];

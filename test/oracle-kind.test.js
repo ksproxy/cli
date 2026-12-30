@@ -289,7 +289,7 @@ test('a statement over 4000 bytes with its ";" is refused', () => {
   const long = { allow: ['select ...'] };
   assert.equal(refused(text(4000), long), 'allowed');
   assert.equal(refused(`${text(4000)};  `, long), 'allowed');
-  assert.equal(refused(text(4001)), 'statement too long: an oracle statement is at most 4000 bytes with its ";", and this one is 4001: sqlplus cannot read a longer line');
+  assert.equal(refused(text(4001)), 'statement too long: an Oracle statement is at most 4000 bytes with its ";", and this one is 4001: sqlplus cannot read a longer line');
   assert.equal(refused(`select '${'é'.repeat(2000)}' from dual`).startsWith('statement too long: '), true);
 });
 

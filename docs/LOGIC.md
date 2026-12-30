@@ -835,7 +835,7 @@ The texts of the health loop, by kind: `backMessage` for the `UP` line, `downMes
 | `ssh` | `connection is back` | `connection lost` |
 | `kubernetes` | `connection is back` | `the proxy does not answer` |
 | `local` | `folder is back` | `folder not found` |
-| `http`, `command` without `ping`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka`, `cassandra`, `oracle`, `mssql` | `the call service is back` | `the call service is not answering` |
+| `http`, `command` without `ping`, `elasticsearch`, `rabbitmq`, `redis`, `postgres`, `mysql`, `mongodb`, `kafka`, `cassandra`, `oracle`, `mssql` | `the call service is back` | `the call service does not answer` |
 | `command` with `ping` (`upMessage`) | `the ping passed` | the line of the ping |
 | `sqlite` | `select 1 answers again` | `select 1 did not answer` for the state `down`, else the state itself |
 | `mcp` | `the MCP server answers again` | the reason of a refused credential, the end of its server, or the fixed text of the failed health check: `the MCP server did not answer a ping` or `the MCP server did not answer server/discover` (no answer), `the MCP server answered the ping with HTTP N` or `the MCP server answered server/discover with HTTP N` (a status that is not 2xx); a 2026-07-28 server gets `server/discover`, which that version has in place of `ping` |
@@ -1523,7 +1523,7 @@ This diagram shows the section When output is cut, which every AGENT.md has.
 ```mermaid
 flowchart TD
     K1["cutSection of the session and its kinds, kindsOfSession"] --> K2["fixed lines: each stream is cut at DEFAULT_OUTPUT_KIB, 256 KiB, or the limit its target names,<br/>and the answer says so right after the exit code. On ssh, kubernetes and local the line says how much it shows,<br/>and the answer also shows the last END_PART_KIB, 16 KiB, the sizes are close"]
-    K2 --> K7["on every other target: the start of the stream up to the limit, no end part, the line cut at 256 KiB: the rest is not shown,<br/>and a call that did not end on its own loses its last 1 KiB at least, back to the end of a line, the line says its end is not shown,<br/>so make such a call stop on its own"]
+    K2 --> K7["on every other target: the start of the stream up to the limit, no end part, the line cut at 256 KiB: the rest is not shown,<br/>and a call that did not stop on its own loses its last 1 KiB at least, back to the end of a line, the line says its end is not shown,<br/>so make such a call stop on its own"]
     K7 --> K8["narrow the call, the hints only suggest and the rules decide"]
     K8 --> K3{"for each kind of the session in list order: it has a cutHint and the session has a target of it?"}
     K3 -->|"no"| K4["nothing for that kind"]
@@ -1603,7 +1603,7 @@ flowchart TD
     R6 --> R7{"the text starts with exactly the refusal of this call: REFUSED, the word of the kind and the short name?"}
     R7 -->|"no"| R8["the answer as it is, also when the output of a program holds such words: a line comes before it"]
     R7 -->|"yes"| R9["the same text with the full name in that start, and nothing after it changed"]
-    N1["notRunningText of a project"] --> N2["project NAME, its name in double quotes, or the default project, is not running.<br/>Ask the user to run the startCommand of that project, in backticks, in their terminal.<br/>The same for a project that does not exist"]
+    N1["notRunningText of a project"] --> N2["project NAME, its name in double quotes, or the default project, is not running.<br/>Ask the user to run the startCommand of that project, in double quotes, in their terminal.<br/>The same for a project that does not exist"]
 ```
 
 The log entry is written inside `callTool`, or by `ksproxy start`, before the full name is put in, so it keeps the short name.
@@ -1725,7 +1725,7 @@ flowchart TD
     T5 -->|"yes"| R3["REFUSE: empty command"]
     T5 -->|"no"| T6["each token in order"]
     T6 --> T7{"only letters, digits, underscore, at, percent, plus,<br/>equals, colon, comma, dot, slash and dash?"}
-    T7 -->|"no"| R4["REFUSE: character C not allowed,<br/>C is written by describeChar: the first bad character in quotes, or U+XXXX for a control or non-ASCII one"]
+    T7 -->|"no"| R4["REFUSE: character C refused,<br/>C is written by describeChar: the first bad character in quotes, or U+XXXX for a control or non-ASCII one"]
     T7 -->|"yes"| T8{"first token starts with a dash?"}
     T8 -->|"yes"| R5["REFUSE: starts with '-'"]
     T8 -->|"no"| T9["OK: the tokens"]
@@ -1739,10 +1739,10 @@ For a kind whose checks know which words a rule names. `splitCommand` cuts the c
 flowchart TD
     P1["splitCommand of command"] --> P2["commandWords: invalid command, command too long, empty command as in tokenizeSshCommand"]
     P2 --> P3{"a control character anywhere:<br/>U+0000 to U+0008, U+000A to U+001F, U+007F to U+009F?"}
-    P3 -->|"yes"| R1["REFUSE: character U+XXXX not allowed, the first one, by characterRefusal"]
+    P3 -->|"yes"| R1["REFUSE: character U+XXXX refused, the first one, by characterRefusal"]
     P3 -->|"no"| P4["OK: the words, a tab is a separator"]
     Q1["plainWordsRefusal of words and named"] --> Q2{"a word that is not named and is not plain, the first in order?"}
-    Q2 -->|"yes"| R2["the refusal: character C not allowed, its first bad character"]
+    Q2 -->|"yes"| R2["the refusal: character C refused, its first bad character"]
     Q2 -->|"no"| Q3{"the first word is not named and starts with a dash?"}
     Q3 -->|"yes"| R3["the refusal: starts with '-'"]
     Q3 -->|"no"| Q4["null"]
@@ -1778,7 +1778,7 @@ flowchart TD
 | `empty command` | the command has no words |
 | `starts with "-"` | the first word starts with `-` |
 | `control character` | a raw command (allow any) holds a NUL byte or another control character |
-| `character <c> not allowed` | a word holds a character outside the plain set; the text names the character |
+| `character <c> refused` | a word holds a character outside the plain set; the text names the character |
 | `regex rule too slow` | `decide`: no rule matched, and a regex rule ran out of its 100 ms while matching this command |
 
 The short text `regex rule too slow` is exported as `TOO_SLOW_SHORT`, and `ruleTokens` and `MAX_REGEX_INPUT` (1000, the longest command a regex rule is tried on) are exported too: `src/rules/block.js` uses all three.
@@ -2368,7 +2368,7 @@ flowchart TD
     D1["describeBlock of block"] --> D2["the rules joined by a semicolon and a space"]
 ```
 
-`args` are the very words that the kind matches a regex rule on, so that the length test sees what the pattern would see: a kind that tries two forms of one call, such as the http kinds with and without `+body`, calls `blockRefusal` once for each form. A regex rule is tried here, by `matchRule` of the base, never by `match`, as `regex((?s:SOURCE))`, SOURCE its pattern, so that `.` also matches a line break; `dotAll` builds that rule, and the texts always show the rule as the owner wrote it. `match` is the plain matcher of a word rule of the kind, `matchRule` for most kinds: never a matcher that also judges names, flags, a program or an ending. These helpers are for rules that are strings. The mcp kind, whose rules can be objects, does not use `blockRefusal`: `blockedCall` of `src/kinds/mcp/rules.js` builds a refusal of the same form, with the same texts for a rule that matches and for a rule that cannot be tried, but its texts for a slow value and a long value name the argument: the rule took longer than 100 ms on the argument NAME, and the argument NAME, not the command, is longer than 1000 characters.
+`args` are the very words that the kind matches a regex rule on, so that the length test sees what the pattern would see: a kind that tries two forms of one call, such as the http kinds with and without `+body`, calls `blockRefusal` once for each form. A regex rule is tried here, by `matchRule` of the base, never by `match`, as `regex((?s:SOURCE))`, SOURCE its pattern, so that `.` also matches a line break; `dotAll` builds that rule, and the texts always show the rule as the owner wrote it. `match` is the plain matcher of a word rule of the kind, `matchRule` for most kinds: never a matcher that also judges names, flags, a program or an ending. These helpers are for rules that are strings. The mcp kind, whose rules can be objects, does not use `blockRefusal`: `blockedCall` of `src/kinds/mcp/rules.js` builds a refusal of the same form, with the same texts for a rule that matches and for a rule that cannot be tried, but its texts for a slow value and a long value name the argument: the rule timed out after 100 milliseconds on the argument NAME, and the argument NAME, not the command, is longer than 1000 characters.
 
 The refusal is `{ allowed: false, blocked: true, reason, short: 'blocked' }`. It has no `unmatched`, so `reviewRoute` of `src/server/tools.js` never sends it to a reviewer. While marking (`marked` of `src/rules/allowlist.js`), the refusal also has `trace`: by `block`, `at` the index N, and for a rule that matched the marks of `blockMarks`, with what a word rule names from `named(args, rule)`, the fourth argument, `matchNamed` unless the kind passes its own (http: `matchRequestNamed`; SQL: `namedStatementWords`); `blockTrace(N)` is the trace without marks of a rule that counts as matching without a match. With marking off the refusal is as before. A matcher of a kind may give any value that is true for a match.
 
@@ -4426,7 +4426,7 @@ Every line is a line of the log, built by a printer of `src/log/log-format.js` i
 | `extra CAs`, only with extra CA files | the lines of `trustLines` joined by `; `, such as `extra CA: Proxy Root CA, until 2027-05-01 (from "~/certs/proxy-root.pem")`, a certificate that ends within 30 days included | the `TrustError` of `start`, such as `extra CA file "~/certs/proxy-root.pem": could not be read`, and then no target is checked; or, when a certificate has expired, the same lines as OK, its own ending in `, expired`, and the targets are still checked |
 | `leftovers`, only after a killed run | each line of `endLeftovers` (a helper line is a `WARN`, not a failure) and of `reapDoctorFolders`, such as `stopped 1 program that an earlier session left: node (pid 4120)` | none |
 | `targets` | none | the error of `chooseTargets`, `unknown target "NAME"; known targets: ...`, or `nothing chosen` |
-| `sockets` | none | `the socket path is too long ...`: a path of `start`, or one in the temporary folder, the socket of a first server of the service tunnels included; or `the shared connections to X and Y would use the same socket; write one of them in another form` |
+| `sockets` | none | `the socket path is too long ...`: a path of `start`, or one in the temporary folder, the socket of a first server of the service tunnels included; or `the shared connections to "X" and "Y" would use the same socket; write one of them in another form` |
 | `doctor` | none | `stopped: REASON` |
 
 ```mermaid
@@ -4573,7 +4573,7 @@ flowchart TD
     W10 --> W4
 ```
 
-The error of a new cluster is the one of its proxy, such as `the forwards of reports: the login of the cluster was refused or failed`, or `the forwards of reports: its kubeconfig file is not found`. The error of a new server is the one of its shared connection, such as `ssh exited with code 255`, or `identity file not found: <hidden>` for a key file that is not there. A FAIL line makes `doctor` give 1, as for a target.
+The error of a new cluster is the one of its proxy, such as `the forwards of reports: the login of the cluster was refused or failed`, or `the forwards of reports: its kubeconfig file is not found`. The error of a new server is the one of its shared connection, such as `ssh exited with code 255`, or `identity file not found: "<hidden>"` for a key file that is not there. A FAIL line makes `doctor` give 1, as for a target.
 
 ### runCheck, selectionOf and formsOf
 
@@ -5594,7 +5594,7 @@ flowchart TD
     D5 -->|"an error that is not an AllowError"| R6["rethrown: callTool answers internal error: MESSAGE, isError"]
 ```
 
-The block list is tried right after the words exist, also for `"any"` (the raw command is cut on spaces and tabs for it, and is still sent as written), and before `decideNamed` and so before `commandRefusal`: a blocked command gets the block text, also one with a character that is not plain, a word that zsh may rewrite or a word that needs init. The refusals of the target (jumps or init not usable, `"any"` with jumps or init) and of the shape of the command (size, empty, control character, a first word with a dash under `"any"`) come first. A blocked decision has no `unmatched` mark and no argv, so it is never sent to a reviewer. The `try` covers `checkRawSshCommand`, `splitCommand`, `blockRefusal` and `decideNamed`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the refusals made here are `jumps not usable`, `init not usable`, `allowlist is "any"`, `unsafe "=" word` and `needs init`, besides those of `plainWordsRefusal`. The reason of `needs init` reads `a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`. The reasons of the last two read `a target with jumps needs a list of rules, not "any"` or `a target with init needs a list of rules, not "any"`, and `a word may not start with "=" or contain "==" or ":=" on a target with jumps` or `... on a target with init`; a target with both gets the text of jumps. The refusal of an init that is not usable reads `this target's init is not usable; ask the user to restart START`. None of these refusals has the unmatched mark or argv, so a command with a word that is not plain is never sent to a reviewer. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`. The decision never carries `init`: `reviewStep` of `src/server/tools.js` builds a new decision after a reviewer said yes and keeps only `prefix`, so `command` reads `init` from the target itself.
+The block list is tried right after the words exist, also for `"any"` (the raw command is cut on spaces and tabs for it, and is still sent as written), and before `decideNamed` and so before `commandRefusal`: a blocked command gets the block text, also one with a character that is not plain, a word that zsh may rewrite or a word that needs init. The refusals of the target (jumps or init not usable, `"any"` with jumps or init) and of the shape of the command (size, empty, control character, a first word with a dash under `"any"`) come first. A blocked decision has no `unmatched` mark and no argv, so it is never sent to a reviewer. The `try` covers `checkRawSshCommand`, `splitCommand`, `blockRefusal` and `decideNamed`: only an `AllowError` becomes a refusal, any other error is rethrown. The short reasons of the refusals made here are `jumps not usable`, `init not usable`, `allowlist is "any"`, `unsafe "=" word` and `needs init`, besides those of `plainWordsRefusal`. The reason of `needs init` reads `a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`. The reasons of the last two read `a target with jumps needs a list of rules, not "any"` or `a target with init needs a list of rules, not "any"`, and `a word must not start with "=" or contain "==" or ":=" on a target with jumps` or `... on a target with init`; a target with both gets the text of jumps. The refusal of an init that is not usable reads `this target's init is not usable; ask the user to restart START`. None of these refusals has the unmatched mark or argv, so a command with a word that is not plain is never sent to a reviewer. `decideSsh` works out `jumpPrefix` once and puts it on the decision as `prefix` only when it is not empty (an allowed decision, and a refusal that no rule matched); a decision after a reviewer approval keeps it, and `command` and `checkExtra` only read `decision.prefix`. The decision never carries `init`: `reviewStep` of `src/server/tools.js` builds a new decision after a reviewer said yes and keeps only `prefix`, so `command` reads `init` from the target itself.
 
 ### commandRefusal
 
@@ -5737,7 +5737,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     S0["toolBullet: ssh_exec with server, command and timeout_seconds, run one command on an ssh server"]
-    S1["agentSection of the session target: heading with name and description when present,<br/>tool ssh_exec, allowed commands by describeAllow,<br/>one Blocked commands line when block is not empty (the rules by describeBlock)"] --> S2{"allow is any?"}
+    S1["agentSection of the session target: heading with name and description when present,<br/>tool ssh_exec, allowed commands by describeAllow,<br/>one Block rules line when block is not empty (the rules by describeBlock)"] --> S2{"allow is any?"}
     S2 -->|"no"| S7{"rulesMayName of the target?"}
     S7 -->|"no"| S3["add the plain-words rule and the meaning of star and three dots"]
     S7 -->|"yes"| S8["add the line: a word that no rule writes out is plain, shell syntax only where a rule writes it,<br/>words joined by single spaces, and the meaning of star and three dots"]
@@ -6111,7 +6111,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     K0["toolBullet: kubectl with cluster, args and timeout_seconds, run kubectl against a cluster"]
-    K1["agentSection of the session target: heading, tool kubectl, allowed commands,<br/>args array, separate short flags, verb and flag lists unless a rule writes the word,<br/>what no rule opens: config and the closed flags, output formats,<br/>and, only when the block list is not empty, the line Blocked commands: the rules joined by a semicolon, after the allowed line"] --> K2{"manifestRoots not empty?"}
+    K1["agentSection of the session target: heading, tool kubectl, allowed commands,<br/>args array, separate short flags, verb and flag lists unless a rule writes the word,<br/>what no rule opens: config and the closed flags, output formats,<br/>and, only when the block list is not empty, the line Block rules: the rules joined by a semicolon, after the allowed line"] --> K2{"manifestRoots not empty?"}
     K2 -->|"yes"| K3["file flags take one regular file inside the listed roots"]
     K2 -->|"no"| K4["file flags are refused"]
     K3 --> F1{"fileRoots a list that is not empty?"}
@@ -6290,7 +6290,7 @@ flowchart TD
     L2 -->|"no"| R1["REFUSE: allowlist is empty"]
     L2 -->|"yes"| L3["localFolderProblem with the recorded protected list, an empty list when it is not a list"]
     L3 --> L4{"a problem?"}
-    L4 -->|"yes"| R2["REFUSE: folder not allowed, the reason asks the user to run checkCommand of env, local and the name"]
+    L4 -->|"yes"| R2["REFUSE: folder refused, the reason asks the user to run checkCommand of env, local and the name"]
     L4 -->|"no"| L5["usableRule keeps the rules it accepts, see its diagram"]
     L5 --> L6["localScope, once for this decision"]
     L6 --> L6b["pathsOf: the paths list or null, programsOf: the bare names of listedPrograms when paths is not empty"]
@@ -6384,7 +6384,7 @@ On a local target the first word must be the program the rule names. A word afte
 flowchart TD
     X1["regexProblem of words, named, rule, target, env, scope"] --> X2["regexProgram of the rule"]
     X2 --> X3{"first word equals it?"}
-    X3 -->|"no"| XR1["problem: not the rule program,<br/>reason: the command must start with "PROGRAM", the program this rule names"]
+    X3 -->|"no"| XR1["problem: not the rule program,<br/>reason: the command must start with PROGRAM, the program this rule names"]
     X3 -->|"yes"| X4["wildcardProblem of the words after the first that are not named"]
     X4 --> X5{"a problem?"}
     X5 -->|"yes"| X6["that problem"]
@@ -6447,7 +6447,7 @@ flowchart TD
     F1 --> F2{"stat of the folder works?"}
     F2 -->|"no"| F3["not ok: folder not found: CWD in quotes"]
     F2 -->|"yes"| F4{"a directory?"}
-    F4 -->|"no"| F5["not ok: not a directory: CWD"]
+    F4 -->|"no"| F5["not ok: not a folder: CWD"]
     F4 -->|"yes"| F6["localFolderProblem with the secret files of every inventory file as protected"]
     F6 --> F7{"a problem?"}
     F7 -->|"yes"| F8["not ok, with that problem"]
@@ -6480,7 +6480,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     L0["toolBullet: local_exec with target, command and timeout_seconds, run one command on this machine in a target folder"]
-    L1["agentSection of the session target: heading, tool local_exec, allowed commands, one Blocked commands line when block is not empty (the rules by describeBlock),<br/>the fixed line that secret-looking files and protected paths are refused unless an allowed command names the file exactly,<br/>plain words, wildcard, folder, program and PATH rules"] --> L2{"state is not up?"}
+    L1["agentSection of the session target: heading, tool local_exec, allowed commands, one Block rules line when block is not empty (the rules by describeBlock),<br/>the fixed line that secret-looking files and protected paths are refused unless an allowed command names the file exactly,<br/>plain words, wildcard, folder, program and PATH rules"] --> L2{"state is not up?"}
     L2 -->|"yes"| L3["add: the folder is not available"]
     L2 -->|"no"| L7{"paths a list?"}
     L3 --> L7
@@ -6618,14 +6618,14 @@ flowchart TD
     F4 -->|"no"| R1["REFUSE: bare '--', never when the word before is a flag"]
     F3 -->|"no"| F5["flagCheck: combined is one dash, longer than 2, third character not an equals sign.<br/>bundleFlag reads its letters in order: s, or f but for logs, is that flag,<br/>n, l or o takes the rest as its value. NAME is -s for an s, else flagName"]
     F5 --> F6{"NAME in CLOSED_FLAGS?"}
-    F6 -->|"yes"| R2["REFUSE: flag NAME unavailable, under every rule, never"]
+    F6 -->|"yes"| R2["REFUSE: flag NAME refused, under every rule, never"]
     F6 -->|"no"| F7{"combined?"}
     F7 -->|"yes, not named"| R3["REFUSE: combined short flags"]
     F7 -->|"yes, named"| F8{"bundleFlag gave f?"}
     F8 -->|"yes"| R4["REFUSE: combined short flags, -f must stand apart from its path, never"]
     F8 -->|"no"| F20
     F7 -->|"no"| F9{"name on FLAGS for a verb of VERBS, on EVERY_VERB_FLAGS for another verb,<br/>or the word named?"}
-    F9 -->|"no"| R5["REFUSE: flag NAME unavailable, NAME clipped to 30"]
+    F9 -->|"no"| R5["REFUSE: flag NAME refused, NAME clipped to 30"]
     F9 -->|"yes"| F10["the checks of the value, next diagram"]
     F10 --> F11{"refused?"}
     F11 -->|"yes"| R6["REFUSE: its short reason"]
@@ -6984,7 +6984,7 @@ In the screen of `start --interactive`, which runs several starts in one process
 
 `closeCluster` ends the proxy at the stop of its start, at a start that fails after it opened, at a reconnect and at an open that fails after the spawn. Its SIGTERM goes to the proxy alone, so a browser that a login opened lives on; the SIGKILL after `graceMs` goes as `killProxy` sends it: with the group for a proxy in a group, so that what it started ends with it, and to the proxy alone for one of `ksproxy start`, as before. A close that takes longer than its limit kills the proxy the same way (`onCloseTimeout` in `src/kinds/kubernetes/index.js`). A ksproxy that is killed leaves it running, as before; the next start finds it by its pid file and stops it (`reapStaleProxies` below).
 
-Only for such a host (`stop`): a stop of the run while `openCluster` waits for the port or for `probeVersion` (Ctrl-C, SIGTERM, any stop that `start` gives the open of a target as its signal) sends SIGINT to the group of the proxy at once, what a Ctrl-C at the terminal gives a proxy of `ksproxy start`. The open then ends at once, with the lines of `ksproxy start`: when the proxy ends before its port listens, the open fails with `kubectl proxy did not start; see kube-NAME.log`, a SKIPPED line; when it ends while it is probed, the open gives its result after the stop and `start` closes it with no line. The listener goes (`forget`) when the proxy exits or fails to start, since its pid may be another's by then, and when `openCluster` gives a proxy that runs: from then on `closeCluster` ends it. In `ksproxy start` a SIGTERM to ksproxy alone does not reach the proxy while it opens, as before: the open ends when the wait or the probe ends, and the close sends SIGTERM. The ssh of a tunnel gets no stop at a normal open, as before: only `signal`, which comes only at a reconnect, goes to it.
+Only for such a host (`stop`): a stop of the run while `openCluster` waits for the port or for `probeVersion` (Ctrl-C, SIGTERM, any stop that `start` gives the open of a target as its signal) sends SIGINT to the group of the proxy at once, what a Ctrl-C at the terminal gives a proxy of `ksproxy start`. The open then ends at once, with the lines of `ksproxy start`: when the proxy ends before its port listens, the open fails with `kubectl proxy did not start; see "kube-NAME.log"`, a SKIPPED line; when it ends while it is probed, the open gives its result after the stop and `start` closes it with no line. The listener goes (`forget`) when the proxy exits or fails to start, since its pid may be another's by then, and when `openCluster` gives a proxy that runs: from then on `closeCluster` ends it. In `ksproxy start` a SIGTERM to ksproxy alone does not reach the proxy while it opens, as before: the open ends when the wait or the probe ends, and the close sends SIGTERM. The ssh of a tunnel gets no stop at a normal open, as before: only `signal`, which comes only at a reconnect, goes to it.
 
 ### versionCheck and versionAnswer
 
@@ -7213,7 +7213,7 @@ The fixed checks an unlisted command on a reviewed local target must pass before
 ```mermaid
 flowchart TD
     P1["reviewProblem of tokens, target, env, scope"] --> P0{"isFolder: the target folder is a directory?"}
-    P0 -->|"no"| R0["REFUSE: folder missing"]
+    P0 -->|"no"| R0["REFUSE: folder not found"]
     P0 -->|"yes"| P2{"first token in target.programs?"}
     P2 -->|"no"| R1["REFUSE: program not reviewable"]
     P2 -->|"yes"| P3["next argument after the program"]
@@ -7772,7 +7772,7 @@ flowchart TD
     S5 -->|"no"| U1{"isUtf8 of every segment: decodeURIComponent does not throw? An overlong form such as %C0%AE fails"}
     U1 -->|"no"| R6["REFUSE: invalid UTF-8 encoding"]
     U1 -->|"yes"| S6{"a character other than a slash, a letter, a digit, or one of - . _ ~ ! $ and ' ( ) * + , = : and percent?"}
-    S6 -->|"yes"| R5["REFUSE: character X not allowed, X from describeChar"]
+    S6 -->|"yes"| R5["REFUSE: character X refused, X from describeChar"]
     S6 -->|"no"| S7["OK: the segments as written, percent-encodings kept"]
 ```
 
@@ -8178,7 +8178,7 @@ flowchart TD
     C2 --> H1["the head: HTTP STATUS, a new line, content-type: contentTypeOf the reply, an empty line"]
     H1 --> H3{"a status from 300 to 399?"}
     H3 -->|"yes"| H4["release, the body is not read and no second request is made"]
-    H4 --> H5["OK: exit code 1, the head, stderr the service answered with a redirect, which is not followed. The location is never shown. httpStatus is the status"]
+    H4 --> H5["OK: exit code 1, the head, stderr the server answered with a redirect, which is not followed. The location is never shown. httpStatus is the status"]
     S1["every stdout with text in this diagram, never stderr: shown of it"] --> S2{"any form of a proxy login?"}
     S2 -->|"no"| S3["the text as it is"]
     S2 -->|"yes"| S4["hideSecrets of the text and the forms: each covered run becomes the word hidden in square brackets,<br/>so a proxy that shows the request head gives no login to the agent"]
@@ -8321,7 +8321,7 @@ flowchart TD
 | `bad percent-encoding` | a percent sign without two hex digits |
 | `encoded separator` | a percent-encoded slash, backslash, dot, semicolon, percent sign or control character; with `vhostSegment`, a segment that is exactly `%2F` or `%2f` is the one exception |
 | `invalid UTF-8 encoding` | the percent-encodings of a segment do not decode to valid UTF-8, an overlong form included; `%2F` decodes, so the `vhostSegment` exception is not changed |
-| `character X not allowed` | any other character outside the allowed set, X as `describeChar` names it |
+| `character X refused` | any other character outside the allowed set, X as `describeChar` names it |
 | `invalid query` | the query, a name or a value has the wrong type, size or a control character |
 | `method override refused` | a query name `_method`, `x-http-method-override`, `x-method-override` or `x-http-method`, in any letter case |
 | `query too large` | more than 50 query names |
@@ -8409,7 +8409,7 @@ flowchart TD
     P2 -->|"yes"| P3["FAIL: VAR holds a character that cannot be used in a header, the target is skipped"]
     P2 -->|"no"| P4["OK: nothing to hold open"]
     R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>shownAddress of baseUrl, auth with the variable names only, state up, review true when reviewed"]
-    M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the call service does not answer, the call service is back"]
     W1["ruleWarnings of a target, for start and check"] --> W2["httpRuleWarnings of the target, see the http-block section, then headerNameWarnings of the header form of auth at auth.headerName"]
     N1["hiddenNow of the opened entry"] --> N2["addressHidden of the baseUrl of the opened target: a piece of the path that looks like a secret, which the record shows as hidden"]
 ```
@@ -8628,9 +8628,9 @@ The messages of `parseListen`, each an `Error`:
 - `--listen: write HOST:PORT, such as "192.168.1.20:7443", or "[fd00::5]:7443 for IPv6`
 - `--listen: PORT must be a number from 1 to 65535`
 - `--listen: HOST must be an IP address, IPv6 in brackets; a name is not accepted`
-- `--listen: only a link-local IPv6 address takes an interface after %, such as [fe80::1%en0]:7443`
-- `--listen: a link-local IPv6 address needs its interface after %, such as [fe80::1%en0]:7443`
-- `--listen: HOST is not a loopback or private address of this machine`, with HOST as it was written
+- `--listen: only a link-local IPv6 address takes an interface after "%", such as "[fe80::1%en0]:7443"`
+- `--listen: a link-local IPv6 address needs its interface after "%", such as "[fe80::1%en0]:7443"`
+- `--listen: "HOST" is not a loopback or private address of this machine`, with HOST as it was written
 
 ### parseListen
 
@@ -8706,7 +8706,7 @@ flowchart TD
     C2 --> C3{"made?"}
     C3 -->|"yes"| C4["OK: this process holds listen.json"]
     C3 -->|"no, EEXIST: a file is there, or a file in the place of the folder"| C6{"refuseLive: livePid of the file, a live pid?"}
-    C3 -->|"no, any other error"| E2["ERROR: cannot write FILE: MESSAGE, the text of cannotWrite"]
+    C3 -->|"no, any other error"| E2["ERROR: could not write FILE: MESSAGE, the text of cannotWrite"]
     C6 -->|"yes"| E1["ERROR: another ksproxy expose is listening (pid N), the text of listeningText"]
     C6 -->|"no"| C7["moveAside of the file, in the next diagram, then createListen once more"]
     C7 --> C8{"made?"}
@@ -8728,7 +8728,7 @@ flowchart TD
     M2 --> M3{"rename of the file to old?"}
     M3 -->|"done"| M4{"livePid of old: what was moved names a live listener?"}
     M3 -->|"fails with ENOENT: another start moved it first"| M5["OK: nothing is left to move, the claim is made again"]
-    M3 -->|"fails with another error, such as ENOTDIR for a file in the place of the folder"| E1["ERROR: cannot write FILE: MESSAGE"]
+    M3 -->|"fails with another error, such as ENOTDIR for a file in the place of the folder"| E1["ERROR: could not write FILE: MESSAGE"]
     M4 -->|"yes: another start made its claim between the check and the rename"| M6["rename old back to the file, then ERROR: another ksproxy expose is listening (pid N)"]
     M4 -->|"no"| M7["removeListen of old: removed, an error ignored,<br/>so a folder that was in the place of the file stays under that name"]
     M7 --> M5
@@ -9144,7 +9144,7 @@ flowchart TD
     N2 --> N3{"projectOf env is null?"}
     N3 -->|"yes"| N4["the command: ksproxy start"]
     N3 -->|"no"| N5["the command: ksproxy start --project NAME"]
-    N4 --> N6["three fixed sentences: the targets, call list_targets first, the allowlist and the log,<br/>then: If there is no active session, ask the user to run, and the command in double quotes"]
+    N4 --> N6["three fixed sentences: the targets, call list_targets first, the allowlist and the log,<br/>then: If no session is running, ask the user to run, and the command in double quotes"]
     N5 --> N6
     N2 -->|"the env holds a project value that breaks the rule"| N7["ERROR: PROJECT_RULE, handleMessage answers -32603 Internal error"]
 ```
@@ -9483,7 +9483,7 @@ flowchart TD
 
 The exact texts of the two names: `portforwards.kubernetes "billing-pg": name: duplicate name: portforwards.ssh already has an entry of this name`, said before `checkCommon`, which would call the entry a target, and `portforwards.ssh "k8s-dev": name: duplicate name: "kubernetes" already has a target of this name`. A second entry of the same name in one list is `portforwards.ssh "billing-pg": name: duplicate name`. The names of the entries share `seenNames` with the targets of the file, and their ports share `seenPorts`.
 
-`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory/inventory.js` found, in either form, hold before they are checked, since the entries come first: `names`, the name of each target with the key of its kind, `ports`, the `proxyPort` and `tunnel.localPort` of each kubernetes target, and `kubeconfigs`, the file of the kubeconfig of each kubernetes target that has a name and a path there (`fileOf`: `absolutePath`, then `path.resolve`, or null), with its name. `portsOf` makes the ports of the file as an entry sees them for `checkPort`: those checked so far (`seenPorts`) and those of the targets, which come later. So a clash with a target is refused at the entry and its field, with the text of `portUsed`: `portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory`. Its third value is the tunnel port of the first entry of the same new cluster, which a second entry gives again: that is no port of its own. `checkSshTo` checks the `to` of a way through ssh with `checkTo` of `src/kinds/engines/tunnel.js`, as the `-W` address: `HOST:PORT`, or an IPv6 address in square brackets and a port, without jumps (`portforwards.ssh "cache-route": to: an IPv6 service address cannot be used with jumps`).
+`heldByTargets` gives what the targets in the lists that `kindLists` of `src/inventory/inventory.js` found, in either form, hold before they are checked, since the entries come first: `names`, the name of each target with the key of its kind, `ports`, the `proxyPort` and `tunnel.localPort` of each kubernetes target, and `kubeconfigs`, the file of the kubeconfig of each kubernetes target that has a name and a path there (`fileOf`: `absolutePath`, then `path.resolve`, or null), with its name. `portsOf` makes the ports of the file as an entry sees them for `checkPort`: those checked so far (`seenPorts`) and those of the targets, which come later. So a clash with a target is refused at the entry and its field, with the text of `portUsed`: `portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory`. Its third value is the tunnel port of the first entry of the same new cluster, which a second entry gives again: that is no port of its own. `checkSshTo` checks the `to` of a way through ssh with `checkTo` of `src/kinds/engines/tunnel.js`, as the `-W` address: `HOST:PORT`, or an IPv6 address in square brackets and a port, without jumps (`portforwards.ssh "cache-route": to: an IPv6 server address cannot be used with jumps`).
 
 ### checkEntry: the fields and the way
 
@@ -9542,7 +9542,7 @@ flowchart TD
     R1["settleForwards of the section, the validated ssh and kubernetes targets, and seen of the same-server rule"] --> R2{"next entry, in the order of the section: its kind?"}
     R2 -->|"ssh"| R3["sshRoute of its new server, or of its ssh target, whose jumps are known now:<br/>host, the jumps or an empty list, identityFile, options and passwordEnv when given"]
     R3 --> R4{"through a target: checkSshTo of to again, with the jumps of the target?"}
-    R4 -->|"refused"| E1["ERROR: WHERE: to: an IPv6 service address cannot be used with jumps"]
+    R4 -->|"refused"| E1["ERROR: WHERE: to: an IPv6 server address cannot be used with jumps"]
     R4 -->|"OK, or a new server"| R5{"checkSharedRoute of the route, see below?"}
     R5 -->|"refused"| E2["ERROR: FORWARD_SHARED: for a new server WHERE: every port forward and every tunnel through one first server must give the same identityFile, options and passwordEnv, or none;<br/>through a target WHERE: target: the ssh target NAME gives other identityFile, options or passwordEnv than another port forward or tunnel through its first server"]
     R5 -->|"OK"| R6["no cluster"]
@@ -9652,7 +9652,7 @@ flowchart TD
     R2 -->|"no"| R4["the text as it is"]
 ```
 
-`HIDDEN` is the word hidden in angle brackets. So `ssh: connect to host bastion1.example.com port 22: Connection refused` is said as `ssh: connect to <hidden> port 22: Connection refused`, and `identity file not found: /home/someone/.ssh/id_bastion` as `identity file not found: <hidden>`, while `its address is not the one of portforward "admin-ui"`, the fixed reasons of a pod stream and `the forwards of k8s-dev: ` before one stay as they are. `ownerPorts` of `src/ports/owner-ports.js` uses `hideRoute` for the reason of a port that did not open, `checkForward` of `src/cli/doctor.js` for a port forward that failed, and `openTunnel` of `src/start/start.js` uses `routeSaid` for a target whose route is that of a port forward.
+`HIDDEN` is the word hidden in angle brackets. So `ssh: connect to host bastion1.example.com port 22: Connection refused` is said as `ssh: connect to <hidden> port 22: Connection refused`, and `identity file not found: "/home/someone/.ssh/id_bastion"` as `identity file not found: "<hidden>"`, while `its address is not the one of portforward "admin-ui"`, the fixed reasons of a pod stream and `the forwards of k8s-dev: ` before one stay as they are. `ownerPorts` of `src/ports/owner-ports.js` uses `hideRoute` for the reason of a port that did not open, `checkForward` of `src/cli/doctor.js` for a port forward that failed, and `openTunnel` of `src/start/start.js` uses `routeSaid` for a target whose route is that of a port forward.
 
 ## src/ports/owner-ports.js
 
@@ -11158,7 +11158,7 @@ flowchart TD
     I1["identityProblem of a file path"] --> I2{"fs.statSync of the path works?"}
     I2 -->|"no, any error"| I3["the reason: identity file not found: 'PATH'"]
     I2 -->|"yes"| I4{"a regular file?"}
-    I4 -->|"no, a folder, a named pipe or another kind"| I5["the reason: identity file is not a regular file: 'PATH'"]
+    I4 -->|"no, a folder, a named pipe or another kind"| I5["the reason: identity file is not a regular file: PATH"]
     I4 -->|"yes"| I6["null: no problem"]
 ```
 
@@ -13924,8 +13924,8 @@ This diagram shows the answer of every tool while the session is not live, when 
 flowchart TD
     O1["noSessionText of env"] --> O2["startCommand of env, in the src/inventory/paths.js section"]
     O2 --> O3{"projectOf env is null?"}
-    O3 -->|"yes"| O4["No active session. Ask the user to run ksproxy start in their terminal.<br/>The command is in backticks, the text the default always had"]
-    O3 -->|"no"| O5["No active session. Ask the user to run ksproxy start --project NAME in their terminal.<br/>The command is in backticks"]
+    O3 -->|"yes"| O4["no session is running, ask the user to run ksproxy start in a terminal.<br/>The command is in double quotes, the text the default always had"]
+    O3 -->|"no"| O5["no session is running, ask the user to run ksproxy start --project NAME in a terminal.<br/>The command is in double quotes"]
 ```
 
 ### reviewRoute and reviewWordsProblem
@@ -15033,7 +15033,7 @@ flowchart TD
     A4 -->|"after 3 rounds"| A5
 ```
 
-`publish` makes the root state folder and `vault` private (`ensureDir`, mode 0700), writes the record and a line end to a new temporary file in `vault` (mode 0600, flag `wx`), and links it to `key.json` with `fs.linkSync`, which fails with `EEXIST` when `key.json` is already there, so a `key.json` is never replaced. The temporary file is removed whenever it was written, and only then, so the clean-up never throws, also when a file took the place of `vault` or of the state folder after `exists` was checked. It gives `made`; `lost` for an `EEXIST` of the link only; or `failed` for any other error of a step, an `EEXIST` of a folder that a file takes the place of included, such as a link that the file system refuses or a full disk. `failed` gives `STORE_NOT_MADE`, `the store cannot be made: vault/key.json cannot be written`, with no path and no code of the error, and that failure is kept as the others are. The item that the losing maker saved in the keychain stays there unused, and so does the item of a keychain that took the key but did not give it back: a passphrase store wraps a second new key, so the keychain never holds the key of a passphrase store.
+`publish` makes the root state folder and `vault` private (`ensureDir`, mode 0700), writes the record and a line end to a new temporary file in `vault` (mode 0600, flag `wx`), and links it to `key.json` with `fs.linkSync`, which fails with `EEXIST` when `key.json` is already there, so a `key.json` is never replaced. The temporary file is removed whenever it was written, and only then, so the clean-up never throws, also when a file took the place of `vault` or of the state folder after `exists` was checked. It gives `made`; `lost` for an `EEXIST` of the link only; or `failed` for any other error of a step, an `EEXIST` of a folder that a file takes the place of included, such as a link that the file system refuses or a full disk. `failed` gives `STORE_NOT_MADE`, `could not make the store: "vault/key.json" could not be written`, with no path and no code of the error, and that failure is kept as the others are. The item that the losing maker saved in the keychain stays there unused, and so does the item of a keychain that took the key but did not give it back: a passphrase store wraps a second new key, so the keychain never holds the key of a passphrase store.
 
 `askSafely` runs the questions of the passphrase inside one `terminal.exclusive` with `hidden: true`, one block of hidden questions (see `src/cli/terminal.js`): raw mode stays on from the first question to the end, also while the key of a try is computed, so a try typed then is never echoed and is read as the next try, and a stop ends the block at once. It gives them an `ask` and a `note` that turn a failure of the terminal's own `ask` or `note` into the mark `TERMINAL_FAILED`. When the terminal itself fails, its `exclusive` throws or rejects, or its `ask` or `note` throws or rejects (an error of the input, or a raw mode that cannot be set), it gives `LOCKED`, the store is locked, and nothing of the error is shown; that failure is kept as the others are. An error of ksproxy's own code inside the questions, such as a TypeError or a failing derivation, is not a failure of the terminal: it is thrown on, and the rejected promise is kept.
 
@@ -15679,7 +15679,7 @@ flowchart TD
     C1["forCheck"] --> C2{"resolveProgram gives an error?"}
     C2 -->|"yes"| C3["refusal: the error"]
     C2 -->|"no"| C4["the target with the resolved program"]
-    M1["downMessage and backMessage"] --> M2["the line of a state of probe, else the call service is not answering, and the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the line of a state of probe, else the call service does not answer, and the call service is back"]
 ```
 
 ### hiddenForms
@@ -15750,7 +15750,7 @@ flowchart TD
     P3 --> P4["OK: its result. answerCall hides every secret value in it before the cut"]
     T1["tool command_exec: nameKey target, detailKey command, a string"] --> T2["toolBullet: command_exec with target, command and timeout_seconds, run one allowlisted command of a command target"]
     N1["agentSection"] --> N2["the heading with the target name, then a dash and the description only when there is one, the tool with the target name, the program and fixed arguments are not shown"]
-    N2 --> N3["the allowed commands by describeAllow, one line Blocked commands: the rules joined by a semicolon, refused whatever is allowed and never sent to a reviewer, only when block is not empty, PLAIN_WORDS: plain words unless a rule writes the word, no shell,<br/>wildcards never match a word that starts with -, a flag only where a rule writes it or the reviewer approves a call that no rule matches,<br/>a repeated fixed option is refused unless a rule writes it, an empty folder and a small environment, the output limit,<br/>ksproxy does not know the program"]
+    N2 --> N3["the allowed commands by describeAllow, one line Block rules: the rules joined by a semicolon (a command that matches one is refused whatever is allowed, and is never sent to a reviewer), only when block is not empty, PLAIN_WORDS: plain words unless a rule writes the word, no shell,<br/>wildcards never match a word that starts with -, a flag only where a rule writes it or the reviewer approves a call that no rule matches,<br/>a repeated fixed option is refused unless a rule writes it, an empty folder and a small environment, the output limit,<br/>ksproxy does not know the program"]
     N3 --> N4{"reviewed?"}
     N4 -->|"yes"| N5["REVIEWED"]
     N4 -->|"no"| N6["nothing more"]
@@ -16001,7 +16001,7 @@ flowchart TD
     R1["record"] --> R2["kind, name, description, allow, blockField: block only when the list is not empty,<br/>shownAddress of baseUrl, auth with the variable names only, state up, review true when reviewed"]
     N3["hiddenNow of the opened entry"] --> N4["addressHidden of the baseUrl of the opened target: a piece of the path that looks like a secret"]
     U1["tunnelTo of a target"] --> U2["urlAddress of baseUrl, in the engine section: host and port, 80 or 443 when none is written"]
-    M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the call service does not answer, the call service is back"]
 ```
 
 ### httpServiceKind, decide and perform
@@ -16199,7 +16199,7 @@ flowchart TD
     T2 -->|"no"| T4["the words of splitRule with the options: the method and the path words, without the endings"]
     I1["indexOf of a warning"] --> I2["the number N of allow N or block N at its start, and byIndex compares two by it"]
     L1["blockLines of a target"] --> L2{"a block list that is not empty?"}
-    L2 -->|"yes"| L3["one line: Blocked requests: the rules by describeBlock, refused whatever is allowed, and never sent to a reviewer"]
+    L2 -->|"yes"| L3["one line: Block rules: the rules by describeBlock (a request that matches one is refused whatever is allowed, and is never sent to a reviewer)"]
     L2 -->|"no"| L4["no line"]
     F1["blockField of a target"] --> F2["block with the list when it is not empty, else nothing"]
 ```
@@ -16400,7 +16400,7 @@ flowchart TD
     L1["element"] --> L2{"no unread byte?"}
     L2 -->|"yes"| L0["INCOMPLETE"]
     L2 -->|"no"| L3{"the type byte one of + - : , number-sign ( _ for a line,<br/>dollar ! = for a blob, star percent ~ greater-than for an aggregate?"}
-    L3 -->|"no"| R1["REFUSE: the reply has an unknown type byte 0xHH, the attribute type included"]
+    L3 -->|"no"| R1["REFUSE: the answer has an unknown type byte 0xHH, the attribute type included"]
     L3 -->|"yes"| L4["look for CRLF from scanFrom, so no byte is searched twice"]
     L4 --> L5{"found?"}
     L5 -->|"no"| L6{"a length header and more than 21 bytes unread?"}
@@ -16615,10 +16615,10 @@ flowchart TD
     C5 -->|"no"| C6{"over 64 words?"}
     C6 -->|"yes"| R4["REFUSE: too many words"]
     C6 -->|"no"| C7{"a control character, U+0000 to U+001F but the tab, U+007F to U+009F,<br/>or half of a surrogate pair, anywhere?"}
-    C7 -->|"yes"| R5["REFUSE: character X not allowed, a redis command cannot hold a control character, whatever the rules say"]
+    C7 -->|"yes"| R5["REFUSE: character X refused, a redis command cannot hold a control character, whatever the rules say"]
     C7 -->|"no"| C8["OK: the words as given"]
     W1["wordsRefusal of words and named"] --> W2{"a word that the rule does not name with a character other than ASCII letters, digits and<br/>_ @ % + = : , . / - * ? [ ] ! ~ ^ ( ), dollar, number-sign, ampersand, braces, less-than, greater-than, the bar?"}
-    W2 -->|"yes"| R6["REFUSE: character X not allowed, the first such character of the first such word.<br/>The reason ends: no rule of this target names it"]
+    W2 -->|"yes"| R6["REFUSE: character X refused, the first such character of the first such word.<br/>The reason ends: no rule of this target names it"]
     W2 -->|"no"| W3{"the first word a letter, then letters, digits, _ and -? Named or not"}
     W3 -->|"no"| R7["REFUSE: invalid command name"]
     W3 -->|"yes"| W4["null"]
@@ -16644,7 +16644,7 @@ flowchart TD
 
 ### fixedRefusal, noReply, configSecret and commandRefusal
 
-Runs on the normalised words with what the rule names, for every rule that matches and once with nothing named, in `decide`, in `ksproxy check` and again in `perform`. `commandRefusal` of the words as given, the normalised words and named is `wordsRefusal`, then `fixedRefusal`. CLOSED gives the reason WHAT is not allowed here: WHY, and no rule of this target names it.
+Runs on the normalised words with what the rule names, for every rule that matches and once with nothing named, in `decide`, in `ksproxy check` and again in `perform`. `commandRefusal` of the words as given, the normalised words and named is `wordsRefusal`, then `fixedRefusal`. CLOSED gives the reason WHAT is refused here: WHY, and no rule of this target names it.
 
 ```mermaid
 flowchart TD
@@ -16726,7 +16726,7 @@ flowchart TD
 | `command too long` | over 4096 bytes |
 | `empty command` | no word |
 | `too many words` | over 64 words |
-| `character X not allowed` | a control character anywhere, or a character outside the plain word characters in a word that no rule names |
+| `character X refused` | a control character anywhere, or a character outside the plain word characters in a word that no rule names |
 | `invalid command name` | the first word is not a command name |
 | `no single answer` | SYNC, PSYNC, CLIENT REPLY OFF or SKIP, REPLCONF with ACK or GETACK, whatever the rules say |
 | `runs server code` | the code group, and the rule does not name the name |
@@ -16838,7 +16838,7 @@ flowchart TD
     K10["open"] --> K11["OK: nothing to open, a connection is made for each call"]
     T1["tunnelTo of target"] --> T2["host:port of the target, an IPv6 host in brackets. The kind takes the stream, so it has no tunnelListener"]
     K12["record"] --> K13["kind, name, description, allow, block only when it is not empty, host, port, tls, db, the two variable names, state up, review when reviewed"]
-    K16["agentSection"] --> K17["the heading with the target name and, only when there is a description, a dash and the description, the tool and an example, the allowed commands, one line of the blocked commands only when the block list is not empty (describeBlock), how rules and the case of a to z work unless allow is any,<br/>the word characters and the space characters no word rule can write, the closed commands, as refused unless a rule names the word or, for any, as refused,<br/>the commands never allowed because they send no single reply, how a reply is shown, REVIEWED when reviewed. Never the host"]
+    K16["agentSection"] --> K17["the heading with the target name and, only when there is a description, a dash and the description, the tool and an example, the allowed commands, one line of the blocked commands only when the block list is not empty (describeBlock), how rules and the case of a to z work unless allow is any,<br/>the word characters and the space characters no word rule can write, the closed commands, as refused unless a rule names the word or, for any, as refused,<br/>the commands refused whatever the rules say because ksproxy reads one answer to each command, how an answer is shown, REVIEWED when reviewed. Never the host"]
 ```
 
 ### doctor
@@ -17035,7 +17035,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     W1["wordsRefusal of the target, the words and named"] --> W2{"plainWordsRefusal for the words not named?"}
-    W2 -->|"yes"| R1["REFUSE: character X not allowed, or starts with -"]
+    W2 -->|"yes"| R1["REFUSE: character X refused, or starts with -"]
     W2 -->|"no"| W8{"a word, named or not, for which ksproxyOption gives an option?"}
     W8 -->|"yes"| R7["REFUSE: the option OPTION is set by ksproxy for this target and cannot be given, short: set by ksproxy,<br/>with that text as needs when the word is named"]
     W8 -->|"no"| W3{"the first word is in the table?"}
@@ -17198,7 +17198,7 @@ flowchart TD
     C2 --> C3{"an error?"}
     C3 -->|"yes"| C4["refusal: the error"]
     C3 -->|"no"| C5["the target with its programs"]
-    M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the call service does not answer, the call service is back"]
 ```
 
 ### perform, the tool and the notes
@@ -17212,7 +17212,7 @@ flowchart TD
     P3 --> P4["runClient: no shell, an empty private folder, the minimal environment, a stop at the output limit"]
     P4 --> P5["OK: its result. The configuration file is read by the client only, never by ksproxy"]
     T1["tool kafka_exec: nameKey target, detailKey command, a string"] --> T2["toolBullet: kafka_exec with target, command and timeout_seconds, run one allowlisted Kafka client command on a kafka target"]
-    N1["agentSection"] --> N2["the heading with the target name and, only when there is a description, a dash and the description, the tool, the table of first words and that a rule may name another, which runs kafka-WORD, the allowed commands, one line Blocked commands: the rules joined by a semicolon, refused whatever is allowed and never sent to a reviewer, only when block is not empty, what the user fixed, that bootstrap-server and command-config are always refused, the other options of the fixed list, refused unless a rule writes the option and its values,<br/>which starts of their names count and which options are not starts, a word that points at a file, refused unless a rule writes it, a flag only where a rule writes it or the reviewer approves a call that no rule matches and has no write flag"]
+    N1["agentSection"] --> N2["the heading with the target name and, only when there is a description, a dash and the description, the tool, the table of first words and that a rule may name another, which runs kafka-WORD, the allowed commands, one line Block rules: the rules joined by a semicolon (a command that matches one is refused whatever is allowed, and is never sent to a reviewer), only when block is not empty, what the user fixed, that bootstrap-server and command-config are always refused, the other options of the fixed list, refused unless a rule writes the option and its values,<br/>which starts of their names count and which options are not starts, a word that points at a file, refused unless a rule writes it, a flag only where a rule writes it or the reviewer approves a call that no rule matches and has no write flag"]
     N2 --> N3["the write flags of the six clients, refused unless writes are on and a rule allows, writes on or off here,<br/>a named client outside the table consumes or produces, only with writes on, an abbreviation counts as the flag, PLAIN_WORDS of the command kind, wildcards never match a flag, the folder and the output limit"]
     N3 --> N4{"reviewed?"}
     N4 -->|"yes"| N5["REVIEWED"]
@@ -17277,7 +17277,7 @@ flowchart TD
     C5 --> C6{"the key is __proto__?"}
     C6 -->|"yes"| E2["REFUSE: the field __proto__ is refused"]
     C6 -->|"no"| C7{"the key holds a NUL?"}
-    C7 -->|"yes"| E3["REFUSE: a key holds a NUL character"]
+    C7 -->|"yes"| E3["REFUSE: a field name holds a NUL character"]
     C7 -->|"no"| C8["the value copied at depth plus 1 under the same key"]
     C2 -->|"no"| C9{"null, a string, true or false, or a finite number?"}
     C9 -->|"yes"| C10["the value itself"]
@@ -17293,7 +17293,7 @@ flowchart TD
     N2 -->|"yes"| N3{"the first key a letter then up to 63 letters, digits and _?"}
     N3 -->|"no"| E2["REFUSE: the command name must be a letter followed by up to 63 letters, digits and _"]
     N3 -->|"yes"| N4{"constructor or prototype?"}
-    N4 -->|"yes"| E3["REFUSE: the command name NAME is not accepted"]
+    N4 -->|"yes"| E3["REFUSE: the command name NAME is refused"]
     N4 -->|"no"| N5["OK: the first key"]
     W1["wordsOf of a document and its name"] --> W0{"the value of the name an object with a key that isTypeKey takes: one that starts with $ and is none of a number, NUMBER_KEYS, or _bsontype?"}
     W0 -->|"yes"| E5["REFUSE: the value of NAME must be the name of the collection as a text, or a number"]
@@ -17331,7 +17331,7 @@ flowchart TD
 flowchart TD
     O1["judgeOne of a document and whether it is inside explain"] --> O2["commandName"]
     O2 --> O3{"explain?"}
-    O3 -->|"yes, inside explain"| E2["REFUSE: explain may not hold another explain"]
+    O3 -->|"yes, inside explain"| E2["REFUSE: explain must not hold another explain"]
     O3 -->|"yes"| O4{"its value a plain object?"}
     O4 -->|"no"| E3["REFUSE: explain must hold one command document"]
     O4 -->|"yes"| K1["checkProtocolKeys of the document"]
@@ -17350,7 +17350,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     P1["checkProtocolKeys of a document"] --> P2{"a top-level key that starts with a dollar sign, or one of PROTOCOL_KEYS?"}
-    P2 -->|"yes"| E4["REFUSE: the key KEY is not allowed at the top of a command, the client sets the database, the session and the transaction, short protocol key"]
+    P2 -->|"yes"| E4["REFUSE: the field KEY is refused at the top of a command: the client sets the database, the session and the transaction, short protocol field"]
     P2 -->|"no"| P3["OK"]
     V1["viewKey of a document and its name"] --> V2{"the name lower-cased is create?"}
     V2 -->|"no"| V3["none"]
@@ -17381,7 +17381,7 @@ flowchart TD
     P1["checkPipeline of the pipeline"] --> P2{"a list?"}
     P2 -->|"no"| E3["REFUSE: aggregate needs a pipeline, a list of stages"]
     P2 -->|"yes"| P3{"each stage a plain object with exactly one key?"}
-    P3 -->|"no"| E4["REFUSE: each stage of the pipeline must be an object with exactly one key, the stage name"]
+    P3 -->|"no"| E4["REFUSE: each stage of the pipeline must be an object with exactly one field, the stage name"]
     P3 -->|"yes"| P5["OK"]
 ```
 
@@ -17398,7 +17398,7 @@ flowchart TD
     C3 -->|"no"| C4["commandRefusal of name, named at the place at, and writes"]
     C4 -->|"a refusal"| E3["REFUSE: that refusal"]
     C4 -->|"none"| C8{"a key of WRITING_KEYS, $out or $merge, and writes not true?"}
-    C8 -->|"yes"| E6["REFUSE: the key KEY writes to a collection, and this target does not allow writes, short forbidden key, needs writes"]
+    C8 -->|"yes"| E6["REFUSE: the field KEY writes to a collection, and this target does not allow writes, short refused field, needs writes"]
     C8 -->|"no"| C5{"a view key, and joins not true?"}
     C5 -->|"yes"| E4["REFUSE: the key KEY, of create when create made it, makes a view, short view refused, needs joins"]
     C5 -->|"no"| C6{"a join stage, and joins not true?"}
@@ -17559,13 +17559,13 @@ flowchart TD
 | `unknown argument` | the call holds an argument other than `target`, `command` and `timeout_seconds` |
 | `not an object` | `command` is not one plain JSON object |
 | `nested too deep` | an object or a list deeper than 20 levels, the document itself being level 1 |
-| `bad key` | a key named `__proto__`, or a key with a NUL, at any depth |
+| `bad field` | a key named `__proto__`, or a key with a NUL, at any depth |
 | `not JSON` | a value JSON cannot hold |
 | `command too large` | the JSON text of the document is over 64 KiB |
 | `empty command` | a document, or the document inside `explain`, without a key |
 | `bad command name` | a first key that is not a letter then letters, digits and `_`, or is `constructor` or `prototype` |
 | `bad collection name` | the first value is a string that is empty, longer than 255 characters, or holds a space or a control character; or an object with a key that `isTypeKey` takes |
-| `forbidden key` | a key of `FORBIDDEN_KEYS` at any depth that no ending of the rule names, or `$out` or `$merge` on a target without `writes` |
+| `refused field` | a key of `FORBIDDEN_KEYS` at any depth that no ending of the rule names, or `$out` or `$merge` on a target without `writes` |
 | `command refused` | a command of `NEVER_COMMANDS` or starting with `replSet`, at the top or inside `explain`, whose command word the rule does not name |
 | `not a read command` | on a target without `writes`, any command outside `READ_COMMANDS`, also a command of `NEVER_COMMANDS` that the rule names |
 | `command refused` | on a target with `writes`, a command on neither `READ_COMMANDS` nor `WRITE_COMMANDS` whose command word the rule does not name |
@@ -17573,7 +17573,7 @@ flowchart TD
 | `view refused` | `create` with a key of `VIEW_KEYS`, at the top or inside `explain`, or `viewOn` at any depth of a command on neither the read list nor `WRITE_COMMANDS`, on a target without `"joins": true` |
 | `protocol field` | a top-level key that starts with `$`, or one of `PROTOCOL_KEYS` |
 | `bad pipeline` | `aggregate` without a list as its pipeline, or a stage that is not an object with exactly one key |
-| `forbidden stage` | a stage of `FORBIDDEN_STAGES` at any depth that no ending of the rule names |
+| `refused stage` | a stage of `FORBIDDEN_STAGES` at any depth that no ending of the rule names |
 | `bad explain` | `explain` whose value is not a plain object, or that holds another `explain` |
 
 ## src/kinds/mongodb/script.js
@@ -17701,7 +17701,7 @@ flowchart TD
     O6 -->|"yes"| E3["FAIL: stopped"]
     O6 -->|"no"| O4["OK: the absolute program as an extra, and the notes when there are any"]
     R1["record"] --> R2["kind, name, description, allow, block only when the list is not empty, database, uriEnv, writes, joins, program, state up, review true when reviewed"]
-    D1["downMessage and backMessage"] --> D2["the call service is not answering, the call service is back"]
+    D1["downMessage and backMessage"] --> D2["the call service does not answer, the call service is back"]
 ```
 
 ### ferretNotes and isFerret
@@ -17842,7 +17842,7 @@ flowchart TD
     N2 --> N3["agentLines: the tool and the document format with an example, the database, Extended JSON"]
     N3 --> N4["the allowed commands by describeAllow"]
     N4 --> N17{"a block list that is not empty?"}
-    N17 -->|"yes"| N18["Blocked commands: the rules by describeBlock, refused whatever is allowed, and never sent to a reviewer"]
+    N17 -->|"yes"| N18["Block rules: the rules by describeBlock (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)"]
     N17 -->|"no"| N19["no such line"]
     N18 --> N20["the words a rule sees"]
     N19 --> N20
@@ -18086,7 +18086,7 @@ flowchart TD
     W8 -->|"no, readStatement"| S2{"mysql, the first word is a word of the mysql client, and the text holds a CR or LF?"}
     S2 -->|"yes"| E6["REFUSE: a statement that starts with a word of the mysql client, WORD, is one line, short client command line"]
     S2 -->|"no, or one line"| S6{"mysql, and a later line that starts with delimiter in any case, or the first of two lines or more, DELIMITER_LINE?"}
-    S6 -->|"yes"| E10["REFUSE: a line of a mysql statement may not start with delimiter, short client command line"]
+    S6 -->|"yes"| E10["REFUSE: a line of a mysql statement must not start with delimiter, short client command line"]
     S6 -->|"no"| S4{"sqlite, and a line of only go in any case or a slash, with blanks around, SQLITE_END_LINE?"}
     S4 -->|"yes"| E8["REFUSE: only one statement is allowed, the sqlite3 client ends a statement at such a line, short more than one statement"]
     S4 -->|"no"| S5{"sqlite, and sqliteNameAt of the words is not -1?"}
@@ -18127,7 +18127,7 @@ flowchart TD
     C7 --> C0
     C6 -->|"yes, otherwise"| E1["REFUSE: a backslash is refused outside a quoted string, short backslash"]
     C6 -->|"no"| C8{"a dollar sign?"}
-    C8 -->|"postgres, and dollar, an optional tag, dollar"| E2["REFUSE: dollar-quoted text is not allowed, short dollar quote"]
+    C8 -->|"postgres, and dollar, an optional tag, dollar"| E2["REFUSE: dollar-quoted text is refused, short dollar quote"]
     C8 -->|"any other"| E3["REFUSE: dollar is refused outside a quoted string, short dollar sign"]
     C8 -->|"no"| C9{"two dashes, slash star, or for mysql the hash sign?"}
     C9 -->|"yes"| E4["refuseComment, short comment"]
@@ -18156,7 +18156,7 @@ flowchart TD
     N2 -->|"no letter and no digit: a mark, a blank, an underscore, the end"| N3["OK"]
     N2 -->|"one letter, and after it no letter, digit, underscore, or ampersand and quote"| N4{"the letter e, and the number has a dot?"}
     N4 -->|"no"| N3
-    N4 -->|"yes"| E1["REFUSE: a number that touches a word is not allowed (the place, SHOWN_PART characters of the number and of the word):<br/>write a space after the number, or, when it is a name, quote it, short number touches a word"]
+    N4 -->|"yes"| E1["REFUSE: a number that touches a word is refused: (the place, SHOWN_PART characters of the number and of the word):<br/>write a space after the number, or, when it is a name, quote it, short number touches a word"]
     N2 -->|"anything else"| E1
 ```
 
@@ -18189,13 +18189,13 @@ flowchart TD
     P1["checkPrefix of the word and what follows"] --> P5{"sqlite, the word x, and a single quote right after it?"}
     P5 -->|"yes"| P6["a blob literal: the end is quotedEnd from that quote, the word is x and the quoted text as written"]
     P5 -->|"no"| P2{"a quote of the dialect right after the word?"}
-    P2 -->|"yes, postgres, the word e and a single quote"| E3["REFUSE: an escape string is not allowed, short escape string"]
-    P2 -->|"yes, any other"| E4["REFUSE: a prefixed string WORD Q is not allowed, short prefixed string"]
+    P2 -->|"yes, postgres, the word e and a single quote"| E3["REFUSE: an escape string is refused, short escape string"]
+    P2 -->|"yes, any other"| E4["REFUSE: a prefixed string WORD Q is refused, short prefixed string"]
     P2 -->|"no"| P3{"postgres, the word u, then an ampersand and a quote?"}
-    P3 -->|"yes"| E5["REFUSE: a unicode escape string is not allowed, short prefixed string"]
+    P3 -->|"yes"| E5["REFUSE: a unicode escape string is refused, short prefixed string"]
     P3 -->|"no"| P4["OK: the word ends where its letters, digits and underscores end"]
     M1["refuseComment of dialect, versioned"] --> M2{"mysql slash star exclamation mark?"}
-    M2 -->|"yes"| E6["REFUSE: a comment is not allowed, mysql runs the text of such a comment as SQL"]
+    M2 -->|"yes"| E6["REFUSE: a comment is refused: mysql runs the text of such a comment as SQL"]
     M2 -->|"no"| E7["REFUSE: a comment is refused in a DIALECT statement"]
 ```
 
@@ -18210,7 +18210,7 @@ CQL of Cassandra, sent through `cqlsh`. The diagrams above hold for it, with the
 ```mermaid
 flowchart TD
     A1["scanWords with the dialect cql, at a character"] --> A2{"uuidAt: a uuid starts here, UUID_AT?"}
-    A2 -->|"yes, right after a minus sign"| E1["REFUSE: a minus sign right before a uuid is not allowed, short sign touches a uuid"]
+    A2 -->|"yes, right after a minus sign"| E1["REFUSE: a minus sign right before a uuid is refused, short sign touches a uuid"]
     A2 -->|"yes, and a letter, digit or underscore after it"| E2["refuseTouching: REFUSE, short number touches a word"]
     A2 -->|"yes"| A3["one word in lower case, after checkPrefix"]
     A2 -->|"no"| A4{"a number, OWN_NUMBERS, that touches a word?"}
@@ -18345,7 +18345,7 @@ flowchart TD
     C5 -->|"no"| C6["OK: the words"]
 ```
 
-- **The texts.** `a CQL statement is one line: write it without a line break` (`a T-SQL statement`, `an oracle statement`), and `an Oracle statement must not end with "-": sqlplus reads such a line as one that goes on`.
+- **The texts.** `a CQL statement is one line: write it without a line break` (`a T-SQL statement`, `an Oracle statement`), and `an Oracle statement must not end with "-": sqlplus reads such a line as one that goes on`.
 - **PL/SQL.** `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is refused: sqlplus runs one only after a line with "/", so nothing would run`.
 - **Rules.** A rule is not checked for any of this, as with the lines of mysql and sqlite.
 
@@ -18724,7 +18724,7 @@ sqlite calls a function named in square brackets as it calls one named plainly, 
 | `escape string` | a postgres `E'...'` string |
 | `prefixed string` | a word touching a quote (`B'`, `X'` but a sqlite blob, `N'`, `_utf8'`, in sqlite also `a[`), or `U&'...'` |
 | `square bracket` | in mysql, a `[` outside a quote |
-| `character not allowed` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
+| `character refused` | a backtick in postgres, `@`, `:` or `#` in sqlite, any character beyond ASCII outside a quote |
 | `more than one statement` | a `;` that is not the last word, or in sqlite a line of only `go` or `/` |
 | `empty statement` | nothing but spaces and one `;` |
 | `client command line` | a mysql statement that starts with a word of the mysql client, on more than one line, or a line of a mysql statement that starts with delimiter |
@@ -18970,7 +18970,7 @@ flowchart TD
     A1["address of the target and databaseKey"] --> A2["namedAddress of the target when it takes its user from a variable, see src/kinds/engines/sql-connection.js,<br/>else USER at HOST colon PORT slash the value of databaseKey"]
     R1["record"] --> R2["the validated target without its review settings, block only when the list is not empty, the program,<br/>learnedOf the opened, state up, review true when reviewed"]
     L1["learnedOf of the opened"] --> L2["the family, when open learned one, and the server, when the version answer named one: every call and the doctor check need them.<br/>startupOptions stays in the opened entry, never in the record"]
-    M1["downMessage and backMessage"] --> M2["the call service is not answering, the call service is back"]
+    M1["downMessage and backMessage"] --> M2["the call service does not answer, the call service is back"]
 ```
 
 ```mermaid
@@ -18981,7 +18981,7 @@ flowchart TD
     W4 --> W5["then blockWarnings of src/rules/block.js with the allow list, the block list and statementTokens with the dialect as tokensOf"]
     W5 --> W6["block[N]: this pattern can be very slow on some inputs, then allow[N]: this rule never allows anything: block[M] refuses every command it matches, only when sure"]
     L1["blockedLine of the target"] --> L2{"block is a list that is not empty?"}
-    L2 -->|"yes"| L3["one line: Blocked statements: describeBlock of it, refused whatever is allowed, and never sent to a reviewer"]
+    L2 -->|"yes"| L3["one line: Block rules: describeBlock of it (a statement that matches one is refused whatever is allowed, and is never sent to a reviewer)"]
     L2 -->|"no"| L4["no line, so the notes are as before"]
 ```
 
@@ -19059,7 +19059,7 @@ flowchart TD
 - Only a failure about TLS skips the target. A wrong password or a server that is down opens it as before, and the first call shows the error; so does a check that reaches its time limit or is stopped, whose text is never read. With `require` an error that names a certificate, such as `connection requires a valid client certificate`, is not a TLS failure, since nothing checks the certificate there.
 - The word certificate is looked for only after each of the host, the user and the database of the target that holds the word and is longer than it was taken out of the text, as plain text and in any case (a short name such as `a` or `cert`, and a name that is exactly `certificate`, stay in the text: for a target with such a name, a failure whose text shows the name is read as a certificate failure), so that a host such as `certificate-db.internal` with a wrong password is not a TLS failure, while a certificate text that also names the host still is one, except when the client's own word is part of a longer name written in the text.
 - A way out names only the values of `tls` that the kind takes (`namedBy` gives `tlsFailure` its `modes` and `databaseKey`): to skip the check, `require` and `prefer` of those, and nothing when the kind has neither.
-- `checkedHost` is `the "host" of this target`, never the host itself, or for a target whose host comes from a connection string `the host in SHOP_DB_URI`, the name of its variable, since no part of a string is ever shown. A target with a `portforward` has no `host` of its own, so it is `the host in "to" of portforward billing-pg`: the tunnel of the target carries the name of the entry as `forward`.
+- `checkedHost` is `the "host" of this target`, never the host itself, or for a target whose host comes from a connection string `the host in SHOP_DB_URI`, the name of its variable, since no part of a string is ever shown. A target with a `portforward` has no `host` of its own, so it is `the host in "to" of the port forward "billing-pg"`: the tunnel of the target carries the name of the entry as `forward`.
 - The texts are those of psql 17 (`SSL error: certificate verify failed`, `server certificate for ... does not match host name`, `server does not support SSL, but SSL was required`), of the MariaDB client (`TLS/SSL error: ...`) and of the MySQL client (`SSL connection error: ...`). A libpq older than 16 reads `PGSSLROOTCERT=system` as a file name and says that it does not exist; with the bundle of the extra CAs `PGSSLROOTCERT` is that file, so this text never comes and such a psql is enough. The reason and the way out are fixed texts; no host name and nothing of the client's output is shown.
 
 ### statementFieldWarnings
@@ -19938,7 +19938,7 @@ flowchart TD
     Q3 -->|"no"| Q5["down: downMessage gives select 1 did not answer, then backMessage select 1 answers again"]
 ```
 
-- A run on a server that the time limit or the signal stopped has `RUN_FAILED` as its stderr, which names a failed route; the answer already says `timed out after Ns` first, so that text is dropped. A run that failed on its own keeps it.
+- A run on a server that the time limit or the signal stopped has `RUN_FAILED` as its stderr, which names a failed route; the answer already says `timed out after N seconds` first, so that text is dropped. A run that failed on its own keeps it.
 - After a review the decision holds only the words, so `perform` gives `sqlite3` the query as sent: the same text the reader read, with `-safe`. Only a decision whose rule passed a finding carries `run: { withoutSafe: true }`; the run does not judge again.
 - `perform` and `probe` run the guard of a file of this machine once more right before the run, since a review can wait between `decide` and `perform`, and a probe runs every health round. A refused file never reaches `sqlite3`: a read-write `sqlite3` would create a missing file at the end of a link.
 - `-bail` stops at the first error, `-batch` keeps the client from waiting for a terminal, `-safe` blocks most of the dot commands and functions that reach files, programs or other databases. The probe runs every health round of `start` (30 seconds by default); on a server it is one ssh run over the shared connection, and with jumps a login on every hop after the first server. `downMessage(target, state)` gives the DOWN line: `select 1 did not answer` for the state `down`, else the state, which is the guard's reason for a file here; a file here that the guard refuses is never given to `sqlite3`.
@@ -20100,7 +20100,7 @@ flowchart TD
 
 | Short reason | When it is given |
 | --- | --- |
-| `character not allowed` | a character that the database reads as a quote, or one outside ASCII when the database could not be asked |
+| `character refused` | a character that the database reads as a quote, or one outside ASCII when the database could not be asked |
 | `client command` | a first word that `sqlplus` keeps for itself |
 | `statement too long` | a statement over 4000 bytes with its `;` |
 
@@ -20658,7 +20658,7 @@ The refusal has two texts, with WHAT filled in: one for a header name of the ser
 | Refusal | When |
 |---|---|
 | `ksproxy cannot send this call: the MCP server wants WHAT in a header, but the header name it gives is not 1 to 64 letters, digits, _ or -` | the mark's header name is not valid |
-| `ksproxy cannot send this call: the MCP server wants WHAT in a header, and its value is not printable ASCII of at most 1000 characters without a space at either end` | the value cannot go in a header as it is |
+| `ksproxy cannot send this call: the MCP server wants WHAT in a header, and its value is not printable ASCII of at most 1000 characters without a space at the start or at the end` | the value cannot go in a header as it is |
 
 ### readAnswer and bodyReader
 
@@ -21089,10 +21089,10 @@ flowchart TD
 |---|---|
 | `the target "TARGET" is not available: the user must renew its login` | `refusedText`: a target refused before this call (nothing is sent); a call answered `401` that is a refusal (see `refusalOf`; a `403` keeps its status, also with `secretHeaders`); a call whose outcome the engine marks `notSent` once the target is refused, by another call meanwhile or by the end of its browser login (its header was not made, so nothing was sent). Any other outcome of a call under way keeps its own answer, also when another call refused the target meanwhile. TARGET is the target's name |
 | `the MCP server did not list the tool "T" when the target opened; the call was not sent` | the tool is not among those listed at open |
-| `the MCP server lists the tool T more than once; the call was not sent` | the server listed the tool twice |
+| `the MCP server lists the tool "T" more than once; the call was not sent` | the server listed the tool twice |
 | `refused for this target by the rule block[N]: RULE; the call was not sent` | a block rule matches the arguments that are sent, as with the pin `"project": "SANDBOX"` and the block rule `{"tool": "delete_issue", "arguments": {"project": "PROD"}}`, a `delete_issue` that does not declare `project`: decide saw `SANDBOX`, the server gets no project. Any other text of `blockedCall` comes the same way |
 | `the tool "T" declares no argument "NAME"; the call was not sent` | an argument the schema does not declare. NAME is JSON-quoted and clipped to 64 characters before the quotes are added |
-| `no rule allows "T" without the pinned arguments it does not declare (NAMES), which ksproxy does not send; the call was not sent` | with `"arguments": {"project": "SANDBOX"}` and only the rule `{"tool": "delete_issue", "arguments": {"project": "SANDBOX"}}`, a `delete_issue` that does not declare `project`. NAMES are the pinned arguments left out, joined by commas. The warning at start, `allow[N]: the tool T declares no argument NAME`, says so before any call |
+| `no rule allows "T" without the pinned arguments it does not declare (NAMES), which ksproxy does not send; the call was not sent` | with `"arguments": {"project": "SANDBOX"}` and only the rule `{"tool": "delete_issue", "arguments": {"project": "SANDBOX"}}`, a `delete_issue` that does not declare `project`. NAMES are the pinned arguments left out, joined by commas. The warning at start, `allow[N]: the tool "T" declares no argument "NAME"`, says so before any call |
 
 ### probe, downMessage, hiddenNow, doctor, decide and checkInput
 
@@ -21178,7 +21178,7 @@ flowchart TD
     T3 --> T4["auditedValue: a text clipped to 500, anything else as sortedJson clipped to 500"]
     T1 --> T5["detailText of what the audit recorded: the tool and its arguments as sorted JSON clipped to 2000 characters, the tool alone without any, else invalid"]
     A1["agentSection through agentLines"] --> A2["the heading with the description, then the tools in the tool list as TARGET__TOOL, or none"]
-    A2 --> A3["the allowed tools from describeRules, then, when the block list is not empty, the line<br/>Blocked tools: describeRules of block, refused whatever is allowed, and never sent to a reviewer,<br/>then the pinned argument names to leave out"]
+    A2 --> A3["the allowed tools from describeRules, then, when the block list is not empty, the line<br/>Block rules: describeRules of block (a call that matches one is refused whatever is allowed, and is never sent to a reviewer),<br/>then the pinned argument names to leave out"]
     A3 --> A4["that a rule on a query argument does not limit what the query reads, that answers are text, the time limit"]
     A1 --> A5["toolBullet: TARGET__TOOL, and mcp_call reaches the same tools"]
     F1["listFields of the recorded target, for list_targets"] --> F2["tools: each text of its tools, none when it has no list, as TARGET__TOOL, the names of the tool list and of AGENT.md"]
@@ -21199,7 +21199,7 @@ flowchart TD
 
 ## src/kinds/mcp/activity.js
 
-The line of `ksproxy start -v` for one request that ksproxy made to an MCP server, and the callback that says it. `activityText(info, hidden)` builds the text after the target: the step (a tool name of a `tools/call` is the server's text, so it is cleaned, clipped to 64 characters and hidden), the HTTP status or `-`, the milliseconds, and the outcome from a fixed list (`outcomeText`): `answered`, `N tools`, `JSON-RPC error CODE`, `HTTP N`, `timed out after N seconds`, `answer cut off`, `answer too large`, `answer not JSON`, a fixed reason of `reachReason`, or `no response`. The whole line is hidden once more with the texts of the target. It holds no address, header, argument, answer or server error text. `activityOf(verbose, say, hiddenNow)` gives the callback, or nothing without `-v`.
+The line of `ksproxy start -v` for one request that ksproxy made to an MCP server, and the callback that says it. `activityText(info, hidden)` builds the text after the target: the step (a tool name of a `tools/call` is the server's text, so it is cleaned, clipped to 64 characters and hidden), the HTTP status or `-`, the milliseconds, and the outcome from a fixed list (`outcomeText`): `answered`, `N tools`, `JSON-RPC error CODE`, `HTTP N`, `timed out after N seconds`, `answer cut off`, `answer too large`, `answer not JSON`, a fixed reason of `reachReason`, or `no answer`. The whole line is hidden once more with the texts of the target. It holds no address, header, argument, answer or server error text. `activityOf(verbose, say, hiddenNow)` gives the callback, or nothing without `-v`.
 
 ```mermaid
 flowchart TD
@@ -21547,8 +21547,8 @@ flowchart TD
 |---|---|
 | `allow[N]: the MCP server does not list the tool "T"` | the rule N names a tool the server did not list |
 | `allow[N]: the tool "T" declares no argument "A"` | the rule N names an argument that is not a top-level property of the tool |
-| `tool T is not exported: the MCP server lists it more than once` | the server listed the tool twice |
-| `tool T is not exported: REASON` | `definitionOf` gave a reason, the next table |
+| `tool "T" is not exported: the MCP server lists it more than once` | the server listed the tool twice |
+| `tool "T" is not exported: REASON` | `definitionOf` gave a reason, the next table |
 | `block[N]: the MCP server does not list the tool "T"` | the block rule N names a tool the server did not list, in any letter case |
 | `block[N]: the tool "T" declares no argument "A"` | the block rule N names an argument that is not a top-level property of the tool, listed once under that very name |
 | `N more tools that the rules name are not exported: a target exports at most 200` | N tools that the rules name could not be exported because 200 were exported already |
@@ -21586,7 +21586,7 @@ flowchart TD
 | Reason, in the order they are tried | When |
 |---|---|
 | `its name holds characters other than letters, digits, _ and -` | the tool name has any other character |
-| `TARGET__TOOL is longer than 50 characters` | the full name, with the real target and tool, is longer than `MAX_NAME` |
+| `"TARGET__TOOL" is longer than 50 characters` | the full name, with the real target and tool, is longer than `MAX_NAME` |
 | `its input schema does not have type "object" at the top` | the schema is not an object, or its `type` is not `object` |
 | `its input schema has oneOf, anyOf or allOf at the top` | the schema has any of the three keys |
 | `its input schema is nested more than 64 levels deep` | `tooDeep` of the schema with the limit 64 |
@@ -21678,7 +21678,7 @@ flowchart TD
     A3 -->|"no"| A5{"rpcError?"}
     A5 -->|"yes"| A6["the message through plain, hidden then clipped, 1000 characters. Empty after cleaning: the without a message text.<br/>It starts ksproxy cannot send this call: as it is. Else: the MCP server answered with an error: the message"]
     A5 -->|"no"| A7a{"oauth true, and an httpError 403 whose challenge error is insufficient_scope?"}
-    A7a -->|"yes"| A7b["the login does not allow this: the server asks for SCOPES, add them to scopes and start again. SCOPES: scopesText of the challenge's scope"]
+    A7a -->|"yes"| A7b["the login does not allow this: the server asks for SCOPES, ask the user to add them to scopes and run ksproxy start again. SCOPES: scopesText of the challenge's scope"]
     A7a -->|"no"| A7{"httpError?"}
     A7 -->|"yes"| A8["the MCP server answered HTTP STATUS, then retry after N seconds for a whole number of seconds. Never the body"]
     A7 -->|"no"| A9["unreachable: the MCP server could not be reached, then a colon and the reason when it is a text. cutOff: the answer of the MCP server was cut off"]
@@ -21692,7 +21692,7 @@ flowchart TD
 | `the MCP server answered with an error: MESSAGE` | `rpcError`, whatever the code. This includes the engine's own errors, `the MCP server sent a line that is not JSON` (-32700) and `the MCP server sent an answer without a result` (-32603) |
 | `the MCP server answered with an error, without a message` | `rpcError` whose message is empty after `plain` and trimming |
 | `ksproxy cannot send this call: ...` | `rpcError` whose message starts so: given as it is, without the prefix |
-| `the login does not allow this: the server asks for SCOPES; add them to "scopes" and start again` | `httpError` 403 whose `challenge.error` is `insufficient_scope`, for an `oauth` target only (`oauth` true: `perform` gives it when the opened entry has a login): the login of a browser login lacks a permission. SCOPES is `scopesText` of the `scope` of the challenge. Every other login (`token`, `basic`, `none`) gets the next text, as the inventory takes no `scopes` for it |
+| `the login does not allow this: the server asks for SCOPES; ask the user to add them to "scopes" and run ksproxy start again` | `httpError` 403 whose `challenge.error` is `insufficient_scope`, for an `oauth` target only (`oauth` true: `perform` gives it when the opened entry has a login): the login of a browser login lacks a permission. SCOPES is `scopesText` of the `scope` of the challenge. Every other login (`token`, `basic`, `none`) gets the next text, as the inventory takes no `scopes` for it |
 | `the MCP server answered HTTP STATUS` and `, retry after N seconds` | `httpError`, any other, the second part for a whole number of seconds that is 0 or more. STATUS is `?` when it is not a whole number |
 | `the MCP server could not be reached` and `: REASON` | `unreachable`, the reason when there is one (the fixed list of `reachReason`, see kinds/mcp.md) |
 | `the answer of the MCP server was cut off` | `cutOff` |
@@ -21973,7 +21973,7 @@ The code, the PKCE verifier and the tokens are never shown, written or put in an
 
 | Text | When |
 |---|---|
-| `the port N for the answer of the browser cannot be used` | the listener cannot listen on `127.0.0.1` at that port |
+| `could not use the port N for the answer of the browser` | the listener cannot listen on `127.0.0.1` at that port |
 | `timed out after 5 minutes: no answer from the browser` | the wait ended at its time limit |
 | `the browser answered with the error ERROR` | the answer has the right `state` and an `error`, ERROR its letters, digits, `_`, `.` and `-` only, at most 64 |
 | `the browser answered with an error` | the same, when the `error` has none of those characters, or is empty |
@@ -21995,7 +21995,7 @@ flowchart TD
     B1["browserLogin of target and found, all inside one terminal.exclusive"] --> B2{"signal fired?"}
     B2 -->|"yes"| E1["error: STOPPED"]
     B2 -->|"no"| B3["listenForAnswer on target.callbackPort, else 0 for a free port"]
-    B3 -->|"an error"| E2["that error: the port N cannot be used"]
+    B3 -->|"an error"| E2["that error: could not use the port N for the answer of the browser"]
     B3 --> B4["clientIdFor of the issuer, the redirectUri of the listener and the registration address,<br/>with env, fetchImpl and signal"]
     B4 --> B5{"signal fired, or an error?"}
     B5 -->|"fired: STOPPED, or an error: that error"| B12
@@ -22074,7 +22074,7 @@ The opener reads no variable of this process: the caller gives the environment, 
 ```mermaid
 flowchart TD
     L1["listenForAnswer of port"] --> L2["an HTTP server that listens on 127.0.0.1 only, never on every interface"]
-    L2 -->|"listen fails"| L3["error: the port N for the answer of the browser cannot be used"]
+    L2 -->|"listen fails"| L3["error: could not use the port N for the answer of the browser"]
     L2 --> L4["redirectUri: http://127.0.0.1:PORT/callback, the port it got.<br/>A later error of the server is ignored"]
     L4 --> L5["redirectUri, wait and close. close ends every connection and the server: the port is free"]
     H1["handle of a request"] --> H2{"wait not called yet, and fewer than MAX_HELD, 16, held?"}
@@ -22525,7 +22525,7 @@ flowchart TD
 
 ## src/web/process.js
 
-The page process of `ksproxy start --view`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder cannot be read`, `the page process did not start`, `the page process stopped` (all in `REASONS`), or `no address within 5 seconds`; each is a text of `src/texts/status.js`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeOptions` writes flags as a value of `NODE_OPTIONS` (each in double quotes, a quote and a backslash after a backslash), `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
+The page process of `ksproxy start --view`, seen from `start`. `openPage` begins it and gives a promise that is never rejected: `{ address, send, close }` once the page told its address, else `{ failed: REASON }`, which `start` prints as `WARN the web page could not start: REASON`. A REASON holds no path, host or stack: `this Node has no permission switch`, `a folder name holds a comma or a star`, `the store would be readable`, `the code folder could not be read`, `the page process did not start`, `the page process stopped` (all in `REASONS`), or `timed out after 5 seconds with no address`; each is a text of `src/texts/status.js`. `send(object)` writes one JSON line and never waits; `close()` ends the page with `SIGKILL`, once, and never waits; `onLine` gets each object the page writes after its address, and `onEnd` is called once when the page ends by itself after it, never after `close()`. The options `spawn`, `kill`, `setPriority`, `codeDir`, `allowed` and `readyMs` are there for the tests. `CODE_DIR` is the folder of ksproxy's code, `READY_MS` is 5000, `MAX_WAITING` and `MAX_LINE` are 64 KiB, `PAGE_ENV` the five names the page gets, `KEY_RE` the form of the key and `UNSAFE_RE` a comma or a star. The helpers: `lineSplitter` gives whole lines of at most `MAX_LINE` characters and drops a longer one whole, `parseLine` gives a plain object or null, `pageEnv` keeps the names of `PAGE_ENV` that are set, `spawnOptions` gives the options of the spawn, `nodeOptions` writes flags as a value of `NODE_OPTIONS` (each in double quotes, a quote and a backslash after a backslash), `nodeFlags` the flags this Node lists (`--allow-net` is there when this Node has it, whatever its version), and `permissionFlags` the permission flags.
 
 Lines that come in the same chunk as the address wait until the promise is resolved, and are given to `onLine` on the next turn, so that `onLine` can use the page it got; an end of the page in that moment waits for them too. A `close()` before that turn drops both. A throw of `onLine` or `onEnd` is ignored, and a throw anywhere after the spawn kills the child and gives `the page process did not start`.
 

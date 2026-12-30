@@ -84,7 +84,16 @@ const reworded = (reason) => reason
   .replace('is a link that cannot be resolved', 'is a link that could not be resolved')
   .replaceAll('are off limits', 'are refused')
   .replace('only matches those. Flags and', 'only matches those; flags and') ?? null;
-// Names and values stand in quotes now, so the texts are compared without quotes.
+// An argument, a program, a script and an option stand in quotes now. These put the quotes into the old text, so that
+// the whole reason is compared byte for byte.
+const VERBS = '(?:contains "\\.\\."|goes through a link|points outside|is a link|is, lies|is outside|is not a plain|names a file|starts with "~"|is neither|could not be examined|cannot be examined|holds ":"|is not a plain relative)';
+const quoted = (text) => text
+  ?.replace(new RegExp(`(the argument )([^"].*?)( ${VERBS})`, 'g'), '$1"$2"$3')
+  .replace(/(the program )(\S+?)( is not one)/g, '$1"$2"$3')
+  .replace(/(the sed script )(.+?)( (?:runs|uses|reads|writes|could|has|holds|is))/g, '$1"$2"$3')
+  .replace(/(the option )(\S+)( of )(\S+?)(?=[ :,]|$)/g, '$1"$2"$3"$4"')
+  .replace(/(must start with )([^,"]+?)(, the program)/g, '$1"$2"$3')
+  .replace(/(which )([^ "]+)( can read as)/g, '$1"$2"$3') ?? null;
 // The short of a refused character said "not allowed" there.
 const rewordedShort = (short) => short?.replace(/^(character .+) not allowed$/, '$1 refused') ?? null;
 
@@ -92,8 +101,8 @@ test('never wider: with no named argument every decision is the one of main, und
   assert.equal(BASE.length, 2000);
   for (const [extra, allow, command, ok, short, reason, argv, notReviewed, unmatched] of BASE) {
     const d = decide(command, allow, extra);
-    const got = [d.allowed, d.short ?? null, d.reason?.replaceAll('"', '') ?? null, d.argv ?? null, d.notReviewed?.replaceAll('"', '') ?? null, d.unmatched ?? null];
-    const want = [ok, rewordedShort(short), reworded(reason)?.replaceAll('"', '') ?? null, argv, reworded(notReviewed)?.replaceAll('"', '') ?? null, unmatched];
+    const got = [d.allowed, d.short ?? null, d.reason ?? null, d.argv ?? null, d.notReviewed ?? null, d.unmatched ?? null];
+    const want = [ok, rewordedShort(short), quoted(reworded(reason)), argv, quoted(reworded(notReviewed)), unmatched];
     assert.deepEqual(got, want, `${JSON.stringify(extra)} ${JSON.stringify(allow)} | ${command}`);
   }
 });

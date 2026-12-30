@@ -114,7 +114,7 @@ function sqlplusRefusal(words, statement) {
   }
   const bytes = Buffer.byteLength(statementLine(statement));
   if (bytes <= ORACLE_LINE_BYTES) return null;
-  return new AllowError(`an oracle statement is at most ${ORACLE_LINE_BYTES} bytes with its ";", and this one is ${bytes}: sqlplus cannot read a longer line`, 'statement too long');
+  return new AllowError(`an Oracle statement is at most ${ORACLE_LINE_BYTES} bytes with its ";", and this one is ${bytes}: sqlplus cannot read a longer line`, 'statement too long');
 }
 
 // The variable that lets sqlplus of the Instant Client find its libraries, which stand in the folder of the program.

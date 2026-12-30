@@ -200,7 +200,7 @@ The tool is `http_request { target, method, path, query?, body?, timeout_seconds
 - **Never reviewed.** A reviewer cannot approve a blocked request, and a rule that names its method, its `+body` or a query name, `"allow": "any"` and `review` change nothing.
 - **It never allows anything.** With `block`, a request is either refused with this text, or decided exactly as it would be without the field. A target without `block`, or with `[]`, is unchanged.
 - **No ending.** A block word rule with a word after the path that starts with `+` (`+body`, `+key:NAME`, `+query:NAME`, in any letter case, after any white space) is an inventory error: `http "NAME": block[N]: a block rule takes no ending: it refuses the request whatever comes with it`.
-- **The agent is told.** The notes of the target hold one line after the allowed requests: `- Blocked requests: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`. `list_targets` gives `block` when the list is not empty.
+- **The agent is told.** The notes of the target hold one line after the allowed requests: `- Block rules: RULE; RULE (a request that matches one is refused whatever is allowed, and is never sent to a reviewer)`. `list_targets` gives `block` when the list is not empty.
 
 ```json
 {

@@ -81,7 +81,7 @@ export const REASON_TEXTS = Object.freeze({
   rsnStringNoUser: '{name} names no user; the target needs "credentials.user" and "credentials.password"',
   rsnStringNoPassword: '{name} holds no password; add "credentials.password" to the target',
   rsnStringUserAlone: '{name} names a user without a password; add "credentials.password" to the target',
-  rsnStringScheme: '{name} does not hold a connection string that starts with {schemes} (each as "scheme://")',
+  rsnStringScheme: '{name} does not hold a connection string that starts with {schemes}',
   rsnStringOption: '{name} sets the option "{option}", which ksproxy does not take from a string',
   rsnChannelBinding: '{name} sets the option channel_binding to a value that ksproxy does not know; use "require", "prefer" or "disable"',
   rsnRequireAuth: '{name} sets the option require_auth to a value that ksproxy does not know; list "password", "md5", "gss", "sspi", "scram-sha-256" or "none", each once, with a "!" in front of all of them or of none',
