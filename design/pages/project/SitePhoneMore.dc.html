@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Site, phone: the rest</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:rgb(11, 95, 208)}a:hover{color:rgb(11, 95, 208)}
+</style>
+</helmet>
+<div style="box-sizing: border-box; text-size-adjust: 100%; box-sizing: border-box; margin: 0px; background: rgb(255, 255, 255); color: rgb(27, 31, 36); font: 16px / 1.65 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; margin: 0px; min-height: 4843px; color-scheme: light;">
+<main id="main" style="box-sizing: border-box;">
+<div style="box-sizing: border-box; max-width: 768px; margin: 0px auto; padding: 0px 16px;">
+
+
+
+
+
+
+
+<section aria-labelledby="allow" style="box-sizing: border-box; padding: 40px 0px 0px;">
+  <h2 id="allow" style="box-sizing: border-box; font-size: 22.4px; line-height: 1.3; margin: 0px 0px 16px;">You decide what it may run</h2>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">Targets live in <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">~/.config/ksproxy/inventory.json</code>, by kind under <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">targets</code>. <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">portforwards</code> and the settings of the whole file, such as <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">reviewers</code>, stand beside it. Each target has an <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">allow</code> list; a target with no <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">allow</code> refuses everything.</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">{
+  "targets": {
+    "ssh": [
+      {
+        "name": "web1",
+        "host": "web1.example.com",
+        "description": "production web box",
+        "allow": ["systemctl status *", "journalctl -u myapp ...", "df -h"]
+      }
+    ]
+  }
+}</code></pre>
+  <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+  <ul style="box-sizing: border-box; margin: 0px 0px 16px; padding-left: 22.4px;">
+    <li style="box-sizing: border-box; margin-bottom: 8px;">A plain word matches itself: <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">df -h</code> allows exactly <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">df -h</code>.</li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">*</code> matches one argument that is not a flag: <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">systemctl status *</code> allows <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">systemctl status nginx</code>.</li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">...</code> at the end matches any further arguments.</li>
+  </ul>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">No rule can lift the checks of shape and size. The other fixed refusals open only when a rule names the word; a wildcard does not open them. Try a rule without opening anything:</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy check ssh web1 systemctl status nginx</code></pre>
+  <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">More in <a href="https://github.com/ksproxy/cli/blob/main/docs/RULES.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">the rules page</a>. A model can also review a command that no rule matches, if you turn that on: <a href="https://github.com/ksproxy/cli/blob/main/docs/MODEL-REVIEW.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">model review</a>.</p>
+</section>
+
+<section aria-labelledby="log" style="box-sizing: border-box; padding: 40px 0px 0px;">
+  <h2 id="log" style="box-sizing: border-box; font-size: 22.4px; line-height: 1.3; margin: 0px 0px 16px;">You see everything</h2>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ksproxy start</code> shows what it opens as a table, with no column for the host or address of a target, then one line per call. <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ksproxy log</code> shows the lines later, and every call is kept in an audit file.</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">KIND  STATUS   NAME        DESCRIPTION         ALLOWED
+ssh   UP       web1        production web box  3 rules
+pg    UP       billing-db  Billing, read only  1 rule
+fwd   UP       billing-ui  The billing page    127.0.0.1:18080
+
+2 targets: 2 up; 1 port: 1 up
+
+Connect your agent (once): ksproxy mcp-template claude
+
+Leave this running. Ctrl-C closes every connection.
+
+12:19:19  ssh   web1        ok          0.1s  df -h
+12:19:20  ssh   web1        DENIED            cat /etc/shadow  [not on allowlist]
+12:19:31  pg    billing-db  ok          0.2s  select count(*) from invoices
+12:41:01  --    session     CLOSED            3 calls: 2 ok, 0 failed, 1 denied</code></pre>
+  </div>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">Choose the columns with <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">--log-format</code>, or print <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">json</code>:</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy log --log-format '{time} {status} {name} {command}'
+ksproxy log --log-format json</code></pre>
+  <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">Or give a running <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">start</code> a full screen, with the id of each call on its log row, search, and a reconnect key for each target:</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy start --all --interactive</code></pre>
+  <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">More in <a href="https://github.com/ksproxy/cli/blob/main/docs/START-INTERACTIVE.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">the screen of start</a>.</p>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">Or open a page in your browser, only on this machine. It shows the projects, the targets, the logs as they grow and the secrets by name, with the text that connects an agent. It shows no host and no secret value, and it ends with <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">start</code>:</p>
+  <div style="box-sizing: border-box; position: relative; margin: 0px 0px 16px;">
+    <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy start --all --view</code></pre>
+  <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">More in <a href="https://github.com/ksproxy/cli/blob/main/docs/WEB-PAGE.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">the web page</a>.</p>
+</section>
+
+<section aria-labelledby="start" style="box-sizing: border-box; padding: 40px 0px 0px;">
+  <h2 id="start" style="box-sizing: border-box; font-size: 22.4px; line-height: 1.3; margin: 0px 0px 16px;">Quick start</h2>
+  <ol style="box-sizing: border-box; margin: 0px 0px 16px; padding-left: 22.4px;">
+    <li style="box-sizing: border-box; margin-bottom: 8px;">Write a sample inventory, then put your own targets and rules in it.
+      <div style="box-sizing: border-box; position: relative; margin: 8px 0px 16px;">
+        <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy init</code></pre>
+      <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+    </li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;">Start a session, pick targets, and leave the terminal open.
+      <div style="box-sizing: border-box; position: relative; margin: 8px 0px 16px;">
+        <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy start</code></pre>
+      <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+    </li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;">Connect your agent once. For Claude Code, run the line that this prints. For Codex CLI, Gemini CLI or Cline, use <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">codex</code>, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">gemini</code> or <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">cline</code> in place of <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">claude</code>. For other agents, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ksproxy mcp-template json</code> prints the config. See <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">the setup for each program</a>.
+      <div style="box-sizing: border-box; position: relative; margin: 8px 0px 16px;">
+        <pre style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; margin: 0px; padding: 14px 76px 14px 16px; background: rgb(243, 245, 248); border: 1px solid rgb(213, 218, 225); border-radius: 6px; overflow-x: auto; line-height: 1.55; tab-size: 2;"><code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px;">ksproxy mcp-template claude</code></pre>
+      <button type="button" style="box-sizing: border-box; position: absolute; top: 8px; right: 8px; font: 12.8px system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: rgb(27, 31, 36); background: rgb(255, 255, 255); border: 1px solid rgb(213, 218, 225); border-radius: 4px; padding: 4px 10px; cursor: pointer;">Copy</button></div>
+    </li>
+  </ol>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">If <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">start</code> fails, run <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ksproxy doctor</code> with the same arguments, without <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">--log-format</code>: it checks every target and shows every problem in one run. The <a href="https://github.com/ksproxy/cli#quick-start" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">README</a> has the full steps.</p>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">A target names where its password or token comes from: <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">"password": { "from": "secret", "key": "NAME" }</code> under <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">credentials</code>. To keep the value in the encrypted store, run <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ksproxy secrets set NAME</code>. It asks for the value, hidden, and shows a hint such as <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">ab***z</code>. See <a href="https://github.com/ksproxy/cli/blob/main/docs/SECRETS.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Secrets</a>.</p>
+</section>
+
+<section aria-labelledby="limits" style="box-sizing: border-box; padding: 40px 0px 0px;">
+  <h2 id="limits" style="box-sizing: border-box; font-size: 22.4px; line-height: 1.3; margin: 0px 0px 16px;">What it does not do</h2>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">The allowlist is a second lock; the first is that the agent never holds a credential. Know these limits before you decide what to allow.</p>
+  <ul style="box-sizing: border-box; margin: 0px 0px 16px; padding-left: 22.4px;">
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">The rules bind only the MCP path.</strong> An agent that also has a shell of your user can reach the connections, the files and the credentials directly. Run the agent without a general shell, in a sandbox, or as another user.</li>
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">Rights are the real boundary.</strong> Rules match words, not meaning. What the remote user, the Kubernetes role or the database account may do is what limits the agent.</li>
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">A rule is only as safe as the program it allows.</strong> <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">find</code>, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">awk</code>, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">vim</code>, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">git</code> and <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">sudo</code> can run other commands.</li>
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">Output is returned as it is.</strong> Only the credentials that ksproxy holds are hidden in it. A secret that a program or a service prints reaches the agent.</li>
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allow list of all.</li>
+    <li style="box-sizing: border-box; margin-bottom: 10px;"><strong style="box-sizing: border-box;">A port for yourself has no gate.</strong> While <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">start</code> runs, every program on this machine can use a <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">localPort</code>, an agent with a shell too, and so can a web page in your browser.</li>
+  </ul>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">TLS to a service is your choice. On a <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">postgres</code> target, <code style="box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size: 14.4px; background: rgb(243, 245, 248); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere;">"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, the servers on the way can read the traffic.</p>
+  <p style="box-sizing: border-box; margin: 0px 0px 16px;">The full list is in <a href="https://github.com/ksproxy/cli/blob/main/SECURITY.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">SECURITY.md</a>.</p>
+</section>
+
+<section aria-labelledby="more" style="box-sizing: border-box; padding: 40px 0px 0px;">
+  <h2 id="more" style="box-sizing: border-box; font-size: 22.4px; line-height: 1.3; margin: 0px 0px 16px;">More</h2>
+  <ul style="box-sizing: border-box; margin: 0px 0px 16px; padding-left: 22.4px;">
+    <li style="box-sizing: border-box; margin-bottom: 8px;"><a href="https://github.com/ksproxy/cli/blob/main/docs/PROJECTS.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Projects</a>: a set of targets and a session of its own for each repository.</li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;"><a href="https://github.com/ksproxy/cli/blob/main/docs/NETWORK-ACCESS.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Network access</a>: an agent on another device of your network, with a token.</li>
+    <li style="box-sizing: border-box; margin-bottom: 8px;"><a href="https://github.com/ksproxy/cli/blob/main/docs/DOCTOR.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Doctor</a> and <a href="https://github.com/ksproxy/cli/blob/main/docs/SESSION-AND-LOG.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">the session and the log</a>.</li>
+  </ul>
+</section>
+
+</div>
+</main><footer style="box-sizing: border-box; margin-top: 56px; padding: 24px 0px 48px; border-top: 1px solid rgb(213, 218, 225); color: rgb(74, 83, 96); font-size: 15.2px;">
+  <div style="box-sizing: border-box; max-width: 768px; margin: 0px auto; padding: 0px 16px;">
+    <p style="box-sizing: border-box; margin: 0px 0px 16px;">ksproxy is released under the MIT licence.</p>
+    <ul style="box-sizing: border-box; list-style: none; padding: 0px; display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0px 0px;">
+      <li style="box-sizing: border-box; margin: 0px;"><a href="https://github.com/ksproxy/cli/blob/main/LICENSE" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Licence</a></li>
+      <li style="box-sizing: border-box; margin: 0px;"><a href="https://github.com/ksproxy/cli#readme" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">README</a></li>
+      <li style="box-sizing: border-box; margin: 0px;"><a href="https://github.com/ksproxy/cli/blob/main/SECURITY.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Security policy</a></li>
+      <li style="box-sizing: border-box; margin: 0px;"><a href="https://github.com/ksproxy/cli/blob/main/CHANGELOG.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Changelog</a></li>
+      <li style="box-sizing: border-box; margin: 0px;"><a href="https://github.com/ksproxy/cli/blob/main/docs/LOGIC.md" style="box-sizing: border-box; color: rgb(11, 95, 208); text-underline-offset: 0.18em;">Logic diagrams</a></li>
+    </ul>
+  </div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":4843}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

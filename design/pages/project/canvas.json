@@ -1,0 +1,333 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T12:00:00Z"
+ },
+ "title": "ksproxy pages",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1129,
+   "title": "Overview",
+   "expand": "fill"
+  },
+  "Targets.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 1317,
+   "title": "Targets: web1, rules and settings",
+   "expand": "fill"
+  },
+  "TargetsJson.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 1654,
+   "title": "Targets: settings as JSON",
+   "expand": "fill"
+  },
+  "RuleTest.dc.html": {
+   "x": 4080,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Rule test",
+   "expand": "fill"
+  },
+  "Logs.dc.html": {
+   "x": 5440,
+   "y": 0,
+   "w": 1280,
+   "h": 938,
+   "title": "Logs",
+   "expand": "fill"
+  },
+  "LogRow.dc.html": {
+   "x": 6800,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Logs: a row opened",
+   "expand": "fill"
+  },
+  "Secrets.dc.html": {
+   "x": 8160,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Secrets",
+   "expand": "fill"
+  },
+  "Agents.dc.html": {
+   "x": 9520,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Agents",
+   "expand": "fill"
+  },
+  "Commands.dc.html": {
+   "x": 10880,
+   "y": 0,
+   "w": 1280,
+   "h": 6708,
+   "title": "Commands: set up and run",
+   "expand": "fill"
+  },
+  "CommandsMore.dc.html": {
+   "x": 12240,
+   "y": 0,
+   "w": 1280,
+   "h": 5778,
+   "title": "Commands: the rest",
+   "expand": "fill"
+  },
+  "Empty.dc.html": {
+   "x": 13600,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Empty state: no project",
+   "expand": "fill"
+  },
+  "Stopped.dc.html": {
+   "x": 14960,
+   "y": 0,
+   "w": 1280,
+   "h": 1197,
+   "title": "Warning state: session stopped",
+   "expand": "fill"
+  },
+  "DarkOverview.dc.html": {
+   "x": 0,
+   "y": 7148,
+   "w": 1280,
+   "h": 1129,
+   "title": "Overview (dark)",
+   "expand": "fill"
+  },
+  "DarkTargets.dc.html": {
+   "x": 1360,
+   "y": 7148,
+   "w": 1280,
+   "h": 1317,
+   "title": "Targets: web1, rules and settings (dark)",
+   "expand": "fill"
+  },
+  "DarkLogs.dc.html": {
+   "x": 2720,
+   "y": 7148,
+   "w": 1280,
+   "h": 938,
+   "title": "Logs (dark)",
+   "expand": "fill"
+  },
+  "DarkLogRow.dc.html": {
+   "x": 4080,
+   "y": 7148,
+   "w": 1280,
+   "h": 900,
+   "title": "Logs: a row opened (dark)",
+   "expand": "fill"
+  },
+  "DarkRuleTest.dc.html": {
+   "x": 5440,
+   "y": 7148,
+   "w": 1280,
+   "h": 900,
+   "title": "Rule test (dark)",
+   "expand": "fill"
+  },
+  "PhoneOverview.dc.html": {
+   "x": 0,
+   "y": 8905,
+   "w": 390,
+   "h": 1731,
+   "title": "Overview (phone)",
+   "expand": "fill"
+  },
+  "PhoneTargets.dc.html": {
+   "x": 470,
+   "y": 8905,
+   "w": 390,
+   "h": 2242,
+   "title": "Targets: web1, rules and settings (phone)",
+   "expand": "fill"
+  },
+  "PhoneLogs.dc.html": {
+   "x": 940,
+   "y": 8905,
+   "w": 390,
+   "h": 1152,
+   "title": "Logs (phone)",
+   "expand": "fill"
+  },
+  "Site.dc.html": {
+   "x": 0,
+   "y": 11587,
+   "w": 1280,
+   "h": 7527,
+   "title": "Site",
+   "expand": "fill"
+  },
+  "SitePhone.dc.html": {
+   "x": 1360,
+   "y": 11587,
+   "w": 390,
+   "h": 5340,
+   "title": "Site, phone: top",
+   "expand": "fill"
+  },
+  "SitePhoneMore.dc.html": {
+   "x": 1830,
+   "y": 11587,
+   "w": 390,
+   "h": 4943,
+   "title": "Site, phone: the rest",
+   "expand": "fill"
+  },
+  "TermList.dc.html": {
+   "x": 0,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: targets and log"
+  },
+  "TermTable.dc.html": {
+   "x": 960,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: target list selected"
+  },
+  "TermRowBox.dc.html": {
+   "x": 1920,
+   "y": 19554,
+   "w": 880,
+   "h": 542,
+   "title": "Terminal: view box of a log row (v)"
+  },
+  "TermTargetBox.dc.html": {
+   "x": 2880,
+   "y": 19554,
+   "w": 880,
+   "h": 580,
+   "title": "Terminal: view box of a target (v)"
+  },
+  "TermHelp.dc.html": {
+   "x": 3840,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: more keys (?)"
+  },
+  "TermAgent.dc.html": {
+   "x": 4800,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: agent popup (a)"
+  },
+  "TermSearch.dc.html": {
+   "x": 5760,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: search line (/)"
+  },
+  "TermQuit.dc.html": {
+   "x": 6720,
+   "y": 19554,
+   "w": 880,
+   "h": 504,
+   "title": "Terminal: stop question (q)"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Targets.dc.html",
+  "TargetsJson.dc.html",
+  "RuleTest.dc.html",
+  "Logs.dc.html",
+  "LogRow.dc.html",
+  "Secrets.dc.html",
+  "Agents.dc.html",
+  "Commands.dc.html",
+  "CommandsMore.dc.html",
+  "Empty.dc.html",
+  "Stopped.dc.html",
+  "DarkOverview.dc.html",
+  "DarkTargets.dc.html",
+  "DarkLogs.dc.html",
+  "DarkLogRow.dc.html",
+  "DarkRuleTest.dc.html",
+  "PhoneOverview.dc.html",
+  "PhoneTargets.dc.html",
+  "PhoneLogs.dc.html",
+  "Site.dc.html",
+  "SitePhone.dc.html",
+  "SitePhoneMore.dc.html",
+  "TermList.dc.html",
+  "TermTable.dc.html",
+  "TermRowBox.dc.html",
+  "TermTargetBox.dc.html",
+  "TermHelp.dc.html",
+  "TermAgent.dc.html",
+  "TermSearch.dc.html",
+  "TermQuit.dc.html"
+ ],
+ "notes": {
+  "light": {
+   "x": 0,
+   "y": -260,
+   "text": "Web page, light",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "dark": {
+   "x": 0,
+   "y": 6888,
+   "text": "Web page, dark",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "phone": {
+   "x": 0,
+   "y": 8645,
+   "text": "Web page, phone",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "site": {
+   "x": 0,
+   "y": 11327,
+   "text": "Site",
+   "kind": "title1",
+   "maxW": 2220
+  },
+  "term": {
+   "x": 0,
+   "y": 19294,
+   "text": "Terminal screen",
+   "kind": "title1",
+   "maxW": 4000
+  }
+ },
+ "designSystems": [
+  {
+   "title": "ksproxy design system",
+   "namespace": "ksproxy",
+   "artifact": "https://claude.ai/artifact/C5c8PSrfyqXWBSwTD3H5tJ",
+   "version": "1798604520-1898",
+   "copiedAt": "2026-12-30T12:00:00Z"
+  }
+ ]
+}
