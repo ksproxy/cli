@@ -1,0 +1,446 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T04:22:00Z"
+ },
+ "title": "ksproxy design system",
+ "namespace": "ksproxy",
+ "libraries": [],
+ "sections": {},
+ "groups": [
+  "Logos",
+  "Icons",
+  "TerminalIcons"
+ ],
+ "assetGroups": {
+  "Logos": {
+   "name": "Logos",
+   "tile": "m",
+   "order": [
+    "ksproxy-mark.svg"
+   ],
+   "files": {
+    "ksproxy-mark.svg": {
+     "name": "ksproxy-mark.svg",
+     "blob": "4d84d524584dcf83a58a4daf39f5b9f9",
+     "size": 272,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "Icons": {
+   "name": "Icons",
+   "tile": "s",
+   "order": [
+    "braces.svg",
+    "check.svg",
+    "chevron.svg",
+    "copy.svg",
+    "cross.svg",
+    "filter.svg",
+    "flask.svg",
+    "info.svg",
+    "k-cass.svg",
+    "k-cmd.svg",
+    "k-es.svg",
+    "k-fwd.svg",
+    "k-kfk.svg",
+    "k-kube.svg",
+    "k-loc.svg",
+    "k-mcp.svg",
+    "k-mgo.svg",
+    "k-mq.svg",
+    "k-ms.svg",
+    "k-my.svg",
+    "k-ora.svg",
+    "k-other.svg",
+    "k-pg.svg",
+    "k-rds.svg",
+    "k-sqlt.svg",
+    "k-ssh.svg",
+    "k-web.svg",
+    "key.svg",
+    "left.svg",
+    "lines.svg",
+    "monitor.svg",
+    "moon.svg",
+    "pause.svg",
+    "play.svg",
+    "right.svg",
+    "search.svg",
+    "sun.svg",
+    "terminal.svg"
+   ],
+   "files": {
+    "braces.svg": {
+     "name": "braces.svg",
+     "blob": "2fdbcd60edb5880c67031ee495a54648",
+     "size": 296,
+     "type": "image/svg+xml"
+    },
+    "check.svg": {
+     "name": "check.svg",
+     "blob": "59bf60d07b8b86c45b2d183297d92ce1",
+     "size": 233,
+     "type": "image/svg+xml"
+    },
+    "chevron.svg": {
+     "name": "chevron.svg",
+     "blob": "e2686ef785781751e621b7285f34a753",
+     "size": 232,
+     "type": "image/svg+xml"
+    },
+    "copy.svg": {
+     "name": "copy.svg",
+     "blob": "536bb20ca18f77d74fba348afd4f002f",
+     "size": 263,
+     "type": "image/svg+xml"
+    },
+    "cross.svg": {
+     "name": "cross.svg",
+     "blob": "79f5738279172ac7b96e3048dd52a0ba",
+     "size": 280,
+     "type": "image/svg+xml"
+    },
+    "filter.svg": {
+     "name": "filter.svg",
+     "blob": "f4a69720c8cfc46f15a026d656e5f52d",
+     "size": 228,
+     "type": "image/svg+xml"
+    },
+    "flask.svg": {
+     "name": "flask.svg",
+     "blob": "76c29d25cff144edea4602fb2571ed3c",
+     "size": 279,
+     "type": "image/svg+xml"
+    },
+    "info.svg": {
+     "name": "info.svg",
+     "blob": "a8d6b978a1e567a870bb7a549d006202",
+     "size": 263,
+     "type": "image/svg+xml"
+    },
+    "k-cass.svg": {
+     "name": "k-cass.svg",
+     "blob": "c326d3638ee82329344a524b841791fb",
+     "size": 352,
+     "type": "image/svg+xml"
+    },
+    "k-cmd.svg": {
+     "name": "k-cmd.svg",
+     "blob": "b7242628edfeab57e5d360aa8328cb22",
+     "size": 225,
+     "type": "image/svg+xml"
+    },
+    "k-es.svg": {
+     "name": "k-es.svg",
+     "blob": "5fff1b436ea551eab69829424d071d68",
+     "size": 263,
+     "type": "image/svg+xml"
+    },
+    "k-fwd.svg": {
+     "name": "k-fwd.svg",
+     "blob": "ae39c6e138c66ade816dff3d940cf490",
+     "size": 232,
+     "type": "image/svg+xml"
+    },
+    "k-kfk.svg": {
+     "name": "k-kfk.svg",
+     "blob": "6c06253597cd7d8092d3ff54102c24b2",
+     "size": 362,
+     "type": "image/svg+xml"
+    },
+    "k-kube.svg": {
+     "name": "k-kube.svg",
+     "blob": "f110fb8ab1d4abf2e5a19542e87084ee",
+     "size": 393,
+     "type": "image/svg+xml"
+    },
+    "k-loc.svg": {
+     "name": "k-loc.svg",
+     "blob": "7844ea1546d62fd50a628b63c0d7436c",
+     "size": 324,
+     "type": "image/svg+xml"
+    },
+    "k-mcp.svg": {
+     "name": "k-mcp.svg",
+     "blob": "5d7bc6f45e8b23778997dccd124cfa53",
+     "size": 250,
+     "type": "image/svg+xml"
+    },
+    "k-mgo.svg": {
+     "name": "k-mgo.svg",
+     "blob": "c2096f7b278025ad5550ece47862962b",
+     "size": 362,
+     "type": "image/svg+xml"
+    },
+    "k-mq.svg": {
+     "name": "k-mq.svg",
+     "blob": "e6112deb335b27d513a53f98bd39bc52",
+     "size": 338,
+     "type": "image/svg+xml"
+    },
+    "k-ms.svg": {
+     "name": "k-ms.svg",
+     "blob": "6714085e49bb3d8e89033116e8ea9e84",
+     "size": 354,
+     "type": "image/svg+xml"
+    },
+    "k-my.svg": {
+     "name": "k-my.svg",
+     "blob": "b696b206022774efd6c1f2c8f5e6e79e",
+     "size": 360,
+     "type": "image/svg+xml"
+    },
+    "k-ora.svg": {
+     "name": "k-ora.svg",
+     "blob": "38ade41129a3ad9688f0fa30158d3448",
+     "size": 355,
+     "type": "image/svg+xml"
+    },
+    "k-other.svg": {
+     "name": "k-other.svg",
+     "blob": "e0cb880701186612e45bf8127d1593b1",
+     "size": 267,
+     "type": "image/svg+xml"
+    },
+    "k-pg.svg": {
+     "name": "k-pg.svg",
+     "blob": "a6bf3486173e949eb832ad59ccb356a6",
+     "size": 360,
+     "type": "image/svg+xml"
+    },
+    "k-rds.svg": {
+     "name": "k-rds.svg",
+     "blob": "63abd6a38e49bb16f8bd3c2458748d1b",
+     "size": 370,
+     "type": "image/svg+xml"
+    },
+    "k-sqlt.svg": {
+     "name": "k-sqlt.svg",
+     "blob": "6a99a85c624beb9a6e33a7e851be7554",
+     "size": 380,
+     "type": "image/svg+xml"
+    },
+    "k-ssh.svg": {
+     "name": "k-ssh.svg",
+     "blob": "bb2a8abab4bd9485da4ea15a30805663",
+     "size": 286,
+     "type": "image/svg+xml"
+    },
+    "k-web.svg": {
+     "name": "k-web.svg",
+     "blob": "124a0595711f2b04f1da00fb002b3ad5",
+     "size": 283,
+     "type": "image/svg+xml"
+    },
+    "key.svg": {
+     "name": "key.svg",
+     "blob": "815e3cf31ba34da62c7e5398c735b154",
+     "size": 262,
+     "type": "image/svg+xml"
+    },
+    "left.svg": {
+     "name": "left.svg",
+     "blob": "dfddbdb9bcacb0fc676d9db8b6717012",
+     "size": 233,
+     "type": "image/svg+xml"
+    },
+    "lines.svg": {
+     "name": "lines.svg",
+     "blob": "992755361726ab368cf76f128abb6efa",
+     "size": 236,
+     "type": "image/svg+xml"
+    },
+    "monitor.svg": {
+     "name": "monitor.svg",
+     "blob": "839d3fa9523513a87f91c393686ba8b1",
+     "size": 277,
+     "type": "image/svg+xml"
+    },
+    "moon.svg": {
+     "name": "moon.svg",
+     "blob": "68b6b8bb272ca75210d27bc443ec30cd",
+     "size": 246,
+     "type": "image/svg+xml"
+    },
+    "pause.svg": {
+     "name": "pause.svg",
+     "blob": "d78051d5e71bc131bf6318c131d35719",
+     "size": 350,
+     "type": "image/svg+xml"
+    },
+    "play.svg": {
+     "name": "play.svg",
+     "blob": "5ccbf0d44d2555f4a43239a25a0a5a65",
+     "size": 254,
+     "type": "image/svg+xml"
+    },
+    "right.svg": {
+     "name": "right.svg",
+     "blob": "c78e8ff5ec27c2c5bcb9521f26b14354",
+     "size": 232,
+     "type": "image/svg+xml"
+    },
+    "search.svg": {
+     "name": "search.svg",
+     "blob": "0f36f96720196db2ce4600fe1b974537",
+     "size": 271,
+     "type": "image/svg+xml"
+    },
+    "sun.svg": {
+     "name": "sun.svg",
+     "blob": "653934842eb9e484f0ae023bda57beb0",
+     "size": 342,
+     "type": "image/svg+xml"
+    },
+    "terminal.svg": {
+     "name": "terminal.svg",
+     "blob": "019dffc9eb34c90ac6515b244555fdb8",
+     "size": 277,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "TerminalIcons": {
+   "name": "Terminal icons",
+   "tile": "s",
+   "order": [
+    "cass.svg",
+    "es.svg",
+    "fwd.svg",
+    "http.svg",
+    "kfk.svg",
+    "kube.svg",
+    "loc.svg",
+    "mcp.svg",
+    "mgo.svg",
+    "mq.svg",
+    "ms.svg",
+    "my.svg",
+    "ora.svg",
+    "pg.svg",
+    "rds.svg",
+    "sqlt.svg",
+    "ssh.svg"
+   ],
+   "files": {
+    "cass.svg": {
+     "name": "cass.svg",
+     "blob": "c9a34747c77370ed281a08eb02b1186c",
+     "size": 329,
+     "type": "image/svg+xml"
+    },
+    "es.svg": {
+     "name": "es.svg",
+     "blob": "0dce81ae3fe10b62728613355f14b752",
+     "size": 246,
+     "type": "image/svg+xml"
+    },
+    "fwd.svg": {
+     "name": "fwd.svg",
+     "blob": "377b9330d435a01e8dd63227a60faab4",
+     "size": 241,
+     "type": "image/svg+xml"
+    },
+    "http.svg": {
+     "name": "http.svg",
+     "blob": "83a1b1fb788c46cf22161bb04d220141",
+     "size": 288,
+     "type": "image/svg+xml"
+    },
+    "kfk.svg": {
+     "name": "kfk.svg",
+     "blob": "6382c1357bdb5480fc61643e98e31c79",
+     "size": 431,
+     "type": "image/svg+xml"
+    },
+    "kube.svg": {
+     "name": "kube.svg",
+     "blob": "29728493ac89c75eb28fbe0160241d43",
+     "size": 352,
+     "type": "image/svg+xml"
+    },
+    "loc.svg": {
+     "name": "loc.svg",
+     "blob": "40d453583b9f25033369ca45c681ef2b",
+     "size": 267,
+     "type": "image/svg+xml"
+    },
+    "mcp.svg": {
+     "name": "mcp.svg",
+     "blob": "939b9f7e211e9fecf8c55cacdd908601",
+     "size": 242,
+     "type": "image/svg+xml"
+    },
+    "mgo.svg": {
+     "name": "mgo.svg",
+     "blob": "e503a03fb4fd2c3c41290659eda955dd",
+     "size": 251,
+     "type": "image/svg+xml"
+    },
+    "mq.svg": {
+     "name": "mq.svg",
+     "blob": "cee4faf6d497440a7993907301e7429b",
+     "size": 323,
+     "type": "image/svg+xml"
+    },
+    "ms.svg": {
+     "name": "ms.svg",
+     "blob": "b35528cd94af8ed673e2eeb107483be1",
+     "size": 312,
+     "type": "image/svg+xml"
+    },
+    "my.svg": {
+     "name": "my.svg",
+     "blob": "18b5b1aeafc3388a116d3c2d8cb50e26",
+     "size": 351,
+     "type": "image/svg+xml"
+    },
+    "ora.svg": {
+     "name": "ora.svg",
+     "blob": "7930f112754eca7175ce5ee0f21ee979",
+     "size": 215,
+     "type": "image/svg+xml"
+    },
+    "pg.svg": {
+     "name": "pg.svg",
+     "blob": "d0fec127d153d57a0bd6c68ef364fd2a",
+     "size": 313,
+     "type": "image/svg+xml"
+    },
+    "rds.svg": {
+     "name": "rds.svg",
+     "blob": "549822d97bb9b788ddcd6ddbf52e95eb",
+     "size": 274,
+     "type": "image/svg+xml"
+    },
+    "sqlt.svg": {
+     "name": "sqlt.svg",
+     "blob": "20ddfe4c8970f3b5524f6dbdc38436f5",
+     "size": 253,
+     "type": "image/svg+xml"
+    },
+    "ssh.svg": {
+     "name": "ssh.svg",
+     "blob": "46520c9cc456c284fd6247aa3b820902",
+     "size": 249,
+     "type": "image/svg+xml"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "readme": "project/README.md",
+  "sections": []
+ },
+ "lastChange": {
+  "by": "Claude",
+  "at": "2026-12-30T04:22:00Z",
+  "via": "Claude Code",
+  "note": "first fill from the source of ksproxy"
+ }
+}
