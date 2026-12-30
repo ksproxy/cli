@@ -22,7 +22,7 @@ const target = (extra = {}) => ({
 });
 const decideRaw = (command, extra = {}) => redisKind.decide(target(extra), command);
 const decide = (command, extra = {}) => steady(() => decideRaw(command, extra));
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
 };
@@ -76,14 +76,14 @@ test('block wins over a matching rule, a rule that names a closed command, "any"
 test('block is tried after the reader and before the characters, the fixed refusals and the allow rules', () => {
   const all = { allow: ['...'], block: ['regex(.*)'] };
   assert.equal(decide('', all).short, 'empty command');
-  assert.equal(decide('GET a\u0001b', all).short, 'character U+0001 not allowed');
+  assert.equal(decide('GET a\u0001b', all).short, 'character U+0001 refused');
   assert.equal(decide('x '.repeat(65), all).short, 'too many words');
   for (const command of ['GET "x"', 'FLUSHDB', 'SYNC', 'CONFIG GET *', 'XREAD BLOCK 0 STREAMS s $', 'CLIENT REPLY OFF', 'GET k', '1bad']) {
     isBlocked(decide(command, all), blockedText(0, 'regex(.*)'));
   }
   // Without the block, the same commands get the text of the refusal of today.
   assert.equal(decide('FLUSHDB', { allow: ['...'] }).short, 'server-wide command');
-  assert.equal(decide('GET "x"', { allow: ['...'] }).short, 'character """ not allowed');
+  assert.equal(decide('GET "x"', { allow: ['...'] }).short, 'character """ refused');
 });
 
 test('a block rule written in small letters blocks as an allow rule written in small letters allows', () => {
@@ -187,11 +187,11 @@ test('a regex block rule sees the command in capitals: small letters in its plai
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = decideRaw(`GET ${SLOW_KEY}`, { allow: ['GET ...'], block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide('GET k', { allow: ['GET ...'], block: [SLOW] }).allowed, true);
   // Up to 4096 bytes and 64 words are read, so a command can be longer than 1000 characters: every regex block rule then matches.
   const long = `GET ${'k'.repeat(1100)}`;
-  const text = 'blocked for this target: the command is longer than 1000 characters, so the rule block[1] regex(SET .*) counts as matching';
+  const text = 'refused for this target: the command is longer than 1000 characters, so the rule block[1] "regex(SET .*)" counts as matching';
   isBlocked(decide(long, { allow: ['...'], block: ['GET nothing', 'regex(SET .*)'] }), text);
   assert.equal(decide(long, { allow: ['...'], block: ['GET nothing', 'SET *'] }).allowed, true);
   isBlocked(decide(long, { allow: ['...'], block: ['GET *'] }), blockedText(0, 'GET *'));
@@ -233,7 +233,7 @@ test('only narrower (b): with block, a command is refused with the block text, o
           assert.equal(got.short, 'blocked');
           assert.equal(got.unmatched, undefined);
           assert.equal(got.argv, undefined);
-          assert.match(got.reason, /^blocked for this target( by the rule block\[\d+\]: |: )/);
+          assert.match(got.reason, /^refused for this target( by the rule block\[\d+\]: |: )/);
         } else {
           sameCount += 1;
           assert.deepEqual(got, base, JSON.stringify([extra, block, command]));
@@ -324,7 +324,7 @@ test('forms a block rule does not see: a command inside a script or MULTI, a key
   // An empty word cannot happen: the command is cut on spaces and tabs and empty pieces are dropped.
   isBlocked(under(['regex(GET secret)'], 'GET  secret'), blockedText(0, 'regex(GET secret)'));
   // A character outside the first plane counts for two units of a dot.
-  assert.equal(under(['regex(GET .)'], 'GET \u{1F600}').short, 'character U+1F600 not allowed');
+  assert.equal(under(['regex(GET .)'], 'GET \u{1F600}').short, 'character U+1F600 refused');
   isBlocked(under(['regex(GET ..)'], 'GET \u{1F600}'), blockedText(0, 'regex(GET ..)'));
   isBlocked(under(['GET *'], 'GET \u{1F600}'), blockedText(0, 'GET *'));
 });
@@ -350,30 +350,30 @@ test('the warnings: a slow block rule, a small-letter pattern, then an allow rul
   assert.deepEqual(warn({ allow: ['SYNC', 'GET k', 'regex(INFO.*.*.*.*.*.*.*.*.*.*.*.*x)'], block: ['regex(get .*)', SLOW, 'GET *'] }), [
     CASE_WARNING(0),
     `block[1]: ${slow}`,
-    'allow[0]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
+    'allow[0]: this rule never allows anything: ksproxy could not read the answer to SYNC',
     'allow[1]: this rule never allows anything: block[2] refuses every command it matches',
     redisKind.ruleWarnings(target({ allow: ['regex(INFO.*.*.*.*.*.*.*.*.*.*.*.*x)'] }))[0].replace('allow[0]', 'allow[2]'),
   ]);
   // The warning of a field is the one of the rule alone, also when a block rule would refuse its sample.
   assert.deepEqual(warn({ allow: ['SYNC'], block: ['SYNC'] }), [
-    'allow[0]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
+    'allow[0]: this rule never allows anything: ksproxy could not read the answer to SYNC',
     'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
 });
 
 test('the agent notes: one line after the allowed line for a target with a block list, none without', () => {
   const plain = redisKind.agentSection(target());
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(redisKind.agentSection(target({ block: [] })), plain);
   assert.equal(redisKind.agentSection({ ...target(), block: undefined }), plain);
   const notes = redisKind.agentSection(target({ block: ['DEL ...', 'regex(.*secret.*)'] }));
   const lines = notes.split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: DEL ...; regex(.*secret.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.equal(lines.filter((line) => line.includes('Blocked commands')).length, 1);
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: DEL ...; regex(.*secret.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.equal(lines.filter((line) => line.includes('Block rules')).length, 1);
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
   const any = redisKind.agentSection(target({ allow: 'any', block: ['DEL ...'] }));
-  assert.ok(any.includes('- Blocked commands: DEL ... (refused'));
+  assert.ok(any.includes('- Block rules: DEL ... (a command that matches one is refused'));
 });
 
 test('the record carries block only when it is not empty, so a session and list_targets of a target without it are unchanged', () => {
@@ -382,7 +382,7 @@ test('the record carries block only when it is not empty, so a session and list_
   assert.equal('block' in record({ block: [] }), false);
   assert.deepEqual(record({ block: ['DEL ...'] }).block, ['DEL ...']);
   const text = agentMdText({ targets: [{ ...record({ block: ['DEL ...'] }), state: 'up' }] });
-  assert.ok(text.includes('- Blocked commands: DEL ...'));
+  assert.ok(text.includes('- Block rules: DEL ...'));
 });
 
 test('a block word rule with a star inside a longer word is warned about; an allow rule gets no such warning', () => {
@@ -426,7 +426,7 @@ test('a command of 1000 characters is not refused by a regex rule, one of 1002 i
   const emoji = '\u{1F600}';
   const over = `GET ${emoji.repeat(499)}`;
   assert.equal(over.split(' ').join(' ').length, 1002);
-  isBlocked(decide(over, { allow: ['...'], block: [rule] }), 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(SET .*) counts as matching');
+  isBlocked(decide(over, { allow: ['...'], block: [rule] }), 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(SET .*)" counts as matching');
   const exact = `GET ${emoji.repeat(498)}`;
   assert.equal(exact.length, 1000);
   assert.equal(decide(exact, { allow: ['...'], block: [rule] }).blocked, undefined);

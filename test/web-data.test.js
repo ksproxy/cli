@@ -401,7 +401,7 @@ test('sessionView: running, takes no requests when the process lives and the con
   // A state folder so long that no control socket can be made there.
   const long = world({ shop: { ssh: [web1] } }, 'x'.repeat(120));
   writeSessionFile(long, 'shop', liveSession([record('web1')]));
-  assert.throws(() => controlSocketPath(own(long, 'shop')), /socket path too long/);
+  assert.throws(() => controlSocketPath(own(long, 'shop')), /the socket path is too long/);
   assert.equal((await viewOf(long, 'shop')).word, WORDS.noRequests);
 });
 

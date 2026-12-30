@@ -38,7 +38,7 @@ const WRITE_PAIRS = [
   ['_cluster', 'reroute', 'rerouting shards', 'cluster reroute refused'],
   ['_cluster', 'decommission', 'decommissioning a zone', 'cluster decommission refused'],
   ['_cluster', 'routing', 'changing the weights of shard routing', 'cluster routing change refused'],
-  ['_query', 'settings', 'changing the settings of the query plugin', 'query settings change refused'],
+  ['_query', 'settings', sayText('kndQuerySettings'), 'query settings change refused'],
 ];
 // The read-only ends, where a search reads with GET, HEAD and POST.
 const SEARCH_ENDS = ['_search', '_count', '_msearch'];
@@ -133,21 +133,21 @@ export function fixedRefusals({
   }
   if (method !== 'GET' && method !== 'HEAD') {
     for (const [word, at] of atSegments((one) => READ_ONLY_SEGMENTS.includes(one))) {
-      found.push(fixedItem(`${method} on a path with a ${word} segment`, 'read-only endpoint', [0, at]));
+      found.push(fixedItem(`${method} on a path with a ${word} segment`, sayText('kndReadOnlyPath'), [0, at]));
     }
   }
   const last = plain.at(-1);
   if (SEARCH_ENDS.includes(last) && !['GET', 'HEAD', 'POST'].includes(method)) {
-    found.push(fixedItem(`${method} on a path that ends in ${last}`, 'read-only endpoint', [0, plain.length]));
+    found.push(fixedItem(`${method} on a path that ends in ${last}`, sayText('kndReadOnlyPath'), [0, plain.length]));
   }
   if (body === undefined) return found;
   const scan = scanBody(JSON.parse(body));
   for (const key of scan.keys) {
     const lower = key.toLowerCase();
-    if (lower === 'remove_index') found.push(fixedItem('a "remove_index" key in the body, which deletes an index,', 'index delete refused', [], { key }));
-    else if (lower === 'search_pipeline') found.push(fixedItem(`a "${key}" key in the body, a search pipeline,`, 'search pipeline refused', [], { key }));
-    else if (lower === 'wrapper') found.push(fixedItem(`a "${key}" key in the body, a query written as base64 text that is not checked,`, 'wrapper query refused', [], { key }));
-    else found.push(fixedItem(`a "${clip(key, 64)}" key in the body`, 'script in body refused', [], { key }));
+    if (lower === 'remove_index') found.push(fixedItem(sayText('kndRemoveIndex'), 'index delete refused', [], { key }));
+    else if (lower === 'search_pipeline') found.push(fixedItem(sayText('kndPipelineField', { field: key }), 'search pipeline refused', [], { key }));
+    else if (lower === 'wrapper') found.push(fixedItem(sayText('kndWrapperField', { field: key }), 'wrapper query refused', [], { key }));
+    else found.push(fixedItem(sayText('kndBodyField', { field: clip(key, 64) }), 'script in body refused', [], { key }));
   }
   if (scan.deep) found.push(fixedItem(`a body nested more than ${MAX_BODY_DEPTH} levels`, 'body too deep', [], { closed: true }));
   return found;
@@ -184,13 +184,13 @@ export default httpServiceKind({
   toolBullet: '- `elasticsearch_request { target, method, path, query?, body?, timeout_seconds? }` - send one request to an Elasticsearch target.',
   toolDescription: 'Send one request to an Elasticsearch target the user opened. The user fixed the host and the credential; give the method and the path, and optionally a query and a JSON body. Each request is checked against the target\'s allowlist and logged.',
   refusedNote: `Refused: any path with a ${and(code(BANNED))} segment, ${pairsText(PAIRS)}; with any method but GET: ${pairsText(WRITE_PAIRS)}; `
-    + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`, and the query names `source` and `source_content_type`, which carry a request body.',
+    + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a field whose name holds `script` in any letter case, or a field `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`, and the query names `source` and `source_content_type`, which carry a request body.',
   endings: {
     key: isRefusedKey,
     keysText: sayText('httpScriptKeys'),
     queryNames: [...BODY_PARAMS, ...METHOD_OVERRIDES],
     formText: sayText('httpFormKeyQuery'),
   },
-  endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
+  endingsNote: '`+key:NAME` names a field of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those fields.',
   fixedRefusal,
 });

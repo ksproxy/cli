@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { jsonForms } from '../shared.js';
+import { sayText } from '../../texts/say.js';
 
 // Reads the connection string of a database target: postgres, mysql and redis. It knows nothing of secrets, targets or
 // inventory files; a kind gives the schemes it takes and the checks of its written fields. One function, cut, splits
@@ -27,15 +28,15 @@ export const MAX_STRING_BYTES = 8192;
 const HOW_TO_WRITE = 'write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B';
 export const STRING_TEXTS = Object.freeze({
   cannotRead: ` cannot be read as a connection string; ${HOW_TO_WRITE}`,
-  laterForm: ' holds a connection string in a form that ksproxy does not read; use a URL, or "host" with credentials.user and credentials.password',
+  laterForm: sayText('rsnStringLater', { name: '' }),
   severalServers: ' names several servers; ksproxy connects to one',
   noServer: ' names no server that ksproxy can use',
   loginTwice: ' gives a login in two places',
   tlsUnknown: ' sets a TLS option that ksproxy cannot read; name "tls" on the target',
-  noUser: ' names no user; the target needs credentials.user and credentials.password',
-  noPassword: ' holds no password; add credentials.password to the target',
+  noUser: sayText('rsnStringNoUser', { name: '' }),
+  noPassword: sayText('rsnStringNoPassword', { name: '' }),
   noDatabase: ' names no database; add "database" to the target',
-  userWithoutPassword: ' names a user without a password; add credentials.password to the target',
+  userWithoutPassword: sayText('rsnStringUserAlone', { name: '' }),
 });
 
 // Items joined as English: "a", "a or b", "a, b or c".
@@ -44,9 +45,9 @@ function listed(items, word) {
 }
 
 // The text for a string whose scheme is not one of schemes.
-export const otherScheme = (schemes) => ` does not hold a connection string that starts with ${listed(schemes.map((scheme) => `${scheme}://`), 'or')}`;
+export const otherScheme = (schemes) => sayText('rsnStringScheme', { name: '', schemes: listed(schemes.map((scheme) => `${scheme}://`), 'or') });
 // The text for an option that would change the server, the login or the database; name is from the fixed list.
-export const optionRefused = (name) => ` sets the option ${name}, which ksproxy does not take from a string`;
+export const optionRefused = (option) => sayText('rsnStringOption', { name: '', option });
 
 // The whole text: the name of the variable, then a text of this file, or the error of a result.
 export function describe(name, result) {

@@ -72,7 +72,7 @@ const ANYWHERE_WHY = {
 // Functions that write inside the database from a select: optimize merges a full-text index. On a read-only target a
 // call of one counts as a write.
 const WRITE_FUNCTIONS = ['optimize'];
-export const OWN_FILES = "ksproxy's own files are off limits";
+export const OWN_FILES = sayText('svcSqliteOwnFiles');
 export const NOT_ON_SERVER = 'sqlite3 was not found on the server';
 export const READ_WRITE_TUNNEL = sayText('valSqliteWriteTunnel');
 
@@ -164,7 +164,7 @@ export function guardOf(protectedList, env) {
 // guard's. open checks it, and decide, perform and probe again, so a file swapped for a link after open is refused.
 export function fileProblem(file, guarded) {
   const real = realish(file);
-  if (real === null) return { reason: `file cannot be resolved: ${file}`, short: 'unresolvable file' };
+  if (real === null) return { reason: sayText('svcSqliteUnresolved', { file }), short: 'unresolvable file' };
   const resolved = path.resolve(file);
   const touches = (p) => isInside(resolved, p) || isInside(real, p) || isInside(p, real);
   return guarded.some(touches) ? { reason: OWN_FILES, short: 'ksproxy files' } : null;

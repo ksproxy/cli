@@ -341,14 +341,14 @@ function agentLines(target) {
   return [
     `- Tool: \`mongodb_command\` with \`target: "${target.name}"\` and \`command\`: one JSON document in MongoDB's command format, the command name as its first key, for example \`{"find": "orders", "filter": {"status": "open"}, "limit": 10}\`. It runs against the database \`${target.database}\`. Values such as ObjectId and dates are written in Extended JSON: \`{"$oid": "..."}\`, \`{"$date": "..."}\`.`,
     `- Allowed commands: ${describeAllow(target.allow)}`,
-    ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+    ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
     '- A rule sees the command name and, when its value is a string, the collection: `find orders`, `aggregate orders`, `listCollections`. For `explain` it sees `explain` and the words of the command inside it.',
     target.writes
       ? `- Writes: the commands that change data (${WRITE_COMMANDS.join(', ')}) run when a rule allows them, and are never sent to the reviewer. Every other command outside the read list (eval, mapReduce, getMore, killCursors, applyOps, bulkWrite, renameCollection, deleteIndexes, the user, role, replica set and server administration commands) runs only when a rule names its command word.`
       : `- Writes are off: only the read and diagnostic commands (find, aggregate, count, distinct, the list and stats commands, ping, hello, explain) run on this target, when a rule allows them. The commands that change data (${WRITE_COMMANDS.join(', ')}) and every other command do not run on this target, also when a rule names them.`,
-    `- Refused unless the rule that allows the command names them with an ending, such as \`find orders +key:$where\`: the keys ${and(code(FORBIDDEN_KEYS))} and the stages ${and(code(FORBIDDEN_STAGES))} anywhere in the document. ${target.writes ? '`$out` and `$merge` write to the collection that they name, also in another database.' : '`$out` and `$merge` write to a collection and do not run on this target.'}`,
-    `- The client sets the database, the session and the transaction: a top-level key that starts with \`$\`, and ${and(code(PROTOCOL_KEYS))}, are refused.`,
-    `- Results are bounded: \`find\` returns at most ${RESULT_LIMIT} documents in one batch (a smaller \`limit\` is kept), \`aggregate\` returns its first batch of at most ${RESULT_LIMIT}, \`getMore\` returns a batch of at most ${RESULT_LIMIT}. An open cursor is closed, or, when the close fails or another server of the set answers it, left to end on the server by itself; a line on stderr says more results exist; narrow the filter or use \`skip\` to see more. find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call's time limit, and so does the command inside explain.`,
+    `- Refused unless the rule that allows the command names them with an ending, such as \`find orders +key:$where\`: the fields ${and(code(FORBIDDEN_KEYS))} and the stages ${and(code(FORBIDDEN_STAGES))} anywhere in the document. ${target.writes ? '`$out` and `$merge` write to the collection that they name, also in another database.' : '`$out` and `$merge` write to a collection and do not run on this target.'}`,
+    `- The client sets the database, the session and the transaction: a top-level field that starts with \`$\`, and ${and(code(PROTOCOL_KEYS))}, are refused.`,
+    `- Results are bounded: \`find\` returns at most ${RESULT_LIMIT} documents in one batch (a smaller \`limit\` is kept), \`aggregate\` returns its first batch of at most ${RESULT_LIMIT}, \`getMore\` returns a batch of at most ${RESULT_LIMIT}. An open cursor is closed, or, when the close fails or another server of the set answers it, left for the server to close by itself; a line on stderr says more results exist; narrow the filter or use \`skip\` to see more. find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call's time limit, and so does the command inside explain.`,
     target.joins
       ? '- `$lookup`, `$graphLookup` and `$unionWith` read other collections than the one the rules see; a command that uses them is never sent to the reviewer.'
       : '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
@@ -430,7 +430,7 @@ export default {
     };
   },
   downMessage() {
-    return 'the call service is not answering';
+    return sayText('callsNotAnswered');
   },
   backMessage: 'the call service is back',
   decide: decideMongo,

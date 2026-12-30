@@ -101,12 +101,12 @@ test('decide: a regex rule cannot allow another program than the one it names', 
   const allow = ['regex(cat a\\.txt|rm a\\.txt)'];
   assert.equal(decide('cat a.txt', { allow }).allowed, true);
   const d = refused('rm a.txt', 'not the rule program', { allow });
-  assert.equal(d.reason, 'the command must start with cat, the program this rule names');
+  assert.equal(d.reason, 'the command must start with "cat", the program this rule names');
 });
 
 test('decide: the shell syntax refusal comes before any regex rule', () => {
   for (const command of ['cat a.txt; rm a.txt', 'cat $(id)', 'cat a.txt > b']) {
-    assert.match(decide(command, { allow: ['regex(cat .*)'] }).short, /not allowed$/, command);
+    assert.match(decide(command, { allow: ['regex(cat .*)'] }).short, /refused$/, command);
   }
 });
 

@@ -150,7 +150,7 @@ test('list --project refuses a list of projects, and a bad name, as the other co
   assert.match(many.stderr, /^a list of projects works only with start, doctor, portforward and expose\nUsage: ksproxy <command>/);
   const bad = await cli(['list', '--project', 'Bad'], w.env);
   assert.equal(bad.code, 2);
-  assert.match(bad.stderr, /^--project: a project name is 1 to 24 characters/);
+  assert.match(bad.stderr, /^--project: a project name must be 1 to 24 characters/);
 });
 
 test('list --project NAME with no such file says what loadInventory says, on stderr, with exit 1', async () => {

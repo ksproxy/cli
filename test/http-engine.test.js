@@ -179,40 +179,40 @@ test('readRequest refuses every hostile path with its short text', () => {
     ['/a/%C3', 'invalid UTF-8 encoding'],
     ['/a/%FF', 'invalid UTF-8 encoding'],
     ['/a/%ED%A0%80', 'invalid UTF-8 encoding'],
-    ['/a"b', 'character """ not allowed'],
-    ['/<script>', 'character "<" not allowed'],
-    ['/a|b', 'character "|" not allowed'],
-    ['/{x}', 'character "{" not allowed'],
-    ['/[::1]', 'character "[" not allowed'],
-    ['/a^b', 'character "^" not allowed'],
-    ['/a`b', 'character "`" not allowed'],
-    ['/日', 'character U+65E5 not allowed'],
+    ['/a"b', 'character """ refused'],
+    ['/<script>', 'character "<" refused'],
+    ['/a|b', 'character "|" refused'],
+    ['/{x}', 'character "{" refused'],
+    ['/[::1]', 'character "[" refused'],
+    ['/a^b', 'character "^" refused'],
+    ['/a`b', 'character "`" refused'],
+    ['/日', 'character U+65E5 refused'],
   ];
   for (const [path, short] of table) refusedWith({ method: 'GET', path }, short);
   assert.equal(refusedWith({ method: 'GET', path: 'http://evil.example.com/x' }, 'path not absolute'),
-    'path must start with "/": give the path only, the host comes from the target');
+    'path must start with "/"; give the path only, the host comes from the target');
   assert.equal(refusedWith({ method: 'GET', path: '/a%2fb' }, 'encoded separator'),
-    'path may not encode "/", "\\", ".", ";", "%" or a control character');
-  assert.equal(refusedWith({ method: 'GET', path: '/a/..;/b' }, 'semicolon in path'), 'path may not contain ";"');
+    'path must not encode "/", "\\", ".", ";", "%" or a control character');
+  assert.equal(refusedWith({ method: 'GET', path: '/a/..;/b' }, 'semicolon in path'), 'path must not contain ";"');
   assert.equal(refusedWith({ method: 'GET', path: '/a/%C0%AE' }, 'invalid UTF-8 encoding'),
     'path has a percent-encoding that is not valid UTF-8');
   assert.equal(refusedWith({ method: 'GET', path: `/${'a'.repeat(2048)}` }, 'path too long'), 'path is longer than 2048 bytes');
-  assert.equal(refusedWith({ method: 'GET', path: '/a/../b' }, 'dot segment'), 'path may not contain a "." or ".." segment');
-  assert.equal(refusedWith({ method: 'GET', path: '/x?y' }, 'query in path'), 'path may not contain "?" or "#": give the query in query');
+  assert.equal(refusedWith({ method: 'GET', path: '/a/../b' }, 'dot segment'), 'path must not contain a "." or ".." segment');
+  assert.equal(refusedWith({ method: 'GET', path: '/x?y' }, 'query in path'), 'path must not contain "?" or "#"; give the query in "query"');
 });
 
 test('readRequest refuses a bad request, method, query or body with its short text', () => {
   for (const input of [null, 'GET /', ['GET', '/'], 5]) refusedWith(input, 'invalid request');
   assert.equal(refusedWith({ ...GOOD, headers: { host: 'evil' } }, 'unknown field'),
-    'the request has an unknown field headers: a request has method, path, query and body only');
+    'the request has an unknown field "headers": a request has method, path, query and body only');
   refusedWith({ ...GOOD, target: 'x' }, 'unknown field');
   refusedWith({ path: '/x' }, 'invalid method');
   refusedWith({ method: 5, path: '/x' }, 'invalid method');
   for (const method of ['M-SEARCH', 'GET /x', 'G\nET', '', 'A'.repeat(21)]) {
-    assert.match(refusedWith({ method, path: '/x' }, 'method not allowed'), /is not allowed: a method is 1 to 20 letters, and one other than GET, HEAD, POST, PUT, DELETE and PATCH needs a rule that names it$/);
+    assert.match(refusedWith({ method, path: '/x' }, 'method refused'), /is refused: a method is 1 to 20 letters, and one other than GET, HEAD, POST, PUT, DELETE and PATCH needs a rule that names it$/);
   }
   for (const method of ['CONNECT', 'connect']) {
-    assert.equal(refusedWith({ method, path: '/x' }, 'method not allowed'), 'method CONNECT is not allowed: ksproxy never sends it, as it asks for a tunnel');
+    assert.equal(refusedWith({ method, path: '/x' }, 'method refused'), 'method CONNECT is refused: ksproxy never sends it, as it asks for a tunnel');
   }
   const query = (q) => ({ ...GOOD, query: q });
   for (const bad of [null, 'a=1', ['a', '1'], 5]) refusedWith(query(bad), 'invalid query');
@@ -227,7 +227,7 @@ test('readRequest refuses a bad request, method, query or body with its short te
     assert.equal(refusedWith(query({ k: value }), 'invalid query'), 'a query value must be at most 2048 characters without control characters');
   }
   for (const value of [null, {}, [], Number.NaN, Infinity]) {
-    assert.equal(refusedWith(query({ k: value }), 'invalid query'), 'the query value of k must be a string, a number, true or false');
+    assert.equal(refusedWith(query({ k: value }), 'invalid query'), 'the query value of "k" must be a string, a number, true or false');
   }
   const body = (b, method = 'POST') => ({ method, path: '/x', body: b });
   for (const bad of [null, 'not json', '{"a":1}', 5, true]) {
@@ -255,10 +255,10 @@ test('readRequest refuses a bad request, method, query or body with its short te
     const request = readRequest(body({}, method));
     assert.equal(request.body, '{}');
     assert.deepEqual(requestRefusal(request, [false, false, true], NONE), {
-      reason: 'a GET or HEAD request with a body is not allowed: no rule of this target matches this request and names it', short: 'body not allowed', what: 'a GET or HEAD request with a body is not allowed',
+      reason: 'a GET or HEAD request with a body is refused: no rule of this target matches this request and names it', short: 'body refused', what: 'a GET or HEAD request with a body is refused',
     });
     assert.equal(requestRefusal(request, [true, false, true], NONE), null);
-    assert.equal(requestRefusal(request, [true, false, false], NONE).short, 'body not allowed');
+    assert.equal(requestRefusal(request, [true, false, false], NONE).short, 'body refused');
   }
   assert.equal(readRequest({ ...GOOD, body: undefined }).body, undefined);
 });
@@ -281,9 +281,9 @@ test('requestRefusal refuses a query name that can change the method on the serv
   for (const name of ['_method', '_METHOD', 'X-HTTP-Method-Override', 'x-method-override', 'X-Http-Method']) {
     const request = readRequest({ ...GOOD, query: { a: '1', [name]: 'DELETE' } });
     assert.deepEqual(requestRefusal(request, [true, true, true], NONE), {
-      reason: `the query name ${name} is refused, as a server may read it as another method: no rule of this target matches this request and names it`,
+      reason: `the query name "${name}" is refused, as a server may read it as another method: no rule of this target matches this request and names it`,
       short: 'method override refused',
-      what: `the query name ${name} is refused, as a server may read it as another method`,
+      what: `the query name "${name}" is refused, as a server may read it as another method`,
     });
     assert.equal(requestRefusal(request, [true, true, true], { keys: [], queries: [name] }), null);
     assert.equal(requestRefusal(request, [true, true, true], { keys: [], queries: [name.toUpperCase() === name ? name.toLowerCase() : name.toUpperCase()] }).short, 'method override refused');
@@ -403,11 +403,11 @@ test('the auth forms, the variables they name, and the checks on header names an
   assert.equal(authProblem(basic, secrets), null);
   assert.equal(authProblem(header, secrets), null);
   for (const value of ['a\nb', 'a\rb', 'a\u0000', 'tok\u007f', 'tök', 'a\tb']) {
-    assert.equal(authProblem(bearer, { TOK: value }), 'TOK holds a character that is not allowed', JSON.stringify(value));
-    assert.equal(authProblem(header, { KEY: value }), 'KEY holds a character that is not allowed', JSON.stringify(value));
+    assert.equal(authProblem(bearer, { TOK: value }), 'TOK holds a character that cannot be used in a header', JSON.stringify(value));
+    assert.equal(authProblem(header, { KEY: value }), 'KEY holds a character that cannot be used in a header', JSON.stringify(value));
   }
-  for (const user of ['a:b', 'a\nb', 'a\u0085']) assert.equal(authProblem(basic, { USR: user, PWD_X: 'p' }), 'USR holds a character that is not allowed');
-  assert.equal(authProblem(basic, { USR: 'u', PWD_X: 'p\r\nX-Evil: 1' }), 'PWD_X holds a character that is not allowed');
+  for (const user of ['a:b', 'a\nb', 'a\u0085']) assert.equal(authProblem(basic, { USR: user, PWD_X: 'p' }), 'USR holds a character that cannot be used in a header');
+  assert.equal(authProblem(basic, { USR: 'u', PWD_X: 'p\r\nX-Evil: 1' }), 'PWD_X holds a character that cannot be used in a header');
   assert.equal(headerNameProblem('X-Api-Key'), null);
   for (const name of ['Host', 'content-length', 'Transfer-Encoding', 'connection', 'Cookie', 'AUTHORIZATION', 'accept', 'Content-Type', 'Proxy-Authorization', 'proxy-connection', 'Trailer', 'X Key', 'X:Key', '', 'x'.repeat(65), 5]) {
     assert.equal(headerNameProblem(name), 'must be letters, digits and "-", and not one of host, content-length, transfer-encoding, connection, cookie, authorization, accept, content-type, proxy-authorization, proxy-connection, trailer', String(name));
@@ -543,7 +543,7 @@ test('send: a redirect is never followed and is reported as an error, without a 
     assert.deepEqual(result, {
       exitCode: 1,
       stdout: `HTTP ${status}\ncontent-type: text/html\n\n`,
-      stderr: 'the service answered with a redirect, which is not followed\n',
+      stderr: 'the server answered with a redirect, which is not followed\n',
       httpStatus: status,
     }, String(status));
     assert.equal(seen.length, before + 1, `one request only for ${status}`);
@@ -576,7 +576,7 @@ test('send: a large reply is cut at the limit, a slow one ends at the time limit
   assert.equal((await sendTo('/slow-head', { signal: stopper.signal, timeoutMs: 5000 })).timedOut, true);
 
   assert.deepEqual(await sendTo('/reset'), {
-    exitCode: 1, stdout: 'HTTP 200\ncontent-type: text/plain\n\nhalf of it', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
+    exitCode: 1, stdout: 'HTTP 200\ncontent-type: text/plain\n\nhalf of it', stderr: 'the answer was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   const closed = http.createServer();
   await new Promise((resolve) => { closed.listen(0, '127.0.0.1', resolve); });
@@ -584,7 +584,7 @@ test('send: a large reply is cut at the limit, a slow one ends at the time limit
   await new Promise((resolve) => { closed.close(resolve); });
   assert.deepEqual(await send({
     baseUrl: `http://127.0.0.1:${port}/`, headers: {}, ...readRequest(GOOD), timeoutMs: 2000, maxBytes: 100,
-  }), { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' });
+  }), { exitCode: 1, stdout: '', stderr: 'the server could not be reached\n' });
 });
 
 test('send never reaches the service with a hostile path: the reader refuses each one first', async () => {

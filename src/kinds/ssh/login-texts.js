@@ -1,10 +1,12 @@
 // The texts of an ssh login with a saved password (src/kinds/ssh/askpass.js), apart so that src/kinds/ssh/master.js
 // can use them: askpass.js imports src/log/audit.js, which imports the kinds.
 
+import { sayText } from '../../texts/say.js';
+
 // How a login ends. The texts with the name of the secret are made by refusedText and afterItGotText.
 export const NOT_ANSWERED = 'the question of ssh was not answered';
 export const CANNOT_SHOW = 'ssh asked a question that ksproxy cannot show';
-export const HELPER_NO_ANSWER = 'the ssh helper gave no answer';
+export const HELPER_NO_ANSWER = sayText('svcHelperNoAnswer');
 export const NO_TERMINAL = 'ssh asked a question, and ksproxy start has no terminal';
 export const RECONNECT_CANNOT = 'ssh asked a question that a reconnect cannot answer';
 

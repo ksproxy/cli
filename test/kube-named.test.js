@@ -28,7 +28,7 @@ test('exec web1 -- ls -la /app is allowed only by a rule that names exec', () =>
   assert.equal(allowedBy(['regex(exec \\S+ -- ls .*)'], EXEC), true);
   for (const allow of [['get ...'], ['* ...'], ['regex(.*)'], ['regex(\\S+ .*)'], 'any']) {
     assert.deepEqual(decide(allow, EXEC), {
-      allowed: false, reason: `the "exec" command is not allowed here: ${NOT_NAMED}`, short: 'verb "exec" unavailable',
+      allowed: false, reason: `the "exec" command is refused here: ${NOT_NAMED}`, short: 'verb "exec" refused',
     }, JSON.stringify(allow));
   }
 });
@@ -40,9 +40,9 @@ test('a rule that names the verb exec lets its command words through, also a sec
   assert.equal(decide(['exec ...'], ['exec', 'secrets', '--', 'ls']).short, 'secret resource');
   // A "--" after a flag is the value of that flag for kubectl: refused under every rule.
   assert.equal(decide(['exec * -c -- ...'], ['exec', 'web1', '-c', '--', 'ls']).short, 'bare "--"');
-  assert.equal(decide(['exec ...'], ['exec', 'web1', '--kubeconfig', '/x', '--', 'ls']).short, 'flag --kubeconfig unavailable');
+  assert.equal(decide(['exec ...'], ['exec', 'web1', '--kubeconfig', '/x', '--', 'ls']).short, 'flag --kubeconfig refused');
   // -i and -t are flags outside the list: the rule must write them.
-  assert.equal(decide(['exec ...'], ['exec', 'web1', '-i', '--', 'sh']).short, 'flag -i unavailable');
+  assert.equal(decide(['exec ...'], ['exec', 'web1', '-i', '--', 'sh']).short, 'flag -i refused');
   // The word before "--" may not be a flag, so a flag goes before the pod.
   assert.equal(decide(['exec * -i -- ...'], ['exec', 'web1', '-i', '--', 'sh']).short, 'bare "--"');
   assert.equal(allowedBy(['exec -i * -- ...'], ['exec', '-i', 'web1', '--', 'sh']), true);
@@ -54,7 +54,7 @@ test('get secrets is allowed by a rule that writes secrets, and by nothing else'
   assert.equal(allowedBy(['regex(get secrets -n \\S+)'], ['get', 'secrets', '-n', 'shop']), true);
   for (const allow of [['get ...'], ['get * ...'], ['regex(get .*)'], ['regex(get \\S+ -n shop)'], 'any']) {
     assert.deepEqual(decide(allow, ['get', 'secrets', '-n', 'shop']), {
-      allowed: false, reason: `a secret resource is not allowed here: ${NOT_NAMED}`, short: 'secret resource',
+      allowed: false, reason: `a secret resource is refused here: ${NOT_NAMED}`, short: 'secret resource',
     }, JSON.stringify(allow));
   }
   // The word is named only where the rule writes it.
@@ -64,8 +64,8 @@ test('get secrets is allowed by a rule that writes secrets, and by nothing else'
 
 test('a flag outside the list is allowed where the rule writes it', () => {
   const args = ['get', 'pods', '--as', 'admin'];
-  assert.equal(decide(['get ...'], args).reason, `the flag --as is not allowed here: ${NOT_NAMED}`);
-  assert.equal(decide(['get ...'], args).short, 'flag --as unavailable');
+  assert.equal(decide(['get ...'], args).reason, `the flag --as is refused here: ${NOT_NAMED}`);
+  assert.equal(decide(['get ...'], args).short, 'flag --as refused');
   assert.equal(allowedBy(['get pods --as *'], args), true);
   assert.equal(allowedBy(['get pods --as=admin'], ['get', 'pods', '--as=admin']), true);
   assert.equal(allowedBy(['regex(get pods --as \\S+)'], args), true);
@@ -74,7 +74,7 @@ test('a flag outside the list is allowed where the rule writes it', () => {
 
 test('config and the flags that pick another cluster stay refused under every rule, also one that writes them', () => {
   const contextText = 'the flag --context is set by ksproxy for this target and cannot be given';
-  const configText = 'the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster';
+  const configText = 'the "config" command is refused through this proxy: it works on the session file of ksproxy, not on the cluster';
   const cases = [
     [['get', 'pods', '--context', 'other'], ['get pods --context other', 'get ...', 'regex(get pods --context other)'], contextText],
     [['get', 'pods', '--context=other'], ['get pods --context=other'], contextText],
@@ -107,7 +107,7 @@ test('cp: a path on this machine must be written in the rule', () => {
   assert.equal(decide(['cp -- ...'], ['cp', '--', '-x', 'web1:/tmp/a']).short, 'cp: local path not named');
   assert.equal(allowedBy(['cp -- -x *'], ['cp', '--', '-x', 'web1:/tmp/a']), true);
   assert.equal(decide(['cp ...'], args).short, 'cp: local path not named');
-  assert.equal(decide(['* ...'], args).short, 'verb "cp" unavailable');
+  assert.equal(decide(['* ...'], args).short, 'verb "cp" refused');
 });
 
 test('"--" must be named and after a word that is not a flag, and only the first one counts', () => {
@@ -123,15 +123,15 @@ test('"--" must be named and after a word that is not a flag, and only the first
   // After the first "--" no word is a flag.
   assert.equal(allowedBy(['get -- ...'], ['get', '--', 'pods', '--', '--bogus']), true);
   // A "--" that -o takes as its value is not the end of the flags.
-  assert.equal(decide(['get pods -o -- ...'], ['get', 'pods', '-o', '--', '--context', 'x']).short, 'flag --context unavailable');
+  assert.equal(decide(['get pods -o -- ...'], ['get', 'pods', '-o', '--', '--context', 'x']).short, 'flag --context refused');
 });
 
 test('create token, cluster-info dump, the word after auth and edit-last-applied open when every word is named', () => {
   const cases = [
-    [['create', 'token', 'sa'], 'create token *', 'create token', '"create token" is not allowed here: it would hand out a credential, and no rule of this target names it'],
-    [['cluster-info', 'dump'], 'cluster-info dump', 'cluster-info dump', '"cluster-info dump" is not allowed here: it writes files and dumps cluster state, and no rule of this target names it'],
+    [['create', 'token', 'sa'], 'create token *', 'create token', '"create token" is refused here: it would hand out a credential, and no rule of this target names it'],
+    [['cluster-info', 'dump'], 'cluster-info dump', 'cluster-info dump', '"cluster-info dump" is refused here: it writes files and dumps cluster state, and no rule of this target names it'],
     [['auth', 'reconcile', '-n', 'x'], 'auth reconcile ...', 'auth: only can-i, whoami', `only "auth can-i" and "auth whoami" are allowed here, or a word after "auth" that a rule writes: ${NOT_NAMED}`],
-    [['apply', 'edit-last-applied', 'x'], 'apply edit-last-applied *', 'opens an editor', '"apply edit-last-applied" is not allowed here: it opens an editor, and no rule of this target names it'],
+    [['apply', 'edit-last-applied', 'x'], 'apply edit-last-applied *', 'opens an editor', '"apply edit-last-applied" is refused here: it opens an editor, and no rule of this target names it'],
   ];
   for (const [args, rule, short, reason] of cases) {
     assert.equal(allowedBy([rule], args), true, rule);
@@ -179,7 +179,7 @@ test('the path checks of the fields stay, named or not, and say which field is m
   // --from-file: the word opens its limit to create configmap, never fileRoots.
   assert.deepEqual(decide(['create deployment * --from-file *'], ['create', 'deployment', 'x', '--from-file', file]), {
     allowed: false,
-    reason: '--from-file is refused because this target has no fileRoots configured',
+    reason: '--from-file is refused: this target has no "fileRoots"',
     short: 'no fileRoots',
     needs: 'set "fileRoots" on the target',
   });
@@ -228,7 +228,7 @@ test('never wider: every built-in refusal of today stays refused under a wildcar
 });
 
 test('the gate with nothing named decides as on the base commit', () => {
-  assert.equal(hardRefusalDetail(['exec', 'web1', '--', 'ls'], []).short, 'verb "exec" unavailable');
+  assert.equal(hardRefusalDetail(['exec', 'web1', '--', 'ls'], []).short, 'verb "exec" refused');
   // A verb outside the list that a rule names takes its "--" with it; a verb of the list does not.
   assert.equal(hardRefusalDetail(['exec', 'web1', '--', 'ls'], [], { named: [true] }), null);
   assert.equal(hardRefusalDetail(['get', '--', 'pods'], [], { named: [true] }).short, 'bare "--"');
@@ -407,8 +407,8 @@ test('the proxy of a cluster rejects the paths its own rules do not open, at the
 // The path of each guarded verb, as the texts name it.
 const PATH_OF = { exec: 'exec', cp: 'exec', attach: 'attach', run: 'attach', debug: 'attach', 'port-forward': 'port-forward' };
 const V = (verb) => `this rule names "${verb}", but not as its verb, so the proxy keeps ${PATH_OF[verb]} closed; if "${verb}" is meant as the command, write it first, alone between plain spaces`;
-const S = (word) => `this rule names "${word}", but not as a resource that a verb reads, so the proxy keeps secrets closed; if a command of this rule should read secrets, write the verb and the resource first, alone between plain spaces (for example get secrets)`;
-const T = 'this rule names "create" and "token", but not as create token, so the proxy keeps tokens closed; if a command of this rule should make a token, write create token first, alone between plain spaces';
+const S = (word) => `this rule names "${word}", but not as a resource that a verb reads, so the proxy keeps secrets closed; if a command of this rule is meant to read secrets, write the verb and the resource first, alone between plain spaces (for example get secrets)`;
+const T = 'this rule names "create" and "token", but not as create token, so the proxy keeps tokens closed; if a command of this rule is meant to make a token, write create token first, alone between plain spaces';
 
 test('a rule that writes a guarded word but does not open its path gets one warning, and a rule that works none', () => {
   const warn = (allow) => kubernetesKind.ruleWarnings({ manifestRoots: [], allow });
@@ -446,7 +446,7 @@ test('a rule that writes a guarded word but does not open its path gets one warn
   ]), []);
 });
 
-const H = (word, path) => `this rule holds "${word}", but not as plain text that stands apart, so no command names it and the proxy keeps ${path} closed; if it is meant, write it as plain text, with a plain space or an end of the pattern on each side, or a plain "," between resources`;
+const H = (word, path) => `this rule holds "${word}", but not as plain text that stands apart, so no command names it and the proxy keeps ${path} closed; if it is meant, write it as plain text, with a plain space, or at the start or at the end of the pattern, on each side, or a plain "," between resources`;
 
 test('a word that touches an open part of a pattern is not written: the gate refuses, and the rule gets a warning', () => {
   const warn = (allow) => kubernetesKind.ruleWarnings({ manifestRoots: [], allow });
@@ -457,9 +457,9 @@ test('a word that touches an open part of a pattern is not written: the gate ref
     ['regex(get pods,secrets.*)', ['get', 'pods,secrets'], 'secret resource', H('secrets', 'secrets')],
     ['regex(get secrets\\S*)', ['get', 'secrets'], 'secret resource', H('secrets', 'secrets')],
     ['regex(get\\s+secrets)', ['get', 'secrets'], 'secret resource', H('secrets', 'secrets')],
-    ['regex(.*exec web1)', ['exec', 'web1'], 'verb "exec" unavailable', H('exec', 'exec')],
-    ['regex(exec.* web1)', ['exec', 'web1'], 'verb "exec" unavailable', H('exec', 'exec')],
-    ['regex(exec\\S* web1)', ['exec', 'web1'], 'verb "exec" unavailable', H('exec', 'exec')],
+    ['regex(.*exec web1)', ['exec', 'web1'], 'verb "exec" refused', H('exec', 'exec')],
+    ['regex(exec.* web1)', ['exec', 'web1'], 'verb "exec" refused', H('exec', 'exec')],
+    ['regex(exec\\S* web1)', ['exec', 'web1'], 'verb "exec" refused', H('exec', 'exec')],
     ['regex(create token.*)', ['create', 'token', 'sa'], 'create token', H('token', 'tokens')],
     ['regex(create .*token sa)', ['create', 'token', 'sa'], 'create token', H('token', 'tokens')],
     ['regex(kustomize dir.*)', ['kustomize', 'dir'], 'path not named', null],
@@ -519,7 +519,7 @@ test('kustomize takes only words that the rule writes', () => {
     assert.deepEqual(decide([rule], ['kustomize', ...(rule.includes('shop') && !rule.includes('(') ? ['-n', 'shop'] : [])]), folder, rule);
   }
   // "any" names nothing, so the verb is refused first; the gate with no rule refuses the folder too.
-  assert.equal(decide('any', ['kustomize']).short, 'verb "kustomize" unavailable');
+  assert.equal(decide('any', ['kustomize']).short, 'verb "kustomize" refused');
   assert.deepEqual(hardRefusalDetail(['kustomize'], [], { named: [true] }), { reason: folder.reason, short: folder.short });
   for (const [rule, args] of [
     ['kustomize', ['kustomize']], ['kustomize -n shop', ['kustomize', '-n', 'shop']], ['regex(kustomize)', ['kustomize']],
@@ -568,13 +568,13 @@ test('"-n x get" can never allow anything and gets a warning', () => {
 
 test('a verb outside the list takes only the flags the rule names, and -n', () => {
   assert.equal(decide(['proxy ...'], ['proxy', '-w', '/', '-p', '9999']).allowed, false);
-  assert.equal(decide(['proxy ...'], ['proxy', '-w', 'www', '-p', '9999']).reason, `the flag -w is not allowed here: ${NOT_NAMED}`);
-  assert.equal(decide(['kustomize ...'], ['kustomize', 'dir', '-o', 'json']).short, 'flag -o unavailable');
-  assert.equal(decide(['port-forward ...'], ['port-forward', 'web1', '8080', '--address', '0.0.0.0']).short, 'flag --address unavailable');
+  assert.equal(decide(['proxy ...'], ['proxy', '-w', 'www', '-p', '9999']).reason, `the flag -w is refused here: ${NOT_NAMED}`);
+  assert.equal(decide(['kustomize ...'], ['kustomize', 'dir', '-o', 'json']).short, 'flag -o refused');
+  assert.equal(decide(['port-forward ...'], ['port-forward', 'web1', '8080', '--address', '0.0.0.0']).short, 'flag --address refused');
   assert.equal(allowedBy(['port-forward ...'], ['port-forward', 'web1', '8080', '-n', 'shop']), true);
   assert.equal(allowedBy(['port-forward ...'], ['port-forward', 'web1', '8080', '--namespace=shop']), true);
   assert.equal(allowedBy(['exec ...'], ['exec', '-n', 'shop', 'web1', '--', 'ls']), true);
-  assert.equal(decide(['exec ...'], ['exec', '-c', 'redis', 'web1', '--', 'ls']).short, 'flag -c unavailable');
+  assert.equal(decide(['exec ...'], ['exec', '-c', 'redis', 'web1', '--', 'ls']).short, 'flag -c refused');
   assert.equal(allowedBy(['exec -c redis ...'], ['exec', '-c', 'redis', 'web1', '--', 'ls']), true);
   assert.equal(allowedBy(['proxy -p 9999'], ['proxy', '-p', '9999']), true);
   // A verb of the list keeps FLAGS.
@@ -636,21 +636,21 @@ test('a word rule that can never allow anything gets a warning, and a rule that 
   assert.deepEqual(warn(['apply -Rf *', 'get pods --context x', 'config view', 'get pods --server *', 'get ...']), [
     'allow[0]: this rule never allows anything: write -f apart from its path (for example "-f FILE"), so that the path is checked against manifestRoots',
     'allow[1]: this rule never allows anything: the flag --context is set by ksproxy for this target and cannot be given',
-    'allow[2]: this rule never allows anything: the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster',
+    'allow[2]: this rule never allows anything: the "config" command is refused through this proxy: it works on the session file of ksproxy, not on the cluster',
     'allow[3]: this rule never allows anything: the flag --server chooses where the call goes, which ksproxy decides for this target, and cannot be given',
   ]);
   assert.deepEqual(warn(['get pods -l -- ...']), [
     'allow[0]: this rule never allows anything: "--" must be written in a rule, after a word that is not a flag',
   ]);
   assert.deepEqual(kubernetesKind.ruleWarnings({ fileRoots: ['/srv'], allow: ['config ...', 'get ...'] }), [
-    'allow[0]: this rule never allows anything: the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster',
+    'allow[0]: this rule never allows anything: the "config" command is refused through this proxy: it works on the session file of ksproxy, not on the cluster',
   ]);
   assert.deepEqual(warn(['exec ...', 'get pods -o *', 'get -- ...', 'apply -f *', 'cp * *', 'logs -fp *', 'get pods -lapp=sales']), []);
 });
 
 test('the agent text names what no rule opens', () => {
   const text = kubernetesKind.agentSection({ name: 'lab', allow: ['get ...'], manifestRoots: [], state: 'up' });
-  assert.ok(text.includes('any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`.'), text);
+  assert.ok(text.includes('any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`.'), text);
 });
 
 // The warnings about the proxy lock (the base may add its own, such as a slow pattern).

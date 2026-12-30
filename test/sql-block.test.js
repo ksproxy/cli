@@ -54,7 +54,7 @@ const fails = (dialect, extra, message) => assert.throws(() => target(dialect, e
   return true;
 });
 const blockedBy = (n, rule) => ({
-  allowed: false, blocked: true, reason: `blocked for this target by the rule block[${n}]: ${rule}`, short: 'blocked',
+  allowed: false, blocked: true, reason: `refused for this target by the rule block[${n}]: ${rule}`, short: 'blocked',
 });
 // A decision without argv, the words that every decision of these kinds carries but a blocked one.
 const bare = (decision) => {
@@ -75,12 +75,12 @@ test('validate: block is a list of rules on the target, [] when left out; a rule
     // A word rule is split by the reader of the kind, as an allow rule is: what it refuses there is refused here too,
     // so that no block rule silently matches nothing.
     const reader = [
-      ['delete from orders -- all', `a comment is not allowed in a ${dialect} statement`],
-      ['delete /* x */ from orders', `a comment is not allowed in a ${dialect} statement`],
-      ['select \\d', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command'],
-      ['select $1', '"$" is not allowed outside a quoted string'],
+      ['delete from orders -- all', `a comment is refused in a ${dialect} statement`],
+      ['delete /* x */ from orders', `a comment is refused in a ${dialect} statement`],
+      ['select \\d', 'a backslash is refused outside a quoted string: the database client reads it as its own command'],
+      ['select $1', '"$" is refused outside a quoted string'],
       ['... delete', '"..." must be the last word of the rule: ... delete'],
-      ['delete from t; drop table t', 'only one statement is allowed: ";" may only end it'],
+      ['delete from t; drop table t', 'only one statement is allowed: ";" can only be at the end'],
       ["select 'a", "the quote ' is not closed"],
     ];
     for (const [rule, message] of reader) fails(dialect, { block: ['select ...', rule] }, `${label(dialect)}: block[1]: ${message}`);
@@ -99,8 +99,8 @@ test('validate: block is a list of rules on the target, [] when left out; a rule
     fails(dialect, { block: ['regex(a(b)'] }, `${label(dialect)}: block[0]: regex does not compile: Invalid regular expression: /a(b/: Unterminated group`);
   }
   // Each dialect refuses its own forms: an escape string in postgres, a # comment in mysql.
-  fails('postgres', { block: ["select E'x'"] }, `${label('postgres')}: block[0]: an escape string (E'...') is not allowed: write a plain quoted string`);
-  fails('mysql', { block: ['delete from t # x'] }, `${label('mysql')}: block[0]: a comment is not allowed in a mysql statement`);
+  fails('postgres', { block: ["select E'x'"] }, `${label('postgres')}: block[0]: an escape string (E'...') is refused; write a plain quoted string`);
+  fails('mysql', { block: ['delete from t # x'] }, `${label('mysql')}: block[0]: a comment is refused in a mysql statement`);
   assert.deepEqual(target('postgres', { block: ['delete from t # x'] }).block, ['delete from t # x'], '# is a word in postgres');
   // checkSqlBlock gives the list as checkBlock does.
   assert.deepEqual(checkSqlBlock({}, 'x', 'postgres'), []);
@@ -175,8 +175,8 @@ test('block wins: over a matching rule, a rule that names a word, a write on a r
 test('order: the reader, the one line of a sqlite dot command and the guard of a sqlite file come before the block list', () => {
   const all = { allow: ['select ...'], block: ['...'] };
   for (const dialect of DIALECTS) {
-    assert.deepEqual(decideOn(dialect, all, 'select 1 -- x'), { allowed: false, reason: `a comment is not allowed in a ${dialect} statement`, short: 'comment' });
-    assert.deepEqual(decideOn(dialect, all, 'select 1; select 2'), { allowed: false, reason: 'only one statement is allowed: ";" may only end it', short: 'more than one statement' });
+    assert.deepEqual(decideOn(dialect, all, 'select 1 -- x'), { allowed: false, reason: `a comment is refused in a ${dialect} statement`, short: 'comment' });
+    assert.deepEqual(decideOn(dialect, all, 'select 1; select 2'), { allowed: false, reason: 'only one statement is allowed: ";" can only be at the end', short: 'more than one statement' });
     assert.deepEqual(bare(decideOn(dialect, all, 'select 1;')), blockedBy(0, '...'));
   }
   assert.equal(decideOn('sqlite', all, 'select 1\n.tables').short, 'dot command');
@@ -189,11 +189,11 @@ test('a slow regex block rule counts as matching, and so does a regex block rule
   for (const dialect of DIALECTS) {
     const slow = decideOnce(dialect, { allow: ['select ...'], block: ['delete ...', SLOW] }, SLOW_TEXT);
     assert.deepEqual(bare(slow), {
-      allowed: false, blocked: true, reason: `blocked for this target: the rule block[1] ${SLOW} took longer than 100 ms on this command, so it counts as matching`, short: 'blocked',
+      allowed: false, blocked: true, reason: `refused for this target: the rule block[1] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`, short: 'blocked',
     });
     const long = `select '${'a'.repeat(1000)}'`;
     assert.deepEqual(bare(decideOn(dialect, { allow: ['select ...'], block: ['regex(delete .*)'] }, long)), {
-      allowed: false, blocked: true, reason: 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(delete .*) counts as matching', short: 'blocked',
+      allowed: false, blocked: true, reason: 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(delete .*)" counts as matching', short: 'blocked',
     });
     // A word rule is tried on a statement of any length.
     assert.equal(decideOn(dialect, { allow: ['select ...'], block: ['delete ...'] }, long).allowed, true);
@@ -240,7 +240,7 @@ test('only narrower: without block, or with [], every decision, warning and note
               if (after.blocked === true) {
                 assert.equal(after.allowed, false);
                 assert.equal(after.short, 'blocked');
-                assert.match(after.reason, /^blocked for this target/);
+                assert.match(after.reason, /^refused for this target/);
                 assert.equal(Object.hasOwn(after, 'unmatched'), false);
                 assert.equal(Object.hasOwn(after, 'run'), false);
                 assert.equal(reviewRoute(dialect, after, true), null);
@@ -279,7 +279,7 @@ test('the notes for the agent: one line after the allowed statements, only for a
     const lines = notes.split('\n');
     const at = lines.indexOf('- Allowed statements: select ...');
     assert.ok(at > 0, notes);
-    assert.equal(lines[at + 1], '- Blocked statements: delete ...; regex(.*orders.*) (refused whatever is allowed, and never sent to a reviewer)');
+    assert.equal(lines[at + 1], '- Block rules: delete ...; regex(.*orders.*) (a statement that matches one is refused whatever is allowed, and is never sent to a reviewer)');
     assert.equal(KIND[dialect].agentSection(target(dialect, { allow: ['select ...'] })).includes('Blocked'), false);
     assert.equal(KIND[dialect].agentSection(target(dialect, { allow: ['select ...'], block: [] })).includes('Blocked'), false);
   }
@@ -407,7 +407,7 @@ test('the warning for a name that starts with digits and letters: a regex block 
     const text = `select * from ${NAME[dialect]} where a = 1`;
     // The first rule does not see the name in quotes, the second one does: why this is a warning and not an inventory error.
     assert.equal(decideOn(dialect, { ...extra, block: [rule] }, text).allowed, true, dialect);
-    assert.equal(decideOn(dialect, extra, text).reason, 'blocked for this target by the rule block[1]: regex(.*2fa_codes.*)', dialect);
+    assert.equal(decideOn(dialect, extra, text).reason, 'refused for this target by the rule block[1]: regex(.*2fa_codes.*)', dialect);
     assert.deepEqual(KIND[dialect].ruleWarnings(target(dialect, extra)), [
       `block[0]: ${NUMBER_NAME_WARNING}`, `block[1]: ${NUMBER_NAME_WARNING}`, `block[2]: ${CAPITALS_WARNING}`, `block[2]: ${NUMBER_NAME_WARNING}`,
     ], dialect);
@@ -586,7 +586,7 @@ test('forms: * is one value, never a name, a keyword or a bracket; to block what
   }
   // A cast in postgres: * takes the string, and :: int is left over.
   assert.equal(decideOn('postgres', { readOnly: false, allow: ['...'], block: ['delete from orders where id = *'] }, "delete from orders where id = '1'::int").blocked, undefined);
-  assert.equal(decideOn('sqlite', { readOnly: false, allow: ['...'] }, "select '1'::int").short, 'character not allowed');
+  assert.equal(decideOn('sqlite', { readOnly: false, allow: ['...'] }, "select '1'::int").short, 'character refused');
 });
 
 test('forms: an optional or extra word, a list of names, a statement inside another; what regex(.*orders.*) blocks', () => {
@@ -639,7 +639,7 @@ test('forms: a regex block rule refuses every statement longer than 1000 charact
     assert.ok(Buffer.byteLength(long) < 16384);
     const decide = (block) => decideOn(dialect, { readOnly: false, allow: ['insert into orders (note) values (*)'], block }, long);
     assert.equal(decide([]).allowed, true);
-    assert.equal(decide(['regex(.*secret.*)']).reason, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(.*secret.*) counts as matching');
+    assert.equal(decide(['regex(.*secret.*)']).reason, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(.*secret.*)" counts as matching');
     assert.equal(decide(['delete ...']).allowed, true);
   }
 });
@@ -697,9 +697,9 @@ test('the example of each page: it is a valid entry, and the statements it names
     const ready = dialect === 'sqlite' ? { ...entry, onServer: true } : entry;
     const decide = (text) => decideReady(dialect, ready, text);
     const table = dialect === 'mysql' ? 'customers' : 'orders';
-    assert.equal(decide(`select * from ${table}`).reason, 'blocked for this target by the rule block[0]: select \\* ...');
+    assert.equal(decide(`select * from ${table}`).reason, 'refused for this target by the rule block[0]: select \\* ...');
     assert.ok(section.includes(`ksproxy check ${word} ${raw.name} "select * from ${table}"`), dialect);
-    assert.equal(decide('select id, password from customers').reason, 'blocked for this target by the rule block[1]: regex(.*password.*)');
+    assert.equal(decide('select id, password from customers').reason, 'refused for this target by the rule block[1]: regex(.*password.*)');
     assert.ok(section.includes(`\`select id from ${table}\` is allowed by \`select ...\``), dialect);
     assert.equal(decide(`select id from ${table}`).rule, 'select ...');
     assert.deepEqual(KIND[dialect].ruleWarnings(entry), []);

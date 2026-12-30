@@ -20,7 +20,7 @@ const target = (extra = {}) => ({
   kind: 'mongodb', name: 'orders', uriEnv: 'ORDERS_URI', database: 'shop', writes: false, joins: false, description: '', allow: ALLOW, ...extra,
 });
 const decide = (command, extra = {}) => steady(() => mongodb.decide(target(extra), { command }));
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
 };
@@ -135,7 +135,7 @@ test('block is tried after the reader and before every field, built-in list and 
   const all = ['...', 'regex(.*)'];
   assert.equal(decide({ find: '' }, { allow: all, block: all }).short, 'bad collection name');
   assert.equal(decide({}, { allow: all, block: all }).short, 'empty command');
-  assert.equal(decide({ find: 'orders', $db: 'x' }, { allow: all, block: all }).short, 'protocol key');
+  assert.equal(decide({ find: 'orders', $db: 'x' }, { allow: all, block: all }).short, 'protocol field');
   assert.equal(decide({ aggregate: 'orders', pipeline: 5 }, { allow: all, block: all }).short, 'bad pipeline');
   // After it, a blocked command is refused with the block text, not the text of a field, a closed key, a closed stage, a view, a join or a closed command.
   const wide = { allow: all, block: ['...'] };
@@ -151,13 +151,13 @@ test('block is tried after the reader and before every field, built-in list and 
     { Find: 'orders' },
   ]) isBlocked(steady(() => mongodb.decide(target(wide), { command })), blockedText(0, '...'));
   // Without the block, the same commands are refused by the field or list.
-  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { find: 'orders', filter: { $where: '1' } } })).short, 'forbidden key');
-  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { eval: 'x' } })).short, 'command never allowed');
+  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { find: 'orders', filter: { $where: '1' } } })).short, 'refused field');
+  assert.equal(steady(() => mongodb.decide(target({ allow: all }), { command: { eval: 'x' } })).short, 'command refused');
 });
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = mongodb.decide(target({ allow: ['find ...'], block: [SLOW] }), { command: { find: SLOW_COLLECTION } });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(steady(() => mongodb.decide(target({ allow: ['find ...'], block: [SLOW] }), { command: { find: 'orders' } })).allowed, true);
   // The longest words: explain, a name of 64 characters and a collection of 255 characters of two units each, 583 units.
   const name = 'c'.repeat(64);
@@ -209,9 +209,9 @@ test('only narrower (b): with block, a command is refused with the block text, o
           assert.equal(got.short, 'blocked');
           assert.equal(got.unmatched, undefined);
           assert.equal(got.argv, undefined);
-          assert.match(got.reason, /^blocked for this target by the rule block\[\d+\]: /);
+          assert.match(got.reason, /^refused for this target by the rule block\[\d+\]: /);
           // It is blocked only when the reader let the command through.
-          assert.ok(base.short !== 'bad collection name' && base.short !== 'empty command' && base.short !== 'protocol key' && base.short !== 'not an object');
+          assert.ok(base.short !== 'bad collection name' && base.short !== 'empty command' && base.short !== 'protocol field' && base.short !== 'not an object');
         } else {
           sameCount += 1;
           assert.deepEqual(got, base, JSON.stringify([extra, block, command]));
@@ -393,15 +393,15 @@ test('the warnings: a slow block rule, then an allow rule that a block rule make
 
 test('the agent notes: one line after the allowed line for a target with a block list, none without', () => {
   const plain = mongodb.agentSection(target());
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(mongodb.agentSection(target({ block: [] })), plain);
   assert.equal(mongodb.agentSection({ ...target(), block: undefined }), plain);
   const notes = mongodb.agentSection(target({ block: ['delete ...', 'regex(.*secrets.*)'] }));
   const lines = notes.split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: delete ...; regex(.*secrets.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.equal(lines.filter((line) => line.includes('Blocked commands')).length, 1);
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: delete ...; regex(.*secrets.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.equal(lines.filter((line) => line.includes('Block rules')).length, 1);
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
 });
 
 test('the record carries block only when it is not empty, so a session and list_targets of a target without it are unchanged', () => {
@@ -410,5 +410,5 @@ test('the record carries block only when it is not empty, so a session and list_
   assert.equal('block' in record({ block: [] }), false);
   assert.deepEqual(record({ block: ['delete ...'] }).block, ['delete ...']);
   const text = agentMdText({ targets: [{ ...record({ block: ['delete ...'] }), state: 'up' }] });
-  assert.ok(text.includes('- Blocked commands: delete ...'));
+  assert.ok(text.includes('- Block rules: delete ...'));
 });

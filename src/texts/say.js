@@ -2,8 +2,12 @@ import { CLI_LABELS, CLI_TEXTS } from './cli.js';
 import { DOCTOR_TEXTS } from './doctor.js';
 import { HELP_TEXTS } from './help.js';
 import { INVENTORY_FIXED, INVENTORY_TEXTS } from './inventory.js';
+import { KIND_TEXTS } from './kinds.js';
+import { REASON_TEXTS } from './reasons.js';
 import { RULE_TEXTS } from './rules.js';
 import { SCREEN_LABELS, SCREEN_TEXTS } from './screen.js';
+import { SERVICE_TEXTS } from './services.js';
+import { SHARED_TEXTS } from './shared.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from './status.js';
 import { VALIDATE_TEXTS } from './validate.js';
 import { VALUE_TEXTS } from './values.js';
@@ -15,7 +19,7 @@ const HOLE = /\{([a-zA-Z]+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g;
 export const TEXTS = Object.freeze({
   ...STATUS_TEXTS, ...FIXED_TEXTS, ...SCREEN_TEXTS, ...SCREEN_LABELS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...HELP_TEXTS,
   ...CLI_TEXTS, ...CLI_LABELS, ...INVENTORY_FIXED, ...INVENTORY_TEXTS, ...VALUE_TEXTS,
-  ...RULE_TEXTS,
+  ...RULE_TEXTS, ...SHARED_TEXTS, ...REASON_TEXTS, ...KIND_TEXTS, ...SERVICE_TEXTS,
 });
 
 export function sayText(name, values = {}) {

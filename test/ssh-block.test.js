@@ -27,7 +27,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.equal(err.message, message);
   return true;
 });
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, {
     allowed: false, blocked: true, reason, short: 'blocked',
@@ -98,7 +98,7 @@ test('block is tried after the words are read and the target is judged usable, a
   const all = { allow: ['...'], block: ['...', 'regex(.*)'] };
   assert.equal(decide('', all).short, 'empty command');
   assert.equal(decide('   ', all).short, 'empty command');
-  assert.equal(decide('cat\u0001a', all).short, 'character U+0001 not allowed');
+  assert.equal(decide('cat\u0001a', all).short, 'character U+0001 refused');
   assert.equal(decide(`cat ${'a'.repeat(5000)}`, all).short, 'command too long');
   // The same for "any", whose command is read by checkRawSshCommand.
   const any = { allow: 'any', block: ['...'] };
@@ -139,12 +139,12 @@ test('the plain matcher of a block rule is matchRule on the words, a literal \\*
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = decideOnce(`cat ${'a'.repeat(30)}`, { block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide('cat a', { block: [SLOW] }).allowed, true);
   const long = `cat ${'a'.repeat(1100)}`;
   const text = decide(long, { allow: ['cat ...'], block: ['regex(nosuch .*)'] });
   assert.equal(text.blocked, true);
-  assert.equal(text.reason, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(nosuch .*) counts as matching');
+  assert.equal(text.reason, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(nosuch .*)" counts as matching');
   // A word rule is not affected by the length.
   assert.deepEqual(decide(long, { allow: ['cat ...'], block: ['nosuch ...'] }), decide(long, { allow: ['cat ...'] }));
   // Also under "any".
@@ -157,9 +157,9 @@ const HEAD = {
     ['uptime', 'A uptime | uptime'], ['ls -l /var', 'A ls ... | ls -l /var'], ['cat a', 'A cat * | cat a'],
     ['cat -n', 'R not on allowlist unmatched'], ['rm a', 'A rm * | rm a'], ['rm -rf x', 'R not on allowlist unmatched'],
     ['sudo rm a', 'A sudo ... | sudo rm a'], ['/bin/rm a', 'R not on allowlist unmatched'],
-    ['echo hi; rm a', 'R character ";" not allowed'], ["echo 'a b'", 'R character "\'" not allowed'],
-    ['ls a|b', 'R character "|" not allowed'], ['df -h', 'R not on allowlist unmatched'], ['', 'R empty command'],
-    ['cat\u0001a', 'R character U+0001 not allowed'], ['-x', 'R starts with "-"'], ['ls =a', 'A ls ... | ls =a'],
+    ['echo hi; rm a', 'R character ";" refused'], ["echo 'a b'", 'R character "\'" refused'],
+    ['ls a|b', 'R character "|" refused'], ['df -h', 'R not on allowlist unmatched'], ['', 'R empty command'],
+    ['cat\u0001a', 'R character U+0001 refused'], ['-x', 'R starts with "-"'], ['ls =a', 'A ls ... | ls =a'],
     ['sh -c ls', 'R not on allowlist unmatched'],
   ],
   any: [
@@ -170,16 +170,16 @@ const HEAD = {
   ],
   none: [
     ['uptime', 'R allowlist is empty unmatched'], ['rm a', 'R allowlist is empty unmatched'],
-    ['echo hi; rm a', 'R character ";" not allowed'], ['', 'R empty command'], ['-x', 'R starts with "-"'],
+    ['echo hi; rm a', 'R character ";" refused'], ['', 'R empty command'], ['-x', 'R starts with "-"'],
   ],
   jumped: [
     ['uptime', 'R not on allowlist unmatched'], ['ls -l /var', `A ls ... | ls -l /var | ${PREFIX}`],
     ['cat a', `A cat * | cat a | ${PREFIX}`], ['rm a', 'R not on allowlist unmatched'],
-    ["echo 'a b'", 'R character "\'" not allowed'], ['ls =a', 'R unsafe "=" word'], ['', 'R empty command'],
+    ["echo 'a b'", 'R character "\'" refused'], ['ls =a', 'R unsafe "=" word'], ['', 'R empty command'],
   ],
   init: [
     ['uptime', 'R not on allowlist unmatched'], ['ls -l /var', 'A ls ... | ls -l /var'],
-    ['cat a', 'R not on allowlist unmatched'], ['echo hi; rm a', 'R character ";" not allowed'],
+    ['cat a', 'R not on allowlist unmatched'], ['echo hi; rm a', 'R character ";" refused'],
     ["echo 'a b'", "A echo 'a b' | echo 'a b'"], ['ls =a', 'R unsafe "=" word'], ['-x', 'R starts with "-"'],
   ],
 };
@@ -219,7 +219,7 @@ test('only narrower (b): with block a command is refused with the block text, or
           refused += 1;
           assert.equal(withBlock.allowed, false);
           assert.equal(withBlock.short, 'blocked');
-          assert.match(withBlock.reason, /^blocked for this target by the rule block\[\d\]: /);
+          assert.match(withBlock.reason, /^refused for this target by the rule block\[\d\]: /);
           assert.deepEqual(Object.keys(withBlock), ['allowed', 'blocked', 'reason', 'short']);
           // A command the words of which could not be read was refused with its own text before.
           assert.notEqual(without.short, 'empty command');
@@ -279,7 +279,7 @@ test('on a target with init the block rules see the words of the whole line: a s
   assert.equal(decide('ps aux | grep java', { allow, init, block: ['grep ...'] }).allowed, true);
   isBlocked(decide('ps aux | grep java', { allow, init, block: ['ps aux | grep java'] }), blockedText(0, 'ps aux | grep java'));
   // A word that holds a ; is one word: it is not split.
-  assert.equal(decide('ls a;rm', { allow: ['ls ...', 'regex(ls .*)'], init, block: ['rm ...'] }).short, 'character ";" not allowed');
+  assert.equal(decide('ls a;rm', { allow: ['ls ...', 'regex(ls .*)'], init, block: ['rm ...'] }).short, 'character ";" refused');
   // Under "any" the line goes to the shell of the server as written, and the first word is echo.
   assert.equal(decide("echo hi; rm a", { allow: "any", block: ["rm ..."] }).allowed, true);
   isBlocked(decide("echo hi; rm a", { allow: "any", block: ["regex(.*rm.*)"] }), blockedText(0, "regex(.*rm.*)"));
@@ -339,7 +339,7 @@ test('the warning of a block rule that never matches: a token with a control cha
   ]);
   assert.deepEqual(sshKind.ruleWarnings({ allow: 'any', block: ['rm \u0001a'] }), [text(0)]);
   // And indeed such a command is refused before any block rule.
-  assert.equal(decide('rm \u0001a', { block: ['rm \u0001a'] }).short, 'character U+0001 not allowed');
+  assert.equal(decide('rm \u0001a', { block: ['rm \u0001a'] }).short, 'character U+0001 refused');
 });
 
 test('the warnings of allow stay as before for a target without block', () => {
@@ -358,18 +358,18 @@ test('the agent notes: one line after the allowed line for a target with a block
     kind: 'ssh', name: 'web1', description: '', host: 'web1.example.com', state: 'up', allow: ['uptime'], ...extra,
   });
   const plain = sshKind.agentSection(session({}));
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(sshKind.agentSection(session({ block: [] })), plain);
   assert.equal(sshKind.agentSection(session({ block: undefined })), plain);
   const lines = sshKind.agentSection(session({ block: ['rm ...', 'regex(.*shutdown.*)'] })).split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: rm ...; regex(.*shutdown.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: rm ...; regex(.*shutdown.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
   // "any", jumps, init and review keep their lines.
   const anyLines = sshKind.agentSection(session({ allow: 'any', block: ['rm ...'] })).split('\n');
   assert.equal(anyLines[anyLines.findIndex((line) => line.startsWith('- Allowed commands: ')) + 1],
-    '- Blocked commands: rm ... (refused whatever is allowed, and never sent to a reviewer)');
-  assert.ok(agentMdText({ targets: [session({ block: ['rm ...'] })] }).includes('- Blocked commands: rm ...'));
+    '- Block rules: rm ... (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.ok(agentMdText({ targets: [session({ block: ['rm ...'] })] }).includes('- Block rules: rm ...'));
 });
 
 test('the record carries block only when it is not empty, and the session target decides with it', () => {
@@ -422,7 +422,7 @@ test('ssh_exec: a blocked call is refused and no ssh runs, also with "any" and r
   for (const [server, command] of [['fenced', 'rm a'], ['anything', 'rm a'], ['anything', 'rm -rf x'], ['reviewed', 'df -h']]) {
     const r = await callTool('ssh_exec', { server, command }, env, { review });
     assert.equal(r.isError, true, r.text);
-    assert.match(r.text, /blocked for this target by the rule block\[0\]: (rm|df) \.\.\./);
+    assert.match(r.text, /refused for this target by the rule block\[0\]: (rm|df) \.\.\./);
   }
   assert.equal(calls(), 0);
   assert.equal(asked, 0);
@@ -468,7 +468,7 @@ test('on a target with an allow list the same forms are refused as not plain, un
     assert.equal(d.allowed, false, command);
     assert.equal(d.blocked, undefined, command);
   }
-  assert.match(sshDecide(list, '\\rm -rf x', {}).short, /^character "\\" not allowed$/);
+  assert.match(sshDecide(list, '\\rm -rf x', {}).short, /^character "\\" refused$/);
   assert.equal(sshDecide(list, 'x=1 rm -rf x', {}).unmatched, true);
   // A rule that writes the form out lets it through, and the block rule does not see it.
   const written = { allow: ["'rm' -rf x"], block: ANY_BLOCK };

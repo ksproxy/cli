@@ -11,6 +11,9 @@ export const INVENTORY_FIXED = Object.freeze({
 
 export const INVENTORY_TEXTS = Object.freeze({
   // The file and its JSON.
+  // The path of a socket of this machine, which the system limits.
+  invSocketTooLong: 'the socket path is too long ({bytes} bytes, limit {limit}): "{path}"; set KSPROXY_STATE_DIR to a shorter folder',
+  invSocketTooLongProject: 'the socket path is too long ({bytes} bytes, limit {limit}): "{path}"; set KSPROXY_STATE_DIR to a shorter folder or use a shorter project name',
   invNotFound: 'inventory not found: "{file}"; run {command} to write one',
   invNotRead: 'could not read inventory "{file}": {why}',
   invNotJson: 'inventory "{file}" is not valid JSON{where}{hint}',
@@ -33,7 +36,7 @@ export const INVENTORY_TEXTS = Object.freeze({
   invTopMoveOne: '{keys} is at the top level, but this file has "targets"; move it into "targets"',
   invTopMoveMany: '{keys} are at the top level, but this file has "targets"; move them into "targets"',
   invForwardsInTargets: 'inventory: "{key}" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level',
-  invSettingInTargets: 'inventory: "{key}" is in "targets", but it is a setting of the whole file; move it to the top level',
+  invSettingInTargets: 'inventory: "{key}" is in "targets", but it is a field of the whole file; move it to the top level',
   invForwardsShape: 'inventory: {section}: must be an object with the lists {lists}',
   invCaList: 'inventory: extraCaFiles: must be a list of paths',
   invCaNone: 'inventory: extraCaFiles: must name at least one file',

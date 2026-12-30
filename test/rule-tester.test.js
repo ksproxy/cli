@@ -296,7 +296,7 @@ test('a regex rule that runs out of time gives the fixed refusal of its kind, in
   const answer = answerTest(request('try', 'ssh', 'slow', 'a'.repeat(40)), { env, targetOf: targetsOf([slow]) });
   assert.ok(Date.now() - started < 2000);
   assert.deepEqual([answer.verdict, answer.ruleAt, answer.marks], ['refused', 'none', []]);
-  assert.match(answer.reason, /took longer than 100 ms/);
+  assert.match(answer.reason, /timed out after 100 milliseconds/);
 });
 
 test('examples: made from the target\'s own rules, each decided by the kind, at most three of each, for every kind that has them', () => {

@@ -195,13 +195,13 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
     assert.match((await ask('mysql_query', { target: 'crm', query })).text, /^REFUSED \(mysql crm\): /, query);
   }
   for (const [tool, target, query, text] of [
-    ['postgres_query', 'shop', 'select 1; drop table t', 'only one statement is allowed: ";" may only end it'],
-    ['postgres_query', 'shop', '\\! id', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command'],
-    ['postgres_query', 'shop', "select E'\\x41'", "an escape string (E'...') is not allowed: write a plain quoted string"],
+    ['postgres_query', 'shop', 'select 1; drop table t', 'only one statement is allowed: ";" can only be at the end'],
+    ['postgres_query', 'shop', '\\! id', 'a backslash is refused outside a quoted string: the database client reads it as its own command'],
+    ['postgres_query', 'shop', "select E'\\x41'", "an escape string (E'...') is refused; write a plain quoted string"],
     ['postgres_query', 'shop', 'delete from orders', '"delete" can change data or the schema, and this target is read-only'],
     ['mysql_query', 'crm', 'system id', '"system" is a command of the mysql client, not SQL'],
-    ['mysql_query', 'crm', "select 'a\\' or 1 -- '", 'a backslash inside a quoted text is not allowed: mysql reads it as an escape'],
-    ['postgres_query', 'shop', "select '\\''; delete from orders; -- '", 'a backslash inside a quoted text is not allowed: postgres reads it as an escape when standard_conforming_strings is off'],
+    ['mysql_query', 'crm', "select 'a\\' or 1 -- '", 'a backslash inside a quoted text is refused: mysql reads it as an escape'],
+    ['postgres_query', 'shop', "select '\\''; delete from orders; -- '", 'a backslash inside a quoted text is refused: postgres reads it as an escape when standard_conforming_strings is off'],
     ['mysql_query', 'maria', 'show tables', 'not on the allowlist for this target. Allowed: select ...'],
   ]) {
     assert.equal((await ask(tool, { target, query })).text, `REFUSED (${tool.split('_')[0]} ${target}): ${text}`);
@@ -213,13 +213,13 @@ test('a session with postgres and mysql targets: the exact call, every fixed ref
   assert.ok(Date.now() - started < 30000, 'the client is stopped at the output limit, not at the time limit');
   assert.ok(flood.text.startsWith([
     'exit code: null',
-    '[stdout cut at 256 KiB: the rest was left out]',
+    '[stdout cut at 256 KiB: the rest is not shown]',
     'narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first',
     '--- stdout ---',
     'yyyy',
   ].join('\n')));
-  assert.equal((await ask('postgres_query', { target: 'shop', query: 'select slow from t', timeout_seconds: 1 })).text, 'timed out after 1s');
-  assert.equal((await ask('mysql_query', { target: 'crm', query: 'select slow from t', timeout_seconds: 1 })).text, 'timed out after 1s');
+  assert.equal((await ask('postgres_query', { target: 'shop', query: 'select slow from t', timeout_seconds: 1 })).text, 'timed out after 1 second');
+  assert.equal((await ask('mysql_query', { target: 'crm', query: 'select slow from t', timeout_seconds: 1 })).text, 'timed out after 1 second');
   assert.deepEqual(await ask('postgres_query', { target: 'shop', query: 'select * from fail' }), {
     text: 'exit code: 1\n--- stderr ---\nERROR:  relation "fail" does not exist', isError: true,
   });
@@ -264,7 +264,7 @@ test('an unlisted statement goes to the reviewer; a fixed refusal never does; a 
   const run = launch(world, { pg: ['shop', 'unset'], mysql: ['gone'] });
   await ready(run);
   assert.match(run.proc.stderr.text, rowRe('pg', 'SKIPPED', 'unset', 'shop stand-in +SQL_TEST_NOT_SET is not set'));
-  assert.match(run.proc.stderr.text, rowRe('my', 'SKIPPED', 'gone', 'program mariadb was not found on PATH'));
+  assert.match(run.proc.stderr.text, rowRe('my', 'SKIPPED', 'gone', 'program "mariadb" was not found on PATH'));
   const reviewed = await callTool('postgres_query', { target: 'shop', query: 'select 2 from t' }, world.agentEnv);
   assert.equal(reviewed.isError, false, reviewed.text);
   assert.deepEqual(JSON.parse(reviewer.asked[0].messages[1].content).command, ['select', '2', 'from', 't']);
@@ -317,7 +317,7 @@ test('block: a blocked statement stops in a call of a session and in ksproxy che
     mysql: [myTarget({ readOnly: false, allow: ['select ...', 'delete ...'], block })],
   });
   const check = (...words) => cli(['check', ...words], world.env);
-  const blockedText = (n) => `blocked for this target by the rule block[${n}]: ${block[n]}`;
+  const blockedText = (n) => `refused for this target by the rule block[${n}]: ${block[n]}`;
   assert.deepEqual(await check('pg', 'shop', 'delete', 'from', 'orders'), {
     code: 1, stdout: `DENIED: ${blockedText(0)}\n`, stderr: `WARN postgres "shop": allow[0]: ${WIDE}\n`,
   });
@@ -342,7 +342,7 @@ test('block: a blocked statement stops in a call of a session and in ksproxy che
   const listed = JSON.parse((await callTool('list_targets', {}, world.agentEnv)).text);
   assert.deepEqual(JSON.stringify(listed).includes('"block":["delete ...","regex(.*secret.*)"]'), true);
   const notes = fs.readFileSync(path.join(world.sessionDir, 'AGENT.md'), 'utf8');
-  assert.equal(notes.match(/- Blocked statements: delete \.\.\.; regex\(\.\*secret\.\*\) \(refused whatever is allowed, and never sent to a reviewer\)/g).length, 2);
+  assert.equal(notes.match(/- Block rules: delete \.\.\.; regex\(\.\*secret\.\*\) \(a statement that matches one is refused whatever is allowed, and is never sent to a reviewer\)/g).length, 2);
   assert.equal(await stopWith(run), 0);
   const refused = auditOf(world).filter((e) => e.event === 'call' && e.decision === 'refused');
   assert.deepEqual(refused.map((e) => e.short), ['blocked', 'blocked', 'blocked', 'blocked']);
@@ -374,7 +374,7 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
     ['pg', 'badcert', TLS_TEXT.CERT, TLS_TEXT.SYSTEM_WAY],
     ['pg', 'notls', TLS_TEXT.NO_TLS, TLS_TEXT.NONE_WAY('require')],
     ['pg', 'oldpq', TLS_TEXT.OLD_PSQL, TLS_TEXT.OLD_WAY],
-    ['pg', 'noca', `caFile ${gone} is not a file that can be read`, null],
+    ['pg', 'noca', `"caFile" is not a file that can be read: "${gone}"`, null],
     ['my', 'mariareq', TLS_TEXT.MARIADB_REQUIRE, TLS_TEXT.MARIADB_WAY],
     ['my', 'mybad', TLS_TEXT.CERT, TLS_TEXT.CA_WAY],
   ];
@@ -441,7 +441,7 @@ test('a TLS check that fails skips the target at start and fails it in doctor, w
 });
 
 test('a server that takes read-only and writes all the same: start and doctor warn the owner, the agent never sees it', async () => {
-  const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
+  const NOT_HELD = 'this server does not hold read-only; use an account that can only read';
   const world = await sqlWorld({
     postgres: [pgTarget({ name: 'crate', host: 'cratedb.internal' }), pgTarget({ name: 'plain', host: 'postgres.internal' }),
       pgTarget({ name: 'quest', host: 'questdb.internal', readOnly: false })],

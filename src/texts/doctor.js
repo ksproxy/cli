@@ -8,7 +8,7 @@ export const DOCTOR_TEXTS = Object.freeze({
   extraCas: 'extra CAs',
   inventoryOf: '{project} inventory',
   loadedFile: 'loaded "{file}"',
-  sessionOpen: 'a session of project {project} is running (pid {pid}): start would stop here; see ksproxy status',
+  sessionOpen: 'a session of project {project} is running (pid {pid}): start would stop here; run ksproxy status to see it',
   noSession: 'no session is running',
   alreadyRunning: 'already running (pid {pid})',
   nothingToCheck: '{what}: nothing to check',
@@ -32,7 +32,7 @@ export const DOCTOR_TEXTS = Object.freeze({
   httpUnexpected: 'HTTP {status} from {request}, but the answer was not as expected',
   programNotStarted: '{name} could not be started',
   programExit: '{name} exited with code {code}',
-  programUnexpected: '{name} gave an answer that was not as expected',
+  programUnexpected: '{name} printed output that was not as expected',
   noPong: 'the server did not answer PONG',
   serverError: 'the server answered with an error',
 });

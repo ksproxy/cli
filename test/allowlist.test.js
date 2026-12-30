@@ -154,16 +154,16 @@ test('every refusal carries a short reason, and the long reason is unchanged', (
   assert.equal(short(() => checkRawSshCommand('a'.repeat(4097))), 'command too long');
   assert.equal(short(() => tokenizeSshCommand('   ')), 'empty command');
   assert.equal(short(() => checkRawSshCommand('')), 'empty command');
-  assert.equal(short(() => tokenizeSshCommand('uptime; id')), 'character ";" not allowed');
-  assert.equal(short(() => tokenizeSshCommand("ls 'a'")), 'character "\'" not allowed');
-  assert.equal(short(() => tokenizeSshCommand('ls \u202e')), 'character U+202E not allowed');
-  assert.equal(short(() => tokenizeSshCommand('ls\nid')), 'character U+000A not allowed');
+  assert.equal(short(() => tokenizeSshCommand('uptime; id')), 'character ";" refused');
+  assert.equal(short(() => tokenizeSshCommand("ls 'a'")), 'character "\'" refused');
+  assert.equal(short(() => tokenizeSshCommand('ls \u202e')), 'character U+202E refused');
+  assert.equal(short(() => tokenizeSshCommand('ls\nid')), 'character U+000A refused');
   assert.equal(short(() => tokenizeSshCommand('-rf /')), 'starts with "-"');
   assert.equal(short(() => checkRawSshCommand(' -x')), 'starts with "-"');
   assert.equal(short(() => checkRawSshCommand('ls\u0000')), 'control character');
   assert.equal(short(() => checkRawSshCommand('ls\u001b[2K')), 'control character');
   assert.throws(() => tokenizeSshCommand('uptime; id'), (err) => err.message
-    === 'character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)');
+    === 'character ";" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)');
   assert.equal(new AllowError('m').short, undefined);
   assert.equal(new AllowError('m', 's').short, 's');
 });

@@ -28,11 +28,11 @@ test('tooSlow knows the answers of a slow regex rule, in an allow rule and in a 
   assert.equal(tooSlow(SLOW), true);
   assert.equal(tooSlow(blockRefusal(SLOW_ARGS, [SLOW_RULE])), true);
   assert.equal(tooSlow(blockedCall([{ tool: 'get', arguments: { q: SLOW_RULE } }], 'get', { q: SLOW_ARGS.join(' ') })), true);
-  for (const other of [null, undefined, 'x', { allowed: true, rule: 'x' }, { allowed: false, short: 'blocked', blocked: true, reason: 'blocked for this target by the rule block[0]: x' }]) {
+  for (const other of [null, undefined, 'x', { allowed: true, rule: 'x' }, { allowed: false, short: 'blocked', blocked: true, reason: 'refused for this target by the rule block[0]: x' }]) {
     assert.equal(tooSlow(other), false, JSON.stringify(other));
   }
   // A text that says so, in a refusal that is no block, is not taken.
-  assert.equal(tooSlow({ allowed: false, short: 'x', reason: 'took longer than 100 ms on this command, so it counts as matching' }), false);
+  assert.equal(tooSlow({ allowed: false, short: 'x', reason: 'timed out after 100 milliseconds on this command, so it counts as matching' }), false);
 });
 
 test('steady asks again while the answer is too slow, and gives the first other answer', () => {

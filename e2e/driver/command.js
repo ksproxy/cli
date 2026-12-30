@@ -56,7 +56,7 @@ export async function commandScenario({ checks, agent }) {
   await refused('gh-shop', 'issue view 42 -R example/billing', 'the rules name example/shop only', 'not on the allowlist');
   await refused('gh-shop', 'issue list --state all -R example/shop', 'a flag is allowed only where a rule writes it', 'not on the allowlist');
   await refused('gh-shop', 'issue edit 42 --add-label bug -R example/shop', 'gh-shop may only read', 'not on the allowlist');
-  await refused('gh-shop', 'issue list -R example/shop; gh auth token', 'shell syntax is never allowed', 'character ";" is not allowed');
+  await refused('gh-shop', 'issue list -R example/shop; gh auth token', 'shell syntax is refused', 'character ";" is refused');
 
   checks.begin('command: gh-triage, may set two labels (stand-in gh)');
   await allowed('gh-triage', 'issue edit 42 --add-label bug -R example/shop', (text) => text.includes('https://github.com/example/shop/issues/42'));

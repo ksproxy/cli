@@ -104,9 +104,9 @@ test('every mistake in an entry is an inventory error; no value can become an op
     fails(one, { allow: 'any' }, `${label}: allow: "any" is not supported for ${label.split(' ')[0]} targets; list the statements`);
     fails(one, { allow: 'select' }, `${label}: allow: must be a list of rules`);
     fails(one, { allow: ['select ... x'] }, `${label}: allow[0]: "..." must be the last word of the rule: select ... x`);
-    fails(one, { allow: ['select 1', 'select count(...)'] }, `${label}: allow[1]: "..." is only allowed as the last word`);
-    fails(one, { allow: ['select \\d'] }, `${label}: allow[0]: a backslash is not allowed outside a quoted string: the database client reads it as its own command`);
-    fails(one, { allow: ['select 1 -- x'] }, `${label}: allow[0]: a comment is not allowed in a ${label.split(' ')[0]} statement`);
+    fails(one, { allow: ['select 1', 'select count(...)'] }, `${label}: allow[1]: "..." must be the last word of the rule`);
+    fails(one, { allow: ['select \\d'] }, `${label}: allow[0]: a backslash is refused outside a quoted string: the database client reads it as its own command`);
+    fails(one, { allow: ['select 1 -- x'] }, `${label}: allow[0]: a comment is refused in a ${label.split(' ')[0]} statement`);
     fails(one, { allow: ['regex(a(b)'] }, `${label}: allow[0]: regex does not compile: ${(() => { try { RegExp('a(b'); } catch (err) { return err.message; } return ''; })()}`);
     fails(one, { review: { reviewer: 'r', policy: 'p', programs: ['ls'] } }, `${label}: review.programs: is only for local targets`);
   }
@@ -134,20 +134,20 @@ test('the fixed refusals win over rules that name none of their words, in read-o
   assert.equal(postgresRefusal(readStatement("copy orders to 'x'", 'postgres')).reason, 'COPY with a file or a program reads or writes files, or runs a program, on the database server');
   assert.equal(postgresRefusal(readStatement('do x', 'postgres')).reason, '"do" runs code or acts on the server outside one query');
   assert.equal(postgresRefusal(readStatement('drop role x', 'postgres')).reason, '"drop" of this object can run code, change rights or reach outside the database');
-  assert.equal(postgresRefusal(readStatement('set role x', 'postgres')).reason, 'changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it');
+  assert.equal(postgresRefusal(readStatement('set role x', 'postgres')).reason, 'changing the role, the transaction or the read-only setting is refused: no rule of this target names it');
   assert.equal(postgresRefusal(readStatement('commit', 'postgres')).reason, '"commit" controls the transaction or a cursor; each statement runs on its own');
   assert.equal(postgresRefusal(readStatement("select pg_ls_dir('.')", 'postgres')).reason, 'the function pg_ls_dir reads or writes server files, runs SQL given as text, or acts on the server');
   assert.equal(mysqlRefusal(readStatement('load data infile x', 'mysql')).reason, 'LOAD DATA and LOAD XML read a file on the database server or on this machine');
   assert.equal(mysqlRefusal(readStatement('select 1 into outfile x', 'mysql')).reason, 'INTO OUTFILE, INTO DUMPFILE and DATA or INDEX DIRECTORY write files on the database server');
   assert.equal(mysqlRefusal(readStatement('flush logs', 'mysql')).reason, '"flush" acts on the server, its rights or its replication');
   assert.equal(mysqlRefusal(readStatement('xa start x', 'mysql')).reason, '"xa" controls the transaction or runs a prepared statement; each statement runs on its own');
-  assert.equal(mysqlRefusal(readStatement('set global x = 1', 'mysql')).reason, 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it');
+  assert.equal(mysqlRefusal(readStatement('set global x = 1', 'mysql')).reason, 'changing a global setting, a password, the transaction or the read-only setting is refused: no rule of this target names it');
   assert.equal(mysqlRefusal(readStatement('create user x', 'mysql')).reason, '"create" of this object can run code, change rights or change the server');
   assert.equal(mysqlRefusal(readStatement("select load_file('x')", 'mysql')).reason, 'the function load_file reads server files or runs a program');
   assert.equal(postgresRefusal(readStatement('select cron.schedule(1)', 'postgres')).reason, 'the function cron.schedule reads or writes server files, runs SQL given as text, or acts on the server');
   assert.equal(postgresRefusal(readStatement('select pg_sleep(1)', 'postgres')).reason, 'the function pg_sleep waits or takes a lock on the server');
   assert.equal(postgresRefusal(readStatement('select (a).pg_sleep', 'postgres')).reason, 'the function pg_sleep waits or takes a lock on the server');
-  assert.equal(mysqlRefusal(readStatement('select sleep(1)', 'mysql')).reason, 'the function sleep waits, repeats work or takes a lock on the server, and the time limit may not stop it there');
+  assert.equal(mysqlRefusal(readStatement('select sleep(1)', 'mysql')).reason, 'the function sleep waits, repeats work or takes a lock on the server, and the time limit does not always stop it there');
 });
 
 test('what the fixed refusals leave to the rules', () => {
@@ -355,7 +355,7 @@ test('decide: the reader first, then the rules; an unlisted statement carries it
     allowed: false, reason: `not on the allowlist for this target. Allowed: ${target.allow.join('; ')}`, short: 'not on allowlist', unmatched: true, argv: ['values', '(', '1', ')'],
   });
   assert.deepEqual(steadyDecide(postgres, target, 'select 1; select 2'), {
-    allowed: false, reason: 'only one statement is allowed: ";" may only end it', short: 'more than one statement',
+    allowed: false, reason: 'only one statement is allowed: ";" can only be at the end', short: 'more than one statement',
   });
   assert.equal(steadyDecide(postgres, target, 42).short, 'invalid statement');
   assert.equal(steadyDecide(mysql, { allow: ['select ...'] }, 'system id').short, 'client command');
@@ -467,8 +467,8 @@ test('the opening line, the secrets, open, the record and the notes', async () =
   const env = { PATH: path.dirname(fakePsql), KSPROXY_PSQL: fakePsql, KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
   const local = onePg({ host: 'localhost', description: 'shop db' });
   assert.deepEqual(await postgres.open(local, { env, secrets: {} }), { ok: true, extras: { program: fakePsql } });
-  assert.deepEqual(await postgres.open(target, { env: { ...env, KSPROXY_PSQL: undefined, PATH: '/nonexistent-ks' }, secrets: {} }), { ok: false, error: 'program psql was not found on PATH' });
-  assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb' }), { env: { ...env, PATH: '/nonexistent-ks' }, secrets: {} }), { ok: false, error: 'program mariadb was not found on PATH' });
+  assert.deepEqual(await postgres.open(target, { env: { ...env, KSPROXY_PSQL: undefined, PATH: '/nonexistent-ks' }, secrets: {} }), { ok: false, error: 'program "psql" was not found on PATH' });
+  assert.deepEqual(await mysql.open(oneMy({ client: 'mariadb' }), { env: { ...env, PATH: '/nonexistent-ks' }, secrets: {} }), { ok: false, error: 'program "mariadb" was not found on PATH' });
   const reviewed = { ...target, review: { reviewer: 'r1', policy: 'p', accept: ['sure'] } };
   assert.deepEqual(postgres.record({ target: reviewed, program: fakePsql }, { reviewed: true }), {
     kind: 'postgres', name: 'shop', host: 'db.internal', port: 5432, database: 'shop', user: 'agent_ro', passwordEnv: 'SHOP_DB_PASSWORD', readOnly: true, tls: 'prefer', caFile: null, description: 'shop db', allow: ['select ...'], program: fakePsql, state: 'up', review: true,
@@ -477,17 +477,18 @@ test('the opening line, the secrets, open, the record and the notes', async () =
   // The client family that open learned is kept in the record, for each call.
   assert.equal(mysql.record({ target: oneMy({}), program: '/b/mysql', family: 'mariadb' }, { reviewed: false }).family, 'mariadb');
   assert.ok(!('family' in postgres.record({ target, program: fakePsql }, { reviewed: false })));
-  assert.equal(postgres.downMessage(), 'the call service is not answering');
+  assert.equal(postgres.downMessage(), 'the call service does not answer');
   assert.equal(mysql.backMessage, 'the call service is back');
 
   const notes = postgres.agentSection({ ...target, review: true });
   assert.match(notes, /^### PostgreSQL target `shop` - shop db\n\n- Tool: `postgres_query` with `target: "shop"` and one SQL statement in `query`\./);
-  for (const part of ['- Allowed statements: select ...', 'no comments, no backslash', '`\\*` is the SQL star', 'In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name', 'Read-only:', 'COPY with a file, a directory or a program', 'KILL, CANCEL, BACKUP and SNAPSHOT', 'the real limit']) {
+  for (const part of ['- Allowed statements: select ...', 'no comments, no backslash', '`\\*` is the SQL star', 'In a rule, `*` is one value: a number such as `42`, `-1` or `1.5`, or one string in single quotes; never a name', 'Read-only:', 'COPY with a file, a folder or a program', 'KILL, CANCEL, BACKUP and SNAPSHOT', 'the real limit']) {
     assert.ok(notes.includes(part), part);
   }
   assert.ok(notes.endsWith('- A command that is not on this list is reviewed before it runs and may be refused.'));
   assert.ok(!notes.includes('db.internal') && !notes.includes('SHOP_DB_PASSWORD'), 'the address and the variable are not in the notes');
   const open = mysql.agentSection({ ...oneMy({ readOnly: false }), description: '' });
+  assert.ok(open.includes('another statement may go on at the server until the server finishes it.'));
   assert.ok(open.startsWith('### MySQL target `crm`\n'));
   assert.ok(open.includes('- The user allowed changes on this target.'));
   assert.ok(open.includes('At most 1000 rows per result'));
@@ -720,7 +721,7 @@ test('open: prefer checks no TLS, and mysql only learns its client family; verif
   assert.deepEqual(w.said, [MARIADB_WAY, MARIADB_WAY, VERSION_WAY(broken), PREFER_VERSION_WAY(broken)]);
 });
 
-const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
+const NOT_HELD = 'this server does not hold read-only; use an account that can only read';
 
 test('open asks the server for its version once; a read-only target on a server that does not hold read-only gets a warning', async () => {
   const w = openWorld();
@@ -837,13 +838,13 @@ test('open: a TLS failure skips the target with a fixed reason and says the way 
   const folder = path.join(w.base, 'ca-folder');
   fs.mkdirSync(folder);
   for (const file of [missing, folder]) {
-    assert.deepEqual(await postgres.open(onePg({ caFile: file }), w.ctx()), { ok: false, error: `caFile ${file} is not a file that can be read` });
-    assert.deepEqual(await mysql.open(oneMy({ caFile: file }), w.ctx()), { ok: false, error: `caFile ${file} is not a file that can be read` });
+    assert.deepEqual(await postgres.open(onePg({ caFile: file }), w.ctx()), { ok: false, error: `"caFile" is not a file that can be read: "${file}"` });
+    assert.deepEqual(await mysql.open(oneMy({ caFile: file }), w.ctx()), { ok: false, error: `"caFile" is not a file that can be read: "${file}"` });
   }
   if (process.getuid() !== 0) {
     const locked = path.join(w.base, 'locked.pem');
     fs.writeFileSync(locked, 'x', { mode: 0o000 });
-    assert.deepEqual(await postgres.open(onePg({ caFile: locked }), w.ctx()), { ok: false, error: `caFile ${locked} is not a file that can be read` });
+    assert.deepEqual(await postgres.open(onePg({ caFile: locked }), w.ctx()), { ok: false, error: `"caFile" is not a file that can be read: "${locked}"` });
   }
   assert.equal(w.starts(), before);
 

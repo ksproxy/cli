@@ -146,7 +146,7 @@ test('hardRefusal refuses what the spec forbids', () => {
     [['apply', '-f', '/etc/hosts'], [root], 'outside'],
     [['apply', '-f', `${root}/../outside.yaml`], [root], 'outside'],
     [['apply', '-f', path.join(root, 'link.yaml')], [root], 'outside'],
-    [['apply', '-f', path.join(root, 'missing.yaml')], [root], 'does not exist'],
+    [['apply', '-f', path.join(root, 'missing.yaml')], [root], 'path not found: "'],
     [['patch', 'deploy/x', '--patch-file', '/etc/hosts'], [root], 'outside'],
   ];
   assert.ok(fs.existsSync(path.join(base, 'outside.yaml')));
@@ -443,8 +443,8 @@ test('hardRefusalDetail gives a short reason for every refusal row', () => {
     [['get', 'a\nb'], [], 'invalid arguments'],
     [['get', ''], [], 'invalid arguments'],
     [['-n', 'web', 'get', 'pods'], [], 'verb must come first'],
-    [['exec', 'pod'], [], 'verb "exec" unavailable'],
-    [['x'.repeat(40)], [], `verb "${'x'.repeat(19)}…" unavailable`],
+    [['exec', 'pod'], [], 'verb "exec" refused'],
+    [['x'.repeat(40)], [], `verb "${'x'.repeat(19)}…" refused`],
     [['create', 'token', 'sa'], [], 'create token'],
     [['cluster-info', 'dump'], [], 'cluster-info dump'],
     [['auth', 'reconcile'], [], 'auth: only can-i, whoami'],
@@ -453,10 +453,10 @@ test('hardRefusalDetail gives a short reason for every refusal row', () => {
     [['get', 'secrets'], [], 'secret resource'],
     [['get', 'pods', '--', 'x'], [], 'bare "--"'],
     [['get', 'pods', '-ojson'], [], 'combined short flags'],
-    [['get', 'pods', '--context', 'admin'], [], 'flag --context unavailable'],
-    [['get', 'pods', '--context=admin'], [], 'flag --context unavailable'],
-    [['get', 'pods', '-s', 'http://x'], [], 'flag -s unavailable'],
-    [['get', 'pods', `--${'y'.repeat(60)}`], [], `flag --${'y'.repeat(27)}… unavailable`],
+    [['get', 'pods', '--context', 'admin'], [], 'flag --context refused'],
+    [['get', 'pods', '--context=admin'], [], 'flag --context refused'],
+    [['get', 'pods', '-s', 'http://x'], [], 'flag -s refused'],
+    [['get', 'pods', `--${'y'.repeat(60)}`], [], `flag --${'y'.repeat(27)}… refused`],
     [['get', 'pods', '-o', 'go-template=x'], [], 'output format'],
     [['get', 'pods', '-o'], [], 'output format'],
     [['apply', '-f'], [root], '-f needs a path'],
@@ -481,11 +481,11 @@ test('hardRefusalDetail gives a short reason for every refusal row', () => {
 });
 
 test('hardRefusal keeps its exact long reasons', () => {
-  assert.equal(hardRefusal(['get', 'secrets'], []), 'a secret resource is not allowed here: no rule of this target names it');
-  assert.equal(hardRefusal(['exec', 'pod'], []), 'the "exec" command is not allowed here: no rule of this target names it');
+  assert.equal(hardRefusal(['get', 'secrets'], []), 'a secret resource is refused here: no rule of this target names it');
+  assert.equal(hardRefusal(['exec', 'pod'], []), 'the "exec" command is refused here: no rule of this target names it');
   assert.equal(hardRefusal(['get', 'pods', '--context', 'x'], []), 'the flag --context is set by ksproxy for this target and cannot be given');
-  assert.equal(hardRefusal(['get', 'pods', '--as', 'x'], []), 'the flag --as is not allowed here: no rule of this target names it');
-  assert.equal(hardRefusal(['create', 'token', 'a'], []), '"create token" is not allowed here: it would hand out a credential, and no rule of this target names it');
+  assert.equal(hardRefusal(['get', 'pods', '--as', 'x'], []), 'the flag --as is refused here: no rule of this target names it');
+  assert.equal(hardRefusal(['create', 'token', 'a'], []), '"create token" is refused here: it would hand out a credential, and no rule of this target names it');
   assert.equal(hardRefusal(['apply', '-f'], ['/tmp']), 'the flag -f needs a path');
   assert.equal(
     hardRefusal(['apply', '-f', '-'], ['/tmp']),

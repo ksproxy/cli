@@ -62,9 +62,9 @@ const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
 const HEADER_VALUE_RE = /^[\x20-\x7e]+$/;
 // The hint of the kinds on this engine for a call whose output was cut.
 export const PAGING_HINT = "the API's own paging and filters (size, from, filter_path)";
-const REACH_FAILED = 'the service could not be reached\n';
-const CUT_OFF = 'the reply was cut off\n';
-const REDIRECT = 'the service answered with a redirect, which is not followed\n';
+const REACH_FAILED = `${sayText('rsnNotReached')}\n`;
+const CUT_OFF = `${sayText('rsnCutOff')}\n`;
+const REDIRECT = `${sayText('rsnRedirect')}\n`;
 const HIDDEN = '[hidden]';
 const TIMED_OUT = {
   exitCode: null, stdout: '', stderr: '', timedOut: true,
@@ -119,9 +119,9 @@ function describeChar(ch) {
 function readMethod(method) {
   if (typeof method !== 'string') refuse('method must be a string', 'invalid method');
   const upper = method.toUpperCase();
-  if (upper === UNSENDABLE) refuse('method CONNECT is not allowed: ksproxy never sends it, as it asks for a tunnel', 'method not allowed');
+  if (upper === UNSENDABLE) refuse(sayText('rsnConnect'), sayText('rsnShortMethod'));
   if (!REQUEST_METHOD.test(method)) {
-    refuse(`method ${clip(method, 20)} is not allowed: a method is 1 to 20 letters, and one other than GET, HEAD, POST, PUT, DELETE and PATCH needs a rule that names it`, 'method not allowed');
+    refuse(sayText('rsnMethodForm', { method: clip(method, 20) }), sayText('rsnShortMethod'));
   }
   return upper;
 }
@@ -142,26 +142,26 @@ function isUtf8(segment) {
 function readPath(path, vhostSegment) {
   if (typeof path !== 'string') refuse('path must be a string', 'invalid path');
   if (Buffer.byteLength(path) > MAX_PATH_BYTES) refuse(`path is longer than ${MAX_PATH_BYTES} bytes`, 'path too long');
-  if (SPACE_OR_CONTROL.test(path)) refuse('path may not contain a space or a control character', 'space or control character');
-  if (!path.startsWith('/')) refuse('path must start with "/": give the path only, the host comes from the target', 'path not absolute');
-  if (path.includes('?') || path.includes('#')) refuse('path may not contain "?" or "#": give the query in query', 'query in path');
-  if (path.includes('\\')) refuse('path may not contain a backslash', 'backslash in path');
-  if (path.includes('@')) refuse('path may not contain "@"', 'at sign in path');
-  if (path.includes(';')) refuse('path may not contain ";"', 'semicolon in path');
+  if (SPACE_OR_CONTROL.test(path)) refuse(sayText('rsnPathSpace'), 'space or control character');
+  if (!path.startsWith('/')) refuse(sayText('rsnPathStart'), 'path not absolute');
+  if (path.includes('?') || path.includes('#')) refuse(sayText('rsnPathQuery'), 'query in path');
+  if (path.includes('\\')) refuse(sayText('rsnPathBackslash'), 'backslash in path');
+  if (path.includes('@')) refuse(sayText('rsnPathAt'), 'at sign in path');
+  if (path.includes(';')) refuse(sayText('rsnPathSemicolon'), 'semicolon in path');
   if (path === '/') return [];
   const segments = path.slice(1).split('/');
-  if (segments.includes('')) refuse('path may not contain an empty segment: no "//" and no "/" at the end', 'empty segment');
-  if (segments.some((s) => DOTS_ONLY.test(s))) refuse('path may not contain a "." or ".." segment', 'dot segment');
+  if (segments.includes('')) refuse(sayText('rsnPathEmpty'), 'empty segment');
+  if (segments.some((s) => DOTS_ONLY.test(s))) refuse(sayText('rsnPathDot'), 'dot segment');
   if (LOOSE_PERCENT.test(path)) refuse('path has a "%" that is not followed by two hex digits', 'bad percent-encoding');
   const checked = vhostSegment ? segments.filter((s) => !VHOST_SEGMENT.test(s)) : segments;
   for (const [, hex] of checked.join('/').matchAll(ENCODED)) {
     if (ENCODED_FORBIDDEN(Number.parseInt(hex, 16))) {
-      refuse('path may not encode "/", "\\", ".", ";", "%" or a control character', 'encoded separator');
+      refuse(sayText('rsnPathEncoded'), 'encoded separator');
     }
   }
   if (!segments.every(isUtf8)) refuse('path has a percent-encoding that is not valid UTF-8', 'invalid UTF-8 encoding');
   const odd = [...path].find((ch) => ch !== '/' && !SEGMENT_CHAR.test(ch));
-  if (odd !== undefined) refuse(`path may not contain the character ${describeChar(odd)}`, `character ${describeChar(odd)} not allowed`);
+  if (odd !== undefined) refuse(sayText('rsnPathChar', { char: describeChar(odd) }), sayText('rsnShortChar', { char: describeChar(odd) }));
   return segments;
 }
 
@@ -169,7 +169,7 @@ function queryValue(name, value) {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'boolean') return String(value);
   if (typeof value !== 'string') {
-    refuse(`the query value of ${clip(name, 40)} must be a string, a number, true or false`, 'invalid query');
+    refuse(sayText('rsnQueryValue', { name: clip(name, 40) }), 'invalid query');
   }
   if (value.length > MAX_QUERY_VALUE || CONTROL.test(value)) {
     refuse(`a query value must be at most ${MAX_QUERY_VALUE} characters without control characters`, 'invalid query');
@@ -216,7 +216,7 @@ export function readRequest(input, { vhostSegment = false } = {}) {
   if (!isPlainObject(input)) refuse('the request must be an object', 'invalid request');
   const unknown = Object.keys(input).find((key) => !REQUEST_FIELDS.includes(key));
   if (unknown !== undefined) {
-    refuse(`the request has an unknown field ${clip(unknown, 40)}: a request has method, path, query and body only`, 'unknown field');
+    refuse(sayText('rsnRequestField', { name: clip(unknown, 40) }), 'unknown field');
   }
   const method = readMethod(input.method);
   const segments = readPath(input.path, vhostSegment);
@@ -366,7 +366,7 @@ export function decideRequest(request, allow, checkOf, options = {}) {
   if (body !== null) return markedWith(body, other);
   if (firstRule !== null) {
     if (first.what === undefined) return decision;
-    return markedWith({ allowed: false, reason: `${first.what}: the rule ${clip(firstRule, 64)} ${matchedEnding(firstRule)}`, short: first.short }, () => decision.trace);
+    return markedWith({ allowed: false, reason: sayText('rsnUnderRule', { what: first.what, rule: clip(firstRule, 64), how: matchedEnding(firstRule) }), short: first.short }, () => decision.trace);
   }
   const toggled = toggledRefusal(request, allow, checkOf, options);
   return toggled === null ? decision : markedWith({ allowed: false, reason: toggled.reason, short: toggled.short }, other);
@@ -411,11 +411,11 @@ function bodyRefusal(request, allow, checkOf, options) {
   if (rule === null) return null;
   if (request.body === undefined) {
     return {
-      allowed: false, reason: `a JSON body is needed: the rule ${clip(rule, 64)} ends in +body, so it allows this request only with one`, short: 'body needed',
+      allowed: false, reason: sayText('rsnBodyNeeded', { rule: clip(rule, 64) }), short: 'body needed',
     };
   }
   return {
-    allowed: false, reason: `a body is not allowed: the rule ${clip(rule, 64)} allows this request only without one, as it does not end in +body`, short: 'body not allowed',
+    allowed: false, reason: sayText('rsnBodyRefused', { rule: clip(rule, 64) }), short: sayText('rsnShortBody'),
   };
 }
 
@@ -441,15 +441,15 @@ export const notNamed = (what, short) => ({ reason: `${what}: ${NOT_NAMED}`, sho
 // thing refused, for decideRequest, and the reason ends in NOT_NAMED.
 export function requestRefusal({ method, query, body }, named, { queries }) {
   if (!METHODS.includes(method) && named[0] !== true) {
-    return withAt(notNamed(`method ${method} is not allowed`, 'method not allowed'), [0]);
+    return withAt(notNamed(sayText('rsnMethod', { method }), sayText('rsnShortMethod')), [0]);
   }
   const override = query.find(([name]) => METHOD_OVERRIDES.includes(name.toLowerCase()) && !queries.includes(name));
   if (override !== undefined) {
-    return notNamed(`the query name ${clip(override[0], 40)} is refused, as a server may read it as another method`, 'method override refused');
+    return notNamed(sayText('rsnQueryOverride', { name: clip(override[0], 40) }), 'method override refused');
   }
   const bodyNamed = named[0] === true && named[named.length - 1] === true;
   if (body !== undefined && (method === 'GET' || method === 'HEAD') && !bodyNamed) {
-    return withAt(notNamed('a GET or HEAD request with a body is not allowed', 'body not allowed'), [0, named.length - 1]);
+    return withAt(notNamed(sayText('rsnGetBody'), sayText('rsnShortBody')), [0, named.length - 1]);
   }
   return null;
 }
@@ -498,14 +498,14 @@ export function headerNameProblem(name) {
 // connection, body, login and who of headerGroup) and that headerNameProblem lets through: [] or one text, by field.
 export function headerNameWarnings(name, field) {
   return ['connection', 'body', 'login', 'who'].includes(headerGroup(name))
-    ? [`${field}: this header name is read by ksproxy, the server or a proxy for another purpose than a login; it may not do what you expect`]
+    ? [sayText('rsnHeaderPurpose', { field })]
     : [];
 }
 
 // null when the secrets can be put into the auth header, else the text that skips the target.
 // No value may hold a character that could split or end a header; a basic user name may not hold ":".
 export function authProblem(auth, secrets) {
-  const bad = (name) => `${name} holds a character that is not allowed`;
+  const bad = (name) => sayText('rsnHeaderChar', { name });
   if (auth === null) return null;
   if (auth.basicUserEnv !== undefined) {
     const user = secrets[auth.basicUserEnv];
@@ -516,7 +516,7 @@ export function authProblem(auth, secrets) {
   const name = authVariables(auth)[0];
   if (!HEADER_VALUE_RE.test(secrets[name])) return bad(name);
   if (auth.scheme !== undefined && auth.scheme !== '' && secrets[name].trimStart().toLowerCase().startsWith(schemePrefix(auth.scheme).toLowerCase())) {
-    return `${name} already starts with "${auth.scheme}"; the variable holds the key alone`;
+    return sayText('rsnSchemeTwice', { name, scheme: auth.scheme });
   }
   return null;
 }
@@ -528,7 +528,7 @@ export function secretHeadersProblem(secretHeaders, secrets) {
   const blank = variables.find((variable) => /^ *$/.test(secrets[variable]));
   if (blank !== undefined) return `${blank} is empty or holds only spaces`;
   const name = variables.find((variable) => !HEADER_VALUE_RE.test(secrets[variable]));
-  return name === undefined ? null : `${name} holds a character that is not allowed`;
+  return name === undefined ? null : sayText('rsnHeaderChar', { name });
 }
 
 // The headers of the target's plain headers and secretHeaders, the names in lower case, for one request: the plain
@@ -778,7 +778,7 @@ const REASONS = new Map([
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT',
     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_UNTRUSTED',
-  ].map((code) => [code, "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)"]),
+  ].map((code) => [code, sayText('rsnCertUntrusted')]),
   ...['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'].map((code) => [code, "the server's certificate has expired or is not valid yet"]),
   ...['ERR_TLS_CERT_ALTNAME_INVALID', 'HOSTNAME_MISMATCH'].map((code) => [code, "the server's certificate is for another host name"]),
   ['ECONNREFUSED', 'the connection was refused'],

@@ -122,7 +122,7 @@ export const CQL = [
   ['select "a"" from t', no('unterminated quote')],
   ['select "a\\b" from t', 'select "a\\b" from t', SERVER],
   ['select a"b" from t', no('prefixed string')],
-  ['select `a` from t', no('character not allowed')],
+  ['select `a` from t', no('character refused')],
   ['select [a] from t', 'select [ a ] from t'],
   // Texts with a letter in front: CQL has none.
   ["select N'a' from t", no('prefixed string')],

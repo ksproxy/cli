@@ -580,7 +580,7 @@ test('validate: a value that a kind refuses is named with its key', async () => 
   }));
   const r = await run(w, [], { vault: fakeVault({ T: 'a-token-value' }) });
   const got = lines(r.out).slice(1, -1);
-  assert.equal(got[0], 'http a FAIL token: env TOK holds a character that is not allowed');
+  assert.equal(got[0], 'http a FAIL token: env TOK holds a character that cannot be used in a header');
   assert.equal(got[1], 'http b FAIL headers[#1]: env BLANK is empty or holds only spaces');
   assert.match(got[2], /^rds cache FAIL uri: env URI does not hold a connection string/);
   assert.equal(r.out.includes('MARK'), false);

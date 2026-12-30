@@ -74,14 +74,14 @@ test('a call of an own kind goes to the session that runs it, and is logged with
   assert.deepEqual(await call(w.env), { text: 'REFUSED (shop shop-eu): the session did not answer', isError: true });
   const [entry] = w.log();
   assert.deepEqual([entry.tool, entry.kind, entry.target, entry.command, entry.short], ['shop_exec', 'shop', 'shop-eu', 'orders list', 'session did not answer']);
-  assert.deepEqual(await call(w.env, { target: 'x', command: 'a' }), { text: 'unknown shop target "x". Open targets: shop-eu', isError: true });
+  assert.deepEqual(await call(w.env, { target: 'x', command: 'a' }), { text: 'unknown shop target: "x"; open targets: shop-eu', isError: true });
   assert.deepEqual(await call(w.env, { target: 'shop-eu' }), { text: 'invalid arguments: command must be a string', isError: true });
   assert.deepEqual(await call(w.env, []), { text: 'invalid arguments: expected an object', isError: true });
 });
 
 test('a call of a target that is being connected again is refused', async () => {
   const w = world({ session: sessionOfShop({ targets: [record({ state: 'connecting' })] }) });
-  assert.equal((await call(w.env)).text, 'REFUSED (shop shop-eu): this target is being connected again by the owner; try again in a moment');
+  assert.equal((await call(w.env)).text, 'REFUSED (shop shop-eu): this target is being connected again by the user; try again in a moment');
 });
 
 test('a session without the kind knows no tool of it, and no session says how to start one', async () => {
@@ -90,7 +90,7 @@ test('a session without the kind knows no tool of it, and no session says how to
   assert.deepEqual(await call(world({ session: sessionOfShop({ kinds: 'shop' }) }).env), unknown);
   const none = await call(world().env);
   assert.equal(none.isError, true);
-  assert.match(none.text, /^No active session\./);
+  assert.match(none.text, /^no session is running;/);
 });
 
 test('a caller of expose that sees no target of an own kind gets an unknown tool, and the log says so', async () => {

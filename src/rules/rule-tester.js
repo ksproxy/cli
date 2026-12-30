@@ -12,6 +12,7 @@ import {
 import { spansOf } from './spans.js';
 import { clip } from '../cli/text.js';
 import { reviewRoute } from '../server/tools.js';
+import { sayText } from '../texts/say.js';
 
 // The rule test of the page of ksproxy start --view, on the side of start: the page asks over its standard output,
 // one line per question, and start answers on the page's standard input. Start takes exactly one type of line,
@@ -50,7 +51,7 @@ const MAX_CANDIDATES = 12;
 export const EXAMPLES_BUDGET_MS = 1000;
 // The fixed reasons.
 export const TO_REVIEWER = 'goes to the reviewer';
-export const HIDDEN_REASON = 'refused: the reason names a setting of this target, so it is not shown here';
+export const HIDDEN_REASON = sayText('rsnHiddenReason');
 export const FAILED_REASON = 'the check could not be made';
 const REASON_MAX = 500;
 const RULE_MAX = 2000;

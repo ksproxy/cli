@@ -228,7 +228,7 @@ const REFUSED = [
   ['TLS asked for, without tls on the target', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=require`, ' asks for TLS; set "tls": "require" on the target, or name "tls" yourself to accept less'],
   ['a TLS value that cannot be read', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslmode=bogus-7f3a`, STRING_TEXTS.tlsUnknown],
   ['a client certificate', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?sslcert=%2Fhome%2Fc-7f3a.pem`, STRING_TEXTS.tlsUnknown],
-  ['a channel binding that is not known', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?channel_binding=sometimes-7f3a`, ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable'],
+  ['a channel binding that is not known', `postgres://u-7f3a:p4ss-7f3a@${HOST}/${DB}?channel_binding=sometimes-7f3a`, ' sets the option channel_binding to a value that ksproxy does not know; use "require", "prefer" or "disable"'],
   ['no password', `postgres://u-7f3a@${HOST}/${DB}`, STRING_TEXTS.noPassword],
   ['an empty password', `postgres://u-7f3a:@${HOST}/${DB}`, STRING_TEXTS.noPassword],
 ];
@@ -399,7 +399,7 @@ test('require_auth: a list of known methods is kept on postgres as requireAuth a
   assert.equal(connectionOf(onePg(), S(`${URI}?Require-Auth=gss`)).target.requireAuth, 'gss');
   // An unknown method, another letter case, a space, an empty method, a method twice, "!" mixed with a method without
   // it, or the option twice: refused, with a text that holds no part of the string.
-  const REQUIRE_AUTH_UNKNOWN = ' sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none';
+  const REQUIRE_AUTH_UNKNOWN = ' sets the option require_auth to a value that ksproxy does not know; list "password", "md5", "gss", "sspi", "scram-sha-256" or "none", each once, with a "!" in front of all of them or of none';
   for (const query of ['require_auth=scram-sha-7f3a', 'require_auth=SCRAM-SHA-256', 'require_auth=md5%2C%20gss', 'require_auth=md5%2C', 'require_auth=%2C',
     'require_auth=md5%2Cmd5', 'require_auth=!md5%2Cgss', 'require_auth=!!md5', 'require_auth=md5&require_auth=gss', 'require_auth=md5&require_auth=']) {
     const made = connectionOf(onePg(), S(`${URI}?${query}`));
@@ -422,7 +422,7 @@ test('require_auth: a list of known methods is kept on postgres as requireAuth a
 });
 
 test('gssencmode: require is refused on postgres with a text that holds no part of the string; any other value is not used', () => {
-  const GSS_REQUIRED = ' sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target';
+  const GSS_REQUIRED = ' sets the option gssencmode to "require", which ksproxy does not take from a string; for an encrypted connection set "tls" on the target';
   for (const query of ['gssencmode=require', 'GSSEncMode=REQUIRE', 'gssencmode=prefer&gssencmode=require']) {
     for (const tls of [undefined, 'verify']) {
       const made = connectionOf(onePg({ tls }), S(`${URI}?${query}`));

@@ -134,7 +134,7 @@ test('auth.scheme with tokenEnv: the scheme is letters and a dash, at most 32, w
   for (const scheme of ['GenieKey', 'Token token=', 'Api-Key', 'SSWS', '', 'K'.repeat(32), 'Splunk', 'DD-Key key=']) {
     assert.deepEqual(one({ auth: { scheme, tokenEnv: 'K_VAR' } }).auth, { scheme, tokenEnv: 'K_VAR' }, scheme);
   }
-  const shape = 'http "g": auth.scheme: must be letters and "-", at most 32 characters, and then, when the service wants it, one space and name= (Token token=); "" sends the key alone';
+  const shape = 'http "g": auth.scheme: must be letters and "-", at most 32 characters, and then, when the server wants it, one space and name= (Token token=); "" sends the key alone';
   for (const scheme of ['Key2', 'Key1 token=', 'K'.repeat(33), 'Two Words', 'Token token', 'Token  token=', ' Token', 'Token ', 'Token token=x', 'café', 'A_B', 'A:B', 5, null, ['GenieKey'], 'Key\n', 'Token token=\n']) {
     fails({ auth: { scheme, tokenEnv: 'K_VAR' } }, shape);
   }
@@ -166,19 +166,19 @@ test('the engine: the scheme header, the variable that holds the scheme already,
   assert.equal(authProblem({ scheme: '', tokenEnv: 'K_VAR' }, { K_VAR: 'GenieKey abc' }), null);
   assert.equal(authProblem(auth, { K_VAR: 'GenieKeyabc' }), null, 'a word that only starts like the scheme is a key');
   for (const value of ['GenieKey abc', 'geniekey abc', 'GENIEKEY  abc', 'GenieKey ']) {
-    assert.equal(authProblem(auth, { K_VAR: value }), 'K_VAR already starts with "GenieKey"; the variable holds the key alone', value);
+    assert.equal(authProblem(auth, { K_VAR: value }), 'K_VAR already starts with "GenieKey"; the variable must hold the key alone', value);
   }
-  assert.equal(authProblem({ scheme: 'Token token=', tokenEnv: 'K_VAR' }, { K_VAR: 'Token token=abc' }), 'K_VAR already starts with "Token token="; the variable holds the key alone');
-  assert.equal(authProblem({ scheme: 'GenieKey', tokenEnv: 'K_VAR' }, { K_VAR: ' GenieKey abc' }), 'K_VAR already starts with "GenieKey"; the variable holds the key alone');
-  for (const value of ['', 'a\r\nb', 'café', 'a\u0000b']) assert.equal(authProblem(auth, { K_VAR: value }), 'K_VAR holds a character that is not allowed');
+  assert.equal(authProblem({ scheme: 'Token token=', tokenEnv: 'K_VAR' }, { K_VAR: 'Token token=abc' }), 'K_VAR already starts with "Token token="; the variable must hold the key alone');
+  assert.equal(authProblem({ scheme: 'GenieKey', tokenEnv: 'K_VAR' }, { K_VAR: ' GenieKey abc' }), 'K_VAR already starts with "GenieKey"; the variable must hold the key alone');
+  for (const value of ['', 'a\r\nb', 'café', 'a\u0000b']) assert.equal(authProblem(auth, { K_VAR: value }), 'K_VAR holds a character that cannot be used in a header');
 
   assert.equal(secretHeadersProblem(undefined, {}), null);
   assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR', 'X-B': 'B_VAR' }, { A_VAR: 'a', B_VAR: 'b c' }), null);
-  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR', 'X-B': 'B_VAR' }, { A_VAR: 'a', B_VAR: 'b\r\nX: y' }), 'B_VAR holds a character that is not allowed');
+  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR', 'X-B': 'B_VAR' }, { A_VAR: 'a', B_VAR: 'b\r\nX: y' }), 'B_VAR holds a character that cannot be used in a header');
   assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: '   ' }), 'A_VAR is empty or holds only spaces');
-  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: 'café' }), 'A_VAR holds a character that is not allowed');
+  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: 'café' }), 'A_VAR holds a character that cannot be used in a header');
   assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: '' }), 'A_VAR is empty or holds only spaces');
-  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: ' \t ' }), 'A_VAR holds a character that is not allowed');
+  assert.equal(secretHeadersProblem({ 'X-A': 'A_VAR' }, { A_VAR: ' \t ' }), 'A_VAR holds a character that cannot be used in a header');
 
   assert.deepEqual(extraHeaders({}, {}), {});
   assert.deepEqual(extraHeaders({ headers: { 'X-Scope-OrgID': 'team1' } }, {}), { 'x-scope-orgid': 'team1' });
@@ -201,8 +201,8 @@ test('the kind: opening line, secrets with each variable once, record with names
   assert.deepEqual(httpKind.secrets(target({ auth: { scheme: 'S', tokenEnv: 'K_VAR' }, secretHeaders: { 'X-A': 'A_VAR', 'X-B': 'K_VAR', 'X-C': 'A_VAR' } })), { env: ['K_VAR', 'A_VAR'], files: [] });
   assert.deepEqual(httpKind.secrets(target({ secretHeaders: { 'X-A': 'A_VAR' } })), { env: ['A_VAR'], files: [] });
   assert.deepEqual(httpKind.open(target({ secretHeaders: { 'X-A': 'A_VAR' } }), { secrets: { A_VAR: 'ok' } }), { ok: true, extras: {} });
-  assert.deepEqual(httpKind.open(target({ secretHeaders: { 'X-A': 'A_VAR' } }), { secrets: { A_VAR: 'a\nb' } }), { ok: false, error: 'A_VAR holds a character that is not allowed' });
-  assert.deepEqual(httpKind.open(target({ auth: { scheme: 'S', tokenEnv: 'K_VAR' }, secretHeaders: { 'X-A': 'A_VAR' } }), { secrets: { K_VAR: 'S k', A_VAR: 'a\nb' } }), { ok: false, error: 'K_VAR already starts with "S"; the variable holds the key alone' });
+  assert.deepEqual(httpKind.open(target({ secretHeaders: { 'X-A': 'A_VAR' } }), { secrets: { A_VAR: 'a\nb' } }), { ok: false, error: 'A_VAR holds a character that cannot be used in a header' });
+  assert.deepEqual(httpKind.open(target({ auth: { scheme: 'S', tokenEnv: 'K_VAR' }, secretHeaders: { 'X-A': 'A_VAR' } }), { secrets: { K_VAR: 'S k', A_VAR: 'a\nb' } }), { ok: false, error: 'K_VAR already starts with "S"; the variable must hold the key alone' });
   const rec = httpKind.record({ target: target({ headers: { 'X-Scope-OrgID': 'team1' }, secretHeaders: { 'DD-API-KEY': 'A_VAR' } }) }, { reviewed: false });
   assert.deepEqual(rec.headers, ['X-Scope-OrgID']);
   assert.deepEqual(rec.secretHeaders, ['DD-API-KEY']);
@@ -346,7 +346,7 @@ test('on the wire: the scheme, the secret headers and the plain headers are sent
   assert.ok(echoed.text.includes('[hidden]'));
   // A redirect to another host: not followed, none of our headers go there, and the answer does not name the new place.
   const moved = await callTool('http_request', { target: 'wide', method: 'GET', path: '/redirect' }, agentEnv);
-  assert.equal(moved.text, 'exit code: 1\n--- stdout ---\nHTTP 302\ncontent-type: (none)\n--- stderr ---\nthe service answered with a redirect, which is not followed');
+  assert.equal(moved.text, 'exit code: 1\n--- stdout ---\nHTTP 302\ncontent-type: (none)\n--- stderr ---\nthe server answered with a redirect, which is not followed');
   assert.deepEqual(reached, []);
   assert.equal(await stopWith(run), 0);
 });
@@ -362,8 +362,8 @@ test('a variable that already starts with the scheme, or holds a line end, skips
   const run = launch(world, { http: ['has', 'split', 'fine'] });
   await ready(run);
   const text = run.proc.stderr.text;
-  assert.match(text, /SKIPPED +has +HAS_SCHEME already starts with "GenieKey"; the variable holds the key alone/);
-  assert.match(text, /SKIPPED +split +BAD_HEADER holds a character that is not allowed/);
+  assert.match(text, /SKIPPED +has +HAS_SCHEME already starts with "GenieKey"; the variable must hold the key alone/);
+  assert.match(text, /SKIPPED +split +BAD_HEADER holds a character that cannot be used in a header/);
   assert.ok(!text.includes('MARKERmarkerMARKER'));
   assert.equal(await stopWith(run), 0);
 });
@@ -439,7 +439,7 @@ test('send: the headers given are sent as they are, and a header Node would refu
     });
     assert.equal(bad.exitCode, 1);
     assert.ok(!JSON.stringify(bad).includes(secret));
-    assert.equal(bad.stderr, 'the service could not be reached\n');
+    assert.equal(bad.stderr, 'the server could not be reached\n');
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => { server.close(resolve); });

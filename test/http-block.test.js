@@ -34,7 +34,7 @@ const fails = (key, extra, message) => assert.throws(() => one(key, extra), (err
 });
 const decideRaw = (key, extra, input) => KINDS3[key].kind.decide(one(key, extra), input);
 const decideOf = (key, extra, input) => steady(() => decideRaw(key, extra, input));
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, {
     allowed: false, blocked: true, reason, short: 'blocked',
@@ -175,8 +175,8 @@ test('block is tried after the reader and before every check, fixed refusal and 
       [{ method: 'GET', path: '/a/../b' }, 'dot segment'],
       [{ method: 'GET', path: '/a%2Fb' }, 'encoded separator'],
       [{ method: 'GET', path: '/a?b=1' }, 'query in path'],
-      [{ method: 'CONNECT', path: '/a' }, 'method not allowed'],
-      [{ method: 'GET1', path: '/a' }, 'method not allowed'],
+      [{ method: 'CONNECT', path: '/a' }, 'method refused'],
+      [{ method: 'GET1', path: '/a' }, 'method refused'],
       [{ method: 'GET', path: '/a', extra: 1 }, 'unknown field'],
     ]) assert.equal(decideOf(key, all, input).short, short, `${key} ${JSON.stringify(input)}`);
   }
@@ -201,7 +201,7 @@ test('block is tried after the reader and before every check, fixed refusal and 
 test('a slow regex block rule counts as matching, and a request longer than 1000 characters is refused by every regex block rule', () => {
   for (const key of KEYS) {
     const slow = decideRaw(key, { allow: 'any', block: ['GET /y', SLOW_RULE] }, { method: 'GET', path: LONG_PATH });
-    isBlocked(slow, `blocked for this target: the rule block[1] ${SLOW_RULE} took longer than 100 ms on this command, so it counts as matching`);
+    isBlocked(slow, `refused for this target: the rule block[1] "${SLOW_RULE}" timed out after 100 milliseconds on this command, so it counts as matching`);
     // What is counted: the method, each path segment with its slash, joined by single spaces, and " +body" with a body.
     const exactly = `/${'a'.repeat(1000 - 'GET /'.length)}`;
     // One segment of 995 characters, a path of 996, gives 1000 and passes; a segment of 996 gives 1001 and is refused.
@@ -209,11 +209,11 @@ test('a slow regex block rule counts as matching, and a request longer than 1000
     assert.equal(requestWords(readRequest({ method: 'GET', path: exactly })).join(' ').length, 1000);
     assert.equal(requestWords(readRequest({ method: 'GET', path: `${exactly}a` })).join(' ').length, 1001);
     // A path holds only ASCII characters: an emoji is refused by the reader, and written as percent codes it counts 12.
-    assert.equal(decideOf(key, { allow: 'any', block: ['regex(.*)'] }, { method: 'GET', path: '/\u{1F600}' }).short, 'character U+1F600 not allowed');
+    assert.equal(decideOf(key, { allow: 'any', block: ['regex(.*)'] }, { method: 'GET', path: '/\u{1F600}' }).short, 'character U+1F600 refused');
     assert.equal(requestWords(readRequest({ method: 'GET', path: '/%F0%9F%98%80' })).join(' ').length, 'GET /'.length + 12);
     const regex = { allow: 'any', block: ['GET /nothing', 'regex(nothing)'] };
     assert.deepEqual(decideOf(key, regex, { method: 'GET', path: exactly }), decideOf(key, { allow: 'any' }, { method: 'GET', path: exactly }));
-    const long = 'blocked for this target: the command is longer than 1000 characters, so the rule block[1] regex(nothing) counts as matching';
+    const long = 'refused for this target: the command is longer than 1000 characters, so the rule block[1] "regex(nothing)" counts as matching';
     isBlocked(decideOf(key, regex, { method: 'GET', path: `${exactly}a` }), long);
     // Two segments are a space longer than one: /a/b is the words /a /b.
     isBlocked(decideOf(key, regex, { method: 'GET', path: `/${'a'.repeat(1000 - 'GET /'.length - 2)}/b` }), long);
@@ -241,7 +241,7 @@ test('ruleWarnings: the slow block rules, the dead allow rules, and every block 
     assert.deepEqual(warn(['GET /x/*', 'GET /x', '* /x', 'GET /...'], ['GET /x/a', 'DELETE /x', 'GET /y/...']), []);
     // The order: the block warnings first, in the order of the block rules, then the allow warnings in theirs.
     assert.deepEqual(warn([SLOW_RULE, 'GET /x', 'GET /y'], ['GET /y', 'regex(.*\\+key:a.*)', SLOW_RULE, 'regex(get /x)', 'GET /a;b']), [
-      ENDING_WARNING(1), `block[2]: ${SLOW}`, START_WARNING(3), PATH_WARNING(4, 'path may not contain ";"'), `allow[0]: ${SLOW}`, DEAD(0, 2), DEAD(2, 0),
+      ENDING_WARNING(1), `block[2]: ${SLOW}`, START_WARNING(3), PATH_WARNING(4, 'path must not contain ";"'), `allow[0]: ${SLOW}`, DEAD(0, 2), DEAD(2, 0),
     ]);
     // The example of the pages.
     assert.deepEqual(warn(['POST /api/orders +body'], ['POST /api/...']), [DEAD(0, 0)]);
@@ -293,18 +293,18 @@ test('a regex block rule that starts with a method in small letters, or a path w
 
 test('a block word rule whose path the reader always refuses is warned about; the rest of its form is an error', () => {
   const cases = [
-    ['GET /a;b', 'path may not contain ";"'],
-    ['GET /a@b', 'path may not contain "@"'],
-    ['GET /a?b', 'path may not contain "?" or "#": give the query in query'],
-    ['GET /x/../y', 'path may not contain a "." or ".." segment'],
-    ['GET /x/./...', 'path may not contain a "." or ".." segment'],
-    ['GET /a%2Fb', 'path may not encode "/", "\\", ".", ";", "%" or a control character'],
-    ['GET /a%2fb', 'path may not encode "/", "\\", ".", ";", "%" or a control character'],
-    ['GET /%2e', 'path may not encode "/", "\\", ".", ";", "%" or a control character'],
+    ['GET /a;b', 'path must not contain ";"'],
+    ['GET /a@b', 'path must not contain "@"'],
+    ['GET /a?b', 'path must not contain "?" or "#"; give the query in "query"'],
+    ['GET /x/../y', 'path must not contain a "." or ".." segment'],
+    ['GET /x/./...', 'path must not contain a "." or ".." segment'],
+    ['GET /a%2Fb', 'path must not encode "/", "\\", ".", ";", "%" or a control character'],
+    ['GET /a%2fb', 'path must not encode "/", "\\", ".", ";", "%" or a control character'],
+    ['GET /%2e', 'path must not encode "/", "\\", ".", ";", "%" or a control character'],
     ['* /a%zz/*', 'path has a "%" that is not followed by two hex digits'],
     ['DELETE /%C0%AE', 'path has a percent-encoding that is not valid UTF-8'],
-    ['GET /café', 'path may not contain the character U+00E9'],
-    ['GET /a"b', 'path may not contain the character """'],
+    ['GET /café', 'path must not contain the character U+00E9'],
+    ['GET /a"b', 'path must not contain the character """'],
     [`GET /${'a'.repeat(2048)}`, 'path is longer than 2048 bytes'],
   ];
   for (const key of KEYS) {
@@ -325,7 +325,7 @@ test('the agent is told the block list, and list_targets and the record give it 
     const { kind } = KINDS3[key];
     const target = one(key, { allow: ['GET /api/x'], block: ['DELETE /...', 'regex(.*secret.*)'] });
     const notes = kind.agentSection(target);
-    assert.ok(notes.includes('- Allowed requests: GET /api/x\n- Blocked requests: DELETE /...; regex(.*secret.*) (refused whatever is allowed, and never sent to a reviewer)\n'), notes);
+    assert.ok(notes.includes('- Allowed requests: GET /api/x\n- Block rules: DELETE /...; regex(.*secret.*) (a request that matches one is refused whatever is allowed, and is never sent to a reviewer)\n'), notes);
     const bare = one(key, { allow: ['GET /api/x'] });
     assert.ok(!kind.agentSection(bare).includes('Blocked'));
     assert.equal(kind.agentSection(bare), kind.agentSection({ ...bare, block: undefined }));
@@ -423,7 +423,7 @@ test('only narrower (b): with a block list, a request is refused with the block 
             assert.deepEqual(Object.keys(decision), ['allowed', 'blocked', 'reason', 'short'], at);
             assert.equal(decision.allowed, false, at);
             assert.equal(decision.short, 'blocked', at);
-            assert.match(decision.reason, /^blocked for this target/, at);
+            assert.match(decision.reason, /^refused for this target/, at);
             blocked += 1;
           } else {
             assert.deepEqual(decision, steady(() => kind.decide(without, input)), at);

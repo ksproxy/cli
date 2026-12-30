@@ -126,7 +126,7 @@ test('every fixed refusal is refused under rules that do not name it, with its o
     }
   }
   const reasonOf = (method, requestPath) => decideOf({ method, path: requestPath }).reason;
-  const sentence = (what) => `${what} is not allowed here: the rule * /... matches this request and does not name it`;
+  const sentence = (what) => `${what} is refused: the rule "* /..." matches this request and does not name it`;
   assert.equal(reasonOf('GET', '/overview'), sentence('a path that does not start with /api'));
   assert.equal(reasonOf('PUT', '/api/users/x'), sentence('PUT on /api/users'));
   assert.equal(reasonOf('POST', '/api/vhosts'), sentence('POST on /api/vhosts'));
@@ -154,7 +154,7 @@ test('what is near a fixed refusal but is not one is decided by the rules', () =
   ok('POST', '/api/exchanges/vh1/ex1/bindings/x');
   ok('GET', '/api/nodes');
   assert.deepEqual(decideOf({ method: 'GET', path: '/api/../x' }), {
-    allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
+    allowed: false, reason: 'path must not contain a "." or ".." segment', short: 'dot segment',
   });
 });
 
@@ -166,7 +166,7 @@ test('decide: one allowed read for each rule of the example, and the rest is ref
   assert.equal(call('GET', '/api/exchanges/vh1').rule, 'GET /api/exchanges/...');
   assert.equal(call('GET', '/api/nodes').rule, 'GET /api/nodes');
   assert.equal(call('GET', '/api/connections').allowed, false);
-  assert.deepEqual(decideOf({ method: 'GET', path: '/api/x', body: {} }, EXAMPLE).short, 'body not allowed');
+  assert.deepEqual(decideOf({ method: 'GET', path: '/api/x', body: {} }, EXAMPLE).short, 'body refused');
   assert.equal(decideOf({ method: 'POST', path: '/api/queues/v/q', body: {} }, EXAMPLE).notReviewed, 'a request with a body is not sent to the reviewer, who cannot see the body');
 });
 
@@ -179,7 +179,7 @@ test('the session pieces and the agent notes', () => {
   assert.equal(rabbitmq.openingMessage(make({ auth: basic })), 'https://mq.internal.example.com:15671/, basic auth from U and P');
   assert.deepEqual(rabbitmq.secrets(make({ auth: basic })), { env: ['U', 'P'], files: [], users: ['U'] });
   assert.deepEqual(rabbitmq.open(make({ auth: basic }), { secrets: { U: 'a', P: 'b' } }), { ok: true, extras: {} });
-  assert.deepEqual(rabbitmq.open(make({ auth: basic }), { secrets: { U: 'a', P: 'b\n' } }), { ok: false, error: 'P holds a character that is not allowed' });
+  assert.deepEqual(rabbitmq.open(make({ auth: basic }), { secrets: { U: 'a', P: 'b\n' } }), { ok: false, error: 'P holds a character that cannot be used in a header' });
   assert.equal(rabbitmq.record({ target: make({ auth: basic }) }, { reviewed: true }).review, true);
   assert.equal(rabbitmq.record({ target: make() }, { reviewed: false }).review, undefined);
   const notes = rabbitmq.agentSection(make({ review: true }));
@@ -232,9 +232,9 @@ test('ksproxy check rabbitmq runs the fixed refusals before the rules', async ()
   assert.deepEqual(await check('GET', '/api/nodes'), { code: 0, stdout: 'ALLOWED by rule: * /...\n', stderr: '' });
   const publish = await check('POST', '/api/exchanges/v/e/publish', '+body');
   assert.equal(publish.code, 1);
-  assert.equal(publish.stdout, 'DENIED: publishing a message is not allowed here: no rule of this target matches this request and names it\n');
-  assert.equal((await check('GET', '/metrics')).stdout, 'DENIED: a path that does not start with /api is not allowed here: the rule * /... matches this request and does not name it\n');
-  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'DENIED: purging a queue is not allowed here: the rule * /... matches this request and does not name it\n');
+  assert.equal(publish.stdout, 'DENIED: publishing a message is refused: no rule of this target matches this request and names it\n');
+  assert.equal((await check('GET', '/metrics')).stdout, 'DENIED: a path that does not start with /api is refused: the rule "* /..." matches this request and does not name it\n');
+  assert.equal((await check('DELETE', '/api/queues/v/q/contents')).stdout, 'DENIED: purging a queue is refused: the rule "* /..." matches this request and does not name it\n');
   const usage = await cli(['--help'], {});
   assert.ok(usage.stdout.includes('[--mq a,b]'), usage.stdout);
 });
@@ -300,7 +300,7 @@ test('a session: every fixed refusal stays away from the service, basic auth and
   const before = seen.length;
   provider.asked.length = 0;
   const purge = await ask({ target: 'mq3', method: 'DELETE', path: '/api/queues/vh1/q1/contents' });
-  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is not allowed here: no rule of this target matches this request and names it$/);
+  assert.match(purge.text, /^REFUSED \(rabbitmq mq3\): purging a queue is refused: no rule of this target matches this request and names it$/);
   const taken = await ask({ target: 'mq3', method: 'POST', path: '/api/queues/vh1/q1/get', body: { count: 1 } });
   assert.equal(taken.isError, true);
   assert.equal(provider.asked.length, 0, 'a fixed refusal is never sent to the reviewer');
@@ -343,7 +343,7 @@ test('a user name with a colon skips the target at open', async () => {
   });
   const run = launch(world, { ssh: ['web1'], mq: ['bad', 'far'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('mq', 'SKIPPED', 'bad', 'MQ_TEST_USER holds a character that is not allowed'));
+  assert.match(run.proc.stderr.text, rowRe('mq', 'SKIPPED', 'bad', 'MQ_TEST_USER holds a character that cannot be used in a header'));
   // Plain http to another host opens without a word about it. Nothing is sent
   // to mq.example.com: open does not call the service.
   assert.doesNotMatch(run.proc.stderr.text, rowRe('mq', 'WARN', 'far', '.*'));

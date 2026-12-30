@@ -32,10 +32,10 @@ const SECRET_TOOL_KEY = ['KSPROXY', 'SECRET', 'TOOL'].join('_');
 const fakeSecurity = fileURLToPath(new URL('./fixtures/fake-security.js', import.meta.url));
 const fakeSecretTool = fileURLToPath(new URL('./fixtures/fake-secret-tool.js', import.meta.url));
 const BUS = 'unix:path=/run/user/1000/bus';
-const NOT_LOGGED_IN = 'not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs';
-const ENDED = 'the login ended: log in again';
+const NOT_LOGGED_IN = 'not logged in; run ksproxy start in a terminal once, or ksproxy reconnect for this target while the session runs';
+const ENDED = 'the login expired or was revoked; log in again';
 // The one text for the agent of a refused target.
-const REFUSED = 'the target cloudflare is not available: its login must be renewed by the owner';
+const REFUSED = 'the target "cloudflare" is not available: the user must renew its login';
 const SAY_OPEN = 'open this address in a browser to log in:';
 const SAY_WAIT = 'waiting for the login in the browser';
 const PASTE = 'or paste here the address the browser ended on (hidden): ';
@@ -492,7 +492,7 @@ test('403 insufficient_scope names the scopes the server asks for, and the targe
   w.lacking = true;
   w.mcp.options.oauth.challenge = { scope: 'dns.read dns.write' };
   assert.deepEqual(await call(w), {
-    text: 'exit code: 1\n--- stderr ---\nthe login does not allow this: the server asks for dns.read dns.write; add them to "scopes" and start again',
+    text: 'exit code: 1\n--- stderr ---\nthe login does not allow this: the server asks for dns.read dns.write; ask the user to add them to "scopes" and run ksproxy start again',
     isError: true,
   });
   const listed = JSON.parse((await callTool('list_targets', {}, w.env)).text);
@@ -791,7 +791,7 @@ test('the open of the kind: a server out of reach, a refused connect, a failed l
   // A fresh login that the server refuses: no second login.
   w.accepting = () => false;
   const refused = await openKind(w);
-  assert.deepEqual(refused.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(refused.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.equal(refused.said.at(-1), 'the MCP server failed: the MCP server answered initialize with HTTP 401');
   assert.equal(refused.said.filter((text) => text === SAY_OPEN).length, 1);
 
@@ -801,14 +801,14 @@ test('the open of the kind: a server out of reach, a refused connect, a failed l
   assert.equal(made.result.ok, true);
   w.mcp.options.status = 500;
   const failing = await openKind(w);
-  assert.deepEqual(failing.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(failing.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.ok(!failing.said.includes(SAY_OPEN));
   delete w.mcp.options.status;
 
   // A remembered login refused, and the new one refused too.
   w.accepting = () => false;
   const twice = await openKind(w);
-  assert.deepEqual(twice.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(twice.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.equal(twice.said.filter((text) => text === SAY_OPEN).length, 1);
 
   // The list of tools fails after the connect of a new login: the target is skipped, and the login is not remembered.
@@ -821,7 +821,7 @@ test('the open of the kind: a server out of reach, a refused connect, a failed l
     return { ...client, listTools: async () => { throw new Error('the MCP server refused tools/list: no'); } };
   };
   const unlisted = await openKind(w, { login: { vault: elsewhere } });
-  assert.deepEqual(unlisted.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(unlisted.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.equal(unlisted.said.at(-1), 'the MCP server failed: the MCP server refused tools/list: no');
   assert.deepEqual(await elsewhere.read('login', 'default/cloudflare'), { missing: true });
 });
@@ -945,7 +945,7 @@ test('the open of the kind: a 401 after a failed renewal while the start is stop
     throw Object.assign(new Error('the MCP server answered initialize with HTTP 500'), { status: 500 });
   };
   const other = await openKind(w);
-  assert.deepEqual(other.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(other.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.equal(other.said.at(-1), 'the MCP server failed: the MCP server answered initialize with HTTP 500');
 });
 
@@ -965,7 +965,7 @@ test('a lock of another live process at start: the connect runs out of time, and
   const run = launch(w, opener, { terminal: false });
   assert.equal(await run.done, 1);
   runs.delete(run);
-  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', `${NOT_RENEWED} the lock of the login cannot be taken`), run.proc.stderr.text);
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'SKIPPED', 'cloudflare', `${NOT_RENEWED} could not take the lock of the login`), run.proc.stderr.text);
   assert.ok(!run.proc.stderr.text.includes('did not answer'));
   // The renewal still waiting in the header ends too; nothing with a login reached the MCP server.
   await new Promise((resolve) => { setTimeout(resolve, 2000); });

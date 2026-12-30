@@ -112,14 +112,14 @@ test('without the shared connection the check fails with the text of ssh', LIMIT
 });
 
 test('an end by a signal, a program that cannot start, and the time limit', LIMIT, async () => {
-  assert.deepEqual(await checkInitRuns(target(), withReply({ signal: 'SIGKILL' })), { ok: false, error: 'init was ended by signal SIGKILL' });
+  assert.deepEqual(await checkInitRuns(target(), withReply({ signal: 'SIGKILL' })), { ok: false, error: 'init was stopped by signal SIGKILL' });
   const missing = path.join(dir, 'no-ssh-here');
   assert.deepEqual(await checkInitRuns(target(), { ...env, KSPROXY_SSH: missing }), {
     ok: false, error: `init could not start: spawn ${missing} ENOENT`,
   });
   const started = Date.now();
   assert.deepEqual(await checkInitRuns(target(), withReply({ stall: true }), { ms: 300 }), {
-    ok: false, error: 'init did not finish in 0.3 seconds',
+    ok: false, error: 'init timed out after 0.3 seconds',
   });
   assert.ok(Date.now() - started < 10000);
 });

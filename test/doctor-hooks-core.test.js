@@ -198,12 +198,12 @@ test('local doctor: the folder checks pass, and fail when the folder goes or is 
   fs.mkdirSync(dir);
   assert.deepEqual(plain(await localKind.doctor(localOpened(dir), ctx())), { ok: true, detail: 'folder checks passed' });
   fs.rmSync(dir, { recursive: true });
-  assert.deepEqual(plain(await localKind.doctor(localOpened(dir), ctx())), { ok: false, detail: `folder not found: ${dir}` });
+  assert.deepEqual(plain(await localKind.doctor(localOpened(dir), ctx())), { ok: false, detail: `folder not found: "${dir}"` });
   const file = path.join(base, 'afile');
   fs.writeFileSync(file, 'x');
-  assert.deepEqual(plain(await localKind.doctor(localOpened(file), ctx())), { ok: false, detail: `not a directory: ${file}` });
+  assert.deepEqual(plain(await localKind.doctor(localOpened(file), ctx())), { ok: false, detail: `not a folder: "${file}"` });
   assert.deepEqual(plain(await localKind.doctor(localOpened(os.homedir()), ctx())), {
-    ok: false, detail: `folder is too broad: choose a project folder, not ${os.homedir()}`,
+    ok: false, detail: `folder is too broad: choose a project folder, not "${os.homedir()}"`,
   });
   assert.deepEqual(plain(await localKind.doctor(localOpened(state), ctx())), { ok: false, detail: "folder overlaps ksproxy's own files" });
 });
@@ -211,7 +211,7 @@ test('local doctor: the folder checks pass, and fail when the folder goes or is 
 test('local doctor: a control character in a problem is cleaned', async () => {
   const odd = path.join(base, 'gone\u001b[0m');
   const r = plain(await localKind.doctor(localOpened(odd), ctx()));
-  assert.deepEqual(r, { ok: false, detail: `folder not found: ${path.join(base, 'gone [0m')}` });
+  assert.deepEqual(r, { ok: false, detail: `folder not found: "${path.join(base, 'gone [0m')}"` });
 });
 
 // command
@@ -231,17 +231,17 @@ test('command doctor: the program is found by name on the PATH, or by path; noth
 test('command doctor: the program is missing, not executable or inside ksproxy folders', async () => {
   const env = { ...baseEnv, PATH: '/usr/bin' };
   assert.deepEqual(plain(await commandKind.doctor(commandOpened('no-such-program-ks'), ctx({ env }))), {
-    ok: false, detail: 'program no-such-program-ks was not found on PATH',
+    ok: false, detail: 'program "no-such-program-ks" was not found on PATH',
   });
   const plainFile = path.join(base, 'plain');
   fs.writeFileSync(plainFile, 'x', { mode: 0o644 });
   assert.deepEqual(plain(await commandKind.doctor(commandOpened(plainFile), ctx({ env }))), {
-    ok: false, detail: `program ${plainFile} is not an executable file`,
+    ok: false, detail: `program "${plainFile}" is not an executable file`,
   });
   const own = path.join(state, 'tool');
   fs.writeFileSync(own, '#!/bin/sh\n', { mode: 0o755 });
   const r = plain(await commandKind.doctor(commandOpened(own), ctx({ env })));
-  assert.deepEqual(r, { ok: false, detail: `program ${own} is inside ksproxy's own folders` });
+  assert.deepEqual(r, { ok: false, detail: `program "${own}" is inside ksproxy's own folders` });
 });
 
 // http

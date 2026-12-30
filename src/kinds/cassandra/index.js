@@ -58,12 +58,12 @@ async function checkCqlsh(target, program, { env, secrets, signal }) {
     program, words: ['--help'], env, folderPaths: { HOME: '.' }, timeoutMs: HELP_MS, maxBytes: HELP_MAX_BYTES, signal,
   });
   if (help.exitCode !== 0) {
-    return { error: `could not run ${program} --help`, wayOut: `ksproxy reads the help of cqlsh to know which program it is; check that ${program} runs` };
+    return { error: sayText('kndCqlshRun', { program }), wayOut: sayText('kndCqlshRunFix', { program }) };
   }
   if (!help.stdout.includes('--disable-history')) {
     return {
       error: 'this cqlsh is not the one of Apache Cassandra: its --help has no --disable-history',
-      wayOut: 'ksproxy runs the cqlsh of Apache Cassandra, for ScyllaDB too, not scylla-cqlsh: install it, or name it in KSPROXY_CQLSH',
+      wayOut: sayText('kndCqlshFix'),
     };
   }
   return {};
@@ -133,7 +133,7 @@ export function cqlshForms(value) {
 // first word that is a command of cqlsh or not a word of letters.
 function ownRefusal([first]) {
   if (CQLSH_COMMANDS.includes(first)) return { reason: `"${first}" is a command of cqlsh, not CQL`, short: 'client command' };
-  return LETTERS.test(first) ? null : { reason: 'a cql statement must start with a word of letters', short: 'invalid statement' };
+  return LETTERS.test(first) ? null : { reason: sayText('kndCqlWord'), short: 'invalid statement' };
 }
 
 // The decision of the SQL kinds, with ownRefusal before the rules and after the reader and the block list.

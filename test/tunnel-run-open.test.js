@@ -145,7 +145,7 @@ test('a route whose jump uses -J or ProxyJump skips a runs target with the fixed
   for (const jump of ['ssh -J bastion9 opsuser@192.0.2.10', 'ssh -o ProxyJump=bastion9 opsuser@192.0.2.10']) {
     const s = setup();
     const made = await opening(TARGET(), { host: 'bastion1', jumps: [jump] }, s);
-    assert.deepEqual(made, { skipped: 'the route failed: a jump of a run cannot use -J or ProxyJump; list each server in jumps instead' });
+    assert.deepEqual(made, { skipped: 'the route failed: a jump of a run cannot use -J or "ProxyJump"; list each server in "jumps" instead' });
     assert.deepEqual(pids(s.env), []);
     await s.masters.closeAll();
   }

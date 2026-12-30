@@ -107,9 +107,9 @@ function folderProblem(cwd, env, protectedList) {
   try {
     stat = fs.statSync(cwd);
   } catch {
-    return `folder not found: ${cwd}`;
+    return sayText('kndFolderNotFoundAt', { cwd });
   }
-  if (!stat.isDirectory()) return `not a directory: ${cwd}`;
+  if (!stat.isDirectory()) return sayText('kndNotFolder', { cwd });
   return localFolderProblem(cwd, env, protectedList);
 }
 
@@ -134,7 +134,7 @@ function pathsNotes(target) {
     `- Besides the commands above, these programs may run with any flags and arguments: ${listed.join(', ')}. Name the program exactly as listed, never as a path (\`./run.sh\`, \`/bin/cat\`). A command of these programs that a check refuses is never sent to a reviewer.`,
     `- For these programs an argument is a path when it contains \`/\`, starts with \`.\` or names an existing file or folder of the target's folder; a part after \`=\`, \`:\`, \`@\`, \`,\`, \`+\` or \`%\` counts too. Every path must be a plain relative path (letters, digits and \`_ . / -\`), pass the checks above, and lie inside one of these paths of the folder: ${shown}. A folder covers everything below it; \`*\` matches any characters inside one part of a path, names that start with a dot included, \`**\` any number of parts, and \`.\` the whole folder. Other words, such as a search word, are not checked.`,
     '- Give a path as its own word (`-o out/x`). The value after `=` of a long flag (`--output=out/x`) is checked as a path, and a value glued to a short flag (`-oout/x`) is checked whole, with every tail of the flag, so it is often refused. A word with a `/` is a path, so write a sed script with another separator (`s,a,b,`). Every word after `--` is checked whole and also as a flag would be, since `--` can be the value of the flag before it.',
-    `- Unless a command above writes them out, these options are refused, also inside a group of short flags or shortened: ${refusedOptionsText()}. A sed script read from a file (\`-f\`, \`--file\`) is refused, and so is a sed script that uses the commands e, w, W, r or R or the s flags e or w.`,
+    `- Unless a command above writes them out, these options are refused, also inside a group of short flags or abbreviated: ${refusedOptionsText()}. A sed script read from a file (\`-f\`, \`--file\`) is refused, and so is a sed script that uses the commands e, w, W, r or R or the s flags e or w.`,
   ];
 }
 
@@ -158,7 +158,7 @@ function usableRule(rule) {
 function regexProblem(words, named, rule, target, env, scope) {
   const program = regexProgram(rule);
   if (words[0] !== program) {
-    return { reason: `the command must start with ${program}, the program this rule names`, short: 'not the rule program' };
+    return { reason: sayText('kndRuleProgram', { program }), short: 'not the rule program' };
   }
   const args = words.slice(1);
   const loose = args.filter((_, i) => !named[i + 1]);
@@ -202,7 +202,7 @@ function unlisted(refusal, program, listed, usable) {
   if (listed.length === 0 || !['allowlist is empty', 'not on allowlist'].includes(refusal.short)) return refusal;
   return {
     ...refusal,
-    reason: `not on the allowlist for this target. Allowed: ${describeAllow(usable)}; the program ${program} is not one of its programs: ${listed.join(', ')}`,
+    reason: sayText('kndUnlisted', { rules: describeAllow(usable), program, list: listed.join(', ') }),
     short: 'not on allowlist',
   };
 }
@@ -215,8 +215,8 @@ function decideLocal(target, input, env = process.env, platform = process.platfo
   if (folder !== null) {
     return {
       allowed: false,
-      reason: `this target's folder is not acceptable; ask the user to run "${checkCommand(env)} local ${target.name}"`,
-      short: 'folder not allowed',
+      reason: sayText('rsnLocalFolder', { command: checkCommand(env), name: target.name }),
+      short: sayText('folderRefused'),
     };
   }
   const usable = target.allow.filter(usableRule);
@@ -374,7 +374,7 @@ export default {
     };
   },
   downMessage() {
-    return 'folder is gone';
+    return sayText('kndGone');
   },
   backMessage: 'folder is back',
   decide: decideLocal,
@@ -429,10 +429,10 @@ export default {
       '',
       `- Tool: \`local_exec\` with \`target: "${target.name}"\``,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
       '- Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.',
       '- A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.',
-      '- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.',
+      '- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.',
       '- Every plain argument is resolved with links followed and must stay inside the target\'s folder; `..`, links that lead out and links that cannot be resolved are refused.',
       '- The first word of a command is the program, named by the rules. ksproxy\'s own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.',
       '- A bare program name is found through the user\'s absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).',
@@ -454,7 +454,7 @@ export default {
     detailIsArray: false,
     definition: {
       name: 'local_exec',
-      description: 'Run one command on this machine in an open local target\'s folder. The command is checked against that target\'s allowlist; shell syntax is not accepted.',
+      description: 'Run one command on this machine in an open local target\'s folder. The command is checked against that target\'s allowlist; shell syntax is refused.',
       inputSchema: {
         type: 'object',
         required: ['target', 'command'],

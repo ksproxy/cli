@@ -20,7 +20,7 @@ export const VALUE_TEXTS = Object.freeze({
   valDescription: '{where}: description: must be a string',
   valFieldBool: '{where}: {field}: must be true or false',
   valIntegerRange: '{where}: must be an integer from {min} to {max}',
-  valPortRange: '{where}: must be an integer between 1024 and 65535',
+  valPortRange: '{where}: must be an integer from 1024 to 65535',
   valPortUsed: '{where}: port {port} is already used elsewhere in the inventory',
   valPath: '{where}: must be a non-empty path',
   valAbsolutePath: '{where}: must be an absolute path or start with "~/"',
@@ -75,8 +75,8 @@ export const VALUE_TEXTS = Object.freeze({
   valJumpHome: '{where}: "~" is refused; a path without a leading "/" starts in the home folder of that login',
   valJumpsAny: '{where}: jumps: a target with jumps needs a list of rules, not "any"',
   valHostKeyCheck: '{where}: options may set StrictHostKeyChecking only to yes, true or ask: with {value} ssh would give the password to any server that answers',
-  valBadTo: 'the service address must be host:port or [IPv6]:port',
-  valJumpsIpv: 'an IPv6 service address cannot be used with jumps',
+  valBadTo: 'the server address must be host:port or [IPv6]:port',
+  valJumpsIpv: 'an IPv6 server address cannot be used with jumps',
 
   // The options of ssh and the words of a jump.
   valOptionList: '{where}: must be a list of 1 to {max} ssh settings, each "Key=Value"',
@@ -161,7 +161,7 @@ export const VALUE_TEXTS = Object.freeze({
   valAuthSent: '{where}: {word} {use}',
   valAuthBearer: 'is sent by "bearerEnv"; use auth {form}',
   valAuthBasic: 'is sent by "basicUserEnv" and "basicPasswordEnv"; use auth {form}',
-  valAuthScheme: '{where}: must be letters and "-", at most 32 characters, and then, when the service wants it, one space and name= (Token token=); "" sends the key alone',
+  valAuthScheme: '{where}: must be letters and "-", at most 32 characters, and then, when the server wants it, one space and name= (Token token=); "" sends the key alone',
   valUserAndKey: '{where}: give userEnv and passwordEnv, or apiKeyEnv, not both',
   valUserPasswordTogether: '{where}: userEnv and passwordEnv must be given together',
 

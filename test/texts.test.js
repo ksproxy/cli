@@ -20,6 +20,10 @@ import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 import { INVENTORY_FIXED, INVENTORY_TEXTS } from '../src/texts/inventory.js';
 import { VALUE_TEXTS } from '../src/texts/values.js';
 import { RULE_TEXTS } from '../src/texts/rules.js';
+import { SHARED_TEXTS } from '../src/texts/shared.js';
+import { REASON_TEXTS } from '../src/texts/reasons.js';
+import { KIND_TEXTS } from '../src/texts/kinds.js';
+import { SERVICE_TEXTS } from '../src/texts/services.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
 // in the list comes from it, every entry is used, and every entry follows docs/LANGUAGE.md. The word test reads the list
@@ -111,7 +115,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS, SHARED_TEXTS, REASON_TEXTS, KIND_TEXTS, SERVICE_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -126,7 +130,7 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS, SHARED_TEXTS, REASON_TEXTS, KIND_TEXTS, SERVICE_TEXTS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
@@ -207,6 +211,7 @@ test('the form check finds each broken form, and passes a good text', () => {
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   const lists = {
     ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS, ...VALUE_TEXTS, ...RULE_TEXTS,
+    ...SHARED_TEXTS, ...REASON_TEXTS, ...KIND_TEXTS, ...SERVICE_TEXTS,
   };
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });

@@ -161,12 +161,12 @@ test('parseListen accepts loopback and private addresses of this machine, and wr
   // Without a list of interfaces, the ones of this machine are used: 127.0.0.1 is on every machine.
   assert.deepEqual(parseListen('127.0.0.1:7443'), { host: '127.0.0.1', port: 7443, family: 4 });
 
-  const form = '--listen: write HOST:PORT, such as 192.168.1.20:7443, or [fd00::5]:7443 for IPv6';
+  const form = '--listen: write HOST:PORT, such as "192.168.1.20:7443", or "[fd00::5]:7443" for IPv6';
   const port = '--listen: PORT must be a number from 1 to 65535';
   const name = '--listen: HOST must be an IP address, IPv6 in brackets; a name is not accepted';
-  const zone = '--listen: only a link-local IPv6 address takes an interface after %, such as [fe80::1%en0]:7443';
-  const needsZone = '--listen: a link-local IPv6 address needs its interface after %, such as [fe80::1%en0]:7443';
-  const notOwn = (host) => `--listen: ${host} is not a loopback or private address of this machine`;
+  const zone = '--listen: only a link-local IPv6 address takes an interface after "%", such as "[fe80::1%en0]:7443"';
+  const needsZone = '--listen: a link-local IPv6 address needs its interface after "%", such as "[fe80::1%en0]:7443"';
+  const notOwn = (host) => `--listen: "${host}" is not a loopback or private address of this machine`;
   const refused = [
     ['', form], ['127.0.0.1', form], ['127.0.0.1:', form], [':7443', form], ['fd00::5:7443', form], ['[fd00::5]', form],
     ['[fd00::5]7443', form], ['127.0.0.1:74 43', form], ['[::1]:7443x', form], ['a:b:7443', form], [' 127.0.0.1:7443', name],
@@ -299,7 +299,7 @@ test('every row of the HTTP table, in the order of the table', async () => {
   // The Host header, before the token.
   for (const value of ['evil.example', `evil.example:${port}`, `127.0.0.1:${port + 1}`, '127.0.0.1', `127.0.0.1:0${port}`,
     `[::1]:${port}`, `[zz]:${port}`, `127.0.0.1:${port}:1`, `[::1]`, `${host}.`]) {
-    await expect({ ...good(), headers: { ...jsonHeaders(wrong), host: value } }, 421, 'the Host header does not name this listener');
+    await expect({ ...good(), headers: { ...jsonHeaders(wrong), host: value } }, 421, 'the HTTP Host header does not name this listener');
   }
   await expect({ ...good(), setHost: false }, 421);
   for (const value of [host, `localhost:${port}`, `LOCALHOST:${port}`]) await expect({ ...good(), headers: { ...jsonHeaders(token), host: value } }, 200, pong);
@@ -408,7 +408,7 @@ test('a revoked, expired or unreadable token, or none, is refused at the next re
     const answer = await send(port, { headers: jsonHeaders(token), body: JSON.stringify(PING) });
     assert.deepEqual([answer.status, answer.body, answer.headers['www-authenticate']], [401, body, 'Bearer']);
   };
-  for (let i = 0; i < 11; i += 1) await refusal('ksp_any', 'the token file cannot be read');
+  for (let i = 0; i < 11; i += 1) await refusal('ksp_any', 'the token file could not be read');
   const token = newToken(env);
   assert.equal((await send(port, { headers: jsonHeaders(token), body: JSON.stringify(PING) })).status, 200);
   assert.equal(revokeToken(env), 'revoked');
@@ -416,7 +416,7 @@ test('a revoked, expired or unreadable token, or none, is refused at the next re
   const old = newToken(env, new Date(Date.now() - 400 * 24 * 60 * 60 * 1000));
   for (let i = 0; i < 11; i += 1) await refusal(old, 'the token expired');
   fs.writeFileSync(tokenPath(env), 'not json');
-  for (let i = 0; i < 11; i += 1) await refusal(old, 'the token file cannot be read');
+  for (let i = 0; i < 11; i += 1) await refusal(old, 'the token file could not be read');
   const fresh = newToken(env);
   assert.equal((await send(port, { headers: jsonHeaders(fresh), body: JSON.stringify(PING) })).status, 200, 'nothing was blocked');
   assert.deepEqual(events.map((e) => e.type), ['connected']);
@@ -599,12 +599,12 @@ test('a listen folder that cannot be made: the start fails with cannot write, an
   fs.mkdirSync(env[STATE_KEY], { recursive: true });
   fs.writeFileSync(path.join(env[STATE_KEY], 'listen'), 'a file in the way');
   // The folder cannot be made (EEXIST), so the claim tries to move listen.json aside, which cannot be done either.
-  await assert.rejects(listen(env), { message: new RegExp(`^cannot write ${file}: ENOTDIR: not a directory, rename '${file}' -> '${file}\\.${process.pid}\\.[0-9a-f]{12}\\.old'$`) });
+  await assert.rejects(listen(env), { message: new RegExp(`^could not write "${file}": ENOTDIR: not a directory, rename '${file}' -> '${file}\\.${process.pid}\\.[0-9a-f]{12}\\.old'$`) });
   assert.equal(fs.readFileSync(path.join(env[STATE_KEY], 'listen'), 'utf8'), 'a file in the way');
   // A state folder that is a file: the first error is not EEXIST.
   const other = plainWorld();
   fs.writeFileSync(other.env[STATE_KEY], 'a file in the way');
-  await assert.rejects(listen(other.env), { message: new RegExp(`^cannot write ${other.file}: ENOTDIR: `) });
+  await assert.rejects(listen(other.env), { message: new RegExp(`^could not write "${other.file}": ENOTDIR: `) });
 });
 
 test('an address in use: the start fails and closes what it opened', async () => {
@@ -836,7 +836,7 @@ test('tools/list and tools/call through /p/shop/mcp reach shop\'s ssh and broker
     );
     assert.equal(text(await call('ops', 'ssh_exec', { server: 'web1', command: 'cat ops' })), 'exit code: 0\n--- stdout ---\nran web1 cat ops');
     const opsVault = await call('ops', 'vault_read', { target: 'v1', command: 'read a' });
-    assert.deepEqual([text(opsVault), opsVault.result.isError], ['unknown vault target "v1". Open targets: none', true]);
+    assert.deepEqual([text(opsVault), opsVault.result.isError], ['unknown vault target: "v1"; open targets: none', true]);
     assert.equal((await send(port, { target: '/p/nope/mcp', headers: jsonHeaders(token), body: JSON.stringify(PING) })).status, 404);
     assert.equal((await send(port, { target: '/mcp', headers: jsonHeaders(token), body: JSON.stringify(PING) })).status, 404);
 

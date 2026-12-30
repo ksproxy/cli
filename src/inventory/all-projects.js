@@ -12,6 +12,7 @@ import { liveSession } from '../server/session.js';
 import {
   isProjectFolder, liveSessions, projectFileNames, projectFolders, projectNames,
 } from './projects.js';
+import { sayText } from '../texts/say.js';
 import { fileStamp, sessionStamp } from '../server/session-tools.js';
 import { callTool, directTools, listedTargets, toolDefinitions } from '../server/tools.js';
 
@@ -54,12 +55,10 @@ export function directName(project, target, tool) {
   return `${start}_${hash.slice(0, HASH_LENGTH)}`;
 }
 
-const INSTRUCTIONS = 'Run commands on the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) of every project the user has running. '
+const INSTRUCTIONS = 'Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets of every project the user has running. '
   + 'A target is named PROJECT/TARGET, for example "shop/web1". Call list_targets first. Every call is checked against a per-target allowlist and logged. '
   + 'If a project is not running, ask the user to run "ksproxy start --project NAME", or "ksproxy start --all-projects" for every project.';
-const INVALID_TARGET = 'invalid target: this server names a target PROJECT/TARGET, for example "shop/web1". Call list_targets for the names.';
 const INVALID_PROJECT = 'invalid arguments: project must be the name of a project, as list_targets gives it';
-const NONE_RUNNING = 'No project is running. Ask the user to run `ksproxy start --all-projects` in their terminal, or `ksproxy start --project NAME` for one project.';
 const TARGET_ARGUMENT = 'Target as PROJECT/TARGET, as list_targets names it';
 const PROJECT_ARGUMENT = 'Show only this project, by the name list_targets gives it';
 
@@ -68,8 +67,8 @@ const failed = (text) => ({ text, isError: true });
 // The answer for a project that is not running. It is the same for a project that does not exist, so it tells nothing
 // about the projects that are not running.
 function notRunningText(root, project) {
-  const who = project === null ? 'the default project' : `project "${project}"`;
-  return `${who} is not running. Ask the user to run \`${startCommand(withProject(root, project))}\` in their terminal.`;
+  const command = startCommand(withProject(root, project));
+  return project === null ? sayText('mcpDefaultNotRunning', { command }) : sayText('mcpProjectNotRunning', { project, command });
 }
 
 // What the tool list needs of the projects that have an inventory file: each with its environment and its inventory, as
@@ -235,7 +234,7 @@ export function allProjects(env) {
   const listOf = (only) => async ({ stderr, origin } = {}) => {
     try {
       const running = liveSessions(root).filter(({ project }) => only === undefined || project === only);
-      if (running.length === 0) return { text: only === undefined ? NONE_RUNNING : notRunningText(root, only), isError: false };
+      if (running.length === 0) return { text: only === undefined ? sayText('mcpNoneRunning') : notRunningText(root, only), isError: false };
       const targets = await Promise.all(running.map(async ({ project, session, env: own }) => {
         const shown = await listedTargets(session, own, { stderr, origin });
         return shown.map((target) => listedHere(project, target));
@@ -286,7 +285,7 @@ export function allProjects(env) {
     const nameKey = kind?.tool.nameKey ?? 'target';
     if (typeof args[nameKey] !== 'string') return { answer: failed(`invalid arguments: ${nameKey} must be a string`) };
     const parsed = parseName(args[nameKey]);
-    if (parsed === null) return { answer: failed(INVALID_TARGET) };
+    if (parsed === null) return { answer: failed(sayText('mcpInvalidTarget')) };
     const { project, target } = parsed;
     return {
       project,

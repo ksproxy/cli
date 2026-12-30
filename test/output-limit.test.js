@@ -23,7 +23,7 @@ const MARGIN = 8 * 4096;
 const TOKEN = 'pw-Wd3K8sLq2Z7rV5nB-unmistakable';
 const END = 16 * KIB;
 // The cut line of a brokered stream that shows its first bytes up to the visible limit of its target.
-const stopped = (at) => `\n[stdout cut at ${at}: the rest was left out]\n`;
+const stopped = (at) => `\n[stdout cut at ${at}: the rest is not shown]\n`;
 
 const realKinds = [...KINDS];
 // sqlite has no sample: an entry of the test stands in for it.

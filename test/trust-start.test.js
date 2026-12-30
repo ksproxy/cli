@@ -35,7 +35,7 @@ const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
 const trustLine = (name, written) => `[trust] extra CA: ${name}, until 2049-12-31 (from "${written}")`;
 // The line of a start that the user can change the inventory of: the first line of stderr, before any [trust] line.
-const OFF_LIMITS = "REFUSED (local infra): ksproxy's own files are off limits";
+const OFF_LIMITS = "REFUSED (local infra): ksproxy's own files are refused";
 
 const inventoryFile = (w, project = null) => (project === null
   ? path.join(w.env[CONFIG_KEY], 'inventory.json')

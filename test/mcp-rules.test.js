@@ -126,26 +126,26 @@ test('decideCall: every rule form and value form, pinned arguments and prototype
   const decide = (tool, args) => decideCall(target, { tool, arguments: args });
   const allowed = (tool, args, rule) => assert.deepEqual(decide(tool, args), { allowed: true, rule });
   const refused = (tool, args, reason) => assert.deepEqual(decide(tool, args), { allowed: false, reason, short: 'not on allowlist' });
-  const listed = 'Allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}; search {"jql":"*"}; star {"v":"\\\\*"}; exact {"s":"a b","n":5,"b":true}; json {"f":"regex(\\\\{\\"a\\":1,\\"b\\":\\\\[1,2\\\\]\\\\})"}';
+  const listed = 'allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}; search {"jql":"*"}; star {"v":"\\\\*"}; exact {"s":"a b","n":5,"b":true}; json {"f":"regex(\\\\{\\"a\\":1,\\"b\\":\\\\[1,2\\\\]\\\\})"}';
   allowed('get_issue', { anything: [1, 2] }, 'get_issue');
   allowed('add_comment', { issue_key: 'SHOP-12', body: 'free' }, 'add_comment {"issue_key":"regex(SHOP-[0-9]+)"}');
-  refused('add_comment', { issue_key: 'SHOP-12 OR x' }, `no rule allows add_comment with these arguments. ${listed}`);
-  refused('add_comment', { issue_key: 'HR-1' }, `no rule allows add_comment with these arguments. ${listed}`);
-  refused('add_comment', {}, `no rule allows add_comment with these arguments. ${listed}`);
-  refused('add_comment', { issue_key: 'S'.repeat(1001) }, `no rule allows add_comment with these arguments. ${listed}`);
+  refused('add_comment', { issue_key: 'SHOP-12 OR x' }, `no rule allows "add_comment" with these arguments; ${listed}`);
+  refused('add_comment', { issue_key: 'HR-1' }, `no rule allows "add_comment" with these arguments; ${listed}`);
+  refused('add_comment', {}, `no rule allows "add_comment" with these arguments; ${listed}`);
+  refused('add_comment', { issue_key: 'S'.repeat(1001) }, `no rule allows "add_comment" with these arguments; ${listed}`);
   allowed('search', { jql: null }, 'search {"jql":"*"}');
-  refused('search', {}, `no rule allows search with these arguments. ${listed}`);
+  refused('search', {}, `no rule allows "search" with these arguments; ${listed}`);
   allowed('star', { v: '*' }, 'star {"v":"\\\\*"}');
-  refused('star', { v: 'x' }, `no rule allows star with these arguments. ${listed}`);
+  refused('star', { v: 'x' }, `no rule allows "star" with these arguments; ${listed}`);
   allowed('exact', { s: 'a b', n: 5, b: true }, 'exact {"s":"a b","n":5,"b":true}');
-  refused('exact', { s: 'a b', n: '5', b: true }, `no rule allows exact with these arguments. ${listed}`);
-  refused('exact', { s: 'a b', n: 5, b: 'true' }, `no rule allows exact with these arguments. ${listed}`);
+  refused('exact', { s: 'a b', n: '5', b: true }, `no rule allows "exact" with these arguments; ${listed}`);
+  refused('exact', { s: 'a b', n: 5, b: 'true' }, `no rule allows "exact" with these arguments; ${listed}`);
   // A value that is not a string is matched as compact JSON with sorted keys.
   allowed('json', { f: { b: [1, 2], a: 1 } }, 'json {"f":"regex(\\\\{\\"a\\":1,\\"b\\":\\\\[1,2\\\\]\\\\})"}');
-  refused('delete_issue', {}, `no rule allows delete_issue. ${listed}`);
+  refused('delete_issue', {}, `no rule allows "delete_issue"; ${listed}`);
   // A key of the object prototype in the call is an ordinary argument: it never reads the prototype.
   const proto = JSON.parse('{"__proto__": {"issue_key": "SHOP-1"}, "constructor": "x"}');
-  refused('add_comment', proto, `no rule allows add_comment with these arguments. ${listed}`);
+  refused('add_comment', proto, `no rule allows "add_comment" with these arguments; ${listed}`);
   assert.equal(Object.getPrototypeOf(proto), Object.prototype);
   const ctor = decideCall({ allow: allowOf([{ tool: 'x', arguments: { k: '*' } }]), arguments: {} }, { tool: 'x', arguments: proto });
   assert.equal(ctor.allowed, false);
@@ -159,7 +159,7 @@ test('decideCall: every rule form and value form, pinned arguments and prototype
   assert.deepEqual(decideCall(pinnedTarget, { tool: 'site' }), { allowed: true, rule: 'site {"cloudId":"c1"}' });
   assert.deepEqual(decideCall(pinnedTarget, { tool: 'site', arguments: { cloudId: 'c1' } }), { allowed: true, rule: 'site {"cloudId":"c1"}' });
   assert.deepEqual(decideCall(pinnedTarget, { tool: 'site', arguments: { cloudId: 'c2' } }), {
-    allowed: false, reason: 'the argument cloudId is fixed to "c1" for this target; leave it out', short: 'fixed argument differs',
+    allowed: false, reason: 'the argument "cloudId" is fixed to "c1" for this target; leave it out', short: 'fixed argument differs',
   });
   // A rule that names the tool only is checked without the target's pinned arguments being required.
   assert.deepEqual(decideCall({ allow: ['site'] }, { tool: 'site' }), { allowed: true, rule: 'site' });
@@ -375,7 +375,7 @@ test('answerOf: every part, every failure, isError, and the byte limit', () => {
   failed({ tooLarge: true }, 'the answer of the MCP server was too large to read');
   failed({}, 'the MCP server gave an answer that ksproxy cannot read');
   assert.deepEqual(answerOf({ timedOut: true }, { maxBytes: 10, seconds: 5, hidden: [] }), {
-    exitCode: null, stdout: '', stderr: 'the MCP server did not answer within 5 seconds', timedOut: true, ownStderr: true,
+    exitCode: null, stdout: '', stderr: 'the MCP server did not answer: timed out after 5 seconds', timedOut: true, ownStderr: true,
   });
   assert.equal(endText({ code: 0, signal: null }), 'the MCP server stopped (exit 0)');
   assert.deepEqual(cutBytes('abc', 3), { text: 'abc', cut: false });
@@ -477,16 +477,16 @@ test('exportTools: what a rule names and the server lists, every reason a tool i
   const { exported, notes } = exportTools(target, byName, hidden);
   assert.deepEqual(exported.map((item) => item.tool), ['get_issue', 'no_description', 'proto']);
   assert.deepEqual(notes, [
-    'allow[1]: the tool get_issue declares no argument nope',
-    'tool dotted.name is not exported: its name holds characters other than letters, digits, _ and -',
-    'tool a_very_long_tool_name_that_passes_the_limit_of_fifty is not exported: jira__a_very_long_tool_name_that_passes_the_limit_of_fifty is longer than 50 characters',
-    'tool array_schema is not exported: its input schema does not have type "object" at the top',
-    'tool no_schema is not exported: its input schema does not have type "object" at the top',
-    'tool combined is not exported: its input schema has oneOf, anyOf or allOf at the top',
-    'tool deep is not exported: its input schema is nested more than 64 levels deep',
-    'tool large is not exported: its input schema is larger than 64 KiB',
-    'tool twice is not exported: the MCP server lists it more than once',
-    'allow[14]: the MCP server does not list the tool missing',
+    'allow[1]: the tool "get_issue" declares no argument "nope"',
+    'tool "dotted.name" is not exported: its name holds characters other than letters, digits, _ and -',
+    'tool "a_very_long_tool_name_that_passes_the_limit_of_fifty" is not exported: "jira__a_very_long_tool_name_that_passes_the_limit_of_fifty" is longer than 50 characters',
+    'tool "array_schema" is not exported: its input schema does not have type "object" at the top',
+    'tool "no_schema" is not exported: its input schema does not have type "object" at the top',
+    'tool "combined" is not exported: its input schema has oneOf, anyOf or allOf at the top',
+    'tool "deep" is not exported: its input schema is nested more than 64 levels deep',
+    'tool "large" is not exported: its input schema is larger than 64 KiB',
+    'tool "twice" is not exported: the MCP server lists it more than once',
+    'allow[14]: the MCP server does not list the tool "missing"',
   ]);
   const [get, none, proto] = exported.map((item) => item.definition);
   assert.deepEqual(Object.keys(get), ['name', 'description', 'inputSchema']);
@@ -515,7 +515,7 @@ test('exportTools: a hidden character in a key or a value of the schema keeps th
   const classes = {
     control: '\u0007', c1: '\u0085', format: '​', tag: '\u{E0041}', bidi: '‮', surrogate: '\ud800', line: ' ', paragraph: ' ', selector: '️', supplement: '\u{E0100}',
   };
-  const reason = 'its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title';
+  const reason = 'its input schema holds a hidden character (a control, format or variation selector character) in a field name or in a value other than a description or a title';
   for (const [what, ch] of Object.entries(classes)) {
     const schemas = [
       { type: 'object', properties: { [`q${ch}`]: { type: 'string' } } },
@@ -528,7 +528,7 @@ test('exportTools: a hidden character in a key or a value of the schema keeps th
     schemas.forEach((inputSchema, i) => {
       const { exported, notes } = exportTools({ name: 'j', allow: ['t'], arguments: {} }, indexTools([{ name: 't', inputSchema }]), []);
       assert.deepEqual(exported, [], `${what} ${i}`);
-      assert.deepEqual(notes, [`tool t is not exported: ${reason}`], `${what} ${i}`);
+      assert.deepEqual(notes, [`tool "t" is not exported: ${reason}`], `${what} ${i}`);
     });
     // In a description or a title the character is removed, as before.
     const tool = {

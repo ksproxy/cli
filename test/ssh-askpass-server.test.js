@@ -115,7 +115,7 @@ test('the texts of a login that ends', () => {
   assert.equal(afterItGotText(255, NAME), 'ssh exited with code 255 after it got WEB1_PASSWORD; if the server refused it, replace it');
   assert.equal(NOT_ANSWERED, 'the question of ssh was not answered');
   assert.equal(CANNOT_SHOW, 'ssh asked a question that ksproxy cannot show');
-  assert.equal(HELPER_NO_ANSWER, 'the ssh helper gave no answer');
+  assert.equal(HELPER_NO_ANSWER, 'the ssh helper did not answer');
   assert.equal(NO_TERMINAL, 'ssh asked a question, and ksproxy start has no terminal');
   assert.equal(RECONNECT_CANNOT, 'ssh asked a question that a reconnect cannot answer');
   assert.equal(ASK_PROGRAM_NAME, 'ssh-askpass');
@@ -453,7 +453,7 @@ test('the stop of other fires when the helper connection closes, and when the lo
   assert.deepEqual(second.result(), { asked: false, given: false, error: null });
 });
 
-test('an answer that cannot be written any more: the ssh helper gave no answer', TIMEOUT, async (t) => {
+test('an answer that cannot be written any more: the ssh helper did not answer', TIMEOUT, async (t) => {
   const w = await world(t);
   let release;
   const login = w.server.login({

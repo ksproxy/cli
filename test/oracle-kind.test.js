@@ -148,7 +148,7 @@ test('the opening line names the target and the mode', () => {
 
 test('the program is sqlplus, or the one in KSPROXY_SQLPLUS', async () => {
   const env = world();
-  assert.deepEqual(await oracle.open(one(), ctxOf({ ...env, PATH: '/nonexistent' })), { ok: false, error: 'program sqlplus was not found on PATH' });
+  assert.deepEqual(await oracle.open(one(), ctxOf({ ...env, PATH: '/nonexistent' })), { ok: false, error: 'program "sqlplus" was not found on PATH' });
   const program = standIn();
   const opened = await oracle.open(one(), ctxOf({ ...env, KSPROXY_SQLPLUS: program }));
   assert.deepEqual(opened, { ok: true, extras: { program, server: 'oracle', kept: { characterSet: 'AL32UTF8', quotes: [] } } });
@@ -378,8 +378,8 @@ const answerOn = (target, statement) => {
   const decision = oracle.decide(target, statement);
   return decision.allowed ? 'allowed' : `${decision.short}: ${decision.reason}`;
 };
-const quoteText = (code) => `character not allowed: the character ${code} is not allowed: the database has the character set WE8MSWIN1252 and reads it as a quote`;
-const unknownText = 'character not allowed: a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote';
+const quoteText = (code) => `character refused: the character ${code} is refused: the database has the character set WE8MSWIN1252 and reads it as a quote`;
+const unknownText = 'character refused: a character outside ASCII is refused: ksproxy could not ask the database which characters it reads as a quote';
 
 test('at open the database is asked for its character set and the characters that it reads as a quote', async () => {
   const target = await opened({ host: 'we8.example.com' });
@@ -406,7 +406,7 @@ test('a statement with a character that the database reads as a quote is refused
   const narrow = await opened({ host: 'we8.example.com', allow: ['select 1 from dual'] });
   const decision = oracle.decide(narrow, "select '\uff07' from dual");
   assert.equal(decision.unmatched, undefined, 'never sent to a reviewer');
-  assert.equal(decision.short, 'character not allowed');
+  assert.equal(decision.short, 'character refused');
   assert.deepEqual(marked(() => oracle.decide(narrow, "select '\uff07' from dual")).trace, { by: 'reader', at: null, marks: [{ c: 8, role: 'refuse' }] });
 });
 
@@ -429,7 +429,7 @@ test('ksproxy check does not connect: it decides by the rules and says what it c
   const decision = oracle.decide(target, "select '\uff07' from dual");
   assert.equal(decision.allowed, true);
   assert.deepEqual(oracle.checkExtra(target, decision), [
-    'note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does',
+    'note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a session refuses one that it does',
   ]);
   assert.deepEqual(oracle.checkExtra(target, oracle.decide(target, 'select 1 from dual')), []);
 });

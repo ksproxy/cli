@@ -95,7 +95,7 @@ test('a full call through start in each era: the tools exported, the call audite
   assert.deepEqual(openingsOf(world.auditLog, 'jm'), [`${shownCommand(modern, 120)}, 1 variable`]);
   assert.doesNotMatch(err, /mcp +jm +OPENING/);
   assert.match(err, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
-  assert.match(err, rowRe('mcp', 'WARN', 'jl', ' *allow\\[1\\]: the MCP server does not list the tool missing'));
+  assert.match(err, rowRe('mcp', 'WARN', 'jl', ' *allow\\[1\\]: the MCP server does not list the tool "missing"'));
   assert.match(err, rowRe('mcp', 'UP', 'jl', 'jl server +1 of 3 tools'));
 
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1' }), {
@@ -105,8 +105,8 @@ test('a full call through start in each era: the tools exported, the call audite
     text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"HR-2"}', isError: false,
   });
   const refusals = [
-    ['delete_issue', { issue_key: 'SHOP-1' }, 'no rule allows delete_issue. Allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}'],
-    ['add_comment', { issue_key: 'HR-1', body: 'x' }, 'no rule allows add_comment with these arguments. Allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}'],
+    ['delete_issue', { issue_key: 'SHOP-1' }, 'no rule allows "delete_issue"; allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}'],
+    ['add_comment', { issue_key: 'HR-1', body: 'x' }, 'no rule allows "add_comment" with these arguments; allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}'],
   ];
   for (const [tool, args, reason] of refusals) {
     assert.deepEqual(await call(world, 'jm', tool, args), { text: `REFUSED (mcp jm): ${reason}`, isError: true });
@@ -115,7 +115,7 @@ test('a full call through start in each era: the tools exported, the call audite
     text: 'exit code: 0\n--- stdout ---\ncalled add_comment with {"issue_key":"SHOP-7","body":"ok"}', isError: false,
   });
   assert.deepEqual(await call(world, 'jm', 'get_issue', { issue_key: 'SHOP-1', other: 1 }), {
-    text: 'exit code: 1\n--- stderr ---\nthe tool get_issue declares no argument "other"; the call was not sent', isError: true,
+    text: 'exit code: 1\n--- stderr ---\nthe tool "get_issue" declares no argument "other"; the call was not sent', isError: true,
   });
   assert.deepEqual(await call(world, 'jm', 'get_issue', []), {
     text: 'REFUSED (mcp jm): arguments must be a JSON object', isError: true,
@@ -176,7 +176,7 @@ test('a remote server through start in each era: the token sent in a header only
         text: 'exit code: 0\n--- stdout ---\ncalled get_issue with {"issue_key":"SHOP-1"}', isError: false,
       });
       assert.deepEqual(await call(world, name, 'delete_issue', { issue_key: 'SHOP-1' }), {
-        text: `REFUSED (mcp ${name}): no rule allows delete_issue. Allowed: get_issue`, isError: true,
+        text: `REFUSED (mcp ${name}): no rule allows "delete_issue"; allowed: get_issue`, isError: true,
       });
       // The whole header value is hidden, the word Bearer with the token.
       assert.deepEqual(await call(world, name, 'get_issue', { issue_key: 'SHOP-1', standIn: { echoAuth: true } }), {
@@ -536,9 +536,9 @@ test('check: the kind word mcp, a tool and its arguments, from the rules alone',
   });
   const refused = await check(['mcp', 'jira', 'delete_issue']);
   assert.equal(refused.code, 1);
-  assert.match(refused.out, /^DENIED: no rule allows delete_issue\. Allowed: /);
+  assert.match(refused.out, /^DENIED: no rule allows "delete_issue"; allowed: /);
   assert.equal((await check(['mcp', 'jira', 'get_issue', 'not', 'json'])).out, 'DENIED: arguments must be a JSON object\n');
-  assert.equal((await check(['mcp', 'jira', 'get_issue', '{"cloudId":"c2"}'])).out, 'DENIED: the argument cloudId is fixed to "c1" for this target; leave it out\n');
+  assert.equal((await check(['mcp', 'jira', 'get_issue', '{"cloudId":"c2"}'])).out, 'DENIED: the argument "cloudId" is fixed to "c1" for this target; leave it out\n');
   assert.equal((await check(['mcp', 'nope', 'get_issue'])).err, 'unknown mcp target "nope"; known mcp targets: jira\n');
   const usage = await check(['mcp', 'jira']);
   assert.equal(usage.code, 2);
@@ -558,15 +558,15 @@ test('block through start and check: a blocked call is refused and never sent, a
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
   const dead = 'WARN mcp "jm": allow[1]: this rule never allows anything: block[0] refuses every call it matches\n';
-  assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'DENIED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
+  assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'DENIED: refused for this target by the rule block[0]: delete_issue\n', err: dead });
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":"SHOP-9"}']), {
-    code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+    code: 1, out: 'DENIED: refused for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
   });
   assert.equal((await check(['mcp', 'jm', 'get_issue'])).out, 'ALLOWED by rule: get_issue\n');
   // A number that JSON cannot hold, such as 1e999, reaches the session as null, which counts as matching: check judges the
   // arguments after the same JSON round trip, so it says what the session says.
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":1e999}']), {
-    code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
+    code: 1, out: 'DENIED: refused for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
   });
 
   const run = start(world);
@@ -574,22 +574,22 @@ test('block through start and check: a blocked call is refused and never sent, a
   assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'jm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] refuses every call it matches'));
   assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
-    text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,
+    text: 'REFUSED (mcp jm): refused for this target by the rule block[0]: delete_issue', isError: true,
   });
   assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: 'SHOP-9', body: 'x' }), {
-    text: 'REFUSED (mcp jm): blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
+    text: 'REFUSED (mcp jm): refused for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
   });
   assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: 'SHOP-7', body: 'ok' }), {
     text: 'exit code: 0\n--- stdout ---\ncalled add_comment with {"issue_key":"SHOP-7","body":"ok"}', isError: false,
   });
   assert.deepEqual(await call(world, 'jm', 'add_comment', { issue_key: Infinity, body: 'x' }), {
-    text: 'REFUSED (mcp jm): blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
+    text: 'REFUSED (mcp jm): refused for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}', isError: true,
   });
   assert.deepEqual(received(server.record, 'tools/call').map((entry) => entry.got.params.name), ['add_comment']);
   const tools = JSON.parse(sessionFile(world, 'mcp-tools.json'));
   assert.deepEqual(tools.tools.map((t) => t.tool), ['get_issue', 'add_comment']);
   const agent = sessionFile(world, 'AGENT.md');
-  assert.ok(agent.includes('- Allowed tools: get_issue; delete_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}\n- Blocked tools: delete_issue; add_comment {"issue_key":"SHOP-9"} (refused whatever is allowed, and never sent to a reviewer)\n'));
+  assert.ok(agent.includes('- Allowed tools: get_issue; delete_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}\n- Block rules: delete_issue; add_comment {"issue_key":"SHOP-9"} (a call that matches one is refused whatever is allowed, and is never sent to a reviewer)\n'));
   const listed = JSON.parse((await callTool('list_targets', {}, world.env)).text);
   assert.deepEqual(listed.targets[0].block, block);
   await waitFor(() => (run.proc.stdout.text.match(/DENIED/g) ?? []).length === 3, 10000, 'the blocked calls in the log');
@@ -682,7 +682,7 @@ test('doctor: a local server lists its tools and reports what is exported, never
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}jira {8}OK {16}3 tools listed, 2 exported; the credential is checked only by a call$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}the MCP server failed: the MCP server stopped \(exit 3\)$/m);
   assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {24}stderr: bad \[hidden\]$/m);
-  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {6}FAIL {14}the MCP server failed; its last lines are in the start terminal$/m);
+  assert.match(out, /^\d\d:\d\d:\d\d {2}mcp {3}broken {6}FAIL {14}the MCP server failed; its last lines are in the terminal of the session$/m);
   assert.ok(!proc.stdout.text.includes(SECRET));
   assert.deepEqual(received(server.record, 'tools/call'), []);
 });

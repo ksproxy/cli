@@ -247,7 +247,7 @@ const CASES = [
       name: 'lab', kubeconfig: w.kubeconfig, proxyPort: (await freePorts(1))[0], allow: ['get ...'],
     }],
     up: [],
-    shows: ['token rejected by the cluster'],
+    shows: ['the cluster refused the token'],
   },
   {
     // A cluster that does not answer: the WARN row names the log of the proxy. The third state, "proxy is not
@@ -258,7 +258,7 @@ const CASES = [
       name: 'lab', kubeconfig: w.kubeconfig, proxyPort: (await freePorts(1))[0], allow: ['get ...'],
     }],
     up: [],
-    shows: ['cluster did not answer, see kube-lab.log'],
+    shows: ['the cluster does not answer; see "kube-lab.log"'],
   },
   {
     kind: 'local',
@@ -592,7 +592,7 @@ const CASES = [
         allow: ['topics --create --topic *'],
       }];
     },
-    shows: ['kafka-consumer-groups was not found: calls that need it are refused'],
+    shows: ['the client kafka-consumer-groups was not found; calls that need it are refused'],
     opening: ['kfk', 'kfw'],
   },
   {
@@ -622,12 +622,12 @@ const CASES = [
       }];
     },
     shows: [
-      'allow[2]: the MCP server does not list the tool missing_tool',
-      'allow[1]: the tool add_comment declares no argument nothere',
-      'tool twice is not exported: the MCP server lists it more than once',
-      'tool bad is not exported: its input schema does not have type "object" at the top',
-      'block[1]: the MCP server does not list the tool x',
-      'block[2]: the tool get_issue declares no argument gone',
+      'allow[2]: the MCP server does not list the tool "missing_tool"',
+      'allow[1]: the tool "add_comment" declares no argument "nothere"',
+      'tool "twice" is not exported: the MCP server lists it more than once',
+      'tool "bad" is not exported: its input schema does not have type "object" at the top',
+      'block[1]: the MCP server does not list the tool "x"',
+      'block[2]: the tool "get_issue" declares no argument "gone"',
     ],
     opening: ['tools'],
   },

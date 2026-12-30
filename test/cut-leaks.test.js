@@ -15,8 +15,8 @@ import { tempDir } from './temp.js';
 const KIB = 1024;
 const VISIBLE = 256 * KIB;
 const READ = VISIBLE + 8 * 4096;
-const AT_LIMIT = '[stdout cut at 256 KiB: the rest was left out]';
-const END_LEFT_OUT = '[stdout cut: the stream did not end on its own, so its end was left out]';
+const AT_LIMIT = '[stdout cut at 256 KiB: the rest is not shown]';
+const END_LEFT_OUT = '[stdout cut: the stream did not stop on its own, so its end is cut too]';
 const SECRET = 'pw-Hq7L2xVm9Kd4Rs8T';
 
 const root = fs.realpathSync(tempDir('ks-leak-', os.tmpdir()));
@@ -135,7 +135,7 @@ test('a whole secret at the end of a stream is hidden, also when its end is the 
 
 test('a stream that did not end on its own is cut after the last newline at least 1 KiB before its end', async () => {
   for (const cut of [timedOut, broken, truncated]) {
-    const first = cut === timedOut ? 'timed out after 30s' : `exit code: ${cut === broken ? 1 : 0}`;
+    const first = cut === timedOut ? 'timed out after 30 seconds' : `exit code: ${cut === broken ? 1 : 0}`;
     // 1024 bytes after the newline: the line before it is shown. One byte fewer: it is not.
     assert.equal(await ask(cut(`one\ntwo\n${'z'.repeat(1024)}`)), `${first}\n${END_LEFT_OUT}\n--- stdout ---\none\ntwo`);
     assert.equal(await ask(cut(`one\ntwo\n${'z'.repeat(1023)}`)), `${first}\n${END_LEFT_OUT}\n--- stdout ---\none`);
@@ -145,12 +145,12 @@ test('a stream that did not end on its own is cut after the last newline at leas
     assert.equal(await ask(cut('short')), `${first}\n${END_LEFT_OUT}`);
   }
   // A stream with no output has no line: nothing was left out. A reader that stopped before any output still has one.
-  assert.equal(await ask(timedOut('')), 'timed out after 30s');
+  assert.equal(await ask(timedOut('')), 'timed out after 30 seconds');
   assert.equal(await ask(broken('')), 'exit code: 1');
   assert.equal(await ask(truncated('')), `exit code: 0\n${END_LEFT_OUT}`);
   // The newline is found in bytes: a character of three bytes counts as three.
-  assert.equal(await ask(timedOut(`one\n${'€'.repeat(342)}`)), `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\none`);
-  assert.equal(await ask(timedOut(`one\n${'€'.repeat(341)}`)), `timed out after 30s\n${END_LEFT_OUT}`);
+  assert.equal(await ask(timedOut(`one\n${'€'.repeat(342)}`)), `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\none`);
+  assert.equal(await ask(timedOut(`one\n${'€'.repeat(341)}`)), `timed out after 30 seconds\n${END_LEFT_OUT}`);
 });
 
 test('a secret that the end of a stream cut shows no piece, wherever the cut falls and whatever comes before', async () => {
@@ -181,7 +181,7 @@ test('where a stream that did not end on its own is cut does not depend on the l
     }
     assert.equal(answers[0], answers[1], `${pad}`);
     assert.equal(answers[0], answers[2], `${pad}`);
-    assert.equal(answers[0], `timed out after 30s\n${END_LEFT_OUT}${pad >= 1016 ? '\n--- stdout ---\na line' : ''}`, `${pad}`);
+    assert.equal(answers[0], `timed out after 30 seconds\n${END_LEFT_OUT}${pad >= 1016 ? '\n--- stdout ---\na line' : ''}`, `${pad}`);
   }
 });
 
@@ -191,15 +191,15 @@ test('what is left out is 1 KiB for hidden texts of up to 128 characters, then 8
   for (const [length, kib] of [[1, 1], [128, 1], [129, 8], [600, 8], [1024, 8], [1025, 16], [3000, 24]]) {
     const secret = `k${'Q'.repeat(length - 1)}`;
     const shown = await ask(timedOut(`a line\n${'z'.repeat(kib * KIB)}`), { TOK: secret });
-    assert.equal(shown, `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\na line`, `${length}`);
+    assert.equal(shown, `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\na line`, `${length}`);
     const none = await ask(timedOut(`a line\n${'z'.repeat(kib * KIB - 1)}`), { TOK: secret });
-    assert.equal(none, `timed out after 30s\n${END_LEFT_OUT}`, `${length}`);
+    assert.equal(none, `timed out after 30 seconds\n${END_LEFT_OUT}`, `${length}`);
   }
   // The forms that a kind gives count too.
   leaky.hiddenForms = () => ['f'.repeat(200)];
   try {
-    assert.equal(await ask(timedOut(`a line\n${'z'.repeat(8191)}`)), `timed out after 30s\n${END_LEFT_OUT}`);
-    assert.equal(await ask(timedOut(`a line\n${'z'.repeat(8192)}`)), `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\na line`);
+    assert.equal(await ask(timedOut(`a line\n${'z'.repeat(8191)}`)), `timed out after 30 seconds\n${END_LEFT_OUT}`);
+    assert.equal(await ask(timedOut(`a line\n${'z'.repeat(8192)}`)), `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\na line`);
   } finally {
     delete leaky.hiddenForms;
   }
@@ -210,7 +210,7 @@ test('a cut piece of a secret that holds shorter hidden texts, which hiding make
   // 8 bytes: 442 bytes once hidden, more than the piece itself, and less than the 1 KiB that is left out.
   const long = 'ab'.repeat(50);
   const text = await ask(timedOut(`a line\n${'z'.repeat(1024 - 442)}${long.slice(0, 99)}`), { LONG: long, ONE: 'b' });
-  assert.equal(text, `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\na line`);
+  assert.equal(text, `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\na line`);
 });
 
 test('a private key that the end of a stream cut shows none of its lines', async () => {
@@ -230,7 +230,7 @@ test('a private key that the end of a stream cut shows none of its lines', async
   }
   // Whole, it is hidden, in a stream that ended and in one that did not.
   assert.equal(await ask(ended(`key:\n${KEY}\n`), { KEY }), 'exit code: 0\n--- stdout ---\nkey:\n[hidden]');
-  assert.equal(await ask(timedOut(`key:\n${KEY}\nmore\n${'z'.repeat(8192)}`), { KEY }), `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\nkey:\n[hidden]\nmore`);
+  assert.equal(await ask(timedOut(`key:\n${KEY}\nmore\n${'z'.repeat(8192)}`), { KEY }), `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\nkey:\n[hidden]\nmore`);
 });
 
 test('a stream longer than the visible limit once cleaned looks the same whether or not the read limit stopped it', async () => {
@@ -281,11 +281,11 @@ test('the read limit grows with what is left out, so a long hidden text of the t
 });
 
 test('the text of a kind about why a call stopped, marked ownStderr, is shown whole beside a stream that lost its end', async () => {
-  const note = 'the reply was cut off\n';
+  const note = 'the answer was cut off\n';
   const marked = await ask(() => ({
     exitCode: 1, stdout: `one\n${'z'.repeat(1024)}`, stderr: note, cutOff: true, ownStderr: true,
   }));
-  assert.equal(marked, `exit code: 1\n${END_LEFT_OUT}\n--- stdout ---\none\n--- stderr ---\nthe reply was cut off`);
+  assert.equal(marked, `exit code: 1\n${END_LEFT_OUT}\n--- stdout ---\none\n--- stderr ---\nthe answer was cut off`);
   // Without the mark, stderr is a stream of the service as stdout is, and loses its end.
   const plain = await ask(() => ({
     exitCode: 1, stdout: `one\n${'z'.repeat(1024)}`, stderr: note, cutOff: true,
@@ -308,8 +308,8 @@ test('a long stream that did not end on its own shows the visible limit, whereve
   // The same for a stream that the time limit ended: with the visible limit, 4 KiB for a path and the 1 KiB that is
   // left out, its first bytes are shown; with one byte fewer, the newline rule.
   const flat = 'x'.repeat(VISIBLE + 4096 + 1024);
-  assert.equal(await ask(timedOut(`one\n${flat.slice(4)}`)), `timed out after 30s\n${AT_LIMIT}\n--- stdout ---\none\n${'x'.repeat(VISIBLE - 4)}`);
-  assert.equal(await ask(timedOut(`one\n${flat.slice(5)}`)), `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\none`);
+  assert.equal(await ask(timedOut(`one\n${flat.slice(4)}`)), `timed out after 30 seconds\n${AT_LIMIT}\n--- stdout ---\none\n${'x'.repeat(VISIBLE - 4)}`);
+  assert.equal(await ask(timedOut(`one\n${flat.slice(5)}`)), `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\none`);
 });
 
 test('a path of the session that crosses the visible limit is not shown in part, and a guess there is not dropped', async () => {
@@ -354,7 +354,7 @@ test('a hidden text that is a piece of the word hidden does not make the text gr
   assert.equal(await ask(ended('a[a'), secrets), 'exit code: 0\n--- stdout ---\n[hidden][hidden][hidden]');
   // 15 bytes, the x, and 126 times [hidden]: 1 KiB, all of it left out.
   const text = await ask(timedOut(`a line\n${'z'.repeat(15)}${long.slice(0, 127)}`), secrets);
-  assert.equal(text, `timed out after 30s\n${END_LEFT_OUT}\n--- stdout ---\n[hidden] line`);
+  assert.equal(text, `timed out after 30 seconds\n${END_LEFT_OUT}\n--- stdout ---\n[hidden] line`);
 });
 
 test('a stream that the read limit stopped, from which hiding took almost all of the margin, shows no piece of a secret', async () => {
@@ -374,9 +374,9 @@ test('a stream that the read limit stopped, from which hiding took almost all of
 test('halving an answer keeps the line of a cut stream and adds how much it shows', async () => {
   // Control characters take 6 bytes each in the JSON line of the answer, which then keeps half of each stream.
   const ctl = '\u0001';
-  assert.equal(partsOf(await ask(ended(ctl.repeat(VISIBLE + 5)))).head[1], '[stdout cut at 256 KiB: the rest was left out; showing 128 KiB]');
+  assert.equal(partsOf(await ask(ended(ctl.repeat(VISIBLE + 5)))).head[1], '[stdout cut at 256 KiB: the rest is not shown; showing 128 KiB]');
   const short = await ask(timedOut(`${ctl.repeat(200 * KIB)}\n${'z'.repeat(1024)}`));
-  assert.equal(partsOf(short).head[1], '[stdout cut: the stream did not end on its own, so its end was left out; showing 128 KiB]');
+  assert.equal(partsOf(short).head[1], '[stdout cut: the stream did not stop on its own, so its end is cut too; showing 128 KiB]');
   assert.equal(partsOf(short).stdout, ctl.repeat(128 * KIB));
   // A stream that is whole within the visible limit says how much of it the smaller answer shows.
   const whole = await ask(ended(ctl.repeat(200 * KIB)));
@@ -385,7 +385,7 @@ test('halving an answer keeps the line of a cut stream and adds how much it show
   // A stream a little over half the limit, beside one that fills the answer: its sizes are in bytes, as they would look
   // the same in KiB.
   const two = await ask(() => ({ exitCode: 0, stdout: ctl.repeat(128 * KIB + 100), stderr: 'e'.repeat(VISIBLE) }));
-  assert.deepEqual(two.split('\n').slice(1, 3), ['[stdout cut: showing 131072 B of 131172 B]', '[stderr cut: showing 128 KiB of 256 KiB]']);
+  assert.deepEqual(two.split('\n').slice(1, 3), ['[stdout cut: showing 131072 bytes of 131172 bytes]', '[stderr cut: showing 128 KiB of 256 KiB]']);
 });
 
 test('both streams of a call that did not end on its own lose their end, each with its own line', async () => {
@@ -393,7 +393,7 @@ test('both streams of a call that did not end on its own lose their end, each wi
     exitCode: null, timedOut: true, stdout: `out\n${'o'.repeat(1024)}`, stderr: `err\n${'e'.repeat(1024)}`,
   }));
   assert.equal(text, [
-    'timed out after 30s', END_LEFT_OUT, END_LEFT_OUT.replace('stdout', 'stderr'), '--- stdout ---', 'out', '--- stderr ---', 'err',
+    'timed out after 30 seconds', END_LEFT_OUT, END_LEFT_OUT.replace('stdout', 'stderr'), '--- stdout ---', 'out', '--- stderr ---', 'err',
   ].join('\n'));
   // The stream beside one that the read limit stopped was cut with it: its program was stopped.
   const beside = await ask(({ maxBytes }) => ({

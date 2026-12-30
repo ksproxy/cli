@@ -6,7 +6,7 @@ import { TOO_SLOW_SHORT } from '../src/rules/allowlist.js';
 // takes that answer as the one it expects: a test that expects another answer still fails when the machine stays that
 // busy.
 const TRIES = 5;
-const SLOW_BLOCK = /took longer than 100 ms on (?:this command|the argument .+), so it counts as matching/;
+const SLOW_BLOCK = /(?:took longer than 100 ms|timed out after 100 milliseconds) on (?:this command|the argument .+), so it counts as matching/;
 
 export function tooSlow(decision) {
   if (decision === null || typeof decision !== 'object') return false;

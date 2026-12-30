@@ -14,7 +14,7 @@ import {
 const DIALECTS = ['postgres', 'mysql', 'sqlite'];
 const SHORT = 'number touches a word';
 const QUOTE = { postgres: '"..."', mysql: 'backticks', sqlite: '"...", backticks or [...]' };
-const reason = (shown, dialect) => `a number that touches a word is not allowed (${shown}): write a space after the number, or, when it is a name, quote it with ${QUOTE[dialect]}`;
+const reason = (shown, dialect) => `a number that touches a word is refused: "${shown}"; write a space after the number, or, when it is a name, quote it with ${QUOTE[dialect]}`;
 
 // What the reader refuses a text with, or null when it reads it.
 function refusal(text, dialect, read = readStatement) {
@@ -93,7 +93,7 @@ test('each text in which a server ends a number and reads a keyword is refused, 
       if (readings[dialect] === 'N') plain[dialect].add(text);
     }
     // sqlite reads no "@", and no server of its dialect reads a keyword in any of these.
-    assert.equal(refusal(text, 'sqlite')?.short, text.includes('@') ? 'character not allowed' : SHORT, `sqlite: ${text}`);
+    assert.equal(refusal(text, 'sqlite')?.short, text.includes('@') ? 'character refused' : SHORT, `sqlite: ${text}`);
     // A space after the number is enough, but for .0x1 and the like, which is .0 and a name for PostgreSQL before 15.
     const spaced = text.replace(new RegExp(`${keyword} x$`), ` ${keyword} x`);
     assert.equal(refusal(spaced, 'mysql')?.short, /\.0[xbo]/i.test(text) ? SHORT : undefined, spaced);
@@ -362,7 +362,7 @@ test('a statement of the longest length is read in one pass, whatever its number
     for (const dialect of DIALECTS) {
       for (const end of ['', 'into']) {
         const found = refusal(fill(piece, end), dialect);
-        assert.ok(found === null || [SHORT, 'character not allowed'].includes(found.short), `${dialect}: ${piece}...${end}: ${found}`);
+        assert.ok(found === null || [SHORT, 'character refused'].includes(found.short), `${dialect}: ${piece}...${end}: ${found}`);
       }
     }
   }

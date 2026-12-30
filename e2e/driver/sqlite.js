@@ -252,8 +252,8 @@ export async function sqliteScenario({ checks, agent, session }) {
   // sqlite3 on app1 runs on after the limit (docs/TUNNELS.md, "What this does not do"); -readonly keeps the file as it is.
   const slow = await query('sq-tunnel', LONG_COUNT, { timeout_seconds: LIMIT_SECONDS });
   checks.check(
-    `the answer says "timed out after ${LIMIT_SECONDS}s" on its first line, and shows no standard error`,
-    slow.isError && slow.text.split('\n')[0] === `timed out after ${LIMIT_SECONDS}s` && !slow.text.includes('--- stderr ---'),
+    `the answer says "timed out after ${LIMIT_SECONDS} seconds" on its first line, and shows no standard error`,
+    slow.isError && slow.text.split('\n')[0] === `timed out after ${LIMIT_SECONDS} seconds` && !slow.text.includes('--- stderr ---'),
     clip(slow.text),
   );
   await allowed('sq-tunnel', 'select count(*) from orders', (out) => out === String(orders.size), 'sq-tunnel answers again after that run');

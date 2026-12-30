@@ -518,7 +518,7 @@ test('two starts that find the same dead listen.json: only one claim is made, th
     rename(file, aside);
     fs.writeFileSync(file, other, { flag: 'wx' });
     throw failure('ENOENT', 'no such file or directory');
-  }, () => listen(env)), { message: `cannot write ${file}: EEXIST: file already exists, open '${file}'` });
+  }, () => listen(env)), { message: `could not write "${file}": EEXIST: file already exists, open '${file}'` });
   assert.equal(fs.readFileSync(file, 'utf8'), other);
   fs.rmSync(aside);
 
@@ -537,7 +537,7 @@ test('two starts that find the same dead listen.json: only one claim is made, th
   fs.writeFileSync(file, other);
   await assert.rejects(withRenameOf(file, () => {
     throw failure('EACCES', 'permission denied');
-  }, () => listen(env)), { message: `cannot write ${file}: EACCES: permission denied, rename` });
+  }, () => listen(env)), { message: `could not write "${file}": EACCES: permission denied, rename` });
   assert.deepEqual(names(), ['listen.json']);
   assert.equal(fs.readFileSync(file, 'utf8'), other);
 });
@@ -567,7 +567,7 @@ test('the close removes listen.json only while it names this process, and a late
   listeners.push(third);
   const port = Number(third.bound[0].split(':')[1]);
   const answer = await send(port, jsonHeaders(token), PING);
-  assert.deepEqual([answer.status, answer.body], [401, 'the token file cannot be read'], 'the token file is gone with the folder');
+  assert.deepEqual([answer.status, answer.body], [401, 'the token file could not be read'], 'the token file is gone with the folder');
   await third.close();
   assert.equal(fs.readFileSync(path.dirname(file), 'utf8'), 'a file in the way');
 });

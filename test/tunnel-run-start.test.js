@@ -64,7 +64,7 @@ test('a kind with tunnelRuns takes a route: the target is the same as without it
   assert.equal(JSON.stringify(withRoute).includes('bastion1'), false);
   // A broken route is refused as on any kind that takes one.
   assert.throws(() => validateInventory({ tvr: [{ ...B, tunnel: 'x' }] }), { message: 'tvr "b": tunnel: must be an object with "host" and optional "jumps"' });
-  assert.throws(() => validateInventory({ tvr: [{ ...B, tunnel: { host: 'bastion1', jumps: ['ssh h;id'] } }] }), /tunnel\.jumps\[0\]: .*is not allowed/);
+  assert.throws(() => validateInventory({ tvr: [{ ...B, tunnel: { host: 'bastion1', jumps: ['ssh h;id'] } }] }), /tunnel\.jumps\[0\]: .*is refused/);
   // Without tunnelRuns and tunnelTo, the same kind cannot use one.
   const bare = { ...runKind };
   delete bare.tunnelRuns;

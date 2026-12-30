@@ -390,12 +390,12 @@ test('no session gives the NO_SESSION answer', async () => {
   ]) {
     const r = await callTool(name, args, e);
     assert.equal(r.isError, true);
-    assert.ok(r.text.includes('No active session'));
+    assert.ok(r.text.includes('no session is running'));
     assert.ok(r.text.includes('ksproxy start'));
   }
   const l = await callTool('list_targets', {}, e);
   assert.equal(l.isError, false);
-  assert.ok(l.text.includes('No active session'));
+  assert.ok(l.text.includes('no session is running'));
 });
 
 test('a session with a dead pid is no session', async () => {
@@ -405,7 +405,7 @@ test('a session with a dead pid is no session', async () => {
   writeSession(path.join(dir, 'session'), { ...session, pid });
   const r = await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, { ...env, KSPROXY_STATE_DIR: dir });
   assert.equal(r.isError, true);
-  assert.ok(r.text.includes('No active session'));
+  assert.ok(r.text.includes('no session is running'));
 });
 
 test('an unknown tool', async () => {
@@ -531,7 +531,7 @@ test('a refused call is logged with event, kind and a short reason, and the agen
   const ssh = await callTool('ssh_exec', { server: 'web1', command: 'id' }, env);
   assert.equal(ssh.text, 'REFUSED (ssh web1): not on the allowlist for this target. Allowed: uptime; cat *; fail; slow');
   const kube = await callTool('kubectl', { cluster: 'lab', args: ['get', 'secrets', '-A'] }, env);
-  assert.equal(kube.text, 'REFUSED (kube lab): a secret resource is not allowed here: no rule of this target names it');
+  assert.equal(kube.text, 'REFUSED (kube lab): a secret resource is refused here: no rule of this target names it');
   const [a, b] = auditLines().slice(before);
   assert.equal(a.event, 'call');
   assert.equal(a.kind, 'ssh');
@@ -540,7 +540,7 @@ test('a refused call is logged with event, kind and a short reason, and the agen
   assert.equal(b.event, 'call');
   assert.equal(b.kind, 'kube');
   assert.equal(b.short, 'secret resource');
-  assert.equal(b.reason, 'a secret resource is not allowed here: no rule of this target names it');
+  assert.equal(b.reason, 'a secret resource is refused here: no rule of this target names it');
 });
 
 test('invalid arguments and unknown targets get their own short reasons', async () => {
@@ -564,8 +564,8 @@ test('decideSsh and decideKube pass the short reason through', () => {
   assert.equal(decideSsh(web, 5).short, 'invalid command');
   assert.equal(decideSsh(web, 'a'.repeat(5000)).short, 'command too long');
   assert.equal(decideSsh(web, '  ').short, 'empty command');
-  assert.equal(decideSsh(web, 'uptime; id').short, 'character ";" not allowed');
-  assert.equal(decideSsh(web, 'uptime \u202e').short, 'character U+202E not allowed');
+  assert.equal(decideSsh(web, 'uptime; id').short, 'character ";" refused');
+  assert.equal(decideSsh(web, 'uptime \u202e').short, 'character U+202E refused');
   assert.equal(decideSsh(web, '-x').short, 'starts with "-"');
   assert.equal(decideSsh(open, 'ls\u0000').short, 'control character');
   assert.equal(decideSsh(open, '-x').short, 'starts with "-"');
@@ -574,7 +574,7 @@ test('decideSsh and decideKube pass the short reason through', () => {
   assert.equal(decideKube(kube, ['get', 'secrets']).short, 'secret resource');
   assert.equal(decideKube(kube, ['delete', 'pod', 'x']).short, 'not on allowlist');
   assert.equal(decideKube({ ...kube, allow: [] }, ['get', 'pods']).short, 'allowlist is empty');
-  assert.equal(decideKube(kube, ['exec', 'x']).short, 'verb "exec" unavailable');
+  assert.equal(decideKube(kube, ['exec', 'x']).short, 'verb "exec" refused');
   assert.equal(decideSsh(web, 'uptime').allowed, true);
 });
 

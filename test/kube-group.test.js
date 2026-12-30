@@ -138,7 +138,7 @@ test('a proxy that a killed screen left is found by its pid file and stopped by 
 
   const next = launch(world, { all: true });
   await ready(next);
-  assert.match(next.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\n/m);
+  assert.match(next.proc.stderr.text, /^closed 1 proxy process left by an earlier session\n/m);
   await waitFor(() => !alive(pid), 10000, 'the leftover proxy to be gone');
   const fresh = JSON.parse(fs.readFileSync(pidFile(world), 'utf8')).pid;
   assert.notEqual(fresh, pid);
@@ -269,7 +269,7 @@ test('a Ctrl-C at the terminal while the proxy starts ends it at once, with the 
   assert.deepEqual(run.end, { code: 0, signal: null });
   assert.equal(run.out, '');
   assert.deepEqual(untimed(withoutOldFields(run.err)), [
-    'kube  lab         SKIPPED           kubectl proxy did not start; see kube-lab.log',
+    'kube  lab         SKIPPED           kubectl proxy did not start; see "kube-lab.log"',
     ...CLOSED_LINES,
   ]);
   await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
@@ -348,7 +348,7 @@ test('a stop of a start in the screen while the proxy starts ends it at once: a 
   await waitFor(() => run.out.includes('exit 0\n'), 20000, `the start to end: ${run.err}`);
   // The SIGINT of the stop, at once: the close, after the wait, would have sent SIGTERM.
   assert.equal(fs.readFileSync(signals, 'utf8'), 'started\nSIGINT\n');
-  assert.match(run.err, /kube +lab +SKIPPED +kubectl proxy did not start; see kube-lab\.log/);
+  assert.match(run.err, /kube +lab +SKIPPED +kubectl proxy did not start; see "kube-lab\.log"/);
   await waitFor(() => !alive(pid), 10000, 'the proxy to be gone');
   assert.equal(fs.existsSync(pidFile(world)), false);
   assert.deepEqual(await run.exited, { code: 0, signal: null });

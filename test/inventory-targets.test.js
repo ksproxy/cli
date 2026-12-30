@@ -145,7 +145,7 @@ const UNDER = (...keys) => `inventory: ${LEFT(...keys)}`;
 const BOTH = (...keys) => `inventory: ${TWO_PLACES(...keys)}`;
 const SETTING = (key) => (key === 'portforwards'
   ? 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level'
-  : `inventory: "${key}" is in "targets", but it is a setting of the whole file; move it to the top level`);
+  : `inventory: "${key}" is in "targets", but it is a field of the whole file; move it to the top level`);
 const NO_OBJECT = 'inventory: targets: must be an object';
 
 test('every refusal about "targets", word for word', () => {

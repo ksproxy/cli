@@ -1,5 +1,6 @@
 import net from 'node:net';
 import tls from 'node:tls';
+import { sayText } from '../../texts/say.js';
 
 // The resp engine: the Redis protocol spoken directly over TCP or TLS. It writes one command as an array of bulk
 // strings, reads the server's reply with a strict incremental reader, and prints the reply as the usual client does.
@@ -30,7 +31,7 @@ const TLS_FAILED = 'the server could not be reached over TLS, or its certificate
 const CONNECTION_FAILED = 'the connection to the server failed\n';
 const CLOSED_EARLY = 'the server closed the connection before it answered\n';
 const AUTH_FAILED = 'the server did not accept the credentials\n';
-const OVER_LIMIT = 'the reply is larger than the output limit';
+const OVER_LIMIT = sayText('rsnRespOverLimit');
 
 // A reply the reader refuses. overflow is true when the reply passed the size limit.
 export class ReplyError extends Error {
@@ -137,7 +138,7 @@ export class ReplyReader {
     const type = this.data[this.start];
     if (!LINE_TYPES.includes(type) && !BLOB_TYPES.includes(type) && AGGREGATES[type] === undefined) {
       const hex = type.toString(16).padStart(2, '0');
-      refuse(`the reply has an unknown type byte 0x${hex}`);
+      refuse(sayText('rsnRespType', { hex }));
     }
     const lineEnd = this.data.subarray(0, this.end).indexOf(CRLF, Math.max(this.start + 1, this.scanFrom));
     const header = !LINE_TYPES.includes(type);
@@ -184,7 +185,7 @@ export class ReplyReader {
     const elements = kind === 'map' ? count * 2 : count;
     if (!this.fits(body + elements * 3)) throw new ReplyError(OVER_LIMIT, true);
     if (elements === 0) return { type: kind, items: [] };
-    if (this.stack.length >= this.maxDepth) refuse(`the reply is nested deeper than ${this.maxDepth} levels`);
+    if (this.stack.length >= this.maxDepth) refuse(sayText('rsnRespDeep', { n: this.maxDepth }));
     this.stack.push({ type: kind, remaining: elements, items: [] });
     return OPENED;
   }
@@ -402,8 +403,8 @@ export function exchange({
         for (let value = reader.read(); value !== null; value = reader.read()) values.push(value);
       } catch (err) {
         finish(err.overflow
-          ? { ...failure(`${OVER_LIMIT} and was cut off\n`), truncated: true, ownStderr: true }
-          : failure(`the reply could not be read: ${err.message}\n`));
+          ? { ...failure(`${sayText('rsnRespOverLimitCut')}\n`), truncated: true, ownStderr: true }
+          : failure(`${sayText('rsnRespUnread', { why: err.message })}\n`));
         return;
       }
       for (const value of values) {

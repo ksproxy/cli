@@ -27,7 +27,7 @@ const target = (extra = {}) => ({
 });
 const decideOnce = (args, extra = {}) => kubernetesKind.decide(target(extra), args);
 const decide = (args, extra = {}) => steady(() => decideOnce(args, extra));
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
 };
@@ -83,7 +83,7 @@ test('block is tried after the shape of the arguments and before the gate and th
     isBlocked(decide(words(command), wide), blockedText(0, 'regex(.*)'));
   }
   // The gate text without the block list, for the same commands.
-  assert.equal(decide(words('config view'), { allow: 'any' }).short, 'verb "config" unavailable');
+  assert.equal(decide(words('config view'), { allow: 'any' }).short, 'verb "config" refused');
 });
 
 test('only narrower (a): no block, a missing block and [] decide the same, for every command of the table', () => {
@@ -131,7 +131,7 @@ test('only narrower (b): with block, a command is refused with the block text, o
           assert.equal(got.short, 'blocked');
           assert.equal(got.unmatched, undefined);
           assert.equal(got.argv, undefined);
-          assert.match(got.reason, /^blocked for this target by the rule block\[\d+\]: /);
+          assert.match(got.reason, /^refused for this target by the rule block\[\d+\]: /);
         } else {
           sameCount += 1;
           assert.deepEqual(got, base, JSON.stringify([extra, block, args]));
@@ -153,10 +153,10 @@ test('block opens nothing: a command that no rule allows is not allowed by a blo
 test('a slow regex block rule counts as matching, with the text that says why; a long command is blocked by a regex rule', () => {
   const slowArgs = ['get', 'a'.repeat(60) + 'y'];
   const slow = decideOnce(slowArgs, { allow: 'any', block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide(['get', 'pods'], { allow: 'any', block: [SLOW] }).allowed, true);
   const long = decide(['get', 'x'.repeat(1200)], { allow: 'any', block: ['regex(delete .*)'] });
-  isBlocked(long, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(delete .*) counts as matching');
+  isBlocked(long, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(delete .*)" counts as matching');
   assert.equal(decide(['get', 'x'.repeat(1200)], { allow: 'any', block: ['delete ...'] }).allowed, true);
 });
 
@@ -367,15 +367,15 @@ test('the proxy of a cluster is started with the lock that its block list leaves
 
 test('the agent notes: one line after the allowed line for a target with a block list, none without', () => {
   const plain = kubernetesKind.agentSection(target());
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(kubernetesKind.agentSection(target({ block: [] })), plain);
   assert.equal(kubernetesKind.agentSection({ ...target(), block: undefined }), plain);
   const notes = kubernetesKind.agentSection(target({ block: ['get secrets ...', 'regex(.*kube-system.*)'] }));
   const lines = notes.split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: get secrets ...; regex(.*kube-system.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.equal(lines.filter((line) => line.includes('Blocked commands')).length, 1);
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: get secrets ...; regex(.*kube-system.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.equal(lines.filter((line) => line.includes('Block rules')).length, 1);
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
 });
 
 test('the record carries block only when it is not empty, so the session and list_targets of a target without it are unchanged', () => {
@@ -386,7 +386,7 @@ test('the record carries block only when it is not empty, so the session and lis
   assert.deepEqual(record({ block: ['delete ...'] }).block, ['delete ...']);
   assert.deepEqual(Object.keys(record({ block: ['delete ...'] })), ['kind', 'name', 'description', 'allow', 'block', 'proxyPort', 'manifestRoots', 'tunnel', 'state']);
   const text = agentMdText({ targets: [{ ...record({ block: ['delete ...'] }), state: 'up' }] });
-  assert.ok(text.includes('- Blocked commands: delete ...'));
+  assert.ok(text.includes('- Block rules: delete ...'));
 });
 
 test('the check of a call (forCheck) and the fields of a decision: the block list stays on the target', () => {
@@ -405,7 +405,7 @@ const textOf = (n, what) => `block[${n}]: ${what}`;
 const KUBECTL = (n) => textOf(n, 'this rule starts with "kubectl", but the words of a call start with the verb, so it can match only a call whose first argument starts with "kubectl"; the gate refuses an unknown verb unless a rule of allow writes it. Write the verb first, for example delete ...');
 const CAPITAL = (n) => textOf(n, 'the first word of this rule has a capital letter, but the verbs of kubectl are in small letters, so it can match only a call whose verb has one; the gate refuses an unknown verb unless a rule of allow writes it. Write the verb in small letters, for example delete ...');
 const FLAG = (n) => textOf(n, 'the first word of this rule starts with "-", but the verb must come first, so it can match only a call that starts with a flag, and the gate always refuses such a call. Write the verb first, for example get ... -n shop');
-const CONTROL = (n) => textOf(n, 'this pattern needs a control character or a line break, but a call with one in an argument is refused before the block list, so it matches nothing');
+const CONTROL = (n) => textOf(n, 'this pattern needs a control character or a line break, but a call with one in an argument is refused before the block rules, so it matches nothing');
 
 test('a block rule that can only match a call the gate refuses gets a warning: kubectl first, a capital verb, a flag first, a control character', () => {
   const only = (rule) => warn({ allow: ['get ...'], block: [rule] });

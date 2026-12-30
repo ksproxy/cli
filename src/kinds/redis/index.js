@@ -183,7 +183,7 @@ export default withUri({
     };
   },
   downMessage() {
-    return 'the call service is not answering';
+    return sayText('callsNotAnswered');
   },
   backMessage: 'the call service is back',
   // The warnings of start and check: those of every rule, and a rule that names a command of the transport list, which
@@ -259,7 +259,7 @@ export default withUri({
       '',
       `- Tool: \`redis_command\` with \`target: "${target.name}"\`. Give one command as plain words, for example \`GET user:42\`. The user fixed the server, the database and the credential.`,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
     ];
     const named = target.allow !== 'any';
     if (named) {
@@ -269,9 +269,9 @@ export default withUri({
       named
         ? '- A word may hold letters, digits and `_ @ % + = : , . / - * ? [ ] { } ! ~ ^ $ # & ( ) < > |`; a value with a space cannot be sent. A word that a rule names as it is written may hold other characters too, but no control character; a word rule cannot write a space character other than the space (U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF), so only a regex rule can name a word that holds one.'
         : '- A word may hold letters, digits and `_ @ % + = : , . / - * ? [ ] { } ! ~ ^ $ # & ( ) < > |`; a value with a space, a quote or a backslash cannot be sent.',
-      `- ${named ? 'Refused unless a rule names the word (the command name, the subcommand too for CONFIG, ACL, CLIENT and CLUSTER, BLOCK too for XREAD, the argument too for CONFIG GET); `*`, `...` and a part of a regex that does not write the word name nothing' : 'Refused on this target'}: scripts and functions (EVAL, FCALL, FUNCTION, SCRIPT, TFCALL, TFUNCTION), MODULE, DEBUG, commands that change the whole server (FLUSHALL, FLUSHDB, SHUTDOWN, SAVE, RESTORE, replication), commands that block or never return (MONITOR, SUBSCRIBE, blocking pops, XREAD with BLOCK, WAIT), connection commands (AUTH, HELLO, SELECT, MULTI and the like), CONFIG, ACL, CLIENT and CLUSTER except their read-only forms, and CONFIG GET with a pattern (\`*\`, \`?\`, \`[\`) or with a name that holds \`pass\`, \`auth\` or \`masteruser\`, because those return credentials.`,
-      '- Never allowed, whatever the rules say: SYNC, PSYNC, CLIENT REPLY OFF and SKIP, and REPLCONF ACK and GETACK, because ksproxy reads one reply to each command and the server sends none that it can read to these.',
-      '- The reply is shown as the usual client shows it: strings in double quotes with special characters escaped, (integer) N, (nil), numbered lists.',
+      `- ${named ? 'Refused unless a rule names the word (the command name, the subcommand too for CONFIG, ACL, CLIENT and CLUSTER, BLOCK too for XREAD, the argument too for CONFIG GET); `*`, `...` and a part of a regex that does not write the word name nothing' : 'Refused on this target'}: scripts and functions (EVAL, FCALL, FUNCTION, SCRIPT, TFCALL, TFUNCTION), MODULE, DEBUG, commands that change the whole server (FLUSHALL, FLUSHDB, SHUTDOWN, SAVE, RESTORE, replication), commands that wait for data or never return (MONITOR, SUBSCRIBE, the pop commands that wait, XREAD with BLOCK, WAIT), connection commands (AUTH, HELLO, SELECT, MULTI and the like), CONFIG, ACL, CLIENT and CLUSTER except their read-only forms, and CONFIG GET with a pattern (\`*\`, \`?\`, \`[\`) or with a name that holds \`pass\`, \`auth\` or \`masteruser\`, because those return credentials.`,
+      '- Refused whatever the rules say: SYNC, PSYNC, CLIENT REPLY OFF and SKIP, and REPLCONF ACK and GETACK, because ksproxy reads one answer to each command and the server sends none that it can read to these.',
+      '- The answer is shown as the usual client shows it: strings in double quotes with special characters escaped, (integer) N, (nil), numbered lists.',
     );
     if (target.review) lines.push(REVIEWED);
     return lines.join('\n');

@@ -58,5 +58,5 @@ test('check refuses a command that matches no rule', async () => {
 test('check refuses a word that starts with "="', async () => {
   const { code, stdout } = await runCli(['systemctl', 'status', '=ls']);
   assert.equal(code, 1);
-  assert.equal(stdout, 'DENIED: a word may not start with "=" or contain "==" or ":=" on a target with jumps');
+  assert.equal(stdout, 'DENIED: a word must not start with "=" or contain "==" or ":=" on a target with jumps');
 });

@@ -11,7 +11,7 @@ test('jumpWords gives the fixed words around the options of the owner, and the s
   });
   assert.deepEqual(jumpWords('ssh   h'), { words: ['ssh', '-T', '-e', 'none', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'], server: 'h' });
   assert.throws(() => jumpWords('ssh -A h'), /option -A is not supported/);
-  assert.throws(() => jumpWords('ssh h;ls'), /character ";" is not allowed/);
+  assert.throws(() => jumpWords('ssh h;ls'), /character ";" is refused/);
 });
 
 // jumpPrefix is built on jumpWords: the text is the one it always gave, but for the added "-e none" (no escape

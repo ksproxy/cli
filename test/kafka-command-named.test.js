@@ -49,10 +49,10 @@ function makeBin(base, names) {
 
 const refusal = (reason, short, extra = {}) => ({ allowed: false, reason, short, ...extra });
 const charRefused = (ch) => refusal(
-  `character "${ch}" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)`,
-  `character "${ch}" not allowed`,
+  `character "${ch}" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)`,
+  `character "${ch}" refused`,
 );
-const dashRefused = refusal('command may not start with "-"', 'starts with "-"');
+const dashRefused = refusal('command must not start with "-"', 'starts with "-"');
 
 // ---------------------------------------------------------------------------------------------------------------- command
 
@@ -85,8 +85,8 @@ test('command: a written word may hold any character but a control character; no
   assert.deepEqual(command(['regex(run \\S+)'], 'run $(id)'), charRefused('$'));
   assert.deepEqual(command(['echo $x *'], 'echo $x $x'), charRefused('$'), 'the word that * matched is not named, though the rule writes it elsewhere');
   assert.deepEqual(command(['run a\u0001b'], 'run a\u0001b'), refusal(
-    'character U+0001 is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
-    'character U+0001 not allowed',
+    'character U+0001 is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
+    'character U+0001 refused',
   ));
 
   const base = scratch();
@@ -136,7 +136,7 @@ const target = (extra = {}) => ({
 });
 const kafka = (extra, input, env) => steady(() => kafkaKind.decide(target(extra), input, env));
 const unknown = (word) => refusal(`unknown kafka command "${word}": the first word is not one of topics, groups, configs, acls, log-dirs, broker-api-versions: ${NONE}`, 'unknown kafka command');
-const fixedOption = (word, extra = {}) => refusal(`"${word}" changes the server or the client configuration, or names a file, a configuration or a property: a rule must write the option and its value`, 'fixed option refused', extra);
+const fixedOption = (word, extra = {}) => refusal(`"${word}" changes the server or the client configuration, or names a file, a configuration or a property; a rule must write the option and its value`, 'fixed option refused', extra);
 const valueNeeds = (word) => ({ needs: `write the value of "${word}" in the rule` });
 const everyNeeds = (option) => ({ needs: `write every value of "${option}" in the rule` });
 // The options that set properties, which take several values; a start of one of them too.
@@ -148,7 +148,7 @@ const needsFor = (word) => {
 const pathRefused = (word) => refusal(`"${word}" looks like a path on this machine, a word with a "/" that starts with "/", "~" or "." or holds a ".." part: ${NONE}`, 'path refused');
 const argumentFile = (word) => refusal(`"${word}" looks like an argument file, a word that starts with "@": ${NONE}`, 'path refused');
 const writesOff = (word, extra = {}) => refusal(`"${word}" is a write flag and writes are off for this target`, 'writes are off', extra);
-const notNamedHere = (word) => refusal(`"${word}" is a write flag that the rule does not name where it stands: write it at that place of the rule`, 'write not named here');
+const notNamedHere = (word) => refusal(`"${word}" is a write flag that the rule does not name where it stands; write it at that place of the rule`, 'write not named here');
 const writeRule = (word) => refusal(`"${word}" needs a rule that names it: a wildcard or a reviewer cannot allow a write`, 'write needs a rule');
 const CONSUMERS = ['console-consumer', 'get-offsets', 'consumer-perf-test', 'verifiable-consumer', 'console-share-consumer'];
 const FIRST_WORD_REASON = 'the first word of a kafka rule is a client name of small letters, digits and "-" that starts with a letter or a digit';
@@ -221,12 +221,12 @@ test('kafka: a first word outside the table runs kafka-WORD when a word rule nam
   assert.equal(opened.ok, true);
   assert.deepEqual(opened.extras.programs, { topics: path.join(bin, 'kafka-topics'), 'console-consumer': path.join(bin, 'kafka-console-consumer') });
   assert.deepEqual(opened.notes, [
-    'kafka-consumer-groups was not found: calls that need it are refused',
-    'kafka-configs was not found: calls that need it are refused',
-    'kafka-acls was not found: calls that need it are refused',
-    'kafka-log-dirs was not found: calls that need it are refused',
-    'kafka-broker-api-versions was not found: calls that need it are refused',
-    'kafka-dump-log was not found: calls that need it are refused',
+    'the client kafka-consumer-groups was not found; calls that need it are refused',
+    'the client kafka-configs was not found; calls that need it are refused',
+    'the client kafka-acls was not found; calls that need it are refused',
+    'the client kafka-log-dirs was not found; calls that need it are refused',
+    'the client kafka-broker-api-versions was not found; calls that need it are refused',
+    'the client kafka-dump-log was not found; calls that need it are refused',
   ]);
   const record = kafkaKind.record({ target: validated, ...opened.extras }, { reviewed: false });
   assert.equal(record.binDir, bin);
@@ -238,7 +238,7 @@ test('kafka: a first word outside the table runs kafka-WORD when a word rule nam
   });
   assert.deepEqual(JSON.parse(result.stdout).argv, ['--bootstrap-server', 'kafka.internal:9093', '--topic', 'orders', '--max-messages', '1']);
   assert.equal(JSON.parse(result.stdout).program, 'kafka-console-consumer');
-  assert.deepEqual(steady(() => kafkaKind.decide(record, 'dump-log x', env)), refusal('the client kafka-dump-log was not found when this target opened, so dump-log cannot be used', 'client not found'));
+  assert.deepEqual(steady(() => kafkaKind.decide(record, 'dump-log x', env)), refusal('the client kafka-dump-log was not found when this target opened, so "dump-log" cannot be used', 'client not found'));
   for (const rule of ['* --topic * --max-messages *', '* ...', '...', 'regex(.*)', 'regex(\\S+ --topic \\S+ --max-messages \\S+)', 'regex(console-\\S+ .*)']) {
     assert.deepEqual(steady(() => kafkaKind.decide({ ...record, allow: [rule] }, input, env)), unknown('console-consumer'), rule);
   }
@@ -266,12 +266,12 @@ test('kafka: a first word that only a regex rule names is looked for at its firs
     env, timeoutMs: 10000, maxBytes: 262144, signal: new AbortController().signal,
   });
   assert.equal(JSON.parse(result.stdout).program, 'kafka-console-consumer');
-  assert.deepEqual(steady(() => kafkaKind.decide(record, 'dump-log', env)), refusal('the client kafka-dump-log was not found, so dump-log cannot be used', 'client not found'));
-  assert.deepEqual(steady(() => kafkaKind.decide(record, 'Dump --x', env)), refusal('unknown kafka command "Dump": a first word that a rule names must start with a lower case letter or a digit and hold only lower case letters, digits and "-"', 'unknown kafka command', { needs: FIRST_WORD_REASON }));
+  assert.deepEqual(steady(() => kafkaKind.decide(record, 'dump-log', env)), refusal('the client kafka-dump-log was not found, so "dump-log" cannot be used', 'client not found'));
+  assert.deepEqual(steady(() => kafkaKind.decide(record, 'Dump --x', env)), refusal('unknown kafka command "Dump": a first word that a rule names must start with a small letter or a digit and hold only small letters, digits and "-"', 'unknown kafka command', { needs: FIRST_WORD_REASON }));
   const dashed = { ...record, allow: ['regex(--help)', 'regex(-x --list)'] };
   for (const input of ['--help', '-x --list']) {
     const word = input.split(' ')[0];
-    assert.deepEqual(steady(() => kafkaKind.decide(dashed, input, env)), refusal(`unknown kafka command "${word}": a first word that a rule names must start with a lower case letter or a digit and hold only lower case letters, digits and "-"`, 'unknown kafka command', { needs: FIRST_WORD_REASON }), input);
+    assert.deepEqual(steady(() => kafkaKind.decide(dashed, input, env)), refusal(`unknown kafka command "${word}": a first word that a rule names must start with a small letter or a digit and hold only small letters, digits and "-"`, 'unknown kafka command', { needs: FIRST_WORD_REASON }), input);
   }
 });
 
@@ -292,7 +292,7 @@ test('kafka, never wider: every built-in refusal stays under every wildcard and 
     [{}, 'topics x @args', argumentFile('@args')],
     [{}, 'topics x --delete', writesOff('--delete')], [{}, 'topics x --del', writesOff('--del')],
     [{ writes: true }, 'topics x --delete', writeRule('--delete')],
-    [{ programs: partial }, 'groups x', refusal('the client kafka-consumer-groups was not found when this target opened, so groups cannot be used', 'client not found')],
+    [{ programs: partial }, 'groups x', refusal('the client kafka-consumer-groups was not found when this target opened, so "groups" cannot be used', 'client not found')],
   ];
   const rules = ['* *', '* * *', '...', '* ...', 'topics ...', 'topics * *', 'topics * * *', 'groups *', 'regex(.*)', 'regex(\\S+)', 'regex(topics .*)',
     'regex(\\S+( \\S+)*)', 'regex(topics( --config)?( \\S+)*)', 'regex(topics(?: --delete){0}( \\S+)*)', 'regex(groups \\S+)'];

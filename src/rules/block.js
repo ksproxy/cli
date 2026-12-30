@@ -58,21 +58,21 @@ export function blockRefusal(args, block, match = matchRule, named = matchNamed)
     let tried = null;
     if (isRegexRule(rule)) {
       if (tooLong) {
-        return markedWith(refusal(`blocked for this target: the command is longer than ${MAX_REGEX_INPUT} characters, so the rule block[${i}] ${clip(rule, 64)} counts as matching`), blockTrace(i));
+        return markedWith(refusal(sayText('rsnBlockLong', { max: MAX_REGEX_INPUT, i, rule: clip(rule, 64) })), blockTrace(i));
       }
       tried = dotAll(rule);
-      if (tried === null) return markedWith(refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} cannot be tried, so it counts as matching`), blockTrace(i));
+      if (tried === null) return markedWith(refusal(sayText('rsnBlockUntried', { i, rule: clip(rule, 64) })), blockTrace(i));
       decision = decide(args, [tried]);
     } else {
       decision = decide(args, [rule], match);
     }
     if (decision.allowed) {
-      return markedWith(refusal(`blocked for this target by the rule block[${i}]: ${rule}`), () => ({
+      return markedWith(refusal(sayText('rsnBlock', { i, rule })), () => ({
         by: 'block', at: i, marks: blockMarks(args, rule, tried, tried === null ? (named(args, rule) ?? []) : null),
       }));
     }
     if (decision.short === TOO_SLOW_SHORT) {
-      return markedWith(refusal(`blocked for this target: the rule block[${i}] ${clip(rule, 64)} took longer than 100 ms on this command, so it counts as matching`), blockTrace(i));
+      return markedWith(refusal(sayText('rsnBlockSlow', { i, rule: clip(rule, 64) })), blockTrace(i));
     }
   }
   return null;

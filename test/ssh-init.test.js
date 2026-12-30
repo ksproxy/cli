@@ -77,13 +77,13 @@ test('an entry that is not a command is refused with its place', () => {
 
 test('an entry that the tokenizer refuses gives its message after the place', () => {
   const plain = 'this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)';
-  assert.throws(() => parseInit(['sudo su', 'cd /x | ls']), { message: `init[1]: character "|" is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['sudo "su"']), { message: `init[0]: character """ is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['cd ~']), { message: `init[0]: character "~" is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['sudo su', 'cd $HOME']), { message: `init[1]: character "$" is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['sudo su;ls']), { message: `init[0]: character ";" is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['sudo su', 'cd /a & ls']), { message: `init[1]: character "&" is not allowed: ${plain}` });
-  assert.throws(() => parseInit(['-i sudo']), { message: 'init[0]: command may not start with "-"' });
+  assert.throws(() => parseInit(['sudo su', 'cd /x | ls']), { message: `init[1]: character "|" is refused: ${plain}` });
+  assert.throws(() => parseInit(['sudo "su"']), { message: `init[0]: character """ is refused: ${plain}` });
+  assert.throws(() => parseInit(['cd ~']), { message: `init[0]: character "~" is refused: ${plain}` });
+  assert.throws(() => parseInit(['sudo su', 'cd $HOME']), { message: `init[1]: character "$" is refused: ${plain}` });
+  assert.throws(() => parseInit(['sudo su;ls']), { message: `init[0]: character ";" is refused: ${plain}` });
+  assert.throws(() => parseInit(['sudo su', 'cd /a & ls']), { message: `init[1]: character "&" is refused: ${plain}` });
+  assert.throws(() => parseInit(['-i sudo']), { message: 'init[0]: command must not start with "-"' });
   assert.throws(() => parseInit(['sudo su', `cd /${'a'.repeat(4096)}`]), { message: 'init[1]: command is longer than 4096 bytes' });
 });
 
@@ -138,7 +138,7 @@ test('the inventory refuses each bad value with the place of the target', () => 
   const at = 'ssh "web1": ';
   for (const bad of [null, 'sudo su', {}, [], Array.from({ length: 11 }, () => 'cd /x')]) rejects(withInit(bad), `${at}${SHAPE}`);
   rejects(withInit(['sudo su', '  ']), `${at}${NOT_COMMAND(1)}`);
-  rejects(withInit(['sudo su', 'cd /x | ls']), `${at}init[1]: character "|" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)`);
+  rejects(withInit(['sudo su', 'cd /x | ls']), `${at}init[1]: character "|" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)`);
   rejects(withInit(['=sudo su']), `${at}${ZSH(0)}`);
   rejects(withInit(['sudo su', '/usr/bin/sudo -i']), `${at}${LATER(1, '/usr/bin/sudo')}`);
   rejects(withInit(['sudo su', 'su - appuser']), `${at}${LATER(1, 'su')}`);
@@ -220,14 +220,14 @@ test('a word that zsh may rewrite is refused on a target with init, with the tex
   const t = { allow: ['grep ...'], init: ['sudo su'] };
   for (const command of ['grep =ls', 'grep x==y', 'grep a=b:=c']) {
     assert.deepEqual(decide(t, command), {
-      allowed: false, reason: 'a word may not start with "=" or contain "==" or ":=" on a target with init', short: 'unsafe "=" word',
+      allowed: false, reason: 'a word must not start with "=" or contain "==" or ":=" on a target with init', short: 'unsafe "=" word',
     }, command);
     assert.deepEqual(decide({ ...t, jumps: [JUMP] }, command), {
-      allowed: false, reason: 'a word may not start with "=" or contain "==" or ":=" on a target with jumps', short: 'unsafe "=" word',
+      allowed: false, reason: 'a word must not start with "=" or contain "==" or ":=" on a target with jumps', short: 'unsafe "=" word',
     }, command);
   }
   // The tokenizer still comes before it.
-  assert.equal(decide(t, 'grep x; ls').short, 'character ";" not allowed');
+  assert.equal(decide(t, 'grep x; ls').short, 'character ";" refused');
   // Without init the word reaches the rules as today.
   assert.equal(decide({ allow: ['grep ...'] }, 'grep =ls').allowed, true);
 });

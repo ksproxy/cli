@@ -26,12 +26,12 @@ test('the pipe of a rule: ps aux | grep * allows ps aux | grep java, sent as the
   assert.deepEqual(decide(t, 'ps aux | grep java'), { allowed: true, rule: 'ps aux | grep *', command: 'ps aux | grep java' });
   assert.deepEqual(decide(t, 'ps  aux\t|  grep java '), { allowed: true, rule: 'ps aux | grep *', command: 'ps aux | grep java' });
   // The word of the agent stays plain.
-  assert.equal(decide(t, 'ps aux | grep a|sh').short, 'character "|" not allowed');
-  assert.equal(decide(t, 'ps aux | grep java;id').short, 'character ";" not allowed');
-  assert.equal(decide(t, "ps aux | grep 'java'").short, 'character "\'" not allowed');
-  assert.equal(decide(t, 'ps aux | grep $HOME').short, 'character "$" not allowed');
+  assert.equal(decide(t, 'ps aux | grep a|sh').short, 'character "|" refused');
+  assert.equal(decide(t, 'ps aux | grep java;id').short, 'character ";" refused');
+  assert.equal(decide(t, "ps aux | grep 'java'").short, 'character "\'" refused');
+  assert.equal(decide(t, 'ps aux | grep $HOME').short, 'character "$" refused');
   // The pipe of the agent where the rule has none.
-  assert.equal(decide({ allow: ['ps aux ...'] }, 'ps aux | sh').short, 'character "|" not allowed');
+  assert.equal(decide({ allow: ['ps aux ...'] }, 'ps aux | sh').short, 'character "|" refused');
 });
 
 test("grep -E 'error|warn' app.log is allowed only as the rule writes it", () => {
@@ -45,12 +45,12 @@ test("grep -E 'error|warn' app.log is allowed only as the rule writes it", () =>
     const d = decide(t, command);
     assert.equal(d.allowed, false, command);
   }
-  assert.equal(decide(t, 'grep -E "error|warn" app.log').short, 'character """ not allowed');
+  assert.equal(decide(t, 'grep -E "error|warn" app.log').short, 'character """ refused');
   // No rule matches, so no word is named: the quote is refused as today, and no reviewer would see it.
   assert.deepEqual(decide(t, "grep -E 'error|warn' /etc/shadow"), {
     allowed: false,
-    reason: 'character "\'" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
-    short: 'character "\'" not allowed',
+    reason: 'character "\'" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
+    short: 'character "\'" refused',
   });
   assert.equal(decide(t, 'grep -c x app.log').unmatched, true);
 });
@@ -59,8 +59,8 @@ test('ps aux ; reboot is refused under ps aux ... and under regex(ps .*), as a f
   for (const rule of ['ps aux ...', 'regex(ps .*)', 'regex(ps aux.*)', 'ps *', 'ps * * *']) {
     assert.deepEqual(decide({ allow: [rule] }, 'ps aux ; reboot'), {
       allowed: false,
-      reason: 'character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
-      short: 'character ";" not allowed',
+      reason: 'character ";" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
+      short: 'character ";" refused',
     }, rule);
   }
 });
@@ -69,12 +69,12 @@ test('a regex rule names a word that it writes out, only at the place where it w
   const t = { allow: ['regex(ps aux \\| grep [a-z]+)', 'regex(ps aux \\| grep .*)'] };
   assert.deepEqual(decide(t, 'ps aux | grep java'), { allowed: true, rule: 'regex(ps aux \\| grep [a-z]+)', command: 'ps aux | grep java' });
   // The second | stands where .* matched: the pattern writes a | but not there.
-  assert.equal(decide(t, 'ps aux | grep x | sh').short, 'character "|" not allowed');
-  assert.equal(decide({ allow: ['regex(ps aux \\| grep .*)'] }, 'ps aux | grep | sh').short, 'character "|" not allowed');
+  assert.equal(decide(t, 'ps aux | grep x | sh').short, 'character "|" refused');
+  assert.equal(decide({ allow: ['regex(ps aux \\| grep .*)'] }, 'ps aux | grep | sh').short, 'character "|" refused');
   // A word written in one branch is not named where .* of another branch matched it.
-  assert.equal(decide({ allow: ['regex(ps aux \\| grep \\S+|ls .*)'] }, 'ls |').short, 'character "|" not allowed');
+  assert.equal(decide({ allow: ['regex(ps aux \\| grep \\S+|ls .*)'] }, 'ls |').short, 'character "|" refused');
   // A class that happens to take the character does not write it.
-  assert.equal(decide({ allow: ['regex(ps [a-z|;]+)'] }, 'ps ;').short, 'character ";" not allowed');
+  assert.equal(decide({ allow: ['regex(ps [a-z|;]+)'] }, 'ps ;').short, 'character ";" refused');
   // Written with the backslash: \; writes ;
   assert.deepEqual(decide({ allow: ['regex(echo a \\; echo b)'] }, 'echo a ; echo b'), {
     allowed: true, rule: 'regex(echo a \\; echo b)', command: 'echo a ; echo b',
@@ -83,54 +83,54 @@ test('a regex rule names a word that it writes out, only at the place where it w
   assert.deepEqual(decide({ allow: ['regex(echo a( \\; echo b)?)'] }, 'echo a ; echo b'), {
     allowed: true, rule: 'regex(echo a( \\; echo b)?)', command: 'echo a ; echo b',
   });
-  assert.equal(decide({ allow: ['regex(echo a( \\; echo b)?)'] }, 'echo a ; echo ;').short, 'character ";" not allowed');
+  assert.equal(decide({ allow: ['regex(echo a( \\; echo b)?)'] }, 'echo a ; echo ;').short, 'character ";" refused');
 });
 
 test('a regex rule names a word only where the written place of the pattern matched it, through the shared matchNamed', () => {
   const refusedFor = (rule, command) => decide({ allow: [rule] }, command).short;
   // The second | stands where \W, a class, [;&] or . matched: not written out there.
-  assert.equal(refusedFor('regex(ps aux \\| grep \\w+ \\W .*)', 'ps aux | grep x | sh'), 'character "|" not allowed');
-  assert.equal(refusedFor('regex(ps aux \\| grep \\w+ [^a-z0-9] .*)', 'ps aux | grep x | sh'), 'character "|" not allowed');
-  assert.equal(refusedFor('regex(echo \\& [;&])', 'echo & &'), 'character "&" not allowed');
-  assert.equal(refusedFor('regex(echo \\; .)', 'echo ; ;'), 'character ";" not allowed');
+  assert.equal(refusedFor('regex(ps aux \\| grep \\w+ \\W .*)', 'ps aux | grep x | sh'), 'character "|" refused');
+  assert.equal(refusedFor('regex(ps aux \\| grep \\w+ [^a-z0-9] .*)', 'ps aux | grep x | sh'), 'character "|" refused');
+  assert.equal(refusedFor('regex(echo \\& [;&])', 'echo & &'), 'character "&" refused');
+  assert.equal(refusedFor('regex(echo \\; .)', 'echo ; ;'), 'character ";" refused');
   // || is written where it stands and x is plain: allowed. A | where . matched is not named, but here the first
   // branch writes it at that very place, so echo || | is allowed too; with ; there it is refused.
   const pipes = 'regex(echo \\|\\| \\||echo \\|\\| .)';
   assert.deepEqual(decide({ allow: [pipes] }, 'echo || x'), { allowed: true, rule: pipes, command: 'echo || x' });
   assert.deepEqual(decide({ allow: [pipes] }, 'echo || |'), { allowed: true, rule: pipes, command: 'echo || |' });
-  assert.equal(refusedFor(pipes, 'echo || ;'), 'character ";" not allowed');
-  assert.equal(refusedFor('regex(echo \\|\\| .)', 'echo || |'), 'character "|" not allowed');
+  assert.equal(refusedFor(pipes, 'echo || ;'), 'character ";" refused');
+  assert.equal(refusedFor('regex(echo \\|\\| .)', 'echo || |'), 'character "|" refused');
   // Written out in full in one branch: named, though \w+ of the other branch would take a plain word there.
   assert.deepEqual(decide({ allow: ['regex(echo \\w+|echo \\;)'] }, 'echo ;'), {
     allowed: true, rule: 'regex(echo \\w+|echo \\;)', command: 'echo ;',
   });
   const grep = 'regex(ps aux \\| grep \\S+)';
   assert.deepEqual(decide({ allow: [grep] }, 'ps aux | grep x'), { allowed: true, rule: grep, command: 'ps aux | grep x' });
-  assert.equal(refusedFor(grep, 'ps aux | grep $(reboot)'), 'character "$" not allowed');
-  assert.equal(refusedFor(grep, 'ps aux | grep ;'), 'character ";" not allowed');
+  assert.equal(refusedFor(grep, 'ps aux | grep $(reboot)'), 'character "$" refused');
+  assert.equal(refusedFor(grep, 'ps aux | grep ;'), 'character ";" refused');
 });
 
 test('two words that are not plain: named only when one alternative writes both of them', () => {
   const refusedFor = (rule, command) => decide({ allow: [rule] }, command).short;
   // Each way names one of the two words; the refusal is that of the first way, for the word it leaves unnamed.
-  assert.equal(refusedFor('regex(echo \\; \\S+|echo \\S+ \\|)', 'echo ; |'), 'character "|" not allowed');
-  assert.equal(refusedFor('regex(ps aux \\| grep \\S+ \\S+|ps aux \\S+ grep \\S+ \\;)', 'ps aux | grep x ;'), 'character ";" not allowed');
+  assert.equal(refusedFor('regex(echo \\; \\S+|echo \\S+ \\|)', 'echo ; |'), 'character "|" refused');
+  assert.equal(refusedFor('regex(ps aux \\| grep \\S+ \\S+|ps aux \\S+ grep \\S+ \\;)', 'ps aux | grep x ;'), 'character ";" refused');
   const both = 'regex(echo \\; \\||echo \\S+ \\S+)';
   assert.deepEqual(decide({ allow: [both] }, 'echo ; |'), { allowed: true, rule: both, command: 'echo ; |' });
 });
 
 test('a word that touches an open part of the pattern is not named: regex(-.*) refuses the word - as before', () => {
-  assert.deepEqual(decide({ allow: ['regex(-.*)'] }, '-'), { allowed: false, reason: 'command may not start with "-"', short: 'starts with "-"' });
-  assert.equal(decide({ allow: [String.raw`regex(echo a\;.*)`] }, 'echo a;x').short, 'character ";" not allowed');
+  assert.deepEqual(decide({ allow: ['regex(-.*)'] }, '-'), { allowed: false, reason: 'command must not start with "-"', short: 'starts with "-"' });
+  assert.equal(decide({ allow: [String.raw`regex(echo a\;.*)`] }, 'echo a;x').short, 'character ";" refused');
   // A space that may be missing is no space: the ; touches what follows, so it is not named, also on an init target.
-  assert.equal(decide({ allow: [String.raw`regex(echo \; ?.*)`], init: ['sh'] }, 'echo ;').short, 'character ";" not allowed');
-  assert.equal(decide({ allow: [String.raw`regex(echo \; ?.*)`], init: ['sh'] }, 'echo ; x').short, 'character ";" not allowed');
+  assert.equal(decide({ allow: [String.raw`regex(echo \; ?.*)`], init: ['sh'] }, 'echo ;').short, 'character ";" refused');
+  assert.equal(decide({ allow: [String.raw`regex(echo \; ?.*)`], init: ['sh'] }, 'echo ; x').short, 'character ";" refused');
 });
 
 test('a quote, a dollar, a backslash or a tilde in a word of the agent is refused', () => {
   const t = { allow: ['cat *', 'echo ...'] };
   for (const [command, ch] of [['cat "x"', '"'], ["cat 'x'", "'"], ['echo $PATH', '$'], ['echo a\\b', '\\'], ['cat ~/x', '~'], ['echo `id`', '`']]) {
-    assert.equal(decide(t, command).short, `character "${ch}" not allowed`, command);
+    assert.equal(decide(t, command).short, `character "${ch}" refused`, command);
   }
 });
 
@@ -140,7 +140,7 @@ test('a named first word that starts with "-" and a named word that zsh may rewr
   const t = { allow: ['test * == b'], init: ['sh'] };
   assert.deepEqual(decide(t, 'test a == b'), { allowed: true, rule: 'test * == b', command: 'test a == b' });
   assert.equal(decide(t, 'test == == b').short, 'unsafe "=" word');
-  assert.equal(decide({ ...t, jumps: [JUMP] }, 'test =ls == b').reason, 'a word may not start with "=" or contain "==" or ":=" on a target with jumps');
+  assert.equal(decide({ ...t, jumps: [JUMP] }, 'test =ls == b').reason, 'a word must not start with "=" or contain "==" or ":=" on a target with jumps');
   assert.deepEqual(decide({ ...t, jumps: [JUMP] }, 'test a == b'), {
     allowed: true, rule: 'test * == b', command: 'test a == b', prefix: PREFIX,
   });
@@ -149,7 +149,7 @@ test('a named first word that starts with "-" and a named word that zsh may rewr
 test('a later rule may name what an earlier matching rule leaves unnamed', () => {
   const t = { allow: ['echo *', 'echo \\*'] };
   assert.deepEqual(decide(t, 'echo *'), { allowed: true, rule: 'echo \\*', command: 'echo *' });
-  assert.equal(decide({ allow: ['echo *'] }, 'echo *').short, 'character "*" not allowed');
+  assert.equal(decide({ allow: ['echo *'] }, 'echo *').short, 'character "*" refused');
 });
 
 test('on a target with jumps and without init a regex rule cannot name a word with shell syntax', () => {
@@ -253,7 +253,7 @@ test('a word rule that holds a control character never allows anything: a warnin
   assert.deepEqual(sshKind.ruleWarnings({ allow: ['uptime', rule] }), [
     'allow[1]: this rule never allows anything: it holds a control character, and a command with a control character is refused',
   ]);
-  assert.equal(decide({ allow: [rule] }, 'echo \u001b[31m').short, 'character U+001B not allowed');
+  assert.equal(decide({ allow: [rule] }, 'echo \u001b[31m').short, 'character U+001B refused');
   // With jumps and without init the control character is the reason that counts.
   assert.deepEqual(sshKind.ruleWarnings({ allow: [rule], jumps: [JUMP] }), [
     'allow[0]: this rule never allows anything: it holds a control character, and a command with a control character is refused',
@@ -302,7 +302,7 @@ function baseDecide(target, input) {
     if ((jumped || init) && tokens.some(zshEqualsWord)) {
       return {
         allowed: false,
-        reason: `a word may not start with "=" or contain "==" or ":=" on a target with ${jumped ? 'jumps' : 'init'}`,
+        reason: `a word must not start with "=" or contain "==" or ":=" on a target with ${jumped ? 'jumps' : 'init'}`,
         short: 'unsafe "=" word',
       };
     }

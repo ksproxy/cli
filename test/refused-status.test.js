@@ -48,6 +48,13 @@ test('status shows the reason and exits 1', { timeout: 20000 }, async () => {
   }
 });
 
+test('the reason of an ended login as an older ksproxy wrote it is still shown', { timeout: 20000 }, async () => {
+  const env = await world([mcp({ state: 'down', reason: 'the login ended: log in again' })]);
+  const r = await status(env);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.lines, ['  down  mcp   cloudflare: the login ended: log in again']);
+});
+
 test('a reason that is not in the closed list is not shown', { timeout: 20000 }, async () => {
   const listed = REFUSED_REASONS[0];
   const wrong = ['anything', 42, { text: listed }, null, `${listed} x`, `${listed}\u001b[31m`, `${listed}\n  up    mcp   fake`, [listed], `x ${listed}`, ` ${listed}`, `${listed} `, listed.toUpperCase()];

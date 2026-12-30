@@ -294,7 +294,7 @@ export function httpRuleWarnings(target, options = {}) {
 // The line of the agent notes after the allowed requests, in a list: none without a block list.
 export function blockLines(target) {
   if (!Array.isArray(target.block) || target.block.length === 0) return [];
-  return [`- Blocked requests: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`];
+  return [`- Block rules: ${describeBlock(target.block)} (a request that matches one is refused whatever is allowed, and is never sent to a reviewer)`];
 }
 
 // The field of the record and of list_targets: block only when the list is not empty.

@@ -106,8 +106,8 @@ test('a value glued to a flag must stay in the folder when it names an entry the
 
 test('a target whose folder does not exist is never reviewed', () => {
   const gone = { ...target(), cwd: path.join(base, 'gone', 'deeper') };
-  assert.deepEqual(reviewProblem(['ls'], gone, env), { reason: "this target's folder does not exist", short: 'folder missing' });
-  assert.equal(reviewProblem(['ls'], { ...target(), cwd: path.join(dir, 'a.txt') }, env).short, 'folder missing');
+  assert.deepEqual(reviewProblem(['ls'], gone, env), { reason: "this target's folder was not found", short: 'folder not found' });
+  assert.equal(reviewProblem(['ls'], { ...target(), cwd: path.join(dir, 'a.txt') }, env).short, 'folder not found');
   assert.equal(Object.hasOwn(decideLocal(gone, 'ls', env), 'argv'), false);
 });
 
@@ -147,13 +147,13 @@ test('a local command that fails a fixed check is refused without a review', asy
   asked.length = 0;
   const review = approve();
   const said = {
-    'cat a.txt': 'the program cat is not one the reviewer may approve for this target',
-    'ls --color=auto': 'the argument --color=auto is neither a simple flag nor a plain name or path',
-    'ls ../x': 'the argument ../x contains ".."',
-    'ls out/hosts': "the argument out/hosts points outside this target's folder",
-    'ls -oout': "the argument out points outside this target's folder",
-    'ls stlink': "ksproxy's own files are off limits",
-    'ls /etc': 'the argument /etc is neither a simple flag nor a plain name or path',
+    'cat a.txt': 'the program "cat" is not one the reviewer may approve for this target',
+    'ls --color=auto': 'the argument "--color=auto" is neither a simple flag nor a plain name or path',
+    'ls ../x': 'the argument "../x" contains ".."',
+    'ls out/hosts': 'the argument "out/hosts" points outside this target\'s folder',
+    'ls -oout': 'the argument "out" points outside this target\'s folder',
+    'ls stlink': "ksproxy's own files are refused",
+    'ls /etc': 'the argument "/etc" is neither a simple flag nor a plain name or path',
   };
   for (const [command, why] of Object.entries(said)) {
     const r = await callTool('local_exec', { target: 'repo', command }, env, { review });
@@ -171,7 +171,7 @@ test('a local command that fails a fixed check is refused without a review', asy
     assert.ok(r.text.endsWith(` It was not sent to the reviewer: ${why}.`), r.text);
   }
   const gone = await callTool('local_exec', { target: 'gone', command: 'ls' }, env, { review });
-  assert.ok(gone.text.endsWith(" It was not sent to the reviewer: this target's folder does not exist."), gone.text);
+  assert.ok(gone.text.endsWith(" It was not sent to the reviewer: this target's folder was not found."), gone.text);
   for (const command of ['ls a.txt;id', 'ls $(id)']) {
     const r = await callTool('local_exec', { target: 'repo', command }, env, { review });
     assert.equal(r.isError, true, command);
@@ -191,10 +191,10 @@ test('a local command that fails a fixed check is refused without a review', asy
 
 test('a reviewer refusal stops a local command', async () => {
   const r = await callTool('local_exec', { target: 'repo', command: 'ls -a' }, env, {
-    review: fakeReview({ allowed: false, short: 'model refused: no' }),
+    review: fakeReview({ allowed: false, short: 'reviewer refused: no' }),
   });
   assert.equal(r.isError, true);
   assert.match(r.text, /not on the allowlist.*The reviewer did not approve it\.$/);
-  assert.doesNotMatch(r.text, /model refused/);
-  assert.equal(lastAudit().short, 'model refused: no');
+  assert.doesNotMatch(r.text, /reviewer refused/);
+  assert.equal(lastAudit().short, 'reviewer refused: no');
 });

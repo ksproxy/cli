@@ -89,8 +89,8 @@ function passes({
 export function firstRefusal(items, word, named = [], endings = NO_ENDINGS) {
   const item = items.find((one) => !passes(one, named, endings));
   if (item === undefined) return null;
-  if (item.closed === true) return { reason: `${item.what} is refused for every ${word} target, whatever the rules say.`, short: item.short };
-  return notNamed(`${item.what} is not allowed here`, item.short);
+  if (item.closed === true) return { reason: sayText('rsnRefusedForEvery', { what: item.what, word }), short: item.short };
+  return notNamed(sayText('rsnWhatRefused', { what: item.what }), item.short);
 }
 
 // A word rule is a request line: METHOD /path and its endings (ruleProblem), and each +key: and +query: ending names
@@ -179,7 +179,7 @@ export function httpServiceKind(spec) {
       };
     },
     downMessage() {
-      return 'the call service is not answering';
+      return sayText('callsNotAnswered');
     },
     backMessage: 'the call service is back',
     decide(target, input) {
@@ -257,7 +257,7 @@ export function httpServiceKind(spec) {
       }
       if (pathOptions.vhostSegment) lines.push(`- ${spec.vhostNote}`);
       lines.push(`- ${spec.refusedNote} These are refused unless a rule names each word that they test, and a reviewer cannot allow them.`);
-      lines.push(`- You cannot set headers, and redirects are not followed. ${QUERY_NOTE} The reply is the status, the content type and the body as text.`);
+      lines.push(`- You cannot set headers, and redirects are not followed. ${QUERY_NOTE} The answer is the status, the content type and the body as text.`);
       if (target.review) lines.push(REVIEWED);
       return lines.join('\n');
     },

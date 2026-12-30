@@ -33,7 +33,7 @@ test('initialize echoes a known protocol version', async () => {
   assert.equal(r.result.protocolVersion, '2025-03-26');
   assert.ok(r.result.capabilities.tools);
   assert.equal(r.result.serverInfo.name, 'ksproxy');
-  assert.ok(r.result.instructions.startsWith('Run commands on the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened. '));
+  assert.ok(r.result.instructions.startsWith('Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened. '));
 });
 
 test('initialize falls back for an unknown protocol version', async () => {

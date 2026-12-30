@@ -26,11 +26,12 @@ import {
   auditLogPath, callSocketPath, dropDataVolume, isCaseInsensitive, reviewSocketPath, rootStateDir, sessionDir as sessionDirOf,
   startCommand,
 } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
 // The answer of every tool while the session of this project, or of the default, is not live: it names the command
 // that starts that session.
 export function noSessionText(env) {
-  return `No active session. Ask the user to run \`${startCommand(env)}\` in their terminal.`;
+  return sayText('rsnNoSession', { command: startCommand(env) });
 }
 
 // The view of callTool when its caller gives none: a target has its short name, and a session that is not live has the
@@ -58,8 +59,8 @@ const END_RING = END_BYTES + OUTPUT_MARGIN + END_SLACK;
 const MARKER_ROOM = 64;
 // The words of the cut line of a brokered stream: one that shows its first bytes up to the visible limit, and one that
 // did not end on its own and is shorter than that once its end is left out.
-const LEFT_OUT = 'the rest was left out';
-const END_LEFT_OUT = 'the stream did not end on its own, so its end was left out';
+const LEFT_OUT = sayText('rsnRestNotShown');
+const END_LEFT_OUT = sayText('rsnEndCut');
 
 // The bytes of one stream that a call on this target shows, from outputKiB: 262144 unless the inventory raised it.
 // The read limit is readLimit of it.
@@ -78,7 +79,7 @@ const CALL_MARGIN_MS = 75000;
 
 const LIST_TARGETS = {
   name: 'list_targets',
-  description: 'List the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened, with their state and the commands allowed on each.',
+  description: 'List the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened, with their state and the commands allowed on each.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 };
 
@@ -481,7 +482,7 @@ function sizeOf(bytes, rough) {
 // sizes: those count what the program wrote, and a path in it, in bytes.
 function showingOf(shown, total, rough) {
   const [a, b] = [sizeOf(shown, rough), sizeOf(total, rough)];
-  return a === b && !rough ? `${shown} B of ${total} B` : `${a} of ${b}`;
+  return a === b && !rough ? sayText('rsnBytesOf', { shown, total }) : `${a} of ${b}`;
 }
 
 // One fitted stream within budget bytes: { text, line }, line null when the stream is shown whole. A cut stream of a
@@ -525,7 +526,7 @@ function outputFailed(result, timeoutSeconds) {
 function formatResult(result, timeoutSeconds, notes = []) {
   const parts = [];
   if (result.spawnError) parts.push(`could not start: ${result.spawnError}`);
-  else if (result.timedOut) parts.push(`timed out after ${timeoutSeconds}s`);
+  else if (result.timedOut) parts.push(sayText('rsnTimedOut', { n: timeoutSeconds }));
   else parts.push(`exit code: ${result.exitCode}`);
   parts.push(...notes);
   if (result.stdout !== '') parts.push(`--- stdout ---\n${result.stdout.trimEnd()}`);
@@ -799,7 +800,7 @@ async function execTool(tool, args, session, dir, env, {
   const hidden = target !== undefined && !exposes(only, kind, name);
   if (!target || hidden) {
     // The log keeps the short names, whatever the view shows.
-    const unknown = (shown) => `unknown ${label} "${clip(shown.target(name), 64)}". Open targets: ${listOpen(session, kind, shown, only)}`;
+    const unknown = (shown) => sayText('rsnUnknownTarget', { label, name: clip(shown.target(name), 64), list: listOpen(session, kind, shown, only) });
     if (hidden) return refuse(unknown(view), 'not exposed', 'this target is not exposed');
     return refuse(unknown(view), 'unknown target', unknown(plainView(env)));
   }
@@ -822,7 +823,7 @@ async function execTool(tool, args, session, dir, env, {
 
   const guarded = withListenerKey(target, env);
   if (holdsListenerKey(kind, guarded, target, env)) {
-    return refuse(callRefusal(FOLDER_HOLDS_PROTECTED, word, name).text, 'folder not allowed', FOLDER_HOLDS_PROTECTED);
+    return refuse(callRefusal(FOLDER_HOLDS_PROTECTED, word, name).text, sayText('folderRefused'), FOLDER_HOLDS_PROTECTED);
   }
   const first = decideMarked(kindObject, guarded, detail, env);
   const step = await reviewStep(
@@ -957,7 +958,7 @@ export function holdTunnel(opened) {
 const TUNNEL_DOWN = 'the connection to this target is down';
 // The reason of the refusal of a call to a target that the owner is connecting again with ksproxy reconnect: the record of
 // the target says connecting, or the reconnect began while the call waited for the reviewer.
-export const CONNECTING_WHY = 'this target is being connected again by the owner; try again in a moment';
+export const CONNECTING_WHY = sayText('rsnReconnecting');
 // The refusal of a call on a target that is being connected again: the text for the agent, the short reason and the reason
 // of the audit entry. refuse is the function of the caller that audits a refusal and returns its answer.
 function refuseConnecting(refuse, word, name) {

@@ -303,7 +303,7 @@ test('through a tunnel the way out of a certificate that does not verify names t
   const said = [];
   const opened = await kind.open(target({ port, tls: 'verify' }), { ...ctxOf(world(), said), tunnel: { host: '127.0.0.1', port, forward: 'ring-way' } });
   assert.deepEqual(opened, { ok: false, error: 'the server\'s TLS certificate did not verify' });
-  assert.match(said[0], /the host in "to" of portforward ring-way/);
+  assert.match(said[0], /the host in "to" of the port forward "ring-way"/);
 });
 
 // A server that takes a connection and says nothing: no handshake ends.

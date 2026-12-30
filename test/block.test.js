@@ -46,11 +46,11 @@ test('blockRefusal: the first rule that matches gives the refusal, named by its 
   const block = ['delete ...', 'get secrets ...', 'regex(.*kube-system.*)', 'get ...'];
   assert.deepEqual(
     blockRefusal(['get', 'secrets', '-n', 'shop'], block),
-    blocked('blocked for this target by the rule block[1]: get secrets ...'),
+    blocked('refused for this target by the rule block[1]: get secrets ...'),
   );
   assert.deepEqual(
     blockRefusal(['get', 'pods', '-n', 'kube-system'], block),
-    blocked('blocked for this target by the rule block[2]: regex(.*kube-system.*)'),
+    blocked('refused for this target by the rule block[2]: regex(.*kube-system.*)'),
   );
   const refusal = blockRefusal(['delete', 'pod', 'web1'], block);
   assert.equal(Object.hasOwn(refusal, 'unmatched'), false);
@@ -60,19 +60,19 @@ test('blockRefusal: the first rule that matches gives the refusal, named by its 
 test('blockRefusal: a regex rule that runs out of time counts as matching, and the text says why', () => {
   assert.deepEqual(
     blockRefusalOnce(SLOW_ARGS, ['put', SLOW, 'get ...']),
-    blocked(`blocked for this target: the rule block[1] ${SLOW} took longer than 100 ms on this command, so it counts as matching`),
+    blocked(`refused for this target: the rule block[1] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`),
   );
   const long = blockRefusalOnce(SLOW_ARGS, [LONG_SLOW]);
-  assert.equal(long.reason, `blocked for this target: the rule block[0] ${LONG_SLOW.slice(0, 63)}… took longer than 100 ms on this command, so it counts as matching`);
+  assert.equal(long.reason, `refused for this target: the rule block[0] "${LONG_SLOW.slice(0, 63)}…" timed out after 100 milliseconds on this command, so it counts as matching`);
   // The same rule on a short command matches or not in time, and is decided as usual.
-  assert.equal(blockRefusal(['get', 'ax'], [SLOW]).reason, `blocked for this target by the rule block[0]: ${SLOW}`);
+  assert.equal(blockRefusal(['get', 'ax'], [SLOW]).reason, `refused for this target by the rule block[0]: ${SLOW}`);
   assert.equal(blockRefusal(['get', 'a'], [SLOW]), null);
 });
 
 test('blockRefusal: a slow rule after a rule that matches is never tried', () => {
   assert.deepEqual(
     blockRefusal(SLOW_ARGS, ['get *', SLOW]),
-    blocked('blocked for this target by the rule block[0]: get *'),
+    blocked('refused for this target by the rule block[0]: get *'),
   );
 });
 
@@ -80,24 +80,24 @@ test('blockRefusal: a regex rule is not tried on a command longer than 1000 char
   const long = ['get', 'pods', '-n', 'kube-system', `--selector=${'x'.repeat(1000)}`];
   assert.deepEqual(
     blockRefusal(long, ['regex(.*kube-system.*)']),
-    blocked('blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(.*kube-system.*) counts as matching'),
+    blocked('refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(.*kube-system.*)" counts as matching'),
   );
   // Also a pattern that could never match it, and a pattern longer than 64 characters, which is clipped.
   assert.equal(
     blockRefusal(['a'.repeat(1001)], ['put', 'regex(b)']).reason,
-    'blocked for this target: the command is longer than 1000 characters, so the rule block[1] regex(b) counts as matching',
+    'refused for this target: the command is longer than 1000 characters, so the rule block[1] "regex(b)" counts as matching',
   );
   assert.equal(
     blockRefusal(['a'.repeat(1001)], [LONG_SLOW]).reason,
-    `blocked for this target: the command is longer than 1000 characters, so the rule block[0] ${LONG_SLOW.slice(0, 63)}… counts as matching`,
+    `refused for this target: the command is longer than 1000 characters, so the rule block[0] "${LONG_SLOW.slice(0, 63)}…" counts as matching`,
   );
   assert.equal(Object.hasOwn(blockRefusal(['a'.repeat(1001)], ['regex(a.*)']), 'unmatched'), false);
   // 1000 characters exactly are tried as usual.
   assert.equal(blockRefusal(['a'.repeat(1000)], ['regex(b)']), null);
-  assert.equal(blockRefusal(['a'.repeat(998), 'b'], ['regex(a* b)']).reason, 'blocked for this target by the rule block[0]: regex(a* b)');
+  assert.equal(blockRefusal(['a'.repeat(998), 'b'], ['regex(a* b)']).reason, 'refused for this target by the rule block[0]: regex(a* b)');
   // A word rule is tried on a command of any length; the first rule of the list that matches, or is not tried, wins.
   assert.equal(blockRefusal(['a'.repeat(5000)], ['b']), null);
-  assert.equal(blockRefusal(['get', 'x'.repeat(5000)], ['get *', 'regex(b)']).reason, 'blocked for this target by the rule block[0]: get *');
+  assert.equal(blockRefusal(['get', 'x'.repeat(5000)], ['get *', 'regex(b)']).reason, 'refused for this target by the rule block[0]: get *');
   assert.equal(blockRefusal(['get', 'x'.repeat(5000)], ['put', 'regex(b)', 'get *']).reason.includes('block[1]'), true);
 });
 
@@ -107,20 +107,20 @@ test('blockRefusal: the length is of the words given, so a kind gives the words 
   const withBody = (args) => [...args, body];
   const byForm = (args, block) => blockRefusal(args, block) ?? blockRefusal(withBody(args), block);
   assert.equal(blockRefusal(['GET', '/orders'], ['regex(GET /logs-old.*)']), null);
-  assert.match(byForm(['GET', '/orders'], ['regex(GET /logs-old.*)']).reason, /^blocked for this target: the command is longer than 1000 characters/);
+  assert.match(byForm(['GET', '/orders'], ['regex(GET /logs-old.*)']).reason, /^refused for this target: the command is longer than 1000 characters/);
   // Only the joining spaces push this command over the limit.
   assert.deepEqual(
     blockRefusal(['a'.repeat(500), 'b'.repeat(500)], ['regex(.*b.*)']),
-    blocked('blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(.*b.*) counts as matching'),
+    blocked('refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(.*b.*)" counts as matching'),
   );
 });
 
 test('blockRefusal: in a regex block rule a dot also matches a line break, and the texts show the rule as written', () => {
   const kube = 'regex(.*kube-system.*)';
-  assert.deepEqual(blockRefusal(['get', 'pods', 'a\nkube-system'], [kube]), blocked(`blocked for this target by the rule block[0]: ${kube}`));
-  assert.deepEqual(blockRefusal(['x\r\ny', 'kube-system'], [kube]), blocked(`blocked for this target by the rule block[0]: ${kube}`));
-  assert.equal(blockRefusal(['drop', 'a b'], ['regex(drop .*)']).reason, 'blocked for this target by the rule block[0]: regex(drop .*)');
-  assert.equal(blockRefusal(['drop', 'a\nb'], [' regex(drop .*) ']).reason, 'blocked for this target by the rule block[0]:  regex(drop .*) ');
+  assert.deepEqual(blockRefusal(['get', 'pods', 'a\nkube-system'], [kube]), blocked(`refused for this target by the rule block[0]: ${kube}`));
+  assert.deepEqual(blockRefusal(['x\r\ny', 'kube-system'], [kube]), blocked(`refused for this target by the rule block[0]: ${kube}`));
+  assert.equal(blockRefusal(['drop', 'a b'], ['regex(drop .*)']).reason, 'refused for this target by the rule block[0]: regex(drop .*)');
+  assert.equal(blockRefusal(['drop', 'a\nb'], [' regex(drop .*) ']).reason, 'refused for this target by the rule block[0]:  regex(drop .*) ');
   // allow is untouched: the same pattern does not match the line break there.
   assert.equal(decide(['get', 'pods', 'a\nkube-system'], [kube]).allowed, false);
   assert.equal(decide(['drop', 'a\nb'], ['regex(drop .*)']).allowed, false);
@@ -133,16 +133,16 @@ test('blockRefusal: in a regex block rule a dot also matches a line break, and t
   assert.equal(blockRefusal(['x\ny'], ['regex(x(?-s:.)y)']), null);
   assert.notEqual(blockRefusal(['x\ny'], ['regex(x(?s:.)y)']), null);
   // The slow rule and the long command show the rule as written too.
-  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW]).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
-  assert.equal(blockRefusal(['a\n'.repeat(600)], [kube]).reason, `blocked for this target: the command is longer than 1000 characters, so the rule block[0] ${kube} counts as matching`);
+  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW]).reason, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
+  assert.equal(blockRefusal(['a\n'.repeat(600)], [kube]).reason, `refused for this target: the command is longer than 1000 characters, so the rule block[0] "${kube}" counts as matching`);
 });
 
 test('blockRefusal: a regex rule that cannot be tried counts as matching', () => {
   assert.deepEqual(
     blockRefusal(['x'], ['put', 'regex(()']),
-    blocked('blocked for this target: the rule block[1] regex(() cannot be tried, so it counts as matching'),
+    blocked('refused for this target: the rule block[1] "regex(()" cannot be tried, so it counts as matching'),
   );
-  assert.equal(blockRefusal(['x'], [`regex((${'a'.repeat(70)})`]).reason, `blocked for this target: the rule block[0] regex((${'a'.repeat(56)}… cannot be tried, so it counts as matching`);
+  assert.equal(blockRefusal(['x'], [`regex((${'a'.repeat(70)})`]).reason, `refused for this target: the rule block[0] "regex((${'a'.repeat(56)}…" cannot be tried, so it counts as matching`);
 });
 
 test('blockRefusal: a regex block rule is tried by the base, and the matcher of a kind gets only word rules', () => {
@@ -159,20 +159,20 @@ test('blockRefusal: a regex block rule is tried by the base, and the matcher of 
   });
   assert.deepEqual(
     refusalOf(['kafka-topics', '--delete', '--topic', 't']),
-    blocked('blocked for this target by the rule block[1]: regex(.*--delete.*)'),
+    blocked('refused for this target by the rule block[1]: regex(.*--delete.*)'),
   );
   assert.deepEqual(seen, ['delete ...']);
   assert.equal(refusalOf(['x']), null);
   assert.deepEqual(seen, ['delete ...', 'get *']);
   // The slow rule is noted by the base too, whatever the matcher.
-  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW], never).reason, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  assert.equal(blockRefusalOnce(SLOW_ARGS, [SLOW], never).reason, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
 });
 
 test('blockRefusal: a star is one word that does not start with "-", so a block rule ends in ... to block whatever follows', () => {
   assert.equal(blockRefusal(['delete', 'namespace', '--all'], ['delete namespace *']), null);
   assert.equal(blockRefusal(['rm', '-rf'], ['rm *']), null);
-  assert.equal(blockRefusal(['delete', 'namespace', '--all'], ['delete namespace ...']).reason, 'blocked for this target by the rule block[0]: delete namespace ...');
-  assert.equal(blockRefusal(['rm', '-rf'], ['rm ...']).reason, 'blocked for this target by the rule block[0]: rm ...');
+  assert.equal(blockRefusal(['delete', 'namespace', '--all'], ['delete namespace ...']).reason, 'refused for this target by the rule block[0]: delete namespace ...');
+  assert.equal(blockRefusal(['rm', '-rf'], ['rm ...']).reason, 'refused for this target by the rule block[0]: rm ...');
 });
 
 test('blockRefusal: a rule that is not a string throws before any matcher is called', () => {
@@ -189,7 +189,7 @@ test('blockRefusal: a rule that is not a string throws before any matcher is cal
 });
 
 test('blockRefusal: the empty command', () => {
-  assert.deepEqual(blockRefusal([], ['...']), blocked('blocked for this target by the rule block[0]: ...'));
+  assert.deepEqual(blockRefusal([], ['...']), blocked('refused for this target by the rule block[0]: ...'));
   assert.equal(blockRefusal([], ['*']), null);
 });
 
@@ -198,11 +198,11 @@ test('blockRefusal: a matcher of a kind that gives a truthy value matches a word
   const upper = (args, rule) => (matchRule(args.map((w) => w.toUpperCase()), rule) ? { how: 'upper' } : null);
   assert.deepEqual(
     blockRefusal(['flushall'], ['GET *', 'FLUSHALL'], upper),
-    blocked('blocked for this target by the rule block[1]: FLUSHALL'),
+    blocked('refused for this target by the rule block[1]: FLUSHALL'),
   );
   assert.equal(blockRefusal(['get', 'k'], ['FLUSHALL'], upper), null);
   // A matcher that gives 1 or 0.
-  assert.equal(blockRefusal(['x'], ['a', 'b'], (args, rule) => (rule === 'b' ? 1 : 0)).reason, 'blocked for this target by the rule block[1]: b');
+  assert.equal(blockRefusal(['x'], ['a', 'b'], (args, rule) => (rule === 'b' ? 1 : 0)).reason, 'refused for this target by the rule block[1]: b');
 });
 
 test('blockRefusal: a refusal of a block is never sent to a reviewer', () => {
@@ -238,7 +238,7 @@ test('block wins, and block only narrows: the table of the two lists', () => {
         if (after.blocked === true) {
           assert.equal(after.allowed, false);
           assert.equal(after.short, 'blocked');
-          assert.match(after.reason, /^blocked for this target/);
+          assert.match(after.reason, /^refused for this target/);
           assert.equal(Object.hasOwn(after, 'unmatched'), false);
         } else {
           assert.deepEqual(after, before, `${args.join(' ')} with ${JSON.stringify(block)}`);

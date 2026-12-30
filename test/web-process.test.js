@@ -116,7 +116,7 @@ test('a process that ends before its address', async () => {
 
 test('no address within the time: the page is killed', async () => {
   const { promise, seen, child } = open({ readyMs: 30 });
-  assert.deepEqual(await promise, { failed: 'no address within 1 second' });
+  assert.deepEqual(await promise, { failed: 'timed out after 1 second with no address' });
   assert.deepEqual(seen.kills, [[4242, 'SIGKILL']]);
   assert.ok(child.stdin.destroyed && child.stdout.destroyed);
   child.signalCode = 'SIGKILL';
@@ -456,5 +456,5 @@ test('the reasons that the page cannot start, as start prints them', () => {
   assert.equal(REASONS.ended, 'the page process stopped');
   assert.equal(REASONS.noSwitch, 'this Node has no permission switch');
   assert.equal(REASONS.store, 'the store would be readable');
-  assert.equal(REASONS.noCode, 'the code folder cannot be read');
+  assert.equal(REASONS.noCode, 'the code folder could not be read');
 });

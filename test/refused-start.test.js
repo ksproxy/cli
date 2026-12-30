@@ -30,7 +30,7 @@ const TYPED = 'TYPED_TOKEN';
 const STORED = 'STORED_TOKEN';
 const USER = 'CF_USER';
 const TOKEN_REFUSED = 'the server refused the token';
-const notAvailable = (name) => `the target ${name} is not available: its login must be renewed by the owner`;
+const notAvailable = (name) => `the target "${name}" is not available: the user must renew its login`;
 const LIMIT = { timeout: 60000 };
 const TOOLS = [{ name: 'tool_1', inputSchema: { type: 'object', properties: { key: { type: 'string' }, standIn: { type: 'object' } } } }];
 const saved = { ...limits };
@@ -193,7 +193,7 @@ test('later calls are refused at once: the fixed text, audited as target down wi
   assert.equal(added[0].target, 'cloudflare');
   // A call that no rule allows is still refused by its rule first.
   const ruled = await callTool('mcp_call', { target: 'cloudflare', tool: 'tool_2', arguments: {} }, w.env);
-  assert.match(ruled.text, /^REFUSED \(mcp cloudflare\): no rule allows tool_2/);
+  assert.match(ruled.text, /^REFUSED \(mcp cloudflare\): no rule allows "tool_2"/);
   assert.equal(server.requests().length, sent);
   assert.ok(!auditOf(w).some((entry) => entry.event === 'call_start' && entry.request.arguments.key === 'SHOP-2'));
   await waitFor(() => /mcp +cloudflare +DENIED/.test(run.proc.stdout.text), 10000, 'the refused call in the live lines');

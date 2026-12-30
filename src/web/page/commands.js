@@ -18,7 +18,7 @@ export const flagsOf = (text) => [...text.matchAll(/(?<![\w-])--?[A-Za-z][\w-]*/
 const kind = (flag, label, what) => Object.freeze({ flag, label, what });
 const KIND_ROWS = [
   ['ssh', 'ssh', 'a server, over ssh'], ['kube', 'kube', 'a Kubernetes cluster'], ['local', 'loc', 'a program on this machine'],
-  ['http', 'http', 'a web service'], ['command', 'cmd', 'a fixed command'], ['es', 'es', 'Elasticsearch'], ['mq', 'mq', 'RabbitMQ'],
+  ['http', 'http', 'an HTTP API'], ['command', 'cmd', 'a fixed command'], ['es', 'es', 'Elasticsearch'], ['mq', 'mq', 'RabbitMQ'],
   ['redis', 'rds', 'Redis'], ['pg', 'pg', 'PostgreSQL'], ['mysql', 'my', 'MySQL'],
 ];
 const KIND_ROWS_AFTER = [['mongo', 'mgo', 'MongoDB'], ['kafka', 'kfk', 'Kafka']];

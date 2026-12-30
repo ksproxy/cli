@@ -275,7 +275,7 @@ async function portsWorld() {
   fs.writeFileSync(file, JSON.stringify(raw));
   return { w, cachePort, webPort };
 }
-const FORBIDDEN = 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md';
+const FORBIDDEN = 'the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md';
 const pingOf = (port) => new Promise((resolve, reject) => {
   const socket = net.connect(port, '127.0.0.1');
   socket.setTimeout(5000, () => socket.destroy(new Error(`port ${port}: no answer within 5000 ms`)));

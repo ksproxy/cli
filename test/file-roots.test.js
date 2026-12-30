@@ -57,17 +57,17 @@ after(async () => {
 const at = (...parts) => path.join(data, ...parts);
 const check = (given, roots, options = {}) => fileRootsRefusal(FLAG, given, roots, { protectedList: [], env, ...options });
 
-const NO_ROOTS = { reason: '--from-file is refused because this target has no fileRoots configured', short: 'no fileRoots' };
+const NO_ROOTS = { reason: '--from-file is refused: this target has no "fileRoots"', short: 'no fileRoots' };
 const UNKNOWN = { reason: '--from-file is refused: the files that ksproxy protects could not be worked out', short: '--from-file: protection unknown' };
-const OUTSIDE = { reason: '--from-file path is outside the configured fileRoots', short: '--from-file: outside fileRoots' };
-const NEITHER = { reason: '--from-file must name a file or a folder inside the configured fileRoots', short: '--from-file: not a file or folder' };
+const OUTSIDE = { reason: '--from-file path is outside the "fileRoots" of this target', short: '--from-file: outside fileRoots' };
+const NEITHER = { reason: '--from-file must name a file or a folder inside the "fileRoots" of this target', short: '--from-file: not a file or folder' };
 const LINKED = { reason: '--from-file is refused: the folder has a symbolic link directly in it', short: '--from-file: link in folder' };
 const NOT_ABSOLUTE = { reason: '--from-file needs an absolute path without a ".." part', short: '--from-file: not an absolute path' };
-const secretName = (name) => ({ reason: `--from-file is refused: ${name} looks like a file that holds secrets`, short: '--from-file: secret-looking name' });
-const PSEUDO = { reason: '--from-file path may not pass through /proc, /dev or /sys', short: '--from-file: /proc, /dev or /sys' };
-const missing = (given) => ({ reason: `--from-file path does not exist: ${given}`, short: '--from-file: not found' });
+const secretName = (name) => ({ reason: `--from-file is refused: "${name}" looks like a file that holds secrets`, short: '--from-file: secret-looking name' });
+const PSEUDO = { reason: '--from-file path must not pass through "/proc", "/dev" or "/sys"', short: '--from-file: /proc, /dev or /sys' };
+const missing = (given) => ({ reason: `--from-file path not found: "${given}"`, short: '--from-file: not found' });
 const unusable = (problem) => ({
-  reason: `--from-file is refused: the fileRoots folder that holds this path cannot be used: ${problem}`, short: '--from-file: unusable fileRoots',
+  reason: `--from-file is refused: the "fileRoots" folder that holds this path cannot be used: ${problem}`, short: '--from-file: unusable fileRoots',
 });
 
 test('the test home is the temporary one', () => {
@@ -133,7 +133,7 @@ test('fileRootsRefusal: no roots, then the protected files, come first', () => {
   const file = at('root', 'app.properties');
   for (const roots of [undefined, null, '/srv', []]) assert.deepEqual(check(file, roots), NO_ROOTS, `${roots}`);
   assert.deepEqual(fileRootsRefusal('--from_file', file, []), {
-    reason: '--from_file is refused because this target has no fileRoots configured', short: 'no fileRoots',
+    reason: '--from_file is refused: this target has no "fileRoots"', short: 'no fileRoots',
   });
   assert.deepEqual(check(file, [at('root')], { protectedList: undefined }), UNKNOWN);
   assert.deepEqual(check(file, [at('root')], { protectedList: 'x' }), UNKNOWN);
@@ -206,12 +206,12 @@ test('fileRootsRefusal: two roots, a root that does not exist, and nested roots 
 test('fileRootsRefusal: a root that the folder rule of a local target refuses holds nothing the agent may send', () => {
   const file = at('root', 'app.properties');
   // The filesystem root, the home folder and a folder above home are too broad.
-  assert.deepEqual(check(file, ['/']), unusable('folder is too broad: choose a project folder, not /'));
-  assert.deepEqual(check(path.join(home, 'h.txt'), [home]), unusable(`folder is too broad: choose a project folder, not ${home}`));
-  assert.deepEqual(check(file, [base]), unusable(`folder is too broad: choose a project folder, not ${base}`));
+  assert.deepEqual(check(file, ['/']), unusable('folder is too broad: choose a project folder, not "/"'));
+  assert.deepEqual(check(path.join(home, 'h.txt'), [home]), unusable(`folder is too broad: choose a project folder, not "${home}"`));
+  assert.deepEqual(check(file, [base]), unusable(`folder is too broad: choose a project folder, not "${base}"`));
   // The first root that holds the path names the problem.
-  assert.deepEqual(check(file, [base, '/']), unusable(`folder is too broad: choose a project folder, not ${base}`));
-  assert.deepEqual(check(file, ['/', base]), unusable('folder is too broad: choose a project folder, not /'));
+  assert.deepEqual(check(file, [base, '/']), unusable(`folder is too broad: choose a project folder, not "${base}"`));
+  assert.deepEqual(check(file, ['/', base]), unusable('folder is too broad: choose a project folder, not "/"'));
   // A root inside ksproxy's own folders, or one that holds them.
   const own = path.join(env[STATE_KEY], 'files');
   fs.mkdirSync(own);
@@ -407,7 +407,7 @@ test('fileRootsRefusal: the deepest usable root counts, whatever the order of th
 test('fileRootsRefusal: the order of the checks around the secret-looking names', () => {
   // After unusable fileRoots: a secret-looking name in a root that cannot be used gives the unusable text.
   fs.writeFileSync(path.join(home, '.env'), 'e\n');
-  assert.deepEqual(check(path.join(home, '.env'), [home]), unusable(`folder is too broad: choose a project folder, not ${home}`));
+  assert.deepEqual(check(path.join(home, '.env'), [home]), unusable(`folder is too broad: choose a project folder, not "${home}"`));
   // Before not a file or folder: a named pipe called id_rsa gives the secret-looking text.
   const dir = at('order');
   fs.mkdirSync(path.join(dir, 'both'), { recursive: true });

@@ -117,9 +117,9 @@ const EXAMPLE_ROWS = [
   ],
   [
     call({
-      tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime; id', decision: 'refused', reason: 'long', short: 'character ";" not allowed',
+      tool: 'ssh_exec', kind: 'ssh', target: 'web1', command: 'uptime; id', decision: 'refused', reason: 'long', short: 'character ";" refused',
     }),
-    'ssh   web1        DENIED            uptime; id  [character ";" not allowed]',
+    'ssh   web1        DENIED            uptime; id  [character ";" refused]',
   ],
   [
     call({
@@ -186,9 +186,9 @@ test('the log line shows ERROR when the command could not start, and WARN', () =
   }));
   assert.equal(error, `${hms()}  ssh   web1        ERROR       0.0s  uptime`);
   const warn = logLine({
-    ts: TS, event: 'target_warn', kind: 'kube', target: 'lab', message: 'token rejected by the cluster',
+    ts: TS, event: 'target_warn', kind: 'kube', target: 'lab', message: 'the cluster refused the token',
   });
-  assert.equal(warn, `${hms()}  kube  lab         WARN              token rejected by the cluster`);
+  assert.equal(warn, `${hms()}  kube  lab         WARN              the cluster refused the token`);
 });
 
 test('the log line prints (invalid) for a call whose arguments were not usable', () => {

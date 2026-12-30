@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  MAX_MESSAGE, PROTOCOL, REASONS, apiGet, clientFrame, errorReason, findPod, frameReader, podStream,
+  MAX_MESSAGE, PROTOCOL, REASONS, slowReason, apiGet, clientFrame, errorReason, findPod, frameReader, podStream,
 } from '../src/kinds/engines/pod-stream.js';
 import { channel, clientFrames, startFakeApi } from './fixtures/fake-kube-api.js';
 
@@ -131,7 +131,7 @@ test('apiGet: a proxy that is gone, one that does not answer in time, and an ans
     const server = net.createServer(() => {});
     server.listen(`${a.dir}/silent.sock`, () => resolve(server));
   });
-  await assert.rejects(apiGet(`${a.dir}/silent.sock`, '/api', 50), { message: REASONS.slow });
+  await assert.rejects(apiGet(`${a.dir}/silent.sock`, '/api', 50), { message: slowReason(50) });
   silent.close();
 });
 
@@ -238,8 +238,8 @@ test('a find that fails gives its fixed reason; an upgrade that never comes is t
   const b = await api({ mode: 'silent' });
   const slow = podStream(b.socket, PLACE, { openMs: 100 });
   slow.on('error', () => {});
-  assert.deepEqual(await slow.exited, { reason: REASONS.slow });
-  assert.equal(slow.reason, REASONS.slow);
+  assert.deepEqual(await slow.exited, { reason: slowReason(100) });
+  assert.equal(slow.reason, slowReason(100));
 });
 
 test('destroyed before it is up: nothing is opened, a write waiting is let go, and exited has no reason', async () => {
@@ -393,7 +393,7 @@ test('apiGet: a body cut off before its end is the proxy that went away; a serve
   try {
     await assert.rejects(apiGet(path.join(dir, 'cut.sock'), '/api', 2000), { message: REASONS.proxyGone });
     const t0 = Date.now();
-    await assert.rejects(apiGet(path.join(dir, 'trickle.sock'), '/api', 200), { message: REASONS.slow });
+    await assert.rejects(apiGet(path.join(dir, 'trickle.sock'), '/api', 200), { message: slowReason(200) });
     assert.ok(Date.now() - t0 < 2000);
     const stop = new AbortController();
     const asked = apiGet(path.join(dir, 'trickle.sock'), '/api', 5000, stop.signal);

@@ -69,27 +69,27 @@ test('the new dialects never throw anything but AllowError, and their words hold
 });
 
 test('cql: the texts of its refusals, with their place', () => {
-  assert.deepEqual(refusalOf('select 1 // x', 'cql'), { short: 'comment', message: 'a comment is not allowed in a cql statement', at: 9 });
+  assert.deepEqual(refusalOf('select 1 // x', 'cql'), { short: 'comment', message: 'a comment is refused in a CQL statement', at: 9 });
   assert.deepEqual(refusalOf('select $$a', 'cql'), { short: 'unterminated quote', message: 'the quote $$ is not closed', at: 7 });
-  assert.equal(refusalOf('select a$$b$$', 'cql').message, 'a prefixed string (a$$...) is not allowed: write a plain quoted string');
+  assert.equal(refusalOf('select a$$b$$', 'cql').message, 'a prefixed string (a$$...) is refused; write a plain quoted string');
   assert.deepEqual(refusalOf('select a from 2fa', 'cql'), {
-    short: 'number touches a word', message: 'a number that touches a word is not allowed (2fa): write a space after the number, or, when it is a name, quote it with "..."', at: 14,
+    short: 'number touches a word', message: 'a number that touches a word is refused: "2fa"; write a space after the number, or, when it is a name, quote it with "..."', at: 14,
   });
-  assert.equal(refusalOf(`select ${ID}and`, 'cql').message, 'a number that touches a word is not allowed (d3-a456-426655440000and): write a space after the number, or, when it is a name, quote it with "..."');
+  assert.equal(refusalOf(`select ${ID}and`, 'cql').message, 'a number that touches a word is refused: "d3-a456-426655440000and"; write a space after the number, or, when it is a name, quote it with "..."');
   assert.deepEqual(refusalOf(`select -${ID}`, 'cql'), {
-    short: 'sign touches a uuid', message: 'a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them', at: 8,
+    short: 'sign touches a uuid', message: 'a "-" right before a uuid is refused: the server may read the sign and the first digits as one number; write a space between them', at: 8,
   });
 });
 
 test('cql, tsql and oracle: a statement is one line, inside a quoted text too', () => {
-  const ARTICLE = { cql: 'a cql', tsql: 'a tsql', oracle: 'an oracle' };
+  const ARTICLE = { cql: 'a CQL', tsql: 'a T-SQL', oracle: 'an Oracle' };
   for (const dialect of DIALECTS) {
     for (const ch of ['\n', '\r', '\u2028', '\u2029']) {
       assert.deepEqual(refusalOf(`select 'a${ch}b'`, dialect), { short: 'line break', message: `${ARTICLE[dialect]} statement is one line: write it without a line break`, at: 9 });
     }
     for (const text of ['select 1\n', '\nselect 1', 'select\r\n1', 'select 1;\n']) assert.equal(refusalOf(text, dialect).short, 'line break');
     for (const ch of ['\u000b', '\u000c', '\u0085']) assert.equal(refusalOf(`select 'a${ch}b'`, dialect).short, 'control character');
-    for (const text of ['\ufeffselect 1', 're\u017fet', 'select 1\u2028', '\u3000select 1']) assert.equal(refusalOf(text, dialect).short, 'character not allowed', text);
+    for (const text of ['\ufeffselect 1', 're\u017fet', 'select 1\u2028', '\u3000select 1']) assert.equal(refusalOf(text, dialect).short, 'character refused', text);
   }
 });
 
@@ -127,7 +127,7 @@ test('a backslash in a quoted text is a plain character in the new dialects, and
   for (const dialect of DIALECTS) {
     for (const text of ["'DOMAIN\\user'", "'\\'", "'\\\\'", "'\\'''", '"a\\b"']) assert.deepEqual(readStatement(`select ${text}`, dialect), ['select', text], dialect);
     for (const text of ['select 1 \\', 'select a\\b', "select 'a' \\", '\\! id']) {
-      assert.equal(refusalOf(text, dialect).message, 'a backslash is not allowed outside a quoted string: the database client reads it as its own command');
+      assert.equal(refusalOf(text, dialect).message, 'a backslash is refused outside a quoted string: the database client reads it as its own command');
     }
     // A rule writes it as the statement has it.
     assert.equal(allows(dialect, "select 'a\\*b' , *", "select 'a\\*b', 1"), true);
@@ -136,15 +136,15 @@ test('a backslash in a quoted text is a plain character in the new dialects, and
 });
 
 test('tsql: the texts of its refusals, with their place', () => {
-  assert.deepEqual(refusalOf('select 1 /* a', 'tsql'), { short: 'comment', message: 'a comment is not allowed in a tsql statement', at: 9 });
-  assert.deepEqual(refusalOf('select 1\n, 2', 'tsql'), { short: 'line break', message: 'a tsql statement is one line: write it without a line break', at: 8 });
+  assert.deepEqual(refusalOf('select 1 /* a', 'tsql'), { short: 'comment', message: 'a comment is refused in a T-SQL statement', at: 9 });
+  assert.deepEqual(refusalOf('select 1\n, 2', 'tsql'), { short: 'line break', message: 'a T-SQL statement is one line: write it without a line break', at: 8 });
   // T-SQL joins two lines at a backslash: no statement of more than one line passes, so none is joined.
   assert.equal(refusalOf("select 'a\\\nb'", 'tsql').short, 'line break');
   assert.deepEqual(refusalOf('select 1@x', 'tsql'), {
-    short: 'number touches a word', message: 'a number that touches a word is not allowed (1@x): write a space after the number, or, when it is a name, quote it with [...] or "..."', at: 7,
+    short: 'number touches a word', message: 'a number that touches a word is refused: "1@x"; write a space after the number, or, when it is a name, quote it with [...] or "..."', at: 7,
   });
   assert.equal(refusalOf('select [a', 'tsql').message, 'the quote [ is not closed');
-  assert.equal(refusalOf('select a[b]', 'tsql').message, 'a prefixed string (a[...) is not allowed: write a plain quoted string');
+  assert.equal(refusalOf('select a[b]', 'tsql').message, 'a prefixed string (a[...) is refused; write a plain quoted string');
 });
 
 test("tsql: a * takes one text, N'...' too, or one number, never a name or a variable", () => {
@@ -214,21 +214,21 @@ test('tsql: SQLCMD_COMMANDS holds the first words of each command of sqlcmd, as 
 });
 
 test('oracle: the texts of its refusals, with their place', () => {
-  assert.deepEqual(refusalOf('select 1 -- a', 'oracle'), { short: 'comment', message: 'a comment is not allowed in an oracle statement', at: 9 });
+  assert.deepEqual(refusalOf('select 1 -- a', 'oracle'), { short: 'comment', message: 'a comment is refused in an Oracle statement', at: 9 });
   assert.deepEqual(refusalOf('select $a from t', 'oracle'), { short: 'sign outside a name', message: '"$" is allowed only inside a name or a quoted text', at: 7 });
   assert.equal(refusalOf('#a', 'oracle').message, '"#" is allowed only inside a name or a quoted text');
   assert.deepEqual(refusalOf('select "a""b" from t', 'oracle'), {
-    short: 'quote in name', message: 'a \'""\' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name', at: 7,
+    short: 'quote in name', message: 'a \'""\' inside a name in double quotes is refused: oracle has no escape for a double quote in a name', at: 7,
   });
-  assert.equal(refusalOf("select q'[a]' from dual", 'oracle').message, "a prefixed string (q'...) is not allowed: write a plain quoted string");
-  assert.equal(refusalOf('select 1$ from t', 'oracle').message, 'a number that touches a word is not allowed (1$): write a space after the number, or, when it is a name, quote it with "..."');
+  assert.equal(refusalOf("select q'[a]' from dual", 'oracle').message, "a prefixed string (q'...) is refused; write a plain quoted string");
+  assert.equal(refusalOf('select 1$ from t', 'oracle').message, 'a number that touches a word is refused: "1$"; write a space after the number, or, when it is a name, quote it with "..."');
   assert.deepEqual(refusalOf('select 1 -', 'oracle'), {
-    short: 'line continuation', message: 'an oracle statement may not end with "-": sqlplus reads such a line as one that goes on', at: undefined,
+    short: 'line continuation', message: 'an Oracle statement must not end with "-": sqlplus reads such a line as one that goes on', at: undefined,
   });
 });
 
 test('oracle: a PL/SQL block is refused, as sqlplus runs one only after a line of its own with "/"', () => {
-  const message = 'a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run';
+  const message = 'a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is refused: sqlplus runs one only after a line with "/", so nothing would run';
   const blocks = ['begin', 'BEGIN null', 'declare x number', 'with function f return number is', 'WITH PROCEDURE p is',
     'create java source named x as class x', 'create or replace java class x', 'create or replace and compile java source x', 'create or replace and resolve noforce java source x'];
   for (const kind of ['procedure', 'function', 'type', 'trigger', 'package', 'library']) {

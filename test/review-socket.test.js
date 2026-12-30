@@ -54,7 +54,7 @@ test('an approved command comes back approved, and the socket is private', async
 
 test('a refusal carries the short reason', async () => {
   await withServer(answerWith('{"verdict":"refuse","certainty":"sure","reason":"restarts"}'), async (socket) => {
-    assert.deepEqual(await askReview(socket, subject(['reboot'])), { allowed: false, short: 'model refused: restarts' });
+    assert.deepEqual(await askReview(socket, subject(['reboot'])), { allowed: false, short: 'reviewer refused: restarts' });
   });
 });
 

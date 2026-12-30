@@ -81,8 +81,8 @@ function copyValue(value, depth) {
     if (Array.isArray(value)) return value.map((item) => copyValue(item, depth + 1));
     const out = {};
     for (const key of Object.keys(value)) {
-      if (key === '__proto__') throw new AllowError('the key __proto__ is not accepted', 'bad key');
-      if (key.includes('\u0000')) throw new AllowError('a key holds a NUL character', 'bad key');
+      if (key === '__proto__') throw new AllowError(sayText('svcMongoProto'), sayText('svcBadField'));
+      if (key.includes('\u0000')) throw new AllowError(sayText('svcMongoNul'), sayText('svcBadField'));
       out[key] = copyValue(value[key], depth + 1);
     }
     return out;
@@ -95,11 +95,11 @@ function copyValue(value, depth) {
 // The first key of a command document: its command name.
 function commandName(document) {
   const [name] = Object.keys(document);
-  if (name === undefined) throw new AllowError('the command document is empty: its first key names the command', 'empty command');
+  if (name === undefined) throw new AllowError(sayText('svcMongoEmpty'), 'empty command');
   if (!COMMAND_NAME.test(name)) {
     throw new AllowError('the command name must be a letter followed by up to 63 letters, digits and _', 'bad command name');
   }
-  if (RESERVED_NAMES.includes(name)) throw new AllowError(`the command name ${name} is not accepted`, 'bad command name');
+  if (RESERVED_NAMES.includes(name)) throw new AllowError(sayText('svcMongoName', { name }), 'bad command name');
   return name;
 }
 
@@ -161,8 +161,8 @@ function commandRefusal(name, named, writes) {
   const notRead = { reason: `the command ${name} is not a read command, and this target does not allow writes`, short: 'not a read command' };
   if (NEVER_LOWER.includes(lower) || lower.startsWith(REPLICA_PREFIX)) {
     if (!named) {
-      const need = writes ? '' : 'it needs "writes": true on the target, and ';
-      return { reason: `the command ${name} is not allowed here: ${need}${NOT_NAMED}`, short: 'command never allowed' };
+      const reason = writes ? sayText('svcMongoCommand', { name }) : sayText('svcMongoCommandWrites', { name });
+      return { reason, short: sayText('svcCommandRefused') };
     }
     return writes ? null : { ...notRead, needs: WRITES_NEEDED };
   }
@@ -171,7 +171,7 @@ function commandRefusal(name, named, writes) {
   if (WRITE_COMMANDS.includes(name) || named) return null;
   return {
     reason: `the command ${name} is neither a read command nor one of the commands that change data (${WRITE_COMMANDS.join(', ')}), and ${NOT_NAMED}`,
-    short: 'command not allowed',
+    short: sayText('svcCommandRefused'),
   };
 }
 
@@ -179,7 +179,7 @@ function checkPipeline(pipeline) {
   if (!Array.isArray(pipeline)) throw new AllowError('aggregate needs a pipeline: a list of stages', 'bad pipeline');
   for (const stage of pipeline) {
     if (!isPlainObject(stage) || Object.keys(stage).length !== 1) {
-      throw new AllowError('each stage of the pipeline must be an object with exactly one key, the stage name', 'bad pipeline');
+      throw new AllowError(sayText('svcMongoStageKeys'), 'bad pipeline');
     }
   }
 }
@@ -188,7 +188,7 @@ function checkPipeline(pipeline) {
 function checkProtocolKeys(document) {
   const key = Object.keys(document).find((name) => name.startsWith('$') || PROTOCOL_KEYS.includes(name));
   if (key !== undefined) {
-    throw new AllowError(`the key ${key} is not allowed at the top of a command: the client sets the database, the session and the transaction`, 'protocol key');
+    throw new AllowError(sayText('svcMongoProtocol', { key }), sayText('svcProtocolField'));
   }
 }
 
@@ -203,7 +203,7 @@ function viewKey(document, name) {
 function judgeOne(document, insideExplain) {
   const name = commandName(document);
   if (name === 'explain') {
-    if (insideExplain) throw new AllowError('explain may not hold another explain', 'bad explain');
+    if (insideExplain) throw new AllowError(sayText('svcMongoExplain'), 'bad explain');
     if (!isPlainObject(document.explain)) {
       throw new AllowError('explain must hold one command document, for example {"explain": {"find": "orders"}}', 'bad explain');
     }
@@ -250,19 +250,19 @@ export function judgeCommand(document) {
 export function closedRefusal(judged, { writes, joins }, named, endings) {
   const key = judged.keys.find((name) => !endings.includes(name));
   if (key !== undefined) {
-    return { reason: `the key ${key} is not allowed here: it runs JavaScript on the server or writes to a collection, and ${NOT_NAMED}`, short: 'forbidden key' };
+    return { reason: sayText('svcMongoField', { key }), short: sayText('svcRefusedField') };
   }
   const stage = judged.stages.find((name) => !endings.includes(name));
-  if (stage !== undefined) return { reason: `the stage ${stage} is not allowed here: ${NOT_NAMED}`, short: 'forbidden stage' };
+  if (stage !== undefined) return { reason: sayText('svcMongoStage', { stage }), short: sayText('svcRefusedStage') };
   const command = commandRefusal(judged.name, named[judged.at] === true, writes);
   if (command !== null) return command;
   const writing = judged.keys.find((name) => WRITING_KEYS.includes(name));
   if (writing !== undefined && !writes) {
-    return { reason: `the key ${writing} writes to a collection, and this target does not allow writes`, short: 'forbidden key', needs: WRITES_NEEDED };
+    return { reason: sayText('svcMongoWriting', { key: writing }), short: sayText('svcRefusedField'), needs: WRITES_NEEDED };
   }
   if (judged.view !== undefined && joins !== true) {
     return {
-      reason: `the key ${judged.view}${judged.viewOfCreate ? ' of create' : ''} makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`,
+      reason: judged.viewOfCreate ? sayText('svcMongoViewOfCreate', { view: judged.view }) : sayText('svcMongoView', { view: judged.view }),
       short: 'view refused',
       needs: JOINS_NEEDED,
     };

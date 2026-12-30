@@ -77,7 +77,7 @@ const GET = { method: 'GET', path: '/x' };
 const okWith = (stdout, extra = {}) => ({
   exitCode: 0, stdout, stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: Number(/^HTTP (\d+)/.exec(stdout)[1]), ...extra,
 });
-const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
+const REACH = { exitCode: 1, stdout: '', stderr: 'the server could not be reached\n' };
 const TIMED_OUT_RESULT = {
   exitCode: null, stdout: '', stderr: '', timedOut: true,
 };
@@ -134,7 +134,7 @@ test('one connection per request: the client ends it after the reply, and no soc
   await until(() => server.sockets.size === 0, 'the connection of a reply cut at the limit closed');
 });
 
-test('a header value that cannot be sent, a port that fetch refused and a closed port: the service could not be reached', async (t) => {
+test('a header value that cannot be sent, a port that fetch refused and a closed port: the server could not be reached', async (t) => {
   const server = await rawServer(reply('200 OK', [], 'ok'));
   t.after(server.close);
   assert.deepEqual(await call(server.port, GET, { headers: { authorization: 'Bearer a\nb' } }), REACH);
@@ -200,7 +200,7 @@ test('the encodings fetch decoded, the last first; an unknown one gives the body
 
 test('a body that does not decode is cut off; more than five encodings, a HEAD and a 204 as fetch had them', async (t) => {
   const cut = (text) => ({
-    exitCode: 1, stdout: `HTTP 200\ncontent-type: (none)\n\n${text}`, stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
+    exitCode: 1, stdout: `HTTP 200\ncontent-type: (none)\n\n${text}`, stderr: 'the answer was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   const at = async (answer, input = GET) => {
     const server = await rawServer(answer);
@@ -242,7 +242,7 @@ test('the content type: every value joined, latin1, without control characters; 
   assert.deepEqual(await at(reply('299 Odd', [], 'x')), okWith('HTTP 299\ncontent-type: (none)\n\nx'));
   assert.deepEqual(await at(reply('600 Odd', [], 'x')), okWith('HTTP 600\ncontent-type: (none)\n\nx', { exitCode: 1 }));
   assert.deepEqual(await at(raw('HTTP/1.1 304 Not Modified\r\ncontent-type: text/plain\r\n\r\n')), {
-    exitCode: 1, stdout: 'HTTP 304\ncontent-type: text/plain\n\n', stderr: 'the service answered with a redirect, which is not followed\n', httpStatus: 304,
+    exitCode: 1, stdout: 'HTTP 304\ncontent-type: text/plain\n\n', stderr: 'the server answered with a redirect, which is not followed\n', httpStatus: 304,
   });
   assert.deepEqual(await at(rawThenEnd('HTTP/1.0 200 OK\r\n\r\nuntil the end')), okWith('HTTP 200\ncontent-type: (none)\n\nuntil the end'));
   assert.deepEqual(await at(reply('200 OK', [['x-big', 'a'.repeat(17000)]], 'x')), REACH);

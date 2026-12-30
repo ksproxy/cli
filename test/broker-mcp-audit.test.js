@@ -44,7 +44,7 @@ test('the refusals ksproxy mcp makes itself for a brokered kind are audited once
   assert.equal((await ask({ target: 7, command: 'read a' })).text, 'invalid arguments: target must be a string');
   assert.equal((await ask({ target: 'v1', command: 'read a', timeout_seconds: 0 })).text,
     'invalid arguments: timeout_seconds must be an integer from 1 to 600');
-  assert.equal((await ask({ target: 'nope', command: 'read a' })).text, 'unknown vault target "nope". Open targets: v1');
+  assert.equal((await ask({ target: 'nope', command: 'read a' })).text, 'unknown vault target: "nope"; open targets: v1');
   assert.equal((await ask({ target: 'v1', command: 'read a' })).isError, false);
   assert.equal((await ask({ target: 'v1', command: 'write a' })).isError, true);
 
@@ -59,7 +59,7 @@ test('the refusals ksproxy mcp makes itself for a brokered kind are audited once
     ['v1', 'write a', 'refused', 'not on allowlist', 'vlt', true],
   ]);
   assert.equal(calls[5].ruleAt, 'none');
-  assert.equal(calls[3].reason, 'unknown vault target "nope". Open targets: v1');
+  assert.equal(calls[3].reason, 'unknown vault target: "nope"; open targets: v1');
   await waitFor(() => /vlt +nope +DENIED +read a {2}\[unknown target\]/.test(run.proc.stdout.text), 10000, 'the live line');
   assert.equal(await stopWith(run), 0);
   assert.match(run.proc.stderr.text, /CLOSED +6 calls: 1 ok, 0 failed, 5 denied/);

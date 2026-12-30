@@ -93,7 +93,7 @@ test('inventory: a valid entry is normalised, and every refusal has its text', (
   fails({ sqlite: [{ ...ENTRY, passwordEnv: 'X' }] }, `${where}: unknown field "passwordEnv"`);
   fails({ sqlite: [{ ...ENTRY, readOnly: 'yes' }] }, `${where}: readOnly: must be true or false`);
   fails({ sqlite: [{ ...ENTRY, allow: 'any' }] }, `${where}: allow: "any" is not supported for sqlite targets; list the statements`);
-  fails({ sqlite: [{ ...ENTRY, allow: ['select @x'] }] }, `${where}: allow[0]: character "@" is not allowed outside a quoted text`);
+  fails({ sqlite: [{ ...ENTRY, allow: ['select @x'] }] }, `${where}: allow[0]: character "@" is refused outside a quoted text`);
   fails({ sqlite: [{ ...ENTRY, allow: 'select 1' }] }, `${where}: allow: must be a list of rules`);
   fails({ sqlite: [{ ...ENTRY, review: { reviewer: 'nobody', policy: 'p' } }] }, `${where}: review.reviewer: must name an entry of "reviewers"`);
   fails({ reviewers: REVIEWERS, sqlite: [{ ...ENTRY, review: { reviewer: 'rv', policy: 'p', programs: ['x'] } }] }, `${where}: review.programs: is only for local targets`);
@@ -138,7 +138,7 @@ test('decide: the rule allows a plain statement, and the reader refuses what it 
   assert.equal(unmatched.allowed, false);
   assert.equal(unmatched.unmatched, true);
   assert.deepEqual(unmatched.argv, ['select', '*', 'from', 'orders']);
-  for (const [text, short] of [['select @x', 'character not allowed'], ['select 1 -- c', 'comment'], ['select 1; select 2', 'more than one statement'],
+  for (const [text, short] of [['select @x', 'character refused'], ['select 1 -- c', 'comment'], ['select 1; select 2', 'more than one statement'],
     ['select 1\ngo', 'more than one statement'], [5, 'invalid statement'], ['', 'empty statement']]) {
     refused(text, short);
   }
@@ -326,7 +326,7 @@ test('decide: a file here is checked again on every call, so a file swapped for 
   swap(kube);
   assert.deepEqual(call(), own);
   swap(path.join(w.base, 'nowhere.db'));
-  assert.deepEqual(call(), { allowed: false, reason: `file cannot be resolved: ${w.file}`, short: 'unresolvable file' });
+  assert.deepEqual(call(), { allowed: false, reason: `could not resolve the file "${w.file}"`, short: 'unresolvable file' });
   // A plain file again is allowed again.
   fs.rmSync(w.file);
   fs.writeFileSync(w.file, 'made-up database bytes\n');
@@ -382,7 +382,7 @@ test('perform and probe on this machine guard the file once more, right before s
   fs.rmSync(w.file);
   fs.symlinkSync(inState, w.file);
   assert.deepEqual(await sqlite.perform(target, { allowed: true }, ctx), {
-    exitCode: 1, stdout: '', stderr: "ksproxy's own files are off limits; sqlite3 did not run",
+    exitCode: 1, stdout: '', stderr: "ksproxy's own files are refused; sqlite3 did not run",
   });
   // The probe gives the guard's reason as its state, and the DOWN line says it.
   const state = await sqlite.probe(target, { env: w.env, secrets: {}, opened });
@@ -392,14 +392,14 @@ test('perform and probe on this machine guard the file once more, right before s
   const { protected: list, ...bare } = target;
   assert.ok(list.length > 0);
   assert.deepEqual(await sqlite.perform(bare, { allowed: true }, ctx), {
-    exitCode: 1, stdout: '', stderr: "ksproxy's own files are off limits; sqlite3 did not run",
+    exitCode: 1, stdout: '', stderr: "ksproxy's own files are refused; sqlite3 did not run",
   });
   fs.rmSync(w.file);
   fs.symlinkSync(path.join(w.base, 'nowhere.db'), w.file);
   assert.deepEqual(await sqlite.perform(target, { allowed: true }, ctx), {
-    exitCode: 1, stdout: '', stderr: `file cannot be resolved: ${w.file}; sqlite3 did not run`,
+    exitCode: 1, stdout: '', stderr: `could not resolve the file "${w.file}"; sqlite3 did not run`,
   });
-  assert.equal(await sqlite.probe(target, { env: w.env, secrets: {}, opened }), `file cannot be resolved: ${w.file}`);
+  assert.equal(await sqlite.probe(target, { env: w.env, secrets: {}, opened }), `could not resolve the file "${w.file}"`);
   assert.equal(w.calls().length, ran, 'sqlite3 did not run');
   assert.equal(fs.existsSync(path.join(w.base, 'nowhere.db')), false, 'nothing was created through the link');
 });
@@ -628,8 +628,8 @@ test('open on this machine: the program, then sqlite3 -init /dev/null --version,
   assert.equal(call.home, call.cwd);
   // The override names the program; a missing one, or none on PATH, skips the target.
   assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, [SQLITE3_KEY]: w.program, PATH: '/nonexistent-ks' } })), { ok: true, extras: { program: w.program } });
-  assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, [SQLITE3_KEY]: '/nonexistent-ks/sqlite3' } })), { ok: false, error: 'program /nonexistent-ks/sqlite3 is not an executable file' });
-  assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, PATH: '/nonexistent-ks' } })), { ok: false, error: 'program sqlite3 was not found on PATH' });
+  assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, [SQLITE3_KEY]: '/nonexistent-ks/sqlite3' } })), { ok: false, error: 'program "/nonexistent-ks/sqlite3" is not an executable file' });
+  assert.deepEqual(await sqlite.open(target, openCtx(w, { env: { ...w.env, PATH: '/nonexistent-ks' } })), { ok: false, error: 'program "sqlite3" was not found on PATH' });
   w.reply({ version: { stdout: '3.36.0 2021-06-18 x\n' } });
   assert.deepEqual(await sqlite.open(target, openCtx(w)), { ok: false, error: '-safe needs sqlite3 3.37 or later (found 3.36.0)' });
   w.reply({ version: { stdout: 'not a version\n' } });
@@ -647,7 +647,7 @@ test('open on this machine: the program, then sqlite3 -init /dev/null --version,
 
 test('open on this machine: a file that is, or lies inside, a protected path is refused with the local guard\'s text, and nothing runs', async () => {
   const w = sqliteWorld();
-  assert.equal(OWN_FILES, "ksproxy's own files are off limits");
+  assert.equal(OWN_FILES, "ksproxy's own files are refused");
   const state = w.env[STATE_KEY];
   const config = w.env[CONFIG_KEY];
   fs.mkdirSync(state, { recursive: true });
@@ -669,7 +669,7 @@ test('open on this machine: a file that is, or lies inside, a protected path is 
     [kube, [kube], OWN_FILES],
     [path.join(path.dirname(kube), 'inside.db'), [path.dirname(kube)], OWN_FILES],
     [w.base, [], OWN_FILES],
-    [dangling, [], `file cannot be resolved: ${dangling}`],
+    [dangling, [], `could not resolve the file "${dangling}"`],
   ];
   const guard = (secretFiles) => guardOf(sessionProtected(secretFiles, w.env), w.env);
   for (const [file, secretFiles, error] of cases) {

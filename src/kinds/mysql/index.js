@@ -58,7 +58,7 @@ function loadFinding(words) {
   }];
 }
 
-const SETTING = 'changing a global setting, a password, the transaction or the read-only setting is not allowed: no rule of this target names it';
+const SETTING = sayText('svcMysqlSetting');
 const UNSURE_HELD = 'SET STATEMENT runs the statement after FOR, and its FOR cannot be found for certain here: no rule of this target writes out every word';
 
 // SET of a global setting, a password, the transaction, read-only or the time limit: SET and each such word. A word
@@ -105,7 +105,7 @@ function statementFindings(words) {
       at, reason: `the function ${name} reads server files or runs a program`, short: 'server function',
     })),
     ...calledFunctions(words, WAIT_FUNCTIONS, []).map(({ name, at }) => ({
-      at, reason: `the function ${name} waits, repeats work or takes a lock on the server, and the time limit may not stop it there`, short: 'waiting function',
+      at, reason: sayText('svcMysqlWaiting', { name }), short: 'waiting function',
     })),
   ];
 }
@@ -287,7 +287,7 @@ export default sqlServiceKind({
   tunnelProblem: mysqlTunnelProblem,
   notes: [
     '- Double quotes make a string here; quote a name with backticks. A backslash is refused inside a string too, and `#` starts a comment.',
-    `- At most ${ROW_LIMIT} rows per result. LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count. The time limit stops the client, and on most servers it also stops a SELECT at the server (on MariaDB every statement); another statement may go on at the server until it ends.`,
+    `- At most ${ROW_LIMIT} rows per result. LOAD DATA, INTO OUTFILE and INTO DUMPFILE, commands of the mysql client, server commands, global settings, users and other server objects, transaction control, LOAD_FILE, and SLEEP, BENCHMARK and the lock and wait functions: refused unless a rule of this target writes out the word that does it; a word that \`*\` or \`...\` matched, or a part of a regex that is not written out, does not count. The time limit stops the client, and on most servers it also stops a SELECT at the server (on MariaDB every statement); another statement may go on at the server until the server finishes it.`,
   ],
   tool: { name: 'mysql_query' },
 });

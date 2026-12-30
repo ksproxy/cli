@@ -499,7 +499,7 @@ test('the kubernetes kind: a reconnect without the value of a tunnel with an ide
   const got = await kube.open(t, {
     sessionDir: os.tmpdir(), env: process.env, signal: new AbortController().signal, reconnect: true, askpass: stubAskpass(), secrets: {}, missingSecrets: { [NAME]: `${NAME} is not set` },
   });
-  assert.deepEqual(got, { ok: false, error: `kubeconfig not found: ${t.kubeconfig}; the key alone was tried: ${NAME} is not set` });
+  assert.deepEqual(got, { ok: false, error: `kubeconfig not found: "${t.kubeconfig}"; the key alone was tried: ${NAME} is not set` });
 });
 
 test('sharedMasters: at a reconnect a route with an identityFile whose value is not found opens with the key alone, batch, or says why it failed', async () => {
@@ -556,7 +556,7 @@ test('the kubernetes kind: at a start that could not ask, a tunnel with an ident
   const got = await kube.open(t, {
     sessionDir: os.tmpdir(), env: process.env, signal: new AbortController().signal, askpass: stubAskpass(), secrets: {}, missingSecrets: { [NAME]: `${NAME} is not set` },
   });
-  assert.deepEqual(got, { ok: false, error: `kubeconfig not found: ${t.kubeconfig}; the key alone was tried: ${NAME} is not set` });
+  assert.deepEqual(got, { ok: false, error: `kubeconfig not found: "${t.kubeconfig}"; the key alone was tried: ${NAME} is not set` });
 });
 
 test('sharedMasters: at a start that could not ask, a route with an identityFile whose value is not found opens with the key alone, batch, or says why it failed; one that asked is skipped', async () => {

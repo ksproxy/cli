@@ -106,7 +106,7 @@ test('a word that zsh may rewrite is refused and nothing runs', async () => {
   for (const command of ['uptime =ls', 'systemctl status =ls', 'systemctl status x==ls', 'systemctl status a=b:=c']) {
     const r = await callTool('ssh_exec', { server: 'one', command }, runEnv());
     assert.equal(r.isError, true);
-    assert.equal(r.text, 'REFUSED (ssh one): a word may not start with "=" or contain "==" or ":=" on a target with jumps');
+    assert.equal(r.text, 'REFUSED (ssh one): a word must not start with "=" or contain "==" or ":=" on a target with jumps');
     assert.equal(lastAudit().short, 'unsafe "=" word');
   }
   assert.equal(sshRuns().length, before);

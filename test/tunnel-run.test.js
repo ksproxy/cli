@@ -67,8 +67,8 @@ const JUMP1 = 'ssh -i .ssh/app_key opsuser@192.0.2.10';
 const JUMP2 = 'ssh -i .ssh/key2 -p 2222 user2@192.0.2.20';
 const NOT_PLAIN = 'every word of a command on a server must be plain: letters, digits and _ . / : @ % + = , -';
 const NO_WORDS = 'a command on a server needs at least one word';
-const ZSH_WORD = 'a word of a command on a server may not start with "=" or contain "==" or ":="';
-const NO_PROXY_JUMP = 'a jump of a run cannot use -J or ProxyJump; list each server in jumps instead';
+const ZSH_WORD = 'a word of a command on a server must not start with "=" or contain "==" or ":="';
+const NO_PROXY_JUMP = 'a jump of a run cannot use -J or "ProxyJump"; list each server in "jumps" instead';
 const NOT_OPEN = 'the shared connection is not open';
 const TARGET_CAP = 'at most 6 runs may be open at once for one target';
 const SHARED_CAP = 'at most 8 runs and connections with jumps may be open at once over one shared connection';
@@ -174,7 +174,7 @@ test('jumps that are not a list of at most five, or a jump that breaks the gramm
   for (const jumps of [undefined, null, 'ssh h', Array.from({ length: 6 }, () => 'ssh h')]) {
     assert.throws(() => runArgs({ socket: SOCKET, jumps, words: SQLITE }), { message: 'jumps must be a list of 0 to 5 ssh commands' });
   }
-  assert.throws(() => runArgs({ socket: SOCKET, jumps: ['ssh h;id'], words: SQLITE }), /is not allowed/);
+  assert.throws(() => runArgs({ socket: SOCKET, jumps: ['ssh h;id'], words: SQLITE }), /is refused/);
   assert.throws(() => runArgs({ socket: SOCKET, jumps: ['scp h'], words: SQLITE }), { message: 'must start with "ssh"' });
   // The words are checked before the jumps.
   assert.throws(() => runArgs({ socket: SOCKET, jumps: ['scp h'], words: ['a b'] }), { message: NOT_PLAIN });
@@ -387,7 +387,7 @@ test('an ssh that fails on the route: the text of ssh is the reason, never the s
     { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr },
     { exitCode: 255, stdout: '', stderr: RUN_FAILED },
   );
-  assert.equal(RUN_FAILED, 'the route to the server failed, or the program there ended with code 255');
+  assert.equal(RUN_FAILED, 'the route to the server failed, or the program there stopped with exit code 255');
   for (const part of ['192.0.2.10', 'opsuser', 'app_key', 'bastion1']) assert.ok(!RUN_FAILED.includes(part));
   // An ssh that fails without a word.
   const silent = setup({ [RUN_FAIL_KEY]: '' });

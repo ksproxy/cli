@@ -202,14 +202,14 @@ export function resolveProgram(program, env) {
   if (!path.isAbsolute(program)) {
     const dirs = (env.PATH ?? '').split(':').filter((dir) => path.isAbsolute(dir));
     found = dirs.map((dir) => path.join(dir, program)).find(isExecutableFile);
-    if (found === undefined) return { error: `program ${program} was not found on PATH` };
+    if (found === undefined) return { error: sayText('kndNotOnPath', { program }) };
   } else if (!isExecutableFile(program)) {
-    return { error: `program ${program} is not an executable file` };
+    return { error: sayText('kndNotExecutable', { program }) };
   }
   const spellings = [found, realish(found)].filter(Boolean);
   const own = ownFolders(env);
   if (spellings.some((p) => own.some((dir) => isInside(p, dir)))) {
-    return { error: `program ${found} is inside ksproxy's own folders` };
+    return { error: sayText('kndInOwnFolders', { program: found }) };
   }
   return { program: found };
 }
@@ -243,7 +243,7 @@ function stateRefusal(words, named, reach, seen) {
       return withAt({ reason: `"${word}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this target writes it`, short: 'system path' }, [at]);
     }
     if (reached === 'state') {
-      return withAt({ reason: `"${word}" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`, short: 'ksproxy files' }, [at]);
+      return withAt({ reason: sayText('kndStateFolder', { word }), short: 'ksproxy files' }, [at]);
     }
     if (reached === 'many') return withAt({ reason: 'too many paths in one word to check', short: 'too many paths' }, [at]);
   }
@@ -348,7 +348,7 @@ function pingLine(result, hidden, ms) {
   const line = clip(first, MAX_PING_LINE);
   if (line !== '') return line;
   if (result.truncated) return 'the ping printed more than the output limit';
-  if (result.timedOut) return `the ping timed out after ${ms / 1000} seconds`;
+  if (result.timedOut) return sayText('kndPingTimedOut', { n: ms / 1000 });
   return result.exitCode === null ? 'the ping stopped without an exit code' : `the ping exited with code ${result.exitCode}`;
 }
 
@@ -376,7 +376,7 @@ function runPing(opened, { env, secrets, timeoutMs = PING_MS, signal }) {
 const PING_FAILED = 'ping: ';
 
 // The text of command_exec in tools/list, and of the tool of an own kind without a description.
-export const TOOL_TEXT = 'Run one command of a command target the user opened. The user fixed the program and its first arguments; give the words that follow, separated by spaces. Each command is checked against the target\'s allowlist and logged; shell syntax is not accepted.';
+export const TOOL_TEXT = 'Run one command of a command target the user opened. The user fixed the program and its first arguments; give the words that follow, separated by spaces. Each command is checked against the target\'s allowlist and logged; shell syntax is refused.';
 
 // A kind object on the command engine, from its names: that of command, and that of each own kind (src/kinds/own.js).
 // flag may be left out. tool is the name of the tool, description its text, bullet its line in the Tools list of
@@ -423,7 +423,7 @@ export function commandKind({
       return [];
     },
     openingMessage(target) {
-      return `${target.program}, ${target.args.length} fixed arguments, ${envText(target.env)}`;
+      return sayText('kndCommandOpening', { program: target.program, n: target.args.length, env: envText(target.env) });
     },
     // With ping, the program is found and the ping runs once; doctor (checking) leaves that run to its check.
     open(target, { env, secrets, signal, checking }) {
@@ -448,7 +448,7 @@ export function commandKind({
       if (opened.target.ping === undefined) return { ok: true, detail: 'program found' };
       return runPing({ target: opened.target, program: resolved.program }, {
         env, secrets, timeoutMs: timeoutMs - Math.min(DOCTOR_ROOM_MS, timeoutMs / 10), signal,
-      }).then((line) => (line === null ? { ok: true, detail: 'ping passed' } : { ok: false, detail: line }));
+      }).then((line) => (line === null ? { ok: true, detail: sayText('kndPingPassed') } : { ok: false, detail: line }));
     },
     // The seconds between two pings of an opened target, or null without ping: start then asks probe at that interval.
     probeEvery(opened) {
@@ -480,12 +480,12 @@ export function commandKind({
     },
     // The state of probe, or that of the call service for a target without ping.
     downMessage(target, state) {
-      return state?.startsWith(PING_FAILED) ? state.slice(PING_FAILED.length) : 'the call service is not answering';
+      return state?.startsWith(PING_FAILED) ? state.slice(PING_FAILED.length) : sayText('callsNotAnswered');
     },
     backMessage: 'the call service is back',
     // The UP line of a target with a ping; null leaves backMessage.
     upMessage(opened) {
-      return opened.target.ping === undefined ? null : 'the ping passed';
+      return opened.target.ping === undefined ? null : sayText('kndPingPassed');
     },
     decide: decideCommand,
     wordPlaces: commandPlaces,
@@ -513,7 +513,7 @@ export function commandKind({
         '',
         `- Tool: \`${tool}\` with \`target: "${target.name}"\`. The user fixed the program and its first arguments; give only the words that follow them.`,
         `- Allowed commands: ${describeAllow(target.allow)}`,
-        ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+        ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
         `- ${PLAIN_WORDS}`,
         '- `*` in a rule matches exactly one word and `...` any number of words, never a word that starts with `-`: a flag is allowed only where the user wrote it into a rule, or when the target has a reviewer and it approves a call that no rule matches. A word that repeats one of the options the user fixed is refused, unless a rule writes it.',
         '- The program runs in an empty folder of its own, removed afterwards, with a small environment. Its output stops at the output limit.',

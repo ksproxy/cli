@@ -160,7 +160,7 @@ test('a page that ends at once gives its reason; one that says nothing is killed
   const t = Date.now();
   assert.deepEqual(await openPage({
     env, spawn, codeDir: codeFolder('silent'), readyMs: 300,
-  }), { failed: 'no address within 1 second' });
+  }), { failed: 'timed out after 1 second with no address' });
   assert.ok(Date.now() - t < 3000);
   assert.ok(await gone(pids[0]));
 });

@@ -50,7 +50,7 @@ test('a file with two forms', () => {
   assert.equal(invalid({ targets: {}, ssh: [] }), 'inventory: "ssh" is at the top level, but this file has "targets"; move it into "targets"');
   assert.equal(invalid({ targets: {}, ssh: [], local: [] }), 'inventory: "ssh", "local" are at the top level, but this file has "targets"; move them into "targets"');
   assert.equal(invalid({ targets: { portforwards: {} } }), 'inventory: "portforwards" is in "targets", but the port forwards are a section of their own, beside "targets"; move it to the top level');
-  assert.equal(invalid({ targets: { reviewers: {} } }), 'inventory: "reviewers" is in "targets", but it is a setting of the whole file; move it to the top level');
+  assert.equal(invalid({ targets: { reviewers: {} } }), 'inventory: "reviewers" is in "targets", but it is a field of the whole file; move it to the top level');
 });
 
 test('a field that is not known', () => {

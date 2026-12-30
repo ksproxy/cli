@@ -25,10 +25,10 @@ const BIN = fileURLToPath(new URL('../bin/ksproxy.js', import.meta.url));
 const fakeClient = fileURLToPath(new URL('./fixtures/fake-client.js', import.meta.url));
 const TOKEN_VARS = { shop: 'VAULT_SHOP_TOKEN', ops: 'VAULT_OPS_TOKEN' };
 const TOKENS = { shop: 'Qshop-S3CR3T-4f1c9a-unmistakable', ops: 'Qops-S3CR3T-77d0e2b5c3-unmistakable-and-longer' };
-const DEFAULT_NO_SESSION = 'No active session. Ask the user to run `ksproxy start` in their terminal.';
-const DEFAULT_INSTRUCTIONS = 'Run commands on the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened. '
+const DEFAULT_NO_SESSION = 'no session is running; ask the user to run "ksproxy start" in a terminal';
+const DEFAULT_INSTRUCTIONS = 'Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened. '
   + 'Call list_targets first. Every call is checked against a per-target allowlist and logged. '
-  + 'If there is no active session, ask the user to run "ksproxy start".';
+  + 'If no session is running, ask the user to run "ksproxy start".';
 // No health check runs during these tests: nothing writes into a session folder or a log behind their back.
 const QUIET = { KSPROXY_HEALTH_MS: '60000' };
 // A proxy that ignores SIGTERM and is killed at once at the close limit: it is always running when it is killed, never
@@ -285,7 +285,7 @@ test('3. the default start, and the calls of the default, leave every project fo
   assert.match((await callTool('command_exec', { target: 'rep', command: 'summary' }, env)).text, /"cwd":"<ksproxy>\/run\/cmd-[^"/]+"/);
   assert.deepEqual(
     await callTool('vault_read', { target: 'v1', command: 'read default' }, env),
-    { text: 'unknown vault target "v1". Open targets: none', isError: true },
+    { text: 'unknown vault target: "v1"; open targets: none', isError: true },
   );
   const refused = await callTool('ssh_exec', { server: 'web1', command: 'hostname' }, env);
   assert.equal(refused.isError, true);
@@ -334,7 +334,7 @@ test('5. stopping one project leaves the other project and the default running a
     (await callTool('vault_read', { target: 'v1', command: 'read again' }, envOf(main, 'ops'))).text,
     `exit code: 0\n--- stdout ---\nvault v1: read again with a token of ${TOKENS.ops.length} characters`,
   );
-  const shopText = 'No active session. Ask the user to run `ksproxy start --project shop` in their terminal.';
+  const shopText = 'no session is running; ask the user to run "ksproxy start --project shop" in a terminal';
   assert.deepEqual(await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, envOf(main, 'shop')), { text: shopText, isError: true });
   assert.deepEqual(await callTool('list_targets', {}, envOf(main, 'shop')), { text: shopText, isError: false });
 
@@ -352,7 +352,7 @@ test('6. with no live session of a project, every answer and the instructions na
   const w = await world();
   writeInventory(w, 'shop', { vault: [{ name: 'v1', tokenEnv: TOKEN_VARS.shop, allow: ['read *'] }] });
   const [own, shop, ops] = [null, 'shop', 'ops'].map((project) => envOf(w, project));
-  const opsText = 'No active session. Ask the user to run `ksproxy start --project ops` in their terminal.';
+  const opsText = 'no session is running; ask the user to run "ksproxy start --project ops" in a terminal';
 
   assert.equal(noSessionText(own), DEFAULT_NO_SESSION);
   assert.equal(noSessionText(ops), opsText);
@@ -407,7 +407,7 @@ test('7. the stale-proxy cleanup of a project start only looks at its own folder
 
   const ops = launch({ env: envOf(w, 'ops') }, { all: true }, { limits: KUBE_LIMITS });
   await ready(ops);
-  assert.ok(ops.proc.stderr.text.startsWith(`closed 1 proxy process(es) left by an earlier run\n`), ops.proc.stderr.text);
+  assert.ok(ops.proc.stderr.text.startsWith(`closed 1 proxy process left by an earlier session\n`), ops.proc.stderr.text);
   await waitFor(() => !alive(left.pid), 10000, 'the leftover proxy to be gone');
   const own = launch({ env: envOf(w, null) }, { all: true }, { limits: KUBE_LIMITS });
   await ready(own);

@@ -338,6 +338,21 @@ test('a server that demands encryption skips a target without TLS and says which
   assert.equal((await mssql.open(one({ host: 'forced.example.com', tls: 'require' }), ctxOf(world()))).ok, true);
 });
 
+// macWayOut replaces pieces of texts, one of them of src/kinds/engines/sql-service.js: a new word there would leave
+// "caFile", which macOS cannot have, in the way out, with no error.
+test('on macOS the way out names the keychain or no file, never caFile', async () => {
+  for (const [host, tls, way] of [
+    ['bad-cert.example.com', 'verify', 'the certificate was checked against the system\'s CAs and the "host" of this target; add the CA that signed it to the keychain, or set "tls" to "require" to skip the check'],
+    ['forced.example.com', undefined, 'set "tls" to "require", or to "verify"'],
+  ]) {
+    const target = one(tls === undefined ? { host } : { host, tls });
+    const said = [];
+    await mssql.open(target, ctxOf(world(), said), 'darwin');
+    assert.deepEqual(said, [way]);
+    assert.equal((await mssql.doctor({ target }, ctxOf(world()), 'darwin')).wayOut, way);
+  }
+});
+
 test('the same words are no demand of encryption when the target has TLS', () => {
   const out = { exitCode: 1, stdout: 'TLS Handshake failed: cannot read handshake packet: EOF\n', stderr: '' };
   assert.equal(sqlcmdFailure(out, { tls: 'require' }), null);

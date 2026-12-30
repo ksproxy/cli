@@ -120,10 +120,10 @@ test('localFolderProblem: a project folder is fine, a missing one too', () => {
 });
 
 test('localFolderProblem: the root, the home directory and a parent of home are too broad', () => {
-  assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not /');
-  assert.equal(localFolderProblem(home, env), `folder is too broad: choose a project folder, not ${home}`);
-  assert.equal(localFolderProblem(base, env), `folder is too broad: choose a project folder, not ${base}`);
-  assert.equal(localFolderProblem(path.dirname(base), env), `folder is too broad: choose a project folder, not ${path.dirname(base)}`);
+  assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not "/"');
+  assert.equal(localFolderProblem(home, env), `folder is too broad: choose a project folder, not "${home}"`);
+  assert.equal(localFolderProblem(base, env), `folder is too broad: choose a project folder, not "${base}"`);
+  assert.equal(localFolderProblem(path.dirname(base), env), `folder is too broad: choose a project folder, not "${path.dirname(base)}"`);
 });
 
 test('localFolderProblem: a folder below the home directory is fine', () => {
@@ -159,20 +159,20 @@ test('localFolderProblem: a state folder that is a dangling link is still found 
   fs.symlinkSync(path.join(base, 'no-such-state'), dangling);
   const odd = { ...env, KSPROXY_STATE_DIR: dangling };
   assert.equal(localFolderProblem(work, odd), null);
-  assert.equal(localFolderProblem(dangling, odd), 'folder cannot be resolved');
-  assert.equal(localFolderProblem(path.join(dangling, 'x'), odd), 'folder cannot be resolved');
+  assert.equal(localFolderProblem(dangling, odd), 'folder could not be resolved');
+  assert.equal(localFolderProblem(path.join(dangling, 'x'), odd), 'folder could not be resolved');
 });
 
 test('localFolderProblem: a folder that is a link to nowhere cannot be resolved', () => {
-  assert.equal(localFolderProblem(path.join(work, 'dangling'), env), 'folder cannot be resolved');
-  assert.equal(localFolderProblem(path.join(work, 'loop-a'), env), 'folder cannot be resolved');
+  assert.equal(localFolderProblem(path.join(work, 'dangling'), env), 'folder could not be resolved');
+  assert.equal(localFolderProblem(path.join(work, 'loop-a'), env), 'folder could not be resolved');
 });
 
 test('localFolderProblem: a folder reached through a symlink is judged by its real path', () => {
   assert.equal(localFolderProblem(path.join(work, 'stlink'), env), "folder overlaps ksproxy's own files");
   const homeLink = path.join(base, 'home-link');
   fs.symlinkSync(home, homeLink);
-  assert.equal(localFolderProblem(homeLink, env), `folder is too broad: choose a project folder, not ${homeLink}`);
+  assert.equal(localFolderProblem(homeLink, env), `folder is too broad: choose a project folder, not "${homeLink}"`);
 });
 
 test('localFolderProblem: a home directory that cannot be resolved falls back to its configured path', () => {
@@ -182,7 +182,7 @@ test('localFolderProblem: a home directory that cannot be resolved falls back to
   try {
     assert.equal(os.homedir(), dangling);
     assert.equal(localFolderProblem(work, env), null);
-    assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not /');
+    assert.equal(localFolderProblem('/', env), 'folder is too broad: choose a project folder, not "/"');
   } finally {
     process.env.HOME = home;
   }
@@ -249,15 +249,15 @@ test('valueProblem: values that stay inside the folder are fine, even when they 
 });
 
 test('valueProblem: the reasons and short forms', () => {
-  assert.deepEqual(valueProblem('../x', tgt(), env), { reason: 'the argument ../x contains ".."', short: 'contains ".."' });
+  assert.deepEqual(valueProblem('../x', tgt(), env), { reason: 'the argument "../x" contains ".."', short: 'contains ".."' });
   assert.deepEqual(valueProblem('dangling', tgt(), env), {
-    reason: 'the argument dangling is a link that cannot be resolved', short: 'unresolvable link',
+    reason: 'the argument "dangling" is a link that could not be resolved', short: 'unresolvable link',
   });
   assert.deepEqual(valueProblem('stlink/x', tgt(), env), {
-    reason: "ksproxy's own files are off limits", short: 'ksproxy files',
+    reason: "ksproxy's own files are refused", short: 'ksproxy files',
   });
   assert.deepEqual(valueProblem('link', tgt(), env), {
-    reason: "the argument link points outside this target's folder", short: 'outside the folder',
+    reason: 'the argument "link" points outside this target\'s folder', short: 'outside the folder',
   });
 });
 
@@ -329,7 +329,7 @@ test('valueProblem: a loop as the working folder is refused as outside', () => {
 test('wildcardProblem: plain arguments pass, others are refused as not plain with the wording the agent sees', () => {
   assert.equal(wildcardProblem({ star: ['a.txt'], rest: ['sub/b.txt', '20'] }, tgt(), env), null);
   assert.deepEqual(wildcardProblem({ star: [], rest: [] }, tgt(), env), null);
-  const reason = 'the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally';
+  const reason = 'the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally';
   const refused = wildcardProblem({ star: ['/etc/hosts'], rest: [] }, tgt(), env);
   assert.equal(refused.short, 'not a plain argument');
   assert.equal(refused.reason, reason);
@@ -359,8 +359,8 @@ test('valueProblem: trailing slashes are removed before the path is resolved, so
   assert.equal(valueProblem('stlink/', tgt(), env).short, 'ksproxy files');
   assert.equal(valueProblem('kubelink/', tgt({ protected: [path.join(base, 'kube.yaml')] }), env).short, 'ksproxy files');
   assert.equal(valueProblem(`${state}/`, tgt(), env).short, 'ksproxy files');
-  assert.equal(valueProblem('link/', tgt(), env).reason, "the argument link/ points outside this target's folder");
-  assert.equal(valueProblem('dangling/', tgt(), env).reason, 'the argument dangling/ is a link that cannot be resolved');
+  assert.equal(valueProblem('link/', tgt(), env).reason, 'the argument "link/" points outside this target\'s folder');
+  assert.equal(valueProblem('dangling/', tgt(), env).reason, 'the argument "dangling/" is a link that could not be resolved');
 });
 
 test('localFolderProblem: a folder that contains a file named in an inventory is refused, one elsewhere is fine', () => {
@@ -393,7 +393,7 @@ test('a project guards the root state folder, every project included, and the wh
   }
   for (const value of [`${state}/p/ops/session/session.json`, `${state}/session/session.json`, `${state}/p`,
     path.join(cfg, 'projects', 'ops.json'), 'stlink/p/ops/session/session.json', 'stlink/session/session.json']) {
-    assert.deepEqual(valueProblem(value, tgt(), shop), { reason: "ksproxy's own files are off limits", short: 'ksproxy files' }, value);
+    assert.deepEqual(valueProblem(value, tgt(), shop), { reason: "ksproxy's own files are refused", short: 'ksproxy files' }, value);
   }
   assert.deepEqual([...new Set(protectedPaths({}, shop))], [state, cfg]);
   assert.deepEqual(sessionProtected([], shop), [state, cfg]);

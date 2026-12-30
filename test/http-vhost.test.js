@@ -42,7 +42,7 @@ test('the reader with the option off refuses a whole %2F segment in both letter 
     for (const value of ['%2F', '%2f']) {
       for (const path of [`/${value}`, `/${value}/x`, `/a/${value}/b`, `/a/${value}`, `/${value}/${value}`, `/api/queues/${value}/q`]) {
         assert.equal(refusedWith({ method: 'GET', path }, options, 'encoded separator'),
-          'path may not encode "/", "\\", ".", ";", "%" or a control character');
+          'path must not encode "/", "\\", ".", ";", "%" or a control character');
       }
     }
   }
@@ -94,7 +94,7 @@ test('the option changes nothing else the reader refuses', () => {
   for (const options of [ON, ...OFF]) {
     for (const [path, short] of table) refusedWith({ method: 'GET', path }, options, short);
   }
-  for (const [path, short] of [['/%2F/a"b', 'character """ not allowed'], ['/%2F/日', 'character U+65E5 not allowed']]) {
+  for (const [path, short] of [['/%2F/a"b', 'character """ refused'], ['/%2F/日', 'character U+65E5 refused']]) {
     refusedWith({ method: 'GET', path }, ON, short);
     for (const options of OFF) refusedWith({ method: 'GET', path }, options, 'encoded separator');
   }

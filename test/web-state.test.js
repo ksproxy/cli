@@ -148,11 +148,11 @@ test('counts for each hour, minute and rule, over midnight', async () => {
     // Older than the 24 hours: not counted.
     call({ ts: ts(at(14, 23, 0)) }),
     call({ ts: ts(at(15, 23, 10)) }),
-    refused({ ts: ts(at(15, 23, 59)), short: 'blocked', reason: 'blocked for this target by the rule block[1]: reboot' }),
+    refused({ ts: ts(at(15, 23, 59)), short: 'blocked', reason: 'refused for this target by the rule block[1]: reboot' }),
     call({ ts: ts(at(16, 0, 5)), command: 'df -h', rule: 'df -h' }),
     call({ ts: ts(at(16, 0, 29)), rule: 'review' }),
     refused({ ts: ts(at(16, 0, 29)), short: 'review not available' }),
-    refused({ ts: ts(at(16, 0, 30)), short: 'model refused: no' }),
+    refused({ ts: ts(at(16, 0, 30)), short: 'reviewer refused: no' }),
     refused({ ts: ts(at(16, 0, 30)) }),
     refused({ ts: ts(at(16, 0, 30)), short: 'option set by ksproxy' }),
     refused({ ts: ts(at(16, 0, 30)), short: 'blocked', reason: 'no rule number' }),
@@ -201,7 +201,7 @@ test('lines with ruleAt: counted at the index of the file for its version, or by
     placed('allow[2]', before),
     placed('allow[0]', 'cccccccccccccccc'),
     placed('block[0]', before, {
-      decision: 'refused', short: 'blocked', reason: 'blocked for this target by the rule block[0]: reboot', exitCode: undefined,
+      decision: 'refused', short: 'blocked', reason: 'refused for this target by the rule block[0]: reboot', exitCode: undefined,
     }),
   ]);
   // Two starts: the older rules, then those of the file.

@@ -104,7 +104,7 @@ test('a label of ksproxy is refused, written or by default', () => {
 });
 
 test('"kinds" in "targets", a list without its kind, a kind at both places and a name used twice are refused', () => {
-  refused({ targets: { kinds: {} } }, 'inventory: "kinds" is in "targets", but it is a setting of the whole file; move it to the top level');
+  refused({ targets: { kinds: {} } }, 'inventory: "kinds" is in "targets", but it is a field of the whole file; move it to the top level');
   refused({ targets: { shop: [] } }, 'inventory: targets: unknown field "shop"');
   refused({ shop: [] }, 'inventory: unknown field "shop"');
   refused(
@@ -222,7 +222,7 @@ test('check, list, validate and doctor work with the own kind of the inventory',
 
   const doctor = await run(world, ['doctor', 'shop-eu']);
   assert.equal(doctor.code, 0, doctor.out + doctor.err);
-  assert.match(doctor.out, /shop-eu +OK +ping passed/);
+  assert.match(doctor.out, /shop-eu +OK +the ping passed/);
 
   delete world.env[SECRET_VAR];
   const validated = await run(world, ['validate']);

@@ -16,7 +16,7 @@ import {
 
 const NO_METADATA = 'the server names no resource metadata';
 const OTHER_RESOURCE = 'the resource metadata is for another address';
-const NOT_READ = 'the authorization server metadata cannot be read';
+const NOT_READ = 'could not read the metadata of the authorization server';
 const OTHER_ISSUER = 'the authorization server names another issuer';
 const NO_S256 = 'the authorization server does not offer S256';
 const NOT_HTTP = 'an address of the login is not an http or https address';

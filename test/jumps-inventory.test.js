@@ -35,9 +35,9 @@ test('every error names the entry and the field', () => {
 });
 
 test('an entry that is not a plain command is refused with the tokenizer message', () => {
-  rejects(withJumps(['ssh "h"']), /jumps\[0\]: character """ is not allowed/);
-  rejects(withJumps(['ssh h; ls']), /jumps\[0\]: character ";" is not allowed/);
-  rejects(withJumps(['-i x']), /jumps\[0\]: command may not start with "-"/);
+  rejects(withJumps(['ssh "h"']), /jumps\[0\]: character """ is refused/);
+  rejects(withJumps(['ssh h; ls']), /jumps\[0\]: character ";" is refused/);
+  rejects(withJumps(['-i x']), /jumps\[0\]: command must not start with "-"/);
 });
 
 test('an entry must start with ssh', () => {

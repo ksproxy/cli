@@ -27,7 +27,7 @@ const refusedWith = (fn, text) => assert.throws(fn, (err) => err instanceof Inve
 const blocked = (reason) => ({
   allowed: false, blocked: true, reason, short: 'blocked',
 });
-const byRule = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const byRule = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 // A target as decideCall sees it; block left out when it is undefined.
 const targetOf = (allow, block, pinned = {}) => ({
   allow: allowOf(allow), ...(block === undefined ? {} : { block: blockOf(block) }), arguments: pinned,
@@ -100,7 +100,7 @@ test('decideCall: a block rule wins over a pinned argument given another value, 
   // The rule sees the pinned value, which is what would be sent, never the value the call gave.
   assert.deepEqual(decide(sandbox([{ tool: 'delete_issue', arguments: { project: 'SANDBOX' } }]), 'delete_issue', { project: 'PROD' }), blocked(byRule(0, 'delete_issue {"project":"SANDBOX"}')));
   assert.deepEqual(decide(sandbox([{ tool: 'delete_issue', arguments: { project: 'PROD' } }]), 'delete_issue', { project: 'PROD' }), {
-    allowed: false, reason: 'the argument project is fixed to "SANDBOX" for this target; leave it out', short: 'fixed argument differs',
+    allowed: false, reason: 'the argument "project" is fixed to "SANDBOX" for this target; leave it out', short: 'fixed argument differs',
   });
   // A null for the pinned argument is another value, so it is refused, by the block rule first.
   assert.deepEqual(decide(sandbox(['delete_issue']), 'delete_issue', { project: null }), blocked(byRule(0, 'delete_issue')));
@@ -192,7 +192,7 @@ test('which side a block rule takes for each form of an argument', () => {
 test('a slow pattern, a value longer than 1000 characters and a pattern that cannot be tried count as matching', () => {
   const rule = (value) => [{ tool: 'x', arguments: { k: value } }];
   assert.deepEqual(blockedCallOnce(rule(SLOW), 'x', { k: SLOW_TEXT }), blocked(
-    `blocked for this target: the rule block[0] x {"k":"${SLOW}"} took longer than 100 ms on the argument k, so it counts as matching`,
+    `refused for this target: the rule block[0] x {"k":"${SLOW}"} timed out after 100 milliseconds on the argument "k", so it counts as matching`,
   ));
   // The same rule on a short value matches or not in time.
   assert.deepEqual(blockedCall(rule(SLOW), 'x', { k: 'ax' }), blocked(byRule(0, `x {"k":"${SLOW}"}`)));
@@ -202,23 +202,23 @@ test('a slow pattern, a value longer than 1000 characters and a pattern that can
   // The rule is clipped to 64 characters in these texts.
   const long = `regex(${'.*'.repeat(12)}x${'y?'.repeat(30)})`;
   const clipped = `x {"k":"${long}"}`.slice(0, 63);
-  assert.equal(blockedCallOnce(rule(long), 'x', { k: SLOW_TEXT }).reason, `blocked for this target: the rule block[0] ${clipped}… took longer than 100 ms on the argument k, so it counts as matching`);
+  assert.equal(blockedCallOnce(rule(long), 'x', { k: SLOW_TEXT }).reason, `refused for this target: the rule block[0] ${clipped}… timed out after 100 milliseconds on the argument "k", so it counts as matching`);
   // A value longer than 1000 characters, as a text or as compact JSON, is not tried and counts as matching.
   assert.deepEqual(blockedCall(rule('regex(b)'), 'x', { k: 'a'.repeat(1001) }), blocked(
-    'blocked for this target: the argument k is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)"} counts as matching',
+    'refused for this target: the argument "k" is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)"} counts as matching',
   ));
   assert.equal(blockedCall(rule('regex(b)'), 'x', { k: ['a'.repeat(999)] }).short, 'blocked');
   assert.equal(blockedCall(rule('regex(b)'), 'x', { k: 'a'.repeat(1000) }), null);
   assert.equal(blockedCall(rule('regex(.*)'), 'x', { k: `${'a'.repeat(5000)}` }).reason.includes('longer than 1000 characters'), true);
   // A pattern that cannot be tried.
   assert.deepEqual(blockedCall(rule('regex(\\)'), 'x', { k: 'v' }), blocked(
-    'blocked for this target: the rule block[0] x {"k":"regex(\\\\)"} cannot be tried, so it counts as matching',
+    'refused for this target: the rule block[0] x {"k":"regex(\\\\)"} cannot be tried, so it counts as matching',
   ));
   // A rule with two values that count as matching: the text of the first one the rule names.
   const two = [{ tool: 'x', arguments: { k: 'regex(b)', m: SLOW } }];
-  assert.equal(blockedCall(two, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'blocked for this target: the argument k is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)","m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)"} counts as matching');
+  assert.equal(blockedCall(two, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'refused for this target: the argument "k" is longer than 1000 characters, so the rule block[0] x {"k":"regex(b)","m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)"} counts as matching');
   const both = [{ tool: 'x', arguments: { m: SLOW, k: 'regex(b)' } }];
-  assert.equal(blockedCallOnce(both, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'blocked for this target: the rule block[0] x {"m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)","k":"regex(b)"} took longer than 100 ms on the argument m, so it counts as matching');
+  assert.equal(blockedCallOnce(both, 'x', { k: 'a'.repeat(1001), m: SLOW_TEXT }).reason, 'refused for this target: the rule block[0] x {"m":"regex(.*.*.*.*.*.*.*.*.*.*.*.*x)","k":"regex(b)"} timed out after 100 milliseconds on the argument "m", so it counts as matching');
 });
 
 // Targets and calls of the two tables of "only narrower".
@@ -256,7 +256,7 @@ test('only narrower (a): without block, or with [], every decision is as before'
     assert.deepEqual(mcp.ruleWarnings(target), ['allow[1].arguments.k: this pattern can be very slow on some inputs']);
     const record = mcp.record({ target, live: { toolNames: ['get_issue'] } });
     assert.equal(Object.hasOwn(record, 'block'), false);
-    assert.equal(mcp.agentSection(record).includes('Blocked'), false);
+    assert.equal(mcp.agentSection(record).includes('Block rules'), false);
     const byName = indexTools([{ name: 'get_issue', inputSchema: { type: 'object' } }, { name: 'add', inputSchema: { type: 'object' } }]);
     const exported = exportTools(target, byName, []);
     assert.deepEqual(exported.exported.map((item) => item.tool), ['get_issue', 'add']);
@@ -283,7 +283,7 @@ test('only narrower (b): with block, a call is refused with the block text or de
             assert.deepEqual(Object.keys(now), ['allowed', 'blocked', 'reason', 'short']);
             assert.equal(now.allowed, false);
             assert.equal(now.short, 'blocked');
-            assert.match(now.reason, /^blocked for this target by the rule block\[\d\]: /);
+            assert.match(now.reason, /^refused for this target by the rule block\[\d\]: /);
           } else {
             sameCount += 1;
             assert.deepEqual(now, before, JSON.stringify(input));
@@ -360,14 +360,14 @@ test('blocksTool, exportTools and the kind: a tool that a bare rule blocks is no
   const byName = indexTools([tool('get_issue'), tool('delete_issue'), tool('add'), tool('Delete_Issue')]);
   const { exported, notes } = exportTools(target, byName, []);
   assert.deepEqual(exported.map((item) => item.tool), ['get_issue', 'add']);
-  assert.deepEqual(notes, ['block[2]: the MCP server does not list the tool missing', 'block[3]: the tool get_issue declares no argument other']);
+  assert.deepEqual(notes, ['block[2]: the MCP server does not list the tool "missing"', 'block[3]: the tool "get_issue" declares no argument "other"']);
   // A tool listed in another letter case is listed.
   for (const name of ['GET_ISSUE', 'Get_Issue', 'get_issue']) {
     assert.deepEqual(exportTools(validated({ block: [name] }), byName, []).notes, [], name);
   }
   // The same, for a server that lists the tool in capitals and a rule in small letters.
   const upper = indexTools([tool('GET_ISSUE')]);
-  assert.deepEqual(exportTools(validated({ allow: [], block: ['get_issue', 'get_issues'] }), upper, []).notes, ['block[1]: the MCP server does not list the tool get_issues']);
+  assert.deepEqual(exportTools(validated({ allow: [], block: ['get_issue', 'get_issues'] }), upper, []).notes, ['block[1]: the MCP server does not list the tool "get_issues"']);
   assert.deepEqual(mcp.ruleWarnings(target), [
     'allow[1]: this rule never allows anything: block[0] refuses every call it matches',
     'allow[3]: this rule never allows anything: block[0] refuses every call it matches',
@@ -378,7 +378,7 @@ test('blocksTool, exportTools and the kind: a tool that a bare rule blocks is no
   assert.deepEqual(mcp.agentSection(record).split('\n').slice(2, 5), [
     '- Its allowed tools are in your tool list as `jira__TOOL`: `jira__get_issue`, `jira__add`. Call them as you would call the server itself.',
     '- Allowed tools: get_issue; delete_issue; add; Delete_Issue {"k":"v"}',
-    '- Blocked tools: delete_issue; add {"k":"HR-1"}; missing; get_issue {"other":"v"} (refused whatever is allowed, and never sent to a reviewer)',
+    '- Block rules: delete_issue; add {"k":"HR-1"}; missing; get_issue {"other":"v"} (a call that matches one is refused whatever is allowed, and is never sent to a reviewer)',
   ]);
   // A remote target warns the same way.
   const remote = validateInventory({ mcp: [{ name: 'jira', url: 'https://api.example.com/mcp', allow: ['a'], block: ['a', { tool: 'b', arguments: { k: 'regex((a+)+)' } }] }] }).mcp[0];

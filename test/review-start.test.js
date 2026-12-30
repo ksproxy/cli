@@ -198,7 +198,7 @@ test('6. no socket is created when no opened target has review', async () => {
   });
   const run = launch(world, { ssh: ['web3'], local: ['repo'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'repo', 'a repo +folder not found: /tmp/ks-sp-no-such-folder-here'));
+  assert.match(run.proc.stderr.text, rowRe('loc', 'SKIPPED', 'repo', 'a repo +folder not found: "/tmp/ks-sp-no-such-folder-here"'));
   assert.equal(fs.existsSync(world.reviewSocket), false);
   assert.equal(await stopWith(run), 0);
 });

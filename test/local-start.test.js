@@ -70,7 +70,7 @@ test('a session edited to carry allowOutsidePaths: true is treated like any othe
   fs.writeFileSync(file, `${JSON.stringify(session)}\n`, { mode: 0o600 });
   const absolute = await callTool('local_exec', { target: 'infra', command: 'cat /etc/hosts' }, world.env);
   assert.equal(absolute.isError, true);
-  assert.match(absolute.text, /^REFUSED \(local infra\): the argument \/etc\/hosts is not a plain name or path/);
+  assert.match(absolute.text, /^REFUSED \(local infra\): the argument "\/etc\/hosts" is not a plain name or path/);
   fs.symlinkSync('/etc/hosts', path.join(world.proj, 'hostslink'));
   const link = await callTool('local_exec', { target: 'infra', command: 'cat hostslink' }, world.env);
   assert.equal(link.isError, true);
@@ -97,7 +97,7 @@ test('every kubeconfig of the inventory, selected or not, is recorded as protect
     fs.symlinkSync(file, path.join(world.proj, `kube-link-${i}`));
     const denied = await callTool('local_exec', { target: 'infra', command: `cat kube-link-${i}` }, world.env);
     assert.equal(denied.isError, true);
-    assert.match(denied.text, /ksproxy's own files are off limits/);
+    assert.match(denied.text, /ksproxy's own files are refused/);
   }
   assert.equal(await stopWith(run), 0);
 });
@@ -148,7 +148,7 @@ test('a session written with its own config folder keeps protecting it from a re
   fs.symlinkSync(world.env.KSPROXY_CONFIG_DIR, path.join(world.proj, 'cfglink'));
   const denied = await callTool('local_exec', { target: 'infra', command: 'cat cfglink/inventory.json' }, reader);
   assert.equal(denied.isError, true);
-  assert.equal(denied.text, "REFUSED (local infra): ksproxy's own files are off limits");
+  assert.equal(denied.text, "REFUSED (local infra): ksproxy's own files are refused");
   assert.equal(await stopWith(run), 0);
 });
 
@@ -170,8 +170,8 @@ test('a missing folder and a file instead of a folder are skipped with their rea
   const run = launch(world, { local: ['gone', 'file', 'good'] });
   await ready(run);
   const err = run.proc.stderr.text;
-  assert.match(err, rowRe('loc', 'SKIPPED', 'gone', 'a repo +folder not found: /tmp/ks-sp-no-such-folder-here'));
-  assert.match(err, rowRe('loc', 'SKIPPED', 'file', `a repo +not a directory: ${escaped(file)}`));
+  assert.match(err, rowRe('loc', 'SKIPPED', 'gone', 'a repo +folder not found: "/tmp/ks-sp-no-such-folder-here"'));
+  assert.match(err, rowRe('loc', 'SKIPPED', 'file', `a repo +not a folder: "${escaped(file)}"`));
   assert.match(err, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
   assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
   assert.equal(await stopWith(run), 0);
@@ -325,7 +325,7 @@ test('the health check reports a folder that disappears and one that comes back'
   const run = launch(world, { local: ['infra'], verbose: true });
   await ready(run);
   fs.rmSync(folder, { recursive: true });
-  await waitFor(() => /loc {3}infra +DOWN +folder is gone\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+  await waitFor(() => /loc {3}infra +DOWN +folder not found\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
   fs.mkdirSync(folder);
   await waitFor(() => /loc {3}infra +UP +folder is back\n/.test(run.proc.stderr.text), 10000, 'the UP line');
   assert.equal(await stopWith(run), 0);
@@ -370,9 +370,9 @@ test('the home directory and the root are skipped as too broad, a link to nowher
     const run = launch(world, { local: ['home', 'root', 'nowhere', 'good'] });
     await ready(run);
     const err = run.proc.stderr.text;
-    assert.match(err, rowRe('loc', 'SKIPPED', 'home', `a repo +folder is too broad: choose a project folder, not ${escaped(home)}`));
-    assert.match(err, rowRe('loc', 'SKIPPED', 'root', 'a repo +folder is too broad: choose a project folder, not /'));
-    assert.match(err, rowRe('loc', 'SKIPPED', 'nowhere', `a repo +folder not found: ${escaped(dangling)}`));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'home', `a repo +folder is too broad: choose a project folder, not "${escaped(home)}"`));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'root', 'a repo +folder is too broad: choose a project folder, not "/"'));
+    assert.match(err, rowRe('loc', 'SKIPPED', 'nowhere', `a repo +folder not found: "${escaped(dangling)}"`));
     assert.match(err, rowRe('loc', 'UP', 'good', 'a repo +2 rules'));
     assert.deepEqual(sessionOf(world).targets.map((t) => t.name), ['good']);
     assert.equal(await stopWith(run), 0);

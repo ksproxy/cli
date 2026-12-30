@@ -354,7 +354,7 @@ test('ksproxy token revoke: revoked, already, none, from any terminal', async ()
 test('ksproxy token and token revoke with a file that cannot be read say so and exit 1', async () => {
   const { env, file } = world();
   writeRecord(file, 'not json');
-  const text = `cannot read "${file}": no request is let in while it cannot be read; run expose with --new-token to replace it\n`;
+  const text = `could not read "${file}": every request is refused while it cannot be read; run expose with --new-token to replace it\n`;
   for (const args of [['token'], ['token', 'revoke']]) {
     const r = await cli(args, env);
     assert.deepEqual(r, { code: 1, stdout: '', stderr: text }, args.join(' '));

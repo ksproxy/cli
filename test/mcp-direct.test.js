@@ -292,7 +292,7 @@ test('sessionFiles of mcp: the first write cuts as the budget runs out, and a la
   const a = openedEntry('a', [big, big], { said });
   const b = openedEntry('b', [big, big], { said });
   const namesOf = (files) => fileNames(files[0].text);
-  const cutWords = (count) => `${count} more tools are not exported: the tools of a session take at most 1 MiB`;
+  const cutWords = (count) => `${count} more ${count === 1 ? 'tool is' : 'tools are'} not exported: the tools of a session take at most 1 MiB`;
   // The first write: a whole, b cut to none by the budget, and said for b.
   assert.deepEqual(namesOf(mcp.sessionFiles([a, b], {})), ['a:t0', 'a:t1']);
   assert.deepEqual([a.live.toolNames, b.live.toolNames], [['t0', 't1'], []]);
@@ -343,7 +343,7 @@ test('sessionFiles of mcp: a new entry is cut once, by what the written lists le
   const c = openedEntry('c', [100, big], { said });
   assert.deepEqual(namesOf(mcp.sessionFiles([a, b, c], {})), ['a:t0', 'b:t0', 'c:t0']);
   assert.deepEqual([a.live.toolNames, b.live.toolNames, c.live.toolNames], [['t0'], ['t0'], ['t0']]);
-  assert.deepEqual(said, [['c', '1 more tools are not exported: the tools of a session take at most 1 MiB']]);
+  assert.deepEqual(said, [['c', '1 more tool is not exported: the tools of a session take at most 1 MiB']]);
   // Once written, c keeps its list too: a later write cuts and says nothing.
   assert.deepEqual(namesOf(mcp.sessionFiles([a, b, c], {})), ['a:t0', 'b:t0', 'c:t0']);
   assert.equal(said.length, 1);
@@ -363,7 +363,7 @@ test('sessionFiles of mcp: an entry cut by the write of another target keeps tha
   const c = openedEntry('c', [100, big], { said });
   const b2 = openedEntry('b', [big], { said });
   assert.deepEqual(namesOf(mcp.sessionFiles([a, b2, c], {})), ['a:t0', 'b:t0', 'c:t0']);
-  assert.deepEqual(said, [['c', '1 more tools are not exported: the tools of a session take at most 1 MiB']]);
+  assert.deepEqual(said, [['c', '1 more tool is not exported: the tools of a session take at most 1 MiB']]);
   const files = mcp.sessionFiles([a, b2, c], {});
   assert.deepEqual(namesOf(files), ['a:t0', 'b:t0', 'c:t0']);
   assert.equal(said.length, 1, 'said once');
@@ -427,7 +427,7 @@ test('a name that is not in the live list is an unknown tool, as any other', asy
   assert.deepEqual(await callTool('jira__get_issue', [], env), { text: 'invalid arguments: expected an object', isError: true });
   // Routed to mcp_call, which finds no such target in this hand-written session and audits the refusal as its own.
   assert.deepEqual(await callTool('jira__get_issue', { issue_key: 'A-1' }, env), {
-    text: 'unknown MCP server "jira". Open targets: none', isError: true,
+    text: 'unknown MCP server: "jira"; open targets: none', isError: true,
   });
   const [audited] = fs.readFileSync(path.join(env[STATE_KEY], 'logs', 'audit.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual([audited.tool, audited.kind, audited.target, audited.request, audited.short], [
@@ -436,7 +436,7 @@ test('a name that is not in the live list is an unknown tool, as any other', asy
   // The view of the caller reaches the routed call too.
   const view = { target: (short) => `shop/${short}`, noSession: () => 'not asked' };
   assert.deepEqual(await callTool('jira__get_issue', { issue_key: 'A-1' }, env, { view }), {
-    text: 'unknown MCP server "shop/jira". Open targets: none', isError: true,
+    text: 'unknown MCP server: "shop/jira"; open targets: none', isError: true,
   });
   assert.deepEqual(await handleMessage({
     jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki__get_page' },
@@ -613,7 +613,7 @@ test('a session through start: the tools listed and announced, each call routed 
   });
   assert.deepEqual(received(jm.record, 'tools/call').map((item) => item.got.params.arguments), [{ issue_key: 'SHOP-1', timeout_seconds: 600 }]);
   assert.deepEqual(await call('jm__add_comment', { issue_key: 'HR-1', body: 'x' }), {
-    text: 'REFUSED (mcp jm): no rule allows add_comment with these arguments. Allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}',
+    text: 'REFUSED (mcp jm): no rule allows "add_comment" with these arguments; allowed: get_issue; add_comment {"issue_key":"regex(SHOP-[0-9]+)"}',
     isError: true,
   });
   assert.deepEqual(await call('jm__delete_issue', { issue_key: 'SHOP-1' }), { text: 'unknown tool: jm__delete_issue', isError: true });
@@ -621,9 +621,9 @@ test('a session through start: the tools listed and announced, each call routed 
   // loses the last 1 KiB of each stream back to a newline, so the short stderr of the kind is left out.
   assert.deepEqual(await call('slow__get_issue', { issue_key: 'A-1', timeout_seconds: 600 }), {
     text: [
-      'timed out after 1s',
+      'timed out after 1 second',
       '--- stderr ---',
-      'the MCP server did not answer within 1 seconds',
+      'the MCP server did not answer: timed out after 1 second',
     ].join('\n'),
     isError: true,
   });

@@ -32,9 +32,9 @@ export const KUBE_KEYS = Object.freeze(['name', 'kubeconfig', 'proxyPort', 'tunn
 const TUNNEL_KEYS = ['host', 'localPort', 'remote', 'identityFile', 'options', 'passwordEnv'];
 
 function downMessage(target, state) {
-  if (state === 'auth') return 'token rejected by the cluster';
-  if (state === 'fail') return `cluster did not answer, see kube-${target.name}.log`;
-  return 'proxy is not answering';
+  if (state === 'auth') return sayText('kndClusterToken');
+  if (state === 'fail') return sayText('kndClusterSilent', { name: target.name });
+  return sayText('kndProxySilent');
 }
 
 const SAMPLE = [
@@ -234,7 +234,7 @@ export default {
   // Stops the proxies a killed run left, by their pid files.
   async reapStale({ socketDir }) {
     const reaped = await reapStaleProxies(socketDir);
-    return reaped > 0 ? [`closed ${reaped} proxy process(es) left by an earlier run`] : [];
+    return reaped > 0 ? [sayText('kndProxiesClosed', { n: reaped })] : [];
   },
   // Only checks the length of the tunnel socket path; openCluster builds it again.
   prepare(targets, { env }) {
@@ -349,7 +349,7 @@ export default {
     return { target: { ...target, ...filesOf(target, secretFiles, env, Boolean(secretFilesProblem)) } };
   },
   notForReview(argv) {
-    if (!READ_VERBS.has(argv[0])) return `only read verbs are reviewed, and ${argv[0]} is not one`;
+    if (!READ_VERBS.has(argv[0])) return sayText('kndNotReadVerb', { verb: argv[0] });
     return null;
   },
   command(target, decision, { dir, env, input }) {
@@ -383,13 +383,13 @@ export default {
       '',
       `- Tool: \`kubectl\` with \`cluster: "${target.name}"\``,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
       '- Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.',
       '- Write short flags separately (`-o json`, not `-ojson`).',
-      '- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.',
+      '- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.',
     ];
     if (target.manifestRoots.length > 0) {
-      lines.push(`- \`-f\` and \`--patch-file\` each take one regular file (not a directory) inside: ${target.manifestRoots.join(', ')}`);
+      lines.push(`- \`-f\` and \`--patch-file\` each take one regular file (not a folder) inside: ${target.manifestRoots.join(', ')}`);
     } else {
       lines.push('- File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.');
     }

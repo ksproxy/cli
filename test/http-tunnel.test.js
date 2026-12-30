@@ -128,7 +128,7 @@ const ctx = (k, extra = {}) => ({
 // The opened entry of a call holds the target, as start makes it, with the tunnel when there is one.
 const performOpened = (kind, target, decision, context) => kind.perform(target, decision, { ...context, opened: { target, ...context.opened } });
 const ALLOWED = { allowed: true, rule: 'any' };
-const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
+const REACH = { exitCode: 1, stdout: '', stderr: 'the server could not be reached\n' };
 const GOT = {
   exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"opsreader"}', stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: 200,
 };
@@ -145,9 +145,9 @@ test('tunnelTo: the host and port of the URL, the default port of the scheme, an
   assert.equal(urlAddress('https://[2001:db8::5]/'), '[2001:db8::5]:443');
   // A name that the stream engine cannot take is refused there with its own text, which holds no part of the URL.
   assert.equal(urlAddress('http://web1.example.com./'), 'web1.example.com.:80');
-  assert.throws(() => streamArgs({ socket: '/s', jumps: [], to: urlAddress('http://web1.example.com./') }), /^Error: the service address must be host:port or \[IPv6\]:port$/);
+  assert.throws(() => streamArgs({ socket: '/s', jumps: [], to: urlAddress('http://web1.example.com./') }), /^Error: the server address must be host:port or \[IPv6\]:port$/);
   // The engine refuses that form with jumps, where its brackets would be shell characters.
-  assert.throws(() => streamArgs({ socket: '/s', jumps: ['ssh ops@192.0.2.10'], to: urlAddress('https://[2001:db8::5]/') }), /an IPv6 service address cannot be used with jumps/);
+  assert.throws(() => streamArgs({ socket: '/s', jumps: ['ssh ops@192.0.2.10'], to: urlAddress('https://[2001:db8::5]/') }), /an IPv6 server address cannot be used with jumps/);
   // The URL parser has written the host in its one form already: letter case, a number for an address, a name in
   // another script, and a default port written out.
   assert.equal(urlAddress(new URL('HTTP://WEB1.Example.COM:80/').href), 'web1.example.com:80');
@@ -334,14 +334,14 @@ test('a reply that breaks, a redirect and the read limit destroy the stream and 
   const broken = await rawServer((socket) => socket.end(Buffer.from('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\npartial', 'latin1')));
   const b = tunnelTo(broken.port);
   assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: b.tunnel } })), {
-    exitCode: 1, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: 'the reply was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
+    exitCode: 1, stdout: 'HTTP 200\ncontent-type: (none)\n\npartial', stderr: 'the answer was cut off\n', ownStderr: true, truncated: false, cutOff: true, httpStatus: 200,
   });
   await allClosed(b);
 
   const moved = await rawServer(reply('302 Found', [['location', 'http://other.example.com/']], 'moved'));
   const m = tunnelTo(moved.port);
   assert.deepEqual(await performOpened(k.kind, k.target('http://web1.example.com:8080/'), ALLOWED, ctx(k, { opened: { tunnel: m.tunnel } })), {
-    exitCode: 1, stdout: 'HTTP 302\ncontent-type: (none)\n\n', stderr: 'the service answered with a redirect, which is not followed\n', httpStatus: 302,
+    exitCode: 1, stdout: 'HTTP 302\ncontent-type: (none)\n\n', stderr: 'the server answered with a redirect, which is not followed\n', httpStatus: 302,
   });
   assert.equal(moved.requests.length, 1);
   await allClosed(m);

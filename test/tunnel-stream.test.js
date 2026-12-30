@@ -191,7 +191,7 @@ test('openStream: a child that fails without a word, by a signal, or that cannot
   const why = reasonOf(signalled);
   await until(() => pids(env).length === 1 && server.sockets.size === 1, 'the child');
   process.kill(pids(env)[0], 'SIGTERM');
-  assert.equal(await why, 'ssh ended with signal SIGTERM');
+  assert.equal(await why, 'ssh stopped with signal SIGTERM');
 
   assert.equal(await reasonOf(openStream(args, { ...env, [FAIL_KEY]: 'quiet' })), 'ssh exited with code 255');
 
@@ -783,9 +783,9 @@ test('sharedMasters: an open that ends after closeAll began gives no connection 
 test('sharedMasters: the arguments of a route are checked when the connector is made', async () => {
   const { env } = setup(1);
   const masters = sharedMasters(env);
-  assert.throws(() => masters.connector({ host: 'b', jumps: ['ssh h'] }, '[::1]:5432'), { message: 'an IPv6 service address cannot be used with jumps' });
-  assert.throws(() => masters.connector({ host: 'b', jumps: [] }, '/tmp/s'), { message: 'the service address must be host:port or [IPv6]:port' });
-  assert.throws(() => masters.connector({ host: 'b', jumps: ['ssh h;id'] }, 'db:1'), /is not allowed/);
+  assert.throws(() => masters.connector({ host: 'b', jumps: ['ssh h'] }, '[::1]:5432'), { message: 'an IPv6 server address cannot be used with jumps' });
+  assert.throws(() => masters.connector({ host: 'b', jumps: [] }, '/tmp/s'), { message: 'the server address must be host:port or [IPv6]:port' });
+  assert.throws(() => masters.connector({ host: 'b', jumps: ['ssh h;id'] }, 'db:1'), /is refused/);
   await masters.closeAll();
 });
 
@@ -848,10 +848,10 @@ test('sharedMasters: a socket path that is too long is an error before anything 
   const dir = tempDir('ksproxy-tnl-long-');
   const env = { ...process.env, [SSH_KEY]: fakeSsh, [STATE_KEY]: path.join(dir, 'd'.repeat(80)) };
   const masters = sharedMasters(env);
-  assert.throws(() => masters.socketFor('bastion1'), /^Error: socket path too long \(\d+ bytes, limit 83\): .*tnl-[0-9a-f]{8}; set KSPROXY_STATE_DIR to a shorter directory$/);
+  assert.throws(() => masters.socketFor('bastion1'), /^Error: the socket path is too long \(\d+ bytes, limit 83\): ".*tnl-[0-9a-f]{8}"; set KSPROXY_STATE_DIR to a shorter folder$/);
   const opened = await masters.open('bastion1');
   assert.equal(opened.ok, false);
-  assert.match(opened.error, /^socket path too long/);
+  assert.match(opened.error, /^the socket path is too long/);
   await masters.closeAll();
 });
 
@@ -869,6 +869,6 @@ test('sharedMasters: two hosts whose hashes would give the same socket are refus
   masters.socketFor(pair[0]);
   assert.throws(
     () => masters.socketFor(pair[1]),
-    { message: `the shared connections to ${pair[0]} and ${pair[1]} would use the same socket; write one of them in another form` },
+    { message: `the shared connections to "${pair[0]}" and "${pair[1]}" would use the same socket; write one of them in another form` },
   );
 });

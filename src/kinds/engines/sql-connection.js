@@ -51,9 +51,9 @@ const STRING_CHECKS = {
 
 // The texts, after the name of the variable, of a channel_binding that is neither require, prefer nor disable, of a
 // require_auth that requireAuth cannot read, and of gssencmode=require. Each holds fixed words only.
-const CHANNEL_BINDING_UNKNOWN = ' sets the option channel_binding to a value that ksproxy does not know; use require, prefer or disable';
-const REQUIRE_AUTH_UNKNOWN = ' sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none';
-const GSS_REQUIRED = ' sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target';
+const CHANNEL_BINDING_UNKNOWN = sayText('rsnChannelBinding', { name: '' });
+const REQUIRE_AUTH_UNKNOWN = sayText('rsnRequireAuth', { name: '' });
+const GSS_REQUIRED = sayText('rsnGssRequired', { name: '' });
 
 // The texts, after the name of the variable, of a string that asks for more TLS than an entry gives that does not name
 // tls. The client of mysql is not known when the string is read, so its texts are fixed by the kind and the tunnel:

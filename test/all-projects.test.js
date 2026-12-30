@@ -27,13 +27,13 @@ const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const OWN_START = processStartTime(process.pid);
 const STARTED = { default: '2026-12-13T08:00:00.000Z', ops: '2026-12-13T09:00:00.000Z', shop: '2026-12-13T10:00:00.000Z' };
 
-const INVALID_TARGET = 'invalid target: this server names a target PROJECT/TARGET, for example "shop/web1". Call list_targets for the names.';
+const INVALID_TARGET = 'invalid target: this server names a target PROJECT/TARGET, for example "shop/web1"; call list_targets for the names';
 const INVALID_PROJECT = 'invalid arguments: project must be the name of a project, as list_targets gives it';
-const NONE_RUNNING = 'No project is running. Ask the user to run `ksproxy start --all-projects` in their terminal, or `ksproxy start --project NAME` for one project.';
+const NONE_RUNNING = 'no project is running; ask the user to run "ksproxy start --all-projects" in their terminal, or "ksproxy start --project NAME" for one project';
 const TARGET_ARGUMENT = 'Target as PROJECT/TARGET, as list_targets names it';
 const PROJECT_ARGUMENT = { type: 'string', description: 'Show only this project, by the name list_targets gives it' };
-const DEFAULT_STOPPED = 'the default project is not running. Ask the user to run `ksproxy start` in their terminal.';
-const stopped = (project) => `project "${project}" is not running. Ask the user to run \`ksproxy start --project ${project}\` in their terminal.`;
+const DEFAULT_STOPPED = 'the default project is not running; ask the user to run "ksproxy start" in their terminal';
+const stopped = (project) => `project "${project}" is not running; ask the user to run "ksproxy start --project ${project}" in their terminal`;
 const failure = (text) => ({ text, isError: true });
 
 const servers = [];
@@ -184,8 +184,8 @@ test('inventoryForTools and mayHaveMcp say whether a project may have tools of a
 });
 
 test('the instructions name a target PROJECT/TARGET and say how every project is started', () => {
-  assert.equal(backendOf(world().env).instructions(), 'Run commands on the ssh servers, Kubernetes clusters, local folders and '
-    + 'service targets (databases, queues and HTTP APIs) of every project the user has running. A target is named '
+  assert.equal(backendOf(world().env).instructions(), 'Run commands on the ssh servers, Kubernetes clusters, local folders, and '
+    + 'database, queue and HTTP API targets of every project the user has running. A target is named '
     + 'PROJECT/TARGET, for example "shop/web1". Call list_targets first. Every call is checked against a per-target '
     + 'allowlist and logged. If a project is not running, ask the user to run "ksproxy start --project NAME", or '
     + '"ksproxy start --all-projects" for every project.');
@@ -322,7 +322,7 @@ test('the options of a call are passed on: the origin, the signal, the reviewer 
   const backend = backendOf(w.env);
   assert.equal((await backend.call('local_exec', { target: 'shop/infra', command: 'cat who.txt' }, options)).text, 'exit code: 0\n--- stdout ---\nshop files');
   assert.deepEqual(subjects, [[path.join(w.stateOf('shop'), 's', 'review-sock'), { kind: 'local', name: 'infra', argv: ['cat', 'who.txt'] }]]);
-  assert.deepEqual(await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }, options), failure('unknown local target "shop/nope". Open targets: shop/infra'));
+  assert.deepEqual(await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }, options), failure('unknown local target: "shop/nope"; open targets: shop/infra'));
   await backend.call('list_targets', {}, options);
   assert.deepEqual(w.log('shop').map((e) => [e.event, e.from, e.client]), [
     ['call_start', '192.0.2.7', 'laptop'], ['call', '192.0.2.7', 'laptop'], ['call', '192.0.2.7', 'laptop'], ['list', '192.0.2.7', 'laptop'],
@@ -350,12 +350,12 @@ test('an unknown target is answered with full names, and logged with the short o
   const backend = backendOf(w.env);
   assert.deepEqual(
     await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }),
-    failure('unknown local target "shop/nope". Open targets: shop/infra, shop/web'),
+    failure('unknown local target: "shop/nope"; open targets: shop/infra, shop/web'),
   );
   // A target of another project is as unknown as any: the answer does not say which project has it.
-  assert.deepEqual(await backend.call('local_exec', { target: 'default/infra', command: 'ls' }), failure('unknown local target "default/infra". Open targets: none'));
-  assert.deepEqual(w.log('shop').map((e) => [e.target, e.reason, e.short]), [['nope', 'unknown local target "nope". Open targets: infra, web', 'unknown target']]);
-  assert.deepEqual(w.log(null).map((e) => [e.target, e.reason]), [['infra', 'unknown local target "infra". Open targets: none']]);
+  assert.deepEqual(await backend.call('local_exec', { target: 'default/infra', command: 'ls' }), failure('unknown local target: "default/infra"; open targets: none'));
+  assert.deepEqual(w.log('shop').map((e) => [e.target, e.reason, e.short]), [['nope', 'unknown local target: "nope"; open targets: infra, web', 'unknown target']]);
+  assert.deepEqual(w.log(null).map((e) => [e.target, e.reason]), [['infra', 'unknown local target: "infra"; open targets: none']]);
 });
 
 test('only the exact start of a refusal of this call gets the full name, and nothing after it changes', async () => {

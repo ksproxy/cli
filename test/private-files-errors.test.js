@@ -88,7 +88,7 @@ test('a kafka open that cannot write its private file gives that error', () => {
 
 test('an ssh open without private files gives its problem with the path as written', async () => {
   const got = await sshKind.open({ name: 'web1', host: 'web1', identityFile: '/no/such/key' }, { env: env(), prepared: '/no/socket' });
-  assert.deepEqual(got, { ok: false, error: 'identity file not found: /no/such/key' });
+  assert.deepEqual(got, { ok: false, error: 'identity file not found: "/no/such/key"' });
 });
 
 test('a close during the lookup of a key opens nothing', async () => {

@@ -83,7 +83,7 @@ test('start: an ssh target opens with the key and the settings, a missing key sk
   await ready(run);
   try {
     const stderr = run.proc.stderr.text;
-    assert.match(stderr, rowRe('ssh', 'SKIPPED', 'web2', `identity file not found: ${w.gone.replaceAll('/', '\\/')}`));
+    assert.match(stderr, rowRe('ssh', 'SKIPPED', 'web2', `identity file not found: "${w.gone.replaceAll('/', '\\/')}"`));
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['web1', 'web3']);
     const [one, three] = masters(w);
@@ -101,7 +101,7 @@ test('start: a Kubernetes tunnel opens with the key and the settings, a missing 
   const run = launch(w, { all: true });
   await ready(run);
   try {
-    assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'gone', `lab cluster +ssh tunnel: identity file not found: ${w.gone.replaceAll('/', '\\/')}`));
+    assert.match(run.proc.stderr.text, rowRe('kube', 'SKIPPED', 'gone', `lab cluster +ssh tunnel: identity file not found: "${w.gone.replaceAll('/', '\\/')}"`));
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['lab']);
     assert.deepEqual(Object.keys(session.targets[0].tunnel), ['host', 'socket', 'pid']);
@@ -117,10 +117,10 @@ test('start: a Kubernetes tunnel opens with the key and the settings, a missing 
 test('doctor: the target with a missing key is SKIPPED, then FAIL with the reason, and the others are checked', async () => {
   for (const [targets, lines] of [
     [sshTargets, (w) => [
-      `ssh web2 SKIPPED identity file not found: ${w.gone}`, `ssh web2 FAIL identity file not found: ${w.gone}`,
+      `ssh web2 SKIPPED identity file not found: "${w.gone}"`, `ssh web2 FAIL identity file not found: "${w.gone}"`,
     ]],
     [kubeTargets, (w) => [
-      `kube gone SKIPPED ssh tunnel: identity file not found: ${w.gone}`, `kube gone FAIL ssh tunnel: identity file not found: ${w.gone}`,
+      `kube gone SKIPPED ssh tunnel: identity file not found: "${w.gone}"`, `kube gone FAIL ssh tunnel: identity file not found: "${w.gone}"`,
     ]],
   ]) {
     const w = await keyWorld(targets);

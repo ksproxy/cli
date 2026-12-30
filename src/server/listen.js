@@ -12,6 +12,7 @@ import {
 } from '../inventory/paths.js';
 import { isLive, processStartTime } from './session.js';
 import { checkToken, noteUse } from './token.js';
+import { sayText } from '../texts/say.js';
 
 // The network listener of ksproxy expose: MCP over HTTP, on loopback or private addresses of this machine, behind the
 // global token. Each request is checked in a fixed order before its body is read, then its one JSON-RPC message goes to
@@ -51,11 +52,11 @@ const HOST_RE = /^(?:\[([^\]]+)\]|([^:[\]]+))(?::(\d+))?$/;
 const PATH_RE = /^\/(?:p\/([^/]+)\/)?mcp$/;
 const BEARER_RE = /^bearer +(\S+)$/i;
 
-const FORM_TEXT = '--listen: write HOST:PORT, such as 192.168.1.20:7443, or [fd00::5]:7443 for IPv6';
+const FORM_TEXT = sayText('rsnListenForm');
 const PORT_TEXT = '--listen: PORT must be a number from 1 to 65535';
 const NAME_TEXT = '--listen: HOST must be an IP address, IPv6 in brackets; a name is not accepted';
-const ZONE_TEXT = '--listen: only a link-local IPv6 address takes an interface after %, such as [fe80::1%en0]:7443';
-const NEEDS_ZONE_TEXT = '--listen: a link-local IPv6 address needs its interface after %, such as [fe80::1%en0]:7443';
+const ZONE_TEXT = sayText('rsnListenZone');
+const NEEDS_ZONE_TEXT = sayText('rsnListenNeedsZone');
 
 // What a refused token answers, with 401. Only wrong counts toward the block of the address.
 const TOKEN_TEXT = {
@@ -63,7 +64,7 @@ const TOKEN_TEXT = {
   wrong: 'the token is wrong',
   revoked: 'the token was revoked',
   expired: 'the token expired',
-  unreadable: 'the token file cannot be read',
+  unreadable: sayText('rsnTokenUnread'),
 };
 
 const PARSE_ERROR = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
@@ -122,7 +123,7 @@ export function parseListen(text, interfaces = os.networkInterfaces()) {
   if (zone !== undefined && !linkLocal) throw new Error(ZONE_TEXT);
   if (linkLocal && zone === undefined) throw new Error(NEEDS_ZONE_TEXT);
   if (!PRIVATE.check(address, typeOf(family)) || !ownAddress(address, family, zone, interfaces)) {
-    throw new Error(`--listen: ${text.slice(0, text.lastIndexOf(':'))} is not a loopback or private address of this machine`);
+    throw new Error(sayText('rsnListenPublic', { host: text.slice(0, text.lastIndexOf(':')) }));
   }
   return { host: zone === undefined ? address : `${address}%${zone}`, port: Number(portText), family };
 }
@@ -340,7 +341,7 @@ function createListen(file, text) {
   }
 }
 
-const cannotWrite = (file, err) => new Error(`cannot write ${file}: ${err.message}`);
+const cannotWrite = (file, err) => new Error(sayText('rsnNotWritten', { file, why: err.message }));
 const listeningText = (pid) => `another ksproxy expose is listening (pid ${pid})`;
 
 // Throws when the file names a live listener.
@@ -502,7 +503,7 @@ async function serve(context, req, res, continued) {
   if (req.method !== 'POST') return refuse(res, 405, 'only POST is served here', { Allow: 'POST' });
   if (req.headers.origin !== undefined) return refuse(res, 403, 'a request with an Origin header is refused');
   if (!context.hosts.has(hostKey(req.headers.host, context.defaultPort))) {
-    return refuse(res, 421, 'the Host header does not name this listener');
+    return refuse(res, 421, sayText('rsnHostHeader'));
   }
   const at = now();
   const blocked = book.blockedMs(from, at);

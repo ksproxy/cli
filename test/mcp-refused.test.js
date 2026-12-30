@@ -18,8 +18,8 @@ const GOOD = 'good-value';
 const TOKEN_VARIABLE = 'CF_API_TOKEN';
 const USER_VARIABLE = 'CF_USER';
 const TOKEN_REFUSED = 'the server refused the token';
-const REFUSED = 'the target cloudflare is not available: its login must be renewed by the owner';
-const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
+const REFUSED = 'the target "cloudflare" is not available: the user must renew its login';
+const UNREACHED = 'the MCP server could not be reached; the reason is in the terminal of the session';
 const LIMIT = { timeout: 30000 };
 
 // tool_1 declares standIn, so that a call can steer the answer of the stand-in.
@@ -88,7 +88,7 @@ const calls = (server) => server.requests().filter((request) => request.message?
 
 test('the closed list of reasons, the text for the agent, and refusedReason in the kind contract', () => {
   assert.deepEqual(REFUSED_REASONS, [TOKEN_REFUSED, LOGIN_ENDED]);
-  assert.equal(LOGIN_ENDED, 'the login ended: log in again');
+  assert.equal(LOGIN_ENDED, 'the login expired or was revoked; log in again');
   assert.ok(Object.isFrozen(REFUSED_REASONS));
   assert.equal(refusedText('cloudflare'), REFUSED);
   assert.equal(typeof mcp.refusedReason, 'function');
@@ -158,7 +158,7 @@ test('only a 401 after the open is a refusal: 500, 429, 403 and no answer keep t
   server.options.hang = ['tools/call'];
   const late = await call(opened, { timeoutMs: 300 });
   assert.equal(late.timedOut, true);
-  assert.equal(late.stderr, 'the MCP server did not answer within 0.3 seconds');
+  assert.equal(late.stderr, 'the MCP server did not answer: timed out after 0.3 seconds');
   delete server.options.hang;
   assert.equal((await call(opened)).exitCode, 0);
   assert.equal(opened.live.refused, null);

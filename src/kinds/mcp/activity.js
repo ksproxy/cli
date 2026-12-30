@@ -1,5 +1,6 @@
 import { hideSecrets } from '../engines/http.js';
 import { cleanLine, shownText } from '../engines/mcp-client.js';
+import { sayText } from '../../texts/say.js';
 
 // The line of start -v for one request that ksproxy sent to an MCP server (onActivity of src/kinds/engines/mcp-client.js):
 // the step, the HTTP status, the milliseconds, and an outcome from a fixed list, never a text of the server. The one
@@ -19,12 +20,12 @@ function outcomeText({ outcome, status }) {
     case 'tools': return `${outcome.count} ${outcome.count === 1 ? 'tool' : 'tools'}`;
     case 'rpc': return outcome.code === null ? 'JSON-RPC error' : `JSON-RPC error ${outcome.code}`;
     case 'http': return `HTTP ${status}`;
-    case 'timeout': return `no answer within ${Math.ceil(outcome.limitMs / 1000)} s`;
+    case 'timeout': return sayText('svcActivityTimeout', { n: Math.ceil(outcome.limitMs / 1000) });
     case 'cutOff': return 'answer cut off';
     case 'tooLarge': return 'answer too large';
     case 'notJson': return 'answer not JSON';
-    case 'unreachable': return outcome.reason ?? 'no response';
-    default: return 'no response';
+    case 'unreachable': return outcome.reason ?? sayText('svcActivityNoAnswer');
+    default: return sayText('svcActivityNoAnswer');
   }
 }
 

@@ -109,7 +109,7 @@ test('secrets shows a damaged entry on stderr after the list and ends with 1', a
   const r = await cli([], env, { vault });
   assert.equal(r.code, 1);
   assert.equal(r.stdout, `secret ${CF}, va***N, remembered ${DAY}\n`);
-  assert.match(r.stderr, /^a damaged entry: "vault\/[0-9a-f]{64}\.json"\n$/);
+  assert.match(r.stderr, /^a damaged file of the store: "vault\/[0-9a-f]{64}\.json"\n$/);
 });
 
 test('secrets with only a damaged entry lists nothing but the damage', async () => {
@@ -120,7 +120,7 @@ test('secrets with only a damaged entry lists nothing but the damage', async () 
   const r = await cli([], env, { vault });
   assert.equal(r.code, 1);
   assert.equal(r.stdout, 'nothing is remembered\n');
-  assert.equal(r.stderr, `a damaged entry: "vault/${'b'.repeat(64)}.json"\n`);
+  assert.equal(r.stderr, `a damaged file of the store: "vault/${'b'.repeat(64)}.json"\n`);
 });
 
 test('secrets set remembers a typed value, hidden, and makes the store', async () => {
@@ -928,9 +928,9 @@ test('secrets forget of a login that cannot be removed says so and keeps the log
     const failing = {
       read: (type, name) => vault.read(type, name),
       itemPath: (type, name) => vault.itemPath(type, name),
-      remove: async () => ({ error: 'the store cannot be written' }),
+      remove: async () => ({ error: 'could not write the store' }),
     };
-    assert.deepEqual(await direct(['forget', NAME], failing), { code: 1, lines: [['err', 'the store cannot be written']] });
+    assert.deepEqual(await direct(['forget', NAME], failing), { code: 1, lines: [['err', 'could not write the store']] });
     assert.equal((await vault.read('login', NAME)).value.accessToken, 'ACCESS1');
   });
   const gone = {

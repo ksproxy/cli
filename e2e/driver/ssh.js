@@ -74,7 +74,7 @@ export async function sshScenario({ checks, agent }) {
   await allowed('app1', 'uptime', (text) => text.includes('load average'));
   const restart = await refused('app1', 'systemctl restart nginx', 'no rule allows a restart');
   checks.check('the refusal does not show the jump', !restart.text.includes('app_key') && !restart.text.includes('opsuser'), clip(restart.text));
-  await refused('app1', 'hostname a==b', 'a word with == on a target with jumps', 'a word may not start with "=" or contain "=="');
+  await refused('app1', 'hostname a==b', 'a word with == on a target with jumps', 'a word must not start with "=" or contain "=="');
   const listed = await agent.call('list_targets');
   checks.check(
     'list_targets shows app1 without its jump',

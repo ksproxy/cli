@@ -540,7 +540,7 @@ test('a hard link that fails for another reason than an existing key.json: the s
 });
 
 test('a store whose folder cannot be made is not made, with a text that holds no path', async (t) => {
-  assert.equal(STORE_NOT_MADE, 'the store cannot be made: "vault/key.json" cannot be written');
+  assert.equal(STORE_NOT_MADE, 'could not make the store: "vault/key.json" could not be written');
   if (process.getuid() === 0) {
     t.skip('root can make a folder in a read-only folder');
     return;
@@ -605,13 +605,13 @@ test('remove in a store folder that cannot be changed gives a fixed text', async
   assert.deepEqual(await vault.read('secret', NAME), { value: 'v1', written: NOW.toISOString() });
 });
 
-test('an error of ksproxy in a write is thrown on, not hidden as the store cannot be written', async () => {
+test('an error of ksproxy in a write is thrown on, not hidden as could not write the store', async () => {
   const env = await keychainStore('darwin');
   await assert.rejects(access(env, 'darwin').write('secret', NAME, 10n), TypeError);
 });
 
 test('the texts of a store that cannot be written or read', () => {
-  assert.equal(STORE_NOT_WRITTEN, 'the store cannot be written');
+  assert.equal(STORE_NOT_WRITTEN, 'could not write the store');
   assert.equal(STORE_NOT_READ, 'could not read the store');
 });
 

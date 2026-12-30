@@ -30,8 +30,8 @@ test('checkCommand names the project when there is one', () => {
 test('the refusals that ask the user to run a command name the project; the default keeps its text', () => {
   const local = kindByKey('local');
   const folder = { name: 'infra', cwd: '/', allow: ['cat *'], protected: [] };
-  assert.equal(local.decide(folder, 'cat a', DEFAULT).reason, 'this target\'s folder is not acceptable; ask the user to run "ksproxy check local infra"');
-  assert.equal(local.decide(folder, 'cat a', SHOP).reason, 'this target\'s folder is not acceptable; ask the user to run "ksproxy check --project shop local infra"');
+  assert.equal(local.decide(folder, 'cat a', DEFAULT).reason, 'this target\'s folder is refused; ask the user to run "ksproxy check local infra"');
+  assert.equal(local.decide(folder, 'cat a', SHOP).reason, 'this target\'s folder is refused; ask the user to run "ksproxy check --project shop local infra"');
   const ssh = kindByKey('ssh');
   const jumped = { name: 'web1', host: 'web1.example.com', jumps: [], allow: ['uptime'] };
   assert.equal(ssh.decide(jumped, 'uptime', DEFAULT).reason, 'this target\'s jumps are not usable; ask the user to restart ksproxy start');
@@ -52,7 +52,7 @@ test('a local call through a project whose folder is no longer acceptable tells 
     const r = await callTool('local_exec', { target: 'infra', command: 'cat a.txt' }, withProject(w.env, project));
     assert.equal(r.isError, true);
     const command = project === null ? 'ksproxy check local infra' : 'ksproxy check --project shop local infra';
-    assert.ok(r.text.startsWith(`REFUSED (local infra): this target's folder is not acceptable; ask the user to run "${command}"`), r.text);
+    assert.ok(r.text.startsWith(`REFUSED (local infra): this target's folder is refused; ask the user to run "${command}"`), r.text);
     assert.equal(await stopWith(run), 0);
   }
 });

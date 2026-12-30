@@ -69,7 +69,7 @@ test('a manifest whose file type cannot be read is refused as not a single file'
     assert.equal(refusal.short, '-f: not a single file');
     assert.equal(
       hardRefusal(['apply', '-f', file], [dir], { statSync: () => { throw new Error('stat failed'); } }),
-      '-f must name a single file inside the configured manifestRoots, not a directory',
+      '-f must name a single file inside the configured manifestRoots, not a folder',
     );
   } finally {
     rm(dir);
@@ -209,7 +209,7 @@ test('openCluster reports a kubectl that cannot be started', async () => {
       { sessionDir },
       env,
     );
-    assert.deepEqual(result, { ok: false, error: 'kubectl proxy did not start; see kube-lab.log' });
+    assert.deepEqual(result, { ok: false, error: 'kubectl proxy did not start; see "kube-lab.log"' });
   } finally {
     rm(dir);
   }

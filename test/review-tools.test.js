@@ -134,7 +134,7 @@ test('an unlisted ssh command approved by the reviewer runs, and the log says wh
 
 test('a reviewer refusal is a refusal, and the agent does not get the model reason', async () => {
   const r = await callTool('ssh_exec', { server: 'web1', command: 'reboot' }, env, {
-    review: fakeReview({ allowed: false, short: 'model refused: restarts the box' }),
+    review: fakeReview({ allowed: false, short: 'reviewer refused: restarts the box' }),
   });
   assert.equal(r.isError, true);
   assert.match(r.text, /^REFUSED \(ssh web1\): not on the allowlist/);
@@ -142,7 +142,7 @@ test('a reviewer refusal is a refusal, and the agent does not get the model reas
   assert.doesNotMatch(r.text, /restarts the box/);
   const entry = lastAudit();
   assert.equal(entry.decision, 'refused');
-  assert.equal(entry.short, 'model refused: restarts the box');
+  assert.equal(entry.short, 'reviewer refused: restarts the box');
   assert.doesNotMatch(entry.reason, /restarts the box/);
 });
 
@@ -174,7 +174,7 @@ test('a target without review is never sent to the reviewer', async () => {
 
 test('an empty allowlist on a reviewed target still goes through the reviewer', async () => {
   asked.length = 0;
-  const r = await callTool('ssh_exec', { server: 'empty1', command: 'df -h' }, env, { review: fakeReview({ allowed: false, short: 'model refused' }) });
+  const r = await callTool('ssh_exec', { server: 'empty1', command: 'df -h' }, env, { review: fakeReview({ allowed: false, short: 'reviewer refused' }) });
   assert.equal(r.isError, true);
   assert.equal(asked.length, 1);
   assert.match(r.text, /allowlist for this target is empty.*The reviewer did not approve it\.$/);
@@ -281,7 +281,7 @@ test('an ssh command the remote shell would read differently is never sent to th
 
 test('a write verb on a reviewed cluster is refused with the reason it was not reviewed', async () => {
   const r = await callTool('kubectl', { cluster: 'lab', args: ['delete', 'pod', 'x'] }, env, { review: approve() });
-  assert.ok(r.text.endsWith(notSent('only read verbs are reviewed, and delete is not one')), r.text);
+  assert.ok(r.text.endsWith(notSent('only read verbs are reviewed, and "delete" is not one')), r.text);
   const fixed = await callTool('kubectl', { cluster: 'lab', args: ['get', 'secrets'] }, env, { review: approve() });
   assert.doesNotMatch(fixed.text, /reviewer/);
   const plain = await callTool('kubectl', { cluster: 'plainlab', args: ['delete', 'pod', 'x'] }, env, { review: approve() });

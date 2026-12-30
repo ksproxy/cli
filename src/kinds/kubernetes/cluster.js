@@ -603,7 +603,7 @@ function heldPlaces(rule) {
 const TOO_LONG = (path) => sayText('kubeLockTooLong', { path });
 
 // The warning of a held word that a path guards.
-const HELD = (word, path) => `this rule holds "${word}", but not as plain text that stands apart, so no command names it and the proxy keeps ${path} closed; if it is meant, write it as plain text, with a plain space or an end of the pattern on each side, or a plain "," between resources`;
+const HELD = (word, path) => sayText('kndHeldRule', { word, path });
 
 // The words of a rule without those after "--" of exec, run and debug, which are a command for a container that the
 // gate does not test.
@@ -807,7 +807,7 @@ function manifestRefusal(flag, value, manifestRoots, statSync, env) {
     };
   }
   const real = realpathOrNull(path.resolve(value));
-  if (real === null) return { reason: `${flag} path does not exist: ${value}`, short: `${flag}: file not found` };
+  if (real === null) return { reason: sayText('kndPathNotFound', { flag, value }), short: `${flag}: file not found` };
   const roots = manifestRoots.map(realpathOrNull).filter((r) => r !== null);
   const inside = roots.some((root) => root === path.sep || real === root || real.startsWith(root + path.sep));
   if (!inside) {
@@ -816,7 +816,7 @@ function manifestRefusal(flag, value, manifestRoots, statSync, env) {
   // Whatever the roots, never ksproxy's own state folder, which holds the private files of keys and kubeconfigs.
   const state = realpathOrNull(rootStateDir(env));
   if (state !== null && (real === state || real.startsWith(state + path.sep))) {
-    return { reason: `${flag}: ksproxy's own files are off limits`, short: `${flag}: ksproxy files`, never: true };
+    return { reason: sayText('kndFlagOwnFiles', { flag }), short: `${flag}: ksproxy files`, never: true };
   }
   let regular = false;
   try {
@@ -825,7 +825,7 @@ function manifestRefusal(flag, value, manifestRoots, statSync, env) {
     regular = false;
   }
   return regular ? null : {
-    reason: `${flag} must name a single file inside the configured manifestRoots, not a directory`,
+    reason: sayText('kndNotSingleFile', { flag }),
     short: `${flag}: not a single file`,
   };
 }
@@ -865,7 +865,7 @@ function fromFileRefusal(args, value, options, named) {
     };
   }
   if (value.includes(',') || value.includes('"')) {
-    return { reason: '--from-file takes one path: a comma or a double quote is not allowed in it', short: '--from-file: comma or quote' };
+    return { reason: sayText('kndFromFileComma'), short: '--from-file: comma or quote' };
   }
   const given = fromFilePath(value);
   if (given === null) return { reason: '--from-file takes PATH or KEY=PATH', short: '--from-file: PATH or KEY=PATH' };
@@ -923,23 +923,23 @@ function verbRefusal(args, isNamed) {
   }
   if (verb === 'config') {
     return withAt({
-      reason: 'the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster',
-      short: 'verb "config" unavailable',
+      reason: sayText('kndVerbConfig'),
+      short: sayText('kndVerbConfigShort'),
       never: true,
     }, [0]);
   }
   if (!VERBS.has(verb) && !isNamed(0)) {
-    return withAt({ reason: `the "${verb}" command is not allowed here: ${NOT_NAMED}`, short: `verb "${clip(verb, 20)}" unavailable` }, [0]);
+    return withAt({ reason: sayText('kndVerb', { verb }), short: sayText('kndVerbShort', { verb: clip(verb, 20) }) }, [0]);
   }
   // A word that only means something after this verb is opened when the verb and every such word are named: the index
   // of the first such word that is not, or -1.
   const unnamed = (word) => args.findIndex((a, i) => i > 0 && a === word && !(isNamed(0) && isNamed(i)));
   if (verb === 'create' && unnamed('token') !== -1) {
-    return withAt({ reason: `"create token" is not allowed here: it would hand out a credential, and ${NOT_NAMED}`, short: 'create token' }, [unnamed('token')]);
+    return withAt({ reason: sayText('kndCreateToken'), short: 'create token' }, [unnamed('token')]);
   }
   if (verb === 'cluster-info' && unnamed('dump') !== -1) {
     return withAt({
-      reason: `"cluster-info dump" is not allowed here: it writes files and dumps cluster state, and ${NOT_NAMED}`,
+      reason: sayText('kndClusterDump'),
       short: 'cluster-info dump',
     }, [unnamed('dump')]);
   }
@@ -950,7 +950,7 @@ function verbRefusal(args, isNamed) {
     }, [Math.min(1, args.length - 1)]);
   }
   if (verb === 'apply' && unnamed('edit-last-applied') !== -1) {
-    return withAt({ reason: `"apply edit-last-applied" is not allowed here: it opens an editor, and ${NOT_NAMED}`, short: 'opens an editor' }, [unnamed('edit-last-applied')]);
+    return withAt({ reason: sayText('kndEditLastApplied'), short: 'opens an editor' }, [unnamed('edit-last-applied')]);
   }
   return null;
 }
@@ -1033,7 +1033,7 @@ function flagCheck(args, i, isNamed, manifestRoots, options) {
         reason: ADDRESS_FLAGS.has(name)
           ? `the flag ${name} chooses where the call goes, which ksproxy decides for this target, and cannot be given`
           : `the flag ${name} is set by ksproxy for this target and cannot be given`,
-        short: `flag ${clip(name, 30)} unavailable`, never: true,
+        short: sayText('kndFlagShort', { flag: clip(name, 30) }), never: true,
       },
     };
   }
@@ -1055,7 +1055,7 @@ function flagCheck(args, i, isNamed, manifestRoots, options) {
   }
   // FLAGS was written for the verbs of VERBS: a verb outside it takes only EVERY_VERB_FLAGS without a rule.
   if (!(VERBS.has(verb) ? FLAGS : EVERY_VERB_FLAGS).has(name) && !isNamed(i)) {
-    return { refusal: { reason: `the flag ${name} is not allowed here: ${NOT_NAMED}`, short: `flag ${clip(name, 30)} unavailable` } };
+    return { refusal: { reason: sayText('kndFlag', { flag: name }), short: sayText('kndFlagShort', { flag: clip(name, 30) }) } };
   }
   const { value, consumed } = flagValue(args, i);
   if (name === '-o' || name === '--output') {
@@ -1111,7 +1111,7 @@ export function hardRefusalDetail(args, manifestRoots, {
   const tested = CONTAINER_VERBS.has(verb) && dash !== -1 ? dash : args.length;
   const secret = args.slice(0, tested).findIndex((arg, i) => !isNamed(i) && secretWord(arg));
   if (secret !== -1) {
-    return withAt({ reason: `a secret resource is not allowed here: ${NOT_NAMED}`, short: 'secret resource' }, [secret]);
+    return withAt({ reason: sayText('kndSecretResource'), short: 'secret resource' }, [secret]);
   }
 
   const options = {
@@ -1139,7 +1139,7 @@ export function hardRefusalDetail(args, manifestRoots, {
       return withAt({ reason: `"${arg}" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`, short: 'system path' }, [i]);
     }
     if (reached === 'state') {
-      return withAt({ reason: `"${arg}" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`, short: 'ksproxy files' }, [i]);
+      return withAt({ reason: sayText('kndStateCluster', { arg }), short: 'ksproxy files' }, [i]);
     }
     if (reached === 'many') return withAt({ reason: 'too many paths in one word to check', short: 'too many paths' }, [i]);
   }
@@ -1214,7 +1214,7 @@ export function versionCheck(port, { timeoutMs = 30000, signal } = {}) {
   return new Promise((resolve) => {
     const stop = AbortSignal.any(signal === undefined ? [AbortSignal.timeout(timeoutMs)] : [signal, AbortSignal.timeout(timeoutMs)]);
     const fail = (detail) => resolve({ ok: false, detail });
-    const lost = () => fail(stop.aborted ? 'no answer: timed out, or the check was stopped' : 'the proxy does not answer');
+    const lost = () => fail(stop.aborted ? 'no answer: timed out, or the check was stopped' : sayText('kndProxySilent'));
     const req = http.get({
       host: '127.0.0.1', port, path: '/version', signal: stop,
     }, (res) => {
@@ -1377,7 +1377,7 @@ export async function openCluster(target, {
   sessionDir, signal, batch, group = false, stop, password, hide = (text) => text,
 }, env = process.env) {
   if (!fs.existsSync(target.kubeconfig)) {
-    return { ok: false, error: hide(`kubeconfig not found: ${target.kubeconfig}`) };
+    return { ok: false, error: hide(sayText('kndKubeconfigNotFound', { file: target.kubeconfig })) };
   }
   if (await portListening(target.proxyPort)) {
     return { ok: false, error: `port ${target.proxyPort} is already in use` };
@@ -1470,7 +1470,7 @@ export async function openCluster(target, {
       await closeCluster({
         child, tunnel, pidFile, group,
       }, env);
-      return { ok: false, error: `kubectl proxy did not start; see ${logName}` };
+      return { ok: false, error: sayText('kndProxyNotStarted', { log: logName }) };
     }
 
     const state = await probeVersion(target.proxyPort);

@@ -367,7 +367,7 @@ test('limitMs ends a slow start and stops the program, which was still running',
   const server = standIn({ slowStartMs: 60000 });
   await assert.rejects(connectStdio({
     argv: server.argv, env: ENV, cwd: server.dir, limitMs: 3000,
-  }), /^Error: the MCP server was not ready within 3 seconds$/);
+  }), /^Error: the MCP server was not ready: timed out after 3 seconds$/);
   // The limit leaves the stand-in time to start and write its pid, also on a busy machine.
   const pid = server.pid();
   assert.ok(pid !== undefined);

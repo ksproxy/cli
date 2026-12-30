@@ -147,7 +147,7 @@ test('L1: a folder longer than 400 bytes is refused, one of exactly 400 is not',
   assert.equal(localFolderProblem(folder(400), env), null);
   assert.equal(localFolderProblem(folder(401), env), 'folder path is too long');
   const d = decideLocal(target({ cwd: folder(401) }), 'cat a.txt', env);
-  assert.equal(d.short, 'folder not allowed');
+  assert.equal(d.short, 'folder refused');
 });
 
 test('L1: a directory that cannot be searched cannot be examined', { skip: isRoot }, () => {
@@ -155,8 +155,8 @@ test('L1: a directory that cannot be searched cannot be examined', { skip: isRoo
   try {
     const d = decideLocal(target(), 'cat locked/inner', env);
     assert.equal(d.allowed, false);
-    assert.equal(d.short, 'cannot be examined');
-    assert.equal(d.reason, 'the argument locked/inner cannot be examined');
+    assert.equal(d.short, 'could not be examined');
+    assert.equal(d.reason, 'the argument "locked/inner" could not be examined');
   } finally {
     fs.chmodSync(lockedDir, 0o700);
   }
@@ -164,7 +164,7 @@ test('L1: a directory that cannot be searched cannot be examined', { skip: isRoo
 
 test('L1: a name too long for the system cannot be examined, a dangling link and a loop are unresolvable', () => {
   const long = valueProblem('n'.repeat(300), { cwd }, env);
-  assert.deepEqual(long, { reason: `the argument ${'n'.repeat(300)} cannot be examined`, short: 'cannot be examined' });
+  assert.deepEqual(long, { reason: `the argument "${'n'.repeat(300)}" could not be examined`, short: 'could not be examined' });
   assert.equal(valueProblem('dangling-bin', { cwd: base }, env).short, 'unresolvable link');
   assert.equal(valueProblem('loop-a', { cwd }, env).short, 'unresolvable link');
   assert.equal(valueProblem('loop-a/x', { cwd }, env).short, 'unresolvable link');
@@ -426,13 +426,13 @@ test('B1: links are judged the same way through the Data spelling', { skip: proc
 
 test('B1: the home folder and ksproxy folders given in the Data spelling are refused', () => {
   const home = path.join(base, 'home');
-  assert.equal(localFolderProblem(`${D}${home}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not ${D}${home}`);
-  assert.equal(localFolderProblem(`${D}${base}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not ${D}${base}`);
+  assert.equal(localFolderProblem(`${D}${home}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not "${D}${home}"`);
+  assert.equal(localFolderProblem(`${D}${base}`, env, [], 'darwin'), `folder is too broad: choose a project folder, not "${D}${base}"`);
   assert.equal(localFolderProblem(`${D}${state}`, env, [], 'darwin'), "folder overlaps ksproxy's own files");
   assert.equal(localFolderProblem(`${D}${cfg}/x`, env, [], 'darwin'), "folder overlaps ksproxy's own files");
   assert.equal(localFolderProblem(`${D}${home}`, env, [], 'linux'), null);
   const d = decideLocal(target({ cwd: `${D}${home}` }), 'cat a.txt', env, 'darwin');
-  assert.equal(d.short, 'folder not allowed');
+  assert.equal(d.short, 'folder refused');
 });
 
 // The filesystem calls one decision makes, counted on the fs functions the local kind uses, and its result.

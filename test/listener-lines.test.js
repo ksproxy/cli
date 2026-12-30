@@ -133,12 +133,12 @@ test('checkListen: the address, the TLS files, the other listener and the token,
     addresses: [{ host: '127.0.0.1', port: 7443, family: 4 }], tls: null,
   });
   assert.match(checkListen({ ...plan, listen: ['web1:1'] }, env, () => T0, true).error, /HOST must be an IP address/);
-  assert.match(checkListen({ ...plan, tls: { cert: '/nonexistent/c', key: '/nonexistent/k' } }, env, () => T0, true).error, /^--tls-cert: cannot read/);
+  assert.match(checkListen({ ...plan, tls: { cert: '/nonexistent/c', key: '/nonexistent/k' } }, env, () => T0, true).error, /^--tls-cert: could not read/);
   assert.match(checkListen(plan, env, () => T0, false).error, /^a new token is shown only on a terminal/);
   newToken(env, T0);
   assert.equal(checkListen(plan, env, () => T0, false).error, undefined);
   revokeToken(env, T0);
   assert.match(checkListen(plan, env, () => T0, false).error, /^a new token is shown only on a terminal/);
   fs.writeFileSync(tokenPath(env), 'not json');
-  assert.equal(checkListen(plan, env, () => T0, true).error, `cannot read "${tokenPath(env)}"; run expose with --new-token to replace it`);
+  assert.equal(checkListen(plan, env, () => T0, true).error, `could not read "${tokenPath(env)}"; run expose with --new-token to replace it`);
 });

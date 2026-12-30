@@ -83,7 +83,7 @@ const countOf = (list, wanted) => list.filter((item) => item === wanted).length;
 
 test('the texts of the page', () => {
   assert.equal(webLine(ADDRESS), LINE);
-  assert.equal(webFailed('no address within 5 seconds'), 'WARN the web page could not start: no address within 5 seconds');
+  assert.equal(webFailed('timed out after 5 seconds with no address'), 'WARN the web page could not start: timed out after 5 seconds with no address');
   assert.equal(WEB_ENDED, 'WARN the web page stopped');
   assert.equal(WEB_NEEDS_TERMINAL, '--view needs a terminal');
 });
@@ -164,10 +164,10 @@ test('each early end ends the page exactly once: nothing chosen, a name that is 
 
 test('the page cannot start: the WARN, and start goes on and works', async () => {
   const world = await makeWorld();
-  const page = fakePage({ failed: 'no address within 5 seconds' });
+  const page = fakePage({ failed: 'timed out after 5 seconds with no address' });
   const run = ownRuns(launch(world, { all: true, web: true }, { openPage: page.openPage }));
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(`WARN the web page could not start: no address within 5 seconds\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`WARN the web page could not start: timed out after 5 seconds with no address\n`), run.proc.stderr.text);
   assert.ok(!run.proc.stderr.text.includes('Web page:'));
   assert.equal(await stopWith(run), 0);
   assert.deepEqual(page.sent, []);
@@ -435,7 +435,7 @@ test('startMany: each early end ends the page exactly once', async () => {
   proc.stderr.isTTY = true;
   let code = await main(['start', '--project', 'shop,ops', '--view'], w.env, { process: proc, openPage: page.openPage });
   assert.equal(code, 1);
-  assert.equal(proc.stderr.text, `${LINE}\nseveral projects need --all when not running in a terminal\n`);
+  assert.equal(proc.stderr.text, `${LINE}\nseveral projects need --all without a terminal\n`);
   assert.deepEqual([page.opened, page.closed, page.sent], [1, 1, []]);
 
   // The picker is cancelled.

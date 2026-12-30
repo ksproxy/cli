@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { clip } from '../cli/text.js';
+import { sayText } from '../texts/say.js';
 
 export const MAX_CALL_BYTES = 256 * 1024;
 // The longest answer line: 4 times the largest output limit of one stream, 4 MiB. answerCall keeps the line of a
@@ -36,7 +37,7 @@ function ackWaitOf(line) {
 // Every way a brokered call can fail ends in one of these texts, and nothing else of the failure is shown.
 export const CALL_FAILED = {
   noAnswer: 'the session did not answer',
-  timedOut: 'the session did not answer in time',
+  timedOut: sayText('rsnSessionSlow'),
   unsendable: 'the call could not be sent',
   replyTooLarge: 'the answer is too large',
   badReply: 'the answer could not be read',

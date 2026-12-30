@@ -372,7 +372,7 @@ test('what a killed run left, its proxy and its ssh connection, the next run cle
   assert.equal(alive(pid), true);
   const run = portforward(w, ['--all']);
   await opened(run);
-  assert.match(run.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\n/);
+  assert.match(run.proc.stderr.text, /^closed 1 proxy process left by an earlier session\n/);
   assert.match(run.proc.stderr.text, rowRe('fwd', 'UP', 'reports', '.*'));
   await waitFor(() => !alive(pid), 10000, 'the proxy that the killed run left to end');
   assert.deepEqual(folders(w).filter((name) => name === folder), []);
@@ -450,7 +450,7 @@ test('an output that closes stops the run with 0; a socket path that is too long
   const deep = path.join(w.base, 'd'.repeat(90));
   const long = portforward({ ...w, env: { ...w.env, [key('STATE', 'DIR')]: deep } }, ['--all']);
   assert.equal(await long.done, 1);
-  assert.match(long.proc.stderr.text, /^socket path too long \(\d+ bytes, limit 83\): .*\/f-[A-Za-z0-9]{6}\/s\/tun-reports; set KSPROXY_STATE_DIR to a shorter directory\n$/);
+  assert.match(long.proc.stderr.text, /^the socket path is too long \(\d+ bytes, limit 83\): ".*\/f-[A-Za-z0-9]{6}\/s\/tun-reports"; set KSPROXY_STATE_DIR to a shorter folder\n$/);
   assert.deepEqual(fs.readdirSync(deep).filter((name) => name.startsWith('f-')), []);
 });
 

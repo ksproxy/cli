@@ -24,7 +24,7 @@ const WITH_SUBCOMMANDS = ['ACL', 'CLIENT', 'CLUSTER', 'COMMAND', 'CONFIG', 'FUNC
 const GROUPS = {
   code: { short: 'runs server code', why: 'it runs code on the server' },
   server: { short: 'server-wide command', why: 'it changes the whole server or all of its data' },
-  blocking: { short: 'blocking command', why: 'it blocks or never returns' },
+  blocking: { short: 'blocking command', why: sayText('svcRedisWaits') },
   connection: { short: 'connection command', why: 'ksproxy sets up the connection itself' },
 };
 // The commands that are refused unless a rule names the command name.
@@ -54,8 +54,8 @@ const CONFIG_SECRET_WORDS = ['pass', 'auth', 'masteruser'];
 // The words after which the server sends no reply, or no reply that ksproxy can read: each call reads exactly one
 // reply to the command, so these could only fail or wait until the time limit, whatever a rule says. A word rule that
 // names one gets a warning at start and check, with needs.
-const NO_REPLY = 'the server sends no reply to it';
-const NO_REPLY_SHORT = 'no single reply';
+const NO_REPLY = sayText('svcRedisNoAnswer');
+const NO_REPLY_SHORT = sayText('svcRedisNoAnswerShort');
 
 // Only the ASCII letters a to z in capitals, as redis compares names: toUpperCase would turn some other letters into
 // ASCII ones (the ligature U+FB02 into FL, U+017F into S, U+0131 into I), so that they would name a command word.
@@ -69,7 +69,10 @@ function describeChar(ch) {
   return `"${ch}"`;
 }
 
-const characterRefusal = (ch, why) => ({ reason: `character ${describeChar(ch)} is not allowed: ${why}`, short: `character ${describeChar(ch)} not allowed` });
+const characterRefusal = (ch, why) => ({
+  reason: sayText('svcRedisCharacter', { character: describeChar(ch), why }),
+  short: sayText('svcRedisCharacterShort', { character: describeChar(ch) }),
+});
 
 // The words of the command as given, or AllowError(reason, short): a string of at most 4096 bytes, 1 to 64 words split
 // on spaces and tabs, and no control character in any word. The other characters are wordsRefusal's.
@@ -130,7 +133,7 @@ function configSecret(words, named) {
 function noReply(words) {
   const upper = words.map(asciiUpper);
   const found = (what, why) => ({ what, why, needs: sayText('redisUnread', { what }) });
-  if (upper[0] === 'SYNC' || upper[0] === 'PSYNC') return found(upper[0], 'the server answers it with a raw copy of its data, not with a reply');
+  if (upper[0] === 'SYNC' || upper[0] === 'PSYNC') return found(upper[0], sayText('svcRedisRawCopy'));
   if (upper[0] === 'CLIENT' && upper[1] === 'REPLY' && ['OFF', 'SKIP'].includes(upper[2])) return found(`CLIENT REPLY ${upper[2]}`, NO_REPLY);
   const ack = upper[0] === 'REPLCONF' ? upper.slice(1).find((word) => word === 'ACK' || word === 'GETACK') : undefined;
   return ack === undefined ? null : found(`REPLCONF ${ack}`, NO_REPLY);
@@ -144,13 +147,13 @@ export function fixedRefusal(words, named = []) {
   const transport = noReply(words);
   if (transport !== null) {
     return {
-      reason: `${transport.what} is never allowed on a redis target, whatever the rules say: ksproxy reads one reply to each command, and ${transport.why}`,
+      reason: sayText('svcRedisNever', { what: transport.what, why: transport.why }),
       short: NO_REPLY_SHORT,
       needs: transport.needs,
     };
   }
   const name = asciiUpper(words[0]);
-  const closed = (what, why, short) => ({ reason: `${what} is not allowed here: ${why}, and ${NOT_NAMED}`, short });
+  const closed = (what, why, short) => ({ reason: sayText('svcRedisClosed', { what, why }), short });
   const group = NEVER.get(name);
   if (group !== undefined) return named[0] === true ? null : closed(name, group.why, group.short);
   const only = ONLY[name];
@@ -164,7 +167,7 @@ export function fixedRefusal(words, named = []) {
     if (sub !== null && only.includes(sub)) return null;
     if (named[0] === true && (sub === null || named[1] === true)) return null;
     const allowed = only.map((s) => `${name} ${s}`);
-    return closed(sub === null ? `${name} without a subcommand` : `${name} ${sub}`, `of ${name} only ${listOf(allowed)} ${allowed.length === 1 ? 'is' : 'are'} open to every rule`, 'subcommand not allowed');
+    return closed(sub === null ? `${name} without a subcommand` : `${name} ${sub}`, sayText('svcRedisSubcommands', { name, list: listOf(allowed), n: allowed.length }), sayText('svcSubcommandRefused'));
   }
   if (BLOCKING_READS.includes(name)) {
     const blocks = words.flatMap((word, i) => (asciiUpper(word) === 'BLOCK' ? [i] : []));

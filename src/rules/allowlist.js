@@ -1345,9 +1345,8 @@ function describeChar(ch) {
 // The refusal of a character that is not plain.
 function characterRefusal(ch) {
   return {
-    reason: `character ${describeChar(ch)} is not allowed: this target only accepts plain commands `
-      + 'made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)',
-    short: `character ${describeChar(ch)} not allowed`,
+    reason: sayText('rsnCharRefusal', { char: describeChar(ch) }),
+    short: sayText('rsnShortChar', { char: describeChar(ch) }),
   };
 }
 
@@ -1393,7 +1392,7 @@ export function plainWordsRefusal(words, named) {
     return withAt(characterRefusal(ch), [index], bad.indexOf(ch));
   }
   if (named[0] !== true && words[0]?.startsWith('-')) {
-    return withAt({ reason: 'command may not start with "-"', short: 'starts with "-"' }, [0], 0);
+    return withAt({ reason: sayText('rsnDashCommand'), short: 'starts with "-"' }, [0], 0);
   }
   return null;
 }
@@ -1408,7 +1407,7 @@ export function checkRawSshCommand(command) {
   const control = CONTROL_CHAR.exec(command);
   if (control !== null) throw new AllowError('command contains a control character', 'control character', control.index);
   if (command.trimStart().startsWith('-')) {
-    throw new AllowError('command may not start with "-"', 'starts with "-"', command.length - command.trimStart().length);
+    throw new AllowError(sayText('rsnDashCommand'), 'starts with "-"', command.length - command.trimStart().length);
   }
   return command;
 }
@@ -1482,10 +1481,10 @@ function unmatchedDecision(allow, slow, long) {
   if (slow.length > 0) {
     const [{ rule, naming }] = slow;
     const what = naming
-      ? `The naming of the words of this decision took longer than ${NAMING_GUARD_MS} ms, so the rule ${clip(rule, 64)} named nothing`
-      : `The rule ${clip(rule, 64)} took longer than ${MATCH_TIME_MS} ms on this command, so it was treated as not matching`;
+      ? sayText('rsnNamingSlow', { refusal: listed, n: NAMING_GUARD_MS, rule: clip(rule, 64) })
+      : sayText('rsnRuleSlow', { refusal: listed, rule: clip(rule, 64), n: MATCH_TIME_MS });
     return {
-      allowed: false, reason: `${listed}. ${what}`, short: TOO_SLOW_SHORT, unmatched: true,
+      allowed: false, reason: what, short: TOO_SLOW_SHORT, unmatched: true,
     };
   }
   if (long.length > 0) {

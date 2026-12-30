@@ -248,9 +248,9 @@ function blockValue(present, actual, expected) {
 // The text of a regex value that counts as matching, for the rule block[i] and its argument name.
 function countedText(how, i, rule, name) {
   const shown = clip(describeRule(rule), 64);
-  if (how === SLOW) return `blocked for this target: the rule block[${i}] ${shown} took longer than 100 ms on the argument ${name}, so it counts as matching`;
-  if (how === LONG) return `blocked for this target: the argument ${name} is longer than ${MAX_REGEX_INPUT} characters, so the rule block[${i}] ${shown} counts as matching`;
-  return `blocked for this target: the rule block[${i}] ${shown} cannot be tried, so it counts as matching`;
+  if (how === SLOW) return sayText('svcBlockSlow', { i, rule: shown, name });
+  if (how === LONG) return sayText('svcBlockLong', { name, max: MAX_REGEX_INPUT, i, rule: shown });
+  return sayText('svcBlockUntried', { i, rule: shown });
 }
 
 // The reason why the block rule i matches the call, or null: the tool in any letter case, and every argument it names
@@ -263,7 +263,7 @@ function blockReason(rule, i, tool, args) {
     if (seen === false) return null;
     if (seen !== true && counted === null) counted = countedText(seen, i, rule, name);
   }
-  return counted ?? `blocked for this target by the rule block[${i}]: ${describeRule(rule)}`;
+  return counted ?? sayText('svcBlockMatch', { i, rule: describeRule(rule) });
 }
 
 // null, or the refusal of the first rule of block that matches the call: blocked, and no unmatched, so it is never
@@ -355,7 +355,7 @@ export function decideCall(target, input) {
   const differs = Object.keys(pinned).find((name) => Object.hasOwn(given, name) && given[name] !== pinned[name]);
   if (differs !== undefined) {
     return markedWith(
-      refused(`the argument ${differs} is fixed to ${JSON.stringify(pinned[differs])} for this target; leave it out`, 'fixed argument differs'),
+      refused(sayText('svcFixedArgument', { name: differs, value: JSON.stringify(pinned[differs]) }), 'fixed argument differs'),
       () => traceOf('check'),
     );
   }
@@ -363,8 +363,9 @@ export function decideCall(target, input) {
   const rule = allowingRule(target.allow, tool, args);
   if (rule !== undefined) return markedWith({ allowed: true, rule: describeRule(rule) }, () => traceOf('allow', target.allow.indexOf(rule)));
   const named = target.allow.some((r) => ruleTool(r) === tool);
+  const values = { tool, rules: describeRules(target.allow) };
   return markedWith(refused(
-    `no rule allows ${tool}${named ? ' with these arguments' : ''}. Allowed: ${describeRules(target.allow)}`,
+    named ? sayText('svcNoRuleArguments', values) : sayText('svcNoRule', values),
     'not on allowlist',
   ), () => traceOf('none'));
 }

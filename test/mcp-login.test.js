@@ -233,8 +233,8 @@ const logsOf = (w) => JSON.stringify([w.mcp.requests(), w.auth.log]);
 const lockFiles = (w) => fs.readdirSync(w.shared.dir).filter((name) => name.endsWith('.lock'));
 
 test('the fixed texts, the limits and the name of a login', () => {
-  assert.equal(LOGIN_ENDED, 'the login ended: log in again');
-  assert.equal(NOT_LOGGED_IN, 'not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs');
+  assert.equal(LOGIN_ENDED, 'the login expired or was revoked; log in again');
+  assert.equal(NOT_LOGGED_IN, 'not logged in; run ksproxy start in a terminal once, or ksproxy reconnect for this target while the session runs');
   assert.deepEqual(LOGIN_LIMITS, {
     renewBeforeMs: 60000, lockWaitMs: 30000, lockStaleMs: 120000, loginWaitMs: 300000,
   });
@@ -1333,19 +1333,19 @@ test('renewalError after the lock was not free, was replaced before the request,
   fs.writeFileSync(lock, `${process.pid} ${new Date().toISOString()}\n`);
   const held = await w.open({ limits: { ...LIMITS, lockWaitMs: 200 } });
   assert.equal(await held.got.login.renew((await held.got.login.header()).authorization), false);
-  assert.equal(held.got.login.renewalError, 'the lock of the login cannot be taken');
+  assert.equal(held.got.login.renewalError, 'could not take the lock of the login');
   fs.rmSync(lock);
   // Replaced just before the request.
   const replaced = await w.open();
   const header = await replaced.got.login.header();
   await withReadHook(lock, 1, () => fs.writeFileSync(lock, `${process.pid} another\n`), () => replaced.got.login.renew(header.authorization));
-  assert.equal(replaced.got.login.renewalError, 'the lock of the login cannot be taken');
+  assert.equal(replaced.got.login.renewalError, 'could not take the lock of the login');
   fs.rmSync(lock);
   // A lock that cannot be made for another reason than a missing folder: a folder at its place that is never stale.
   fs.mkdirSync(lock);
   const blocked = await w.open({ limits: { ...LIMITS, lockWaitMs: 200 } });
   assert.equal(await blocked.got.login.renew((await blocked.got.login.header()).authorization), false);
-  assert.equal(blocked.got.login.renewalError, 'the lock of the login cannot be taken');
+  assert.equal(blocked.got.login.renewalError, 'could not take the lock of the login');
   fs.rmdirSync(lock);
   // The store: its path, its read under the lock, and a throw.
   for (const [vault, reason] of [
@@ -1384,16 +1384,16 @@ test('renewalError is left as it was by a refusal, which ends the login', LIMIT,
 test('withLoginLock tells a lock whose folder is gone from one that cannot be made', LIMIT, async () => {
   const dir = tempDir('ksp-login-');
   assert.deepEqual(await withLoginLock(path.join(dir, 'gone', 'x.lock'), async () => 1, { waitMs: 1000, staleMs: 120000 }), {
-    error: 'the lock of the login cannot be taken', gone: true,
+    error: 'could not take the lock of the login', gone: true,
   });
   assert.equal(fs.existsSync(path.join(dir, 'gone')), false);
   const lock = path.join(dir, 'item.json.lock');
   fs.mkdirSync(lock);
-  assert.deepEqual(await withLoginLock(lock, async () => 1, { waitMs: 200, staleMs: 120000 }), { error: 'the lock of the login cannot be taken' });
+  assert.deepEqual(await withLoginLock(lock, async () => 1, { waitMs: 200, staleMs: 120000 }), { error: 'could not take the lock of the login' });
   // A file at the place of the folder: not ENOENT, so not gone.
   const file = path.join(dir, 'file');
   fs.writeFileSync(file, '');
-  assert.deepEqual(await withLoginLock(path.join(file, 'x.lock'), async () => 1, { waitMs: 200, staleMs: 120000 }), { error: 'the lock of the login cannot be taken' });
+  assert.deepEqual(await withLoginLock(path.join(file, 'x.lock'), async () => 1, { waitMs: 200, staleMs: 120000 }), { error: 'could not take the lock of the login' });
 });
 
 test('the folder of the store removed while the login is open: the login is renewed in memory with its own long token', LIMIT, async () => {
@@ -1557,7 +1557,7 @@ test('a closed renewal writes nothing when the answer gives no new tokens, and a
   const vault = w.vault();
   const realWrite = vault.write;
   let failing = false;
-  vault.write = async (...args) => (failing ? { error: 'the store cannot be written' } : realWrite(...args));
+  vault.write = async (...args) => (failing ? { error: 'could not write the store' } : realWrite(...args));
   const got = await closedWhileOut(w, { vault, change: () => { failing = true; } });
   await nothingTaken(w, got);
   assert.deepEqual(w.shared.items.get(KEY), got.before);

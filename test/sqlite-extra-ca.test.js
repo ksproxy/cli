@@ -71,7 +71,7 @@ const targets = (w) => [
   { name: 'certs', file: w.certs, allow: ALLOW },
 ];
 
-const skippedLine = (name) => rowRe('sqlt', 'SKIPPED', name, "ksproxy's own files are off limits");
+const skippedLine = (name) => rowRe('sqlt', 'SKIPPED', name, "ksproxy's own files are refused");
 
 test('start: a sqlite file that is, links to or holds an extra CA file of the inventory or of --extra-ca-file is refused; a later swap too', async () => {
   const w = await world();
@@ -110,7 +110,7 @@ test('doctor: the same files FAIL with the guard text, the plain file is OK', as
   const out = proc.stdout.text;
   assert.equal(code, 1, out);
   for (const name of ['invca', 'invlink', 'flagca', 'flaglink', 'certs']) {
-    assert.match(out, new RegExp(`sqlt +${name} +FAIL +ksproxy's own files are off limits$`, 'm'), name);
+    assert.match(out, new RegExp(`sqlt +${name} +FAIL +ksproxy's own files are refused$`, 'm'), name);
   }
   assert.match(out, /sqlt +plain +OK +select 1 answered$/m);
 });
@@ -131,7 +131,7 @@ test('check: a file here gets the guard of start, a file on a server none, as st
   };
   // A file here: the files of the inventory are off limits, as at start; ksproxy check has no --extra-ca-file.
   for (const name of ['invca', 'invlink', 'certs']) assert.deepEqual(await check(name), [1, `DENIED: ${OWN_FILES}`], name);
-  assert.deepEqual(await check('gone'), [1, `DENIED: file cannot be resolved: ${dangling}`]);
+  assert.deepEqual(await check('gone'), [1, `DENIED: could not resolve the file "${dangling}"`]);
   assert.deepEqual(await check('plain'), [0, 'ALLOWED by rule: select 1']);
   // A file on a server: its path names a file of the server, so no guard of this machine applies.
   assert.deepEqual(await check('far-gone'), [0, 'ALLOWED by rule: select 1']);

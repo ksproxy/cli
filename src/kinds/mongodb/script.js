@@ -5,7 +5,7 @@
 // a read by the read preference that the driver read from the connection string (with its tags and its staleness),
 // anything else with the read preference primary, named so that no preference of the string applies to it, closes a
 // cursor the reply reports as open (with the id from the reply, by the same read preference), and prints the reply.
-// Another server of the set may answer the killCursors, or none: then the cursor is not closed and ends on the server
+// Another server of the set may answer the killCursors, or none: then the cursor is not closed and the server closes it
 // by itself, and the reply is still printed. An error of the command is one line on stderr and exit 1.
 export const FIXED_SCRIPT = [
   'try {',
@@ -20,7 +20,7 @@ export const FIXED_SCRIPT = [
   '      closed = Array.isArray(kill.cursorsKilled) && kill.cursorsKilled.length > 0;',
   '    } catch {}',
   '    cursor.id = 0;',
-  '    process.stderr.write(\'more results exist: only the first batch is shown\' + (closed ? \' and the cursor was closed\\n\' : \'; the cursor ends on the server by itself\\n\'));',
+  '    process.stderr.write(\'more results exist: only the first batch is shown\' + (closed ? \' and the cursor was closed\\n\' : \'; the server closes the cursor by itself\\n\'));',
   '  }',
   '  void process.stdout.write(EJSON.stringify(reply, null, 2) + \'\\n\');',
   '} catch (err) {',

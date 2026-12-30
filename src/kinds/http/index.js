@@ -41,7 +41,7 @@ export const QUERY_NOTE = 'The query names `_method`, `x-http-method-override`, 
 // The endings of a rule, for the agent notes of every kind on the http engine, with what +key: and +query: name there.
 export const endingsNote = (names) => `A rule that ends in \`+body\` allows, and needs, a JSON body. ${names} A method other than GET, HEAD, POST, PUT, DELETE and PATCH, and a body on GET or HEAD, need a rule that names the method.`;
 // What +query: names on a target that refuses no body key, http and rabbitmq.
-export const OVERRIDE_NAMES_NOTE = '`+query:NAME` names one of the method override names of the query, which are refused otherwise; no body key is refused, so a rule takes no `+key:`.';
+export const OVERRIDE_NAMES_NOTE = '`+query:NAME` names one of the method override names of the query, which are refused otherwise; no field of the body is refused, so a rule takes no `+key:`.';
 // What a +key: or +query: ending may name on a target that refuses no body key: the method override names.
 export const OVERRIDE_ENDINGS = (word) => ({
   key: () => false,
@@ -204,7 +204,7 @@ export default {
     };
   },
   downMessage() {
-    return 'the call service is not answering';
+    return sayText('callsNotAnswered');
   },
   backMessage: 'the call service is back',
   decide(target, input) {
@@ -264,7 +264,7 @@ export default {
     if (target.allow !== 'any') {
       lines.push(`- A rule is a method and a path. \`*\` matches one path segment and \`...\` the rest of the path. ${endingsNote(OVERRIDE_NAMES_NOTE)} The query is not checked against the rules.`);
     }
-    lines.push(`- You cannot set headers, and redirects are not followed. ${QUERY_NOTE} The reply is the status, the content type and the body as text.`);
+    lines.push(`- You cannot set headers, and redirects are not followed. ${QUERY_NOTE} The answer is the status, the content type and the body as text.`);
     if (target.review) lines.push(REVIEWED);
     return lines.join('\n');
   },
@@ -305,7 +305,7 @@ export default {
             description: 'Query parameters, each a string, a number or true or false',
             additionalProperties: { type: ['string', 'number', 'boolean'] },
           },
-          body: { type: ['object', 'array'], description: 'A JSON body, only for a request that a rule ending in +body allows' },
+          body: { type: ['object', 'array'], description: 'A JSON body, only for a request that a rule that ends in +body allows' },
           timeout_seconds: { type: 'integer', minimum: 1, maximum: 600, default: 60 },
         },
       },

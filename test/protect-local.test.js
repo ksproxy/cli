@@ -109,7 +109,7 @@ test('a link does not get around a protected path', () => {
 
 test('the refusal names the argument and not the protect list', () => {
   const d = decideLocal(target(), 'cat secrets/deep/token', env);
-  assert.equal(d.reason, 'the argument secrets/deep/token is, lies inside or contains a path this target protects');
+  assert.equal(d.reason, 'the argument "secrets/deep/token" is, lies inside or contains a path this target protects');
   assert.ok(!d.reason.includes('deploy'));
 });
 
@@ -123,7 +123,7 @@ test('a secret-looking name is refused wherever it is in the path', () => {
   assert.equal(outcome('ls .aws'), 'secret file');
   assert.equal(outcome('cat missing/server.key'), 'secret file');
   const d = decideLocal(target(), `cat ${ENV_FILE}`, env);
-  assert.equal(d.reason, `the argument ${ENV_FILE} names a file or folder that usually holds secrets`);
+  assert.equal(d.reason, `the argument "${ENV_FILE}" names a file or folder that usually holds secrets`);
 });
 
 test('a link to a secret-looking file is judged by where it leads', () => {

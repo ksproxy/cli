@@ -281,13 +281,13 @@ test('modern: a value that cannot be sent in a header as it is fails closed, and
   const { server, client } = await open(t, { tools: MARKED });
   await client.listTools();
   const refusals = [
-    ['get_issue', { region: 'é' }, 'the argument region'],
-    ['get_issue', { region: 'x'.repeat(1001) }, 'the argument region'],
-    ['get_issue', { region: ' lead' }, 'the argument region'],
-    ['get_issue', { region: 'trail ' }, 'the argument region'],
-    ['get_issue', { region: 'a\nb' }, 'the argument region'],
-    ['get_issue', { count: { n: 1 } }, 'the argument count'],
-    ['get_issue', { flag: null }, 'the argument flag'],
+    ['get_issue', { region: 'é' }, 'the argument "region"'],
+    ['get_issue', { region: 'x'.repeat(1001) }, 'the argument "region"'],
+    ['get_issue', { region: ' lead' }, 'the argument "region"'],
+    ['get_issue', { region: 'trail ' }, 'the argument "region"'],
+    ['get_issue', { region: 'a\nb' }, 'the argument "region"'],
+    ['get_issue', { count: { n: 1 } }, 'the argument "count"'],
+    ['get_issue', { flag: null }, 'the argument "flag"'],
     ['outil_é', {}, 'the tool name'],
   ];
   const sent = (name, args) => client.callTool(name, args, { timeoutMs: 10000 });
@@ -295,12 +295,12 @@ test('modern: a value that cannot be sent in a header as it is fails closed, and
     assert.deepEqual(await sent(name, args), {
       rpcError: {
         code: -32602,
-        message: `ksproxy cannot send this call: the MCP server wants ${what} in a header, and its value is not printable ASCII of at most 1000 characters without a space at either end`,
+        message: `ksproxy cannot send this call: the MCP server wants ${what} in a header, and its value is not printable ASCII of at most 1000 characters without a space at the start or at the end`,
       },
     }, JSON.stringify(args));
   }
   // A header name that is not one is the server's fault, and the text says so, whatever the value.
-  for (const [name, args, what] of [['get_issue', { key: 'k', odd: 'x' }, 'the argument odd'], ['odd_marks', { q: 'x' }, 'the argument q']]) {
+  for (const [name, args, what] of [['get_issue', { key: 'k', odd: 'x' }, 'the argument "odd"'], ['odd_marks', { q: 'x' }, 'the argument "q"']]) {
     assert.deepEqual(await sent(name, args), {
       rpcError: {
         code: -32602,
@@ -366,7 +366,7 @@ test('an answer that ends without the answer: no body, a JSON answer to another 
   assert.deepEqual(cancelsOf(server), []);
   server.options.sse = true;
   server.options.closeEarly = true;
-  await assert.rejects(client.listTools(), /^Error: the answer of the MCP server to tools\/list ended early$/);
+  await assert.rejects(client.listTools(), /^Error: the answer of the MCP server to tools\/list was cut off$/);
 
   const { server: older, client: legacy } = await open(t, { era: 'legacy' });
   assert.deepEqual(await legacy.callTool('tool_1', { standIn: { sse: true, closeEarly: true } }, { timeoutMs: 10000 }), { cutOff: true });
@@ -533,7 +533,7 @@ test('the start: limitMs, the signal, a signal already aborted, a server out of 
   const hanging = await serve(t, { hang: ['server/discover'] });
   // The time limit is marked timedOut, so a caller tells it from every other failure.
   await assert.rejects(connectHttp({ url: hanging.url, limitMs: 300 }), (err) => {
-    assert.equal(err.message, 'the MCP server did not answer within 0.3 seconds');
+    assert.equal(err.message, 'the MCP server did not answer: timed out after 0.3 seconds');
     assert.equal(err.timedOut, true);
     return true;
   });
@@ -570,7 +570,7 @@ test('the start: limitMs, the signal, a signal already aborted, a server out of 
   }
 
   const stuck = await serve(t, { era: 'legacy', hang: ['notifications/initialized'] });
-  await assert.rejects(connectHttp({ url: stuck.url, headers: auth, limitMs: 300 }), /^Error: the MCP server did not answer within 0\.3 seconds$/);
+  await assert.rejects(connectHttp({ url: stuck.url, headers: auth, limitMs: 300 }), /^Error: the MCP server did not answer: timed out after 0\.3 seconds$/);
   const ended = await waitFor(() => stuck.requests().find((request) => request.method === 'DELETE'), 'the DELETE');
   assert.equal(ended.headers['mcp-session-id'], 'session-1');
   assert.equal(ended.headers.authorization, AUTH);
@@ -664,7 +664,7 @@ test('a hidden text is hidden before the engine clips a server text over HTTP: a
   assert.deepEqual(await client.callTool('get_issue', { [property]: 'x' }, { timeoutMs: 10000 }), {
     rpcError: {
       code: -32602,
-      message: `ksproxy cannot send this call: the MCP server wants the argument ${'p'.repeat(60)}[hi… in a header, but the header name it gives is not 1 to 64 letters, digits, _ or -`,
+      message: `ksproxy cannot send this call: the MCP server wants the argument "${'p'.repeat(60)}[hi…" in a header, but the header name it gives is not 1 to 64 letters, digits, _ or -`,
     },
   });
   assert.equal(client.serverInfo.name, `${'n'.repeat(60)}[hi…`);
@@ -696,7 +696,7 @@ test('a server out of reach gives a reason from a fixed list, chosen by the code
   t.after(() => tls.close());
   assert.equal(
     await reasonOf(`https://localhost:${tls.address().port}/mcp`),
-    `${START}: the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`,
+    `${START}: the server's certificate is not trusted; set "extraCaFiles", or NODE_EXTRA_CA_CERTS for start, to its CA`,
   );
 
   const closed = http.createServer();
@@ -820,7 +820,7 @@ test('a request whose headers() throws is marked notSent and reaches no server; 
   const client = await connectHttp({
     url: server.url,
     headers: async () => {
-      if (refuse) throw new Error('the login ended: log in again');
+      if (refuse) throw new Error('the login expired or was revoked; log in again');
       return { authorization: 'Bearer T1' };
     },
     fetchImpl: (url, init) => (fail ? Promise.reject(new TypeError('fetch failed')) : fetch(url, init)),
@@ -843,7 +843,7 @@ test('a 401 whose resend cannot make its header keeps the first 401: the request
   const client = await connectHttp({
     url: server.url,
     headers: async () => {
-      if (ended) throw new Error('the login ended: log in again');
+      if (ended) throw new Error('the login expired or was revoked; log in again');
       return { authorization: 'Bearer T1' };
     },
     // The renewal gives true, then the login ends before the resend asks for its header.

@@ -58,9 +58,9 @@ const gate = (args, { manifestRoots = [], fileRoots = [root], protectedList = []
 const NEEDS = { reason: 'the flag --from-file needs a path', short: '--from-file needs a path' };
 const ONLY = { reason: '--from-file is only allowed here as: create configmap NAME --from-file=PATH, or where a rule writes --from-file: no rule of this target names it', short: '--from-file: only create configmap' };
 const FORM = { reason: '--from-file takes PATH or KEY=PATH', short: '--from-file: PATH or KEY=PATH' };
-const NO_ROOTS = { reason: '--from-file is refused because this target has no fileRoots configured', short: 'no fileRoots', needs: 'set "fileRoots" on the target' };
-const OUTSIDE = { reason: '--from-file path is outside the configured fileRoots', short: '--from-file: outside fileRoots' };
-const COMMA = { reason: '--from-file takes one path: a comma or a double quote is not allowed in it', short: '--from-file: comma or quote' };
+const NO_ROOTS = { reason: '--from-file is refused: this target has no "fileRoots"', short: 'no fileRoots', needs: 'set "fileRoots" on the target' };
+const OUTSIDE = { reason: '--from-file path is outside the "fileRoots" of this target', short: '--from-file: outside fileRoots' };
+const COMMA = { reason: '--from-file takes one path: a comma or a double quote in it is refused', short: '--from-file: comma or quote' };
 const NOT_ABSOLUTE = { reason: '--from-file needs an absolute path without a ".." part', short: '--from-file: not an absolute path' };
 const UNKNOWN = { reason: '--from-file is refused: the files that ksproxy protects could not be worked out', short: '--from-file: protection unknown' };
 
@@ -99,7 +99,7 @@ test('the gate refuses a --from-file without a path, outside create configmap, o
     [['create', 'configmap', 'x', `--from-file=${file()}`, `--from-file=${path.join(base, 'outside.txt')}`], OUTSIDE],
     [['create', 'configmap', 'x', `--from-file=${file()}`, '--from-file'], NEEDS],
     [['create', 'configmap', 'x', `--from-file=${path.join(root, 'nope.txt')}`], {
-      reason: `--from-file path does not exist: ${path.join(root, 'nope.txt')}`, short: '--from-file: not found',
+      reason: `--from-file path not found: "${path.join(root, 'nope.txt')}"`, short: '--from-file: not found',
     }],
   ];
   for (const [args, expected] of rows) assert.deepEqual(gate(args), expected, JSON.stringify(args));
@@ -126,12 +126,12 @@ test('manifestRoots never opens --from-file, and fileRoots never opens -f, --fil
 
 test('--from-env-file, --template, -k and secrets keep their refusals, with fileRoots and with allow any', () => {
   const rows = [
-    [['create', 'configmap', 'x', `--from-env-file=${file()}`], 'the flag --from-env-file is not allowed here: no rule of this target names it'],
-    [['create', 'configmap', 'x', '--from_env_file', file()], 'the flag --from-env-file is not allowed here: no rule of this target names it'],
-    [['get', 'configmap', 'x', `--template=${file()}`], 'the flag --template is not allowed here: no rule of this target names it'],
-    [['apply', '-k', root], 'the flag -k is not allowed here: no rule of this target names it'],
-    [['create', 'secret', 'generic', 'x', `--from-file=${file()}`], 'a secret resource is not allowed here: no rule of this target names it'],
-    [['create', 'secret', 'tls', 'x', `--from-file=${file()}`], 'a secret resource is not allowed here: no rule of this target names it'],
+    [['create', 'configmap', 'x', `--from-env-file=${file()}`], 'the flag --from-env-file is refused here: no rule of this target names it'],
+    [['create', 'configmap', 'x', '--from_env_file', file()], 'the flag --from-env-file is refused here: no rule of this target names it'],
+    [['get', 'configmap', 'x', `--template=${file()}`], 'the flag --template is refused here: no rule of this target names it'],
+    [['apply', '-k', root], 'the flag -k is refused here: no rule of this target names it'],
+    [['create', 'secret', 'generic', 'x', `--from-file=${file()}`], 'a secret resource is refused here: no rule of this target names it'],
+    [['create', 'secret', 'tls', 'x', `--from-file=${file()}`], 'a secret resource is refused here: no rule of this target names it'],
   ];
   const target = {
     allow: 'any', manifestRoots: [], fileRoots: [root], protected: [],
@@ -157,7 +157,7 @@ test('decideKube gives the gate the fileRoots, the protected list and the proble
   assert.deepEqual(decide({ fileRoots: [root], protected: [], protectedProblem: 'yes' }, args), { allowed: true, rule: 'create configmap ...' });
   assert.deepEqual(decide({ fileRoots: [root], protected: [file()] }, args), {
     allowed: false,
-    reason: '--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)',
+    reason: '--from-file is refused: the "fileRoots" folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)',
     short: '--from-file: unusable fileRoots',
   });
   // The env decides ksproxy's own folders: a root inside the state folder cannot be used.
@@ -282,10 +282,10 @@ test('a session runs create configmap with a file and a folder inside fileRoots,
       cluster: 'lab', args: ['create', 'configmap', 'x', `--from-file=${path.join(base, 'outside.txt')}`],
     }, callEnv);
     assert.equal(outside.isError, true);
-    assert.ok(outside.text.includes('--from-file path is outside the configured fileRoots'), outside.text);
+    assert.ok(outside.text.includes('--from-file path is outside the "fileRoots" of this target'), outside.text);
     const other = await callTool('kubectl', { cluster: 'lab2', args: ['create', 'configmap', 'x', `--from-file=${file()}`] }, callEnv);
     assert.equal(other.isError, true);
-    assert.ok(other.text.includes('--from-file is refused because this target has no fileRoots configured'), other.text);
+    assert.ok(other.text.includes('--from-file is refused: this target has no "fileRoots"'), other.text);
     assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 2, 'the refused calls started nothing');
     const refused = readAuditEntries(world.auditLog).map(({ entry }) => entry)
       .filter((e) => e.event === 'call' && e.decision === 'refused').map((e) => e.short);
@@ -343,7 +343,7 @@ test('ksproxy check --kube decides --from-file as a session does, with and witho
   r = await check(['kube', 'lab', 'get', 'pods'], checkEnv);
   assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: get ...\n', stderr: '' });
   r = await check(['kube', 'lab-plain', 'get', 'secrets'], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: 'DENIED: a secret resource is not allowed here: no rule of this target names it\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'DENIED: a secret resource is refused here: no rule of this target names it\n', stderr: '' });
 });
 
 test('a comma or a double quote in a --from-file value is refused before its form, and a relative path or a ".." part after it', () => {
@@ -415,5 +415,5 @@ test('ksproxy check kube allows a file under a root named .kube inside another r
     assert.deepEqual(r, { code: 0, stdout: 'ALLOWED by rule: create configmap ...\n', stderr: '' }, name);
   }
   const r = await check(['kube', 'outer-only', 'create', 'configmap', 'x', `--from-file=${path.join(inner, 'conf.txt')}`], checkEnv);
-  assert.deepEqual(r, { code: 1, stdout: 'DENIED: --from-file is refused: .kube looks like a file that holds secrets\n', stderr: '' });
+  assert.deepEqual(r, { code: 1, stdout: 'DENIED: --from-file is refused: ".kube" looks like a file that holds secrets\n', stderr: '' });
 });

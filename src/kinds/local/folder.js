@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   configDir, dropDataVolume, isCaseInsensitive, rootStateDir,
 } from '../../inventory/paths.js';
+import { sayText } from '../../texts/say.js';
 
 const CASE_INSENSITIVE = isCaseInsensitive();
 
@@ -137,11 +138,11 @@ export const FOLDER_HOLDS_PROTECTED = 'folder contains a file that ksproxy keeps
 
 export function localFolderProblem(cwd, env = process.env, protectedList = [], platform = process.platform) {
   const real = realish(cwd, undefined, platform);
-  if (real === null || crossesPseudoFs(cwd)) return 'folder cannot be resolved';
+  if (real === null || crossesPseudoFs(cwd)) return sayText('kndFolderUnresolved');
   if (Buffer.byteLength(real) > MAX_FOLDER_BYTES) return 'folder path is too long';
   const home = realish(os.homedir(), undefined, platform) ?? os.homedir();
   if (real === path.parse(real).root || isInside(home, real)) {
-    return `folder is too broad: choose a project folder, not ${cwd}`;
+    return sayText('kndFolderBroad', { cwd });
   }
   for (const dir of ownDirs(env, platform)) {
     if (isInside(dir, real) || isInside(real, dir)) return "folder overlaps ksproxy's own files";
@@ -211,36 +212,36 @@ const tooLong = () => ({ reason: 'the argument is too long to check', short: 'ar
 export function valueProblem(value, target, env = process.env, scope = localScope(target, env), secretNames = true) {
   if (Buffer.byteLength(value) > MAX_VALUE_BYTES) return tooLong();
   if (value.split('/').includes('..')) {
-    return { reason: `the argument ${value} contains ".."`, short: 'contains ".."' };
+    return { reason: sayText('kndArgDotDot', { value }), short: 'contains ".."' };
   }
   const simple = simplify(value);
   const folder = scope.cwdReal ?? target.cwd;
   const joined = path.isAbsolute(simple) ? simple : (simple === '' ? folder : `${folder}${path.sep}${simple}`);
   if (Buffer.byteLength(joined) > MAX_JOINED_BYTES) return tooLong();
   const found = examine(joined, fs.lstatSync, scope.platform);
-  const unresolvable = () => ({ reason: `the argument ${value} is a link that cannot be resolved`, short: 'unresolvable link' });
+  const unresolvable = () => ({ reason: sayText('kndArgLink', { value }), short: 'unresolvable link' });
   if (found.code === 'ELOOP') return unresolvable();
   if (crossesPseudoFs(joined)) {
-    return { reason: `the argument ${value} goes through a link into /proc, /dev or /sys`, short: 'system link' };
+    return { reason: sayText('kndArgSystem', { value }), short: 'system link' };
   }
   if (found.real === undefined) {
     if (UNRESOLVABLE.includes(found.code)) return unresolvable();
-    return { reason: `the argument ${value} cannot be examined`, short: 'cannot be examined' };
+    return { reason: sayText('kndArgExamined', { value }), short: sayText('kndNotExamined') };
   }
   const { real } = found;
   const resolved = path.resolve(joined);
   for (const dir of scope.protectedList) {
     if (isInside(resolved, dir) || isInside(real, dir) || isInside(dir, real)) {
-      return { reason: "ksproxy's own files are off limits", short: 'ksproxy files' };
+      return { reason: sayText('kndOwnFiles'), short: 'ksproxy files' };
     }
   }
   if (scope.cwdReal === null || !isInside(real, scope.cwdReal)) {
-    return { reason: `the argument ${value} points outside this target's folder`, short: 'outside the folder' };
+    return { reason: sayText('kndArgOutside', { value }), short: 'outside the folder' };
   }
   for (const guarded of scope.guarded) {
     if (isInside(resolved, guarded, true) || isInside(real, guarded, true) || isInside(guarded, real, true)) {
       return {
-        reason: `the argument ${value} is, lies inside or contains a path this target protects`,
+        reason: sayText('kndArgProtected', { value }),
         short: 'protected path',
       };
     }
@@ -248,7 +249,7 @@ export function valueProblem(value, target, env = process.env, scope = localScop
   if (!secretNames) return null;
   const names = [...simple.split('/'), ...path.relative(scope.cwdReal, real).split(path.sep)];
   if (names.some(looksSecret)) {
-    return { reason: `the argument ${value} names a file or folder that usually holds secrets`, short: 'secret file' };
+    return { reason: sayText('kndArgSecretName', { value }), short: 'secret file' };
   }
   return null;
 }
@@ -331,7 +332,7 @@ export function pathsProblem(value, paths, scope) {
   const insensitive = isCaseInsensitive(scope.platform);
   if (parts !== false && paths.some((entry) => covers(entry, parts, insensitive))) return null;
   return {
-    reason: `the argument ${value} is outside the paths this target allows: ${paths.join(', ')}`,
+    reason: sayText('kndArgOutsidePaths', { value, paths: paths.join(', ') }),
     short: 'outside paths',
   };
 }
@@ -342,7 +343,7 @@ export function wildcardProblem(detail, target, env = process.env, scope = local
     const values = plainValues(arg);
     if (values === null) {
       return {
-        reason: `the argument ${arg} is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally`,
+        reason: sayText('kndArgNotPlain', { value: arg }),
         short: 'not a plain argument',
       };
     }
@@ -380,7 +381,7 @@ export function writtenProblem(words, target, env = process.env, scope = localSc
   for (const value of words.flatMap(writtenValues)) {
     if (value.startsWith('~')) {
       return {
-        reason: `the argument ${value} starts with "~", which a program may read as your home folder: write the path out in full, or use a word rule`,
+        reason: sayText('kndArgTilde', { value }),
         short: 'home folder',
       };
     }
@@ -423,11 +424,11 @@ function gluedValues(flag, scope, target) {
 // null when an unlisted command may be sent to the reviewer, else { reason, short }. With paths, every value that is a
 // path must also lie inside them.
 export function reviewProblem(tokens, target, env = process.env, scope = localScope(target, env)) {
-  if (!isFolder(target.cwd)) return { reason: "this target's folder does not exist", short: 'folder missing' };
+  if (!isFolder(target.cwd)) return { reason: sayText('kndNoTargetFolder'), short: sayText('kndFolderMissing') };
   const paths = pathsOf(target);
   if (!Array.isArray(target.programs) || !target.programs.includes(tokens[0])) {
     return {
-      reason: `the program ${tokens[0]} is not one the reviewer may approve for this target`,
+      reason: sayText('kndNotReviewable', { name: tokens[0] }),
       short: 'program not reviewable',
     };
   }
@@ -437,7 +438,7 @@ export function reviewProblem(tokens, target, env = process.env, scope = localSc
       values = gluedValues(arg, scope, target);
     } else if (plainValues(arg) === null) {
       return {
-        reason: `the argument ${arg} is neither a simple flag nor a plain name or path`,
+        reason: sayText('kndArgNeither', { value: arg }),
         short: 'not a plain argument',
       };
     }

@@ -245,7 +245,7 @@ test('the trial of the program file: when it fails nothing runs and the session 
   const one = login(w);
   const r = await openMaster({ socket: w.socket, host: 'web1', askpass: one }, w.env);
   assert.deepEqual(r, {
-    ok: false, error: `the ssh helper cannot run in ${w.sessionDir}`, password: { asked: false, given: false },
+    ok: false, error: `the ssh helper cannot run in "${w.sessionDir}"`, password: { asked: false, given: false },
   });
   assert.deepEqual(masters(w), []);
   assert.equal(one.signal.aborted, true);
@@ -356,7 +356,7 @@ test('the other ways out with askpass: a key file, a spawn error, a failure befo
   const missing = login(w);
   assert.deepEqual(await openMaster({
     socket: w.socket, host: 'web1', identityFile: path.join(w.root, 'none'), askpass: missing,
-  }, w.env), { ok: false, error: `identity file not found: ${path.join(w.root, 'none')}`, password: { asked: false, given: false } });
+  }, w.env), { ok: false, error: `identity file not found: "${path.join(w.root, 'none')}"`, password: { asked: false, given: false } });
   assert.equal(missing.signal.aborted, true);
 
   const spawnFails = login(w);

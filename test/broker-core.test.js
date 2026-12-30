@@ -13,8 +13,8 @@ const VISIBLE = 262144;
 const TOKEN = 'pw-Zq9X7kLm4R2tV8nB-unmistakable';
 // The cut lines of a brokered stream: one that shows its first bytes up to the visible limit, and one that did not end
 // on its own and lost its end (the last 1 KiB here, back to a newline).
-const AT_LIMIT = (name = 'stdout') => `[${name} cut at 256 KiB: the rest was left out]`;
-const END_LEFT_OUT = (name = 'stdout') => `[${name} cut: the stream did not end on its own, so its end was left out]`;
+const AT_LIMIT = (name = 'stdout') => `[${name} cut at 256 KiB: the rest is not shown]`;
+const END_LEFT_OUT = (name = 'stdout') => `[${name} cut: the stream did not stop on its own, so its end is cut too]`;
 
 const root = fs.realpathSync(tempDir('ks-core-', os.tmpdir()));
 fs.mkdirSync(path.join(root, 'st', 'logs'), { recursive: true, mode: 0o700 });
@@ -256,10 +256,10 @@ test('a secret cut by a time limit or a broken stream, not by the read limit, is
   });
   const late = await ask();
   assertNoPiece(late.text);
-  assert.equal(late.text, `timed out after 30s\n${END_LEFT_OUT()}\n--- stdout ---\nfirst line`);
+  assert.equal(late.text, `timed out after 30 seconds\n${END_LEFT_OUT()}\n--- stdout ---\nfirst line`);
   // A broken stream cuts both streams of the call: stderr, shorter than 1 KiB, shows nothing.
   state.perform = () => ({
-    exitCode: 1, stdout: `${TOKEN}\n${'r'.repeat(1030)}${TOKEN.slice(0, 5)}`, stderr: 'the reply was cut off\n', cutOff: true,
+    exitCode: 1, stdout: `${TOKEN}\n${'r'.repeat(1030)}${TOKEN.slice(0, 5)}`, stderr: 'the answer was cut off\n', cutOff: true,
   });
   const broken = await ask();
   assertNoPiece(broken.text);
@@ -280,7 +280,7 @@ test('a stream that ended keeps its end even when it starts a hidden text, and a
     state.perform = () => ({
       exitCode: null, stdout: 'keep xyabcd', stderr: `keep\n${'z'.repeat(1016)}ends in ab`, timedOut: true,
     });
-    assert.equal((await ask()).text, `timed out after 30s\n${END_LEFT_OUT()}\n${END_LEFT_OUT('stderr')}\n--- stderr ---\nkeep`);
+    assert.equal((await ask()).text, `timed out after 30 seconds\n${END_LEFT_OUT()}\n${END_LEFT_OUT('stderr')}\n--- stderr ---\nkeep`);
   } finally {
     delete probe.hiddenForms;
   }
@@ -300,7 +300,7 @@ test('a cut secret that a shorter hidden text overlaps, or that ends in a cut ch
       exitCode: null, stdout: `user\n${'z'.repeat(1007)}user xbobsec`, stderr: `pass\n${'z'.repeat(1013)}pass pä�`, timedOut: true,
     });
     const cut = await ask();
-    assert.equal(cut.text, `timed out after 30s\n${END_LEFT_OUT()}\n${END_LEFT_OUT('stderr')}\n--- stdout ---\nuser\n--- stderr ---\npass`);
+    assert.equal(cut.text, `timed out after 30 seconds\n${END_LEFT_OUT()}\n${END_LEFT_OUT('stderr')}\n--- stdout ---\nuser\n--- stderr ---\npass`);
     assert.ok(!cut.text.includes('xbob') && !cut.text.includes('pä'));
   } finally {
     delete probe.hiddenForms;
@@ -359,7 +359,7 @@ test('the command engine: a secret at the limit of perform or at the visible lim
   state.perform = viaEngine(`process.stdout.write('x'.repeat(Number(process.env.LIMIT) - 5) + process.env.TOK + '\\n')${STAY}`);
   const atLimit = await ask();
   assertNoPiece(atLimit.text);
-  assert.match(atLimit.text, /^exit code: (?:null|0)\n\[stdout cut at 256 KiB: the rest was left out\]\n--- stdout ---\nx+$/);
+  assert.match(atLimit.text, /^exit code: (?:null|0)\n\[stdout cut at 256 KiB: the rest is not shown\]\n--- stdout ---\nx+$/);
   assert.equal(stdoutOf(atLimit.text), 'x'.repeat(VISIBLE));
 
   state.perform = viaEngine(`process.stdout.write('x'.repeat(${VISIBLE - 15}) + process.env.TOK + '\\n')`);
@@ -372,7 +372,7 @@ test('the command engine: a secret at the limit of perform or at the visible lim
   const shifted = await ask();
   assertNoPiece(shifted.text);
   // Hidden, the stream is far shorter than the visible limit and has no newline: nothing of it is shown.
-  assert.match(shifted.text, /^exit code: (?:null|0)\n\[stdout cut: the stream did not end on its own, so its end was left out\]$/);
+  assert.match(shifted.text, /^exit code: (?:null|0)\n\[stdout cut: the stream did not stop on its own, so its end is cut too\]$/);
 });
 
 test('the command engine: a path that a child of the client was writing when the grace period ended is never shown in part', async () => {
@@ -404,12 +404,12 @@ test('a regex rule that runs out of time refuses the call, and the agent and the
   });
   assert.ok(Date.now() - started < 2000);
   assert.equal(answer.isError, true);
-  assert.match(answer.text, /^REFUSED \(probe p2\): not on the allowlist .*took longer than 100 ms on this command, so it was treated as not matching$/);
+  assert.match(answer.text, /^REFUSED \(probe p2\): not on the allowlist .*timed out after 100 milliseconds on this command, so it was treated as not matching$/);
   assert.equal(state.calls.length, 0);
   const entry = auditEntries().at(-1);
   assert.equal(entry.decision, 'refused');
   assert.equal(entry.short, 'regex rule too slow');
-  assert.match(entry.reason, /The rule regex\(show .*\) took longer than 100 ms/);
+  assert.match(entry.reason, /The rule "regex\(show .*\)" timed out after 100 milliseconds/);
 });
 
 test('a call whose escaped answer would be too large is still told it ran, with less of its output', async () => {
@@ -478,7 +478,7 @@ test('a call whose entry a reconnect cut while the reviewer was asked is refused
     },
     stderr: process.stderr,
   });
-  assert.deepEqual(answer, { text: 'REFUSED (probe p4): this target is being connected again by the owner; try again in a moment', isError: true });
+  assert.deepEqual(answer, { text: 'REFUSED (probe p4): this target is being connected again by the user; try again in a moment', isError: true });
   assert.equal(state.calls.length, 0);
   const entry = auditEntries().at(-1);
   assert.equal(entry.decision, 'refused');

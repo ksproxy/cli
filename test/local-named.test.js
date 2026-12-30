@@ -78,14 +78,22 @@ function refused(command, allow, short, extra) {
 // The texts of the programs list that said "always" end with "no rule of this target names it" now.
 const reworded = (reason) => reason
   ?.replace('so -f and --file are always refused', 'so -f and --file are refused: no rule of this target names it')
-  .replace(', so it is always refused', ': no rule of this target names it') ?? null;
+  .replace(', so it is always refused', ': no rule of this target names it')
+  .replace(/ is not allowed: this target/, ' is refused: this target')
+  .replace('command may not start with', 'command must not start with')
+  .replace('is a link that cannot be resolved', 'is a link that could not be resolved')
+  .replaceAll('are off limits', 'are refused')
+  .replace('only matches those. Flags and', 'only matches those; flags and') ?? null;
+// Names and values stand in quotes now, so the texts are compared without quotes.
+// The short of a refused character said "not allowed" there.
+const rewordedShort = (short) => short?.replace(/^(character .+) not allowed$/, '$1 refused') ?? null;
 
 test('never wider: with no named argument every decision is the one of main, under * ... regex, lists and programs', () => {
   assert.equal(BASE.length, 2000);
   for (const [extra, allow, command, ok, short, reason, argv, notReviewed, unmatched] of BASE) {
     const d = decide(command, allow, extra);
-    const got = [d.allowed, d.short ?? null, d.reason ?? null, d.argv ?? null, d.notReviewed ?? null, d.unmatched ?? null];
-    const want = [ok, short, reworded(reason), argv, notReviewed, unmatched];
+    const got = [d.allowed, d.short ?? null, d.reason?.replaceAll('"', '') ?? null, d.argv ?? null, d.notReviewed?.replaceAll('"', '') ?? null, d.unmatched ?? null];
+    const want = [ok, rewordedShort(short), reworded(reason)?.replaceAll('"', '') ?? null, argv, reworded(notReviewed)?.replaceAll('"', '') ?? null, unmatched];
     assert.deepEqual(got, want, `${JSON.stringify(extra)} ${JSON.stringify(allow)} | ${command}`);
   }
 });
@@ -112,7 +120,7 @@ test('a regex rule allows a secret-looking name it writes out, and \\S+ does not
   allowed('cat .env', ['regex(cat \\.env)'], ['cat', '.env']);
   allowed('cat .env', ['regex(cat (\\.env|a\\.txt))'], ['cat', '.env']);
   const d = refused('cat .env', ['regex(cat \\S+)'], 'secret file');
-  assert.equal(d.reason, 'the argument .env names a file or folder that usually holds secrets');
+  assert.equal(d.reason, 'the argument ".env" names a file or folder that usually holds secrets');
   refused('cat .env', ['regex(cat .*)'], 'secret file');
   // A word that touches an open part of the pattern, also through the brackets of a group, is not named.
   refused('cat .env', ['regex(cat (\\.env)?\\S*)'], 'secret file');
@@ -124,7 +132,7 @@ test('a word is written only when it stands alone in the pattern', () => {
   for (const rule of ['regex(cat \\S*\\.env)', 'regex(cat \\.env.*)', 'regex(cat \\.env\\S*)', 'regex(cat [a-z]*\\.env)',
     'regex(cat x*\\.env)', 'regex(cat (\\.env)\\S*)', 'regex(cat (?:\\.env).*)', 'regex(cat (\\S*)\\.env)']) {
     const d = refused('cat .env', [rule], 'secret file');
-    assert.equal(d.reason, 'the argument .env names a file or folder that usually holds secrets', rule);
+    assert.equal(d.reason, 'the argument ".env" names a file or folder that usually holds secrets', rule);
   }
   for (const rule of ['regex(cat \\.env)', 'regex(cat (\\.env|notes))', 'regex(cat (\\.env)?)']) {
     assert.equal(allowed('cat .env', [rule], ['cat', '.env']).rule, rule);
@@ -159,7 +167,7 @@ test('a written word of a regex rule still keeps to the folder, protect, ksproxy
 
 test('a regex rule judges each word that it does not write out as before', () => {
   const d = refused('cat -n a.txt', ['regex(cat -\\S+ a\\.txt)'], 'not a plain argument');
-  assert.equal(d.reason, 'the argument -n is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally');
+  assert.equal(d.reason, 'the argument "-n" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally');
   allowed('cat -n a.txt', ['regex(cat -n [a-z.]+)'], ['cat', '-n', 'a.txt']);
   refused('cat -n .env', ['regex(cat -n \\S+)'], 'secret file');
   refused('cat -n /etc/hosts', ['regex(cat -n \\S+)'], 'not a plain argument');
@@ -175,45 +183,45 @@ test('a word rule allows a word with characters outside the plain set when it wr
 });
 
 test('a quote in a word that a wildcard matched is refused as before', () => {
-  const quote = 'character """ is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)';
+  const quote = 'character """ is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)';
   for (const allow of [['grep ...'], ['regex(grep .*)'], ['grep -E error|warn *'], ['grep -E error|warn ...']]) {
-    const d = refused('grep -E app.log "app.log"', allow, 'character """ not allowed');
+    const d = refused('grep -E app.log "app.log"', allow, 'character """ refused');
     assert.equal(d.reason, quote);
     assert.equal(d.argv, undefined);
   }
   // With nothing named, the first bad character of the command is shown, as before. A rule that names the "|" shows
   // the quote that it does not name, when it is the first rule that matches.
   for (const allow of [['grep ...'], ['regex(grep .*)'], ['grep ...', 'grep -E error|warn *']]) {
-    refused('grep -E error|warn "app.log"', allow, 'character "|" not allowed');
+    refused('grep -E error|warn "app.log"', allow, 'character "|" refused');
   }
   for (const allow of [['grep -E error|warn *'], ['grep -E error|warn ...'], ['grep -E error|warn *', 'grep ...']]) {
-    assert.equal(refused('grep -E error|warn "app.log"', allow, 'character """ not allowed').reason, quote);
+    assert.equal(refused('grep -E error|warn "app.log"', allow, 'character """ refused').reason, quote);
   }
-  refused('grep error|warn app.log', ['grep ...'], 'character "|" not allowed');
-  refused('grep error|warn app.log', ['grep error|warn'], 'character "|" not allowed');
+  refused('grep error|warn app.log', ['grep ...'], 'character "|" refused');
+  refused('grep error|warn app.log', ['grep error|warn'], 'character "|" refused');
 });
 
 test('a word with a bad character is named only at the place that the rule writes it', () => {
-  refused('grep app.log error|warn', ['grep error|warn *'], 'character "|" not allowed');
-  refused('grep error|warn error|warn', ['grep error|warn *'], 'character "|" not allowed');
+  refused('grep app.log error|warn', ['grep error|warn *'], 'character "|" refused');
+  refused('grep error|warn error|warn', ['grep error|warn *'], 'character "|" refused');
   allowed('grep error|warn error|warn', ['grep error|warn error|warn'], ['grep', 'error|warn', 'error|warn']);
 });
 
 test('a control character is refused even in a word that a rule writes', () => {
-  refused('printf a\u0007b', ['printf a\u0007b'], 'character U+0007 not allowed');
-  refused('printf a\u0085b', ['printf ...'], 'character U+0085 not allowed');
+  refused('printf a\u0007b', ['printf a\u0007b'], 'character U+0007 refused');
+  refused('printf a\u0085b', ['printf ...'], 'character U+0085 refused');
 });
 
 test('a bad character that no rule allows is never sent to the reviewer or to the programs list', () => {
-  const d = refused('cat "a"', ['ls'], 'character """ not allowed', { review: true, programs: ['cat'] });
+  const d = refused('cat "a"', ['ls'], 'character """ refused', { review: true, programs: ['cat'] });
   assert.deepEqual(Object.keys(d).sort(), ['allowed', 'reason', 'short']);
-  refused('cat "docs/a.md"', ['ls'], 'character """ not allowed', { paths: ['docs'], programs: ['cat'] });
+  refused('cat "docs/a.md"', ['ls'], 'character """ refused', { paths: ['docs'], programs: ['cat'] });
   refused('-cat a.txt', ['ls'], 'starts with "-"', { review: true, programs: ['cat'] });
 });
 
 test('when a rule names the bad word but refuses another word, its own reason is shown', () => {
   const d = refused('grep error|warn ../outside.txt', ['grep error|warn *'], 'contains ".."');
-  assert.equal(d.reason, 'the argument ../outside.txt contains ".."');
+  assert.equal(d.reason, 'the argument "../outside.txt" contains ".."');
   refused('grep error|warn -n', ['grep error|warn ...'], 'not a plain argument');
   allowed('grep error|warn a.txt', ['grep error|warn ../x', 'grep error|warn *'], ['grep', 'error|warn', 'a.txt']);
 });
@@ -240,20 +248,20 @@ test('a named word reaches the program as it is, with no shell between', async (
 test('the agent is told that a word written in a rule may hold other characters, and which options a rule opens', () => {
   const text = agentMdText({ targets: [{ ...sessionTarget(['grep -E error|warn *']), state: 'up', description: '' }] });
   assert.ok(text.includes('no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.'));
-  assert.ok(text.includes('A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.'));
+  assert.ok(text.includes('A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.'));
   const listed = agentMdText({ targets: [{ ...sessionTarget(['ls'], { paths: ['docs'], programs: ['tar'] }), state: 'up', description: '' }] });
   assert.ok(listed.includes('- Unless a command above writes them out, these options are refused, also inside a group of short flags'));
 });
 
 test('a written word of a regex rule is checked whole and by each value it carries', () => {
   const stops = [
-    ['cat --file=stlink/x', 'regex(cat --file=stlink/x)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat a=keep.txt', 'regex(cat a=keep\\.txt)', 'protected path', 'the argument keep.txt is, lies inside or contains a path this target protects'],
-    ['cat --x=../a', 'regex(cat --x=\\.\\./a)', 'contains ".."', 'the argument ../a contains ".."'],
-    ['cat -f/etc/hosts', 'regex(cat -f/etc/hosts)', 'outside the folder', "the argument /etc/hosts points outside this target's folder"],
-    ['cat --file=/etc/hosts', 'regex(cat --file=/etc/hosts)', 'outside the folder', "the argument /etc/hosts points outside this target's folder"],
-    ['cat -flink', 'regex(cat -flink)', 'outside the folder', "the argument link points outside this target's folder"],
-    ['cat x=a=dangling', 'regex(cat x=a=dangling)', 'unresolvable link', 'the argument dangling is a link that cannot be resolved'],
+    ['cat --file=stlink/x', 'regex(cat --file=stlink/x)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat a=keep.txt', 'regex(cat a=keep\\.txt)', 'protected path', 'the argument "keep.txt" is, lies inside or contains a path this target protects'],
+    ['cat --x=../a', 'regex(cat --x=\\.\\./a)', 'contains ".."', 'the argument "../a" contains ".."'],
+    ['cat -f/etc/hosts', 'regex(cat -f/etc/hosts)', 'outside the folder', 'the argument "/etc/hosts" points outside this target\'s folder'],
+    ['cat --file=/etc/hosts', 'regex(cat --file=/etc/hosts)', 'outside the folder', 'the argument "/etc/hosts" points outside this target\'s folder'],
+    ['cat -flink', 'regex(cat -flink)', 'outside the folder', 'the argument "link" points outside this target\'s folder'],
+    ['cat x=a=dangling', 'regex(cat x=a=dangling)', 'unresolvable link', 'the argument "dangling" is a link that could not be resolved'],
   ];
   for (const [command, rule, short, reason] of stops) {
     assert.equal(refused(command, [rule], short).reason, reason, command);
@@ -272,7 +280,7 @@ test('with paths, each value of a written word that is a path must lie inside th
   // A value glued to a short flag is checked with every tail of the flag, as for a listed program: give it as its own
   // word.
   const glued = refused('cat -fdocs/a.md', ['regex(cat -fdocs/a\\.md)'], 'outside the folder', extra);
-  assert.equal(glued.reason, "the argument /a.md points outside this target's folder");
+  assert.equal(glued.reason, 'the argument "/a.md" points outside this target\'s folder');
   refused('cat --file=a.txt', ['regex(cat --file=a\\.txt)'], 'outside paths', extra);
   refused('cat x=a.txt', ['regex(cat x=a\\.txt)'], 'outside paths', extra);
   refused('cat -fsub', ['regex(cat -fsub)'], 'outside paths', extra);
@@ -280,14 +288,14 @@ test('with paths, each value of a written word that is a path must lie inside th
 
 test('a written word is cut at every separator, and each part is checked as a path', () => {
   const stops = [
-    ['cat --x=a,keep.txt', 'regex(cat --x=a,keep\\.txt)', 'protected path', 'the argument keep.txt is, lies inside or contains a path this target protects'],
-    ['cat --x=a:stlink', 'regex(cat --x=a:stlink)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat a:stlink', 'regex(cat a:stlink)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat a@stlink', 'regex(cat a@stlink)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat x+stlink', 'regex(cat x\\+stlink)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat x%stlink', 'regex(cat x%stlink)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat --a=stlink=c', 'regex(cat --a=stlink=c)', 'ksproxy files', "ksproxy's own files are off limits"],
-    ['cat --x=a:/etc/hosts', 'regex(cat --x=a:/etc/hosts)', 'outside the folder', "the argument /etc/hosts points outside this target's folder"],
+    ['cat --x=a,keep.txt', 'regex(cat --x=a,keep\\.txt)', 'protected path', 'the argument "keep.txt" is, lies inside or contains a path this target protects'],
+    ['cat --x=a:stlink', 'regex(cat --x=a:stlink)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat a:stlink', 'regex(cat a:stlink)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat a@stlink', 'regex(cat a@stlink)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat x+stlink', 'regex(cat x\\+stlink)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat x%stlink', 'regex(cat x%stlink)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat --a=stlink=c', 'regex(cat --a=stlink=c)', 'ksproxy files', "ksproxy's own files are refused"],
+    ['cat --x=a:/etc/hosts', 'regex(cat --x=a:/etc/hosts)', 'outside the folder', 'the argument "/etc/hosts" points outside this target\'s folder'],
   ];
   for (const [command, rule, short, reason] of stops) {
     assert.equal(refused(command, [rule], short).reason, reason, command);
@@ -305,16 +313,16 @@ test('an empty part of a written word is not a path, and "." is the folder', () 
   allowed('cat a,,b', ['regex(cat a,,b)'], ['cat', 'a,,b']);
   // "." is the folder itself, which a protect entry inside it is in, as for a listed program.
   const d = refused('cut -d. -f1 a.txt', ['regex(cut -d\\. -f1 a\\.txt)'], 'protected path');
-  assert.equal(d.reason, 'the argument . is, lies inside or contains a path this target protects');
+  assert.equal(d.reason, 'the argument "." is, lies inside or contains a path this target protects');
   allowed('cut -d. -f1 a.txt', ['cut -d. -f1 a.txt'], ['cut', '-d.', '-f1', 'a.txt']);
   const outside = refused('cut -d. -f1 docs/a.md', ['regex(cut -d\\. -f1 docs/a\\.md)'], 'outside paths', { protect: undefined, paths: ['docs'] });
-  assert.equal(outside.reason, 'the argument . is outside the paths this target allows: docs');
+  assert.equal(outside.reason, 'the argument "." is outside the paths this target allows: docs');
 });
 
 test('two alternatives that each write one of two words do not add up', () => {
   // The first way names -n and leaves .env to \S+; the second names .env and leaves -n to \S+. Each is refused.
   const d = refused('cat -n .env', ['regex(cat -n \\S+|cat \\S+ \\.env)'], 'secret file');
-  assert.equal(d.reason, 'the argument .env names a file or folder that usually holds secrets');
+  assert.equal(d.reason, 'the argument ".env" names a file or folder that usually holds secrets');
   refused('cat -n .env', ['regex(cat \\S+ \\.env|cat -n \\S+)'], 'secret file');
   refused('cat -n .env', ['regex(cat \\S+ \\.env)'], 'not a plain argument');
   allowed('cat -n .env', ['regex(cat -n \\.env|cat \\S+)'], ['cat', '-n', '.env']);
@@ -332,18 +340,18 @@ test('a word that a fixed-width wildcard took is not named', () => {
 
 test('a written value glued to a short flag that holds "/" is refused, and the ways out', () => {
   assert.equal(refused('sed -es/a/b/ a.txt', ['regex(sed -es/a/b/ a\\.txt)'], 'outside the folder').reason,
-    "the argument /a/b/ points outside this target's folder");
+    'the argument "/a/b/" points outside this target\'s folder');
   refused('grep -e/api/ a.txt', ['regex(grep -e/api/ a\\.txt)'], 'outside the folder');
   allowed('sed -e s/a/b/ a.txt', ['regex(sed -e s/a/b/ a\\.txt)'], ['sed', '-e', 's/a/b/', 'a.txt']);
   allowed('sed -es/a/b/ a.txt', ['sed -es/a/b/ *'], ['sed', '-es/a/b/', 'a.txt']);
 });
 
 test('a written word or value that starts with "~" is refused, since a program may read it as the home folder', () => {
-  const home = 'the argument ~/.ksproxy/x starts with "~", which a program may read as your home folder: write the path out in full, or use a word rule';
+  const home = 'the argument "~/.ksproxy/x" starts with "~", which a program may read as the home folder of the user; write the path out in full, or use a word rule';
   assert.equal(refused('cat ~/.ksproxy/x', ['regex(cat ~/\\.ksproxy/x)'], 'home folder').reason, home);
   const git = 'git -c core.excludesFile=~/.config/ksproxy/inventory.json check-ignore -v --no-index a.txt';
   const d = refused(git, ['regex(git -c core\\.excludesFile=~/\\.config/ksproxy/inventory\\.json check-ignore -v --no-index a\\.txt)'], 'home folder');
-  assert.equal(d.reason, 'the argument ~/.config/ksproxy/inventory.json starts with "~", which a program may read as your home folder: write the path out in full, or use a word rule');
+  assert.equal(d.reason, 'the argument "~/.config/ksproxy/inventory.json" starts with "~", which a program may read as the home folder of the user; write the path out in full, or use a word rule');
   for (const [command, rule] of [['cat ~', 'regex(cat ~)'], ['cat -f~/x', 'regex(cat -f~/x)'], ['cat a:~x', 'regex(cat a:~x)'], ['cat --a=b,~', 'regex(cat --a=b,~)']]) {
     refused(command, [rule], 'home folder');
   }

@@ -35,17 +35,17 @@ const RD = { ...REDIS_STRINGS, check: REDIS_CHECKS };
 
 const NAME = 'SHOP_DB_URI';
 const CANNOT_READ = `${NAME} cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`;
-const LATER = `${NAME} holds a connection string in a form that ksproxy does not read; use a URL, or "host" with credentials.user and credentials.password`;
-const PG_SCHEME = `${NAME} does not hold a connection string that starts with postgres:// or postgresql://`;
-const MY_SCHEME = `${NAME} does not hold a connection string that starts with mysql://, mariadb:// or mysql2://`;
-const RD_SCHEME = `${NAME} does not hold a connection string that starts with redis:// or rediss://`;
+const LATER = `${NAME} holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "credentials.user" and "credentials.password"`;
+const PG_SCHEME = `${NAME} does not hold a connection string that starts with postgres:// or postgresql:// (each as "scheme://")`;
+const MY_SCHEME = `${NAME} does not hold a connection string that starts with mysql://, mariadb:// or mysql2:// (each as "scheme://")`;
+const RD_SCHEME = `${NAME} does not hold a connection string that starts with redis:// or rediss:// (each as "scheme://")`;
 const SEVERAL = `${NAME} names several servers; ksproxy connects to one`;
 const NO_SERVER = `${NAME} names no server that ksproxy can use`;
 const TWICE = `${NAME} gives a login in two places`;
 const USER_TEXT = `${NAME}: user: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"`;
 const DATABASE_TEXT = `${NAME}: database: must be 1 to 63 letters, digits, "_", "-" and ".", not starting with "-"`;
 const HOST_TEXT = `${NAME}: host: must be a host name or address of letters, digits, "." and "-", at most 253 characters, not starting with "-"`;
-const option = (name) => `${NAME} sets the option ${name}, which ksproxy does not take from a string`;
+const option = (name) => `${NAME} sets the option "${name}", which ksproxy does not take from a string`;
 
 const result = (text, kind) => readConnectionString(text, kind);
 const told = (text, kind) => describe(NAME, result(text, kind));
@@ -341,17 +341,17 @@ test('the reader runs each check it is given on each part the string holds, and 
   assert.equal(told('postgres://db.example.test:80/shop', { ...POSTGRES_STRINGS, check: low }), `${NAME}: port: must be an integer from 1024 to 65535`);
   // Without checks and without drivers or jdbc the reader takes what its own rules let through.
   assert.equal(result('postgres://-shop@db.example.test/a/b', { schemes: ['postgres'] }).database, 'a/b');
-  assert.equal(told('postgres+psycopg://db.example.test/a', { schemes: ['postgres'] }), `${NAME} does not hold a connection string that starts with postgres://`);
-  assert.equal(told('jdbc:postgres://db.example.test/a', { schemes: ['postgres'] }), `${NAME} does not hold a connection string that starts with postgres://`);
+  assert.equal(told('postgres+psycopg://db.example.test/a', { schemes: ['postgres'] }), `${NAME} does not hold a connection string that starts with postgres:// (each as "scheme://")`);
+  assert.equal(told('jdbc:postgres://db.example.test/a', { schemes: ['postgres'] }), `${NAME} does not hold a connection string that starts with postgres:// (each as "scheme://")`);
 });
 
 test('describe and the texts: each follows the name of the variable', () => {
-  assert.equal(describe(NAME, STRING_TEXTS.noUser), `${NAME} names no user; the target needs credentials.user and credentials.password`);
-  assert.equal(describe(NAME, STRING_TEXTS.noPassword), `${NAME} holds no password; add credentials.password to the target`);
+  assert.equal(describe(NAME, STRING_TEXTS.noUser), `${NAME} names no user; the target needs "credentials.user" and "credentials.password"`);
+  assert.equal(describe(NAME, STRING_TEXTS.noPassword), `${NAME} holds no password; add "credentials.password" to the target`);
   assert.equal(describe(NAME, STRING_TEXTS.noDatabase), `${NAME} names no database; add "database" to the target`);
-  assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.userWithoutPassword), 'SHOP_CACHE_URI names a user without a password; add credentials.password to the target');
+  assert.equal(describe('SHOP_CACHE_URI', STRING_TEXTS.userWithoutPassword), 'SHOP_CACHE_URI names a user without a password; add "credentials.password" to the target');
   assert.equal(describe(NAME, STRING_TEXTS.tlsUnknown), `${NAME} sets a TLS option that ksproxy cannot read; name "tls" on the target`);
-  assert.equal(describe(NAME, otherScheme(['redis'])), `${NAME} does not hold a connection string that starts with redis://`);
+  assert.equal(describe(NAME, otherScheme(['redis'])), `${NAME} does not hold a connection string that starts with redis:// (each as "scheme://")`);
   assert.equal(describe(NAME, optionRefused('host')), option('host'));
   assert.equal(describe(NAME, { error: STRING_TEXTS.loginTwice }), TWICE);
 });

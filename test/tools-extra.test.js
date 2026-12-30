@@ -161,7 +161,7 @@ test('a target name that cannot be printed is refused and logged as unprintable'
 test('an unknown cluster says that no clusters are open when there are none', async () => {
   const r = await callTool('kubectl', { cluster: 'lab', args: ['get', 'pods'] }, env);
   assert.equal(r.isError, true);
-  assert.equal(r.text, 'unknown cluster "lab". Open targets: none');
+  assert.equal(r.text, 'unknown cluster: "lab"; open targets: none');
 });
 
 // A view that shows each name with the project shop before it, and a text of its own for a session that is not live.
@@ -171,20 +171,20 @@ test('with a view the answer for an unknown target shows its names, and the log 
   const shown = async (name, args) => (await callTool(name, args, env, { view: shopView })).text;
   const args = { server: 'nope', command: 'uptime' };
   assert.deepEqual(await callTool('ssh_exec', args, env, { view: shopView }), {
-    text: 'unknown ssh server "shop/nope". Open targets: shop/web1', isError: true,
+    text: 'unknown ssh server: "shop/nope"; open targets: shop/web1', isError: true,
   });
   const withView = auditEntries().at(-1);
-  assert.deepEqual([withView.target, withView.short, withView.reason], ['nope', 'unknown target', 'unknown ssh server "nope". Open targets: web1']);
-  assert.equal((await callTool('ssh_exec', args, env)).text, 'unknown ssh server "nope". Open targets: web1');
+  assert.deepEqual([withView.target, withView.short, withView.reason], ['nope', 'unknown target', 'unknown ssh server: "nope"; open targets: web1']);
+  assert.equal((await callTool('ssh_exec', args, env)).text, 'unknown ssh server: "nope"; open targets: web1');
   const without = auditEntries().at(-1);
   assert.match(withView.callId, /^[0-9a-f]{16}$/);
   assert.notEqual(withView.callId, without.callId);
   assert.deepEqual({ ...withView, ts: '', callId: '' }, { ...without, ts: '', callId: '' }, 'the entry is the same with a view and without');
-  assert.equal(await shown('kubectl', { cluster: 'lab', args: ['get', 'pods'] }), 'unknown cluster "shop/lab". Open targets: none');
-  assert.equal(auditEntries().at(-1).reason, 'unknown cluster "lab". Open targets: none');
+  assert.equal(await shown('kubectl', { cluster: 'lab', args: ['get', 'pods'] }), 'unknown cluster: "shop/lab"; open targets: none');
+  assert.equal(auditEntries().at(-1).reason, 'unknown cluster: "lab"; open targets: none');
   // A long name is cut to 64 characters, the project with it.
-  assert.equal(await shown('ssh_exec', { server: 'x'.repeat(100), command: 'uptime' }), `unknown ssh server "shop/${'x'.repeat(58)}…". Open targets: shop/web1`);
-  assert.equal(auditEntries().at(-1).reason, `unknown ssh server "${'x'.repeat(63)}…". Open targets: web1`);
+  assert.equal(await shown('ssh_exec', { server: 'x'.repeat(100), command: 'uptime' }), `unknown ssh server: "shop/${'x'.repeat(58)}…"; open targets: shop/web1`);
+  assert.equal(auditEntries().at(-1).reason, `unknown ssh server: "${'x'.repeat(63)}…"; open targets: web1`);
 });
 
 test('with a view the answer without a live session is its text, for every tool', async () => {
@@ -193,7 +193,7 @@ test('with a view the answer without a live session is its text, for every tool'
   assert.deepEqual(await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, none, { view: shopView }), { text: 'shop is not running', isError: true });
   assert.deepEqual(await callTool('list_targets', {}, none, { view: shopView }), { text: 'shop is not running', isError: false });
   assert.deepEqual(await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, none), {
-    text: 'No active session. Ask the user to run `ksproxy start` in their terminal.', isError: true,
+    text: 'no session is running; ask the user to run "ksproxy start" in a terminal', isError: true,
   });
   assert.deepEqual(fs.readdirSync(dir), [], 'nothing was written');
 });

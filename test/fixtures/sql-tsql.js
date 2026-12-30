@@ -137,7 +137,7 @@ export const TSQL = [
   ['select "a from t', no('unterminated quote')],
   ['select "a"" from t', no('unterminated quote')],
   ['select a"b" from t', no('prefixed string')],
-  ['select `a` from t', no('character not allowed')],
+  ['select `a` from t', no('character refused')],
   // Signs of a name: @, #, $ and _.
   ['select @a', 'select @a'],
   ['select @@VERSION', 'select @@version'],
@@ -155,8 +155,8 @@ export const TSQL = [
   ['select # from t', 'select # from t', SERVER],
   ['select @a.b', 'select @a . b'],
   ['select a @b', 'select a @b'],
-  ['select h\u00e9 from t', no('character not allowed')],
-  ['select a\u00a0from t', no('character not allowed')],
+  ['select h\u00e9 from t', no('character refused')],
+  ['select a\u00a0from t', no('character refused')],
   // The dollar sign alone, and the variables of sqlcmd.
   ['select $action', 'select $action'],
   ['select $IDENTITY from t', 'select $identity from t'],

@@ -268,7 +268,7 @@ test('a redirect to another host is not followed: none of our headers goes there
   clean();
   state.redirect = true;
   const { result, said } = await openKind(remote());
-  assert.deepEqual(result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.ok(said.every((line) => !FORBIDDEN.some((secret) => line.includes(secret))), said.join('\n'));
   state.redirect = false;
   const { opened } = await openKind(remote());
@@ -304,7 +304,7 @@ test('with secretHeaders a 401 or 403 at the open skips the target as refused, a
   for (const [extra, status] of [[{ secretHeaders: undefined }, 403], [{ secretHeaders: undefined, login: 'token', tokenEnv: 'MCP_TOKEN' }, 401], [{}, 500]]) {
     clean();
     state.status = status;
-    assert.deepEqual((await openKind(remote(extra))).result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+    assert.deepEqual((await openKind(remote(extra))).result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   }
 });
 
@@ -377,7 +377,7 @@ test('a variable of secretHeaders with a line end skips the target, names the va
   const secrets = { ...SECRETS, TENANT_KEY: 'line\r\nX-Injected: MARKER' };
   for (const extra of [{}, { login: 'oauth' }]) {
     const { result, said } = await openKind(remote(extra), secrets);
-    assert.deepEqual(result, { ok: false, error: 'TENANT_KEY holds a character that is not allowed' });
+    assert.deepEqual(result, { ok: false, error: 'TENANT_KEY holds a character that cannot be used in a header' });
     assert.deepEqual(said, []);
   }
   assert.deepEqual(seen, []);

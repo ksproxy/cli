@@ -16,9 +16,9 @@ const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 // The instructions of initialize: the last sentence names the command that starts the session of this project, or of
 // the default.
 export function instructionsFor(env) {
-  return 'Run commands on the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened. '
+  return 'Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened. '
     + 'Call list_targets first. Every call is checked against a per-target allowlist and logged. '
-    + `If there is no active session, ask the user to run "${startCommand(env)}".`;
+    + `If no session is running, ask the user to run "${startCommand(env)}".`;
 }
 
 export function failure(id, code, message) {

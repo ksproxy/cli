@@ -89,7 +89,7 @@ test('checkTunnel refuses each jump as an ssh target does, with its place', () =
   ];
   for (const [jump, message] of cases) fails({ host: 'b', jumps: [jump] }, `${at(0)}: ${message}`);
   for (const ch of [';', '|', '&', '$', '`', '"', "'", '(', '*', '?', '[', '>', '<', '\\', '!', '{', '#']) {
-    assert.throws(() => checkTunnel({ host: 'b', jumps: [`ssh u@h${ch}x`] }, W), /: tunnel\.jumps\[0\]: character .* is not allowed/, ch);
+    assert.throws(() => checkTunnel({ host: 'b', jumps: [`ssh u@h${ch}x`] }, W), /: tunnel\.jumps\[0\]: character .* is refused/, ch);
   }
 });
 
@@ -142,7 +142,7 @@ test('a service address that is not host:port or [IPv6]:port is refused, and its
   ];
   for (const to of bad) {
     for (const jumps of [[], ['ssh h']]) {
-      assert.throws(() => streamArgs({ socket: SOCKET, jumps, to }), { message: 'the service address must be host:port or [IPv6]:port' }, String(to));
+      assert.throws(() => streamArgs({ socket: SOCKET, jumps, to }), { message: 'the server address must be host:port or [IPv6]:port' }, String(to));
     }
   }
   assert.doesNotThrow(() => streamArgs({ socket: SOCKET, jumps: [], to: `${'a'.repeat(63)}.b:1` }));
@@ -151,7 +151,7 @@ test('a service address that is not host:port or [IPv6]:port is refused, and its
 test('an IPv6 address is refused with jumps: its brackets would reach a shell', () => {
   for (const to of ['[2001:db8::5]:5432', '[::1]:6379', '[::ffff:192.0.2.1]:80']) {
     assert.doesNotThrow(() => streamArgs({ socket: SOCKET, jumps: [], to }));
-    assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h'], to }), { message: 'an IPv6 service address cannot be used with jumps' });
+    assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h'], to }), { message: 'an IPv6 server address cannot be used with jumps' });
   }
 });
 
@@ -159,8 +159,8 @@ test('jumps that are not a list of at most five, or a jump that breaks the gramm
   for (const jumps of [undefined, null, 'ssh h', Array.from({ length: 6 }, () => 'ssh h')]) {
     assert.throws(() => streamArgs({ socket: SOCKET, jumps, to: 'db:5432' }), { message: 'jumps must be a list of 0 to 5 ssh commands' });
   }
-  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h; id'], to: 'db:5432' }), /character ";" is not allowed/);
-  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ["ssh 'h'"], to: 'db:5432' }), /is not allowed/);
+  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h; id'], to: 'db:5432' }), /character ";" is refused/);
+  assert.throws(() => streamArgs({ socket: SOCKET, jumps: ["ssh 'h'"], to: 'db:5432' }), /is refused/);
   assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh -o ProxyCommand=id h'], to: 'db:5432' }), /the setting "ProxyCommand" is not supported/);
   assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh h id'], to: 'db:5432' }), /the server must be the last word/);
   assert.throws(() => streamArgs({ socket: SOCKET, jumps: ['ssh =h'], to: 'db:5432' }), /a word must not start with "="/);

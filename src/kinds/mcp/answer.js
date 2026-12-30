@@ -2,6 +2,7 @@ import { isObject } from '../../inventory/checks.js';
 import { endText, shownText } from '../engines/mcp-client.js';
 import { tooDeep } from '../shared.js';
 import { SCOPE_RE } from './oauth-http.js';
+import { sayText } from '../../texts/say.js';
 
 // The most levels of a structured answer that is shown. Only the agent reads it, so the limit is high; it stays well
 // below the depth at which JSON.stringify fails on Node 24 (about 6000), so every Node version shows the same.
@@ -108,19 +109,20 @@ export function answerOf(outcome, {
   maxBytes, seconds, hidden, oauth = false,
 }) {
   if (outcome.result !== undefined) return resultText(outcome.result, outcome.truncated === true, maxBytes, hidden);
-  if (outcome.timedOut) return { ...failed(`the MCP server did not answer within ${seconds} seconds`), exitCode: null, timedOut: true, ownStderr: true };
+  if (outcome.timedOut) return { ...failed(sayText('svcMcpTimeout', { seconds })), exitCode: null, timedOut: true, ownStderr: true };
   if (outcome.rpcError !== undefined) {
     const message = plain(outcome.rpcError.message, ERROR_CHARS, hidden);
     if (message.trim() === '') return failed('the MCP server answered with an error, without a message');
     return failed(message.startsWith(NOT_SENT) ? message : `the MCP server answered with an error: ${message}`);
   }
   if (oauth && outcome.httpError?.status === 403 && outcome.httpError.challenge?.error === 'insufficient_scope') {
-    return failed(`the login does not allow this: the server asks for ${scopesText(outcome.httpError.challenge.scope, hidden)}; add them to "scopes" and start again`);
+    return failed(sayText('svcMcpScopes', { scopes: scopesText(outcome.httpError.challenge.scope, hidden) }));
   }
   if (outcome.httpError !== undefined) {
     const { status, retryAfter } = outcome.httpError;
-    const retry = Number.isInteger(retryAfter) && retryAfter >= 0 ? `, retry after ${retryAfter} seconds` : '';
-    return failed(`the MCP server answered HTTP ${Number.isInteger(status) ? status : '?'}${retry}`);
+    const shown = Number.isInteger(status) ? status : '?';
+    if (Number.isInteger(retryAfter) && retryAfter >= 0) return failed(sayText('svcMcpRetry', { status: shown, n: retryAfter }));
+    return failed(`the MCP server answered HTTP ${shown}`);
   }
   if (outcome.unreachable) return failed(`the MCP server could not be reached${typeof outcome.reason === 'string' ? `: ${outcome.reason}` : ''}`);
   if (outcome.cutOff) return failed('the answer of the MCP server was cut off');

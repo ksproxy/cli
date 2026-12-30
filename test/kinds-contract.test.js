@@ -163,10 +163,10 @@ test('the opening line, the DOWN and UP texts and the session fields are today\'
   assert.equal(kubernetes.openingMessage({ proxyPort: 8001 }), 'port 8001');
   assert.equal(local.openingMessage({ cwd: '/f' }), '/f');
   assert.equal(ssh.downMessage({ name: 'web1' }, 'down'), 'connection lost');
-  assert.equal(local.downMessage({ name: 'infra' }, 'down'), 'folder is gone');
-  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'auth'), 'token rejected by the cluster');
-  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'fail'), 'cluster did not answer, see kube-lab.log');
-  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'down'), 'proxy is not answering');
+  assert.equal(local.downMessage({ name: 'infra' }, 'down'), 'folder not found');
+  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'auth'), 'the cluster refused the token');
+  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'fail'), 'the cluster does not answer; see "kube-lab.log"');
+  assert.equal(kubernetes.downMessage({ name: 'lab' }, 'down'), 'the proxy does not answer');
   assert.deepEqual(KINDS.map((kind) => kind.backMessage), ['connection is back', 'connection is back', 'folder is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'select 1 answers again', 'the call service is back', 'the call service is back', 'the call service is back', 'the call service is back', 'the MCP server answers again', 'the call service is back']);
 
   const common = { name: 'n', description: 'd', allow: ['x'] };
@@ -310,7 +310,7 @@ test('every kind takes block, refuses "any" there, and refuses a blocked call wi
     const rule = kind.key === 'mcp' ? 'delete_issue' : 'regex(.*)';
     const decision = steadyDecide(kind, one([rule]), CALLS[kind.key], {});
     assert.deepEqual(decision, {
-      allowed: false, blocked: true, reason: `blocked for this target by the rule block[0]: ${rule}`, short: 'blocked',
+      allowed: false, blocked: true, reason: `refused for this target by the rule block[0]: ${rule}`, short: 'blocked',
     }, kind.key);
     // Without the list the same call is not blocked.
     assert.equal(steadyDecide(kind, one([]), CALLS[kind.key], {}).blocked, undefined, kind.key);

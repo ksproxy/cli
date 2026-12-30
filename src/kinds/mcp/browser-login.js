@@ -8,6 +8,7 @@ import { clientIdFor } from './oauth-client.js';
 import {
   askJson, holdsHidden, loginUrlProblem, MIN_HIDDEN, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
+import { sayText } from '../../texts/say.js';
 
 // Steps 3 to 7 of the browser login: the client id, PKCE and state, the listener on 127.0.0.1 for the answer of the
 // browser, the address shown to the owner and given to the opener, the wait for the callback or a pasted address, and
@@ -19,12 +20,12 @@ export { STOPPED };
 export const WAIT_MS = 300000;
 
 const ANSWER_PATH = '/callback';
-const NO_ANSWER = 'no answer from the browser within 5 minutes';
+const NO_ANSWER = sayText('svcBrowserTimeout');
 const OTHER_ISSUER = 'the answer of the browser names another issuer';
 const NOT_THE_ANSWER = 'that address is not the answer of this login';
-const DONE_PAGE = "ksproxy: the browser's part of the login is done; you can close this tab.";
-const FAILED_PAGE = 'ksproxy: the login did not succeed; see the terminal.';
-const WRONG_PAGE = 'ksproxy: this is not the answer this login waits for.';
+const DONE_PAGE = sayText('svcDonePage');
+const FAILED_PAGE = sayText('svcFailedPage');
+const WRONG_PAGE = sayText('svcWrongPage');
 const AN_ERROR = 'the browser answered with an error';
 const NOT_GIVEN = 'the login address could not be given to ksproxy reconnect';
 // The requests held before wait is called; a further one gets 400 at once.
@@ -162,7 +163,7 @@ export async function listenForAnswer({ port }) {
     server.once('error', () => resolve(false));
     server.listen(port, '127.0.0.1', () => resolve(true));
   });
-  if (!listening) return { error: `the port ${port} for the answer of the browser cannot be used` };
+  if (!listening) return { error: sayText('svcBrowserPort', { port }) };
   // An error after the start, such as a failed accept, ends nothing: the wait goes on until its time limit.
   server.on('error', () => {});
   redirectUri = `http://127.0.0.1:${server.address().port}${ANSWER_PATH}`;

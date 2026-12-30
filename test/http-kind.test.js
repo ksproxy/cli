@@ -228,7 +228,7 @@ test('decide: the rules, a body that needs +body, and a body that is never sent 
     notReviewed: 'a request with a body is not sent to the reviewer, who cannot see the body',
   });
   assert.deepEqual(call({ method: 'GET', path: '/a/../b' }), {
-    allowed: false, reason: 'path may not contain a "." or ".." segment', short: 'dot segment',
+    allowed: false, reason: 'path must not contain a "." or ".." segment', short: 'dot segment',
   });
   assert.deepEqual(steadyDecide(httpKind, { allow: [] }, { method: 'GET', path: '/x' }).short, 'allowlist is empty');
   assert.deepEqual(steadyDecide(httpKind, { allow: 'any' }, { method: 'DELETE', path: '/x', body: {} }).rule, 'any');
@@ -245,12 +245,12 @@ test('the opening line, the session record, the secrets and the notes', () => {
   assert.deepEqual(httpKind.secrets(target({ basicUserEnv: 'U', basicPasswordEnv: 'P' })), { env: ['U', 'P'], files: [], users: ['U'] });
   assert.deepEqual(httpKind.secrets(target(null)), { env: [], files: [] });
   assert.deepEqual(httpKind.open(target({ bearerEnv: 'T' }), { secrets: { T: 'ok' } }), { ok: true, extras: {} });
-  assert.deepEqual(httpKind.open(target({ bearerEnv: 'T' }), { secrets: { T: 'a\r\nb' } }), { ok: false, error: 'T holds a character that is not allowed' });
+  assert.deepEqual(httpKind.open(target({ bearerEnv: 'T' }), { secrets: { T: 'a\r\nb' } }), { ok: false, error: 'T holds a character that cannot be used in a header' });
   assert.deepEqual(httpKind.record({ target: target({ bearerEnv: 'T' }) }, { reviewed: true }), {
     kind: 'http', name: 'g', description: 'dash', allow: ['GET /x'], baseUrl: 'https://grafana.example.com:8443/base/', auth: { bearerEnv: 'T' }, state: 'up', review: true,
   });
   assert.equal(httpKind.record({ target: target(null) }, { reviewed: false }).review, undefined);
-  assert.equal(httpKind.downMessage(), 'the call service is not answering');
+  assert.equal(httpKind.downMessage(), 'the call service does not answer');
   const notes = httpKind.agentSection({ ...target(null), review: true });
   assert.match(notes, /^### http target `g` - dash\n\n- Tool: `http_request` with `target: "g"`/);
   assert.ok(notes.includes('The query is not checked against the rules.'));
@@ -313,7 +313,7 @@ test('ksproxy check http takes the method, the path and +body as words', async (
   assert.deepEqual(await check('POST', '/api/ds/query', '+body'), { code: 0, stdout: 'ALLOWED by rule: POST /api/ds/query +body\n', stderr: '' });
   assert.equal((await check('POST', '/api/ds/query')).stdout, `DENIED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
   assert.equal((await check('GET', '/x', 'more')).stdout, 'DENIED: body must be a JSON object or array\n');
-  assert.equal((await check('GET', '//evil')).stdout, 'DENIED: path may not contain an empty segment: no "//" and no "/" at the end\n');
+  assert.equal((await check('GET', '//evil')).stdout, 'DENIED: path must not contain an empty segment: no "//" and no "/" at the end\n');
   assert.equal((await check('GET')).stdout, 'DENIED: path must be a string\n');
   assert.deepEqual(httpKind.checkInput(['GET', '/x']), { method: 'GET', path: '/x' });
 });
@@ -452,7 +452,7 @@ test('a session with an http target: rules on the wire, refusals before the serv
     [{ method: 'GET', path: '/api/search', headers: { host: 'evil' } }, 'unknown field'],
     [{ method: 'POST', path: '/api/search', body: {} }, 'not on allowlist'],
     [{ method: 'POST', path: '/api/ds/query' }, 'not on allowlist'],
-    [{ method: 'TRACE', path: '/api/search' }, 'method not allowed'],
+    [{ method: 'TRACE', path: '/api/search' }, 'method refused'],
     [{ method: 'GET', path: '/api/admin' }, 'not on allowlist'],
   ];
   for (const [args] of extra) assert.equal((await ask({ target: 'g1', ...args })).isError, true);
@@ -463,7 +463,7 @@ test('a session with an http target: rules on the wire, refusals before the serv
   // Dropping it, as before, told whether a guess at the end of a body starts the token.
   assert.deepEqual(missing, { text: 'exit code: 1\n--- stdout ---\nHTTP 404\ncontent-type: text/plain\n\nno such thing', isError: true });
   const moved = await ask({ target: 'g1', method: 'GET', path: '/redirect' });
-  assert.equal(moved.text, 'exit code: 1\n--- stdout ---\nHTTP 302\ncontent-type: (none)\n--- stderr ---\nthe service answered with a redirect, which is not followed');
+  assert.equal(moved.text, 'exit code: 1\n--- stdout ---\nHTTP 302\ncontent-type: (none)\n--- stderr ---\nthe server answered with a redirect, which is not followed');
   for (const name of ['g1', 'g2', 'g3']) {
     const echoed = await ask({ target: name, method: 'GET', path: '/echo-headers' });
     assert.equal(echoed.isError, false, echoed.text);
@@ -476,7 +476,7 @@ test('a session with an http target: rules on the wire, refusals before the serv
   assert.equal(seen.at(-1).headers.authorization, undefined);
 
   assert.equal((await ask({ target: 'g1', method: 'GET', path: '/x', timeout_seconds: 0 })).text, 'invalid arguments: timeout_seconds must be an integer from 1 to 600');
-  assert.equal((await ask({ target: 'nope', method: 'GET', path: '/x' })).text, 'unknown http target "nope". Open targets: g1, g2, g3');
+  assert.equal((await ask({ target: 'nope', method: 'GET', path: '/x' })).text, 'unknown http target: "nope"; open targets: g1, g2, g3');
   const direct = await askCall(path.join(world.socketDir, 'call-sock'), {
     kind: 'http', name: 'g1', input: 'GET /api/search', timeoutSeconds: 5,
   }, 10000, 'http');
@@ -541,7 +541,7 @@ test('a secret that could split a header skips the target at open, and an unlist
   assert.deepEqual(openingsOf(world.auditLog, 'far'), ['http://grafana.example.com/base/, no auth']);
   assert.match(run.proc.stderr.text, rowRe('http', 'UP', 'far', '1 rule'));
   assert.doesNotMatch(run.proc.stderr.text, /plain http/);
-  assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'bad', 'HTTP_TEST_BAD holds a character that is not allowed'));
+  assert.match(run.proc.stderr.text, rowRe('http', 'SKIPPED', 'bad', 'HTTP_TEST_BAD holds a character that cannot be used in a header'));
   assert.match(run.proc.stderr.text, rowRe('http', 'REVIEW', 'rev', 'reviewer r1, accepts sure'));
   const before = seen.length;
   const reviewed = await callTool('http_request', { target: 'rev', method: 'GET', path: '/api/health' }, world.env);

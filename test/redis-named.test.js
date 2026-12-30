@@ -24,13 +24,13 @@ const CLOSED = [
   ...['MONITOR', 'SUBSCRIBE', 'PSUBSCRIBE', 'SSUBSCRIBE', 'WAIT', 'WAITAOF', 'BLPOP', 'BRPOP', 'BLMOVE', 'BRPOPLPUSH', 'BZPOPMIN', 'BZPOPMAX',
     'BLMPOP', 'BZMPOP'].map((name) => [`${name} x`, 'blocking command']),
   ...['AUTH', 'HELLO', 'RESET', 'QUIT', 'SELECT', 'MULTI', 'EXEC', 'WATCH', 'DISCARD'].map((name) => [`${name} x`, 'connection command']),
-  ...['CONFIG SET maxmemory 1', 'CONFIG', 'ACL SETUSER x', 'ACL', 'CLIENT KILL ID 1', 'CLIENT', 'CLUSTER RESET', 'CLUSTER'].map((c) => [c, 'subcommand not allowed']),
+  ...['CONFIG SET maxmemory 1', 'CONFIG', 'ACL SETUSER x', 'ACL', 'CLIENT KILL ID 1', 'CLIENT', 'CLUSTER RESET', 'CLUSTER'].map((c) => [c, 'subcommand refused']),
   ...['CONFIG GET *', 'CONFIG GET requirepass', 'CONFIG GET maxmemory masterauth'].map((c) => [c, 'config pattern or credential refused']),
   ...['XREAD BLOCK 0 STREAMS s $', 'XREADGROUP GROUP g c BLOCK 10 STREAMS s >'].map((c) => [c, 'blocking command']),
-  ...['SYNC', 'PSYNC ? -1', 'CLIENT REPLY OFF', 'CLIENT REPLY SKIP', 'REPLCONF ACK 0', 'REPLCONF GETACK *'].map((c) => [c, 'no single reply']),
-  ['GET "x"', 'character """ not allowed'],
-  ['GET a\\b', 'character "\\" not allowed'],
-  ['SET k é', 'character U+00E9 not allowed'],
+  ...['SYNC', 'PSYNC ? -1', 'CLIENT REPLY OFF', 'CLIENT REPLY SKIP', 'REPLCONF ACK 0', 'REPLCONF GETACK *'].map((c) => [c, 'no single answer']),
+  ['GET "x"', 'character """ refused'],
+  ['GET a\\b', 'character "\\" refused'],
+  ['SET k é', 'character U+00E9 refused'],
 ];
 
 // The rule forms that name no word of these commands.
@@ -58,17 +58,17 @@ test('never wider: a word that a wildcard matched is not named, even where the s
   };
   refused(['* FLUSHDB'], 'FLUSHDB FLUSHDB', 'server-wide command');
   refused(['* ...', '* x'], 'FLUSHDB x', 'server-wide command');
-  refused(['CONFIG ...', 'CONFIG * ...', 'CONFIG *'], 'CONFIG SET maxmemory 1', 'subcommand not allowed');
-  refused(['* SET ...'], 'CONFIG SET maxmemory 1', 'subcommand not allowed');
-  refused(['* *'], 'CONFIG', 'subcommand not allowed');
+  refused(['CONFIG ...', 'CONFIG * ...', 'CONFIG *'], 'CONFIG SET maxmemory 1', 'subcommand refused');
+  refused(['* SET ...'], 'CONFIG SET maxmemory 1', 'subcommand refused');
+  refused(['* *'], 'CONFIG', 'subcommand refused');
   refused(['CONFIG GET *', 'CONFIG GET ...', 'CONFIG GET requirepass *'], 'CONFIG GET requirepass requirepass', 'config pattern or credential refused');
   refused(['CONFIG GET requirepass'], 'CONFIG GET *', 'config pattern or credential refused');
   refused(['* * requirepass', 'CONFIG * requirepass', '* GET requirepass'], 'CONFIG GET requirepass', 'config pattern or credential refused');
   refused(['XREAD ...', 'XREAD * ...'], 'XREAD BLOCK 0 STREAMS s $', 'blocking command');
   refused(['* BLOCK ...'], 'XREAD BLOCK 0 STREAMS s $', 'blocking command');
   refused(['XREAD BLOCK 0 STREAMS * 0'], 'XREAD BLOCK 0 STREAMS block 0', 'blocking command');
-  refused(['SET k *', 'SET * *'], 'SET k "a"', 'character """ not allowed');
-  refused(['regex(GET [a-z"]+)'], 'GET a"b', 'character """ not allowed');
+  refused(['SET k *', 'SET * *'], 'SET k "a"', 'character """ refused');
+  refused(['regex(GET [a-z"]+)'], 'GET a"b', 'character """ refused');
   refused(['regex(EVAL? .*)', 'regex(E.AL .*)'], 'EVAL x 0', 'runs server code');
 });
 
@@ -86,7 +86,7 @@ test('never wider: a word written in one alternative of a regex but matched by a
 test('the words that one check tests together must be written by one way of the pattern', () => {
   const pair = decideOf(['regex(\\S+ SET \\S+ \\S+|CONFIG \\S+ .*)'], 'CONFIG SET a b');
   assert.equal(pair.allowed, false, 'no alternative writes both CONFIG and SET');
-  assert.equal(pair.short, 'subcommand not allowed');
+  assert.equal(pair.short, 'subcommand refused');
   assert.deepEqual(decideOf(['regex(CONFIG SET \\S+ \\S+|\\S+ \\S+ .*)'], 'CONFIG SET a b'), {
     allowed: true, rule: 'regex(CONFIG SET \\S+ \\S+|\\S+ \\S+ .*)', argv: ['CONFIG', 'SET', 'a', 'b'],
   });
@@ -149,11 +149,11 @@ test('only the ASCII letters a to z are put in capitals: a letter that another c
   assert.deepEqual(normalizeWords(['cl\u0131ent']), ['CL\u0131ENT']);
   refused(['\ufb02ushdb'], 'FLUSHDB', 'server-wide command');
   refused(['\u017fhutdown'], 'SHUTDOWN', 'server-wide command');
-  refused(['cl\u0131ent kill ...'], 'CLIENT KILL ID 1', 'subcommand not allowed');
-  refused(['CONFIG \u017fet ...'], 'CONFIG SET maxmemory 1', 'subcommand not allowed');
-  refused(['CONFIG ...', 'CONFIG SET ...', '* ...'], 'CONFIG \u017fet maxmemory 1', 'character U+017F not allowed');
-  refused(['CONFIG ...'], 'CLIENT \u0131nfo', 'character U+0131 not allowed');
-  refused(['CLIENT ...'], 'CLIENT \u0131nfo', 'character U+0131 not allowed');
+  refused(['cl\u0131ent kill ...'], 'CLIENT KILL ID 1', 'subcommand refused');
+  refused(['CONFIG \u017fet ...'], 'CONFIG SET maxmemory 1', 'subcommand refused');
+  refused(['CONFIG ...', 'CONFIG SET ...', '* ...'], 'CONFIG \u017fet maxmemory 1', 'character U+017F refused');
+  refused(['CONFIG ...'], 'CLIENT \u0131nfo', 'character U+0131 refused');
+  refused(['CLIENT ...'], 'CLIENT \u0131nfo', 'character U+0131 refused');
   refused(['XREAD ...'], 'XREAD \u0062lock 0 STREAMS s $', 'blocking command');
   // A rule that names the odd word allows it with only its ASCII letters in capitals, and redis knows no such subcommand.
   assert.deepEqual(decideOf(['CONFIG \u017fet ...'], 'config \u017fet maxmemory 1').argv, ['CONFIG', '\u017fET', 'maxmemory', '1']);
@@ -174,32 +174,32 @@ test('no silent dead rule: a word rule that names a command of the transport lis
     allow: ['SYNC', 'GET *', 'psync ...', '...', 'CLIENT REPLY OFF', 'client reply skip', 'CLIENT REPLY ON', 'REPLCONF ACK *', 'replconf getack *', 'regex(SYNC)',
       'CLIENT REPLY *', 'FLUSHDB'],
   }), [
-    'allow[0]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
-    'allow[2]: this rule never allows anything: ksproxy cannot read the answer to PSYNC',
-    'allow[4]: this rule never allows anything: ksproxy cannot read the answer to CLIENT REPLY OFF',
-    'allow[5]: this rule never allows anything: ksproxy cannot read the answer to CLIENT REPLY SKIP',
-    'allow[7]: this rule never allows anything: ksproxy cannot read the answer to REPLCONF ACK',
-    'allow[8]: this rule never allows anything: ksproxy cannot read the answer to REPLCONF GETACK',
-    'allow[9]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
+    'allow[0]: this rule never allows anything: ksproxy could not read the answer to SYNC',
+    'allow[2]: this rule never allows anything: ksproxy could not read the answer to PSYNC',
+    'allow[4]: this rule never allows anything: ksproxy could not read the answer to CLIENT REPLY OFF',
+    'allow[5]: this rule never allows anything: ksproxy could not read the answer to CLIENT REPLY SKIP',
+    'allow[7]: this rule never allows anything: ksproxy could not read the answer to REPLCONF ACK',
+    'allow[8]: this rule never allows anything: ksproxy could not read the answer to REPLCONF GETACK',
+    'allow[9]: this rule never allows anything: ksproxy could not read the answer to SYNC',
   ]);
   assert.deepEqual(redisKind.ruleWarnings({ allow: 'any' }), []);
   assert.deepEqual(redisKind.ruleWarnings({ allow: ['regex(PSYNC .*)', 'GET *', 'SYNC', 'regex(GET (a+)+)', 'regex(SYNC)', 'CLIENT REPLY OFF', 'regex(GET .*)', 'replconf ack *'] }), [
-    'allow[0]: this rule never allows anything: ksproxy cannot read the answer to PSYNC',
-    'allow[2]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
+    'allow[0]: this rule never allows anything: ksproxy could not read the answer to PSYNC',
+    'allow[2]: this rule never allows anything: ksproxy could not read the answer to SYNC',
     'allow[3]: this pattern can be very slow on some inputs',
-    'allow[4]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
-    'allow[5]: this rule never allows anything: ksproxy cannot read the answer to CLIENT REPLY OFF',
-    'allow[7]: this rule never allows anything: ksproxy cannot read the answer to REPLCONF ACK',
+    'allow[4]: this rule never allows anything: ksproxy could not read the answer to SYNC',
+    'allow[5]: this rule never allows anything: ksproxy could not read the answer to CLIENT REPLY OFF',
+    'allow[7]: this rule never allows anything: ksproxy could not read the answer to REPLCONF ACK',
   ], 'every warning in the order of the rules');
   assert.deepEqual(redisKind.ruleWarnings({ allow: ['regex(GET (a+)+)'] }), ['allow[0]: this pattern can be very slow on some inputs']);
-  assert.equal(decideOf(['SYNC'], 'SYNC').needs, 'ksproxy cannot read the answer to SYNC');
+  assert.equal(decideOf(['SYNC'], 'SYNC').needs, 'ksproxy could not read the answer to SYNC');
 });
 
 test('no silent dead rule: a regex rule that starts with a command of the transport list written out gets the warning; no warning when unsure', () => {
   const dead = ['regex(SYNC)', 'regex(PSYNC .*)', 'regex(PSYNC \\? -1)', 'regex(CLIENT REPLY OFF)', 'regex(CLIENT REPLY off)', 'regex(CLIENT REPLY SKIP .*)',
     'regex(REPLCONF ACK [0-9]+)', 'regex(REPLCONF GETACK \\*)', 'regex(REPLCONF listening-port 1 ACK .*)'];
   const needs = ['SYNC', 'PSYNC', 'PSYNC', 'CLIENT REPLY OFF', 'CLIENT REPLY OFF', 'CLIENT REPLY SKIP', 'REPLCONF ACK', 'REPLCONF GETACK', 'REPLCONF ACK'];
-  assert.deepEqual(redisKind.ruleWarnings({ allow: dead }), dead.map((_, i) => `allow[${i}]: this rule never allows anything: ksproxy cannot read the answer to ${needs[i]}`));
+  assert.deepEqual(redisKind.ruleWarnings({ allow: dead }), dead.map((_, i) => `allow[${i}]: this rule never allows anything: ksproxy could not read the answer to ${needs[i]}`));
   for (const [i, rule] of dead.entries()) {
     for (const command of ['SYNC', 'PSYNC ? -1', 'CLIENT REPLY OFF', 'client reply off', 'CLIENT REPLY SKIP x', 'REPLCONF ACK 1', 'REPLCONF GETACK *', 'REPLCONF listening-port 1 ACK 0']) {
       assert.equal(decideOf([rule], command).allowed, false, `${command} with ${rule}: the warned rule allows nothing (${i})`);
@@ -287,8 +287,8 @@ test('whatever the rules say: the commands after which a call cannot read one re
     for (const allow of [[command], ['regex(.*)'], [`regex(${command.toUpperCase().replaceAll('*', '\\*')})`], 'any']) {
       const decision = decideOf(allow, command);
       assert.equal(decision.allowed, false, `${command} with ${JSON.stringify(allow)}`);
-      assert.equal(decision.short, 'no single reply');
-      assert.match(decision.reason, /^[A-Z ]+ is never allowed on a redis target, whatever the rules say: ksproxy reads one reply to each command, and /);
+      assert.equal(decision.short, 'no single answer');
+      assert.match(decision.reason, /^[A-Z ]+ is refused on every redis target, whatever the rules say: ksproxy reads one answer to each command, and /);
     }
   }
   assert.equal(fixedRefusal(['CLIENT', 'REPLY', 'ON'], [true, true]), null);
@@ -305,7 +305,7 @@ test('the match tells which words a rule names, in capitals for the command name
   assert.equal(named('EVAL x 0', 'regex(eval .*)'), null);
 });
 
-// A stand-in server that answers every command at once, except the blocking pops, to which it never answers; it
+// A stand-in server that answers every command at once, except the the pop commands that wait, to which it never answers; it
 // keeps each connection so a test can see that the call closed it.
 let server;
 const connections = [];
@@ -346,14 +346,14 @@ test('perform reaches the decision of decide with the rule that allowed the comm
     assert.deepEqual(server.commands.slice(before), [decision.argv], command);
   }
   const before = server.commands.length;
-  const closed = 'FLUSHDB is not allowed here: it changes the whole server or all of its data, and no rule of this target names it';
+  const closed = 'FLUSHDB is refused here: it changes the whole server or all of its data, and no rule of this target names it';
   for (const [allow, rule] of [[['FLUSHDB'], 'review'], ['any', 'any'], [['GET *'], 'FLUSHDB'], [['* ...', 'FLUSHDB'], '* ...'], [['FLUSHALL'], 'FLUSHALL']]) {
     await assert.rejects(redisKind.perform(target(allow), { allowed: true, rule }, ctx('FLUSHDB')), { message: closed, short: 'server-wide command' }, rule);
   }
-  await assert.rejects(redisKind.perform(target(['* ...']), { allowed: true, rule: '* ...' }, ctx('SET k "a"')), { short: 'character """ not allowed' });
+  await assert.rejects(redisKind.perform(target(['* ...']), { allowed: true, rule: '* ...' }, ctx('SET k "a"')), { short: 'character """ refused' });
   await assert.rejects(redisKind.perform(target(['GET *']), { allowed: true, rule: 'GET *' }, ctx('DEL k')), { short: 'not on allowlist' });
-  await assert.rejects(redisKind.perform(target(['SYNC']), { allowed: true, rule: 'SYNC' }, ctx('SYNC')), { short: 'no single reply' });
-  await assert.rejects(redisKind.perform(target(['SET k *']), { allowed: true, rule: 'SET k *' }, ctx('SET k a\u0001')), { short: 'character U+0001 not allowed' });
+  await assert.rejects(redisKind.perform(target(['SYNC']), { allowed: true, rule: 'SYNC' }, ctx('SYNC')), { short: 'no single answer' });
+  await assert.rejects(redisKind.perform(target(['SET k *']), { allowed: true, rule: 'SET k *' }, ctx('SET k a\u0001')), { short: 'character U+0001 refused' });
   assert.equal(server.commands.length, before, 'nothing refused reached the server');
 });
 
@@ -381,11 +381,11 @@ test('the warnings come in the order of the rules, also past allow[9]', () => {
   const allow = ['GET *', 'GET *', 'regex(SYNC)', 'GET *', 'GET *', 'GET *', 'GET *', 'GET *', 'GET *', 'GET *', 'SYNC', 'regex(GET (a+)+)', 'FLUSHDB',
     'regex(PSYNC .*)', 'CLIENT REPLY OFF'];
   assert.deepEqual(redisKind.ruleWarnings({ allow }), [
-    'allow[2]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
-    'allow[10]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
+    'allow[2]: this rule never allows anything: ksproxy could not read the answer to SYNC',
+    'allow[10]: this rule never allows anything: ksproxy could not read the answer to SYNC',
     'allow[11]: this pattern can be very slow on some inputs',
-    'allow[13]: this rule never allows anything: ksproxy cannot read the answer to PSYNC',
-    'allow[14]: this rule never allows anything: ksproxy cannot read the answer to CLIENT REPLY OFF',
+    'allow[13]: this rule never allows anything: ksproxy could not read the answer to PSYNC',
+    'allow[14]: this rule never allows anything: ksproxy could not read the answer to CLIENT REPLY OFF',
   ]);
 });
 

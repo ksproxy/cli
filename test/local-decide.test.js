@@ -54,7 +54,7 @@ after(() => {
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-const FOLDER_REFUSAL = 'this target\'s folder is not acceptable; ask the user to run "ksproxy check local infra"';
+const FOLDER_REFUSAL = 'this target\'s folder is refused; ask the user to run "ksproxy check local infra"';
 
 const decide = (command, extra = {}) => decideLocal({ ...target, ...extra }, command, env);
 
@@ -114,7 +114,7 @@ test('table: a wildcard never matches a flag, whether it is short, long or long 
 
 test('table: cat /etc/hosts is refused as not a plain argument', () => {
   const d = refused('cat /etc/hosts', 'not a plain argument');
-  assert.equal(d.reason, 'the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally');
+  assert.equal(d.reason, 'the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally');
 });
 
 test('table: a trailing slash is removed before the path is resolved', () => {
@@ -122,7 +122,7 @@ test('table: a trailing slash is removed before the path is resolved', () => {
   refused('cat link/', 'outside the folder', { allow: ['cat *'] });
   refused('cat link//', 'outside the folder', { allow: ['cat *'] });
   const d = refused('cat dangling/', 'unresolvable link', { allow: ['cat *'] });
-  assert.equal(d.reason, 'the argument dangling/ is a link that cannot be resolved');
+  assert.equal(d.reason, 'the argument "dangling/" is a link that could not be resolved');
   refused('cat stlink/', 'ksproxy files', { allow: ['cat *'] });
   refused('cat kubelink/', 'ksproxy files', { allow: ['cat *'] });
   refused('cp a.txt link/', 'outside the folder', { allow: ['cp * *'] });
@@ -130,14 +130,14 @@ test('table: a trailing slash is removed before the path is resolved', () => {
 });
 
 test('table: a folder that contains a kubeconfig of the inventory is refused', () => {
-  const d = refused('cat a.txt', 'folder not allowed', { protected: [path.join(cwd, 'sub', 'kube.yaml')] });
+  const d = refused('cat a.txt', 'folder refused', { protected: [path.join(cwd, 'sub', 'kube.yaml')] });
   assert.equal(d.reason, FOLDER_REFUSAL);
   allowed('cat a.txt', ['cat', 'a.txt'], { protected: [path.join(base, 'kube.yaml')] });
 });
 
 test('table: ".." in any position is refused as contains ".."', () => {
   const d = refused('cat ../x', 'contains ".."');
-  assert.equal(d.reason, 'the argument ../x contains ".."');
+  assert.equal(d.reason, 'the argument "../x" contains ".."');
   refused('cat sub/../../x', 'contains ".."');
   refused('cat dirlink/../x', 'contains ".."');
 });
@@ -151,13 +151,13 @@ test('table: links that lead out are refused as outside the folder', () => {
 
 test('table: a dangling link is refused as unresolvable', () => {
   const d = refused('cat dangling', 'unresolvable link');
-  assert.equal(d.reason, 'the argument dangling is a link that cannot be resolved');
+  assert.equal(d.reason, 'the argument "dangling" is a link that could not be resolved');
   refused('cat ./dangling', 'unresolvable link');
 });
 
 test('table: a link to the state folder is ksproxy files', () => {
   const d = refused('cat stlink/session/session.json', 'ksproxy files');
-  assert.equal(d.reason, 'ksproxy\'s own files are off limits');
+  assert.equal(d.reason, 'ksproxy\'s own files are refused');
   refused('cat ./stlink/x', 'ksproxy files');
 });
 
@@ -199,7 +199,7 @@ test('table: absolute paths and flag values outside the folder are never plain',
 test('a session target that still carries allowOutsidePaths: true is treated like any other: the key is ignored', () => {
   const o = { allowOutsidePaths: true };
   const absolute = refused('cat /etc/hosts', 'not a plain argument', o);
-  assert.equal(absolute.reason, 'the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally');
+  assert.equal(absolute.reason, 'the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally');
   refused('cat link', 'outside the folder', o);
   refused('cat dirlink/x', 'outside the folder', o);
   refused('cat stlink/x', 'ksproxy files', o);
@@ -229,7 +229,7 @@ test('table: when the first matching rule refuses its wildcard, a later literal 
   const e = allowed('cat link', ['cat', 'link'], { allow: ['cat *', 'cat link'] });
   assert.equal(e.rule, 'cat link');
   const f = refused('cat link', 'outside the folder', { allow: ['cat *', 'cat other'] });
-  assert.equal(f.reason, 'the argument link points outside this target\'s folder');
+  assert.equal(f.reason, 'the argument "link" points outside this target\'s folder');
 });
 
 test('the first problem seen is the one reported, and a rule that does not match adds none', () => {
@@ -245,7 +245,7 @@ test('table: ./run.sh is allowed, and the program token is chosen by the rule an
 });
 
 test('table: cat a.txt; id is refused by the tokenizer', () => {
-  refused('cat a.txt; id', 'character ";" not allowed');
+  refused('cat a.txt; id', 'character ";" refused');
 });
 
 test('table: rm a.txt is refused as not on the allowlist', () => {
@@ -260,10 +260,10 @@ test('table: -rf x is refused because it starts with a dash', () => {
 test('tokenizer refusals pass through: empty, too long, quotes, not a string', () => {
   refused('', 'empty command');
   refused('   ', 'empty command');
-  refused('cat "a.txt"', 'character """ not allowed');
-  refused('cat $HOME', 'character "$" not allowed');
-  refused('cat ~/x', 'character "~" not allowed');
-  refused('cat a\nb', 'character U+000A not allowed');
+  refused('cat "a.txt"', 'character """ refused');
+  refused('cat $HOME', 'character "$" refused');
+  refused('cat ~/x', 'character "~" refused');
+  refused('cat a\nb', 'character U+000A refused');
   refused(`cat ${'a'.repeat(5000)}`, 'command too long');
   refused(5, 'invalid command');
 });
@@ -369,26 +369,26 @@ test('the config folder is off limits too, found by its configured path', () => 
 
 test('a working folder that is, contains or sits inside ksproxy\'s own folders is refused as not allowed', () => {
   for (const folder of [path.join(base, 'st'), path.join(base, 'st', 'session'), path.join(base, 'cfg'), path.join(base, 'cfg', 'x')]) {
-    const d = refused('ls', 'folder not allowed', { cwd: folder });
+    const d = refused('ls', 'folder refused', { cwd: folder });
     assert.equal(d.reason, FOLDER_REFUSAL);
   }
-  const roomy = refused('cat outside.txt', 'folder not allowed', { cwd: base });
+  const roomy = refused('cat outside.txt', 'folder refused', { cwd: base });
   assert.equal(roomy.reason, FOLDER_REFUSAL);
 });
 
 test('the agent-facing folder refusal never quotes a path', () => {
   for (const folder of [path.join(base, 'st'), base, path.join(base, 'home'), '/', path.join(cwd, 'dangling')]) {
-    const d = refused('ls', 'folder not allowed', { cwd: folder });
+    const d = refused('ls', 'folder refused', { cwd: folder });
     assert.equal(d.reason, FOLDER_REFUSAL);
     assert.ok(!d.reason.includes(base), d.reason);
   }
 });
 
 test('table: any command is refused when cwd is the home directory, the root, or a folder that cannot be resolved', () => {
-  const home = refused('ls', 'folder not allowed', { cwd: path.join(base, 'home') });
+  const home = refused('ls', 'folder refused', { cwd: path.join(base, 'home') });
   assert.equal(home.reason, FOLDER_REFUSAL);
-  refused('ls', 'folder not allowed', { cwd: '/' });
-  refused('ls', 'folder not allowed', { cwd: path.join(cwd, 'dangling') });
+  refused('ls', 'folder refused', { cwd: '/' });
+  refused('ls', 'folder refused', { cwd: path.join(cwd, 'dangling') });
 });
 
 test('table: a tampered session with allow "any", or anything that is not a list, is refused', () => {
@@ -433,11 +433,11 @@ test('a state folder that does not exist is still protected by its configured pa
   assert.equal(decideLocal(target, 'cat a.txt', missing).allowed, true);
   const inside = { KSPROXY_STATE_DIR: path.join(cwd, 'sub', 'no-state'), KSPROXY_CONFIG_DIR: path.join(base, 'no-cfg') };
   const d = decideLocal(target, 'cat a.txt', inside);
-  assert.equal(d.short, 'folder not allowed');
+  assert.equal(d.short, 'folder refused');
 });
 
 test('the folder check runs before the allowlist', () => {
-  refused('rm a.txt', 'folder not allowed', { cwd: path.join(base, 'st') });
+  refused('rm a.txt', 'folder refused', { cwd: path.join(base, 'st') });
 });
 
 test('the default environment is process.env', () => {
@@ -487,11 +487,11 @@ test('a local target of project shop refuses another project\'s state, the root 
       const d = decideLocal(target, command, shop);
       assert.equal(d.allowed, false, command);
       assert.equal(d.short, 'ksproxy files', command);
-      assert.equal(d.reason, 'ksproxy\'s own files are off limits', command);
+      assert.equal(d.reason, 'ksproxy\'s own files are refused', command);
     }
     for (const folder of [path.join(base, 'st', 'p', 'ops'), path.join(base, 'st', 'session'), path.join(base, 'cfg', 'projects')]) {
       const d = decideLocal({ ...target, cwd: folder }, 'ls', shop);
-      assert.equal(d.short, 'folder not allowed', folder);
+      assert.equal(d.short, 'folder refused', folder);
       // The refusal names the check command of the project.
       assert.equal(d.reason, FOLDER_REFUSAL.replace('ksproxy check local', 'ksproxy check --project shop local'), folder);
     }

@@ -20,7 +20,7 @@ const CONFIG_KEY = ['KSPROXY', 'CONFIG', 'DIR'].join('_');
 const SSH_KEY = ['KSPROXY', 'SSH'].join('_');
 const SSH_LOG_KEY = ['KSPROXY', 'FAKE', 'SSH', 'LOG'].join('_');
 
-const WHY = 'this target is being connected again by the owner; try again in a moment';
+const WHY = 'this target is being connected again by the user; try again in a moment';
 const closers = [];
 
 // Closes a server and ends every connection it still holds, so that a call a broken rule let through cannot keep the
@@ -330,5 +330,5 @@ test('list_targets of ksproxy mcp never shows a skipped target', { timeout: 2000
   const w = await world({ targets: [local(folder)], selected: [{ kind: 'mcp', name: 'cloudflare' }, { kind: 'local', name: 'tools' }] });
   const listed = JSON.parse((await callTool('list_targets', {}, w.env)).text).targets;
   assert.deepEqual(listed.map((t) => t.name), ['tools']);
-  assert.equal((await callTool('mcp_call', { target: 'cloudflare', request: { tool: 'get_zone' } }, w.env)).text, 'unknown MCP server "cloudflare". Open targets: none');
+  assert.equal((await callTool('mcp_call', { target: 'cloudflare', request: { tool: 'get_zone' } }, w.env)).text, 'unknown MCP server: "cloudflare"; open targets: none');
 });

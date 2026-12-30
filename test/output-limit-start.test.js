@@ -53,11 +53,11 @@ test('start records the limit of each target from its own inventory, and a full 
   const flood = await callTool('vault_read', { target: 'v1', command: 'flood' }, world.env);
   assert.equal(flood.isError, false);
   assert.equal(flood.text.split('\n')[3].length, LARGEST);
-  assert.ok(flood.text.startsWith('exit code: 0\n[stdout cut at 4 MiB: the rest was left out]\n'));
+  assert.ok(flood.text.startsWith('exit code: 0\n[stdout cut at 4 MiB: the rest is not shown]\n'));
   const ctl = await callTool('vault_read', { target: 'v1', command: 'ctl' }, world.env);
-  assert.equal(ctl.text, `exit code: 0\n[stdout cut at 4 MiB: the rest was left out; showing 2 MiB]\n--- stdout ---\n${'\u0001'.repeat(LARGEST / 2)}`);
+  assert.equal(ctl.text, `exit code: 0\n[stdout cut at 4 MiB: the rest is not shown; showing 2 MiB]\n--- stdout ---\n${'\u0001'.repeat(LARGEST / 2)}`);
   const plain = await callTool('vault_read', { target: 'v2', command: 'flood' }, world.env);
   assert.equal(plain.text.split('\n')[3].length, 262144);
-  assert.ok(plain.text.startsWith('exit code: 0\n[stdout cut at 256 KiB: the rest was left out]\n'));
+  assert.ok(plain.text.startsWith('exit code: 0\n[stdout cut at 256 KiB: the rest is not shown]\n'));
   assert.equal(await stopWith(run), 0);
 });

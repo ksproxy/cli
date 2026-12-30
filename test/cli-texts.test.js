@@ -111,7 +111,7 @@ test('check warns with WARN, and says the known targets as start does', async ()
   const result = await run(['check', 'ssh', 'web1', 'df'], env);
   assert.equal(result.code, 1);
   assert.equal(result.err, 'WARN ssh "web1": allow[0]: this pattern can be very slow on some inputs\n'
-    + 'WARN portforwards.ssh "idle": no target uses it and it has no localPort, so it does nothing\n');
+    + 'WARN portforwards.ssh "idle": no target uses it and it has no "localPort", so it does nothing\n');
   assert.deepEqual(first(await run(['check', 'ssh', 'web2', 'df'], env)), [2, 'unknown ssh target "web2"; known ssh targets: web1']);
 });
 
@@ -122,7 +122,7 @@ test('the token command quotes the file that cannot be read, and says how to mak
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'no record');
   assert.deepEqual(await run(['token'], env), {
-    code: 1, out: '', err: `cannot read "${file}": no request is let in while it cannot be read; run expose with --new-token to replace it\n`,
+    code: 1, out: '', err: `could not read "${file}": every request is refused while it cannot be read; run expose with --new-token to replace it\n`,
   });
 });
 
@@ -132,11 +132,11 @@ test('expose says why it does not listen, with files in quotes', async () => {
   const listen = ['--all', '--listen', '127.0.0.1:7443'];
   assert.equal((await expose(listen)).err, 'a new token is shown only on a terminal; run this expose once with its output on a terminal\n');
   const none = path.join(base, 'none.pem');
-  assert.match((await expose([...listen, '--tls-cert', none, '--tls-key', none])).err, new RegExp(`^--tls-cert: cannot read "${none}".*\\n$`));
+  assert.match((await expose([...listen, '--tls-cert', none, '--tls-key', none])).err, new RegExp(`^--tls-cert: could not read "${none}".*\\n$`));
   const file = tokenPath(env);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'no record');
-  assert.equal((await expose(listen)).err, `cannot read "${file}"; run expose with --new-token to replace it\n`);
+  assert.equal((await expose(listen)).err, `could not read "${file}"; run expose with --new-token to replace it\n`);
 });
 
 test('each entry of the list of expose that cannot be served', async () => {

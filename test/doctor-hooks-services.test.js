@@ -504,8 +504,8 @@ test('mongodb: a refused login, a refused connection, another exit code and an u
     [`echo "error: Unauthorized: not authorized on admin ${MONGO_URI}" >&2; exit 1`, 'authentication failed'],
     ['echo "error: MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017" >&2; exit 1', 'connection refused'],
     [`echo "weird ${decoded} ${SECRET}" >&2; echo "${decoded}"; exit 4`, 'mongosh exited with code 4'],
-    ['echo \'{ "ok": 0 }\'', 'mongosh gave an answer that was not as expected'],
-    ['echo "not json at all"', 'mongosh gave an answer that was not as expected'],
+    ['echo \'{ "ok": 0 }\'', 'mongosh printed output that was not as expected'],
+    ['echo "not json at all"', 'mongosh printed output that was not as expected'],
   ];
   for (const [body, detail] of cases) {
     const env = withProgram(w.env, 'MONGOSH', w.script('mongosh-fail', body));
@@ -626,7 +626,7 @@ test('the http check: a service not reached says the fixed reason that send foun
   const options = {
     request: 'GET /x', describe: () => 'fine', hidden: [], signal: new AbortController().signal,
   };
-  const unreached = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
+  const unreached = { exitCode: 1, stdout: '', stderr: 'the server could not be reached\n' };
   assert.deepEqual(httpVerdict(unreached, options), { ok: false, detail: 'could not connect' });
   const named = { ...unreached, reason: "the server's certificate is for another host name" };
   assert.deepEqual(httpVerdict(named, options), { ok: false, detail: "could not connect: the server's certificate is for another host name" });

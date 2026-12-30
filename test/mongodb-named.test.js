@@ -54,7 +54,7 @@ test('a rule may end with +key:NAME endings; a wrong ending is an inventory erro
   fails(['+key:$out aggregate orders'], `mongodb "o": allow[0]: ${after}`);
   fails(['find', '+key:$out'], `mongodb "o": allow[1]: ${after}`);
   fails(['aggregate +key:$out orders'], `mongodb "o": allow[0]: ${after}`);
-  fails(['aggregate orders +key:'], 'mongodb "o": allow[0]: an ending +key:NAME needs a key name, for example "aggregate orders +key:$out"');
+  fails(['aggregate orders +key:'], 'mongodb "o": allow[0]: an ending +key:NAME needs a field name, for example "aggregate orders +key:$out"');
   fails(['aggregate orders +key:$out +key:$out'], 'mongodb "o": allow[0]: the ending +key:$out is written twice; write each +key:NAME once');
   // The NAME is exactly one of the closed keys and stages: anything else could never open anything.
   for (const name of ['$Out', 'where', '$o', '$', '$outx', 'k'.repeat(300), '$where2']) {
@@ -77,24 +77,24 @@ test('a rule may end with +key:NAME endings; a wrong ending is an inventory erro
 
 test('a command outside the read list needs writes and, unless it changes data, a rule that names its command word', () => {
   allowedBy(['renameCollection *'], { renameCollection: 'shop.orders', to: 'shop.logs-old' }, 'renameCollection *', W);
-  fixedRefusal(decideWith(['* *'], { renameCollection: 'shop.orders' }, W), 'command not allowed');
+  fixedRefusal(decideWith(['* *'], { renameCollection: 'shop.orders' }, W), 'command refused');
   assert.equal(decideWith(['* *'], { renameCollection: 'shop.orders' }, W).reason,
     'the command renameCollection is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   allowedBy(['getMore ...'], { getMore: 7, collection: 'orders' }, 'getMore ...', W);
-  fixedRefusal(decideWith(['...'], { getMore: 7, collection: 'orders' }, W), 'command never allowed');
-  assert.equal(decideWith(['...'], { getMore: 7 }, W).reason, 'the command getMore is not allowed here: no rule of this target names it');
-  assert.equal(decideWith(['...'], { getMore: 7 }).reason, 'the command getMore is not allowed here: it needs "writes": true on the target, and no rule of this target names it');
+  fixedRefusal(decideWith(['...'], { getMore: 7, collection: 'orders' }, W), 'command refused');
+  assert.equal(decideWith(['...'], { getMore: 7 }, W).reason, 'the command getMore is refused here: no rule of this target names it');
+  assert.equal(decideWith(['...'], { getMore: 7 }).reason, 'the command getMore is refused here: it needs "writes": true on the target, and no rule of this target names it');
   allowedBy(['find orders', 'regex(eval|getMore)'], { eval: 1 }, 'regex(eval|getMore)', W);
   allowedBy(['replSetGetStatus'], { replSetGetStatus: 1 }, 'replSetGetStatus', W);
   allowedBy(['explain getMore'], { explain: { getMore: 7 } }, 'explain getMore', W);
   allowedBy(['applyOps', 'bulkWrite'], { bulkWrite: 1, ops: [] }, 'bulkWrite', W);
-  fixedRefusal(decideWith(['explain *'], { explain: { getMore: 7 } }, W), 'command never allowed');
-  fixedRefusal(decideWith(['* getMore'], { getMore: 'getMore' }, W), 'command never allowed');
-  fixedRefusal(decideWith(['getMore'], { explain: { getMore: 7 } }, W), 'command never allowed');
+  fixedRefusal(decideWith(['explain *'], { explain: { getMore: 7 } }, W), 'command refused');
+  fixedRefusal(decideWith(['* getMore'], { getMore: 'getMore' }, W), 'command refused');
+  fixedRefusal(decideWith(['getMore'], { explain: { getMore: 7 } }, W), 'command refused');
   // A later rule may name what an earlier matching rule does not.
   allowedBy(['* *', 'dropDatabase', 'mapReduce orders'], { mapReduce: 'orders' }, 'mapReduce orders', W);
   // A spelling of a write command in other letters needs writes; with writes it runs only when named.
-  fixedRefusal(decideWith(['* *'], { Insert: 'orders' }, W), 'command not allowed');
+  fixedRefusal(decideWith(['* *'], { Insert: 'orders' }, W), 'command refused');
   allowedBy(['Insert orders'], { Insert: 'orders' }, 'Insert orders', W);
 });
 
@@ -114,10 +114,10 @@ test('without writes only the read list runs, whatever the rules name; a refusal
   const out = { aggregate: 'orders', pipeline: [{ $out: 'logs-old' }] };
   for (const [allow, command] of [[['aggregate orders +key:$out'], out], [['aggregate orders +key:$merge'], { aggregate: 'orders', pipeline: [{ $merge: { into: 'x' } }] }]]) {
     const decision = decideWith(allow, command);
-    fixedRefusal(decision, 'forbidden key');
+    fixedRefusal(decision, 'refused field');
     assert.equal(decision.needs, NEEDS_WRITES);
   }
-  assert.equal(decideWith(['aggregate orders +key:$out'], out).reason, 'the key $out writes to a collection, and this target does not allow writes');
+  assert.equal(decideWith(['aggregate orders +key:$out'], out).reason, 'the field $out writes to a collection, and this target does not allow writes');
   // The other keys and stages need only their ending.
   allowedBy(['find orders +key:$where'], { find: 'orders', filter: { $where: '1' } }, 'find orders +key:$where');
   allowedBy(['aggregate +key:$currentOp'], { aggregate: 1, pipeline: [{ $currentOp: {} }] }, 'aggregate +key:$currentOp');
@@ -138,8 +138,8 @@ const MAIN_ROWS = [
   [['create *'], { create: 'c', validator: { viewOn: { $exists: true } } }, true, null],
   [['insert orders'], { insert: 'orders', documents: [{ a: { pipeline: [], viewOn: 'x' } }] }, true, null],
   ...['* *', '*', '...', '* ...', 'regex(.*)', 'regex(\\S+)', 'regex(\\S+ \\S+)'].flatMap((rule) => [
-    [[rule], { deleteIndexes: 'orders', index: '*' }, false, 'command not allowed'],
-    [[rule, 'find orders'], { deleteIndexes: 'orders', index: '*' }, false, 'command not allowed'],
+    [[rule], { deleteIndexes: 'orders', index: '*' }, false, 'command refused'],
+    [[rule, 'find orders'], { deleteIndexes: 'orders', index: '*' }, false, 'command refused'],
   ]),
 ];
 
@@ -155,14 +155,14 @@ test('deleteIndexes is a command on no list: it needs writes and a rule that nam
   allowedBy(['deleteIndexes orders'], { deleteIndexes: 'orders', index: '*' }, 'deleteIndexes orders', W);
   allowedBy(['deleteIndexes *'], { deleteIndexes: 'orders', index: '*' }, 'deleteIndexes *', W);
   const plain = decideWith(['find orders'], { deleteIndexes: 'orders', index: '*' }, W);
-  fixedRefusal(plain, 'command not allowed');
+  fixedRefusal(plain, 'command refused');
   assert.equal(plain.reason, 'the command deleteIndexes is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   for (const allow of [['deleteIndexes *'], ['* *']]) fixedRefusal(decideWith(allow, { deleteIndexes: 'orders', index: '*' }), 'not a read command');
   assert.equal(judgeCommand({ deleteIndexes: 'orders' }).write, false);
 });
 
 test('viewOn at any depth needs joins only in a command that only a naming rule opens', () => {
-  const text = 'the key viewOn makes a view that reads another collection than the one the rules see, and this target does not set "joins": true';
+  const text = 'the field viewOn makes a view that reads another collection than the one the rules see, and this target does not set "joins": true';
   for (const [allow, command] of [
     [['collMod *'], { collMod: 'v', viewOn: 'users', pipeline: [] }],
     [['Insert orders'], { Insert: 'orders', documents: [{ viewOn: 'x' }] }],
@@ -179,8 +179,8 @@ test('two words a check tests together: the regex names the command word only on
   // named by endings. So pin that an alternative names the command word only when the command is the written one.
   const rule = ['regex((renameCollection|\\S+) \\S+)'];
   allowedBy(rule, { renameCollection: 'shop.orders', to: 'shop.logs-old' }, rule[0], W);
-  fixedRefusal(decideWith(rule, { getMore: 'orders' }, W), 'command never allowed');
-  fixedRefusal(decideWith(rule, { usersInfo: 'orders' }, W), 'command not allowed');
+  fixedRefusal(decideWith(rule, { getMore: 'orders' }, W), 'command refused');
+  fixedRefusal(decideWith(rule, { usersInfo: 'orders' }, W), 'command refused');
   allowedBy(rule, { find: 'orders' }, rule[0], W);
 });
 
@@ -204,36 +204,36 @@ test('ruleWarnings: an ending +key:$out or +key:$merge on a target without write
 test('a key or a stage is open only where an ending of the matching rule names it, at any depth', () => {
   const out = { aggregate: 'orders', pipeline: [{ $match: {} }, { $out: 'logs-old' }] };
   allowedBy(['aggregate orders +key:$out'], out, 'aggregate orders +key:$out', W);
-  fixedRefusal(decideWith(['aggregate orders'], out, W), 'forbidden key');
-  fixedRefusal(decideWith(['aggregate orders +key:$merge'], out, W), 'forbidden key');
+  fixedRefusal(decideWith(['aggregate orders'], out, W), 'refused field');
+  fixedRefusal(decideWith(['aggregate orders +key:$merge'], out, W), 'refused field');
   assert.equal(decideWith(['aggregate orders'], out, W).reason,
-    'the key $out is not allowed here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it');
-  fixedRefusal(decideWith(['aggregate orders +key:$out'], { aggregate: 'orders', pipeline: [{ $merge: { into: 'x' } }] }, W), 'forbidden key');
-  fixedRefusal(decideWith(['aggregate orders +key:$out'], { aggregate: 'orders', pipeline: [{ $out: 'x' }, { $merge: 'y' }] }, W), 'forbidden key');
+    'the field $out is refused here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it');
+  fixedRefusal(decideWith(['aggregate orders +key:$out'], { aggregate: 'orders', pipeline: [{ $merge: { into: 'x' } }] }, W), 'refused field');
+  fixedRefusal(decideWith(['aggregate orders +key:$out'], { aggregate: 'orders', pipeline: [{ $out: 'x' }, { $merge: 'y' }] }, W), 'refused field');
   allowedBy(['aggregate orders +key:$merge +key:$out'], { aggregate: 'orders', pipeline: [{ $out: 'x' }, { $merge: 'y' }] }, 'aggregate orders +key:$merge +key:$out', W);
   // A rule that does not match names nothing: the closed key is refused, not left to the reviewer.
-  fixedRefusal(decideWith(['aggregate customers +key:$out'], out, W), 'forbidden key');
+  fixedRefusal(decideWith(['aggregate customers +key:$out'], out, W), 'refused field');
 
   // An ending opens its own name only, compared whole and exactly.
   const judged = judgeCommand(out);
   for (const endings of [[], ['$o'], ['$'], ['$outx'], ['$Out'], ['$merge'], ['$where', '$merge']]) {
-    assert.equal(closedRefusal(judged, W, [true, true], endings)?.short, 'forbidden key', JSON.stringify(endings));
+    assert.equal(closedRefusal(judged, W, [true, true], endings)?.short, 'refused field', JSON.stringify(endings));
   }
   assert.equal(closedRefusal(judged, W, [false, false], ['$out']), null);
 
   const deep = { find: 'orders', filter: { a: { b: { c: { $where: 'this.x == 1' } } } } };
   allowedBy(['find orders +key:$where'], deep, 'find orders +key:$where');
-  fixedRefusal(decideWith(['find orders'], deep), 'forbidden key');
+  fixedRefusal(decideWith(['find orders'], deep), 'refused field');
   allowedBy(['find * +key:$where'], deep, 'find * +key:$where');
 
   const stage = { aggregate: 1, pipeline: [{ $currentOp: { allUsers: false } }] };
   allowedBy(['aggregate +key:$currentOp'], stage, 'aggregate +key:$currentOp');
-  fixedRefusal(decideWith(['aggregate'], stage), 'forbidden stage');
-  assert.equal(decideWith(['aggregate'], stage).reason, 'the stage $currentOp is not allowed here: no rule of this target names it');
-  fixedRefusal(decideWith(['regex(aggregate)'], stage), 'forbidden stage');
+  fixedRefusal(decideWith(['aggregate'], stage), 'refused stage');
+  assert.equal(decideWith(['aggregate'], stage).reason, 'the stage $currentOp is refused here: no rule of this target names it');
+  fixedRefusal(decideWith(['regex(aggregate)'], stage), 'refused stage');
   // Both a key and a stage: each must be named.
   const both = { aggregate: 'orders', pipeline: [{ $changeStream: {} }, { $out: 'x' }] };
-  fixedRefusal(decideWith(['aggregate orders +key:$out'], both, W), 'forbidden stage');
+  fixedRefusal(decideWith(['aggregate orders +key:$out'], both, W), 'refused stage');
   allowedBy(['aggregate orders +key:$out +key:$changeStream'], both, 'aggregate orders +key:$out +key:$changeStream', W);
 });
 
@@ -255,7 +255,7 @@ test('the fields stay: a write needs writes, a join or a view needs joins, each 
   assert.equal(view.needs, 'set "joins": true on the target');
   fixedRefusal(decideWith(['Create *'], { Create: 'v', viewOn: 'users' }, W), 'view refused');
   // viewOn at any depth of a command outside the read list makes a view: it needs joins, whatever the command.
-  const viewText = 'the key viewOn makes a view that reads another collection than the one the rules see, and this target does not set "joins": true';
+  const viewText = 'the field viewOn makes a view that reads another collection than the one the rules see, and this target does not set "joins": true';
   for (const [allow, command] of [
     [['collMod *'], { collMod: 'v', viewOn: 'users', pipeline: [] }],
     [['applyOps'], { applyOps: [{ op: 'c', ns: 'shop.$cmd', o: { create: 'v', viewOn: 'users', pipeline: [] } }] }],
@@ -292,26 +292,26 @@ test('never wider: a closed thing that no rule names is refused as on the base c
   wild.push(wild.flat());
   const cases = [];
   for (const key of FORBIDDEN_KEYS) {
-    cases.push([{ find: 'orders', filter: { a: { b: { [key]: 1 } } } }, 'forbidden key']);
-    cases.push([{ explain: { aggregate: 'orders', pipeline: [{ $match: { [key]: 1 } }] } }, 'forbidden key']);
+    cases.push([{ find: 'orders', filter: { a: { b: { [key]: 1 } } } }, 'refused field']);
+    cases.push([{ explain: { aggregate: 'orders', pipeline: [{ $match: { [key]: 1 } }] } }, 'refused field']);
   }
-  for (const stage of FORBIDDEN_STAGES) cases.push([{ aggregate: 'orders', pipeline: [{ $facet: { a: [{ [stage]: {} }] } }] }, 'forbidden stage']);
+  for (const stage of FORBIDDEN_STAGES) cases.push([{ aggregate: 'orders', pipeline: [{ $facet: { a: [{ [stage]: {} }] } }] }, 'refused stage']);
   for (const name of [...NEVER_COMMANDS, 'replSetGetStatus', 'MapReduce', 'EVAL', 'replsetreconfig']) {
-    cases.push([{ [name]: 1 }, 'command never allowed'], [{ [name]: 'orders' }, 'command never allowed']);
+    cases.push([{ [name]: 1 }, 'command refused'], [{ [name]: 'orders' }, 'command refused']);
   }
-  cases.push([{ explain: { getMore: 1 } }, 'command never allowed'], [{ explain: { killCursors: 'orders' } }, 'command never allowed']);
+  cases.push([{ explain: { getMore: 1 } }, 'command refused'], [{ explain: { killCursors: 'orders' } }, 'command refused']);
   const unlisted = ['renameCollection', 'usersInfo', 'currentOp', 'dataSize', 'findandmodify', 'Insert', 'bulkWrite', 'profile'];
   const results = [];
   for (const writes of [false, true]) {
     const here = [...cases];
     for (const name of unlisted) {
-      here.push([{ [name]: 'orders' }, writes ? 'command not allowed' : 'not a read command']);
-      here.push([{ explain: { [name]: 1 } }, writes ? 'command not allowed' : 'not a read command']);
+      here.push([{ [name]: 'orders' }, writes ? 'command refused' : 'not a read command']);
+      here.push([{ explain: { [name]: 1 } }, writes ? 'command refused' : 'not a read command']);
     }
     if (!writes) for (const name of WRITE_COMMANDS) here.push([{ [name]: 'orders' }, 'not a read command']);
     for (const stage of JOIN_STAGES) here.push([{ aggregate: 'orders', pipeline: [{ [stage]: { from: 'users' } }] }, 'join stage']);
     if (writes) here.push([{ create: 'v', viewOn: 'users' }, 'view refused']);
-    here.push([{ find: 'orders', $db: 'admin' }, 'protocol key'], [{ aggregate: 'orders', pipeline: {} }, 'bad pipeline']);
+    here.push([{ find: 'orders', $db: 'admin' }, 'protocol field'], [{ aggregate: 'orders', pipeline: {} }, 'bad pipeline']);
     for (const allow of wild) {
       for (const [command, short] of here) {
         const decision = decideWith(allow, command, { writes });
@@ -364,10 +364,10 @@ test('the run judges again with the rule that allowed the command, and bounds a 
     env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command: inner },
   })).exitCode, 0);
   // A decision whose rule does not name the key, or a reviewed one, never runs it.
-  await assert.rejects(run({ allowed: true, rule: 'find orders', argv: ['aggregate', 'orders'] }, out), /the key \$out is not allowed here/);
-  await assert.rejects(run({ allowed: true, rule: 'review', argv: ['aggregate', 'orders'] }, out), /the key \$out is not allowed here/);
-  await assert.rejects(run({ allowed: true, rule: 'review', argv: ['getMore'] }, more), /the command getMore is not allowed here/);
-  await assert.rejects(run({ allowed: true, rule: 'aggregate orders +key:$out', argv: ['getMore'] }, more), /the command getMore is not allowed here/);
+  await assert.rejects(run({ allowed: true, rule: 'find orders', argv: ['aggregate', 'orders'] }, out), /the field \$out is refused here/);
+  await assert.rejects(run({ allowed: true, rule: 'review', argv: ['aggregate', 'orders'] }, out), /the field \$out is refused here/);
+  await assert.rejects(run({ allowed: true, rule: 'review', argv: ['getMore'] }, more), /the command getMore is refused here/);
+  await assert.rejects(run({ allowed: true, rule: 'aggregate orders +key:$out', argv: ['getMore'] }, more), /the command getMore is refused here/);
   assert.equal(lines().length, 4, 'a refused document never starts the client');
 });
 
@@ -384,7 +384,7 @@ test('the agent notes say what a rule can open, and no longer say never', () => 
   const notes = mongodb.agentSection(target(['find orders']));
   assert.ok(!/never allowed|whatever the rules/i.test(notes), notes);
   for (const text of [
-    '- Refused unless the rule that allows the command names them with an ending, such as `find orders +key:$where`: the keys `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$code` and `$scope` and the stages `$currentOp`, `$listSessions`, `$listLocalSessions` and `$changeStream` anywhere in the document. `$out` and `$merge` write to a collection and do not run on this target.',
+    '- Refused unless the rule that allows the command names them with an ending, such as `find orders +key:$where`: the fields `$where`, `$function`, `$accumulator`, `$out`, `$merge`, `$code` and `$scope` and the stages `$currentOp`, `$listSessions`, `$listLocalSessions` and `$changeStream` anywhere in the document. `$out` and `$merge` write to a collection and do not run on this target.',
     '- Writes are off: only the read and diagnostic commands (find, aggregate, count, distinct, the list and stats commands, ping, hello, explain) run on this target, when a rule allows them. The commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop) and every other command do not run on this target, also when a rule names them.',
     '`getMore` returns a batch of at most 100',
   ]) assert.ok(notes.includes(text), `${text}\n---\n${notes}`);

@@ -31,7 +31,7 @@ const DB_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,62}$/;
 // The time limit of the question at open (the version, and the TLS check); one that ends at it opens the target.
 const TLS_CHECK_MS = 5000;
 // The warning for a read-only target on a server that takes the read-only setting and writes all the same.
-export const NOT_HELD = 'this server does not hold read-only: use an account that may only read';
+export const NOT_HELD = sayText('rsnNotHeld');
 // What the clients print when TLS fails: libpq older than 16 reads PGSSLROOTCERT=system as a file name; psql, the
 // MariaDB client and the MySQL client each say the server does not support TLS; every check of a certificate names it.
 const OLD_LIBPQ = /root certificate file "system" does not exist/;
@@ -140,7 +140,7 @@ function checkCaFile(entry, tls, where) {
   return file;
 }
 
-const caFileError = (file) => `caFile ${file} is not a file that can be read`;
+const caFileError = (file) => sayText('rsnCaFile', { file });
 
 function isReadableFile(file) {
   try {
@@ -174,7 +174,7 @@ function bundleOf(target, bundle) {
 // entry, else the field "host" of the target.
 function checkedHost(target, forward) {
   if (target.uriEnv !== undefined) return `the host in ${target.uriEnv}`;
-  return forward === undefined ? 'the "host" of this target' : `the host in "to" of portforward ${forward}`;
+  return forward === undefined ? 'the "host" of this target' : sayText('rsnForwardHost', { name: forward });
 }
 
 // The way out of a certificate that did not verify, by what it was checked against: the CA in caFile, the bundle of
@@ -468,7 +468,7 @@ export function blockRuleWarnings(target, dialect) {
 // The line of the agent notes for a block list that is not empty, or none. The sqlite kind uses it too.
 export function blockedLine(target) {
   return Array.isArray(target.block) && target.block.length > 0
-    ? [`- Blocked statements: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`]
+    ? [`- Block rules: ${describeBlock(target.block)} (a statement that matches one is refused whatever is allowed, and is never sent to a reviewer)`]
     : [];
 }
 
@@ -699,7 +699,7 @@ export function sqlServiceKind(given) {
       };
     },
     downMessage() {
-      return 'the call service is not answering';
+      return sayText('callsNotAnswered');
     },
     backMessage: 'the call service is back',
     // The reader first, then the block list (blockedStatement), whose refusal is never reviewed. Then for each rule that

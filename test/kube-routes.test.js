@@ -184,7 +184,7 @@ const WEB = Object.freeze({
   ...ROUTE, namespace: 'web', service: 'web1', port: 80, forward: 'web-ui', expect: 'web1.web.svc:80',
 });
 const WEB2 = Object.freeze({ ...WEB, service: 'web2', forward: 'web2-ui', expect: 'web2.web.svc:80' });
-const FORBIDDEN = 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md';
+const FORBIDDEN = 'the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md';
 
 test('open asks each namespace of the cluster once: a route whose namespace has a problem gets it, the others open', async () => {
   const w = world({ places: [ROUTE, WEB, WEB2] });
@@ -302,7 +302,7 @@ test('socketFor: a cluster that opens its own ssh tunnel has the socket of that 
     places: () => [ROUTE],
   });
   assert.equal(forwards(false).socketFor('k8s-dev'), path.join(env.KSPROXY_STATE_DIR, 's', 'kfw-k8s-dev'));
-  assert.throws(() => forwards(true).socketFor('k8s-dev'), /^Error: socket path too long \(\d+ bytes, limit 83\)/);
+  assert.throws(() => forwards(true).socketFor('k8s-dev'), /^Error: the socket path is too long \(\d+ bytes, limit 83\)/);
 });
 
 test('connector: the address must be "to"; a stream needs a proxy that is open and well, else the cluster is down', async () => {

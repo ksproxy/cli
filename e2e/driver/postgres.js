@@ -97,7 +97,7 @@ export async function postgresScenario({ checks, agent }) {
     'psql is stopped at the limit: the line after the exit code says so, then the hint of postgres',
     cut.isError && cut.text.startsWith([
       'exit code: null',
-      '[stdout cut at 256 KiB: the rest was left out]',
+      '[stdout cut at 256 KiB: the rest is not shown]',
       'narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first',
       '--- stdout ---',
       '',

@@ -441,7 +441,7 @@ test('a socket path of a first server that is too long stops start before anythi
   w.env[STATE_KEY] = path.join(w.base, 'x'.repeat(75 - w.base.length - 1));
   const run = launch(w, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /socket path too long \(90 bytes, limit 83\)/);
+  assert.match(run.proc.stderr.text, /the socket path is too long \(90 bytes, limit 83\)/);
   assert.deepEqual(events(w), []);
 });
 
@@ -514,7 +514,7 @@ test('doctor: a stop during the first-server phase, and a socket path that is to
   long.env[STATE_KEY] = path.join(long.base, 'y'.repeat(70 - long.base.length - 1));
   const r = await doctorOf(long, ['--project', 'shop']);
   assert.equal(r.code, 1);
-  assert.match(r.out, /sockets +FAIL +socket path too long \(94 bytes, limit 83\)/);
+  assert.match(r.out, /sockets +FAIL +the socket path is too long \(94 bytes, limit 83\)/);
   assert.deepEqual(events(long), []);
 });
 
@@ -529,7 +529,7 @@ test('doctor checks the socket path that start will use for a first server', asy
   assert.equal(r.code, 1);
   const lines = r.out.split('\n').filter((line) => /sockets +FAIL/.test(line));
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /socket path too long \(88 bytes, limit 83\)/);
+  assert.match(lines[0], /the socket path is too long \(88 bytes, limit 83\)/);
   assert.ok(lines[0].includes(`/p/${name}/`));
   // Doctor goes on: the route itself is checked in its own folder.
   assert.match(r.out, /tvs +a +OK +PONG/);
@@ -545,8 +545,8 @@ test('doctor says each socket path message once for an ssh target and a tunnelle
   assert.equal(r.code, 1);
   const lines = r.out.split('\n').filter((line) => /sockets +FAIL/.test(line));
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /socket path too long \(84 bytes, limit 83\).*ssh-web1/);
-  assert.match(lines[1], /socket path too long \(88 bytes, limit 83\)/);
+  assert.match(lines[0], /the socket path is too long \(84 bytes, limit 83\).*ssh-web1/);
+  assert.match(lines[1], /the socket path is too long \(88 bytes, limit 83\)/);
   assert.equal(new Set(lines).size, 2);
 });
 
@@ -563,7 +563,7 @@ test('identityFile and options: the shared connection opens with them, a missing
   const run = launch(w, { all: true });
   await ready(run);
   try {
-    assert.deepEqual(said(w, 'target_skipped'), [`c identity file not found: ${gone}`]);
+    assert.deepEqual(said(w, 'target_skipped'), [`c identity file not found: "${gone}"`]);
     const session = JSON.parse(fs.readFileSync(path.join(w.sessionDir, 'session.json'), 'utf8'));
     assert.deepEqual(session.targets.map((t) => t.name), ['web1', 'a', 'b']);
     const opened = fs.readFileSync(w.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
@@ -588,5 +588,5 @@ test('identityFile and options: the shared connection opens with them, a missing
   const r = await doctorOf(w, ['--project', 'shop']);
   assert.equal(r.code, 1);
   assert.match(r.out, /tvs +a +OK +PONG$/m);
-  assert.ok(r.out.includes(`its first server failed: identity file not found: ${gone}`), r.out);
+  assert.ok(r.out.includes(`its first server failed: identity file not found: "${gone}"`), r.out);
 });

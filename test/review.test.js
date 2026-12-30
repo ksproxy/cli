@@ -66,8 +66,8 @@ test('askModel reports every failure as a problem without leaking the key', asyn
   const run = (fetchImpl) => askModel(reviewer, 'secret-key', review, subject, fetchImpl);
   const timeout = Object.assign(new Error('late'), { name: 'TimeoutError' });
   assert.deepEqual(await run(async () => { throw timeout; }), { ok: false, problem: 'reviewer timed out' });
-  assert.deepEqual(await run(async () => { throw new Error('secret-key refused'); }), { ok: false, problem: 'reviewer unreachable' });
-  assert.deepEqual(await run(async () => { throw null; }), { ok: false, problem: 'reviewer unreachable' });
+  assert.deepEqual(await run(async () => { throw new Error('secret-key refused'); }), { ok: false, problem: 'reviewer did not answer' });
+  assert.deepEqual(await run(async () => { throw null; }), { ok: false, problem: 'reviewer did not answer' });
   assert.deepEqual(await run(async () => new Response('no', { status: 401 })), { ok: false, problem: 'reviewer answered HTTP 401' });
   assert.deepEqual(await run(async () => new Response('not json')), { ok: false, problem: 'reviewer answer unreadable' });
   assert.deepEqual(await run(async () => new Response(null)), { ok: false, problem: 'reviewer answer unreadable' });
@@ -127,11 +127,11 @@ test('judge approves only an allow whose certainty is accepted', () => {
   assert.deepEqual(judge(answer('allow', 'sure'), ['sure']), { allowed: true, certainty: 'sure', reason: 'why' });
   assert.deepEqual(judge(answer('allow', 'likely'), ['sure', 'likely']), { allowed: true, certainty: 'likely', reason: 'why' });
   assert.deepEqual(judge(answer('allow', 'likely'), ['sure']), {
-    allowed: false, certainty: 'likely', reason: 'why', short: 'model only likely: why',
+    allowed: false, certainty: 'likely', reason: 'why', short: 'reviewer only likely: why',
   });
-  assert.equal(judge(answer('allow', 'unsure', ''), ['sure', 'likely']).short, 'model only unsure');
+  assert.equal(judge(answer('allow', 'unsure', ''), ['sure', 'likely']).short, 'reviewer only unsure');
   assert.equal(judge(answer('allow', 'unsure'), ['sure', 'likely', 'unsure']).allowed, false);
-  assert.equal(judge(answer('refuse', 'sure'), ['sure']).short, 'model refused: why');
+  assert.equal(judge(answer('refuse', 'sure'), ['sure']).short, 'reviewer refused: why');
   assert.deepEqual(judge({ ok: false, problem: 'reviewer timed out' }, ['sure']), {
     allowed: false, short: 'review failed: reviewer timed out',
   });

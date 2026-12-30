@@ -111,7 +111,7 @@ test('a doctor killed with SIGKILL leaves its short folder, its proxy and its ss
   assert.deepEqual(brief(withoutOldFields(proc.stdout.text)), [
     `-- inventory OK loaded "${path.join(w.env[CONFIG_KEY], 'inventory.json')}"`,
     '-- session OK no session is running',
-    `-- leftovers OK stopped 1 program that an earlier run left: fake-kubectl.js (pid ${left.proxyPid})`,
+    `-- leftovers OK stopped 1 program that an earlier session left: fake-kubectl.js (pid ${left.proxyPid})`,
     'kube lab OK server v1.31.2',
     '1 of 1 targets OK',
   ]);
@@ -129,7 +129,7 @@ test('the next doctor stops what a killed doctor of an older version left, with 
   fs.rmSync(path.join(w.root, 'started'), { recursive: true });
   const proc = fakeProcess();
   assert.equal(await main(['doctor', '--kube', 'lab'], w.env, { process: proc }), 0, proc.stdout.text);
-  assert.ok(brief(proc.stdout.text).includes('-- leftovers OK closed 1 proxy process(es) left by an earlier run'), proc.stdout.text);
+  assert.ok(brief(proc.stdout.text).includes('-- leftovers OK closed 1 proxy process left by an earlier session'), proc.stdout.text);
   await waitFor(() => !alive(left.proxyPid), 10000, 'the stale proxy to be gone');
 });
 
@@ -141,7 +141,7 @@ test('the next start stops what a killed doctor of an older version left, one wi
   const run = launch(w, { all: true });
   await ready(run);
   assert.ok(!run.proc.stderr.text.includes('can change the inventory'), run.proc.stderr.text);
-  assert.match(run.proc.stderr.text, /^closed 1 proxy process\(es\) left by an earlier run\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
+  assert.match(run.proc.stderr.text, /^closed 1 proxy process left by an earlier session\nKIND {2}STATUS +NAME +DESCRIPTION +ALLOWED\nssh +OPENING +web1 +web box\n/);
   await waitFor(() => !alive(left.proxyPid), 10000, 'the stale proxy to be gone');
   assert.equal(staleExits(w, left.tunnel), 1, 'the master of the tunnel is closed');
   assert.deepEqual(doctorFolders(w), []);

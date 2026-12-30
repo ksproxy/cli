@@ -185,7 +185,7 @@ test('the reader: one JSON object of at most 64 KiB and 20 levels, string keys w
     throwsShort(() => read(value), 'not an object', notObject);
   }
   throwsShort(() => read({ find: 'orders' }, { filter: {} }), 'unknown argument', 'unknown argument "filter": give target, command and timeout_seconds only');
-  throwsShort(() => read({}), 'empty command', 'the command document is empty: its first key names the command');
+  throwsShort(() => read({}), 'empty command', 'the command document is empty: its first field names the command');
   const big = { find: 'orders', filter: { note: 'x'.repeat(65536) } };
   throwsShort(() => read(big), 'command too large', 'the command is larger than 64 KiB');
   assert.ok(read({ find: 'orders', filter: { note: 'x'.repeat(65000) } }));
@@ -199,11 +199,11 @@ test('the reader: one JSON object of at most 64 KiB and 20 levels, string keys w
   const arrays = { aggregate: 'orders', pipeline: JSON.parse(`${'['.repeat(19)}1${']'.repeat(19)}`) };
   assert.ok(read(arrays));
   throwsShort(() => read({ ...arrays, pipeline: [arrays.pipeline] }), 'nested too deep');
-  throwsShort(() => read(JSON.parse('{"find": "orders", "filter": {"__proto__": {"x": 1}}}')), 'bad key', 'the key __proto__ is not accepted');
-  throwsShort(() => read(JSON.parse('{"__proto__": "orders"}')), 'bad key');
-  throwsShort(() => read({ find: 'orders', filter: { 'a\u0000b': 1 } }), 'bad key', 'a key holds a NUL character');
+  throwsShort(() => read(JSON.parse('{"find": "orders", "filter": {"__proto__": {"x": 1}}}')), 'bad field', 'the field __proto__ is refused');
+  throwsShort(() => read(JSON.parse('{"__proto__": "orders"}')), 'bad field');
+  throwsShort(() => read({ find: 'orders', filter: { 'a\u0000b': 1 } }), 'bad field', 'a field name holds a NUL character');
   for (const name of ['constructor', 'prototype']) {
-    throwsShort(() => read({ [name]: 'orders' }), 'bad command name', `the command name ${name} is not accepted`);
+    throwsShort(() => read({ [name]: 'orders' }), 'bad command name', `the command name ${name} is refused`);
   }
   for (const name of ['find orders', '$find', '_isSelf', '1find', 'f-ind', 'x'.repeat(65)]) {
     throwsShort(() => read({ [name]: 'orders' }), 'bad command name', 'the command name must be a letter followed by up to 63 letters, digits and _');
@@ -300,54 +300,54 @@ test('the fixed refusals hold against a rule of every form', () => {
     for (const allow of everything) refusedWith(steadyDecide(mongodb, target({ allow, writes }), { command }), short);
   };
   for (const key of FORBIDDEN_KEYS) {
-    refused({ find: 'orders', filter: { [key]: 'x' } }, 'forbidden key');
-    refused({ aggregate: 'orders', pipeline: [{ $match: { a: [{ b: { [key]: 1 } }] } }] }, 'forbidden key');
+    refused({ find: 'orders', filter: { [key]: 'x' } }, 'refused field');
+    refused({ aggregate: 'orders', pipeline: [{ $match: { a: [{ b: { [key]: 1 } }] } }] }, 'refused field');
   }
-  assert.equal(ask({ find: 'orders', filter: { $where: 'sleep(1)' } }).reason, 'the key $where is not allowed here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it');
+  assert.equal(ask({ find: 'orders', filter: { $where: 'sleep(1)' } }).reason, 'the field $where is refused here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it');
   assert.equal(ask({ find: 'orders', filter: { $Where: 1 } }).allowed, true, 'keys are compared exactly; MongoDB has no $Where');
-  for (const name of NEVER_COMMANDS) refused({ [name]: 1 }, 'command never allowed');
-  for (const name of ['replSetGetStatus', 'replSetStepDown', 'MapReduce', 'EVAL', 'ShutDown', 'replsetreconfig']) refused({ [name]: 1 }, 'command never allowed');
-  assert.equal(ask({ shutdown: 1 }).reason, 'the command shutdown is not allowed here: it needs "writes": true on the target, and no rule of this target names it');
-  assert.equal(ask({ shutdown: 1 }, { writes: true }).reason, 'the command shutdown is not allowed here: no rule of this target names it');
-  refused({ explain: { mapReduce: 'orders' } }, 'command never allowed');
-  refused({ explain: { find: 'orders', filter: { $function: {} } } }, 'forbidden key');
+  for (const name of NEVER_COMMANDS) refused({ [name]: 1 }, 'command refused');
+  for (const name of ['replSetGetStatus', 'replSetStepDown', 'MapReduce', 'EVAL', 'ShutDown', 'replsetreconfig']) refused({ [name]: 1 }, 'command refused');
+  assert.equal(ask({ shutdown: 1 }).reason, 'the command shutdown is refused here: it needs "writes": true on the target, and no rule of this target names it');
+  assert.equal(ask({ shutdown: 1 }, { writes: true }).reason, 'the command shutdown is refused here: no rule of this target names it');
+  refused({ explain: { mapReduce: 'orders' } }, 'command refused');
+  refused({ explain: { find: 'orders', filter: { $function: {} } } }, 'refused field');
   for (const name of ['insert', 'update', 'delete', 'findAndModify', 'create', 'drop', 'createIndexes']) {
     refused({ [name]: 'orders' }, 'not a read command', false);
   }
   assert.equal(ask({ insert: 'orders' }).reason, 'the command insert is not a read command, and this target does not allow writes');
   refused({ explain: { update: 'orders' } }, 'not a read command', false);
-  for (const stage of FORBIDDEN_STAGES) refused({ aggregate: 1, pipeline: [{ [stage]: {} }] }, 'forbidden stage');
-  assert.equal(ask({ aggregate: 1, pipeline: [{ $currentOp: {} }] }).reason, 'the stage $currentOp is not allowed here: no rule of this target names it');
-  refused({ explain: { aggregate: 'orders', pipeline: [{ $changeStream: {} }] } }, 'forbidden stage');
+  for (const stage of FORBIDDEN_STAGES) refused({ aggregate: 1, pipeline: [{ [stage]: {} }] }, 'refused stage');
+  assert.equal(ask({ aggregate: 1, pipeline: [{ $currentOp: {} }] }).reason, 'the stage $currentOp is refused here: no rule of this target names it');
+  refused({ explain: { aggregate: 'orders', pipeline: [{ $changeStream: {} }] } }, 'refused stage');
   refused({ aggregate: 'orders' }, 'bad pipeline');
   for (const pipeline of [null, {}, 'x']) refused({ aggregate: 'orders', pipeline }, 'bad pipeline');
   assert.equal(ask({ aggregate: 'orders' }).reason, 'aggregate needs a pipeline: a list of stages');
   for (const stage of [[], null, 'x', {}, { $match: {}, $limit: 1 }]) refused({ aggregate: 'orders', pipeline: [stage] }, 'bad pipeline');
-  assert.equal(ask({ aggregate: 'orders', pipeline: [{}] }).reason, 'each stage of the pipeline must be an object with exactly one key, the stage name');
+  assert.equal(ask({ aggregate: 'orders', pipeline: [{}] }).reason, 'each stage of the pipeline must be an object with exactly one field, the stage name');
   for (const inner of [1, 'find', null, [{ find: 'orders' }]]) refused({ explain: inner }, 'bad explain');
   assert.equal(ask({ explain: 'find' }).reason, 'explain must hold one command document, for example {"explain": {"find": "orders"}}');
   refused({ explain: { explain: { find: 'orders' } } }, 'bad explain');
-  assert.equal(ask({ explain: { explain: { find: 'orders' } } }).reason, 'explain may not hold another explain');
+  assert.equal(ask({ explain: { explain: { find: 'orders' } } }).reason, 'explain must not hold another explain');
   refused({ explain: {} }, 'empty command');
   refused({ explain: { 'find orders': 1 } }, 'bad command name');
   refused({ explain: { find: 'a b' } }, 'bad collection name');
-  refused({ find: 'orders', filter: JSON.parse('{"__proto__": 1}') }, 'bad key');
+  refused({ find: 'orders', filter: JSON.parse('{"__proto__": 1}') }, 'bad field');
 
   for (const name of ['usersInfo', 'currentOp', 'setClusterParameter', 'killAllSessionsByPattern', 'profile', 'fsyncUnlock', 'dropConnections',
     'setDefaultRWConcern', 'setUserWriteBlockMode', 'rotateCertificates', 'renameCollection', 'dataSize', 'bulkWrite', 'findandmodify', 'Insert']) {
-    refused({ [name]: 1 }, 'command not allowed');
+    refused({ [name]: 1 }, 'command refused');
   }
   assert.equal(steadyDecide(mongodb, target({ writes: true, allow: ['...'] }), { command: { currentOp: 1, ownOps: false } }).reason,
     'the command currentOp is neither a read command nor one of the commands that change data (insert, update, delete, findAndModify, createIndexes, dropIndexes, create, drop), and no rule of this target names it');
   refused({ dataSize: 'admin.system.users' }, 'not a read command', false);
-  refused({ explain: { renameCollection: 'shop.orders' } }, 'command not allowed');
+  refused({ explain: { renameCollection: 'shop.orders' } }, 'command refused');
 
   for (const stage of FORBIDDEN_STAGES) {
-    refused({ aggregate: 'orders', pipeline: [{ $facet: { a: [{ [stage]: {} }] } }] }, 'forbidden stage');
-    refused({ find: 'orders', filter: { x: [{ [stage]: 1 }] } }, 'forbidden stage');
+    refused({ aggregate: 'orders', pipeline: [{ $facet: { a: [{ [stage]: {} }] } }] }, 'refused stage');
+    refused({ find: 'orders', filter: { x: [{ [stage]: 1 }] } }, 'refused stage');
   }
-  refused({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'x', pipeline: [{ $currentOp: {} }] } }] }, 'forbidden stage');
-  refused({ aggregate: 'orders', pipeline: [{ $unionWith: { coll: 'x', pipeline: [{ $listLocalSessions: {} }] } }] }, 'forbidden stage');
+  refused({ aggregate: 'orders', pipeline: [{ $lookup: { from: 'x', pipeline: [{ $currentOp: {} }] } }] }, 'refused stage');
+  refused({ aggregate: 'orders', pipeline: [{ $unionWith: { coll: 'x', pipeline: [{ $listLocalSessions: {} }] } }] }, 'refused stage');
 
   for (const stage of JOIN_STAGES) {
     refused({ aggregate: 'orders', pipeline: [{ [stage]: { from: 'users', coll: 'users' } }] }, 'join stage');
@@ -358,10 +358,10 @@ test('the fixed refusals hold against a rule of every form', () => {
     'the stage $unionWith reads collections other than the one the rules see, and this target does not set "joins": true');
 
   for (const key of ['$db', '$readPreference', '$clusterTime', ...PROTOCOL_KEYS]) {
-    refused({ find: 'orders', [key]: 'admin' }, 'protocol key');
-    refused({ explain: { find: 'orders', [key]: 1 } }, 'protocol key');
+    refused({ find: 'orders', [key]: 'admin' }, 'protocol field');
+    refused({ explain: { find: 'orders', [key]: 1 } }, 'protocol field');
   }
-  assert.equal(ask({ find: 'orders', $db: 'admin' }).reason, 'the key $db is not allowed at the top of a command: the client sets the database, the session and the transaction');
+  assert.equal(ask({ find: 'orders', $db: 'admin' }).reason, 'the field $db is refused at the top of a command: the client sets the database, the session and the transaction');
   assert.equal(ask({ find: 'orders', filter: { $db: 1, lsid: 2 } }).allowed, true, 'only the top level is checked');
 });
 
@@ -411,7 +411,7 @@ test('the read list, writes and the never-allowed list as built', () => {
   assert.equal(steadyDecide(mongodb, writer, { command: { insert: 'customers', documents: [{ $lookup: 1 }] } }).short, 'join stage');
 
   const creator = target({ writes: true, allow: ['create *', 'explain create *'] });
-  const viewText = (key) => `the key ${key} of create makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`;
+  const viewText = (key) => `the field ${key} of create makes a view that reads another collection than the one the rules see, and this target does not set "joins": true`;
   for (const [command, key] of [
     [{ create: 'v', viewOn: 'secrets', pipeline: [] }, 'viewOn'],
     [{ create: 'v', viewOn: 'secrets' }, 'viewOn'],
@@ -575,17 +575,17 @@ test('the fixed script sends a read, and its killCursors, by the read preference
   const elsewhere = runScript({
     reply: { cursor: { firstBatch: [], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed: { cursorsKilled: [], cursorsNotFound: [5], ok: 1 },
   });
-  assert.equal(elsewhere.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+  assert.equal(elsewhere.err, 'more results exist: only the first batch is shown; the server closes the cursor by itself\n');
   assert.equal(JSON.parse(elsewhere.out).cursor.id, 0);
   for (const value of [undefined, '', '0', 'true']) {
     const { options } = runScript({ reply: { ok: 1 }, read: value });
     assert.deepEqual(JSON.parse(JSON.stringify(options)), [{ readPreference: 'primary' }], `MGO_READ ${value}: the primary, named`);
   }
-  // A close that fails, or a reply without cursorsKilled, keeps the reply: the cursor ends on the server by itself.
+  // A close that fails, or a reply without cursorsKilled, keeps the reply: the server closes the cursor by itself.
   for (const killed of [new Error('no server'), { ok: 1 }]) {
     const kept = runScript({ reply: { cursor: { firstBatch: [{ a: 1 }], id: 5, ns: 'shop.orders' }, ok: 1 }, read: '1', killed });
     assert.deepEqual([JSON.parse(kept.out).cursor.firstBatch, kept.quit], [[{ a: 1 }], []]);
-    assert.equal(kept.err, 'more results exist: only the first batch is shown; the cursor ends on the server by itself\n');
+    assert.equal(kept.err, 'more results exist: only the first batch is shown; the server closes the cursor by itself\n');
   }
 });
 
@@ -614,13 +614,13 @@ test('the session functions: opening line, secrets, open with the checks of the 
     assert.deepEqual(opened, { ok: false, error: bad });
   }
   assert.deepEqual(await mongodb.open(target(), { env: { ...env, KSPROXY_MONGOSH: '', PATH: '/nonexistent-ks' }, secrets: { [URI_VAR]: URI } }), {
-    ok: false, error: 'program mongosh was not found on PATH',
+    ok: false, error: 'program "mongosh" was not found on PATH',
   });
   assert.deepEqual(mongodb.record({ target: target({ description: 'd' }), program: fake }, { reviewed: true }), {
     kind: 'mongodb', name: 'orders', description: 'd', allow: ALLOW, database: 'shop', uriEnv: URI_VAR, writes: false, joins: false, program: fake, state: 'up', review: true,
   });
   assert.equal(mongodb.record({ target: target(), program: fake }, { reviewed: false }).review, undefined);
-  assert.equal(mongodb.downMessage(), 'the call service is not answering');
+  assert.equal(mongodb.downMessage(), 'the call service does not answer');
   assert.equal(mongodb.backMessage, 'the call service is back');
 
   const notes = mongodb.agentSection({ ...target({ description: 'orders db' }), review: true });
@@ -628,9 +628,9 @@ test('the session functions: opening line, secrets, open with the checks of the 
   for (const text of [
     'database `shop`', `Allowed commands: ${ALLOW.join('; ')}`, 'Extended JSON', '`find orders`', 'Writes are off',
     '`$where`', '`$currentOp`', 'at most 100 documents', 'more results exist',
-    'An open cursor is closed, or, when the close fails or another server of the set answers it, left to end on the server by itself',
+    'An open cursor is closed, or, when the close fails or another server of the set answers it, left for the server to close by itself',
     '- `$lookup`, `$graphLookup` and `$unionWith` are refused on this target, because they read collections other than the one the rules see. So is `create` with `viewOn` or `pipeline`, which makes a view over another collection.',
-    'a top-level key that starts with `$`, and `lsid`, `txnNumber`, `autocommit` and `startTransaction`, are refused',
+    'a top-level field that starts with `$`, and `lsid`, `txnNumber`, `autocommit` and `startTransaction`, are refused',
     'find, aggregate, count, distinct, listCollections, collStats and dbStats stop on the server just before the call\'s time limit, and so does the command inside explain',
   ]) assert.ok(notes.includes(text), text);
   const joining = mongodb.agentSection(target({ joins: true }));
@@ -764,7 +764,7 @@ test('perform: the argument array is byte-identical for every input, and everyth
   assert.ok(mongodb.hiddenForms(recorded, { [URI_VAR]: URI }).includes(PASSWORD_DECODED));
   await assert.rejects(mongodb.perform(recorded, { allowed: true, rule: 'review', argv: ['find', 'orders'] }, {
     env, secrets: { [URI_VAR]: URI }, timeoutMs: 30000, maxBytes: 262144, signal: new AbortController().signal, input: { command: { find: 'orders', filter: { $where: '1' } } },
-  }), /the key \$where is not allowed here/);
+  }), /the field \$where is refused here/);
   assert.equal(client.lines().length, inputs.length + 1, 'a refused document never starts the client');
 });
 
@@ -874,7 +874,7 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
   const check = (name, ...words) => cli(['check', 'mongo', name, ...words], world.env);
   assert.deepEqual(await check('orders', '{"find": "orders", "filter": {"a": 1}}'), { code: 0, stdout: 'ALLOWED by rule: find orders\n', stderr: '' });
   assert.equal((await check('orders', '{"find":', '"orders"}')).stdout, 'ALLOWED by rule: find orders\n');
-  assert.equal((await check('orders', '{"find": "orders", "filter": {"$where": "1"}}')).stdout, 'DENIED: the key $where is not allowed here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it\n');
+  assert.equal((await check('orders', '{"find": "orders", "filter": {"$where": "1"}}')).stdout, 'DENIED: the field $where is refused here: it runs JavaScript on the server or writes to a collection, and no rule of this target names it\n');
   assert.equal((await check('orders', '{"insert": "orders"}')).stdout, 'DENIED: the command insert is not a read command, and this target does not allow writes\n');
   assert.equal((await check('orders', 'find', 'orders')).stdout.startsWith('DENIED: command must be one JSON object'), true);
   assert.equal((await check('rev', '{"count": "orders"}')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
@@ -885,7 +885,7 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
     code: 1, stdout: 'DENIED: the command insert is not a read command, and this target does not allow writes\n', stderr: warning,
   });
   assert.deepEqual(await check('named', '{"aggregate": "orders", "pipeline": [{"$out": "logs-old"}]}'), {
-    code: 1, stdout: 'DENIED: the key $out writes to a collection, and this target does not allow writes\n', stderr: warning,
+    code: 1, stdout: 'DENIED: the field $out writes to a collection, and this target does not allow writes\n', stderr: warning,
   });
   assert.deepEqual(await check('writer', '{"aggregate": "orders", "pipeline": [{"$out": "logs-old"}]}'), {
     code: 0, stdout: 'ALLOWED by rule: aggregate orders +key:$out\n', stderr: '',
@@ -958,7 +958,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   world.client.mode('password');
   assert.equal((await call({ target: 'orders', command: { ping: 1 } })).text, 'exit code: 0\n--- stdout ---\nraw [hidden]\n--- stderr ---\ndecoded [hidden]');
   world.client.mode('sleep');
-  assert.equal((await call({ target: 'orders', command: { ping: 1 }, timeout_seconds: 1 })).text, 'timed out after 1s');
+  assert.equal((await call({ target: 'orders', command: { ping: 1 }, timeout_seconds: 1 })).text, 'timed out after 1 second');
   for (const line of world.client.lines()) {
     assert.equal(line.home, line.cwd);
     assert.equal(fs.existsSync(line.home), false, 'gone after an error and a timeout too');
@@ -968,7 +968,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
   world.client.mode('flood');
   const flood = await call({ target: 'orders', command: { ping: 1 } });
   assert.ok(flood.text.includes([
-    '[stdout cut at 256 KiB: the rest was left out]',
+    '[stdout cut at 256 KiB: the rest is not shown]',
     'narrow it: a filter, a projection and a limit; page with _id greater than the last one',
     '--- stdout ---',
   ].join('\n')));
@@ -979,15 +979,15 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
 
   const started = world.client.lines().length;
   const refused = [
-    [{ target: 'orders', command: { find: 'orders', filter: { $where: 'sleep(100)' } } }, 'forbidden key'],
-    [{ target: 'loose', command: { aggregate: 'orders', pipeline: [{ $out: 'x' }] } }, 'forbidden key'],
-    [{ target: 'loose', command: { mapReduce: 'orders' } }, 'command never allowed'],
+    [{ target: 'orders', command: { find: 'orders', filter: { $where: 'sleep(100)' } } }, 'refused field'],
+    [{ target: 'loose', command: { aggregate: 'orders', pipeline: [{ $out: 'x' }] } }, 'refused field'],
+    [{ target: 'loose', command: { mapReduce: 'orders' } }, 'command refused'],
     [{ target: 'loose', command: { insert: 'orders', documents: [] } }, 'not a read command'],
-    [{ target: 'loose', command: { aggregate: 1, pipeline: [{ $currentOp: {} }] } }, 'forbidden stage'],
+    [{ target: 'loose', command: { aggregate: 1, pipeline: [{ $currentOp: {} }] } }, 'refused stage'],
     [{ target: 'loose', command: { explain: { explain: { find: 'x' } } } }, 'bad explain'],
     [{ target: 'loose', command: { aggregate: 'orders', pipeline: [{ $unionWith: { coll: 'users' } }] } }, 'join stage'],
-    [{ target: 'loose', command: { find: 'orders', $db: 'admin' } }, 'protocol key'],
-    [{ target: 'loose', command: { aggregate: 'orders', pipeline: [{ $lookup: { from: 'x', pipeline: [{ $currentOp: {} }] } }] } }, 'forbidden stage'],
+    [{ target: 'loose', command: { find: 'orders', $db: 'admin' } }, 'protocol field'],
+    [{ target: 'loose', command: { aggregate: 'orders', pipeline: [{ $lookup: { from: 'x', pipeline: [{ $currentOp: {} }] } }] } }, 'refused stage'],
     [{ target: 'loose', command: [] }, 'not an object'],
     [{ target: 'loose', command: { find: 'orders' }, extra: 1 }, 'unknown argument'],
   ];
@@ -997,7 +997,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
     assert.match(reply.text, new RegExp(`^REFUSED \\(mongodb ${args.target}\\): `));
   }
   assert.equal(world.client.lines().length, started, 'no refused call starts the client');
-  assert.equal((await call({ target: 'nope', command: { ping: 1 } })).text, 'unknown mongodb target "nope". Open targets: orders, loose');
+  assert.equal((await call({ target: 'nope', command: { ping: 1 } })).text, 'unknown mongodb target: "nope"; open targets: orders, loose');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;
   assert.deepEqual(recorded.find((t) => t.name === 'loose'), {

@@ -12,6 +12,7 @@ test('hideRoute hides hosts, addresses, paths and the word after one that names 
     ['ssh: connect to host bastion1.example.com port 22: Connection refused', 'ssh: connect to <hidden> port 22: Connection refused'],
     ['ssh: Could not resolve hostname bastion1: Name or service not known', 'ssh: Could not resolve <hidden> Name or service not known'],
     ['identity file not found: /home/someone/.ssh/id_bastion', 'identity file not found: <hidden>'],
+    ['identity file not found: "/home/someone/.ssh/id_bastion"', 'identity file not found: <hidden>'],
     ['ssh tunnel: Permission denied (publickey) for opsuser@192.0.2.10', 'ssh tunnel: Permission denied (publickey) for <hidden>'],
     ['kex_exchange_identification: read: Connection reset by peer', 'kex_exchange_identification: read: Connection reset by <hidden>'],
     ["Warning: Permanently added 'bastion1' (ED25519) to the list of known hosts.", 'Warning: Permanently added <hidden> (ED25519) to the list of known hosts.'],

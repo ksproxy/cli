@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import { clip } from '../cli/text.js';
 import { KINDS, kindByKey } from '../kinds/index.js';
+import { sayText } from '../texts/say.js';
 
 const MAX_ANSWER_BYTES = 65536;
 const VERDICTS = ['allow', 'refuse'];
@@ -87,7 +88,7 @@ async function callModel(reviewer, key, review, subject, fetchImpl, signal) {
     if (!response.ok) return { ok: false, problem: `reviewer answered HTTP ${response.status}` };
     text = await readLimited(response.body);
   } catch (err) {
-    return err?.name === 'TimeoutError' ? TIMED_OUT : { ok: false, problem: 'reviewer unreachable' };
+    return err?.name === 'TimeoutError' ? TIMED_OUT : { ok: false, problem: sayText('rsnReviewerSilent') };
   }
   if (text === null) return { ok: false, problem: 'reviewer answer too large' };
   let body;
@@ -126,7 +127,7 @@ export function judge(result, accept) {
   if (verdict === 'allow' && APPROVING.includes(certainty) && accept.includes(certainty)) {
     return { allowed: true, certainty, reason };
   }
-  const why = verdict === 'allow' ? `model only ${certainty}` : 'model refused';
+  const why = verdict === 'allow' ? sayText('rsnReviewerOnly', { certainty }) : sayText('rsnReviewerRefused');
   return {
     allowed: false, certainty, reason, short: reason === '' ? why : `${why}: ${reason}`,
   };

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { Duplex } from 'node:stream';
+import { sayText } from '../../texts/say.js';
 
 // One stream to a port of a pod, through the kubectl proxy of the forwards on its socket file: the port-forward of the
 // API server as a WebSocket with the protocol v4.channel.k8s.io. Each message starts with its channel: 0 the data, 1
@@ -26,13 +27,12 @@ const CLOSE_GRACE_MS = 1000;
 
 export const REASONS = Object.freeze({
   proxyGone: 'the kubectl proxy of the forwards does not answer',
-  slow: 'the cluster did not answer in time',
   login: 'the login of the cluster was refused or failed',
-  forbidden: 'the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md',
+  forbidden: sayText('rsnClusterForbidden'),
   notFound: 'the service or the pod was not found',
   externalName: 'the service is of the type ExternalName, which has no pod',
   noSelector: 'the service has no selector, so no pod',
-  noPort: 'the service has no such port',
+  noPort: sayText('rsnNoServicePort'),
   noPod: 'the service has no ready pod',
   podNotRunning: 'the pod is not running',
   noNamedPort: 'the pod has no port of the name the service gives',
@@ -42,6 +42,16 @@ export const REASONS = Object.freeze({
   protocol: 'the cluster broke the stream protocol',
   answer: 'the cluster gave an answer that could not be read',
 });
+
+// The reason of a wait of ms that ended, which holds its length, so it is no constant of REASONS.
+export const slowReason = (ms) => sayText('rsnClusterSlow', { n: ms / 1000 });
+
+// Whether a reason is one of the fixed texts of this file: one of REASONS, or a slowReason.
+export function isFixedReason(reason) {
+  if (Object.values(REASONS).includes(reason)) return true;
+  const ms = Number(/[0-9.]+/.exec(reason)?.[0]) * 1000;
+  return ms > 0 && reason === slowReason(ms);
+}
 
 // A failure with one of the fixed reasons.
 const failure = (reason) => Object.assign(new Error(reason), { fixed: true });
@@ -86,7 +96,7 @@ export function apiGet(socket, path, ms = STREAM_OPEN_MS, signal = undefined) {
         parts.push(chunk);
       });
       res.on('close', () => {
-        if (!res.complete) reject(failure(late.aborted ? REASONS.slow : REASONS.proxyGone));
+        if (!res.complete) reject(failure(late.aborted ? slowReason(ms) : REASONS.proxyGone));
       });
       res.on('end', () => {
         const reason = statusReason(res.statusCode);
@@ -101,7 +111,7 @@ export function apiGet(socket, path, ms = STREAM_OPEN_MS, signal = undefined) {
         }
       });
     });
-    req.on('error', (err) => reject(failure(late.aborted ? REASONS.slow : reasonOf(err))));
+    req.on('error', (err) => reject(failure(late.aborted ? slowReason(ms) : reasonOf(err))));
     req.end();
   });
 }
@@ -429,7 +439,7 @@ export function podStream(socket, place, { openMs = STREAM_OPEN_MS, find = findP
   };
 
   const begin = async () => {
-    const timer = setTimeout(() => fail(REASONS.slow), openMs);
+    const timer = setTimeout(() => fail(slowReason(openMs)), openMs);
     let head;
     try {
       const found = await find(socket, place, openMs, aborter.signal);

@@ -32,7 +32,7 @@ test('ksproxy secrets leaves the name of a secret bare, and quotes a path of the
   const one = { remove: async () => ({ removed: true }) };
   assert.deepEqual(await secrets(['forget', 'API_KEY'], one), { code: 0, out: ['forgot API_KEY'], err: [] });
   const damaged = { list: async () => ({ items: [], damaged: ['ab12'] }) };
-  assert.deepEqual(await secrets([], damaged), { code: 1, out: ['nothing is remembered'], err: ['a damaged entry: "vault/ab12"'] });
+  assert.deepEqual(await secrets([], damaged), { code: 1, out: ['nothing is remembered'], err: ['a damaged file of the store: "vault/ab12"'] });
 });
 
 test('a remembered login and a file that could not be read say so', async () => {

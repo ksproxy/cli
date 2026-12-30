@@ -302,7 +302,7 @@ test('a port that is taken, a second expose, and a log that cannot be written', 
   await new Promise((resolve) => { taken.listen(w.port, '127.0.0.1', resolve); });
   const failed = await refusedRun(w, ['expose', 'staging', '--listen', `127.0.0.1:${w.port}`]);
   assert.equal(failed.code, 1);
-  assert.match(failed.err, /^\[listen\] cannot listen: .*EADDRINUSE/);
+  assert.match(failed.err, /^\[listen\] could not listen: .*EADDRINUSE/);
 
   [w.port] = await freePorts(1);
   fs.mkdirSync(logOf(w, 'staging'), { recursive: true });
@@ -376,7 +376,7 @@ test('TLS: https, and the key file of expose refused to every local target while
   assert.equal(await call(w.port, served.token, 'local_exec', cat, { tls }), refused);
   assert.equal(await local(), refused);
   assert.deepEqual(entriesOf(w, null).filter((e) => e.event === 'call').slice(-2).map((e) => [e.decision, e.short, e.from !== undefined]), [
-    ['refused', 'folder not allowed', true], ['refused', 'folder not allowed', false],
+    ['refused', 'folder refused', true], ['refused', 'folder refused', false],
   ]);
   // listen.json names the file; status, the web page and the answers do not.
   assert.equal(JSON.parse(fs.readFileSync(listenPath(w.env), 'utf8')).keyFile, key);
@@ -463,9 +463,9 @@ test('each check before it listens: the first failure is printed, exit 1, and th
     assert.equal(out, '');
   };
   const listen = ['--listen', at];
-  await check([...listen, '--listen', '192.0.2.10:7443'], '--listen: 192.0.2.10 is not a loopback or private address of this machine');
-  await check([...listen, '--tls-cert', `${cert}x`, '--tls-key', cert], `--tls-cert: cannot read "${cert}x"`);
-  await check([...listen, '--tls-cert', cert, '--tls-key', `${cert}y`], `--tls-key: cannot read "${cert}y"`);
+  await check([...listen, '--listen', '192.0.2.10:7443'], '--listen: "192.0.2.10" is not a loopback or private address of this machine');
+  await check([...listen, '--tls-cert', `${cert}x`, '--tls-key', cert], `--tls-cert: could not read "${cert}x"`);
+  await check([...listen, '--tls-cert', cert, '--tls-key', `${cert}y`], `--tls-key: could not read "${cert}y"`);
   await check([...listen, '--tls-cert', cert, '--tls-key', cert], /^--tls-cert and --tls-key cannot be used together: .*\n$/);
   // Another live listener: refused also with --new-token, so its token stays as it is.
   fs.writeFileSync(listenPath(w.env), JSON.stringify({ version: 1, pid: process.ppid }));
@@ -475,7 +475,7 @@ test('each check before it listens: the first failure is printed, exit 1, and th
   fs.rmSync(listenPath(w.env));
   assert.equal(fs.readFileSync(tokenPath(w.env), 'utf8'), tokenText);
   fs.writeFileSync(tokenPath(w.env), 'not a token file');
-  await check(listen, `cannot read "${tokenPath(w.env)}"; run expose with --new-token to replace it`);
+  await check(listen, `could not read "${tokenPath(w.env)}"; run expose with --new-token to replace it`);
   const piped = () => Object.assign(fakeProcess(), { exit: () => {} });
   await check([...listen, '--new-token'], 'a new token is shown only on a terminal; run this expose once with its output on a terminal', piped());
   // An unreadable token is replaced with --new-token.
@@ -491,7 +491,7 @@ test('a token that cannot be made once it listens: the listener is closed again,
   const proc = ttyProcess();
   assert.equal(await main(['expose', 'staging', '--listen', `127.0.0.1:${w.port}`, '--new-token'], w.env, { process: proc }), 1);
   assert.match(proc.stdout.text, /^\[listen\] listening on /);
-  assert.match(proc.stderr.text, /^\[listen\] cannot listen: /);
+  assert.match(proc.stderr.text, /^\[listen\] could not listen: /);
   assert.equal(fs.existsSync(listenPath(w.env)), false);
   assert.equal(listenerTotal(proc), 0);
   assert.equal(entriesExist(w, 'staging'), false, 'no row says that anything was exposed');
@@ -536,7 +536,7 @@ test('expose: the flags of start that are not enough, or that do not go together
     [['--all-projects', '--all-projects'], '--all-projects given twice'],
     [['--project', 'staging', '--project=staging'], '--project given twice'],
     [['--project', 'staging,staging', '--all'], '--project names "staging" twice'],
-    [['--project', 'Shop', '--all'], '--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit'],
+    [['--project', 'Shop', '--all'], '--project: a project name must be 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit'],
     [['--all', '--project='], '--project needs a project name'],
   ];
   for (const [args, line] of usage) assert.deepEqual(await refusal(w, args), [2, line, true], args.join(' '));

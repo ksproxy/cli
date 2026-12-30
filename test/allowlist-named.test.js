@@ -615,7 +615,7 @@ test('decideNamed step 4: a regex rule that runs out of time is noted as decide 
   const refused = decideNamed(SLOW_ARGS, ['put', SLOW], () => null);
   assert.equal(refused.short, 'regex rule too slow');
   assert.equal(refused.unmatched, true);
-  assert.ok(refused.reason.endsWith(`The rule ${SLOW} took longer than 100 ms on this command, so it was treated as not matching`), refused.reason);
+  assert.ok(refused.reason.endsWith(`The rule "${SLOW}" timed out after 100 milliseconds on this command, so it was treated as not matching`), refused.reason);
   assert.deepEqual(decideNamed(SLOW_ARGS, [SLOW, 'get ...'], () => null), { allowed: true, rule: 'get ...' });
   assert.throws(() => decideNamed(SLOW_ARGS, [SLOW, 'get ...'], () => { throw new Error('boom'); }), /boom/);
 });
@@ -732,20 +732,20 @@ test('splitCommand and plainWordsRefusal give what tokenizeSshCommand gives when
 });
 
 test('splitCommand refuses a control character before the plain check, which tokenizeSshCommand finds later', () => {
-  assert.equal(viaTokenizer('a; \n').short, 'character ";" not allowed');
-  assert.equal(viaSplit('a; \n').short, 'character U+000A not allowed');
+  assert.equal(viaTokenizer('a; \n').short, 'character ";" refused');
+  assert.equal(viaSplit('a; \n').short, 'character U+000A refused');
   assert.equal(viaSplit('a; \n', [true]).reason, viaTokenizer('\n').reason);
   assert.deepEqual(viaSplit('GET "a\tb"', [false, true, true]), ['GET', '"a', 'b"'], 'a tab is a separator');
 });
 
 test('plainWordsRefusal lets a named word through and checks the others in order', () => {
-  const dash = { reason: 'command may not start with "-"', short: 'starts with "-"' };
+  const dash = { reason: 'command must not start with "-"', short: 'starts with "-"' };
   assert.equal(plainWordsRefusal(['GET', 'a;b'], [false, true]), null);
   assert.equal(plainWordsRefusal(['-x', 'b'], [true]), null);
   assert.deepEqual(plainWordsRefusal(['-x', 'b'], [false, true]), dash);
   assert.deepEqual(plainWordsRefusal(['-x', 'b'], []), dash);
-  assert.equal(plainWordsRefusal(['a;', 'b;c'], [true, false]).short, 'character ";" not allowed');
-  assert.equal(plainWordsRefusal(['-x', 'a"'], []).short, 'character """ not allowed', 'the characters before the dash');
+  assert.equal(plainWordsRefusal(['a;', 'b;c'], [true, false]).short, 'character ";" refused');
+  assert.equal(plainWordsRefusal(['-x', 'a"'], []).short, 'character """ refused', 'the characters before the dash');
   assert.equal(plainWordsRefusal(['a"b;'], []).reason, viaTokenizer('a"b;').reason);
   assert.equal(plainWordsRefusal([], []), null);
   assert.deepEqual(splitCommand('GET $x "a\'b" -- ;'), ['GET', '$x', '"a\'b"', '--', ';']);
@@ -829,9 +829,9 @@ test('decide: the refusal names the time guard of the naming when it ran out, an
   assert.equal(decided.short, 'regex rule too slow');
   // The command kind itself lets -w1 and -w2 pass because the pattern writes them whole, as on main.
   assert.equal(withLateClock([1000], () => commandKind.decide({ args: [], allow: [rule] }, 'r -w1 -w2'))[0].allowed, true);
-  assert.equal(decided.reason, `not on the allowlist for this target. Allowed: ${rule}. The naming of the words of this decision took longer than 1000 ms, so the rule ${rule} named nothing`);
+  assert.equal(decided.reason, `not on the allowlist for this target. Allowed: ${rule}. The naming of the words of this decision timed out after 1000 milliseconds, so the rule "${rule}" named nothing`);
   const slow = decide(SLOW_ARGS, [SLOW]);
-  assert.equal(slow.reason, `not on the allowlist for this target. Allowed: ${SLOW}. The rule ${SLOW} took longer than 100 ms on this command, so it was treated as not matching`);
+  assert.equal(slow.reason, `not on the allowlist for this target. Allowed: ${SLOW}. The rule "${SLOW}" timed out after 100 milliseconds on this command, so it was treated as not matching`);
 });
 
 test('decideNamed: a rule that matched but was too long to name its words is said so when no rule matched in the end', () => {

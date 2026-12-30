@@ -277,7 +277,7 @@ test('a state folder path that is too long is reported before anything opens', a
   const env = { ...world.env, KSPROXY_STATE_DIR: path.join(world.base, 'x'.repeat(110)) };
   const proc = fakeProcess();
   assert.equal(await start({ all: true }, env, { process: proc }), 1);
-  assert.match(proc.stderr.text, /socket path too long/);
+  assert.match(proc.stderr.text, /the socket path is too long/);
   assert.ok(!/OPENING/.test(proc.stderr.text));
 });
 
@@ -614,11 +614,11 @@ test('health checks report a lost and a recovered connection for ssh and for a c
   };
   await step('web1', 'down', /ssh {3}web1 +DOWN +connection lost/);
   await step('web1', 'up', /ssh {3}web1 +UP +connection is back/);
-  await step('lab', 'down', /kube {2}lab +DOWN +proxy is not answering/);
+  await step('lab', 'down', /kube {2}lab +DOWN +the proxy does not answer/);
   await step('lab', 'up', /kube {2}lab +UP +connection is back/);
-  await step('lab', 'auth', /kube {2}lab +DOWN +token rejected by the cluster/);
+  await step('lab', 'auth', /kube {2}lab +DOWN +the cluster refused the token/);
   await step('lab', 'up', /kube {2}lab +UP +connection is back/);
-  await step('lab', 'fail', /kube {2}lab +DOWN +cluster did not answer, see kube-lab\.log/);
+  await step('lab', 'fail', /kube {2}lab +DOWN +the cluster does not answer; see "kube-lab\.log"/);
   assert.equal(await stopWith(run), 0);
 });
 

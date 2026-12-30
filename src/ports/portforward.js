@@ -450,7 +450,7 @@ export function newClusterFiles(inventory) {
 // The warnings of ksproxy check about the section: each entry without localPort that no target uses.
 export function forwardWarnings(inventory) {
   return kept(inventory, 'forwardWarnings').list.filter((f) => f.localPort === null && f.usedBy.length === 0)
-    .map((f) => `${SECTION_KEY}.${f.kind} "${f.name}": no target uses it and it has no localPort, so it does nothing`);
+    .map((f) => sayText('rsnForwardIdle', { section: SECTION_KEY, kind: f.kind, name: f.name }));
 }
 
 // A text about the route of a port forward, such as what ssh said when its connection failed, as it may be shown: the
@@ -464,7 +464,7 @@ const HIDDEN = '<hidden>';
 const SHOWN = [
   /^[([{<"']*[A-Za-z0-9](?:[-_A-Za-z0-9]{0,62}[A-Za-z0-9])?[)\]}>.,;:!?"']*$/,
   /^docs\/(kinds\/)?[A-Z0-9a-z-]+\.md[.,;:]?$/,
-  /^fwd-[A-Za-z0-9_-]+\.log[.,;:]?$/,
+  /^"?fwd-[A-Za-z0-9_-]+\.log"?[.,;:]?$/,
   /^\|$/,
 ];
 const NAMING = /^(to|host|hostname|server|for|at|by|via|from|lookup|address|added|resolve)$/i;

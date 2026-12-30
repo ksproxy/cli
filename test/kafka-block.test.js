@@ -42,7 +42,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.equal(err.message, message);
   return true;
 });
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, {
     allowed: false, blocked: true, reason, short: 'blocked',
@@ -97,7 +97,7 @@ test('the block list comes after the shape checks of the words and before every 
   const every = { block: ['...', '* ...', 'regex(.*)', 'regex()'] };
   assert.equal(decide('', every).short, 'empty command');
   assert.equal(decide('   ', every).short, 'empty command');
-  assert.equal(decide('topics\u0001--list', every).short, 'character U+0001 not allowed');
+  assert.equal(decide('topics\u0001--list', every).short, 'character U+0001 refused');
   assert.equal(decide(`topics ${'a'.repeat(5000)}`, every).short, 'command too long');
   // Every other refusal is replaced by the block text when a block rule matches.
   const cases = [
@@ -137,12 +137,12 @@ test('a block rule sees the words as an allow rule does: the client name is the 
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = decideOnce(`topics ${'a'.repeat(30)}`, { block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide('topics --list', { block: [SLOW] }).allowed, true);
   const long = `topics ${'a'.repeat(1100)}`;
   const text = decide(long, { block: ['regex(nosuch .*)'] });
   assert.equal(text.blocked, true);
-  assert.equal(text.reason, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(nosuch .*) counts as matching');
+  assert.equal(text.reason, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(nosuch .*)" counts as matching');
   // A word rule is not affected by the length.
   assert.deepEqual(decide(long, { block: ['nosuch ...'] }), decide(long));
 });
@@ -167,12 +167,12 @@ const HEAD_KAFKA = {
     ["topics --zookeeper zk1:2181 --list", "R fixed option refused"],
     ["topics --describe --topic /etc/passwd", "A topics --describe --topic * | topics --describe --topic /etc/passwd"],
     ["topics --describe --topic @file", "R path refused"],
-    ["topics --list|x", "R character \"|\" not allowed"],
+    ["topics --list|x", "R character \"|\" refused"],
     ["Topics --list", "R unknown kafka command"],
     ["dump-log x", "R unknown kafka command"],
     ["--help", "R starts with \"-\""],
     ["", "R empty command"],
-    ["topics\u0001--list", "R character U+0001 not allowed"],
+    ["topics\u0001--list", "R character U+0001 refused"],
     ["topics   --list", "A topics --list | topics --list"],
     ["topics\t--list", "A topics --list | topics --list"],
     ["run-class foo", "R unknown kafka command"],
@@ -198,12 +198,12 @@ const HEAD_KAFKA = {
     ["topics --zookeeper zk1:2181 --list", "R fixed option refused"],
     ["topics --describe --topic /etc/passwd", "R not on allowlist unmatched"],
     ["topics --describe --topic @file", "R path refused"],
-    ["topics --list|x", "R character \"|\" not allowed"],
+    ["topics --list|x", "R character \"|\" refused"],
     ["Topics --list", "R unknown kafka command"],
     ["dump-log x", "R unknown kafka command"],
     ["--help", "R starts with \"-\""],
     ["", "R empty command"],
-    ["topics\u0001--list", "R character U+0001 not allowed"],
+    ["topics\u0001--list", "R character U+0001 refused"],
     ["topics   --list", "A topics --list | topics --list"],
     ["topics\t--list", "A topics --list | topics --list"],
     ["run-class foo", "R unknown kafka command"],
@@ -229,12 +229,12 @@ const HEAD_KAFKA = {
     ["topics --zookeeper zk1:2181 --list", "R fixed option refused"],
     ["topics --describe --topic /etc/passwd", "R allowlist is empty unmatched"],
     ["topics --describe --topic @file", "R path refused"],
-    ["topics --list|x", "R character \"|\" not allowed"],
+    ["topics --list|x", "R character \"|\" refused"],
     ["Topics --list", "R unknown kafka command"],
     ["dump-log x", "R unknown kafka command"],
     ["--help", "R starts with \"-\""],
     ["", "R empty command"],
-    ["topics\u0001--list", "R character U+0001 not allowed"],
+    ["topics\u0001--list", "R character U+0001 refused"],
     ["topics   --list", "R allowlist is empty unmatched"],
     ["topics\t--list", "R allowlist is empty unmatched"],
     ["run-class foo", "R unknown kafka command"],
@@ -260,12 +260,12 @@ const HEAD_KAFKA = {
     ["topics --zookeeper zk1:2181 --list", "R fixed option refused"],
     ["topics --describe --topic /etc/passwd", "R not on allowlist unmatched"],
     ["topics --describe --topic @file", "R path refused"],
-    ["topics --list|x", "R character \"|\" not allowed"],
+    ["topics --list|x", "R character \"|\" refused"],
     ["Topics --list", "R unknown kafka command"],
     ["dump-log x", "R unknown kafka command"],
     ["--help", "R starts with \"-\""],
     ["", "R empty command"],
-    ["topics\u0001--list", "R character U+0001 not allowed"],
+    ["topics\u0001--list", "R character U+0001 refused"],
     ["topics   --list", "R not on allowlist unmatched"],
     ["topics\t--list", "R not on allowlist unmatched"],
     ["run-class foo", "R unknown kafka command"],
@@ -313,10 +313,10 @@ test('only narrower (b): with block a command is refused with the block text, or
           refused += 1;
           assert.equal(withBlock.allowed, false);
           assert.equal(withBlock.short, 'blocked');
-          assert.match(withBlock.reason, /^blocked for this target by the rule block\[\d\]: /);
+          assert.match(withBlock.reason, /^refused for this target by the rule block\[\d\]: /);
           assert.deepEqual(Object.keys(withBlock), ['allowed', 'blocked', 'reason', 'short']);
           // A command whose words could not be read was refused with its own text before.
-          assert.ok(!['empty command', 'character U+0001 not allowed'].includes(without.short), command);
+          assert.ok(!['empty command', 'character U+0001 refused'].includes(without.short), command);
         } else {
           same += 1;
           assert.deepEqual(withBlock, without, `${name} ${JSON.stringify(block)}: ${command}`);
@@ -486,7 +486,7 @@ test('the warning of a block rule with a control character in a word: it never m
   assert.deepEqual(warn('topics --list', 'topics \u001b[0m ...', 'regex(.*\u0001.*)'), [text(1)]);
   // A line break only cuts the rule, as it does for allow.
   assert.deepEqual(warn('topics\n--list'), []);
-  assert.equal(decide('topics \u0001a', { block: ['topics \u0001a'] }).short, 'character U+0001 not allowed');
+  assert.equal(decide('topics \u0001a', { block: ['topics \u0001a'] }).short, 'character U+0001 refused');
 });
 
 test('the warnings: a slow or never matching block rule first, then the old warnings, then an allow rule that a block rule makes dead', () => {
@@ -541,16 +541,16 @@ test('the agent notes: one line after the allowed line for a target with a block
     kind: 'kafka', name: 'kafka-prod', description: '', bootstrap: 'broker1.example.com:9093', clientConfig: null, writes: false, binDir: null, programs, state: 'up', allow: ['topics --list'], ...extra,
   });
   const plain = kafkaKind.agentSection(session({}));
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(kafkaKind.agentSection(session({ block: [] })), plain);
   assert.equal(kafkaKind.agentSection(session({ block: undefined })), plain);
   const lines = kafkaKind.agentSection(session({ block: ['topics --delete ...', 'regex(.*orders.*)'] })).split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: topics --delete ...; regex(.*orders.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: topics --delete ...; regex(.*orders.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
   const reviewed = kafkaKind.agentSection(session({ review: true, block: ['topics ...'] })).split('\n');
-  assert.equal(reviewed[reviewed.findIndex((line) => line.startsWith('- Allowed commands: ')) + 1], '- Blocked commands: topics ... (refused whatever is allowed, and never sent to a reviewer)');
-  assert.ok(agentMdText({ targets: [session({ block: ['topics ...'] })] }).includes('- Blocked commands: topics ...'));
+  assert.equal(reviewed[reviewed.findIndex((line) => line.startsWith('- Allowed commands: ')) + 1], '- Block rules: topics ... (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.ok(agentMdText({ targets: [session({ block: ['topics ...'] })] }).includes('- Block rules: topics ...'));
 });
 
 test('the record carries block only when it is not empty, and the session target decides with it', () => {
@@ -602,7 +602,7 @@ test('kafka_exec: a blocked call is refused and no client runs, also with review
   for (const [name, command] of [['fenced', 'topics --describe --topic orders'], ['reviewed', 'topics --list']]) {
     const r = await ask(name, command);
     assert.equal(r.isError, true, r.text);
-    assert.match(r.text, /blocked for this target by the rule block\[0\]: topics --(describe \.\.\.|list)/);
+    assert.match(r.text, /refused for this target by the rule block\[0\]: topics --(describe \.\.\.|list)/);
   }
   assert.equal(count(), 0);
   assert.equal(asked, 0);

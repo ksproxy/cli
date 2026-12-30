@@ -97,7 +97,7 @@ test('http: a name of auth.headerName that changes the method, the path or the h
   assert.match(headerNameProblem('Host'), /^must be letters/);
   assert.match(headerNameProblem(5), /^must be letters/);
   assert.match(headerNameProblem('x y'), /^must be letters/);
-  const warned = 'auth.headerName: this header name is read by ksproxy, the server or a proxy for another purpose than a login; it may not do what you expect';
+  const warned = 'auth.headerName: this header name is read by ksproxy, the server or a proxy for another purpose than a login; it might not work as you expect';
   for (const name of ['Keep-Alive', 'TE', 'Upgrade', 'Expect', 'Proxy-Foo', 'Accept-Encoding', 'Content-Encoding', 'Range', 'Cookie2', 'Set-Cookie',
     'Origin', 'Referer', 'Forwarded', 'Via', 'X-Real-IP', 'X-Forwarded-For', 'Sec-Fetch-Mode']) {
     assert.equal(headerNameProblem(name), null, name);

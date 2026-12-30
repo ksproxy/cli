@@ -188,7 +188,7 @@ test('a refusal names the target, gives the long reason to the agent and is audi
   const before = calls().length;
   const r = await local('cat /etc/hosts');
   assert.equal(r.isError, true);
-  assert.equal(r.text, 'REFUSED (local infra): the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally');
+  assert.equal(r.text, 'REFUSED (local infra): the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally');
   const outside = await local('rm a.txt');
   assert.ok(outside.text.startsWith('REFUSED (local infra): not on the allowlist for this target. Allowed: ./probe.js ...; ./slow.js;'), outside.text);
   const [a, b] = calls().slice(before);
@@ -198,7 +198,7 @@ test('a refusal names the target, gives the long reason to the agent and is audi
   assert.equal(a.command, 'cat /etc/hosts');
   assert.equal(a.decision, 'refused');
   assert.equal(a.short, 'not a plain argument');
-  assert.equal(a.reason, 'the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally');
+  assert.equal(a.reason, 'the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally');
   assert.equal(b.short, 'not on allowlist');
 });
 
@@ -208,7 +208,7 @@ test('ksproxy files are refused with their own reason and never run', async () =
   try {
     const r = await local('cat stlink/session/session.json');
     assert.equal(r.isError, true);
-    assert.equal(r.text, 'REFUSED (local infra): ksproxy\'s own files are off limits');
+    assert.equal(r.text, 'REFUSED (local infra): ksproxy\'s own files are refused');
     assert.equal(calls().slice(before)[0].short, 'ksproxy files');
   } finally {
     fs.rmSync(path.join(cwd, 'stlink'));
@@ -244,7 +244,7 @@ test('a non-zero exit is an error result with stderr', async () => {
 test('a command that runs out of time is reported and stopped', async () => {
   const r = await local('./slow.js', { timeout_seconds: 1 });
   assert.equal(r.isError, true);
-  assert.ok(r.text.startsWith('timed out after 1s'), r.text);
+  assert.ok(r.text.startsWith('timed out after 1 second'), r.text);
   assert.equal(calls().at(-1).timedOut, true);
 });
 
@@ -271,11 +271,11 @@ test('a working folder that is gone makes the program fail to start, and the sta
 test('unknown target, the name of another kind, and bad arguments', async () => {
   const unknown = await callTool('local_exec', { target: 'nope', command: 'ls' }, env);
   assert.equal(unknown.isError, true);
-  assert.equal(unknown.text, 'unknown local target "nope". Open targets: infra');
+  assert.equal(unknown.text, 'unknown local target: "nope"; open targets: infra');
   const wrongKind = await callTool('local_exec', { target: 'web1', command: 'ls' }, env);
-  assert.equal(wrongKind.text, 'unknown local target "web1". Open targets: infra');
+  assert.equal(wrongKind.text, 'unknown local target: "web1"; open targets: infra');
   const ssh = await callTool('ssh_exec', { server: 'infra', command: 'uptime' }, env);
-  assert.ok(ssh.text.startsWith('unknown ssh server "infra"'), ssh.text);
+  assert.ok(ssh.text.startsWith('unknown ssh server: "infra"'), ssh.text);
 
   const before = calls().length;
   const cases = [
@@ -302,7 +302,7 @@ test('a local call with no live session gets the usual answer', async () => {
   const dir = fs.mkdtempSync(path.join(base, 'empty-'));
   const r = await local('ls', {}, { ...env, KSPROXY_STATE_DIR: dir });
   assert.equal(r.isError, true);
-  assert.ok(r.text.includes('No active session'));
+  assert.ok(r.text.includes('no session is running'));
 });
 
 test('the folder is hidden in output by its configured and real path, but a folder of / is left alone', () => {

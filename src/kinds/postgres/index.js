@@ -6,6 +6,7 @@ import {
   calledFunctions, headWords, plainName, withFirst,
 } from '../engines/sql.js';
 import { ICONS } from '../icons.js';
+import { sayText } from '../../texts/say.js';
 
 const OBJECT_VERBS = ['create', 'alter', 'drop'];
 // Objects that run code, hold rights, reach outside the database or change the server.
@@ -100,7 +101,7 @@ export function postgresFindings(words) {
       : [])
       .map((at) => ({ at, reason: `"${first}" of this object can run code, change rights or reach outside the database`, short: 'server object' })),
     ...(first === 'set' || first === 'reset' ? withFirst(words, (word) => SETTING_WORDS.includes(plainName(word))) : [])
-      .map((at) => ({ at, reason: 'changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it', short: 'role or read-only setting' })),
+      .map((at) => ({ at, reason: sayText('svcPostgresSetting'), short: 'role or read-only setting' })),
     ...(TRANSACTION_WORDS.includes(first) ? [{ at: [0], reason: `"${first}" controls the transaction or a cursor; each statement runs on its own`, short: 'transaction control' }] : []),
     ...calledFunctions(words, SERVER_FUNCTIONS, FUNCTION_PREFIXES, COLUMN_NAMES).map(({ name, at }) => ({
       at, reason: `the function ${name} reads or writes server files, runs SQL given as text, or acts on the server`, short: 'server function',
@@ -228,7 +229,7 @@ export default sqlServiceKind({
   printedForms: (password) => jsonForms([password]),
   notes: [
     '- Each statement runs inside one transaction, so a statement that cannot run in a transaction, such as VACUUM or CREATE DATABASE, fails.',
-    '- COPY with a file, a directory or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, ADD, REMOVE, ASSUME and EXIT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
+    '- COPY with a file, a folder or a program, DO, LOAD, LISTEN and NOTIFY, KILL, CANCEL, BACKUP and SNAPSHOT, ADD, REMOVE, ASSUME and EXIT, extensions, functions, roles and other server objects, changing the role or the read-only setting, transaction control, functions that read server files or run SQL given as text, pg_sleep and the advisory locks: refused unless a rule of this target writes out the word that does it; a word that `*` or `...` matched, or a part of a regex that is not written out, does not count.',
   ],
   tool: { name: 'postgres_query' },
 });

@@ -434,7 +434,9 @@ async function sessionLines({ project, session, env }, stateOf) {
       if (typeof state !== 'string') return null;
       if (state !== 'up') up = false;
       const label = kindByKey(target.kind, kinds)?.label ?? '--';
-      const refused = state === 'down' && target.state === 'down' && REFUSED_REASONS.includes(target.reason);
+      // A session that an older ksproxy started holds the old text of an ended browser login.
+      const refused = state === 'down' && target.state === 'down'
+        && (REFUSED_REASONS.includes(target.reason) || target.reason === 'the login ended: log in again');
       lines.push(`  ${stateCell(state)}${label.padEnd(6)}${target.name}${refused ? `: ${target.reason}` : ''}`);
     }
   } catch {

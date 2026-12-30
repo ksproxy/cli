@@ -3,6 +3,7 @@ import { noted } from '../../start/started.js';
 import { parseChallenge } from '../mcp/oauth-http.js';
 import { hideSecrets, reachReason } from './http.js';
 import pkg from '../../../package.json' with { type: 'json' };
+import { sayText } from '../../texts/say.js';
 
 // The MCP client engine: ksproxy start talks to one MCP server through it. The protocol layer (makeClient,
 // listEveryTool, callOne: paging, answers, limits) knows nothing of the transport. Over stdio, createSession (ids, one
@@ -176,7 +177,7 @@ export function endText({ code, signal }) {
 // An HTTP status as a sentence: a redirect is never followed; Retry-After is given in seconds when there is one.
 function httpText(what, { status, retryAfter }) {
   if (status < 400) return `the MCP server answered ${what} with a redirect (HTTP ${status}), which is not followed`;
-  const wait = retryAfter === null ? '' : `, retry after ${retryAfter} seconds`;
+  const wait = retryAfter === null ? '' : sayText('rsnRetryAfter', { n: retryAfter });
   return `the MCP server answered ${what} with HTTP ${status}${wait}`;
 }
 
@@ -188,7 +189,7 @@ function failure(what, outcome, { maxMessageBytes, hidden }) {
   if (outcome.notJson) return `${NOT_JSON} in answer to ${what}`;
   if (outcome.httpError !== undefined) return httpText(what, outcome.httpError);
   if (outcome.unreachable) return `the MCP server could not be reached for ${what}${outcome.reason === undefined ? '' : `: ${outcome.reason}`}`;
-  if (outcome.cutOff) return `the answer of the MCP server to ${what} ended early`;
+  if (outcome.cutOff) return sayText('rsnMcpCutOff', { what });
   return `the MCP server refused ${what}: ${shownText(outcome.rpcError.message, { hidden, max: ERROR_CHARS, clean: cleanLine })}`;
 }
 
@@ -611,7 +612,7 @@ export async function connectStdio({
     throw new Error(`could not start the MCP server: ${err.message}`);
   }
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(Object.assign(new Error(`the MCP server was not ready within ${limitMs / 1000} seconds`), { timedOut: true })), limitMs);
+  const timer = setTimeout(() => stop.abort(Object.assign(new Error(sayText('rsnMcpNotReady', { n: limitMs / 1000 })), { timedOut: true })), limitMs);
   const onAbort = () => stop.abort(new Error(STOPPED));
   signal?.addEventListener('abort', onAbort, { once: true });
   let found;
@@ -661,10 +662,7 @@ function headerMarks(tool) {
 
 // Why a call cannot be sent: the header name the server gave is not one, or the value cannot go in a header as it is.
 function headerRefusal(what, badName) {
-  const why = badName
-    ? 'but the header name it gives is not 1 to 64 letters, digits, _ or -'
-    : 'and its value is not printable ASCII of at most 1000 characters without a space at either end';
-  return `ksproxy cannot send this call: the MCP server wants ${what} in a header, ${why}`;
+  return badName ? sayText('rsnMcpHeaderName', { what }) : sayText('rsnMcpHeaderValue', { what });
 }
 
 // Mcp-Name and an Mcp-Param header for each marked argument given, built from the params that are sent; the text of a
@@ -673,7 +671,7 @@ function callHeaders({ name, arguments: args }, marks, hidden) {
   const values = [['mcp-name', name, 'the tool name']];
   for (const { property, header } of marks.get(name) ?? []) {
     if (isObject(args) && Object.hasOwn(args, property)) {
-      values.push([header === null ? null : `mcp-param-${header}`, args[property], `the argument ${infoText(property, hidden)}`]);
+      values.push([header === null ? null : `mcp-param-${header}`, args[property], sayText('rsnMcpArgument', { name: infoText(property, hidden) })]);
     }
   }
   const out = {};
@@ -1079,7 +1077,7 @@ export async function connectHttp({
     url, headers, onUnauthorized, fetchImpl, limitMs, maxMessageBytes, maxListBytes, hidden, onActivity,
   });
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(Object.assign(new Error(`the MCP server did not answer within ${limitMs / 1000} seconds`), { timedOut: true })), limitMs);
+  const timer = setTimeout(() => stop.abort(Object.assign(new Error(sayText('rsnMcpNoAnswer', { n: limitMs / 1000 })), { timedOut: true })), limitMs);
   const onAbort = () => stop.abort(new Error(CONNECT_STOPPED));
   signal?.addEventListener('abort', onAbort, { once: true });
   let found;

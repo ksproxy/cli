@@ -164,7 +164,7 @@ test('http: the wait ends at its limit (timeoutMs, a signal that times out, the 
   const hung = await startHttpStandIn({ hang: ['server/discover'] });
   t.after(() => hung.close());
   const early = recorder();
-  await assert.rejects(connectHttp({ url: hung.url, limitMs: 200, onActivity: early.onActivity }), /did not answer within 0.2 seconds/);
+  await assert.rejects(connectHttp({ url: hung.url, limitMs: 200, onActivity: early.onActivity }), /did not answer: timed out after 0.2 seconds/);
   assert.deepEqual(shape(early.seen), [{ step: 'server/discover', status: null, outcome: { kind: 'timeout', limitMs: 200 } }]);
   const stopped = new AbortController();
   const later = recorder();
@@ -262,7 +262,7 @@ test('stdio: the start that is not ready in time reports a timeout, and a queued
   const log = recorder();
   await assert.rejects(connectStdio({
     argv: [process.execPath, '-e', 'setTimeout(() => {}, 5000)'], env: ENV, cwd: dir, limitMs: 200, onActivity: log.onActivity,
-  }), /not ready within 0.2 seconds/);
+  }), /not ready: timed out after 0.2 seconds/);
   assert.deepEqual(shape(log.seen), [{ step: 'initialize', status: null, outcome: { kind: 'timeout', limitMs: 200 } }]);
 
   const server = await stdio(t, { slowCallMs: 60000 });

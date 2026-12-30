@@ -2056,7 +2056,7 @@ export async function start(options, startEnv = process.env, host = {}) {
       askpassRun = await askpassStart;
       const header = table?.header(logOptionsFor(shaped('stderr'), env)) ?? null;
       if (header !== null) write('stderr', `${header}\n`, true);
-      for (const text of sharedOldFieldWarnings(inventory, slots.map((slot) => slot.target), selection[FORWARD_KEY])) say(`WARN ${text}`);
+      for (const text of sharedOldFieldWarnings(inventory, slots.map((slot) => slot.target), selection[FORWARD_KEY])) say(sayText('statusWarnWhy', { why: text }));
       for (const slot of slots) {
         if (stopping) break;
         // Before the first target with a route, every first server of this start, once.
@@ -2476,7 +2476,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         reconnectLine({
           event: 'target_skipped', kind: kind.label, target: t.name, message: reason,
         });
-        return `SKIPPED ${reason}`;
+        return sayText('statusSkippedWhy', { why: reason });
       };
       // The review of a target that a reconnect opened: null when it has none. Its key is never looked up again: when the
       // review service runs and the reviewer needs no key, or reviewerKeys holds the value that the begin of start gave
@@ -2541,7 +2541,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         }
         const result = written.findLastIndex((line) => line.counts);
         slot.earlier = written.filter((line, at) => at !== result).map((line) => line.text);
-        return slot.warnings.length === 0 ? 'UP' : `WARN ${slot.warnings.at(-1)}`;
+        return slot.warnings.length === 0 ? 'UP' : sayText('statusWarnWhy', { why: slot.warnings.at(-1) });
       };
       // The open of the target again, as a reconnect, through openFresh, with send for the wait of the passphrase:
       // gives the result text. The ports step does not wait. A failed open, or one that ended at a stop (late, which has
@@ -2556,7 +2556,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         if (result.opened === undefined) {
           signals.drop(hold.signal);
           leave(slot);
-          return `SKIPPED ${result.late === true ? STOPPED_WHY : result.skipped}`;
+          return sayText('statusSkippedWhy', { why: result.late === true ? STOPPED_WHY : result.skipped });
         }
         hold.entry = result.opened;
         const { reason } = slot.refusal;
@@ -2603,7 +2603,7 @@ export async function start(options, startEnv = process.env, host = {}) {
             // the record stays as it was
           }
         }
-        return `SKIPPED ${RECONNECT_FAILED}`;
+        return sayText('statusSkippedWhy', { why: RECONNECT_FAILED });
       };
       const reconnect = async (name, send) => {
         // In startMany a reconnect begins only once every session is ready: before, another session's begin may be at a
@@ -2650,7 +2650,7 @@ export async function start(options, startEnv = process.env, host = {}) {
           if (stopping) {
             // A stop came while the calls or the close were awaited: nothing is opened, and nothing stays open.
             leave(slot);
-            said = `SKIPPED ${STOPPED_WHY}`;
+            said = sayText('statusSkippedWhy', { why: STOPPED_WHY });
           } else {
             said = await openAgain(slot, hold, send);
             if (forwarded && slot.state === 'open') {
@@ -2672,7 +2672,7 @@ export async function start(options, startEnv = process.env, host = {}) {
         // A target left open: each WARN line of its open but the result (the earlier counted ones and that of a server
         // that changed) goes to the command first, as an error, in the order written, so that none is kept from it.
         if (slot.state === 'open') {
-          for (const text of slot.earlier) send({ error: clip(`${kind.label} ${t.name} WARN ${text}`, RESULT_MAX) });
+          for (const text of slot.earlier) send({ error: clip(sayText('statusWarnOfTarget', { kind: kind.label, name: t.name, why: text }), RESULT_MAX) });
         }
         // The result line, then the end, last. A command that left gets neither: the reconnect is done all the same. At a
         // stop the connection is gone already, so neither reaches the command.

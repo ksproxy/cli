@@ -29,7 +29,7 @@ const C12 = 'you asked to connect this target again';
 const C15 = 'review is off: the review service is not running';
 const C16 = (reviewer) => `review is off: the running session holds no key of the reviewer "${reviewer}"`;
 const CALLS_OFF = 'calls are off: could not start the call service';
-const C13 = 'this target is being connected again by the owner; try again in a moment';
+const C13 = 'this target is being connected again by the user; try again in a moment';
 
 // agn: the test kind of a reconnect; its record throws once while faults.record is set, as a step that fails inside start
 // after the review of the target was decided; while faults.warn is a text, an open that works gives it as the WARN that

@@ -235,7 +235,7 @@ test('doctor runs the ping once: OK, or FAIL with the line', async () => {
   const w = await world();
   const good = await cliRun(['doctor', '--command', 'shop'], w.env);
   assert.equal(good.code, 0, good.stdout);
-  assert.match(good.stdout, /cmd +shop +OK +ping passed/);
+  assert.match(good.stdout, /cmd +shop +OK +the ping passed/);
   assert.equal(w.cli.runs().length, 1);
   w.cli.clear();
   w.cli.mode({ code: 4, echo: true });
@@ -266,7 +266,7 @@ test('the ping has a time limit, stops with the signal, and keeps to the output 
   const flooded = await check(30000);
   assert.deepEqual(flooded, { ok: false, detail: 'the ping printed more than the output limit' });
   cli.mode({ sleep: false, code: 0 });
-  assert.deepEqual(await check(30000), { ok: true, detail: 'ping passed' });
+  assert.deepEqual(await check(30000), { ok: true, detail: 'the ping passed' });
 });
 
 test('a target without ping runs nothing at open, at doctor or on the timer', async () => {

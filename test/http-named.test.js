@@ -17,7 +17,7 @@ import { steady } from './steady.js';
 // a part of a regex that is not written out and "any" name nothing, so they decide as before.
 
 const NOT_NAMED = 'no rule of this target matches this request and names it';
-const UNDER = (rule) => `the rule ${rule} matches this request and does not name it`;
+const UNDER = (rule) => `the rule "${rule}" matches this request and does not name it`;
 const input = (method, path, body, query) => ({
   method, path, ...(body === undefined ? {} : { body }), ...(query === undefined ? {} : { query }),
 });
@@ -39,10 +39,10 @@ const deep = (() => {
   return value;
 })();
 const HTTP_CASES = [
-  [httpDecide, 'OPTIONS', '/api', undefined, undefined, 'method not allowed'],
-  [httpDecide, 'PROPFIND', '/api/x', undefined, undefined, 'method not allowed'],
-  [httpDecide, 'GET', '/api/search', { q: 1 }, undefined, 'body not allowed'],
-  [httpDecide, 'HEAD', '/api/search', { q: 1 }, undefined, 'body not allowed'],
+  [httpDecide, 'OPTIONS', '/api', undefined, undefined, 'method refused'],
+  [httpDecide, 'PROPFIND', '/api/x', undefined, undefined, 'method refused'],
+  [httpDecide, 'GET', '/api/search', { q: 1 }, undefined, 'body refused'],
+  [httpDecide, 'HEAD', '/api/search', { q: 1 }, undefined, 'body refused'],
   [httpDecide, 'POST', '/api/x', undefined, { _method: 'DELETE' }, 'method override refused'],
   [httpDecide, 'POST', '/api/x', undefined, { 'X-HTTP-Method-Override': 'DELETE' }, 'method override refused'],
 ];
@@ -58,13 +58,13 @@ const ES_CASES = [
   [esDecide, 'DELETE', '/logs-old', undefined, undefined, 'index delete refused'],
   [esDecide, 'DELETE', '/', undefined, undefined, 'index delete refused'],
   [esDecide, 'DELETE', '/_data_stream/logs-old', undefined, undefined, 'data stream delete refused'],
-  [esDecide, 'PUT', '/orders/_mapping', { a: 1 }, undefined, 'read-only endpoint'],
-  [esDecide, 'PUT', '/orders/_search', undefined, undefined, 'read-only endpoint'],
+  [esDecide, 'PUT', '/orders/_mapping', { a: 1 }, undefined, 'read-only path'],
+  [esDecide, 'PUT', '/orders/_search', undefined, undefined, 'read-only path'],
   [esDecide, 'POST', '/orders/_search', deep, undefined, 'body too deep'],
   [esDecide, 'POST', '/_aliases', { actions: [{ remove_index: { index: 'logs-old' } }] }, undefined, 'index delete refused'],
   [esDecide, 'POST', '/orders/_search', { query: { function_score: { script_score: { source: '1' } } } }, undefined, 'script in body refused'],
-  [esDecide, 'OPTIONS', '/orders', undefined, undefined, 'method not allowed'],
-  [esDecide, 'GET', '/orders/_search', { size: 1 }, undefined, 'body not allowed'],
+  [esDecide, 'OPTIONS', '/orders', undefined, undefined, 'method refused'],
+  [esDecide, 'GET', '/orders/_search', { size: 1 }, undefined, 'body refused'],
 ];
 const MQ_CASES = [
   [mqDecide, 'GET', '/healthz', undefined, undefined, 'not an api path'],
@@ -145,7 +145,7 @@ test('elasticsearch: a rule that names every word a fixed refusal tests passes i
   allowed(['GET /orders/_search +body'], 'GET', '/orders/_search', { size: 1 });
   allowed(['OPTIONS /orders'], 'OPTIONS', '/orders');
   // A named method still meets the refusals of the words it does not name.
-  assert.equal(esDecide(['OPTIONS /orders/*'], 'OPTIONS', '/orders/_mapping').short, 'read-only endpoint');
+  assert.equal(esDecide(['OPTIONS /orders/*'], 'OPTIONS', '/orders/_mapping').short, 'read-only path');
   assert.equal(esDecide(['OPTIONS /*/_mapping'], 'OPTIONS', '/orders/_mapping').allowed, true);
   assert.equal(esDecide(['POST /_bulk +body'], 'POST', '/_bulk', { script: 1 }).short, 'script in body refused');
   assert.equal(esDecide(['DELETE /*'], 'DELETE', '/logs-old').short, 'index delete refused');
@@ -155,10 +155,10 @@ test('elasticsearch: a rule that names every word a fixed refusal tests passes i
   assert.equal(esDecide(['POST /orders/_search +body +key:a'], 'POST', '/orders/_search', deep).short, 'body too deep');
   // The refusal names what is refused and the rule that matched without naming it; the deep body keeps its sentence.
   assert.deepEqual(esDecide(['POST /* +body'], 'POST', '/_bulk', { a: 1 }), {
-    allowed: false, reason: `_bulk is not allowed here: ${UNDER('POST /* +body')}`, short: '_bulk refused',
+    allowed: false, reason: `_bulk is refused: ${UNDER('POST /* +body')}`, short: '_bulk refused',
   });
-  assert.equal(esDecide('any', 'POST', '/orders/_search', deep).reason, 'a body nested more than 32 levels is refused for every elasticsearch target, whatever the rules say.');
-  assert.equal(esDecide('any', 'GET', '/orders/_search', undefined, { Source: 'x' }).reason, `the query name "source" is not allowed here: ${NOT_NAMED}`);
+  assert.equal(esDecide('any', 'POST', '/orders/_search', deep).reason, 'a body nested more than 32 levels is refused for every elasticsearch target, whatever the rules say');
+  assert.equal(esDecide('any', 'GET', '/orders/_search', undefined, { Source: 'x' }).reason, `the query name "source" is refused: ${NOT_NAMED}`);
 });
 
 test('elasticsearch: the words each fixed refusal tests', () => {
@@ -182,7 +182,7 @@ test('elasticsearch: the words each fixed refusal tests', () => {
     { short: 'data stream delete refused', words: [0, 1] }, { short: 'data stream delete refused', words: [0, 2] },
   ]);
   assert.deepEqual(tests('PATCH', '/_mapping/_settings/_search'), [
-    { short: 'read-only endpoint', words: [0, 1] }, { short: 'read-only endpoint', words: [0, 2] }, { short: 'read-only endpoint', words: [0, 3] },
+    { short: 'read-only path', words: [0, 1] }, { short: 'read-only path', words: [0, 2] }, { short: 'read-only path', words: [0, 3] },
   ]);
   // Every refused key of the body, each tested on its own by its exact name.
   const found = tests('POST', '/x', { script: { remove_index: 1 }, b: [{ Runtime: 1 }] });
@@ -207,9 +207,9 @@ test('rabbitmq: publish, get, purge, a write on users and a path outside /api pa
   assert.equal(mqDecide(['POST /api/*/%2F/orders/publish +body'], 'POST', '/api/exchanges/%2F/orders/publish', {}).short, 'publish refused');
   assert.equal(mqDecide(['* /api/users/deploy +body'], 'PUT', '/api/users/deploy', {}).short, 'admin write refused');
   assert.deepEqual(mqDecide(['GET /*'], 'GET', '/healthz'), {
-    allowed: false, reason: `a path that does not start with /api is not allowed here: ${UNDER('GET /*')}`, short: 'not an api path',
+    allowed: false, reason: `a path that does not start with /api is refused: ${UNDER('GET /*')}`, short: 'not an api path',
   });
-  assert.equal(mqDecide(['GET /'], 'GET', '/').reason, 'a path that does not start with /api is refused for every rabbitmq target, whatever the rules say.');
+  assert.equal(mqDecide(['GET /'], 'GET', '/').reason, 'a path that does not start with /api is refused for every rabbitmq target, whatever the rules say');
   const words = (method, path) => mqRefusals(readRequest(input(method, path), { vhostSegment: true })).map((one) => one.words);
   assert.deepEqual(words('DELETE', '/api/queues/%2F/q/contents'), [[0, 1, 2, 5]]);
   assert.deepEqual(words('GET', '/api/queues/%2F/q/get'), [[1, 2, 5]]);
@@ -237,19 +237,19 @@ test('http: a method, a body on GET and a method override pass when the rule nam
   allowed(['POST /api/x +query:_method'], 'POST', '/api/x', undefined, { _method: 'DELETE' });
   allowed(['POST /api/x +query:_METHOD'], 'POST', '/api/x', undefined, { _METHOD: 'DELETE' });
   assert.deepEqual(httpDecide(['* /api'], 'OPTIONS', '/api'), {
-    allowed: false, reason: `method OPTIONS is not allowed: ${UNDER('* /api')}`, short: 'method not allowed',
+    allowed: false, reason: `method "OPTIONS" is refused: ${UNDER('* /api')}`, short: 'method refused',
   });
   assert.deepEqual(httpDecide(['* /api/search +body'], 'GET', '/api/search', { q: 1 }), {
-    allowed: false, reason: `a GET or HEAD request with a body is not allowed: ${UNDER('* /api/search +body')}`, short: 'body not allowed',
+    allowed: false, reason: `a GET or HEAD request with a body is refused: ${UNDER('* /api/search +body')}`, short: 'body refused',
   });
   assert.deepEqual(httpDecide(['POST /api/x'], 'POST', '/api/x', undefined, { 'x-method-override': 'GET' }), {
     allowed: false,
-    reason: `the query name x-method-override is refused, as a server may read it as another method: ${UNDER('POST /api/x')}`,
+    reason: `the query name "x-method-override" is refused, as a server may read it as another method: ${UNDER('POST /api/x')}`,
     short: 'method override refused',
   });
   // A later rule may name what an earlier one leaves refused; with none, the first refusal stands.
   assert.equal(httpDecide(['* /api', 'OPTIONS /api'], 'OPTIONS', '/api').rule, 'OPTIONS /api');
-  assert.equal(httpDecide(['OPTIONS /other'], 'OPTIONS', '/api').short, 'method not allowed');
+  assert.equal(httpDecide(['OPTIONS /other'], 'OPTIONS', '/api').short, 'method refused');
   // A request that no rule matches and no check refuses is unmatched, so a reviewer may see it.
   assert.equal(httpDecide(['OPTIONS /other'], 'GET', '/api').unmatched, true);
 });
@@ -258,8 +258,8 @@ test('the reader keeps every form check; a method is 1 to 20 letters and never C
   assert.equal(readRequest(input('options', '/x')).method, 'OPTIONS');
   assert.equal(readRequest(input('ABCDEFGHIJKLMNOPQRST', '/x')).method, 'ABCDEFGHIJKLMNOPQRST');
   for (const method of ['CONNECT', 'connect', 'M-SEARCH', 'ABCDEFGHIJKLMNOPQRSTU', 'GET1', '']) {
-    assert.throws(() => readRequest(input(method, '/x')), { short: 'method not allowed' }, method);
-    assert.equal(httpDecide(['regex(CONNECT /x)', 'regex(.*)'], method, '/x').short, 'method not allowed');
+    assert.throws(() => readRequest(input(method, '/x')), { short: 'method refused' }, method);
+    assert.equal(httpDecide(['regex(CONNECT /x)', 'regex(.*)'], method, '/x').short, 'method refused');
   }
   assert.deepEqual(readRequest(input('GET', '/x', { a: 1 }, { _method: 'PUT' })), {
     method: 'GET', segments: ['x'], query: [['_method', 'PUT']], body: '{"a":1}',
@@ -291,7 +291,7 @@ test('rules: the endings +body, +key:NAME and +query:NAME in any order, and ever
     ['GET /x extra', '"extra" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters'],
     ['GET /x +key:', '"+key:" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters'],
     ['GET /x +Query:a', '"+Query:a" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters'],
-    ['POST /x +key:a', 'a rule with +key:NAME must also end in +body, as the key is in the body'],
+    ['POST /x +key:a', 'a rule with +key:NAME must also end in +body, as the field is in the body'],
     ['CONNECT /x', 'the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its answer'],
   ];
   for (const [rule, problem] of problems) assert.equal(ruleProblem(rule, form), problem, rule);
@@ -301,7 +301,7 @@ test('rules: the endings +body, +key:NAME and +query:NAME in any order, and ever
     assert.equal(err.message, message);
     return true;
   });
-  fails('http', 'POST /x +key:a', 'http "e": allow[1]: a rule with +key:NAME must also end in +body, as the key is in the body');
+  fails('http', 'POST /x +key:a', 'http "e": allow[1]: a rule with +key:NAME must also end in +body, as the field is in the body');
   fails('http', 'get /x', 'http "e": allow[1]: a rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
   fails('elasticsearch', 'CONNECT /x', 'elasticsearch "e": allow[1]: the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its answer');
   fails('rabbitmq', 'GET /x +bogus', 'rabbitmq "e": allow[1]: "+bogus" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters');
@@ -327,7 +327,7 @@ test('matchRequestNamed: the literal words and +body of a word rule, the written
 test('firstRefusal: a refusal that tests nothing is never passed', () => {
   const item = fixedItem('a thing', 'thing refused', []);
   assert.deepEqual(firstRefusal([item], 'rabbitmq', [true], { keys: [], queries: [] }), {
-    reason: `a thing is not allowed here: ${NOT_NAMED}`, short: 'thing refused', what: 'a thing is not allowed here',
+    reason: `a thing is refused: ${NOT_NAMED}`, short: 'thing refused', what: 'a thing is refused',
   });
   assert.equal(firstRefusal([], 'rabbitmq'), null);
 });
@@ -366,24 +366,24 @@ test('a method a rule names is sent as it is, and the reply comes back', async (
 test('a rule that names everything but has the other body form: the refusal says the body keeps the request out', () => {
   assert.deepEqual(httpDecide(['PROPFIND /x'], 'PROPFIND', '/x', {}), {
     allowed: false,
-    reason: 'a body is not allowed: the rule PROPFIND /x allows this request only without one, as it does not end in +body',
-    short: 'body not allowed',
+    reason: 'a body is refused: the rule "PROPFIND /x" allows this request only without one, as it does not end in +body',
+    short: 'body refused',
   });
   assert.deepEqual(httpDecide(['GET /*', 'OPTIONS /x +body'], 'OPTIONS', '/x'), {
     allowed: false,
-    reason: 'a JSON body is needed: the rule OPTIONS /x +body ends in +body, so it allows this request only with one',
+    reason: 'the request needs a JSON body: the rule "OPTIONS /x +body" ends in +body, so it allows this request only with one',
     short: 'body needed',
   });
-  assert.equal(httpDecide(['POST /api/x +query:_method'], 'POST', '/api/x', {}, { _method: 'PUT' }).short, 'body not allowed');
-  assert.equal(esDecide(['POST /_bulk'], 'POST', '/_bulk', { a: 1 }).short, 'body not allowed');
+  assert.equal(httpDecide(['POST /api/x +query:_method'], 'POST', '/api/x', {}, { _method: 'PUT' }).short, 'body refused');
+  assert.equal(esDecide(['POST /_bulk'], 'POST', '/_bulk', { a: 1 }).short, 'body refused');
   assert.equal(mqDecide(['DELETE /api/queues/%2F/q/contents +body'], 'DELETE', '/api/queues/%2F/q/contents').short, 'body needed');
   // A rule that names only some of what is tested keeps the refusal of the check, under every rule form.
-  assert.equal(httpDecide(['* /x'], 'PROPFIND', '/x', {}).short, 'method not allowed');
+  assert.equal(httpDecide(['* /x'], 'PROPFIND', '/x', {}).short, 'method refused');
   assert.equal(esDecide(['* /...'], 'POST', '/orders/_search', deep).short, 'body too deep');
   assert.equal(esDecide(['POST /*'], 'POST', '/_bulk', { a: 1 }).short, '_bulk refused');
   assert.equal(esDecide(['POST /_bulk'], 'POST', '/_bulk', { script: 1 }).short, 'script in body refused');
   assert.equal(esDecide(['POST /x'], 'POST', '/_bulk', { script: 1 }).short, '_bulk refused');
-  assert.equal(httpDecide('any', 'PROPFIND', '/x', {}).short, 'method not allowed');
+  assert.equal(httpDecide('any', 'PROPFIND', '/x', {}).short, 'method refused');
 });
 
 test('an ending that names nothing a kind refuses is an inventory error that says what can be named', () => {
@@ -394,11 +394,11 @@ test('an ending that names nothing a kind refuses is an inventory error that say
   });
   const loads = (key, rule) => assert.deepEqual(validateInventory({ [key]: [{ name: 'e', [key === 'http' ? 'baseUrl' : 'url']: 'https://web1.example.com', allow: [rule] }] })[key][0].allow, [rule]);
   const overrides = 'a rule may name the query names _method, x-http-method-override, x-method-override and x-http-method, in any letter case';
-  fails('http', 'POST /x +body +key:a', 'http "e": allow[0]: +key:a names nothing that is refused here: an http target refuses no key of the body, so a rule takes no +key:');
-  fails('rabbitmq', 'POST /api/x +body +key:script', 'rabbitmq "e": allow[0]: +key:script names nothing that is refused here: a rabbitmq target refuses no key of the body, so a rule takes no +key:');
+  fails('http', 'POST /x +body +key:a', 'http "e": allow[0]: +key:a names nothing that is refused here: an http target refuses no field of the body, so a rule takes no +key:');
+  fails('rabbitmq', 'POST /api/x +body +key:script', 'rabbitmq "e": allow[0]: +key:script names nothing that is refused here: a rabbitmq target refuses no field of the body, so a rule takes no +key:');
   fails('http', 'GET /x +query:source', `http "e": allow[0]: +query:source names nothing that is refused here: ${overrides}`);
   fails('rabbitmq', 'GET /api/x +query:page', `rabbitmq "e": allow[0]: +query:page names nothing that is refused here: ${overrides}`);
-  fails('elasticsearch', 'POST /x +body +key:query', 'elasticsearch "e": allow[0]: +key:query names nothing that is refused here: a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings, search_pipeline or wrapper');
+  fails('elasticsearch', 'POST /x +body +key:query', 'elasticsearch "e": allow[0]: +key:query names nothing that is refused here: a rule may name a field of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings, search_pipeline or wrapper');
   fails('elasticsearch', 'GET /x +query:size', 'elasticsearch "e": allow[0]: +query:size names nothing that is refused here: a rule may name the query names source, source_content_type, _method, x-http-method-override, x-method-override and x-http-method, in any letter case');
   loads('http', 'POST /x +query:X-HTTP-Method');
   loads('rabbitmq', 'POST /api/x +query:_method');
@@ -431,57 +431,57 @@ test('a regex rule names two words only when one way of matching writes both', (
 });
 
 test('the body reason comes whenever no rule allowed the request, and only when it is true', () => {
-  const needed = 'a JSON body is needed: the rule OPTIONS /x +body ends in +body, so it allows this request only with one';
+  const needed = 'the request needs a JSON body: the rule "OPTIONS /x +body" ends in +body, so it allows this request only with one';
   assert.deepEqual(httpDecide(['* /x', 'OPTIONS /x +body'], 'OPTIONS', '/x'), { allowed: false, reason: needed, short: 'body needed' });
   // The toggled request must pass its own check: GET with a body under * is refused, so no body text.
   assert.notEqual(httpDecide(['* /x +body +query:_method'], 'GET', '/x', undefined, { _method: 'D' }).short, 'body needed');
   // The request as sent must pass with +body named: a GET with a body under GET /x.
   assert.deepEqual(httpDecide(['GET /x'], 'GET', '/x', { a: 1 }), {
-    allowed: false, reason: 'a body is not allowed: the rule GET /x allows this request only without one, as it does not end in +body', short: 'body not allowed',
+    allowed: false, reason: 'a body is refused: the rule "GET /x" allows this request only without one, as it does not end in +body', short: 'body refused',
   });
   // A request that no check refuses and no rule matches is still unmatched, for the reviewer.
   assert.equal(httpDecide(['POST /x +body'], 'POST', '/x').unmatched, true);
 });
 
 test('a refusal names the rule that matched the request and does not name what it tests', () => {
-  const under = (rule) => `the rule ${rule} matches this request and does not name it`;
+  const under = (rule) => `the rule "${rule}" matches this request and does not name it`;
   const refusal = (reason, short) => ({ allowed: false, reason, short });
   // The six cases of the plain text of round 2: each now gives the reason of the check, with the rule that matched.
   assert.deepEqual(
     esDecide(['POST /*/_search +body', 'POST /orders/_search +body +key:script'], 'POST', '/logs/_search', { script: 1 }),
-    refusal(`a "script" key in the body is not allowed here: ${under('POST /*/_search +body')}`, 'script in body refused'),
+    refusal(`a "script" field in the body is refused: ${under('POST /*/_search +body')}`, 'script in body refused'),
   );
   assert.deepEqual(
     esDecide(['GET /orders/_search +query:source', 'GET /*/_search'], 'GET', '/logs/_search', undefined, { source: '{}' }),
-    refusal(`the query name "source" is not allowed here: ${under('GET /*/_search')}`, 'body in query refused'),
+    refusal(`the query name "source" is refused: ${under('GET /*/_search')}`, 'body in query refused'),
   );
   assert.deepEqual(
     httpDecide(['POST /y +query:_method', 'POST /x'], 'POST', '/x', undefined, { _method: 'D' }),
-    refusal(`the query name _method is refused, as a server may read it as another method: ${under('POST /x')}`, 'method override refused'),
+    refusal(`the query name "_method" is refused, as a server may read it as another method: ${under('POST /x')}`, 'method override refused'),
   );
-  assert.deepEqual(httpDecide(['* /x', 'OPTIONS /y'], 'OPTIONS', '/x'), refusal(`method OPTIONS is not allowed: ${under('* /x')}`, 'method not allowed'));
+  assert.deepEqual(httpDecide(['* /x', 'OPTIONS /y'], 'OPTIONS', '/x'), refusal(`method "OPTIONS" is refused: ${under('* /x')}`, 'method refused'));
   const pair = 'regex(PUT /api /\\S+ /\\S+ \\+body|\\S+ /api /users /\\S+ \\+body)';
   const user = mqDecide([pair], 'PUT', '/api/users/bob', { a: 1 });
-  assert.equal(user.reason.endsWith(`the rule ${pair} matches this request, but not in a way that names it`), true);
+  assert.equal(user.reason.endsWith(`the rule "${pair}" matches this request, but not in a way that names it`), true);
   assert.equal(user.allowed, false);
   // No rule matches: the reason is the one that stops the request under the rule that matches it with the body
   // toggled. The rule names _method, so the body on GET is what keeps the request out.
   assert.deepEqual(
     httpDecide(['* /x +query:_method'], 'GET', '/x', { a: 1 }, { _method: 'D' }),
-    refusal(`a GET or HEAD request with a body is not allowed: ${NOT_NAMED}`, 'body not allowed'),
+    refusal(`a GET or HEAD request with a body is refused: ${NOT_NAMED}`, 'body refused'),
   );
   // A rule with the other body form that does not name all: the reason says what is still not named.
-  assert.deepEqual(esDecide(['POST /_bulk'], 'POST', '/_bulk', { script: 1 }), refusal(`a "script" key in the body is not allowed here: ${NOT_NAMED}`, 'script in body refused'));
+  assert.deepEqual(esDecide(['POST /_bulk'], 'POST', '/_bulk', { script: 1 }), refusal(`a "script" field in the body is refused: ${NOT_NAMED}`, 'script in body refused'));
   // A rule that is long is clipped in the reason as elsewhere.
   const long = `* /${'a'.repeat(80)}`;
-  assert.equal(httpDecide([long], 'OPTIONS', `/${'a'.repeat(80)}`).reason, `method OPTIONS is not allowed: the rule ${long.slice(0, 63)}… matches this request and does not name it`);
+  assert.equal(httpDecide([long], 'OPTIONS', `/${'a'.repeat(80)}`).reason, `method "OPTIONS" is refused: the rule "${long.slice(0, 63)}…" matches this request and does not name it`);
   // No rule matches in any way, or "any": a text that is true there, and the refusal stays a check refusal.
-  assert.deepEqual(httpDecide(['OPTIONS /other'], 'OPTIONS', '/api'), refusal(`method OPTIONS is not allowed: ${NOT_NAMED}`, 'method not allowed'));
-  assert.deepEqual(httpDecide('any', 'OPTIONS', '/api'), refusal(`method OPTIONS is not allowed: ${NOT_NAMED}`, 'method not allowed'));
-  assert.deepEqual(esDecide(['DELETE /logs-old/x'], 'DELETE', '/logs-old'), refusal(`DELETE on an index is not allowed here: ${NOT_NAMED}`, 'index delete refused'));
+  assert.deepEqual(httpDecide(['OPTIONS /other'], 'OPTIONS', '/api'), refusal(`method "OPTIONS" is refused: ${NOT_NAMED}`, 'method refused'));
+  assert.deepEqual(httpDecide('any', 'OPTIONS', '/api'), refusal(`method "OPTIONS" is refused: ${NOT_NAMED}`, 'method refused'));
+  assert.deepEqual(esDecide(['DELETE /logs-old/x'], 'DELETE', '/logs-old'), refusal(`DELETE on an index is refused: ${NOT_NAMED}`, 'index delete refused'));
   assert.equal(httpDecide(['regex(GET /y \\+body)'], 'GET', '/x', { a: 1 }, { _method: 'D' }).short, 'method override refused');
   assert.equal(mqDecide(['GET /api/queues/%2F/*'], 'GET', '/%2F').short, 'not an api path');
-  assert.equal(esDecide(['* /...', '* /... +body'], 'GET', '/orders/_search', { a: 1 }).reason, `a GET or HEAD request with a body is not allowed: ${under('* /... +body')}`);
+  assert.equal(esDecide(['* /...', '* /... +body'], 'GET', '/orders/_search', { a: 1 }).reason, `a GET or HEAD request with a body is refused: ${under('* /... +body')}`);
   // A request that no check refuses and no rule matches is still unmatched, with the plain text.
   assert.equal(httpDecide(['POST /x +body'], 'POST', '/x').unmatched, true);
 });
@@ -490,19 +490,19 @@ test('a regex rule that matched says it matched, but not in a way that names wha
   // One alternative matches, the other writes /_bulk: the rule writes the word, but no way that matches names it.
   assert.deepEqual(esDecide(['regex(PROPFIND \\S+|\\S+ /_bulk)'], 'PROPFIND', '/_bulk'), {
     allowed: false,
-    reason: '_bulk is not allowed here: the rule regex(PROPFIND \\S+|\\S+ /_bulk) matches this request, but not in a way that names it',
+    reason: '_bulk is refused: the rule "regex(PROPFIND \\S+|\\S+ /_bulk)" matches this request, but not in a way that names it',
     short: '_bulk refused',
   });
   // A word rule keeps its ending.
-  assert.equal(esDecide(['POST /*'], 'POST', '/_bulk').reason, `_bulk is not allowed here: ${UNDER('POST /*')}`);
+  assert.equal(esDecide(['POST /*'], 'POST', '/_bulk').reason, `_bulk is refused: ${UNDER('POST /*')}`);
 });
 
 test('a written word that touches an open part of a regex is not named', () => {
   assert.equal(esDecide(['regex(POST /_bulk.* \\+body)'], 'POST', '/_bulk', { a: 1 }).short, '_bulk refused');
   assert.equal(esDecide(['regex(DELETE /logs-old.*)'], 'DELETE', '/logs-old').short, 'index delete refused');
   assert.equal(esDecide(['regex(DELETE /logs-old\\S*)'], 'DELETE', '/logs-old').short, 'index delete refused');
-  assert.equal(httpDecide(['regex(OPTIONS\\S* /x)'], 'OPTIONS', '/x').short, 'method not allowed');
-  assert.equal(httpDecide(['regex(OPTIONS.* /x)'], 'OPTIONS', '/x').short, 'method not allowed');
+  assert.equal(httpDecide(['regex(OPTIONS\\S* /x)'], 'OPTIONS', '/x').short, 'method refused');
+  assert.equal(httpDecide(['regex(OPTIONS.* /x)'], 'OPTIONS', '/x').short, 'method refused');
   // A word in a group, or before one, counts when it stands alone.
   assert.equal(esDecide(['regex(DELETE /logs-old( /logs-old)?)'], 'DELETE', '/logs-old').allowed, true);
   assert.equal(esDecide(['regex(DELETE( /logs-old)+)'], 'DELETE', '/logs-old').allowed, true);
@@ -512,7 +512,7 @@ test('a written word that touches an open part of a regex is not named', () => {
 test('the body step tries every way of a regex rule', () => {
   assert.deepEqual(httpDecide(['regex(\\S+ /x \\+body|OPTIONS \\S+ \\+body)'], 'OPTIONS', '/x'), {
     allowed: false,
-    reason: 'a JSON body is needed: the rule regex(\\S+ /x \\+body|OPTIONS \\S+ \\+body) ends in +body, so it allows this request only with one',
+    reason: 'the request needs a JSON body: the rule "regex(\\S+ /x \\+body|OPTIONS \\S+ \\+body)" ends in +body, so it allows this request only with one',
     short: 'body needed',
   });
   // Here only the second way names /_nodes and /shutdown, which the node shutdown refusal tests: the body step finds
@@ -525,12 +525,12 @@ test('the body step tries every way of a regex rule', () => {
 test('http: a regex names the method only where it stands alone, and +body only where it writes \\+body', () => {
   assert.deepEqual(httpDecide(['regex(OPTIONS ?.* /x)'], 'OPTIONS', '/x'), {
     allowed: false,
-    reason: 'method OPTIONS is not allowed: the rule regex(OPTIONS ?.* /x) matches this request, but not in a way that names it',
-    short: 'method not allowed',
+    reason: 'method "OPTIONS" is refused: the rule "regex(OPTIONS ?.* /x)" matches this request, but not in a way that names it',
+    short: 'method refused',
   });
   // A body on GET needs the method and +body named by one way of the pattern: \\+body written out.
   assert.equal(httpDecide(['regex(GET /x \\+body)'], 'GET', '/x', { a: 1 }).allowed, true);
   for (const rule of ['regex(GET /x .*)', 'regex(GET /x \\S+)', 'regex(\\S+ /x \\+body)']) {
-    assert.equal(httpDecide([rule], 'GET', '/x', { a: 1 }).short, 'body not allowed', rule);
+    assert.equal(httpDecide([rule], 'GET', '/x', { a: 1 }).short, 'body refused', rule);
   }
 });

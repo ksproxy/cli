@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   isPath, pathsProblem, plainValues, valueProblem,
 } from './folder.js';
+import { sayText } from '../../texts/say.js';
 
 // The programs list of a local target with paths: the programs the owner lets run with any arguments, inside those
 // paths. This file holds what that list adds to the checks of folder.js: the options it refuses (a rule of allow, tried
@@ -174,7 +175,7 @@ function sedProblem(args) {
   const script = scripts.find(sedScriptRefused);
   if (script === undefined) return null;
   return {
-    reason: `the sed script ${script} runs a command, or writes or reads a file of its own: no rule of this target names it`,
+    reason: sayText('kndSedScript', { script }),
     short: 'sed script refused',
   };
 }
@@ -189,14 +190,14 @@ export function optionProblem(program, args) {
   const refused = args.find((arg, i) => optionRefused(rules, arg, i));
   if (refused !== undefined) {
     return {
-      reason: `the option ${refused} of ${program} can run other code or reach outside the paths: no rule of this target names it`,
+      reason: sayText('kndOption', { option: refused, program }),
       short: 'option refused',
     };
   }
   const remote = rules.colon ? args.find((arg) => arg.includes(':')) : undefined;
   if (remote === undefined) return null;
   return {
-    reason: `the argument ${remote} holds ":", which ${program} can read as a remote archive (HOST:FILE): no rule of this target names it`,
+    reason: sayText('kndRemoteArchive', { value: remote, program }),
     short: 'remote archive',
   };
 }
@@ -226,7 +227,7 @@ export function listedPathsProblem(args, paths, scope) {
 function pathProblem(value, paths, target, env, scope) {
   if (plainValues(value) === null) {
     return {
-      reason: `the argument ${value} is not a plain relative path: a path is made of letters, digits and _ . / - and does not start with / or -`,
+      reason: sayText('kndNotRelative', { value }),
       short: 'not a plain path',
     };
   }

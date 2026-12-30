@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { localFolderProblem, looksSecret } from '../local/folder.js';
+import { sayText } from '../../texts/say.js';
 
 // The real path of p as the kernel sees it, or null when it cannot be found. p is used as it is: no ".." is folded
 // before a link is followed.
@@ -127,7 +128,7 @@ export function fileRootsRefusal(label, given, roots, {
   readdirSync = fs.readdirSync,
 } = {}) {
   if (!Array.isArray(roots) || roots.length === 0) {
-    return { reason: `${label} is refused because this target has no fileRoots configured`, short: 'no fileRoots' };
+    return { reason: sayText('rsnNoFileRoots', { flag: label }), short: 'no fileRoots' };
   }
   if (protectedProblem === true || !Array.isArray(protectedList)) {
     return {
@@ -139,14 +140,14 @@ export function fileRootsRefusal(label, given, roots, {
     return { reason: `${label} needs an absolute path without a ".." part`, short: `${label}: not an absolute path` };
   }
   const walked = walkPath(given);
-  if (walked.pseudo) return { reason: `${label} path may not pass through /proc, /dev or /sys`, short: `${label}: /proc, /dev or /sys` };
+  if (walked.pseudo) return { reason: sayText('rsnPseudoPath', { flag: label }), short: `${label}: /proc, /dev or /sys` };
   // The walk and the kernel agree on what exists; should they not (a change in between), the path is not found.
   const real = walked.places === null ? null : realOrNull(given);
-  if (real === null) return { reason: `${label} path does not exist: ${given}`, short: `${label}: not found` };
+  if (real === null) return { reason: sayText('rsnPathNotFound', { flag: label, path: given }), short: `${label}: not found` };
   const holding = roots.map((root) => ({ root, real: realOrNull(root) }))
     .filter((entry) => entry.real !== null && holds(entry.real, real));
   if (holding.length === 0) {
-    return { reason: `${label} path is outside the configured fileRoots`, short: `${label}: outside fileRoots` };
+    return { reason: sayText('rsnOutsideRoots', { flag: label }), short: `${label}: outside fileRoots` };
   }
   const problems = holding.map((entry) => localFolderProblem(entry.root, env, protectedList, platform));
   // Of the usable roots that hold the path, the deepest counts, so that the order of the roots changes nothing.
@@ -154,18 +155,18 @@ export function fileRootsRefusal(label, given, roots, {
     .reduce((deepest, entry) => (deepest === undefined || entry.real.length > deepest.real.length ? entry : deepest), undefined);
   if (usable === undefined) {
     return {
-      reason: `${label} is refused: the fileRoots folder that holds this path cannot be used: ${problems[0]}`,
+      reason: sayText('rsnRootUnusable', { flag: label, problem: problems[0] }),
       short: `${label}: unusable fileRoots`,
     };
   }
   const secret = (name) => ({
-    reason: `${label} is refused: ${name} looks like a file that holds secrets`,
+    reason: sayText('rsnSecretName', { flag: label, name }),
     short: `${label}: secret-looking name`,
   });
   const named = secretPart(real, usable.real, walked.places);
   if (named !== null) return secret(named);
   const neither = {
-    reason: `${label} must name a file or a folder inside the configured fileRoots`,
+    reason: sayText('rsnNotInRoots', { flag: label }),
     short: `${label}: not a file or folder`,
   };
   const kind = kindOf(real, statSync);

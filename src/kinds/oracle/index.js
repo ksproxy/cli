@@ -56,7 +56,7 @@ const QUOTE_QUESTION = `select 'CS' || value ${CHARACTER_SET} union all select '
   + `and instr(translate(to_char(unistr('\\' || ${HIGH} || ${LOW})), '"', ''''), '''') > 0`;
 const QUESTION_MS = 15000;
 const NOT_ASCII = /[^\0-\x7f]/u;
-const CHECK_NOTE = 'note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does';
+const CHECK_NOTE = sayText('svcOracleCheckNote');
 
 // The answer of the database to QUOTE_QUESTION: { characterSet, quotes } or { unknown: true }.
 async function quoteCharacters(ask) {
@@ -76,11 +76,11 @@ function characterRefusal(target, statement) {
   for (const character of statement) {
     const code = character.codePointAt(0);
     if (code >= ASCII_END && quotes === undefined) {
-      return new AllowError('a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote', 'character not allowed', at);
+      return new AllowError(sayText('svcOracleUnasked'), sayText('svcCharacterRefused'), at);
     }
     if (quotes?.includes(code)) {
       const name = `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
-      return new AllowError(`the character ${name} is not allowed: the database has the character set ${characterSet} and reads it as a quote`, 'character not allowed', at);
+      return new AllowError(sayText('svcOracleQuote', { name, set: characterSet }), sayText('svcCharacterRefused'), at);
     }
     at += character.length;
   }

@@ -230,7 +230,7 @@ test('the mcp side checks the arguments and the target, and audits each of its o
   });
   assert.equal((await vaultCall(world, 'read a', { timeout_seconds: 0 })).text, 'invalid arguments: timeout_seconds must be an integer from 1 to 600');
   assert.deepEqual(await callTool('vault_read', { target: 'nope', command: 'read a' }, world.env), {
-    text: 'unknown vault target "nope". Open targets: v1', isError: true,
+    text: 'unknown vault target: "nope"; open targets: v1', isError: true,
   });
   assert.equal(auditOf(world).length, before + 4);
   assert.equal(await stopWith(run), 0);
@@ -252,10 +252,10 @@ test('perform: failures are refusals with the fixed text, and the limits on time
   const started = Date.now();
   const hung = await vaultCall(world, 'hang', { timeout_seconds: 1 });
   // A call that timed out loses the last 1 KiB of each stream back to a newline: the short partial line goes.
-  assert.equal(hung.text, 'timed out after 1s\n[stdout cut: the stream did not end on its own, so its end was left out]');
+  assert.equal(hung.text, 'timed out after 1 second\n[stdout cut: the stream did not stop on its own, so its end is cut too]');
   assert.equal(hung.isError, true);
   const stuck = await vaultCall(world, 'stuck', { timeout_seconds: 1 });
-  assert.deepEqual(stuck, { text: 'timed out after 1s', isError: true });
+  assert.deepEqual(stuck, { text: 'timed out after 1 second', isError: true });
   assert.ok(Date.now() - started < 10000);
   const [stuckEntry] = callsOf(world, 'stuck');
   assert.equal(stuckEntry.timedOut, true);
@@ -263,14 +263,14 @@ test('perform: failures are refusals with the fixed text, and the limits on time
 
   const flood = await vaultCall(world, 'flood');
   assert.equal(flood.isError, false);
-  assert.equal(flood.text, `exit code: 0\n[stdout cut at 256 KiB: the rest was left out]\n--- stdout ---\n${'f'.repeat(262144)}`);
+  assert.equal(flood.text, `exit code: 0\n[stdout cut at 256 KiB: the rest is not shown]\n--- stdout ---\n${'f'.repeat(262144)}`);
   assert.ok(callsOf(world, 'flood')[0].stdoutBytes > 262144 + 100);
   // A stream that its reader stopped did not end on its own: it loses its last 1 KiB back to a newline, by count and
   // never by what it holds, so the short text goes whole, though its last character starts the token.
-  assert.equal((await vaultCall(world, 'cut')).text, 'exit code: 0\n[stdout cut: the stream did not end on its own, so its end was left out]');
+  assert.equal((await vaultCall(world, 'cut')).text, 'exit code: 0\n[stdout cut: the stream did not stop on its own, so its end is cut too]');
   const ctl = await vaultCall(world, 'ctl');
   assert.equal(ctl.isError, false);
-  assert.equal(ctl.text, `exit code: 0\n[stdout cut at 256 KiB: the rest was left out; showing 128 KiB]\n--- stdout ---\n${'\u0001'.repeat(131072)}`);
+  assert.equal(ctl.text, `exit code: 0\n[stdout cut at 256 KiB: the rest is not shown; showing 128 KiB]\n--- stdout ---\n${'\u0001'.repeat(131072)}`);
   assert.equal(callsOf(world, 'ctl')[0].decision, 'allowed');
   const where = await vaultCall(world, 'where');
   assert.equal(where.text, 'exit code: 0\n--- stdout ---\nstate in <ksproxy>/x');
@@ -306,7 +306,7 @@ test('a reviewed brokered call goes through the review service in start, with th
   assert.deepEqual(refused, {
     text: `REFUSED (vault v1): ${NOT_LISTED}. The reviewer did not approve it.`, isError: true,
   });
-  assert.equal(callsOf(world, 'drop keys')[0].short, `model refused: ${MODEL_REASON}`);
+  assert.equal(callsOf(world, 'drop keys')[0].short, `reviewer refused: ${MODEL_REASON}`);
 
   const many = Array.from({ length: 65 }, (_, i) => `w${i}`).join(' ');
   const notSent = await vaultCall(world, many);
@@ -559,7 +559,7 @@ test('a call socket path that is too long stops the start before anything opens'
   world.env.KSPROXY_STATE_DIR = path.join(world.base, 'd'.repeat(90));
   const run = launch(world, { vault: ['v1'] });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, /^socket path too long \(\d+ bytes, limit 100\): .*call-sock; set KSPROXY_STATE_DIR/m);
+  assert.match(run.proc.stderr.text, /^the socket path is too long \(\d+ bytes, limit 100\): .*call-sock"; set KSPROXY_STATE_DIR/m);
   assert.ok(!/OPENING/.test(run.proc.stderr.text));
 });
 

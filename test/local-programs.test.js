@@ -218,7 +218,7 @@ test('the rules in allow are tried first, then programs', () => {
 
 test('a rule whose path is outside paths gives that refusal; programs give the same one for the same path', () => {
   const d = refused('git diff src/b.js', 'outside paths');
-  assert.equal(d.reason, 'the argument src/b.js is outside the paths this target allows: docs, README.md, assets/*.png');
+  assert.equal(d.reason, 'the argument "src/b.js" is outside the paths this target allows: docs, README.md, assets/*.png');
   const rule = refused('git diff src/b.js', 'outside paths', { listedPrograms: ['cat'] });
   assert.equal(rule.reason, d.reason);
   refused('cat src/b.js', 'outside paths', { allow: ['cat *'] });
@@ -237,11 +237,11 @@ test('a program that is not listed, or not written exactly as listed, is not on 
     assert.equal(d.allowed, false, name);
     assert.equal(d.short, 'not on allowlist', name);
     assert.equal(d.unmatched, true, name);
-    assert.equal(d.reason, `not on the allowlist for this target. Allowed: git status; git diff ...; the program ${name} is not one of its programs: ${list}`);
+    assert.equal(d.reason, `not on the allowlist for this target. Allowed: git status; git diff ...; the program "${name}" is not one of its programs: ${list}`);
   }
   const empty = decide('wc docs/a.md', { allow: [], listedPrograms: ['cat'] });
   assert.equal(empty.short, 'not on allowlist');
-  assert.equal(empty.reason, 'not on the allowlist for this target. Allowed: nothing (empty allowlist); the program wc is not one of its programs: cat');
+  assert.equal(empty.reason, 'not on the allowlist for this target. Allowed: nothing (empty allowlist); the program "wc" is not one of its programs: cat');
 });
 
 test('a regex rule that runs out of time keeps its own refusal on a target with programs', () => {
@@ -255,7 +255,7 @@ test('a regex rule that runs out of time keeps its own refusal on a target with 
 test('find with -exec, -execdir, -ok or -okdir is refused', () => {
   for (const option of ['-exec', '-execdir', '-ok', '-okdir']) {
     const d = refused(`find docs ${option} cat`, 'option refused');
-    assert.equal(d.reason, `the option ${option} of find can run other code or reach outside the paths: no rule of this target names it`);
+    assert.equal(d.reason, `the option "${option}" of "find" can run other code or reach outside the paths: no rule of this target names it`);
     refused(`gfind docs ${option} cat`, 'option refused');
     refused(`find docs -name x ${option}`, 'option refused');
   }
@@ -282,7 +282,7 @@ test('tar with a refused long option is refused, whole or shortened', () => {
   const short = ['--to-com=cat', '--use=gzip', '--checkpoint-a=x', '--info=x', '--new-v=x', '--rsh=x', '--rmt=x', '--abs', '--dir=docs', '--files-f=docs/list', '--insec', '--to', '--c'];
   for (const option of [...whole, ...short]) {
     const d = refused(`tar ${option} -xf docs/a.tar`, 'option refused');
-    assert.equal(d.reason, `the option ${option} of tar can run other code or reach outside the paths: no rule of this target names it`);
+    assert.equal(d.reason, `the option "${option}" of "tar" can run other code or reach outside the paths: no rule of this target names it`);
   }
   refused('bsdtar --cd docs -xf docs/a.tar', 'option refused');
 });
@@ -295,9 +295,9 @@ test('tar options that only share a prefix with a refused option are not refused
   for (const command of ['tar -czf docs/a.tgz docs/sub', 'tar czf docs/a.tgz docs/sub', 'tar -tf docs/a.tgz -- docs/sub']) allowed(command);
 });
 
-test('tar, cpio and pax refuse every argument that holds ":", which they can read as a remote archive', () => {
+test('tar, cpio and pax refuse every argument that holds ":", which "they" can read as a remote archive', () => {
   const d = refused('tar -cf web1.example.com:docs/a.tar docs', 'remote archive');
-  assert.equal(d.reason, 'the argument web1.example.com:docs/a.tar holds ":", which tar can read as a remote archive (HOST:FILE): no rule of this target names it');
+  assert.equal(d.reason, 'the argument "web1.example.com:docs/a.tar" holds ":", which "tar" can read as a remote archive (HOST:FILE): no rule of this target names it');
   for (const command of [
     'tar cf web1:x docs', 'tar --file=web1:x -c docs', 'tar -cf docs/a.tar docs/x:y', 'gtar -cf web1:x docs', 'bsdtar -xf web1:x',
     'cpio -o -F web1:x', 'cpio -i --file=web1:x', 'pax -wf web1:x docs', 'pax -f web1:x',
@@ -313,7 +313,7 @@ test('zip with -TT or --unzip-command, and unzip with -:, are refused, also in a
   }
   for (const command of ['unzip -: docs/a.zip', 'unzip -o: docs/a.zip', 'unzip -:o docs/a.zip', 'unzip docs/a.zip -:']) {
     const d = refused(command, 'option refused');
-    assert.match(d.reason, /^the option -\S*:\S* of unzip can run other code or reach outside the paths: no rule of this target names it$/);
+    assert.match(d.reason, /^the option "-\S*:\S*" of "unzip" can run other code or reach outside the paths: no rule of this target names it$/);
   }
   allowed('zip -r docs/a.zip docs/sub');
   allowed('unzip -o docs/a.zip -d docs/sub');
@@ -327,7 +327,7 @@ test('cpio with --insecure or --rsh-command is refused, whole, shortened and wit
   ];
   for (const command of commands) refused(command, 'option refused');
   const d = refused('cpio -i --insecure -I docs/e.tar', 'option refused');
-  assert.equal(d.reason, 'the option --insecure of cpio can run other code or reach outside the paths: no rule of this target names it');
+  assert.equal(d.reason, 'the option "--insecure" of "cpio" can run other code or reach outside the paths: no rule of this target names it');
   for (const command of ['cpio -i -I docs/e.tar', 'cpio -i --rename -I docs/e.tar', 'cpio -i --to-stdout -I docs/e.tar', 'cpio -idv -I docs/e.tar']) {
     allowed(command);
   }
@@ -345,7 +345,7 @@ test('sort --compress-program, split --filter, install --strip-program and sdiff
   ];
   for (const command of commands) refused(command, 'option refused');
   const d = refused('sort --compress-program=sh -S 4K -T docs -o docs/sorted docs/run.txt', 'option refused');
-  assert.equal(d.reason, 'the option --compress-program=sh of sort can run other code or reach outside the paths: no rule of this target names it');
+  assert.equal(d.reason, 'the option "--compress-program=sh" of "sort" can run other code or reach outside the paths: no rule of this target names it');
 });
 
 test('the exact options of sort, split, install, sdiff and diff3 that only share a start with a refused one are not refused', () => {
@@ -374,7 +374,7 @@ test('a sed script that runs a command, or writes or reads a file of its own, is
   ];
   for (const command of commands) refused(command, 'sed script refused');
   const d = refused('sed 1e docs/a.md', 'sed script refused');
-  assert.equal(d.reason, 'the sed script 1e runs a command, or writes or reads a file of its own: no rule of this target names it');
+  assert.equal(d.reason, 'the sed script "1e" runs a command, or writes or reads a file of its own: no rule of this target names it');
 });
 
 test('a sed script read from a file is refused', () => {
@@ -436,7 +436,7 @@ test('a whole word that names an existing entry is a path, also when no part of 
       'cat -fprod+creds', 'cat -- prod+creds',
     ]) {
       const d = refused(command, 'not a plain path', protect);
-      assert.match(d.reason, /^the argument (prod\+creds|deploy@prod\.pem|a:b) is not a plain relative path/, command);
+      assert.match(d.reason, /^the argument "(prod\+creds|deploy@prod\.pem|a:b)" is not a plain relative path/, command);
     }
     if (fs.existsSync(path.join(cwd, 'PROD+CREDS'))) refused('cat Prod+Creds', 'not a plain path', protect);
   } finally {
@@ -449,7 +449,7 @@ test('after "--", every word is checked whole and as a flag, since "--" may be t
   for (const name of made) fs.writeFileSync(path.join(cwd, name), 'x\n');
   try {
     const d = refused('sort -T -- -onotes docs/a.md', 'outside paths');
-    assert.equal(d.reason, 'the argument notes is outside the paths this target allows: docs, README.md, assets/*.png');
+    assert.equal(d.reason, 'the argument "notes" is outside the paths this target allows: docs, README.md, assets/*.png');
     refused('sort -T -- -o.env docs/a.md', 'secret file');
     refused('sort -T -- -oprod+creds docs/a.md', 'not a plain path');
     refused('sort -T -- --output=notes docs/a.md', 'not a plain path');
@@ -482,10 +482,10 @@ test('the checks of today come first: link out of the folder, "..", absolute, pr
   refused('cat docs/out', 'outside the folder');
   refused('cat docs/outdir/x', 'outside the folder');
   const dots = refused('cat docs/../src/b.js', 'contains ".."');
-  assert.equal(dots.reason, 'the argument docs/../src/b.js contains ".."');
+  assert.equal(dots.reason, 'the argument "docs/../src/b.js" contains ".."');
   for (const command of ['cat /etc/hosts', `cat ${cwd}/docs/a.md`, 'cat file:/etc/hosts', 'cat text:.env', 'cat x@src']) {
     const d = refused(command, 'not a plain path');
-    assert.match(d.reason, /^the argument \S+ is not a plain relative path: a path is made of letters, digits and _ \. \/ - and does not start with \/ or -$/);
+    assert.match(d.reason, /^the argument "\S+" is not a plain relative path: a path is made of letters, digits and _ \. \/ - and does not start with \/ or -$/);
   }
   refused('cat docs/private/x.md', 'protected path', { protect: ['docs/private'] });
   refused('ls docs', 'protected path', { protect: ['docs/private'] });
@@ -574,7 +574,7 @@ test('paths with listed rules only limits the wildcard arguments that are paths,
   allowed('head docs/a.md', only, 'regex(head [a-z/.]+)');
   const d = decide('cat src/b.js', only);
   assert.equal(d.short, 'outside paths');
-  assert.equal(d.reason, 'the argument src/b.js is outside the paths this target allows: docs');
+  assert.equal(d.reason, 'the argument "src/b.js" is outside the paths this target allows: docs');
   for (const command of ['ls .', 'grep -r TODO src', 'head src/b.js', 'ls docs src']) assert.equal(decide(command, only).short, 'outside paths', command);
   assert.equal(decide('cat /etc/hosts', only).short, 'not a plain argument');
   const sh = decide('sh docs/a.md', only);
@@ -608,7 +608,7 @@ test('reviewProblem checks every path of a reviewed command against paths, as it
     kind: 'local', name: 'docs', cwd, allow: [], review: true, programs: ['ls', 'cat'], paths: ['docs'], protected: [],
   };
   const d = reviewProblem(['ls', 'src'], t, env);
-  assert.deepEqual(d, { reason: 'the argument src is outside the paths this target allows: docs', short: 'outside paths' });
+  assert.deepEqual(d, { reason: 'the argument "src" is outside the paths this target allows: docs', short: 'outside paths' });
   assert.equal(reviewProblem(['cat', '-n', 'README.md'], t, env).short, 'outside paths');
   assert.equal(reviewProblem(['ls', '-Isrc'], t, env).short, 'outside paths');
   assert.equal(reviewProblem(['ls', 'docs', 'docs/sub/b.md'], t, env), null);
@@ -625,8 +625,8 @@ test('a reviewed command outside paths is never sent to the reviewer; one inside
   };
   const out = decide('ls src', extra);
   assert.equal(out.short, 'allowlist is empty');
-  assert.equal(out.notReviewed, 'the argument src is outside the paths this target allows: docs');
-  assert.deepEqual(reviewRoute('local', out, true), { note: 'It was not sent to the reviewer: the argument src is outside the paths this target allows: docs.' });
+  assert.equal(out.notReviewed, 'the argument "src" is outside the paths this target allows: docs');
+  assert.deepEqual(reviewRoute('local', out, true), { note: 'It was not sent to the reviewer: the argument "src" is outside the paths this target allows: docs.' });
   const inside = decide('ls docs', extra);
   assert.deepEqual(reviewRoute('local', inside, true), { argv: ['ls', 'docs'] });
 });
@@ -640,7 +640,7 @@ test('with review and programs, a listed program that a check refuses is never r
   assert.equal(reviewRoute('local', d, true), null);
   allowed('cat docs/a.md', extra);
   const ls = decide('ls docs', extra);
-  assert.equal(ls.reason, 'not on the allowlist for this target. Allowed: nothing (empty allowlist); the program ls is not one of its programs: cat');
+  assert.equal(ls.reason, 'not on the allowlist for this target. Allowed: nothing (empty allowlist); the program "ls" is not one of its programs: cat');
   assert.deepEqual(reviewRoute('local', ls, true), { argv: ['ls', 'docs'] });
 });
 
@@ -787,7 +787,7 @@ test('a call of a listed program runs the program found on the session PATH, in 
   assert.ok(ok.text.includes('hello docs'), ok.text);
   const denied = await callTool('local_exec', { target: 'docs', command: 'cat src/b.js' }, callEnv);
   assert.equal(denied.isError, true);
-  assert.equal(denied.text, 'REFUSED (local docs): the argument src/b.js is outside the paths this target allows: docs, README.md, assets/*.png');
+  assert.equal(denied.text, 'REFUSED (local docs): the argument "src/b.js" is outside the paths this target allows: docs, README.md, assets/*.png');
   assert.ok(!denied.text.includes('secret source'));
   const log = fs.readFileSync(path.join(base, 'st', 'logs', 'audit.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const calls = log.filter((entry) => entry.event === 'call');

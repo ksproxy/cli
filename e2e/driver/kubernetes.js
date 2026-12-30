@@ -20,10 +20,10 @@ export const AUDIT_LOG = '/k3slog/audit.log';
 const IDENTITY = { lab: 'lab-viewer', 'lab-deploy': 'lab-deployer', 'lab-exec': 'lab-deployer' };
 const PROXY_PORT = { lab: 8001, 'lab-deploy': 8002, 'lab-exec': 8003 };
 const NO_RULE = 'not on the allowlist';
-const NOT_HERE = (verb) => `the "${verb}" command is not allowed here: no rule of this target names it`;
-const NO_FLAG = (flag) => `the flag ${flag} is not allowed here: no rule of this target names it`;
+const NOT_HERE = (verb) => `the "${verb}" command is refused here: no rule of this target names it`;
+const NO_FLAG = (flag) => `the flag ${flag} is refused here: no rule of this target names it`;
 const SET_FLAG = (flag) => `the flag ${flag} is set by ksproxy for this target and cannot be given`;
-const NO_SECRET = 'a secret resource is not allowed here: no rule of this target names it';
+const NO_SECRET = 'a secret resource is refused here: no rule of this target names it';
 
 // Puts the kubeconfigs of the run where the examples keep them, in ~/.kube, as the owner would. Gives their tokens,
 // and the signature of each (the part of the token that only the cluster can make), as secrets of the run.
@@ -215,7 +215,7 @@ export async function kubernetesScenario({ checks, agent }) {
   await refused('lab-deploy', ['rollout', 'restart', 'deployment/api', '-n', 'shop'], 'the rules name web only', NO_RULE, named('/deployments/api'));
   await refused('lab-deploy', ['delete', 'deployment', 'web', '-n', 'shop'], 'no rule allows delete', NO_RULE, entry((e) => e.verb === 'delete'));
   await refused('lab-deploy', ['create', 'token', 'lab-deployer', '-n', 'shop'], 'no rule writes create token',
-    '"create token" is not allowed here: it would hand out a credential, and no rule of this target names it', entry((e) => ref(e).resource === 'serviceaccounts' && ref(e).subresource === 'token'));
+    '"create token" is refused here: it would hand out a credential, and no rule of this target names it', entry((e) => ref(e).resource === 'serviceaccounts' && ref(e).subresource === 'token'));
   await allowed('lab-deploy', ['get', 'deployment', 'web', '-n', 'shop', '-o', 'jsonpath={.spec.replicas}'], (out) => out.trim() === '1',
     'the refused calls changed nothing: web still wants 1 pod');
 

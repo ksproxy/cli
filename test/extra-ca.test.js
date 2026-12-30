@@ -41,7 +41,7 @@ const USER = 'proof-reader';
 const PASSWORD_VAR = 'CA_PROOF_PASSWORD';
 const PASSWORD = 'pw-PR00F-2b7c-unmistakable';
 const UNTRUSTED = 'UNABLE_TO_VERIFY_LEAF_SIGNATURE';
-const NOT_TRUSTED = "the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)";
+const NOT_TRUSTED = 'the server\'s certificate is not trusted; set "extraCaFiles", or NODE_EXTRA_CA_CERTS for start, to its CA';
 const PING_EVERY_MS = limits.pingEveryMs;
 
 const { caCert, cert, key: certKey } = caSigned('localhost');
@@ -155,7 +155,7 @@ async function throughTunnel(port, to, fn) {
 
 const ALLOWED = { allowed: true, rule: 'any' };
 const signal = new AbortController().signal;
-const REACH = { exitCode: 1, stdout: '', stderr: 'the service could not be reached\n' };
+const REACH = { exitCode: 1, stdout: '', stderr: 'the server could not be reached\n' };
 const GOT = {
   exitCode: 0, stdout: 'HTTP 200\ncontent-type: application/json\n\n{"status":"green","name":"monitoring"}', stderr: '', ownStderr: true, truncated: false, cutOff: false, httpStatus: 200,
 };
@@ -293,7 +293,7 @@ function ways() {
       name: 'mcp: the open, a call and a ping of a remote server, through fetch',
       run: mcpRound,
       refused: (got) => {
-        assert.deepEqual(got.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+        assert.deepEqual(got.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
         assert.equal(got.said.length, 1);
         assert.match(got.said[0], /^the MCP server failed: the MCP server could not be reached for server\/discover: the server's certificate is not trusted\b/);
       },

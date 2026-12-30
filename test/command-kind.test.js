@@ -189,24 +189,24 @@ test('resolveProgram: an absolute path, a name on the PATH of start, and every r
     const env = { PATH: `relative/bin:${fixtures}:/usr/bin`, KSPROXY_STATE_DIR: state, KSPROXY_CONFIG_DIR: config };
     assert.deepEqual(resolveProgram(fake, env), { program: fake });
     assert.deepEqual(resolveProgram('fake-client.js', env), { program: fake });
-    assert.deepEqual(resolveProgram('no-such-program-ks', env), { error: 'program no-such-program-ks was not found on PATH' });
-    assert.deepEqual(resolveProgram('fake-client.js', { ...env, PATH: undefined }), { error: 'program fake-client.js was not found on PATH' });
+    assert.deepEqual(resolveProgram('no-such-program-ks', env), { error: 'program "no-such-program-ks" was not found on PATH' });
+    assert.deepEqual(resolveProgram('fake-client.js', { ...env, PATH: undefined }), { error: 'program "fake-client.js" was not found on PATH' });
     const plain = path.join(base, 'plain');
     fs.writeFileSync(plain, '#!/bin/sh\n', { mode: 0o644 });
-    assert.deepEqual(resolveProgram(plain, env), { error: `program ${plain} is not an executable file` });
-    assert.deepEqual(resolveProgram(base, env), { error: `program ${base} is not an executable file` });
-    assert.deepEqual(resolveProgram(path.join(base, 'gone'), env), { error: `program ${path.join(base, 'gone')} is not an executable file` });
-    assert.deepEqual(resolveProgram('plain', { ...env, PATH: base }), { error: 'program plain was not found on PATH' });
+    assert.deepEqual(resolveProgram(plain, env), { error: `program "${plain}" is not an executable file` });
+    assert.deepEqual(resolveProgram(base, env), { error: `program "${base}" is not an executable file` });
+    assert.deepEqual(resolveProgram(path.join(base, 'gone'), env), { error: `program "${path.join(base, 'gone')}" is not an executable file` });
+    assert.deepEqual(resolveProgram('plain', { ...env, PATH: base }), { error: 'program "plain" was not found on PATH' });
     for (const dir of [state, config]) {
       const inside = path.join(dir, 'tool');
       fs.copyFileSync(fake, inside);
       fs.chmodSync(inside, 0o755);
-      assert.deepEqual(resolveProgram(inside, env), { error: `program ${inside} is inside ksproxy's own folders` });
-      assert.deepEqual(resolveProgram('tool', { ...env, PATH: dir }), { error: `program ${inside} is inside ksproxy's own folders` });
+      assert.deepEqual(resolveProgram(inside, env), { error: `program "${inside}" is inside ksproxy's own folders` });
+      assert.deepEqual(resolveProgram('tool', { ...env, PATH: dir }), { error: `program "${inside}" is inside ksproxy's own folders` });
     }
     const link = path.join(base, 'link');
     fs.symlinkSync(path.join(state, 'tool'), link);
-    assert.deepEqual(resolveProgram(link, env), { error: `program ${link} is inside ksproxy's own folders` });
+    assert.deepEqual(resolveProgram(link, env), { error: `program "${link}" is inside ksproxy's own folders` });
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -227,8 +227,8 @@ test('resolveProgram of project shop refuses a program anywhere in the root stat
       const inside = path.join(dir, 'tool');
       fs.copyFileSync(fake, inside);
       fs.chmodSync(inside, 0o755);
-      assert.deepEqual(resolveProgram(inside, env), { error: `program ${inside} is inside ksproxy's own folders` }, dir);
-      assert.deepEqual(resolveProgram('tool', { ...env, PATH: dir }), { error: `program ${inside} is inside ksproxy's own folders` }, dir);
+      assert.deepEqual(resolveProgram(inside, env), { error: `program "${inside}" is inside ksproxy's own folders` }, dir);
+      assert.deepEqual(resolveProgram('tool', { ...env, PATH: dir }), { error: `program "${inside}" is inside ksproxy's own folders` }, dir);
     }
     assert.deepEqual(resolveProgram(fake, env), { program: fake });
   } finally {
@@ -265,9 +265,9 @@ test('decide: plain words only, flags only where a rule writes them, the fixed o
   assert.equal(call('usage -q').short, 'repeats a fixed option');
   assert.equal(call('list text').rule, 'list ...', 'a fixed word that is not a flag may be repeated');
   for (const [input, short] of [
-    ['usage $(id)', 'character "$" not allowed'], ['usage a;b', 'character ";" not allowed'], ['usage a|b', 'character "|" not allowed'],
-    ['usage `x`', 'character "`" not allowed'], ['usage "a b"', 'character """ not allowed'], ['usage a>b', 'character ">" not allowed'],
-    ['usage ~/x', 'character "~" not allowed'], ['usage *', 'character "*" not allowed'], ['usage a\nb', 'character U+000A not allowed'],
+    ['usage $(id)', 'character "$" refused'], ['usage a;b', 'character ";" refused'], ['usage a|b', 'character "|" refused'],
+    ['usage `x`', 'character "`" refused'], ['usage "a b"', 'character """ refused'], ['usage a>b', 'character ">" refused'],
+    ['usage ~/x', 'character "~" refused'], ['usage *', 'character "*" refused'], ['usage a\nb', 'character U+000A refused'],
     ['--help', 'starts with "-"'], ['', 'empty command'], ['x'.repeat(5000), 'command too long'],
   ]) {
     const decision = call(input);
@@ -321,15 +321,15 @@ test('the opening line, the secrets, open, the record, the notes and the clean-u
   assert.deepEqual(commandKind.secrets(target({ env: { A: 'S', B: 'S', C: 'T' } })), { env: ['S', 'T'], files: [] });
   const env = { PATH: fixtures, KSPROXY_STATE_DIR: '/nonexistent-ks/st', KSPROXY_CONFIG_DIR: '/nonexistent-ks/cfg' };
   assert.deepEqual(commandKind.open(target(), { env, secrets: {} }), { ok: true, extras: { program: fake } });
-  assert.deepEqual(commandKind.open(target({ program: 'nope-ks' }), { env, secrets: {} }), { ok: false, error: 'program nope-ks was not found on PATH' });
+  assert.deepEqual(commandKind.open(target({ program: 'nope-ks' }), { env, secrets: {} }), { ok: false, error: 'program "nope-ks" was not found on PATH' });
   assert.deepEqual(commandKind.record({ target: target(), program: fake }, { reviewed: true }), {
     kind: 'command', name: 'rep', description: 'reports', allow: ['usage *'], program: fake, args: ['--format', 'text'], env: { REPORT_TOKEN: 'SRC', OTHER: 'OTHER' }, state: 'up', review: true,
   });
   assert.equal(commandKind.record({ target: target(), program: fake }, { reviewed: false }).review, undefined);
-  assert.equal(commandKind.downMessage(), 'the call service is not answering');
+  assert.equal(commandKind.downMessage(), 'the call service does not answer');
   assert.equal(commandKind.backMessage, 'the call service is back');
   assert.deepEqual(commandKind.forCheck(target(), { env }), { target: { ...target(), program: fake } });
-  assert.deepEqual(commandKind.forCheck(target({ program: 'nope-ks' }), { env }), { refusal: 'program nope-ks was not found on PATH' });
+  assert.deepEqual(commandKind.forCheck(target({ program: 'nope-ks' }), { env }), { refusal: 'program "nope-ks" was not found on PATH' });
 
   const notes = commandKind.agentSection({ ...target(), program: fake, review: true });
   assert.match(notes, /^### Command target `rep` - reports\n\n- Tool: `command_exec` with `target: "rep"`/);
@@ -397,9 +397,9 @@ test('ksproxy check command takes the words of a call, and refuses a program tha
   assert.deepEqual(await check('usage', 'disk'), { code: 0, stdout: 'ALLOWED by rule: usage *\n', stderr: '' });
   assert.equal((await check('usage', '-x')).stdout, `DENIED: not on the allowlist for this target. Allowed: ${ALLOW.join('; ')}\n`);
   assert.equal((await check('list', '--format')).stdout, 'DENIED: "--format" repeats an option the user fixed for this target: no rule of this target names it\n');
-  assert.equal((await check('usage', '$(id)')).stdout.startsWith('DENIED: character "$" is not allowed'), true);
+  assert.equal((await check('usage', '$(id)')).stdout.startsWith('DENIED: character "$" is refused'), true);
   const missing = await cli(['check', 'command', 'rep', 'summary'], { ...world.env, PATH: '/usr/bin:/bin' });
-  assert.equal(missing.stdout, 'DENIED: program fake-client.js was not found on PATH\n');
+  assert.equal(missing.stdout, 'DENIED: program "fake-client.js" was not found on PATH\n');
 });
 
 test('a session with a command target: the exact call, refusals before any run, the folder removed, every audit once, no secret anywhere', async () => {
@@ -416,7 +416,7 @@ test('a session with a command target: the exact call, refusals before any run, 
   await ready(run);
   assert.deepEqual(openingsOf(world.auditLog, 'rep'), ['fake-client.js, 2 fixed arguments, secrets REPORT_TOKEN from CMD_TEST_REPORT_SECRET']);
   assert.match(run.proc.stderr.text, rowRe('cmd', 'UP', 'rep', 'report stand-in +10 rules'));
-  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'gone', 'program no-such-program-ks was not found on PATH'));
+  assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'gone', 'program "no-such-program-ks" was not found on PATH'));
   assert.match(run.proc.stderr.text, rowRe('cmd', 'SKIPPED', 'unset', 'CMD_TEST_NOT_SET is not set'));
   const agentEnv = { ...world.env };
   delete agentEnv[SECRET_VAR];
@@ -449,18 +449,18 @@ test('a session with a command target: the exact call, refusals before any run, 
   assert.equal(flood.isError, true);
   assert.ok(flood.text.startsWith([
     'exit code: null',
-    '[stdout cut at 256 KiB: the rest was left out]',
+    '[stdout cut at 256 KiB: the rest is not shown]',
     'narrow it: a narrower command or option',
     '--- stdout ---',
     'yyyy',
   ].join('\n')));
   const slow = await ask({ target: 'rep', command: 'sleep', timeout_seconds: 1 });
-  assert.equal(slow.text, 'timed out after 1s');
+  assert.equal(slow.text, 'timed out after 1 second');
   assert.deepEqual(fs.readdirSync(world.workRoot), []);
 
   const refused = [
-    ['usage -x', 'not on allowlist'], ['list --format', 'repeats a fixed option'], ['usage $(id)', 'character "$" not allowed'],
-    ['summary; id', 'character ";" not allowed'], ['--help', 'starts with "-"'], ['other', 'not on allowlist'],
+    ['usage -x', 'not on allowlist'], ['list --format', 'repeats a fixed option'], ['usage $(id)', 'character "$" refused'],
+    ['summary; id', 'character ";" refused'], ['--help', 'starts with "-"'], ['other', 'not on allowlist'],
   ];
   for (const [command] of refused) {
     const reply = await ask({ target: 'rep', command });
@@ -468,7 +468,7 @@ test('a session with a command target: the exact call, refusals before any run, 
     assert.match(reply.text, /^REFUSED \(command rep\): /);
   }
   assert.equal((await ask({ target: 'rep', command: ['usage'] })).text, 'invalid arguments: command must be a string');
-  assert.equal((await ask({ target: 'nope', command: 'summary' })).text, 'unknown command target "nope". Open targets: rep');
+  assert.equal((await ask({ target: 'nope', command: 'summary' })).text, 'unknown command target: "nope"; open targets: rep');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;
   assert.deepEqual(recorded.find((t) => t.kind === 'command'), {

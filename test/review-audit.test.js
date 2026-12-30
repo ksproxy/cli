@@ -22,8 +22,8 @@ test('a reviewed call without a reason still names the model, and the reason is 
 });
 
 test('a reviewer refusal shows in the bracket like any short reason', () => {
-  const line = logLine({ ...call, decision: 'refused', short: 'model refused: restarts a service', review: undefined });
-  assert.match(line, /DENIED\s+journalctl -u k3s {2}\[model refused: restarts a service\]$/);
+  const line = logLine({ ...call, decision: 'refused', short: 'reviewer refused: restarts a service', review: undefined });
+  assert.match(line, /DENIED\s+journalctl -u k3s {2}\[reviewer refused: restarts a service\]$/);
 });
 
 test('the review line of a target', () => {

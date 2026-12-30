@@ -2,13 +2,14 @@ import { MODERN_META, MODERN_VERSION } from '../engines/mcp-client.js';
 import {
   askJson, holdsHidden, loginUrlProblem, parseChallenge, resourceOf, SCOPE_RE, UNUSABLE,
 } from './oauth-http.js';
+import { sayText } from '../../texts/say.js';
 
 // Steps 1 and 2 of the browser login: where the server's resource metadata is, what it says, and the metadata of the
 // authorization server it names. Nothing here holds a login: every request goes out without one.
 
 const NO_METADATA = 'the server names no resource metadata';
 const OTHER_RESOURCE = 'the resource metadata is for another address';
-const NOT_READ = 'the authorization server metadata cannot be read';
+const NOT_READ = sayText('svcNoServerMetadata');
 const OTHER_ISSUER = 'the authorization server names another issuer';
 const NO_S256 = 'the authorization server does not offer S256';
 export const HOLDS_HIDDEN = 'an address of the login holds the value of a secret header';

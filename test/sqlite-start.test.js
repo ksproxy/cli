@@ -136,7 +136,7 @@ test('block: a blocked statement stops in a call here and on a server and in ksp
   const block = ['delete ...', 'regex(.*secret.*)'];
   // On the server, a third rule with capitals, which blocks no bare word: start and check warn for it.
   const w = await sqliteWorld((world) => [{ name: 'here', file: world.file, allow: [...ALLOW, 'delete ...'], readOnly: false, block }, there({ block: [...block, 'regex(.*DROP.*)'] })]);
-  const blockedText = (n) => `blocked for this target by the rule block[${n}]: ${block[n]}`;
+  const blockedText = (n) => `refused for this target by the rule block[${n}]: ${block[n]}`;
   const check = async (name, statement) => {
     const proc = fakeProcess();
     const code = await main(['check', 'sqlite', name, statement], w.env, { process: proc });
@@ -159,8 +159,8 @@ test('block: a blocked statement stops in a call here and on a server and in ksp
     assert.equal(w.here.calls().length, here, 'sqlite3 did not run here');
     assert.equal(w.server.calls().length, server, 'sqlite3 did not run on the server');
     const notes = fs.readFileSync(path.join(w.sessionDir, 'AGENT.md'), 'utf8');
-    assert.equal(notes.split('- Blocked statements: delete ...; regex(.*secret.*) (refused whatever is allowed, and never sent to a reviewer)').length, 2);
-    assert.equal(notes.split('- Blocked statements: delete ...; regex(.*secret.*); regex(.*DROP.*) (refused whatever is allowed, and never sent to a reviewer)').length, 2);
+    assert.equal(notes.split('- Block rules: delete ...; regex(.*secret.*) (a statement that matches one is refused whatever is allowed, and is never sent to a reviewer)').length, 2);
+    assert.equal(notes.split('- Block rules: delete ...; regex(.*secret.*); regex(.*DROP.*) (a statement that matches one is refused whatever is allowed, and is never sent to a reviewer)').length, 2);
   } finally {
     await stopWith(run);
   }
@@ -180,10 +180,10 @@ test('start: a file here swapped for a link to a protected path after start is r
     fs.symlinkSync(path.join(w.sessionDir, 'session.json'), w.file);
     const refused = await callTool('sqlite_query', { target: 'here', query: 'select 1' }, w.env);
     assert.equal(refused.isError, true);
-    assert.equal(refused.text, "REFUSED (sqlite here): ksproxy's own files are off limits");
+    assert.equal(refused.text, "REFUSED (sqlite here): ksproxy's own files are refused");
     assert.equal(w.here.calls().length, ran, 'sqlite3 did not run');
     const entry = auditEntries(w).filter((e) => e.event === 'call').at(-1);
-    assert.deepEqual([entry.decision, entry.reason, entry.short], ['refused', "ksproxy's own files are off limits", 'ksproxy files']);
+    assert.deepEqual([entry.decision, entry.reason, entry.short], ['refused', "ksproxy's own files are refused", 'ksproxy files']);
   } finally {
     await stopWith(run);
   }
@@ -200,7 +200,7 @@ test('start: the health check says why the guard refuses a file here in the DOWN
   try {
     fs.renameSync(w.file, `${w.file}.kept`);
     fs.symlinkSync(inState, w.file);
-    await waitFor(() => /sqlt +here +DOWN +ksproxy's own files are off limits\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
+    await waitFor(() => /sqlt +here +DOWN +ksproxy's own files are refused\n/.test(run.proc.stderr.text), 10000, 'the DOWN line');
     fs.rmSync(w.file);
     fs.renameSync(`${w.file}.kept`, w.file);
     await waitFor(() => /sqlt +here +UP +select 1 answers again\n/.test(run.proc.stderr.text), 10000, 'the UP line');
@@ -218,7 +218,7 @@ test('start: a call on the server that the time limit stops says so first, with 
     w.server.reply({ run: { hold: true } });
     const answer = await callTool('sqlite_query', { target: 'there', query: 'select 1', timeout_seconds: 1 }, w.env);
     assert.equal(answer.isError, true);
-    assert.equal(answer.text, 'timed out after 1s');
+    assert.equal(answer.text, 'timed out after 1 second');
     const pid = w.server.pid();
     await waitFor(() => !alive(pid), 10000, 'the stopped sqlite3 to end');
   } finally {
@@ -233,7 +233,7 @@ test('start skips a server without sqlite3, a server with an old one, and a file
   delete w.env[PROGRAM_KEY];
   const first = launch(w, { all: true });
   assert.equal(await first.done, 1);
-  assert.deepEqual(said(w, 'target_skipped'), ['there sqlite3 was not found on the server', "mine ksproxy's own files are off limits"]);
+  assert.deepEqual(said(w, 'target_skipped'), ['there sqlite3 was not found on the server', "mine ksproxy's own files are refused"]);
   // Nothing ran for the file inside the state folder.
   assert.deepEqual(w.here.calls(), []);
   await noChildLeft(w);
@@ -269,7 +269,7 @@ test('doctor checks each sqlite target as start opens it, and says why one fails
   assert.equal(out.code, 1, out.out);
   assert.match(out.out, /sqlt +here +OK +select 1 answered$/m);
   assert.match(out.out, /sqlt +there +OK +select 1 answered$/m);
-  assert.match(out.out, /sqlt +mine +FAIL +ksproxy's own files are off limits$/m);
+  assert.match(out.out, /sqlt +mine +FAIL +ksproxy's own files are refused$/m);
   assert.match(out.out, /2 of 3 targets OK/);
   // On the server: the trial (the version, select 1) and the check after open (the version, select 1).
   assert.deepEqual(w.server.calls().map((c) => c.argv[c.argv.length - 1]), ['--version', REMOTE_FILE, '--version', REMOTE_FILE]);

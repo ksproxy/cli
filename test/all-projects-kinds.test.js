@@ -338,7 +338,7 @@ test('a project that stops takes its targets and tools with it, and the others g
   const backend = backendOf(w.env);
   const [, shop] = runs;
   assert.equal(await stopWith(shop), 0);
-  const stopped = { text: 'project "shop" is not running. Ask the user to run `ksproxy start --project shop` in their terminal.', isError: true };
+  const stopped = { text: 'project "shop" is not running; ask the user to run "ksproxy start --project shop" in their terminal', isError: true };
   for (const { key: kind, tool } of KINDS) {
     assert.deepEqual(await backend.call(tool.name, { [tool.nameKey]: `shop/${nameOf(kind)}`, ...SETUP[kind].call('shop') }), stopped, kind);
   }

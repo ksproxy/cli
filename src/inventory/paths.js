@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { sayText } from '../texts/say.js';
 
 export function isCaseInsensitive(platform = process.platform) {
   return platform === 'darwin' || platform === 'win32';
@@ -36,7 +37,7 @@ export function configDir(env = process.env) {
 
 export const PROJECT_KEY = 'KSPROXY_PROJECT';
 export const PROJECT_RE = /^[a-z0-9][a-z0-9_-]{0,23}$/;
-export const PROJECT_RULE = '--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit';
+export const PROJECT_RULE = sayText('projectRule');
 // The name that means the default inventory wherever --project is taken: it is never the name of a project.
 export const PROJECT_DEFAULT = 'default';
 
@@ -140,8 +141,8 @@ export function socketPath(kind, name, env = process.env) {
   const p = path.join(socketDir(env), `${kind}-${name}`);
   const limit = SSH_MASTERS.includes(kind) ? SOCKET_LIMIT - SSH_TEMPORARY_BYTES : SOCKET_LIMIT;
   if (Buffer.byteLength(p) > limit) {
-    const shorter = projectOf(env) === null ? '' : ' or use a shorter project name';
-    throw new Error(`socket path too long (${Buffer.byteLength(p)} bytes, limit ${limit}): ${p}; set KSPROXY_STATE_DIR to a shorter directory${shorter}`);
+    const values = { bytes: Buffer.byteLength(p), limit, path: p };
+    throw new Error(projectOf(env) === null ? sayText('invSocketTooLong', values) : sayText('invSocketTooLongProject', values));
   }
   return p;
 }

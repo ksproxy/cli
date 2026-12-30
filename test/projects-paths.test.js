@@ -13,7 +13,7 @@ const base = { [STATE_KEY]: '/st', [CONFIG_KEY]: '/cfg' };
 
 test('the project key and the name rule', () => {
   assert.equal(PROJECT_KEY, ['KSPROXY', 'PROJECT'].join('_'));
-  assert.equal(PROJECT_RULE, '--project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit');
+  assert.equal(PROJECT_RULE, '--project: a project name must be 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit');
   assert.equal(PROJECT_RE.test('shop'), true);
   assert.equal(PROJECT_RE.test('Shop'), false);
 });
@@ -100,16 +100,16 @@ test('a socket path that is too long names the project as a way out', () => {
   const env = withProject(long, 'a'.repeat(24));
   assert.throws(
     () => socketPath('ssh', 'web1', env),
-    /^Error: socket path too long \(109 bytes, limit 83\): \/d+\/p\/a+\/s\/ssh-web1; set KSPROXY_STATE_DIR to a shorter directory or use a shorter project name$/,
+    /^Error: the socket path is too long \(109 bytes, limit 83\): "\/d+\/p\/a+\/s\/ssh-web1"; set KSPROXY_STATE_DIR to a shorter folder or use a shorter project name$/,
   );
   assert.throws(
     () => socketPath('review', 'sock', withProject({ ...base, [STATE_KEY]: `/${'d'.repeat(70)}` }, 'a'.repeat(24))),
-    /^Error: socket path too long \(112 bytes, limit 100\): .*; set KSPROXY_STATE_DIR to a shorter directory or use a shorter project name$/,
+    /^Error: the socket path is too long \(112 bytes, limit 100\): .*; set KSPROXY_STATE_DIR to a shorter folder or use a shorter project name$/,
   );
   assert.doesNotThrow(() => socketPath('ssh', 'web1', long));
   assert.doesNotThrow(() => socketPath('ssh', 'web1', base));
   const tooLong = { ...base, [STATE_KEY]: `/${'x'.repeat(120)}` };
-  assert.throws(() => socketPath('ssh', 'web1', tooLong), /; set KSPROXY_STATE_DIR to a shorter directory$/);
+  assert.throws(() => socketPath('ssh', 'web1', tooLong), /; set KSPROXY_STATE_DIR to a shorter folder$/);
 });
 
 // A state folder of n bytes, so that the socket of kind and name is exactly bytes long.
@@ -120,15 +120,15 @@ test('an ssh master socket (ssh, tun, tnl) leaves 17 bytes for the temporary nam
     assert.equal(Buffer.byteLength(socketPath(kind, 'web1', stateFor(83, kind, 'web1'))), 83, kind);
     assert.throws(
       () => socketPath(kind, 'web1', stateFor(84, kind, 'web1')),
-      new RegExp(`^Error: socket path too long \\(84 bytes, limit 83\\): /r+/s/${kind}-web1; set KSPROXY_STATE_DIR to a shorter directory$`),
+      new RegExp(`^Error: the socket path is too long \\(84 bytes, limit 83\\): "/r+/s/${kind}-web1"; set KSPROXY_STATE_DIR to a shorter folder$`),
       kind,
     );
   }
   for (const [kind, name] of [['review', 'sock'], ['call', 'sock']]) {
     assert.equal(Buffer.byteLength(socketPath(kind, name, stateFor(100, kind, name))), 100, kind);
-    assert.throws(() => socketPath(kind, name, stateFor(101, kind, name)), /^Error: socket path too long \(101 bytes, limit 100\): /, kind);
+    assert.throws(() => socketPath(kind, name, stateFor(101, kind, name)), /^Error: the socket path is too long \(101 bytes, limit 100\): /, kind);
   }
   // A path that passed the old check of 100 bytes, but that ssh could never bind.
   const env = withProject({ ...base, [STATE_KEY]: `/${'r'.repeat(29)}` }, 'a'.repeat(24));
-  assert.throws(() => socketPath('ssh', 'n'.repeat(31), env), /^Error: socket path too long \(95 bytes, limit 83\): .* or use a shorter project name$/);
+  assert.throws(() => socketPath('ssh', 'n'.repeat(31), env), /^Error: the socket path is too long \(95 bytes, limit 83\): .* or use a shorter project name$/);
 });

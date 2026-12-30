@@ -103,8 +103,8 @@ export async function checkInitRuns({
   });
   if (signal?.aborted) return { ok: false, error: 'stopped' };
   if (r.spawnError) return { ok: false, error: `init could not start: ${r.spawnError}` };
-  if (r.timedOut) return { ok: false, error: `init did not finish in ${ms / 1000} seconds` };
-  if (r.exitCode === null) return { ok: false, error: `init was ended by signal ${r.signal}` };
+  if (r.timedOut) return { ok: false, error: sayText('svcInitTimeout', { s: ms / 1000 }) };
+  if (r.exitCode === null) return { ok: false, error: sayText('svcInitSignal', { signal: r.signal }) };
   if (r.exitCode !== 0) {
     const line = firstLine(r.stderr);
     return { ok: false, error: `init failed with code ${r.exitCode}${line === null ? '' : `: ${line}`}` };

@@ -131,7 +131,7 @@ export const ORACLE = [
   ['select "a from t', no('unterminated quote')],
   ['select a"b" from t', no('prefixed string')],
   ['select N"a" from t', no('prefixed string')],
-  ['select `a` from t', no('character not allowed')],
+  ['select `a` from t', no('character refused')],
   // Signs of a name: $, # and _.
   ['select * from v$session', 'select * from v$session'],
   ['select * from V$SESSION', 'select * from v$session'],
@@ -153,9 +153,9 @@ export const ORACLE = [
   ['$ls', no('sign outside a name')],
   ['select $(a) from t', no('sign outside a name')],
   ['select $5 from t', no('sign outside a name')],
-  ['select h\u00e9 from t', no('character not allowed')],
-  ['select a\u00a0from t', no('character not allowed')],
-  ['\u3000select 1 from dual', no('character not allowed')],
+  ['select h\u00e9 from t', no('character refused')],
+  ['select a\u00a0from t', no('character refused')],
+  ['\u3000select 1 from dual', no('character refused')],
   // The @ of another database, the variables of sqlplus and bind variables.
   ['select * from t@other', 'select * from t @ other'],
   ['select * from shop.t@other.example.com', 'select * from shop . t @ other . example . com'],

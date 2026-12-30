@@ -187,7 +187,7 @@ test('a target through an entry that goes through an ssh target: the connection 
   // The rules of the target do not matter: one with allow "any" works as well.
   validateInventory({ ssh: [{ ...WEB, allow: 'any' }], ...section({ ssh: [VIA_WEB] }) });
   // An IPv6 address cannot be used with the jumps of the target, which are known once it is checked.
-  assert.equal(refused({ ssh: [jumped], ...section({ ssh: [{ ...VIA_WEB, to: '[2001:db8::5]:6379' }] }) }), 'portforwards.ssh "cache-route": to: an IPv6 service address cannot be used with jumps');
+  assert.equal(refused({ ssh: [jumped], ...section({ ssh: [{ ...VIA_WEB, to: '[2001:db8::5]:6379' }] }) }), 'portforwards.ssh "cache-route": to: an IPv6 server address cannot be used with jumps');
   validateInventory({ ssh: [WEB], ...section({ ssh: [{ ...VIA_WEB, to: '[2001:db8::5]:6379' }] }) });
 });
 
@@ -333,7 +333,7 @@ nodeTest('"portforwards" inside "targets" is refused with a text of its own', ()
   validate({ targets: { ssh: [WEB] }, portforwards: { ssh: [VIA_WEB] } });
   validate({ ssh: [WEB], portforwards: { ssh: [VIA_WEB] } });
   // A setting in "targets" keeps its text.
-  assert.throws(() => validate({ targets: { secrets: {} } }), { message: 'inventory: "secrets" is in "targets", but it is a setting of the whole file; move it to the top level' });
+  assert.throws(() => validate({ targets: { secrets: {} } }), { message: 'inventory: "secrets" is in "targets", but it is a field of the whole file; move it to the top level' });
   // The setting of the version before is no setting: under "targets" it is an unknown key there.
   assert.throws(() => validate({ targets: { portforward: [] } }), { message: 'inventory: targets: unknown field "portforward"' });
 });
@@ -349,9 +349,9 @@ test('every refusal of an entry, with its exact text', () => {
   assert.equal(kube({ ...NEW_KUBE, host: 'x' }), 'portforwards.kubernetes "reports": unknown field "host"');
   assert.equal(ssh({ ...SSH_FWD, description: 1 }), 'portforwards.ssh "billing-pg": description: must be a string');
   // to.
-  assert.equal(ssh({ ...SSH_FWD, to: undefined }), 'portforwards.ssh "billing-pg": to: the service address must be host:port or [IPv6]:port');
-  assert.equal(ssh({ ...VIA_WEB, to: 'db1.example.com' }), 'portforwards.ssh "cache-route": to: the service address must be host:port or [IPv6]:port');
-  assert.equal(ssh({ ...SSH_FWD, to: '[2001:db8::5]:5432' }), 'portforwards.ssh "billing-pg": to: an IPv6 service address cannot be used with jumps');
+  assert.equal(ssh({ ...SSH_FWD, to: undefined }), 'portforwards.ssh "billing-pg": to: the server address must be host:port or [IPv6]:port');
+  assert.equal(ssh({ ...VIA_WEB, to: 'db1.example.com' }), 'portforwards.ssh "cache-route": to: the server address must be host:port or [IPv6]:port');
+  assert.equal(ssh({ ...SSH_FWD, to: '[2001:db8::5]:5432' }), 'portforwards.ssh "billing-pg": to: an IPv6 server address cannot be used with jumps');
   assert.equal(kube({ ...KUBE_FWD, to: 'db1.example.com:5432' }), `portforwards.kubernetes "billing-k8s": to: ${BAD_CLUSTER_TO}`);
   assert.equal(kube({ ...NEW_KUBE, to: undefined }), `portforwards.kubernetes "reports": to: ${BAD_CLUSTER_TO}`);
   // target.
@@ -366,7 +366,7 @@ test('every refusal of an entry, with its exact text', () => {
   assert.equal(refused({ ssh: [WEB], ...section({ ssh: [SSH_FWD, { ...VIA_WEB, target: 'billing-pg' }] }) }), 'portforwards.ssh "cache-route": target: there is no ssh target "billing-pg" in this file');
   // localPort.
   for (const port of [0, 1023, 65536, '3000', 3000.5, null]) {
-    assert.equal(ssh({ ...SSH_FWD, localPort: port }), 'portforwards.ssh "billing-pg": localPort: must be an integer between 1024 and 65535');
+    assert.equal(ssh({ ...SSH_FWD, localPort: port }), 'portforwards.ssh "billing-pg": localPort: must be an integer from 1024 to 65535');
   }
 });
 
@@ -423,7 +423,7 @@ test('the ports: localPort and the tunnel of a new cluster share one set with th
   assert.equal(refused(section({ ssh: [{ ...SSH_FWD, localPort: 3000 }, { ...SSH_FWD, name: 'f2', localPort: 3000 }] })), used('portforwards.ssh "f2": localPort', 3000));
   // A target that is no object, or a cluster without a port of its own, leaves its refusal to its kind.
   assert.equal(refused({ kubernetes: [7], ...section({ ssh: [{ ...SSH_FWD, localPort: 3000 }] }) }), 'kubernetes #0: must be an object');
-  assert.equal(refused({ kubernetes: [{ ...KUBE, proxyPort: undefined }], ...section({ ssh: [{ ...SSH_FWD, localPort: 3000 }] }) }), 'kubernetes "k8s-dev": proxyPort: must be an integer between 1024 and 65535');
+  assert.equal(refused({ kubernetes: [{ ...KUBE, proxyPort: undefined }], ...section({ ssh: [{ ...SSH_FWD, localPort: 3000 }] }) }), 'kubernetes "k8s-dev": proxyPort: must be an integer from 1024 to 65535');
   // A target after the section with a port of an entry is refused as the target.
   assert.equal(refused({ ...section({ kubernetes: [NEW_KUBE] }), kubernetes: [{ ...KUBE, name: 'k2', proxyPort: 18002, tunnel: { host: 'b', localPort: 16443, remote: '127.0.0.1:6443' } }] }), 'portforwards.kubernetes "reports": tunnel.localPort: port 16443 is already used elsewhere in the inventory');
 });
@@ -539,9 +539,9 @@ test('forwardWarnings: an entry without localPort that no target uses, in the or
     postgres: [{ ...PG, portforward: 'used' }],
   });
   assert.deepEqual(forwardWarnings(inventory), [
-    'portforwards.ssh "idle1": no target uses it and it has no localPort, so it does nothing',
-    'portforwards.ssh "idle2": no target uses it and it has no localPort, so it does nothing',
-    'portforwards.kubernetes "reports": no target uses it and it has no localPort, so it does nothing',
+    'portforwards.ssh "idle1": no target uses it and it has no "localPort", so it does nothing',
+    'portforwards.ssh "idle2": no target uses it and it has no "localPort", so it does nothing',
+    'portforwards.kubernetes "reports": no target uses it and it has no "localPort", so it does nothing',
   ]);
 });
 

@@ -33,7 +33,7 @@ const fails = (text, message, options) => assert.throws(() => read(text, options
 const overflows = (text, options) => assert.throws(() => read(text, options), (err) => {
   assert.ok(err instanceof ReplyError);
   assert.equal(err.overflow, true);
-  assert.equal(err.message, 'the reply is larger than the output limit');
+  assert.equal(err.message, 'the answer is larger than the output limit');
   return true;
 });
 
@@ -116,8 +116,8 @@ test('the reader limits the nesting depth and the total size', () => {
   assert.equal(MAX_DEPTH, 32);
   const nested = (depth) => `${'*1\r\n'.repeat(depth)}:1\r\n`;
   assert.equal(value(nested(32)).type, 'array');
-  fails(nested(33), 'the reply is nested deeper than 32 levels');
-  fails('*1\r\n*1\r\n:1\r\n', 'the reply is nested deeper than 1 levels', { maxDepth: 1 });
+  fails(nested(33), 'the answer is nested deeper than 32 levels');
+  fails('*1\r\n*1\r\n:1\r\n', 'the answer is nested deeper than 1 levels', { maxDepth: 1 });
   overflows('$10\r\n0123456789\r\n', { maxBytes: 11 });
   assert.equal(value('$10\r\n0123456789\r\n', { maxBytes: 17 }).data.length, 10);
   overflows('$11\r\n', { maxBytes: 12 });
@@ -132,9 +132,9 @@ test('the reader limits the nesting depth and the total size', () => {
 });
 
 test('the reader refuses a malformed reply with a fixed text', () => {
-  fails('X1\r\n', 'the reply has an unknown type byte 0x58');
-  fails('|1\r\n+a\r\n+b\r\n', 'the reply has an unknown type byte 0x7c');
-  fails('\u0000\r\n', 'the reply has an unknown type byte 0x00');
+  fails('X1\r\n', 'the answer has an unknown type byte 0x58');
+  fails('|1\r\n+a\r\n+b\r\n', 'the answer has an unknown type byte 0x7c');
+  fails('\u0000\r\n', 'the answer has an unknown type byte 0x00');
   fails('+a\nb\r\n', 'a simple string or an error holds a line break');
   fails('-a\rb\r\n', 'a simple string or an error holds a line break');
   fails(':abc\r\n', 'an integer is not a number');
@@ -379,13 +379,13 @@ test('a reply over the output limit ends the connection and is marked truncated;
   const { made, connect } = recording();
   const result = await exchange(base(large.port, { maxBytes: 100, connect }));
   assert.deepEqual(result, {
-    exitCode: 1, stdout: '', stderr: 'the reply is larger than the output limit and was cut off\n', truncated: true, ownStderr: true,
+    exitCode: 1, stdout: '', stderr: 'the answer is larger than the output limit and was cut off\n', truncated: true, ownStderr: true,
   });
   assert.equal(made[0].socket.destroyed, true);
   const long = await server(() => `+${'a'.repeat(200)}\r\n`);
   assert.equal((await exchange(base(long.port, { maxBytes: 120 }))).truncated, true);
   const bad = await server(() => '?\r\n');
-  assert.deepEqual(await exchange(base(bad.port)), { exitCode: 1, stdout: '', stderr: 'the reply could not be read: the reply has an unknown type byte 0x3f\n' });
+  assert.deepEqual(await exchange(base(bad.port)), { exitCode: 1, stdout: '', stderr: 'the answer could not be read: the answer has an unknown type byte 0x3f\n' });
   const deepWide = await server(() => `${'*1\r\n'.repeat(20)}*300\r\n${':1\r\n'.repeat(300)}`);
   const wide = await exchange(base(deepWide.port, { maxBytes: 2000 }));
   assert.equal(wide.exitCode, 0);

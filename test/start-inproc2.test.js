@@ -30,7 +30,7 @@ test('a leftover proxy from an earlier run is stopped and reported before the ne
   );
   const run = launch(world, { ssh: ['web1'] });
   await ready(run);
-  assert.ok(run.proc.stderr.text.startsWith(`closed 1 proxy process(es) left by an earlier run\n`), run.proc.stderr.text);
+  assert.ok(run.proc.stderr.text.startsWith(`closed 1 proxy process left by an earlier session\n`), run.proc.stderr.text);
   await waitFor(() => !alive(old.pid), 10000, 'the old proxy to be gone');
   assert.equal(fs.existsSync(path.join(world.socketDir, 'kube-old.pid')), false);
   assert.equal(await stopWith(run), 0);
@@ -40,7 +40,7 @@ test('a cluster whose token is rejected is opened with a warning and its state i
   const world = await makeWorld({ ssh: [], kubernetes: [{}], extraEnv: { KSPROXY_FAKE_KUBECTL_STATUS: '401' } });
   const run = launch(world, { all: true });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'token rejected by the cluster'));
+  assert.match(run.proc.stderr.text, rowRe('kube', 'WARN', 'lab', 'the cluster refused the token'));
   const session = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8'));
   assert.equal(session.targets[0].state, 'auth');
   assert.equal(await stopWith(run), 0);

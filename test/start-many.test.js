@@ -567,11 +567,11 @@ test('--tls-cert and --tls-key may come from a process substitution, <(...); a n
   fs.writeFileSync(over, '');
   fs.truncateSync(over, 4 * 1024 * 1024 + 1);
   Object.assign(env, { FIFO: fifo, OVER: over });
-  assert.equal(inBash(READ_TLS, '"$FIFO" "$KEY_FILE"', { env }), `--tls-cert: cannot read "${fifo}": is not a regular file`);
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$FIFO"', { env }), `--tls-key: cannot read "${fifo}": is not a regular file`);
-  assert.equal(inBash(READ_TLS, '/dev/zero "$KEY_FILE"', { env }), '--tls-cert: cannot read "/dev/zero": is not a regular file');
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$OVER"', { env }), `--tls-key: cannot read "${over}": is larger than 4 MiB`);
-  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$KEY_FILE"x', { env }), `--tls-key: cannot read "${key}x"`);
+  assert.equal(inBash(READ_TLS, '"$FIFO" "$KEY_FILE"', { env }), `--tls-cert: could not read "${fifo}": is not a regular file`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$FIFO"', { env }), `--tls-key: could not read "${fifo}": is not a regular file`);
+  assert.equal(inBash(READ_TLS, '/dev/zero "$KEY_FILE"', { env }), '--tls-cert: could not read "/dev/zero": is not a regular file');
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$OVER"', { env }), `--tls-key: could not read "${over}": is larger than 4 MiB`);
+  assert.equal(inBash(READ_TLS, '"$CERT_FILE" "$KEY_FILE"x', { env }), `--tls-key: could not read "${key}x"`);
 });
 
 test('each pre-check in order: the first failure is printed, exit 1, and nothing opens', async () => {
@@ -600,7 +600,7 @@ test('each pre-check in order: the first failure is printed, exit 1, and nothing
   await check(['--project', 'shop,ops', '--all'], `[ops] ${running}`);
   fs.rmSync(path.join(sessionDir, 'session.json'));
 
-  await check(['--project', 'shop,ops'], 'several projects need --all when not running in a terminal');
+  await check(['--project', 'shop,ops'], 'several projects need --all without a terminal');
 
   // The picker runs once per project, its titles with the project; a project with nothing picked stops here.
   const asked = [];
@@ -904,7 +904,7 @@ test('--all-projects: a wrong inventory of a project that does not run stops the
 
 test('--all-projects needs --all without a terminal, also when one project is left', async () => {
   const w = await world({ withVault: false });
-  const needs = 'several projects need --all when not running in a terminal';
+  const needs = 'several projects need --all without a terminal';
   const both = startRun(['--all-projects'], w);
   assert.equal(await both.done, 1);
   assert.deepEqual(linesOf(both.proc.stderr.text), [needs]);

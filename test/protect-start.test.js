@@ -34,7 +34,7 @@ test('protect is recorded in the session, and a plain folder gets no warning', a
   const refused = await callTool('local_exec', { target: 'repo', command: 'cat secrets/token' }, w.env);
   assert.equal(refused.isError, true);
   assert.ok(
-    refused.text.startsWith('REFUSED (local repo): the argument secrets/token is, lies inside or contains a path this target protects'),
+    refused.text.startsWith('REFUSED (local repo): the argument "secrets/token" is, lies inside or contains a path this target protects'),
     refused.text,
   );
   const ok = await callTool('local_exec', { target: 'repo', command: 'cat a.txt' }, w.env);

@@ -73,11 +73,11 @@ test('check for a local target needs a listed program and plain arguments', asyn
 
 test('check says why a refused command on a reviewed target would not reach the reviewer', async () => {
   const cases = [
-    [['kube', 'lab', 'delete', 'pod', 'x'], 'only read verbs are reviewed, and delete is not one'],
+    [['kube', 'lab', 'delete', 'pod', 'x'], 'only read verbs are reviewed, and "delete" is not one'],
     [['kube', 'lab', 'get', 'pods', '-l', 'a"b'], 'a word contains a space, a control character or a double quote'],
     [['ssh', 'web1', 'LD_PRELOAD=x', 'uptime'], 'the first word sets an environment variable on the server'],
-    [['local', 'loc', 'cat', 'a.txt'], 'the program cat is not one the reviewer may approve for this target'],
-    [['local', 'loc', 'ls', '--color=auto'], 'the argument --color=auto is neither a simple flag nor a plain name or path'],
+    [['local', 'loc', 'cat', 'a.txt'], 'the program "cat" is not one the reviewer may approve for this target'],
+    [['local', 'loc', 'ls', '--color=auto'], 'the argument "--color=auto" is neither a simple flag nor a plain name or path'],
   ];
   for (const [args, why] of cases) {
     const { code, stdout } = await runCli(args);

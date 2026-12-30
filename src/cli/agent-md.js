@@ -83,8 +83,8 @@ function cutSection(session, kinds) {
     '',
     `- Each stream of a call is cut at ${DEFAULT_OUTPUT_KIB} KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.`,
     `- On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last ${END_PART_KIB} KiB of the stream, after a line such as \`[... 9.1 MiB cut here ...]\`. The sizes are close, not exact.`,
-    `- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says \`cut at ${DEFAULT_OUTPUT_KIB} KiB: the rest was left out\`.`,
-    '- On those other targets, a call that did not end on its own (the time limit, a reply that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end was left out`. Make such a call end on its own, for example with a limit on what it reads or a shorter wait of its own.',
+    `- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says \`cut at ${DEFAULT_OUTPUT_KIB} KiB: the rest is not shown\`.`,
+    '- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.',
     '- Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.',
     ...[...hints].map(([hint, tools]) => `  - ${tools.join(', ')}: ${hint}`),
     '',
@@ -116,9 +116,9 @@ export function agentMdText(session) {
     '',
     '- Do not run `ssh`, `kubectl`, `curl` or any other program to reach these targets yourself; use the tools above.',
     '- Do not read or change anything in this folder, the ksproxy state folder or the ksproxy configuration folder.',
-    '- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that picks another cluster.',
+    '- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that chooses another cluster.',
     '- Command output is returned to you as written. Do not print credentials you happen to find.',
-    '- If a command you need is not allowed, say so and ask the user; do not look for a way around the list.',
+    '- If no rule allows a command you need, say so and ask the user; do not look for a way around the list.',
     '',
   ].join('\n');
 }

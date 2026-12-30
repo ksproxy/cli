@@ -119,6 +119,11 @@ test('the kind flags of start are the flags of the kinds, and the names that che
   assert.ok(!start.rows.some((k) => k.flag === '--sqlite' || k.flag === '--mcp'));
 });
 
+test('the table of kinds calls an http target an HTTP API, for start and for check', () => {
+  const rows = ['start', 'check'].map((id) => COMMANDS.find((one) => one.id === id).kinds.rows.find((row) => row.label === 'http'));
+  assert.deepEqual(rows.map((row) => row.what), ['an HTTP API', 'an HTTP API']);
+});
+
 test('the fields of --log-format are the fields of src/log/log-format.js, and the word json', () => {
   const formatted = COMMANDS.filter((one) => one.formats !== null);
   assert.deepEqual(formatted.map((one) => one.id), ['start-log-format', 'log-format']);

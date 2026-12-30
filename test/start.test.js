@@ -466,7 +466,7 @@ test('after a hard kill the next start reaps the leftover proxy', async () => {
     second = launch(['--all'], s.env);
     await waitFor(() => second.out.stdout.includes('Ctrl-C'), 20000, 'the second summary');
     // The killed start listed its proxy (src/start/started.js), which ends it before the reap of the kind.
-    assert.ok(second.out.stderr.includes(`stopped 1 program that an earlier run left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
+    assert.ok(second.out.stderr.includes(`stopped 1 program that an earlier session left: fake-kubectl.js (pid ${oldPid})`), second.out.stderr);
     await waitFor(() => !alive(oldPid), 10000, 'the old proxy to be gone');
     const fresh = recordedPids(second.socketDir);
     assert.equal(fresh.length, 1);
@@ -637,8 +637,8 @@ test('a timed-out call prints TIMEOUT and an unreachable program prints ERROR, b
 
 test('kube states that are not up are reported as WARN lines, an empty allowlist too', async () => {
   const expected = [
-    ['401', rowRe('kube', 'WARN', 'lab', 'token rejected by the cluster')],
-    ['500', rowRe('kube', 'WARN', 'lab', 'cluster did not answer, see kube-lab\\.log')],
+    ['401', rowRe('kube', 'WARN', 'lab', 'the cluster refused the token')],
+    ['500', rowRe('kube', 'WARN', 'lab', 'the cluster does not answer; see "kube-lab\\.log"')],
   ];
   for (const [status, pattern] of expected) {
     const s = await setup({ KSPROXY_FAKE_KUBECTL_STATUS: status });

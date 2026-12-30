@@ -83,7 +83,7 @@ test('the verdict: the word, the icon, the class and the tag of the place that d
   assert.equal(classed(allowed, 'why').length, 0);
   assert.equal(allowed.getAttribute('role'), 'status');
   assert.deepEqual(byTag(allowed, 'svg').map((n) => n.getAttribute('class')), ['icon i-check']);
-  const refused = verdict({ verdict: 'refused', ruleAt: 'block[0]', reason: 'blocked for this target' });
+  const refused = verdict({ verdict: 'refused', ruleAt: 'block[0]', reason: 'refused for this target' });
   assert.equal(classed(refused, 'vpill')[0].getAttribute('class'), 'vpill no');
   assert.equal(classed(refused, 'vpill')[0].textContent, WORDS.verdicts.refused);
   // The pill, the tag and the marks say it: the sentence of a block rule, of no rule and of the reviewer is not shown.
@@ -266,7 +266,7 @@ test('the rule line: the place that decided and the day and time of the answer; 
 test('the rule line stands under the Reason row, or first when there is none', () => {
   // Each child of the body of the popup by what it is: a row by its label, the rule line, or its class.
   const order = (doc) => classed(lineDialog(doc), 'popup-body')[0].childNodes.map((n) => (n.getAttribute('class') === 'row' ? n.childNodes[0].textContent : n.getAttribute('class')));
-  const refused = withLine(null, { record: ruledRecord({ decision: 'refused', short: 'blocked', reason: 'blocked for this target', ruleAt: 'block[0]' }) });
+  const refused = withLine(null, { record: ruledRecord({ decision: 'refused', short: 'blocked', reason: 'refused for this target', ruleAt: 'block[0]' }) });
   const kinds = order(refused);
   assert.ok(kinds.includes(WORDS.detail.reason));
   assert.equal(kinds[kinds.indexOf(WORDS.detail.reason) + 1], 'reasonline');

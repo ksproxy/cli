@@ -4,7 +4,7 @@ import { tunnelRoute } from '../inventory/inventory.js';
 import { MAX_LISTENER_CONNECTIONS, join } from '../kinds/engines/tunnel.js';
 import { portHeld } from '../kinds/kubernetes/cluster.js';
 import { openMayAsk } from '../kinds/kubernetes/routes.js';
-import { REASONS } from '../kinds/engines/pod-stream.js';
+import { isFixedReason } from '../kinds/engines/pod-stream.js';
 import { noticeOf } from '../start/opening-line.js';
 import { FORWARD_KEY, forwardsOf, hideRoute } from './portforward.js';
 import { sayText } from '../texts/say.js';
@@ -30,10 +30,9 @@ const failedText = (reason) => sayText('connectionFailed', { why: reason });
 // The reason of a stream that failed, as said: a fixed text of a pod stream as it is; any other text, the stderr of an
 // ssh that may name a host, as SSH_FAILED; null for a stream that did not fail.
 const SSH_FAILED = sayText('streamFailed');
-const FIXED = new Set(Object.values(REASONS));
 const toldReason = (reason) => {
   if (reason === null || reason === undefined) return null;
-  return FIXED.has(reason) ? reason : SSH_FAILED;
+  return isFixedReason(reason) ? reason : SSH_FAILED;
 };
 const STOPPED = 'stopped';
 // The stop signal of a caller that gives none: it never fires.
@@ -249,7 +248,7 @@ export function ownerPorts(forwards, {
       one.state = 'skipped';
       line('target_skipped', name, reason);
       changed();
-      return `SKIPPED ${reason}`;
+      return sayText('statusSkippedWhy', { why: reason });
     }
     const address = `127.0.0.1:${localPort}`;
     lifecycle({
@@ -315,10 +314,10 @@ export function ownerPorts(forwards, {
     await closeOne(one);
     one.state = 'skipped';
     changed();
-    if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
+    if (shut || signal.aborted) return sayText('statusSkippedWhy', { why: STOPPED });
     const { route, localPort } = one.forward;
     const blocked = await taken(localPort, true);
-    if (shut || signal.aborted) return `SKIPPED ${STOPPED}`;
+    if (shut || signal.aborted) return sayText('statusSkippedWhy', { why: STOPPED });
     if (blocked !== null) return said(one, blocked);
     const first = await masters.openAgain(route.host, route, signal, access);
     return said(one, await openOne(one, first, () => signal.aborted));

@@ -122,15 +122,15 @@ test('oneProject passes only to every call, and handleMessage answers with it', 
   const backend = oneProject(env, { only });
   const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ssh_exec', arguments: { server: 'web1', command: 'uptime' } } };
   const response = await handleMessage(message, env, { backend, origin });
-  assert.equal(response.result.content[0].text, 'unknown ssh server "web1". Open targets: dev');
+  assert.equal(response.result.content[0].text, 'unknown ssh server: "web1"; open targets: dev');
 });
 
 const HIDDEN = [
-  ['a target of the machine', 'ssh_exec', { server: 'web1', command: 'uptime' }, 'unknown ssh server "web1". Open targets: dev'],
-  ['a target that is connecting', 'ssh_exec', { server: 'slow1', command: 'uptime' }, 'unknown ssh server "slow1". Open targets: dev'],
-  ['a target of a kind with none exposed', 'postgres_query', { target: 'db1', query: 'select 1' }, 'unknown postgres target "db1". Open targets: none'],
-  ['a brokered target that is down', 'redis_command', { target: 'sessions', command: 'get a' }, 'unknown redis target "sessions". Open targets: cache'],
-  ['an mcp target', 'mcp_call', { target: 'vault', tool: 'get_issue', arguments: {} }, 'unknown MCP server "vault". Open targets: jira'],
+  ['a target of the machine', 'ssh_exec', { server: 'web1', command: 'uptime' }, 'unknown ssh server: "web1"; open targets: dev'],
+  ['a target that is connecting', 'ssh_exec', { server: 'slow1', command: 'uptime' }, 'unknown ssh server: "slow1"; open targets: dev'],
+  ['a target of a kind with none exposed', 'postgres_query', { target: 'db1', query: 'select 1' }, 'unknown postgres target: "db1"; open targets: none'],
+  ['a brokered target that is down', 'redis_command', { target: 'sessions', command: 'get a' }, 'unknown redis target: "sessions"; open targets: cache'],
+  ['an mcp target', 'mcp_call', { target: 'vault', tool: 'get_issue', arguments: {} }, 'unknown MCP server: "vault"; open targets: jira'],
 ];
 
 for (const [what, tool, args, text] of HIDDEN) {
@@ -160,19 +160,19 @@ for (const [what, tool, args, text] of HIDDEN) {
 test('a hidden target is answered with the view of the caller', async () => {
   const view = { target: (short) => `default/${short}`, noSession: () => 'not running' };
   const answer = await call('ssh_exec', { server: 'web1', command: 'uptime' }, { view });
-  assert.equal(answer.text, 'unknown ssh server "default/web1". Open targets: default/dev');
+  assert.equal(answer.text, 'unknown ssh server: "default/web1"; open targets: default/dev');
 });
 
 test('a name that no target has keeps the short reason of an unknown target', async () => {
   const answer = await call('ssh_exec', { server: 'nope', command: 'uptime' });
-  assert.equal(answer.text, 'unknown ssh server "nope". Open targets: dev');
+  assert.equal(answer.text, 'unknown ssh server: "nope"; open targets: dev');
   assert.equal(lastLog().short, 'unknown target');
 });
 
 test('without only, every target answers as before', async () => {
   const answer = await callTool('ssh_exec', { server: 'web1', command: 'uptime' }, env);
   assert.match(answer.text, /ran web1 uptime/);
-  assert.equal((await callTool('ssh_exec', { server: 'nope', command: 'uptime' }, env)).text, 'unknown ssh server "nope". Open targets: dev, web1, slow1');
+  assert.equal((await callTool('ssh_exec', { server: 'nope', command: 'uptime' }, env)).text, 'unknown ssh server: "nope"; open targets: dev, web1, slow1');
 });
 
 test('a direct tool of an mcp target that is not exposed is an unknown tool, and the log says why', async () => {

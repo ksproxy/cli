@@ -5,6 +5,7 @@ import {
   blockOf, blocksTool, ruleArguments, ruleTool,
 } from './rules.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
+import { sayText } from '../../texts/say.js';
 
 // What an mcp target gives the agent's tool list, and the file mcp-tools.json that ksproxy mcp reads it from. Only a
 // tool a rule names is exported, and only when its definition is safe for the agent's API: a name of letters, digits,
@@ -28,7 +29,7 @@ const TEXT_KEYS = ['description', 'title'];
 // tab, format characters (direction marks, Unicode tags, zero-width marks), lone surrogates, the line and paragraph
 // separators, and the variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF.
 const HIDDEN_CHARS = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
-const HIDDEN_REASON = 'its input schema holds a hidden character (a control, format or variation selector character) in a key or in a value other than a description or a title';
+const HIDDEN_REASON = sayText('svcHiddenSchema');
 const DUPLICATE = Symbol('listed twice');
 
 const cleaned = (text) => text.replace(/\t/g, ' ').replace(HIDDEN_CHARS, '');
@@ -126,7 +127,7 @@ function agentSchema(schema, pinned) {
 function definitionOf(target, tool, hidden) {
   const full = `${target.name}__${tool.name}`;
   if (!EXPORT_NAME.test(tool.name)) return { reason: 'its name holds characters other than letters, digits, _ and -' };
-  if (full.length > MAX_NAME) return { reason: `${full} is longer than ${MAX_NAME} characters` };
+  if (full.length > MAX_NAME) return { reason: sayText('svcToolTooLong', { full, max: MAX_NAME }) };
   const schema = tool.inputSchema;
   if (!isObject(schema) || schema.type !== 'object') return { reason: 'its input schema does not have type "object" at the top' };
   if (TOP_COMBINERS.some((key) => Object.hasOwn(schema, key))) return { reason: 'its input schema has oneOf, anyOf or allOf at the top' };
@@ -165,10 +166,10 @@ function blockNotes(block, byName) {
   const names = [...byName.keys()].map((name) => name.toLowerCase());
   return block.flatMap((rule, i) => {
     const name = ruleTool(rule);
-    if (!names.includes(name.toLowerCase())) return [`block[${i}]: the MCP server does not list the tool ${name}`];
+    if (!names.includes(name.toLowerCase())) return [sayText('svcToolNotListed', { list: 'block', i, name })];
     const listed = byName.get(name);
     if (listed === undefined || isDuplicate(listed) || listed.properties === null) return [];
-    return Object.keys(ruleArguments(rule)).filter((a) => !listed.properties.has(a)).map((a) => `block[${i}]: the tool ${name} declares no argument ${a}`);
+    return Object.keys(ruleArguments(rule)).filter((a) => !listed.properties.has(a)).map((a) => sayText('svcToolNoArgument', { list: 'block', i, name, a }));
   });
 }
 
@@ -186,30 +187,30 @@ export function exportTools(target, byName, hidden) {
     if (blocksTool(block, name)) return;
     const listed = byName.get(name);
     if (listed === undefined) {
-      notes.push(`allow[${i}]: the MCP server does not list the tool ${name}`);
+      notes.push(sayText('svcToolNotListed', { list: 'allow', i, name }));
       return;
     }
     if (listed !== DUPLICATE && listed.properties !== null) {
       for (const argument of Object.keys(ruleArguments(rule)).filter((a) => !listed.properties.has(a))) {
-        notes.push(`allow[${i}]: the tool ${name} declares no argument ${argument}`);
+        notes.push(sayText('svcToolNoArgument', { list: 'allow', i, name, a: argument }));
       }
     }
     if (seen.has(name)) return;
     seen.add(name);
     if (listed === DUPLICATE) {
-      notes.push(`tool ${name} is not exported: the MCP server lists it more than once`);
+      notes.push(sayText('svcToolTwice', { name }));
       return;
     }
     const made = definitionOf(target, listed.tool, hidden);
     if (made.reason !== undefined) {
-      notes.push(`tool ${name} is not exported: ${made.reason}`);
+      notes.push(sayText('svcToolNotExported', { name, reason: made.reason }));
     } else if (exported.length === MAX_EXPORTED) {
       over += 1;
     } else {
       exported.push({ tool: name, definition: made.definition });
     }
   });
-  if (over > 0) notes.push(`${over} more tools that the rules name are not exported: a target exports at most ${MAX_EXPORTED}`);
+  if (over > 0) notes.push(sayText('svcToolsOver', { over, max: MAX_EXPORTED }));
   return { exported, notes: [...notes, ...blockNotes(block, byName)] };
 }
 

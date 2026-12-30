@@ -318,7 +318,7 @@ export function routeMasters(masters, clusters) {
 export function forwardsAgain(earlier, said, again) {
   if (again.ok) return said;
   if (said.startsWith('WARN ')) earlier.push(said.slice('WARN '.length));
-  return `WARN ${again.error}`;
+  return sayText('statusWarnWhy', { why: again.error });
 }
 
 // The places of the routes through the cluster name, among routes (a Map of "KIND:NAME" to the route).

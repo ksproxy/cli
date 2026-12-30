@@ -22,8 +22,8 @@ const KIB = 1024;
 const VISIBLE = 256 * KIB;
 const READ = VISIBLE + 8 * 4096;
 const END = 16 * KIB;
-const AT_LIMIT = 'cut at 256 KiB: the rest was left out';
-const END_LEFT_OUT = 'cut: the stream did not end on its own, so its end was left out';
+const AT_LIMIT = 'cut at 256 KiB: the rest is not shown';
+const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is cut too';
 // The last bytes kept for the end part: 16 KiB, the margin of 8 times 4096 for what the start of the kept end cut, and
 // 4 KiB of slack.
 const RING = END + 8 * 4096 + 4096;
@@ -191,7 +191,7 @@ test('ssh: a program that timed out still says how much of its output it shows',
   fs.writeFileSync(script, `#!/usr/bin/env node\nprocess.stdout.write('t'.repeat(${400 * KIB}) + '\\nlast before the limit\\n'); setInterval(() => {}, 1000);\n`, { mode: 0o755 });
   const r = await callTool('ssh_exec', { server: 'web1', command: 'big', timeout_seconds: 3 }, { ...env, [['KSPROXY', 'SSH'].join('_')]: script });
   const { head, stdout } = partsOf(r.text);
-  assert.deepEqual(head.slice(0, 2), ['timed out after 3s', '[stdout cut: showing 256 KiB of 400 KiB]']);
+  assert.deepEqual(head.slice(0, 2), ['timed out after 3 seconds', '[stdout cut: showing 256 KiB of 400 KiB]']);
   assert.equal(splitEnd(stdout).end, 'last before the limit');
 });
 
@@ -328,7 +328,7 @@ test('brokered: the kind gives its hint; the other stream of the stopped program
 test('brokered: a reader that stopped before anything could be shown still gives the line for stdout', async () => {
   // The note of the reader on stderr did not end on its own either, and is shorter than 1 KiB: it is left out.
   const answer = await ask(() => ({
-    exitCode: 1, stdout: '', stderr: 'the reply is larger than the output limit and was cut off\n', truncated: true,
+    exitCode: 1, stdout: '', stderr: 'the answer is larger than the output limit and was cut off\n', truncated: true,
   }));
   assert.deepEqual(answer, {
     text: `exit code: 1\n[stdout ${END_LEFT_OUT}]\n[stderr ${END_LEFT_OUT}]`,
@@ -452,10 +452,10 @@ test('brokered: a private key that the end of the stream cut shows no line of it
   const shown = `--- stdout ---\n${'j'.repeat(VISIBLE)}`;
   for (const [result, expected] of [
     // The two that did not end on their own: the key is past the visible limit once its last 8 KiB are left out.
-    [{ exitCode: null, timedOut: true, stdout: body, stderr: '' }, `timed out after 30s\n[stdout ${AT_LIMIT}]\n${shown}`],
-    [{ exitCode: 1, stdout: body, stderr: 'the reply was cut off\n', cutOff: true }, `exit code: 1\n[stdout ${AT_LIMIT}]\n[stderr ${END_LEFT_OUT}]\n${shown}`],
+    [{ exitCode: null, timedOut: true, stdout: body, stderr: '' }, `timed out after 30 seconds\n[stdout ${AT_LIMIT}]\n${shown}`],
+    [{ exitCode: 1, stdout: body, stderr: 'the answer was cut off\n', cutOff: true }, `exit code: 1\n[stdout ${AT_LIMIT}]\n[stderr ${END_LEFT_OUT}]\n${shown}`],
     // One that ended on its own: it keeps its end, which lies past the visible limit.
-    [{ exitCode: 1, stdout: body, stderr: 'the reply was cut off\n' }, `exit code: 1\n[stdout ${AT_LIMIT}]\n${shown}\n--- stderr ---\nthe reply was cut off`],
+    [{ exitCode: 1, stdout: body, stderr: 'the answer was cut off\n' }, `exit code: 1\n[stdout ${AT_LIMIT}]\n${shown}\n--- stderr ---\nthe answer was cut off`],
   ]) {
     const answer = await askWith(() => result, { KEY });
     for (const line of KEY.split('\n')) assert.ok(!answer.text.includes(line.slice(0, 12)), `${line.slice(0, 12)} is shown`);
@@ -476,7 +476,7 @@ test('brokered: a long secret that the end of the stream cut shows no piece, and
   }), { LONG });
   // 8 bytes for each of its 18000 characters, 141 KiB, are left out; the rest is shorter than the visible limit and has
   // no newline, so nothing is shown.
-  assert.equal(answer.text, `timed out after 30s\n[stdout ${END_LEFT_OUT}]`);
+  assert.equal(answer.text, `timed out after 30 seconds\n[stdout ${END_LEFT_OUT}]`);
 });
 
 test('brokered: a stream past the visible limit that ends in white space shows its first 256 KiB, however much of it', async () => {
@@ -579,7 +579,7 @@ test('ssh: a path that the end of a timed-out call cut is never shown in part, i
     const script = path.join(root, `fake-ssh-${scripts}.js`);
     fs.writeFileSync(script, `#!/usr/bin/env node\nconst base = ${JSON.stringify(stateDir)};\nprocess.stdout.write('t'.repeat(${size}) + '\\n' + base.slice(0, base.length - 3)); setInterval(() => {}, 1000);\n`, { mode: 0o755 });
     const r = await callTool('ssh_exec', { server: 'web1', command: 'big', timeout_seconds: 3 }, { ...env, [['KSPROXY', 'SSH'].join('_')]: script });
-    assert.ok(r.text.startsWith('timed out after 3s'), `${size}`);
+    assert.ok(r.text.startsWith('timed out after 3 seconds'), `${size}`);
     assert.ok(!r.text.includes(partial.slice(-12)), `${size}: the cut path is shown`);
     assert.ok(r.text.endsWith('t'.repeat(100)), `${size}`);
   }
@@ -589,8 +589,8 @@ test('brokered: a path that the end of a broken or timed-out stream cut is never
   // A short stream that did not end on its own lies in its last 1 KiB, which is left out whole, and stderr with it.
   const partial = `ends in ${stateDir.slice(0, stateDir.length - 3)}`;
   for (const [result, expected] of [
-    [{ exitCode: 1, stdout: partial, stderr: 'the reply was cut off\n', cutOff: true }, `exit code: 1\n[stdout ${END_LEFT_OUT}]\n[stderr ${END_LEFT_OUT}]`],
-    [{ exitCode: null, stdout: partial, stderr: '', timedOut: true }, `timed out after 30s\n[stdout ${END_LEFT_OUT}]`],
+    [{ exitCode: 1, stdout: partial, stderr: 'the answer was cut off\n', cutOff: true }, `exit code: 1\n[stdout ${END_LEFT_OUT}]\n[stderr ${END_LEFT_OUT}]`],
+    [{ exitCode: null, stdout: partial, stderr: '', timedOut: true }, `timed out after 30 seconds\n[stdout ${END_LEFT_OUT}]`],
   ]) {
     const answer = await ask(() => result);
     assert.equal(answer.text, expected);
@@ -625,7 +625,7 @@ test('brokered: a hidden text with a lone surrogate is hidden before the stream 
     const cut = await ask(() => ({
       exitCode: null, timedOut: true, stdout: `a line\n${FORM}\nmore\n${'z'.repeat(2048)}`, stderr: '',
     }));
-    assert.equal(cut.text, `timed out after 30s\n[stdout ${END_LEFT_OUT}]\n--- stdout ---\na line\n[hidden]\nmore`);
+    assert.equal(cut.text, `timed out after 30 seconds\n[stdout ${END_LEFT_OUT}]\n--- stdout ---\na line\n[hidden]\nmore`);
   } finally {
     delete clipped.hiddenForms;
   }
@@ -702,8 +702,8 @@ test('AGENT.md says how output is cut and gives the hint of each kind of the ses
     '',
     '- Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.',
     '- On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.',
-    '- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest was left out`.',
-    '- On those other targets, a call that did not end on its own (the time limit, a reply that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end was left out`. Make such a call end on its own, for example with a limit on what it reads or a shorter wait of its own.',
+    '- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.',
+    '- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.',
     '- Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.',
     `  - \`ssh_exec\`, \`local_exec\`: ${SHELL_HINT.slice('narrow it: '.length)}`,
     '',

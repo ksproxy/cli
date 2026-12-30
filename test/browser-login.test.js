@@ -19,13 +19,13 @@ import { tempDir } from './temp.js';
 // browser.
 
 const STATE_KEY = ['KSPROXY', 'STATE', 'DIR'].join('_');
-const NO_ANSWER = 'no answer from the browser within 5 minutes';
+const NO_ANSWER = 'timed out after 5 minutes: no answer from the browser';
 const OTHER_ISSUER = 'the answer of the browser names another issuer';
 const UNUSABLE = 'a server of the login gave an answer that cannot be used';
 const NOT_THE_ANSWER = 'that address is not the answer of this login';
-const DONE_PAGE = "ksproxy: the browser's part of the login is done; you can close this tab.";
-const FAILED_PAGE = 'ksproxy: the login did not succeed; see the terminal.';
-const WRONG_PAGE = 'ksproxy: this is not the answer this login waits for.';
+const DONE_PAGE = "ksproxy: the browser's part of the login is done; you can close this tab";
+const FAILED_PAGE = 'ksproxy: the login failed; see the terminal';
+const WRONG_PAGE = 'ksproxy: this is not the answer this login waits for';
 const PROMPT = 'or paste here the address the browser ended on (hidden): ';
 const SAY_OPEN = 'open this address in a browser to log in:';
 const SAY_WAIT = 'waiting for the login in the browser';
@@ -310,7 +310,7 @@ test('the listener is on 127.0.0.1 only, on a free port or on callbackPort; a ta
   for (let tries = 0; tries < 5; tries += 1) {
     fixed = await freePort();
     result = await run(fakeTerminal(), foundOf(auth), { target: target({ callbackPort: fixed }), openBrowser: player().open });
-    if (result.error !== `the port ${fixed} for the answer of the browser cannot be used`) break;
+    if (result.error !== `could not use the port ${fixed} for the answer of the browser`) break;
   }
   assert.ok(result.tokens);
   assert.equal(requestsTo(auth, '/authorize')[0].query.redirect_uri, `http://127.0.0.1:${fixed}/callback`);
@@ -319,11 +319,11 @@ test('the listener is on 127.0.0.1 only, on a free port or on callbackPort; a ta
   await new Promise((resolve) => { blocker.listen(0, '127.0.0.1', resolve); });
   const taken = blocker.address().port;
   try {
-    assert.deepEqual(await listenForAnswer({ port: taken }), { error: `the port ${taken} for the answer of the browser cannot be used` });
+    assert.deepEqual(await listenForAnswer({ port: taken }), { error: `could not use the port ${taken} for the answer of the browser` });
     const u = fakeTerminal();
     const before = auth.log.length;
     assert.deepEqual(await run(u, foundOf(auth), { target: target({ callbackPort: taken }), openBrowser: player().open }), {
-      error: `the port ${taken} for the answer of the browser cannot be used`,
+      error: `could not use the port ${taken} for the answer of the browser`,
     });
     assert.equal(auth.log.length, before, 'no request after a port that cannot be used');
     assert.deepEqual([u.entered, u.left], [1, 1]);

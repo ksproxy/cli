@@ -116,7 +116,7 @@ test('a new cluster: what a killed run left of it is closed by the next start; i
   const run = launch(w, { portforward: ['reports'], verbose: true });
   await ready(run);
   try {
-    assert.match(run.proc.stdout.text + run.proc.stderr.text, /closed 1 proxy process\(es\) left by an earlier run/);
+    assert.match(run.proc.stdout.text + run.proc.stderr.text, /closed 1 proxy process left by an earlier session/);
     assert.equal(pidGone(left.handle.child.pid, process.kill), true);
     assert.equal(await ping(w.ports[3]), 'PONG\n');
     const pid = JSON.parse(fs.readFileSync(path.join(w.socketDir, 'fwd-reports.pid'), 'utf8')).pid;

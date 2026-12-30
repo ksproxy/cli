@@ -92,7 +92,7 @@ export const LINE_ENDS = /[\r\n]/;
 // paragraph separators of Unicode too. Their client programs read line by line, also inside a quoted text, and may take
 // a later line as a command of their own: cqlsh ends such a command at the line break, sqlcmd takes GO and its commands
 // at the start of every line, and sqlplus ends a statement at a blank line, at "/" and after a ";".
-const ONE_LINE = { cql: 'a cql statement', tsql: 'a tsql statement', oracle: 'an oracle statement' };
+const ONE_LINE = { cql: sayText('rsnCqlStatement'), tsql: sayText('rsnTsqlStatement'), oracle: sayText('rsnOracleStatement') };
 const ALL_LINE_ENDS = /[\r\n\u2028\u2029]/;
 // Words the mysql client, or that of MariaDB, takes as its own command at the start of a line when no statement is
 // pending; it reads the rest of the line as their arguments.
@@ -152,15 +152,15 @@ function quotedEnd(text, i, dialect) {
     if (text[j] === close) {
       if (text[j + 1] !== close) return j + 1;
       if (dialect === 'sqlite' && quote === '[') {
-        throw new AllowError('a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"', 'bracket in name');
+        throw new AllowError(sayText('rsnBracketName'), 'bracket in name');
       }
       if (dialect === 'oracle' && quote === '"') {
-        throw new AllowError('a \'""\' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name', 'quote in name');
+        throw new AllowError(sayText('rsnQuoteName'), 'quote in name');
       }
       j += 2;
     } else {
       if (text[j] === '\\' && BACKSLASH_WHY[dialect] !== undefined) {
-        throw new AllowError(`a backslash inside a quoted text is not allowed: ${BACKSLASH_WHY[dialect]}`, 'backslash');
+        throw new AllowError(sayText('rsnQuotedBackslash', { why: BACKSLASH_WHY[dialect] }), 'backslash');
       }
       j += 1;
     }
@@ -182,17 +182,17 @@ function checkPrefix(text, word, j, dialect) {
   const next = text[j];
   if (dialect === 'sqlite' && word === 'x' && next === "'") return quotedEnd(text, j, dialect);
   if (dialect === 'cql' && text.startsWith(DOLLARS, j)) {
-    throw new AllowError(`a prefixed string (${word}${DOLLARS}...) is not allowed: write a plain quoted string`, 'prefixed string');
+    throw new AllowError(sayText('rsnPrefixed', { prefix: `${word}${DOLLARS}` }), 'prefixed string');
   }
   if (['tsql', 'oracle'].includes(dialect) && word === 'n' && next === "'") return quotedEnd(text, j, dialect);
   if (QUOTES[dialect].includes(next)) {
     if (dialect === 'postgres' && word === 'e' && next === "'") {
-      throw new AllowError('an escape string (E\'...\') is not allowed: write a plain quoted string', 'escape string');
+      throw new AllowError(sayText('rsnEscapeString'), 'escape string');
     }
-    throw new AllowError(`a prefixed string (${word}${next}...) is not allowed: write a plain quoted string`, 'prefixed string');
+    throw new AllowError(sayText('rsnPrefixed', { prefix: `${word}${next}` }), 'prefixed string');
   }
   if (dialect === 'postgres' && word === 'u' && next === '&' && QUOTES.postgres.includes(text[j + 1])) {
-    throw new AllowError('a unicode escape string (U&\'...\') is not allowed: write a plain quoted string', 'prefixed string');
+    throw new AllowError(sayText('rsnUnicodeString'), 'prefixed string');
   }
   return j;
 }
@@ -230,7 +230,7 @@ function checkNumber(text, i, dialect) {
 function refuseTouching(text, i, found, dialect) {
   const number = found.number.slice(matchAt(NAME_DOT, text, i) === undefined ? 0 : 1);
   const shown = number.slice(-SHOWN_PART) + found.word.slice(0, SHOWN_PART);
-  throw new AllowError(`a number that touches a word is not allowed (${shown}): write a space after the number, or, when it is a name, quote it with ${QUOTE_A_NAME[dialect]}`, 'number touches a word');
+  throw new AllowError(sayText('rsnNumberWord', { word: shown, quotes: QUOTE_A_NAME[dialect] }), 'number touches a word');
 }
 
 // The uuid of cql that starts at i, or undefined. Right after a "-" the server may read the sign and the first digits as
@@ -239,7 +239,7 @@ function uuidAt(text, i, dialect) {
   const uuid = dialect === 'cql' ? matchAt(UUID_AT, text, i) : undefined;
   if (uuid === undefined) return undefined;
   if (text[i - 1] === '-') {
-    throw new AllowError('a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them', 'sign touches a uuid');
+    throw new AllowError(sayText('rsnUuidSign'), 'sign touches a uuid');
   }
   const word = matchAt(WORD_AT, text, i + uuid.length);
   if (word !== '') refuseTouching(text, i, { number: uuid, word }, dialect);
@@ -248,9 +248,9 @@ function uuidAt(text, i, dialect) {
 
 function refuseComment(dialect, versioned) {
   if (versioned) {
-    throw new AllowError('a comment is not allowed; mysql runs the text of a /*! comment as SQL', 'comment');
+    throw new AllowError(sayText('rsnMysqlComment'), 'comment');
   }
-  throw new AllowError(`a comment is not allowed in ${ONE_LINE[dialect] ?? `a ${dialect} statement`}`, 'comment');
+  throw new AllowError(sayText('rsnCommentIn', { where: ONE_LINE[dialect] ?? `a ${dialect} statement` }), 'comment');
 }
 
 // The words of text. rule is true for a rule of the allow list, where \* and ... are rule words. starts, when given,
@@ -291,7 +291,7 @@ function scanWords(text, dialect, rule, starts) {
       i = end;
     } else if (ch === '\\') {
       if (!rule || next !== '*') {
-        throw new AllowError('a backslash is not allowed outside a quoted string: the database client reads it as its own command', 'backslash');
+        throw new AllowError(sayText('rsnBackslashOutside'), 'backslash');
       }
       words.push(LITERAL_STAR);
       i += 2;
@@ -307,21 +307,21 @@ function scanWords(text, dialect, rule, starts) {
       throw new AllowError(`"${ch}" is allowed only inside a name or a quoted text`, 'sign outside a name');
     } else if (ch === '$') {
       if (dialect === 'postgres' && DOLLAR_QUOTE.test(text.slice(i))) {
-        throw new AllowError('dollar-quoted text is not allowed: write a plain quoted string', 'dollar quote');
+        throw new AllowError(sayText('rsnDollarQuote'), 'dollar quote');
       }
-      throw new AllowError('"$" is not allowed outside a quoted string', 'dollar sign');
+      throw new AllowError(sayText('rsnDollarSign'), 'dollar sign');
     } else if ((ch === '-' && next === '-') || (ch === '/' && next === '*') || (ch === '#' && dialect === 'mysql') || (ch === '/' && next === '/' && dialect === 'cql')) {
       refuseComment(dialect, ch === '/' && dialect === 'mysql' && text[i + 2] === '!');
     } else if (rule && text.startsWith(REST, i)) {
       words.push(REST);
       i += REST.length;
     } else if (ch === '[' && dialect === 'mysql') {
-      throw new AllowError('"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks', 'square bracket');
+      throw new AllowError(sayText('rsnSquareBracket'), 'square bracket');
     } else if (PUNCTUATION.includes(ch) && !(dialect === 'sqlite' && SQLITE_PARAMETER_MARKS.includes(ch))) {
       words.push(ch);
       i += 1;
     } else {
-      throw new AllowError(`character ${describeChar(ch)} is not allowed outside a quoted text`, 'character not allowed');
+      throw new AllowError(sayText('rsnCharOutside', { char: describeChar(ch) }), sayText('rsnShortChars'));
     }
   }
   return words;
@@ -337,7 +337,7 @@ function readWords(text, dialect, rule) {
   const words = scan(text, dialect, rule);
   const semicolon = words.indexOf(';');
   if (semicolon !== -1 && semicolon !== words.length - 1) {
-    throw new AllowError('only one statement is allowed: ";" may only end it', 'more than one statement');
+    throw new AllowError(sayText('rsnOneStatement'), 'more than one statement');
   }
   if (semicolon !== -1) words.pop();
   if (words.length === 0) throw new AllowError('the statement is empty', 'empty statement');
@@ -355,10 +355,10 @@ function checkOneLine(text, words, dialect) {
     throw new AllowError('a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing', 'unfinished batch');
   }
   if (dialect === 'oracle' && words.at(-1) === '-') {
-    throw new AllowError('an oracle statement may not end with "-": sqlplus reads such a line as one that goes on', 'line continuation');
+    throw new AllowError(sayText('rsnOracleDash'), 'line continuation');
   }
   if (dialect === 'oracle' && PLSQL_START.test(words.slice(0, 7).join(' '))) {
-    throw new AllowError('a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run', 'plsql block');
+    throw new AllowError(sayText('rsnPlsql'), 'plsql block');
   }
 }
 
@@ -376,7 +376,7 @@ export function readStatement(text, dialect) {
     throw new AllowError(`a statement that starts with a word of the mysql client ("${words[0]}") is one line: write it without a line break`, 'client command line');
   }
   if (dialect === 'mysql' && DELIMITER_LINE.test(text)) {
-    throw new AllowError('a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it', 'client command line', text.search(DELIMITER_LINE) + DELIMITER_LINE.exec(text)[0].search(/d/i));
+    throw new AllowError(sayText('rsnDelimiter'), 'client command line', text.search(DELIMITER_LINE) + DELIMITER_LINE.exec(text)[0].search(/d/i));
   }
   if (Object.hasOwn(ONE_LINE, dialect)) checkOneLine(text, words, dialect);
   if (dialect === 'sqlite' && text.split('\n').some((line) => SQLITE_END_LINE.test(line))) {
@@ -562,7 +562,7 @@ export function splitRule(rule, dialect) {
   const words = readWords(rule, dialect, true);
   const rest = words.indexOf(REST);
   if (rest !== -1 && rest !== words.length - 1) {
-    throw new AllowError('"..." is only allowed as the last word', 'rest not last');
+    throw new AllowError(sayText('rsnRestLast'), 'rest not last');
   }
   return words;
 }

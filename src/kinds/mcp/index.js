@@ -56,12 +56,12 @@ const TAIL_LINES = 20;
 const PROGRAM_OUTPUT = Object.freeze({ output: true });
 const TAIL_CHARS = 500;
 const FOLDER_PREFIX = 'mcp-';
-const FAILED = 'the MCP server failed; its last lines are in the start terminal';
+const FAILED = sayText('svcMcpFailed');
 // The live objects of the opened entries whose tool list a tools file holds already (sessionFiles), and the rule of
 // fitTools that follows from it: such an entry keeps the tools it has.
 const written = new WeakSet();
 const keeps = (entry) => written.has(entry.live);
-const UNREACHED = 'the MCP server could not be reached; the reason is in the start terminal';
+const UNREACHED = sayText('svcMcpUnreached');
 const NO_FOLDER = 'could not make the private folder of the MCP server';
 // The reasons of a remote target that is down, fixed texts: step is ping or server/discover (2026-07-28 era).
 const noAnswer = (step) => `the MCP server did not answer ${step === 'ping' ? 'a ping' : step}`;
@@ -81,7 +81,7 @@ export const REFUSED_REASONS = Object.freeze([TOKEN_REFUSED, LOGIN_ENDED]);
 
 // The one text the agent gets for a refused target: for the call that met the refusal and for every later call.
 export function refusedText(targetName) {
-  return `the target ${targetName} is not available: its login must be renewed by the owner`;
+  return sayText('svcMcpRefused', { name: targetName });
 }
 
 // The time limits, the line limit and the limit of all the pages of tools/list, and the limits of a browser login
@@ -588,10 +588,10 @@ function agentLines(target) {
       ? '- No tool of this server is in your tool list.'
       : `- Its allowed tools are in your tool list as \`${target.name}__TOOL\`: ${names.join(', ')}. Call them as you would call the server itself.`,
     `- Allowed tools: ${describeRules(target.allow)}`,
-    ...(blockOf(target).length === 0 ? [] : [`- Blocked tools: ${describeRules(target.block)} (refused whatever is allowed, and never sent to a reviewer)`]),
+    ...(blockOf(target).length === 0 ? [] : [`- Block rules: ${describeRules(target.block)} (a call that matches one is refused whatever is allowed, and is never sent to a reviewer)`]),
     ...(pinned.length === 0 ? [] : [`- The user fixed these arguments, which ksproxy adds to every call: ${pinned.map((name) => `\`${name}\``).join(', ')}. Leave them out.`]),
     '- A rule on an argument that holds a query (JQL, CQL or a search text) does not limit what the query reads: the user\'s account limits the data.',
-    `- Answers are text: an image or a binary part is named, not shown. A call stops after ${target.timeoutSeconds} seconds.`,
+    `- Answers are text: an image or a binary part is named, not shown. A call stops after ${target.timeoutSeconds} ${target.timeoutSeconds === 1 ? 'second' : 'seconds'}.`,
   ];
 }
 
@@ -731,7 +731,7 @@ export default {
     if (entries.length === 0) return [];
     const text = toolsFileText(entries, { pid: process.pid, processStartedAt: processStartTime(process.pid) }, (entry, count) => {
       entry.live.toolNames.splice(entry.live.toolNames.length - count, count);
-      entry.live.say(`${count} more tools are not exported: the tools of a session take at most 1 MiB`);
+      entry.live.say(sayText('svcMcpOverBudget', { count }));
     }, { keeps });
     for (const entry of entries) written.add(entry.live);
     return [{ name: TOOLS_FILE, text }];
@@ -792,17 +792,17 @@ export default {
     const refused = () => ({ exitCode: 1, stdout: '', stderr: refusedText(own.name) });
     if (live.refused !== null) return refused();
     const listed = live.listed.get(call.tool);
-    if (listed === undefined) return notSent(`the MCP server did not list the tool ${call.tool} when the target opened`);
-    if (isDuplicate(listed)) return notSent(`the MCP server lists the tool ${call.tool} more than once`);
+    if (listed === undefined) return notSent(sayText('svcMcpNotListed', { tool: call.tool }));
+    if (isDuplicate(listed)) return notSent(sayText('svcMcpListedTwice', { tool: call.tool }));
     const pinned = Object.entries(own.arguments).filter(([name]) => listed.properties === null || listed.properties.has(name));
     const args = { ...call.arguments, ...Object.fromEntries(pinned) };
     const blocked = blockedCall(target.block, call.tool, args);
     if (blocked !== null) return notSent(blocked.reason);
     const undeclared = listed.properties === null ? undefined : Object.keys(args).find((name) => !listed.properties.has(name));
-    if (undeclared !== undefined) return notSent(`the tool ${call.tool} declares no argument ${JSON.stringify(clip(undeclared, 64))}`);
+    if (undeclared !== undefined) return notSent(sayText('svcMcpNoArgument', { tool: call.tool, argument: JSON.stringify(clip(undeclared, 64)) }));
     const left = Object.keys(own.arguments).filter((name) => !Object.hasOwn(args, name));
     if (left.length > 0 && allowingRule(target.allow, call.tool, args) === undefined) {
-      return notSent(`no rule allows ${call.tool} without the pinned arguments it does not declare (${left.join(', ')}), which ksproxy does not send`);
+      return notSent(sayText('svcMcpPinned', { tool: call.tool, left: left.join(', ') }));
     }
     const limitMs = Math.min(timeoutMs, own.timeoutSeconds * 1000);
     const outcome = await live.client.callTool(call.tool, args, { timeoutMs: limitMs, maxBytes, signal });

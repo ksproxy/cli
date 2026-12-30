@@ -75,7 +75,7 @@ function raw(socket, text, { end = false } = {}) {
 test('the fixed texts are defined once and a refusal names the target when it can', () => {
   assert.deepEqual(CALL_FAILED, {
     noAnswer: 'the session did not answer',
-    timedOut: 'the session did not answer in time',
+    timedOut: 'the session did not answer: timed out',
     unsendable: 'the call could not be sent',
     replyTooLarge: 'the answer is too large',
     badReply: 'the answer could not be read',

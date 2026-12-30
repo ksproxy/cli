@@ -45,13 +45,13 @@ export async function mcpScenario({ checks, agent, tools }) {
   const env = await agent.call('everything__get-env', {});
   checks.check('refused: everything__get-env, which is not listed', env.isError && env.text === 'unknown tool: everything__get-env', clip(env.text));
   const viaCall = await agent.call('mcp_call', { target: 'everything', tool: 'get-env', arguments: {} });
-  checks.check('refused: get-env through mcp_call', viaCall.isError && viaCall.text.startsWith(refusedText('everything', 'no rule allows get-env')), clip(viaCall.text));
+  checks.check('refused: get-env through mcp_call', viaCall.isError && viaCall.text.startsWith(refusedText('everything', 'no rule allows "get-env"')), clip(viaCall.text));
 
   checks.begin('mcp: everything-rw, local, echo of SHOP messages only');
   const shop = await agent.call('everything-rw__echo', { message: 'SHOP-42 Fixed in build 512' });
   checks.check('allowed: echo of SHOP-42', !shop.isError && shop.text.includes('SHOP-42 Fixed in build 512'), clip(shop.text));
   const hr = await agent.call('everything-rw__echo', { message: 'HR-7 Done' });
-  checks.check('refused: echo of HR-7 (the pattern allows SHOP- only)', hr.isError && hr.text.startsWith(refusedText('everything-rw', 'no rule allows echo with these arguments')), clip(hr.text));
+  checks.check('refused: echo of HR-7 (the pattern allows SHOP- only)', hr.isError && hr.text.startsWith(refusedText('everything-rw', 'no rule allows "echo" with these arguments')), clip(hr.text));
   const seen = await agent.call('everything-rw__get-env', {});
   let vars = {};
   try {
@@ -70,7 +70,7 @@ export async function mcpScenario({ checks, agent, tools }) {
   const farSum = await agent.call('everything-net__get-sum', { a: 20, b: 22 });
   checks.check('allowed: get-sum', !farSum.isError && farSum.text.includes('42'), clip(farSum.text));
   const farEnv = await agent.call('mcp_call', { target: 'everything-net', tool: 'get-env', arguments: {} });
-  checks.check('refused: get-env (the tool is not on the list)', farEnv.isError && farEnv.text.startsWith(refusedText('everything-net', 'no rule allows get-env')), clip(farEnv.text));
+  checks.check('refused: get-env (the tool is not on the list)', farEnv.isError && farEnv.text.startsWith(refusedText('everything-net', 'no rule allows "get-env"')), clip(farEnv.text));
 }
 
 export async function mcpHeadersScenario({ checks, agent, tools }) {
@@ -85,7 +85,7 @@ export async function mcpHeadersScenario({ checks, agent, tools }) {
   const sum = await agent.call('gateway-mcp__get-sum', { a: 30, b: 12 });
   checks.check('allowed: get-sum', !sum.isError && sum.text.includes('42'), clip(sum.text));
   const env = await agent.call('mcp_call', { target: 'gateway-mcp', tool: 'get-env', arguments: {} });
-  checks.check('refused: get-env (the tool is not on the list)', env.isError && env.text.startsWith(refusedText('gateway-mcp', 'no rule allows get-env')), clip(env.text));
+  checks.check('refused: get-env (the tool is not on the list)', env.isError && env.text.startsWith(refusedText('gateway-mcp', 'no rule allows "get-env"')), clip(env.text));
   checks.check('no answer and no tool description shows the key', ![said.text, sum.text, env.text, JSON.stringify(tools)].some((text) => text.includes(gatewayKey)), 'the key is shown');
   const listed = await agent.call('list_targets');
   checks.check('list_targets shows the target up and not the key', listed.text.includes('gateway-mcp') && !listed.text.includes(gatewayKey), clip(listed.text));

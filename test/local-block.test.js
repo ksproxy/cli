@@ -50,7 +50,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.equal(err.message, message);
   return true;
 });
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, { allowed: false, blocked: true, reason, short: 'blocked' });
 };
@@ -128,12 +128,12 @@ test('the plain matcher of a block rule is matchRule on the tokens, a literal \\
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = decideOnce(`cat ${'a'.repeat(30)}`, { allow: ['cat *'], block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide('cat a', { block: [SLOW] }).allowed, true);
   const long = `cat ${'a'.repeat(1100)}`;
   const text = decide(long, { allow: ['cat ...'], block: ['regex(nosuch .*)'] });
   assert.equal(text.blocked, true);
-  assert.equal(text.reason, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(nosuch .*) counts as matching');
+  assert.equal(text.reason, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(nosuch .*)" counts as matching');
   // A word rule is not affected by the length.
   assert.deepEqual(decide(long, { allow: ['cat ...'], block: ['nosuch ...'] }), decide(long, { allow: ['cat ...'] }));
 });
@@ -177,7 +177,7 @@ test('only narrower (b): with block, a command is refused with the block text, o
           assert.equal(got.short, 'blocked');
           assert.equal(got.unmatched, undefined);
           assert.equal(got.argv, undefined);
-          assert.match(got.reason, /^blocked for this target by the rule block\[\d+\]: /);
+          assert.match(got.reason, /^refused for this target by the rule block\[\d+\]: /);
         } else {
           sameCount += 1;
           assert.deepEqual(got, without, JSON.stringify([extra, block, command]));
@@ -266,7 +266,7 @@ test('what the words do not hold cannot be blocked: the folder, the files and th
 test('the folder check and a target without a usable allowlist come before the block list', () => {
   assert.equal(localDecide(target({ allow: 'x', block: ['...'] }), 'cat a', env).short, 'allowlist is empty');
   const gone = localDecide(target({ cwd: '/', block: ['...'] }), 'cat a', env);
-  assert.equal(gone.short, 'folder not allowed');
+  assert.equal(gone.short, 'folder refused');
 });
 
 test('the warnings: a slow block rule, then an allow rule that a block rule makes dead, each in order', () => {
@@ -302,14 +302,14 @@ test('the agent notes: one line after the allowed line for a target with a block
     kind: 'local', name: 'infra', description: '', cwd, state: 'up', allow: ['cat *'], ...extra,
   });
   const plain = localKind.agentSection(session({}));
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(localKind.agentSection(session({ block: [] })), plain);
   assert.equal(localKind.agentSection(session({ block: undefined })), plain);
   const lines = localKind.agentSection(session({ block: ['rm ...', 'regex(.*secret.*)'] })).split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: rm ...; regex(.*secret.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
-  assert.ok(agentMdText({ targets: [session({ block: ['rm ...'] })] }).includes('- Blocked commands: rm ...'));
+  assert.equal(lines[at + 1], '- Block rules: rm ...; regex(.*secret.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
+  assert.ok(agentMdText({ targets: [session({ block: ['rm ...'] })] }).includes('- Block rules: rm ...'));
 });
 
 test('the record and forCheck carry block only when it is not empty, so the session of a target without it is unchanged', () => {

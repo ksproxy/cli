@@ -52,7 +52,7 @@ function commandRefusal(words, named, { jumped, init }) {
   const equals = (jumped || init) ? words.findIndex((word, i) => !named[i] && zshEqualsWord(word)) : -1;
   if (equals !== -1) {
     return withAt({
-      reason: `a word may not start with "=" or contain "==" or ":=" on a target with ${jumped ? 'jumps' : 'init'}`,
+      reason: sayText('svcSshWord', { with: jumped ? 'jumps' : 'init' }),
       short: 'unsafe "=" word',
     }, [equals]);
   }
@@ -635,7 +635,7 @@ export default {
       `- Allowed commands: ${describeAllow(target.allow)}`,
     ];
     if (target.block?.length > 0) {
-      lines.push(`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`);
+      lines.push(`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`);
     }
     if (target.allow !== 'any' && rulesMayName(target)) {
       lines.push(NAMED_WORDS_LINE);

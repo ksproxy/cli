@@ -159,11 +159,11 @@ test('scylla-cqlsh is refused when the target opens, and a program that cannot s
   assert.deepEqual(await cassandra.open(validate(), ctxOf(scylla, said)), {
     ok: false, error: 'this cqlsh is not the one of Apache Cassandra: its --help has no --disable-history',
   });
-  assert.deepEqual(said, ['ksproxy runs the cqlsh of Apache Cassandra, for ScyllaDB too, not scylla-cqlsh: install it, or name it in KSPROXY_CQLSH']);
+  assert.deepEqual(said, ['ksproxy runs the cqlsh of Apache Cassandra, for ScyllaDB too, not scylla-cqlsh; install it, or name it in KSPROXY_CQLSH']);
   const broken = world({ helpCode: 1 });
   said.length = 0;
-  assert.deepEqual(await cassandra.open(validate(), ctxOf(broken, said)), { ok: false, error: `could not run ${broken.KSPROXY_CQLSH} --help` });
-  assert.deepEqual(said, [`ksproxy reads the help of cqlsh to know which program it is; check that ${broken.KSPROXY_CQLSH} runs`]);
+  assert.deepEqual(await cassandra.open(validate(), ctxOf(broken, said)), { ok: false, error: `could not run "${broken.KSPROXY_CQLSH}" --help` });
+  assert.deepEqual(said, [`ksproxy reads the help of cqlsh to know which program it is; check that "${broken.KSPROXY_CQLSH}" runs`]);
   const doctor = await cassandra.doctor({ target: validate() }, ctxOf(scylla));
   assert.equal(doctor.ok, false);
   assert.match(doctor.detail, /not the one of Apache Cassandra/);
@@ -227,7 +227,7 @@ test('decide: a first word that is not ASCII letters is refused', () => {
   for (const statement of ['(select 1)', '@file', '1 x', '"use" x', "'x'", '_x 1', '.quit', '! ls', '-x', '$$a$$']) {
     const decision = cassandra.decide(target, statement);
     assert.equal(decision.allowed, false, statement);
-    assert.equal(decision.reason, 'a cql statement must start with a word of letters', statement);
+    assert.equal(decision.reason, 'a CQL statement must start with a word of letters', statement);
     assert.equal(decision.short, 'invalid statement', statement);
     assert.equal(decision.unmatched, undefined, statement);
   }
@@ -237,7 +237,7 @@ test('decide: the reader and the block list come first', () => {
   const target = validate({ allow: ['select ...'], block: ['copy ...'] });
   assert.equal(cassandra.decide(target, 'select 1; drop table t').short, 'more than one statement');
   assert.equal(cassandra.decide(target, 'select 1 -- x').short, 'comment');
-  assert.match(cassandra.decide(target, 'copy t to \'x\'').reason, /^blocked/i);
+  assert.match(cassandra.decide(target, 'copy t to \'x\'').reason, /^refused/i);
   const plain = cassandra.decide(target, 'select 1');
   assert.deepEqual(plain.argv, ['select', '1']);
   assert.equal(cassandra.decide(validate({ allow: ['select 2'] }), 'select 1').unmatched, true);
@@ -277,7 +277,7 @@ test('a rule that the kind always refuses says so, and never to set readOnly', (
     for (const rule of ['copy ...', 'use events', 'consistency quorum', 'source ...']) {
       assert.deepEqual(warned(rule, { readOnly }), never('a command of cqlsh is always refused'), `${rule} ${readOnly}`);
     }
-    assert.deepEqual(warned('* from t', { readOnly }), never('a cql statement must start with a word of letters'), String(readOnly));
+    assert.deepEqual(warned('* from t', { readOnly }), never('a CQL statement must start with a word of letters'), String(readOnly));
     assert.deepEqual(warned('...', { readOnly }), []);
     assert.deepEqual(warned('regex(copy x)', { readOnly }), []);
   }

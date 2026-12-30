@@ -127,7 +127,7 @@ test('checkSshOptions: every refusal with its exact text', () => {
   assert.equal(refusal(() => checkSshOptions(['Port==22'], at)), zsh(0));
   assert.equal(refusal(() => checkSshOptions(['User=a', 'ProxyJump==ls'], at)), zsh(1));
   assert.equal(refusal(() => checkSshOptions(['ProxyJump=a:=b'], at)), zsh(0));
-  // A value may not start with "-", for every key, named as the owner wrote it.
+  // A value must not start with "-", for every key, named as the owner wrote it.
   assert.equal(refusal(() => checkSshOptions(['ProxyJump=-oProxyCommand=/x/run'], at)), `${at}[0]: the value of "ProxyJump" must not start with "-"`);
   assert.equal(refusal(() => checkSshOptions(['User=a', 'port=-1'], at)), `${at}[1]: the value of "port" must not start with "-"`);
   assert.deepEqual(checkSshOptions(['User=a-b', 'HostKeyAlias=x-'], at), ['User=a-b', 'HostKeyAlias=x-']);
@@ -137,7 +137,7 @@ test('checkSshOptions: every refusal with its exact text', () => {
   assert.deepEqual(checkSshOptions(['ProxyJump=bastion1,bastion2'], at), ['ProxyJump=bastion1,bastion2']);
   assert.deepEqual(checkSshOptions(['ProxyJump=deploy@bastion1:2222,bastion2'], at), ['ProxyJump=deploy@bastion1:2222,bastion2']);
   assert.deepEqual(checkSshOptions(['User=a,-b'], at), ['User=a,-b']);
-  // ssh takes ssh:// and user@ off each hop: the host part may not start with "-" either.
+  // ssh takes ssh:// and user@ off each hop: the host part must not start with "-" either.
   for (const item of ['ProxyJump=ssh://-oProxyCommand=x', 'ProxyJump=bastion1,ssh://-x', 'ProxyJump=a@-x']) {
     assert.equal(refusal(() => checkSshOptions([item], at)), `${at}[0]: a hop of "ProxyJump" must not start with "-"`, item);
   }
@@ -204,22 +204,22 @@ test('openMaster refuses a missing file, a folder and a named pipe before anythi
   const socket = path.join(dir, 'sock');
   const missing = path.join(dir, 'no-such-key');
   assert.deepEqual(await openMaster({ socket, host: 'h', identityFile: missing }, env), {
-    ok: false, error: `identity file not found: ${missing}`,
+    ok: false, error: `identity file not found: "${missing}"`,
   });
   // A path below a plain file: not "not found" for the system, but any other stat error gives the same text.
   const file = path.join(dir, 'file');
   fs.writeFileSync(file, '');
   const below = path.join(file, 'key');
   assert.deepEqual(await openMaster({ socket, host: 'h', identityFile: below }, env), {
-    ok: false, error: `identity file not found: ${below}`,
+    ok: false, error: `identity file not found: "${below}"`,
   });
   assert.deepEqual(await openMaster({ socket, host: 'h', identityFile: dir }, env), {
-    ok: false, error: `identity file is not a regular file: ${dir}`,
+    ok: false, error: `identity file is not a regular file: "${dir}"`,
   });
   const pipe = path.join(dir, 'pipe');
   execFileSync('mkfifo', [pipe]);
   assert.deepEqual(await openMaster({ socket, host: 'h', identityFile: pipe }, env), {
-    ok: false, error: `identity file is not a regular file: ${pipe}`,
+    ok: false, error: `identity file is not a regular file: "${pipe}"`,
   });
   // Nothing ran for a refused file: no -O exit, no -M and no -O check.
   assert.deepEqual(lines(), []);
@@ -270,7 +270,7 @@ test('the ssh kind accepts and keeps both fields, keeps them out of its record, 
   const { dir, env } = sshWorld('ks-idk-');
   const missing = { ...t, identityFile: path.join(dir, 'gone') };
   assert.deepEqual(await sshKind.open(missing, { env, prepared: path.join(dir, 'sock') }), {
-    ok: false, error: `identity file not found: ${path.join(dir, 'gone')}`,
+    ok: false, error: `identity file not found: "${path.join(dir, 'gone')}"`,
   });
 });
 
@@ -312,7 +312,7 @@ test('openCluster gives both fields of its tunnel to openMaster; the handle keep
     name: 'lab', kubeconfig, proxyPort, tunnel,
   };
   assert.deepEqual(await openCluster(target, { sessionDir: dir }, env), {
-    ok: false, error: `ssh tunnel: identity file not found: ${path.join(dir, 'gone')}`,
+    ok: false, error: `ssh tunnel: identity file not found: "${path.join(dir, 'gone')}"`,
   });
   const key = path.join(dir, 'key');
   fs.writeFileSync(key, '');
@@ -422,7 +422,7 @@ test('sharedMasters opens the connection of a first server with the fields given
     assert.deepEqual(opened[1], masterArgs(masters.socketFor('bastion2'), 'bastion2'));
     const missing = sharedMasters(env);
     assert.deepEqual(await missing.open('bastion3', { identityFile: path.join(dir, 'gone') }), {
-      ok: false, error: `identity file not found: ${path.join(dir, 'gone')}`,
+      ok: false, error: `identity file not found: "${path.join(dir, 'gone')}"`,
     });
     await missing.closeAll();
   } finally {

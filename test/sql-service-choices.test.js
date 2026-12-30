@@ -102,7 +102,7 @@ test('a kind asks its own question at open and reads the server in the whole ans
   const opened = await chosen.open(chosenTarget(), ctxOf(world()));
   assert.equal(opened.ok, true, opened.error);
   assert.equal(opened.extras.server, 'oracleish');
-  assert.deepEqual(opened.notes, ['this server does not hold read-only: use an account that may only read']);
+  assert.deepEqual(opened.notes, ['this server does not hold read-only; use an account that can only read']);
 });
 
 test('without its own question a kind asks select version() and reads the second line', async () => {

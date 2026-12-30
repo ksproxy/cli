@@ -22,7 +22,7 @@ const REVIEW_OFF = 'review is off: ';
 // The events that mark where a start is.
 const MARKERS = new Set(['target_opening', 'session_start', 'session_closing', 'session_end']);
 // The shorts of a refusal of the reviewer (src/rules/review.js).
-const REVIEWER_RE = /^(review |model )/;
+const REVIEWER_RE = /^(review |reviewer |model )/;
 // The shorts of a refusal that says no rule of the file allowed the call (src/rules/allowlist.js, src/kinds/local/index.js, src/kinds/mcp/rules.js).
 export const NO_RULE_SHORTS = Object.freeze(['not on allowlist', 'allowlist is empty']);
 const BLOCK_RE = /\bblock\[(\d{1,4})\]/;

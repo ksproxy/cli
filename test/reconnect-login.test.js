@@ -44,7 +44,7 @@ const BUS = 'unix:path=/run/user/1000/bus';
 const SAY_OPEN = 'open this address in a browser to log in:';
 const SAY_WAIT = 'waiting for the login in the browser';
 const PASTE = 'or paste here the address the browser ended on (hidden): ';
-const ENDED = 'the login ended: log in again';
+const ENDED = 'the login expired or was revoked; log in again';
 const C8 = 'the session stopped before the reconnect was done';
 const C9 = 'waiting for the passphrase of the store in the terminal of the session';
 const C10 = 'the store is locked in the running session; stop ksproxy start and start it again';
@@ -394,7 +394,7 @@ test('no answer within the wait of the login: SKIPPED with the reason of the bro
   const keeper = opener({ play: false });
   const r = await reconnect(w, 'cloudflare', keeper);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout, 'mcp cloudflare SKIPPED the browser login failed: no answer from the browser within 5 minutes\n');
+  assert.equal(r.stdout, 'mcp cloudflare SKIPPED the browser login failed: timed out after 5 minutes: no answer from the browser\n');
   assert.equal(await portFree(portOf(keeper.opened[0])), true);
   assert.doesNotMatch(run.proc.stderr.text, /CLOSING/);
   assert.equal(recordOf(w), undefined, 'out of the session record, as a target skipped at start');

@@ -12,6 +12,7 @@ import { noted } from '../../start/started.js';
 import { closeMaster, openMaster } from '../ssh/master.js';
 import { keyAloneText, lookedUpLogin } from '../ssh/password-login.js';
 import { portHeld, portListening, tunnelPortInUse } from './cluster.js';
+import { sayText } from '../../texts/say.js';
 import { REASONS, apiGet } from '../engines/pod-stream.js';
 
 // The second kubectl proxy of a cluster: the one of its port forwards. It listens on a socket file in the private
@@ -170,7 +171,7 @@ function logTail(file) {
   const lines = text.split(/[\r\n]+/)
     .map((line) => plainWords(line.replace(/[^\x20-\x7e]/g, '?')))
     .filter((line) => line !== '').slice(-TAIL_LINES).map((line) => line.slice(0, TAIL_WIDTH).trim());
-  return lines.length === 0 ? ', and said nothing' : `: ${lines.join(' | ')}`;
+  return lines.length === 0 ? sayText('kndPrintedNothing') : `: ${lines.join(' | ')}`;
 }
 
 // Stops the proxy of the forwards: SIGTERM to its process group, SIGKILL after closeMs less KILL_MS, then removes its
@@ -325,7 +326,7 @@ export async function openForwardProxy(cluster, places, {
     if (up && problem === null) problem = await placeProblem(socket, places[0], PROBE_MS, signal);
     signal.throwIfAborted();
     if (problem === REASONS.proxyGone) {
-      const told = ownTunnel ? logTail(path.join(sessionDir, logName)) : `; see ${logName}`;
+      const told = ownTunnel ? logTail(path.join(sessionDir, logName)) : sayText('kndSeeLog', { log: logName });
       throw new Error(`the kubectl proxy of the forwards did not start${told}`);
     }
     return {

@@ -31,7 +31,7 @@ const fails = (entry, message) => assert.throws(() => one(entry), (err) => {
   assert.equal(err.message, message);
   return true;
 });
-const blockedText = (n, rule) => `blocked for this target by the rule block[${n}]: ${rule}`;
+const blockedText = (n, rule) => `refused for this target by the rule block[${n}]: ${rule}`;
 const isBlocked = (decision, reason) => {
   assert.deepEqual(decision, {
     allowed: false, blocked: true, reason, short: 'blocked',
@@ -88,7 +88,7 @@ test('the block list comes after the shape checks of the words and before every 
   const every = { block: ['...', '* ...', 'regex(.*)', 'regex()'] };
   assert.equal(decide('', every).short, 'empty command');
   assert.equal(decide('   ', every).short, 'empty command');
-  assert.equal(decide('usage\u0001a', every).short, 'character U+0001 not allowed');
+  assert.equal(decide('usage\u0001a', every).short, 'character U+0001 refused');
   assert.equal(decide(`usage ${'a'.repeat(5000)}`, every).short, 'command too long');
   const cases = ['usage $x', 'usage a|b', '-x', 'usage -q', 'usage --format x', 'report --format --format', 'nosuch a', 'usage disk extra'];
   for (const command of cases) {
@@ -122,12 +122,12 @@ test('a block rule sees the words that follow the program and its fixed argument
 
 test('a slow regex block rule counts as matching, with the text that says why; a command over 1000 characters too', () => {
   const slow = decideRaw(`usage ${'a'.repeat(30)}`, { block: [SLOW] });
-  isBlocked(slow, `blocked for this target: the rule block[0] ${SLOW} took longer than 100 ms on this command, so it counts as matching`);
+  isBlocked(slow, `refused for this target: the rule block[0] "${SLOW}" timed out after 100 milliseconds on this command, so it counts as matching`);
   assert.equal(decide('usage disk', { block: [SLOW] }).allowed, true);
   const long = `usage ${'a'.repeat(1100)}`;
   const text = decide(long, { block: ['regex(nosuch .*)'] });
   assert.equal(text.blocked, true);
-  assert.equal(text.reason, 'blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(nosuch .*) counts as matching');
+  assert.equal(text.reason, 'refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(nosuch .*)" counts as matching');
   assert.deepEqual(decide(long, { block: ['nosuch ...'] }), decide(long));
 });
 
@@ -148,10 +148,10 @@ const HEAD_COMMAND = {
     ["--version", "A --version | --version"],
     ["-q", "R starts with \"-\""],
     ["usage -q", "R repeats a fixed option"],
-    ["usage $x", "R character \"$\" not allowed"],
-    ["usage a|b", "R character \"|\" not allowed"],
+    ["usage $x", "R character \"$\" refused"],
+    ["usage a|b", "R character \"|\" refused"],
     ["", "R empty command"],
-    ["usage\u0001a", "R character U+0001 not allowed"],
+    ["usage\u0001a", "R character U+0001 refused"],
     ["usage  disk", "A usage * | usage disk"],
     ["usage\tdisk", "A usage * | usage disk"],
     ["Usage disk", "R not on allowlist unmatched"],
@@ -174,10 +174,10 @@ const HEAD_COMMAND = {
     ["--version", "R starts with \"-\""],
     ["-q", "R starts with \"-\""],
     ["usage -q", "R allowlist is empty unmatched"],
-    ["usage $x", "R character \"$\" not allowed"],
-    ["usage a|b", "R character \"|\" not allowed"],
+    ["usage $x", "R character \"$\" refused"],
+    ["usage a|b", "R character \"|\" refused"],
     ["", "R empty command"],
-    ["usage\u0001a", "R character U+0001 not allowed"],
+    ["usage\u0001a", "R character U+0001 refused"],
     ["usage  disk", "R allowlist is empty unmatched"],
     ["usage\tdisk", "R allowlist is empty unmatched"],
     ["Usage disk", "R allowlist is empty unmatched"],
@@ -200,10 +200,10 @@ const HEAD_COMMAND = {
     ["--version", "R starts with \"-\""],
     ["-q", "R starts with \"-\""],
     ["usage -q", "R not on allowlist unmatched"],
-    ["usage $x", "R character \"$\" not allowed"],
-    ["usage a|b", "R character \"|\" not allowed"],
+    ["usage $x", "R character \"$\" refused"],
+    ["usage a|b", "R character \"|\" refused"],
     ["", "R empty command"],
-    ["usage\u0001a", "R character U+0001 not allowed"],
+    ["usage\u0001a", "R character U+0001 refused"],
     ["usage  disk", "A ... | usage disk"],
     ["usage\tdisk", "A ... | usage disk"],
     ["Usage disk", "A ... | Usage disk"],
@@ -246,9 +246,9 @@ test('only narrower (b): with block a command is refused with the block text, or
           refused += 1;
           assert.equal(withBlock.allowed, false);
           assert.equal(withBlock.short, 'blocked');
-          assert.match(withBlock.reason, /^blocked for this target by the rule block\[\d\]: /);
+          assert.match(withBlock.reason, /^refused for this target by the rule block\[\d\]: /);
           assert.deepEqual(Object.keys(withBlock), ['allowed', 'blocked', 'reason', 'short']);
-          assert.ok(!['empty command', 'character U+0001 not allowed'].includes(without.short), input);
+          assert.ok(!['empty command', 'character U+0001 refused'].includes(without.short), input);
         } else {
           same += 1;
           assert.deepEqual(withBlock, without, `${name} ${JSON.stringify(block)}: ${input}`);
@@ -391,7 +391,7 @@ test('the warning of a block rule with a control character in a word: it never m
   assert.deepEqual(warn('usage \u0001a'), [text(0)]);
   assert.deepEqual(warn('usage disk', 'usage \u001b[0m ...', 'regex(.*\u0001.*)'), [text(1)]);
   assert.deepEqual(warn('usage\ndisk'), []);
-  assert.equal(decide('usage \u0001a', { block: ['usage \u0001a'] }).short, 'character U+0001 not allowed');
+  assert.equal(decide('usage \u0001a', { block: ['usage \u0001a'] }).short, 'character U+0001 refused');
 });
 
 test('the warnings: a slow or never matching block rule first, then the old warnings, then an allow rule that a block rule makes dead', () => {
@@ -441,16 +441,16 @@ test('the agent notes: one line after the allowed line for a target with a block
     kind: 'command', name: 'disk-report', description: '', program: PROGRAM, args: ['--format', 'text'], env: {}, state: 'up', allow: ['summary'], ...extra,
   });
   const plain = commandKind.agentSection(session({}));
-  assert.ok(!plain.includes('Blocked commands'));
+  assert.ok(!plain.includes('Block rules'));
   assert.equal(commandKind.agentSection(session({ block: [] })), plain);
   assert.equal(commandKind.agentSection(session({ block: undefined })), plain);
   const lines = commandKind.agentSection(session({ block: ['usage secrets', 'regex(.*audit.*)'] })).split('\n');
   const at = lines.findIndex((line) => line.startsWith('- Allowed commands: '));
-  assert.equal(lines[at + 1], '- Blocked commands: usage secrets; regex(.*audit.*) (refused whatever is allowed, and never sent to a reviewer)');
-  assert.deepEqual(lines.filter((line) => !line.includes('Blocked commands')), plain.split('\n'));
+  assert.equal(lines[at + 1], '- Block rules: usage secrets; regex(.*audit.*) (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.deepEqual(lines.filter((line) => !line.includes('Block rules')), plain.split('\n'));
   const reviewed = commandKind.agentSection(session({ review: true, block: ['usage ...'] })).split('\n');
-  assert.equal(reviewed[reviewed.findIndex((line) => line.startsWith('- Allowed commands: ')) + 1], '- Blocked commands: usage ... (refused whatever is allowed, and never sent to a reviewer)');
-  assert.ok(agentMdText({ targets: [session({ block: ['usage ...'] })] }).includes('- Blocked commands: usage ...'));
+  assert.equal(reviewed[reviewed.findIndex((line) => line.startsWith('- Allowed commands: ')) + 1], '- Block rules: usage ... (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)');
+  assert.ok(agentMdText({ targets: [session({ block: ['usage ...'] })] }).includes('- Block rules: usage ...'));
 });
 
 test('the record carries block only when it is not empty, and the session target decides with it', () => {
@@ -497,7 +497,7 @@ test('command_exec: a blocked call is refused and no program runs, also with rev
   for (const [name, input] of [['fenced', 'usage secrets'], ['reviewed', 'usage disk']]) {
     const r = await ask(name, input);
     assert.equal(r.isError, true, r.text);
-    assert.match(r.text, /blocked for this target by the rule block\[0\]: usage (secrets|disk)/);
+    assert.match(r.text, /refused for this target by the rule block\[0\]: usage (secrets|disk)/);
   }
   assert.equal(count(), 0);
   assert.equal(asked, 0);

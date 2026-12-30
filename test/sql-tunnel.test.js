@@ -241,7 +241,7 @@ test('doctor on an entry without extras: a program that is missing, a family tha
   const gone = path.join(w.base, 'gone.pem');
   assert.deepEqual(
     await postgres.doctor(trial(onePg({ caFile: gone })), w.ctx({ KSPROXY_PSQL: psql })),
-    { ok: false, detail: `caFile ${gone} is not a file that can be read` },
+    { ok: false, detail: `"caFile" is not a file that can be read: "${gone}"` },
   );
   assert.equal(fs.existsSync(w.log), false, 'no client ran');
   const made = { ...trial(onePg({ caFile: gone })), program: psql };

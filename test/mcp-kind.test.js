@@ -106,7 +106,7 @@ test('the kind meets the contract: no flag, the word mcp, and a tool that is nev
   assert.ok(names(null).includes('kafka_exec'));
   const { env } = place();
   assert.deepEqual(await callTool('mcp_call', { target: 'jira', tool: 'x' }, env), {
-    text: 'No active session. Ask the user to run `ksproxy start` in their terminal.', isError: true,
+    text: 'no session is running; ask the user to run "ksproxy start" in a terminal', isError: true,
   });
 });
 
@@ -389,7 +389,7 @@ test('open: the exact environment and the empty private folder of a local server
 test('open: a program that cannot be found or a private folder that cannot be made skips the target', async () => {
   const { base, env } = place();
   assert.deepEqual((await openWith(validated({ command: ['no-such-mcp-server'] }), { env })).result, {
-    ok: false, error: 'program no-such-mcp-server was not found on PATH',
+    ok: false, error: 'program "no-such-mcp-server" was not found on PATH',
   });
   fs.mkdirSync(env.KSPROXY_STATE_DIR);
   fs.writeFileSync(path.join(env.KSPROXY_STATE_DIR, 'run'), 'a file');
@@ -398,7 +398,7 @@ test('open: a program that cannot be found or a private folder that cannot be ma
   assert.deepEqual(said, []);
   // An open that throws skips the target and never reaches start.
   assert.deepEqual(await mcp.open(validated({ command: standIn({}) }), { env, secrets: null }), {
-    ok: false, error: 'the MCP server failed; its last lines are in the start terminal',
+    ok: false, error: 'the MCP server failed; its last lines are in the terminal of the session',
   });
   assert.ok(base);
 });
@@ -411,7 +411,7 @@ test('open: a server that fails says why and its last stderr lines, every secret
     env: { TOKEN_OF_TEST: { fromEnv: 'JIRA_TOKEN' } },
   });
   const { result, said, outputs } = await openWith(target, { env, secrets: { JIRA_TOKEN: SECRET } });
-  assert.deepEqual(result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
+  assert.deepEqual(result, { ok: false, error: 'the MCP server failed; its last lines are in the terminal of the session' });
   assert.equal(said[0], 'the MCP server failed: the MCP server stopped (exit 3)');
   assert.equal(said.length, 21);
   // The stderr lines repeat the output of the server, and are marked so; the reason is not.
@@ -427,7 +427,7 @@ test('open: a server that fails says why and its last stderr lines, every secret
     env: { TOKEN_OF_TEST: { fromEnv: 'JIRA_TOKEN' } },
   });
   const refused = await openWith(listing, { env, secrets: { JIRA_TOKEN: SECRET } });
-  assert.deepEqual(refused.result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
+  assert.deepEqual(refused.result, { ok: false, error: 'the MCP server failed; its last lines are in the terminal of the session' });
   assert.deepEqual(refused.said, ['the MCP server failed: the MCP server refused tools/list: no list for [hidden]']);
 
   // A secret that spans two lines, such as a key, is hidden whole in the stderr lines.
@@ -444,10 +444,10 @@ test('open: the limit covers the start and tools/list, and a stop ends the wait 
   const { env } = place();
   limits.startMs = 1500;
   const slow = await openWith(validated({ command: standIn({ slowListMs: 60000 }) }), { env });
-  assert.deepEqual(slow.result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
+  assert.deepEqual(slow.result, { ok: false, error: 'the MCP server failed; its last lines are in the terminal of the session' });
   assert.deepEqual(slow.said, ['the MCP server failed: the wait for tools/list was stopped']);
   const never = await openWith(validated({ command: standIn({ slowStartMs: 60000 }) }), { env });
-  assert.deepEqual(never.said, ['the MCP server failed: the MCP server was not ready within 1.5 seconds']);
+  assert.deepEqual(never.said, ['the MCP server failed: the MCP server was not ready: timed out after 1.5 seconds']);
 
   limits.startMs = 120000;
   for (const options of [{ slowStartMs: 60000 }, { slowListMs: 60000 }]) {
@@ -469,8 +469,8 @@ test('open: the notes name a rule the server does not match, and more than MAX_T
   const { result, said, opened } = await openWith(target, { env });
   assert.deepEqual(result.notes, [
     'the MCP server lists more than 2000 tools; only the first 2000 were read',
-    'allow[1]: the tool tool_2 declares no argument other',
-    'allow[2]: the MCP server does not list the tool missing',
+    'allow[1]: the tool "tool_2" declares no argument "other"',
+    'allow[2]: the MCP server does not list the tool "missing"',
   ]);
   assert.deepEqual(said, []);
   assert.equal(mcp.count(target, opened), '2 of 2000 tools');
@@ -495,13 +495,13 @@ test('perform: pinned arguments the tool declares are added, an undeclared argum
     exitCode: 0, stdout: 'called free with {"any":1,"timeout_seconds":5,"cloudId":"c1","site":"s1"}', stderr: '', truncated: false,
   });
   assert.deepEqual(await perform({ tool: 'get_issue', arguments: { issue_key: 'SHOP-1', other: 1 } }), {
-    exitCode: 1, stdout: '', stderr: 'the tool get_issue declares no argument "other"; the call was not sent',
+    exitCode: 1, stdout: '', stderr: 'the tool "get_issue" declares no argument "other"; the call was not sent',
   });
   assert.deepEqual(await perform({ tool: 'twice' }), {
-    exitCode: 1, stdout: '', stderr: 'the MCP server lists the tool twice more than once; the call was not sent',
+    exitCode: 1, stdout: '', stderr: 'the MCP server lists the tool "twice" more than once; the call was not sent',
   });
   assert.deepEqual(await perform({ tool: 'gone' }), {
-    exitCode: 1, stdout: '', stderr: 'the MCP server did not list the tool gone when the target opened; the call was not sent',
+    exitCode: 1, stdout: '', stderr: 'the MCP server did not list the tool "gone" when the target opened; the call was not sent',
   });
   const calls = readRecord(record).filter((entry) => entry.got?.method === 'tools/call').map((entry) => entry.got.params.name);
   assert.deepEqual(calls, ['get_issue', 'free']);
@@ -512,10 +512,10 @@ test('perform: pinned arguments the tool declares are added, an undeclared argum
     timeoutMs, maxBytes: 1000, signal: new AbortController().signal, input: { tool: 'free' }, opened: slow.opened,
   });
   assert.deepEqual(await late(60000), {
-    exitCode: null, stdout: '', stderr: 'the MCP server did not answer within 2 seconds', timedOut: true, ownStderr: true,
+    exitCode: null, stdout: '', stderr: 'the MCP server did not answer: timed out after 2 seconds', timedOut: true, ownStderr: true,
   });
   assert.deepEqual(await late(1000), {
-    exitCode: null, stdout: '', stderr: 'the MCP server did not answer within 1 seconds', timedOut: true, ownStderr: true,
+    exitCode: null, stdout: '', stderr: 'the MCP server did not answer: timed out after 1 second', timedOut: true, ownStderr: true,
   });
 });
 
@@ -538,7 +538,7 @@ test('perform: the block list is checked again on the arguments that are really 
   const { opened } = await openWith(target, { env });
   // An argument sent as null counts as left out, in decide and in perform alike.
   const nullKey = { tool: 'create_issue', arguments: { issue_key: null } };
-  const nullText = 'blocked for this target by the rule block[2]: create_issue {"issue_key":"HR-1"}';
+  const nullText = 'refused for this target by the rule block[2]: create_issue {"issue_key":"HR-1"}';
   assert.deepEqual(mcp.decide(target, nullKey), {
     allowed: false, blocked: true, reason: nullText, short: 'blocked',
   });
@@ -557,7 +557,7 @@ test('perform: the block list is checked again on the arguments that are really 
   // delete_issue does not declare project, so it is sent without it, and the server picks the project: the rule that
   // names project counts it as left out, and blocks.
   assert.deepEqual(await send('delete_issue'), {
-    exitCode: 1, stdout: '', stderr: 'blocked for this target by the rule block[0]: delete_issue {"project":"PROD"}; the call was not sent',
+    exitCode: 1, stdout: '', stderr: 'refused for this target by the rule block[0]: delete_issue {"project":"PROD"}; the call was not sent',
   });
   assert.deepEqual(await send('create_issue'), {
     exitCode: 0, stdout: 'called create_issue with {"issue_key":"PROD-1","project":"SANDBOX"}', stderr: '', truncated: false,
@@ -565,7 +565,7 @@ test('perform: the block list is checked again on the arguments that are really 
   // A call that reaches perform without decide, as no path of the core does, is still checked.
   assert.deepEqual(await mcp.perform(target, { allowed: true }, {
     timeoutMs: 5000, maxBytes: 1000, signal: new AbortController().signal, input: { tool: 'DELETE_ISSUE' }, opened,
-  }), { exitCode: 1, stdout: '', stderr: 'the MCP server did not list the tool DELETE_ISSUE when the target opened; the call was not sent' });
+  }), { exitCode: 1, stdout: '', stderr: 'the MCP server did not list the tool "DELETE_ISSUE" when the target opened; the call was not sent' });
   const calls = readRecord(record).filter((entry) => entry.got?.method === 'tools/call').map((entry) => entry.got.params.name);
   assert.deepEqual(calls, ['create_issue']);
 });
@@ -585,7 +585,7 @@ test('perform: a call is sent only when a rule allows the arguments that are sen
   });
   const { result, opened } = await openWith(target, { env });
   // The warning at start stays: the rule names an argument that the tool does not declare.
-  assert.deepEqual(result.notes, ['allow[0]: the tool delete_issue declares no argument project']);
+  assert.deepEqual(result.notes, ['allow[0]: the tool "delete_issue" declares no argument "project"']);
   const recorded = mcp.record(opened);
   const send = (tool) => {
     const input = { tool, arguments: { issue_key: 'PROD-1' } };
@@ -596,7 +596,7 @@ test('perform: a call is sent only when a rule allows the arguments that are sen
     });
   };
   assert.deepEqual(await send('delete_issue'), {
-    exitCode: 1, stdout: '', stderr: 'no rule allows delete_issue without the pinned arguments it does not declare (project), which ksproxy does not send; the call was not sent',
+    exitCode: 1, stdout: '', stderr: 'no rule allows "delete_issue" without the pinned arguments it does not declare (project), which ksproxy does not send; the call was not sent',
   });
   assert.deepEqual(await send('create_issue'), {
     exitCode: 0, stdout: 'called create_issue with {"issue_key":"PROD-1","project":"SANDBOX"}', stderr: '', truncated: false,
@@ -612,12 +612,12 @@ test('open: a server whose pages of tools/list pass maxListBytes in all is skipp
   limits.maxListBytes = 2000;
   const said = ['the MCP server failed: the list of tools of the MCP server takes more than 2000 bytes over all its pages'];
   const local = await openWith(validated({ command: standIn({ tools: 40, pageSize: 1 }) }));
-  assert.deepEqual(local.result, { ok: false, error: 'the MCP server failed; its last lines are in the start terminal' });
+  assert.deepEqual(local.result, { ok: false, error: 'the MCP server failed; its last lines are in the terminal of the session' });
   assert.deepEqual(local.said, said);
   const server = await startHttpStandIn({ tools: 40, pageSize: 1 });
   try {
     const remote = await openWith(validated({ url: server.url }));
-    assert.deepEqual(remote.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+    assert.deepEqual(remote.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
     assert.deepEqual(remote.said, said);
   } finally {
     await server.close();
@@ -691,7 +691,7 @@ test('sessionFiles: none without an open target; the budget of a session shorten
   assert.ok(Number.isFinite(parsed.processStartedAt));
   assert.deepEqual(parsed.tools.map((t) => t.tool), ['t0', 't1']);
   assert.deepEqual(recorded.tools, ['t0', 't1']);
-  assert.deepEqual(said, ['1 more tools are not exported: the tools of a session take at most 1 MiB']);
+  assert.deepEqual(said, ['1 more tool is not exported: the tools of a session take at most 1 MiB']);
 });
 
 // A client as connectHttp gives it, with what each test asks of it.
@@ -838,11 +838,11 @@ test('url targets: a secret that cannot go in a header, a failed connect and a f
   connectors.http = fakeHttp().connect;
   const target = validated({ url: 'https://api.example.com/mcp', login: 'token', tokenEnv: 'GH_TOKEN' });
   assert.deepEqual((await openWith(target, { secrets: { GH_TOKEN: 'a\r\nb' } })).result, {
-    ok: false, error: 'GH_TOKEN holds a character that is not allowed',
+    ok: false, error: 'GH_TOKEN holds a character that cannot be used in a header',
   });
   connectors.http = fakeHttp({ connectFails: `refused by ${SECRET}` }).connect;
   const failed = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
-  assert.deepEqual(failed.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(failed.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.deepEqual(failed.said, ['the MCP server failed: refused by [hidden]']);
   const listing = fakeHttp();
   listing.client.listTools = async () => {
@@ -850,14 +850,14 @@ test('url targets: a secret that cannot go in a header, a failed connect and a f
   };
   connectors.http = listing.connect;
   const unlisted = await openWith(target, { secrets: { GH_TOKEN: SECRET } });
-  assert.deepEqual(unlisted.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(unlisted.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.deepEqual(unlisted.said, ['the MCP server failed: the MCP server refused tools/list: no']);
   assert.deepEqual(listing.calls.at(-1), { closed: true });
   // The real HTTP transport: a server that cannot be reached skips the target, the reason in the terminal.
   connectors.http = savedConnectors.http;
   limits.connectMs = 2000;
   const unreached = await openWith(validated({ url: 'http://127.0.0.1:9/mcp', login: 'token', tokenEnv: 'GH_TOKEN' }), { secrets: { GH_TOKEN: SECRET } });
-  assert.deepEqual(unreached.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the start terminal' });
+  assert.deepEqual(unreached.result, { ok: false, error: 'the MCP server could not be reached; the reason is in the terminal of the session' });
   assert.deepEqual(unreached.said, ['the MCP server failed: the MCP server could not be reached for server/discover']);
   // A closed port: the reason is in the terminal text.
   const probe = net.createServer();
@@ -887,7 +887,7 @@ test('answerOf: a 403 for a missing scope names the scopes the server asks for, 
   const lacking = (scope) => answerOf({
     httpError: { status: 403, retryAfter: null, challenge: { error: 'insufficient_scope', scope, resourceMetadata: null } },
   }, at).stderr;
-  const asks = (what) => `the login does not allow this: the server asks for ${what}; add them to "scopes" and start again`;
+  const asks = (what) => `the login does not allow this: the server asks for ${what}; ask the user to add them to "scopes" and run ksproxy start again`;
   assert.equal(lacking('dns.read dns.write'), asks('dns.read dns.write'));
   assert.equal(lacking('  user:read   dns.read '), asks('user:read dns.read'));
   const twenty = Array.from({ length: 20 }, (_, i) => `s${i}`);
@@ -933,7 +933,7 @@ test('a 403 for a missing scope names the scopes only for an oauth login: every 
   }
 });
 
-const REFUSED_TEXT = 'the target jira is not available: its login must be renewed by the owner';
+const REFUSED_TEXT = 'the target "jira" is not available: the user must renew its login';
 const TOKEN_REFUSED = 'the server refused the token';
 
 test('a refused target: probe says down without a ping, downMessage gives the reason, a call is not sent; hiddenNow is live.hidden', async () => {
@@ -1020,7 +1020,7 @@ test('a call while another call refuses the target: only a 401 or a header never
   const late = await answer({ timedOut: true });
   assert.equal(late.exitCode, null);
   assert.equal(late.timedOut, true);
-  assert.equal(late.stderr, 'the MCP server did not answer within 1 seconds');
+  assert.equal(late.stderr, 'the MCP server did not answer: timed out after 1 second');
   assert.deepEqual(await answer({ result: { content: [{ type: 'text', text: 'done' }] } }), {
     exitCode: 0, stdout: 'done', stderr: '', truncated: false,
   });

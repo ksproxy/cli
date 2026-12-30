@@ -240,7 +240,7 @@ test('nothing is written once a stop began: a stop while the session is written 
 // messages, then the end.
 
 const C12 = 'you asked to connect this target again';
-const C13 = 'this target is being connected again by the owner; try again in a moment';
+const C13 = 'this target is being connected again by the user; try again in a moment';
 const C17 = 'reconnect is off: the control socket could not be opened';
 const AGN_DOWN = 'agn target is down';
 const fakeSecretCmd = fileURLToPath(new URL('./fixtures/fake-secret-cmd.js', import.meta.url));
@@ -683,7 +683,7 @@ test('reconnect: the tools file of mcp goes when the only mcp target fails its r
   assert.ok(fs.existsSync(tools));
   fs.writeFileSync(toolsFile, 'not a list');
   assert.deepEqual(await reconnect(w, 'm1'), {
-    messages: [{ line: 'mcp m1 SKIPPED the MCP server failed; its last lines are in the start terminal' }], result: { end: 1 },
+    messages: [{ line: 'mcp m1 SKIPPED the MCP server failed; its last lines are in the terminal of the session' }], result: { end: 1 },
   });
   assert.equal(fs.existsSync(tools), false);
   assert.deepEqual(sessionOf(w).targets.map((t) => t.name), ['web1', 'a1']);
@@ -1232,7 +1232,7 @@ test('the agent side: a call of ksproxy mcp to a connecting brokered target is r
   const run = beginWith(w);
   await readyAll(run, w);
   const agentCall = (name) => callTool('agn_call', { target: name, command: 'ping' }, w.env);
-  assert.match((await agentCall('a2')).text, /^unknown agn target "a2"\. Open targets: /);
+  assert.match((await agentCall('a2')).text, /^unknown agn target: "a2"; open targets: /);
   againControl.slow.add('a1');
   const pending = reconnect(w, 'a1');
   await openWaits('a1');

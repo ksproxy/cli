@@ -464,7 +464,7 @@ test('start writes the bundle before the targets open, mode 0600, uses it only f
   assert.equal(before.bundled.env.PGSSLROOTCERT, 'system');
   assert.deepEqual({ ...calls.bundled, env: { ...calls.bundled.env, PGSSLROOTCERT: 'system' } }, before.bundled);
   assert.deepEqual(before.myver.argv, calls.myver.argv.filter((arg) => arg !== `--ssl-ca=${w.shown(w.bundle)}`));
-  assert.equal(before.oldpq.error, 'unknown postgres target "oldpq". Open targets: bundled, req, pref, own');
+  assert.equal(before.oldpq.error, 'unknown postgres target: "oldpq"; open targets: bundled, req, pref, own');
   assert.equal(await stopWith(plain), 0);
 });
 

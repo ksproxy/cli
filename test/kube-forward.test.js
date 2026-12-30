@@ -178,7 +178,7 @@ test('openForwardProxy replaces a socket file left by an earlier run, and gives 
 test('openForwardProxy fails, and leaves nothing, when kubectl exits, is missing, or does not listen in time', async () => {
   const exits = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1' });
   assert.deepEqual(await openForwardProxy(exits.cluster, [svc], { sessionDir: exits.sessionDir }, exits.env), {
-    ok: false, error: 'the kubectl proxy of the forwards did not start; see fwd-k8s-dev.log',
+    ok: false, error: 'the kubectl proxy of the forwards did not start; see "fwd-k8s-dev.log"',
   });
   assert.deepEqual(fs.readdirSync(path.join(exits.env.KSPROXY_STATE_DIR, 's')), []);
   const missing = world({}, { KSPROXY_KUBECTL: path.join(os.tmpdir(), 'no-such-kubectl') });
@@ -303,7 +303,7 @@ test('with ownTunnel (doctor, whose folder goes) a proxy that did not start is t
   assert.equal(cut.error, `the kubectl proxy of the forwards did not start: b | c | ${'y '.repeat(100).trim()}`);
   const quiet = world({}, { KSPROXY_FAKE_KUBECTL_EXIT: '1' });
   assert.deepEqual(await openForwardProxy(quiet.cluster, [svc], { sessionDir: quiet.sessionDir, ownTunnel: true }, quiet.env), {
-    ok: false, error: 'the kubectl proxy of the forwards did not start, and said nothing',
+    ok: false, error: 'the kubectl proxy of the forwards did not start, and printed nothing',
   });
 });
 
@@ -375,7 +375,7 @@ test('openForwardProxy gives a failure, and leaves nothing, when a step throws; 
   const long = world({}, { KSPROXY_STATE_DIR: path.join(os.tmpdir(), 'x'.repeat(120)) });
   const t = await openForwardProxy(long.cluster, [svc], { sessionDir: long.sessionDir }, long.env);
   assert.equal(t.ok, false);
-  assert.match(t.error, /^socket path too long/);
+  assert.match(t.error, /^the socket path is too long/);
   // A socket path that is a folder with a file in it cannot be removed: the close goes on.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ks-kfw-dir-'));
   fs.writeFileSync(path.join(folder, 'f'), '');

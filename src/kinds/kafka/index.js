@@ -205,7 +205,7 @@ function filePasswords(file) {
 function locate(target, env) {
   // One from a source is written when the target opens.
   if (target.clientConfig !== null && !isSecretRef(target.clientConfig) && !isRegularFile(target.clientConfig)) {
-    return { error: `clientConfig ${target.clientConfig} is not a regular file that exists` };
+    return { error: sayText('kndClientConfigFile', { file: target.clientConfig }) };
   }
   const programs = {};
   const missing = [];
@@ -216,7 +216,7 @@ function locate(target, env) {
     else programs[word] = found;
   }
   if (missing.length === words.length) {
-    return { error: `none of the Kafka client programs was found ${target.binDir === null ? 'on PATH' : `in ${target.binDir}`}` };
+    return { error: target.binDir === null ? sayText('kndNoClientsOnPath') : sayText('kndNoClientsIn', { folder: target.binDir }) };
   }
   return { programs, missing };
 }
@@ -308,7 +308,7 @@ function wordsRefusal(target, words, named) {
       return { reason: `unknown kafka command "${clip(first, 64)}": the first word is not one of ${FIRST_WORDS}: ${NO_RULE}`, short: 'unknown kafka command' };
     }
     if (!CLIENT_WORD.test(first)) {
-      return { reason: `unknown kafka command "${clip(first, 64)}": a first word that a rule names must start with a lower case letter or a digit and hold only lower case letters, digits and "-"`, short: 'unknown kafka command', needs: FIRST_WORD_REASON };
+      return { reason: sayText('kndKafkaFirstWord', { word: clip(first, 64) }), short: 'unknown kafka command', needs: FIRST_WORD_REASON };
     }
   }
   const free = (test) => words.find((word, i) => named[i] !== true && test(word, i, words));
@@ -316,7 +316,7 @@ function wordsRefusal(target, words, named) {
   if (fixedAt !== -1) {
     const fixed = words[fixedAt];
     return {
-      reason: `"${fixed}" changes the server or the client configuration, or names a file, a configuration or a property: a rule must write the option and its value`,
+      reason: sayText('kndFixedOption', { word: fixed }),
       short: 'fixed option refused',
       ...(named[fixedAt] ? { needs: valueNeeds(fixed) } : {}),
     };
@@ -389,10 +389,10 @@ function clientOf(target, word, env) {
 function clientRefusal(target, word, env) {
   if (Object.hasOwn(target.programs, word)) return null;
   if (PROGRAMS.has(word) || namedFirstWords(target.allow).includes(word)) {
-    return { reason: `the client ${clientName(word)} was not found when this target opened, so ${word} cannot be used`, short: 'client not found' };
+    return { reason: sayText('kndClientAtOpen', { client: clientName(word), word }), short: 'client not found' };
   }
   if (lateClient(target, word, env) !== undefined) return null;
-  return { reason: `the client ${clientName(word)} was not found, so ${word} cannot be used`, short: 'client not found' };
+  return { reason: sayText('kndClientNotFound', { client: clientName(word), word }), short: 'client not found' };
 }
 
 // A write flag of a client of the table that the rule does not name where it stands. When no rule matched: a wildcard
@@ -402,7 +402,7 @@ function writeRuleRefusal(words, named, rule) {
   const write = PROGRAMS.has(words[0]) ? words.find((word, i) => named[i] !== true && isWriteFlag(word)) : undefined;
   if (write === undefined) return null;
   if (rule === null) return { reason: `"${write}" needs a rule that names it: a wildcard or a reviewer cannot allow a write`, short: 'write needs a rule' };
-  return { reason: `"${write}" is a write flag that the rule does not name where it stands: write it at that place of the rule`, short: 'write not named here' };
+  return { reason: sayText('kndWriteNotNamed', { word: write }), short: 'write not named here' };
 }
 
 // The warning text for a word block rule by its first word, or null. A first word that is not a client name (small letters, digits
@@ -511,7 +511,7 @@ export default {
     return {
       ok: true,
       extras,
-      notes: found.missing.map((name) => `${name} was not found: calls that need it are refused`),
+      notes: found.missing.map((name) => sayText('kndClientNote', { name })),
     };
   },
   // A client may name one property, not its whole line: the password values of the client file are hidden alone, such as
@@ -538,7 +538,7 @@ export default {
     };
   },
   downMessage() {
-    return 'the call service is not answering';
+    return sayText('callsNotAnswered');
   },
   backMessage: 'the call service is back',
   decide: decideKafka,
@@ -562,7 +562,7 @@ export default {
     env, secrets, timeoutMs, signal,
   }) {
     const { target, programs, privatePaths = [] } = opened;
-    if (programs.topics === undefined) return { ok: false, detail: shown('kafka-topics was not found', hiddenOf(secrets, privatePaths)) };
+    if (programs.topics === undefined) return { ok: false, detail: shown(sayText('kndNoTopicsClient'), hiddenOf(secrets, privatePaths)) };
     const result = await runClient({
       program: programs.topics,
       fixedArgs: ['--bootstrap-server', target.bootstrap, ...(target.clientConfig === null ? [] : ['--command-config', target.clientConfig])],
@@ -607,9 +607,9 @@ export default {
     const lines = [
       `### Kafka target \`${target.name}\`${target.description ? ` - ${target.description}` : ''}`,
       '',
-      `- Tool: \`kafka_exec\` with \`target: "${target.name}"\`. The first word picks the client program: \`topics\` runs kafka-topics, \`groups\` kafka-consumer-groups, \`configs\` kafka-configs, \`acls\` kafka-acls, \`log-dirs\` kafka-log-dirs and \`broker-api-versions\` kafka-broker-api-versions. Any other first word is refused, unless a rule of this target writes it: then it runs the client kafka-WORD. Give the words that follow it.`,
+      `- Tool: \`kafka_exec\` with \`target: "${target.name}"\`. The first word chooses the client program: \`topics\` runs kafka-topics, \`groups\` kafka-consumer-groups, \`configs\` kafka-configs, \`acls\` kafka-acls, \`log-dirs\` kafka-log-dirs and \`broker-api-versions\` kafka-broker-api-versions. Any other first word is refused, unless a rule of this target writes it: then it runs the client kafka-WORD. Give the words that follow it.`,
       `- Allowed commands: ${describeAllow(target.allow)}`,
-      ...(target.block?.length > 0 ? [`- Blocked commands: ${describeBlock(target.block)} (refused whatever is allowed, and never sent to a reviewer)`] : []),
+      ...(target.block?.length > 0 ? [`- Block rules: ${describeBlock(target.block)} (a command that matches one is refused whatever is allowed, and is never sent to a reviewer)`] : []),
       '- The user fixed the server address and the client configuration. ksproxy gives `--bootstrap-server` and, when the user set a client configuration, `--command-config` to every client, so those two are always refused. Other options whose value is a server, a file, a configuration or a property (`--zookeeper`, `--broker-list`, `--config`, `--consumer.config`, `--command-property`, `--producer-props` and the like, and any option whose name holds file, config, propert or props) are refused, unless a rule writes that option and its value. An option that sets properties, such as `--command-property` or `--producer-props`, takes every word after it up to the next word that starts with `-` as its values, and the rule must write each one. A start of such a name, even one letter, counts as that option, such as `--zoo` or `-z` for `--zookeeper`, and so does `--offset` (write it with its value, such as `--offset earliest`); not a start are the everyday options `--topic`, `--group`, `--partition`, `--partitions`, `--max-messages`, `--from-beginning`, `--timeout-ms`, `--replication-factor`, `--entity-name`, `--entity-type` and `--formatter` (but `--topic` of reassign-partitions, which has no such option and takes it as `--topics-to-move-json-file`), and, for the client that has it, `--broker` of configs, `--offsets` of groups and `--consumer`, `--producer` and `--authorizer` of acls; for the six clients of the table a start of a write flag, such as `--del`, is that write flag. A word that points at a file on this machine is refused, unless a rule writes that exact word.',
       `- Write flags (${WRITE_FLAGS.map((name) => `--${name}`).join(', ')}) are refused unless the user turned writes on for this target and a rule writes the flag at its place in the command, for the six clients above; writes are ${target.writes ? 'on' : 'off'} here. An abbreviation of a write flag, such as \`--del\`, counts as that flag.`,
       `- ${PLAIN_WORDS}`,
@@ -627,7 +627,7 @@ export default {
     detailIsArray: false,
     definition: {
       name: 'kafka_exec',
-      description: 'Run one Kafka command-line client command on a kafka target the user opened. The first word picks the client (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names); the user fixed the server and the client configuration; give the words that follow, separated by spaces. Each command is checked against the target\'s allowlist and logged; shell syntax is not accepted.',
+      description: 'Run one Kafka command-line client command on a kafka target the user opened. The first word chooses the client (topics, groups, configs, acls, log-dirs or broker-api-versions, or another that a rule names); the user fixed the server and the client configuration; give the words that follow, separated by spaces. Each command is checked against the target\'s allowlist and logged; shell syntax is refused.',
       inputSchema: {
         type: 'object',
         required: ['target', 'command'],

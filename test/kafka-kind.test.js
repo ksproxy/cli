@@ -242,9 +242,9 @@ test('the first word picks the client from the fixed table and any other first w
 test('plain words only: the tokenizer refuses shell syntax, an empty call and a call that is not text', () => {
   const call = (input) => decideWith({ allow: ['topics ...'] }, input);
   for (const [input, short] of [
-    ['topics --list; id', 'character ";" not allowed'], ['topics $(id)', 'character "$" not allowed'], ['topics a|b', 'character "|" not allowed'],
-    ['topics "a b"', 'character """ not allowed'], ['topics a>b', 'character ">" not allowed'], ['topics ~/x', 'character "~" not allowed'],
-    ['topics *', 'character "*" not allowed'], ['--list', 'starts with "-"'], ['', 'empty command'], ['x'.repeat(5000), 'command too long'],
+    ['topics --list; id', 'character ";" refused'], ['topics $(id)', 'character "$" refused'], ['topics a|b', 'character "|" refused'],
+    ['topics "a b"', 'character """ refused'], ['topics a>b', 'character ">" refused'], ['topics ~/x', 'character "~" refused'],
+    ['topics *', 'character "*" refused'], ['--list', 'starts with "-"'], ['', 'empty command'], ['x'.repeat(5000), 'command too long'],
     [['topics'], 'invalid command'],
   ]) {
     const decision = call(input);
@@ -306,7 +306,7 @@ test('fixed refusals: an option that changes the server or the client configurat
             allowed: false, reason: `the option ${owner.get(word)} is set by ksproxy for this target and cannot be given`, short: 'set by ksproxy',
           } : {
             allowed: false,
-            reason: `"${bad}" changes the server or the client configuration, or names a file, a configuration or a property: a rule must write the option and its value`,
+            reason: `"${bad}" changes the server or the client configuration, or names a file, a configuration or a property; a rule must write the option and its value`,
             short: 'fixed option refused',
           }, `${input} with ${allow}`);
         }
@@ -378,7 +378,7 @@ test('fixed refusals: a word that points at a file on this machine, except where
       assert.deepEqual(decideWith({ allow }, `topics ${word} x`), refused(word), `${word} first with ${allow}`);
     }
   }
-  for (const word of ['~/x', '~root/x']) assert.equal(decideWith({ allow: ['regex(.*)'] }, `topics ${word}`).short, 'character "~" not allowed');
+  for (const word of ['~/x', '~root/x']) assert.equal(decideWith({ allow: ['regex(.*)'] }, `topics ${word}`).short, 'character "~" refused');
   const allow = ['topics --describe --topic *', 'groups --describe --group *', 'configs --describe --entity-type topics --entity-name *', 'acls --list --principal *', 'topics *', 'regex(.*)'];
   for (const [input, rule] of [
     ['topics --describe --topic /etc/passwd', 'topics --describe --topic *'], ['topics --describe --topic ../x', 'topics --describe --topic *'],
@@ -409,7 +409,7 @@ test('a call for a client that was not found is refused with a clear text', () =
   const partial = { programs: { topics: '/opt/kafka/bin/kafka-topics' }, allow: ['topics ...', 'groups ...'] };
   assert.equal(decideWith(partial, 'topics x').allowed, true);
   assert.deepEqual(decideWith(partial, 'groups x'), {
-    allowed: false, reason: 'the client kafka-consumer-groups was not found when this target opened, so groups cannot be used', short: 'client not found',
+    allowed: false, reason: 'the client kafka-consumer-groups was not found when this target opened, so "groups" cannot be used', short: 'client not found',
   });
 });
 
@@ -442,15 +442,15 @@ test('resolving the clients: the bare name, then name.sh, on PATH or in binDir, 
   const some = open({ binDir: partial });
   assert.deepEqual(Object.keys(some.extras.programs), ['topics', 'acls']);
   assert.deepEqual(some.notes, [
-    'kafka-consumer-groups was not found: calls that need it are refused',
-    'kafka-configs was not found: calls that need it are refused',
-    'kafka-log-dirs was not found: calls that need it are refused',
-    'kafka-broker-api-versions was not found: calls that need it are refused',
+    'the client kafka-consumer-groups was not found; calls that need it are refused',
+    'the client kafka-configs was not found; calls that need it are refused',
+    'the client kafka-log-dirs was not found; calls that need it are refused',
+    'the client kafka-broker-api-versions was not found; calls that need it are refused',
   ]);
 
   const empty = fs.mkdtempSync(path.join(base, 'empty-'));
-  assert.deepEqual(open({ binDir: empty }), { ok: false, error: `none of the Kafka client programs was found in ${empty}` });
-  assert.deepEqual(open({ binDir: path.join(base, 'no-such-dir') }), { ok: false, error: `none of the Kafka client programs was found in ${path.join(base, 'no-such-dir')}` });
+  assert.deepEqual(open({ binDir: empty }), { ok: false, error: `none of the Kafka client programs was found in "${empty}"` });
+  assert.deepEqual(open({ binDir: path.join(base, 'no-such-dir') }), { ok: false, error: `none of the Kafka client programs was found in "${path.join(base, 'no-such-dir')}"` });
 
   const onPath = makeBin(base, { sh: ['kafka-configs'] });
   const viaPath = open({ binDir: null }, { PATH: `relative/bin:${onPath}` });
@@ -460,24 +460,24 @@ test('resolving the clients: the bare name, then name.sh, on PATH or in binDir, 
   assert.deepEqual(open({ binDir: null }, { PATH: undefined }), { ok: false, error: 'none of the Kafka client programs was found on PATH' });
 
   const inside = makeBin(state);
-  assert.deepEqual(open({ binDir: inside }), { ok: false, error: `none of the Kafka client programs was found in ${inside}` });
+  assert.deepEqual(open({ binDir: inside }), { ok: false, error: `none of the Kafka client programs was found in "${inside}"` });
 
   const properties = makeConfig(base);
   assert.equal(open({ binDir: both, clientConfig: properties }).ok, true);
   const missing = path.join(base, 'missing.properties');
-  assert.deepEqual(open({ binDir: both, clientConfig: missing }), { ok: false, error: `clientConfig ${missing} is not a regular file that exists` });
-  assert.deepEqual(open({ binDir: both, clientConfig: base }), { ok: false, error: `clientConfig ${base} is not a regular file that exists` });
+  assert.deepEqual(open({ binDir: both, clientConfig: missing }), { ok: false, error: `clientConfig "${missing}" is not a regular file that exists` });
+  assert.deepEqual(open({ binDir: both, clientConfig: base }), { ok: false, error: `clientConfig "${base}" is not a regular file that exists` });
   const link = path.join(base, 'link.properties');
   fs.symlinkSync(properties, link);
   assert.equal(open({ binDir: both, clientConfig: link }).ok, true, 'a link to a regular file is a regular file');
   const dangling = path.join(base, 'dangling.properties');
   fs.symlinkSync(missing, dangling);
   assert.equal(open({ binDir: both, clientConfig: dangling }).ok, false);
-  assert.equal(open({ binDir: empty, clientConfig: missing }).error, `clientConfig ${missing} is not a regular file that exists`, 'the file is checked first');
+  assert.equal(open({ binDir: empty, clientConfig: missing }).error, `clientConfig "${missing}" is not a regular file that exists`, 'the file is checked first');
 
   assert.deepEqual(kafkaKind.forCheck(target({ binDir: both }), { env }), { target: { ...target({ binDir: both }), programs: found.extras.programs } });
-  assert.deepEqual(kafkaKind.forCheck(target({ binDir: empty }), { env }), { refusal: `none of the Kafka client programs was found in ${empty}` });
-  assert.deepEqual(kafkaKind.forCheck(target({ binDir: both, clientConfig: missing }), { env }), { refusal: `clientConfig ${missing} is not a regular file that exists` });
+  assert.deepEqual(kafkaKind.forCheck(target({ binDir: empty }), { env }), { refusal: `none of the Kafka client programs was found in "${empty}"` });
+  assert.deepEqual(kafkaKind.forCheck(target({ binDir: both, clientConfig: missing }), { env }), { refusal: `clientConfig "${missing}" is not a regular file that exists` });
 });
 
 test('the opening line, the record, the messages and the secret file', () => {
@@ -490,7 +490,7 @@ test('the opening line, the record, the messages and the secret file', () => {
     kind: 'kafka', name: 'k', description: 'prod', allow: ['topics --list'], bootstrap: 'a:1,b:2', clientConfig: '/s/k.properties', writes: false, binDir: null, programs: { topics: '/b/kafka-topics' }, state: 'up', review: true,
   });
   assert.equal(kafkaKind.record(opened, { reviewed: false }).review, undefined);
-  assert.equal(kafkaKind.downMessage(), 'the call service is not answering');
+  assert.equal(kafkaKind.downMessage(), 'the call service does not answer');
   assert.equal(kafkaKind.backMessage, 'the call service is back');
   assert.deepEqual(kafkaKind.secretFiles([target(), target({ clientConfig: '/s/a.properties' }), target({ clientConfig: '/s/b.properties' })]), ['/s/a.properties', '/s/b.properties']);
   assert.deepEqual(kafkaKind.secretFiles([]), []);
@@ -597,11 +597,11 @@ test('ksproxy check kafka: the words of a call, a client that is missing, and a 
   const empty = fs.mkdtempSync(path.join(world.outside, 'empty-'));
   inventory.kafka[0].binDir = empty;
   fs.writeFileSync(file, JSON.stringify(inventory));
-  assert.equal((await check('topics', '--list')).stdout, `DENIED: none of the Kafka client programs was found in ${empty}\n`);
+  assert.equal((await check('topics', '--list')).stdout, `DENIED: none of the Kafka client programs was found in "${empty}"\n`);
   inventory.kafka[0].binDir = world.bin;
   inventory.kafka[0].clientConfig = path.join(world.outside, 'gone.properties');
   fs.writeFileSync(file, JSON.stringify(inventory));
-  assert.equal((await check('topics', '--list')).stdout, `DENIED: clientConfig ${path.join(world.outside, 'gone.properties')} is not a regular file that exists\n`);
+  assert.equal((await check('topics', '--list')).stdout, `DENIED: clientConfig "${path.join(world.outside, 'gone.properties')}" is not a regular file that exists\n`);
 });
 
 test('the client configuration is a secret file: local targets cannot reach it', async () => {
@@ -645,9 +645,9 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   assert.match(err, rowRe('kfk', 'UP', 'kafka-prod', 'prod cluster +13 rules'));
   assert.deepEqual(openingsOf(world.auditLog, 'kafka-w'), ['w.internal:9092, no client configuration, writes on']);
   assert.match(err, rowRe('kfk', 'UP', 'kafka-w', '2 rules'));
-  assert.match(err, rowRe('kfk', 'WARN', 'part', 'kafka-consumer-groups was not found: calls that need it are refused'));
-  assert.match(err, rowRe('kfk', 'SKIPPED', 'gone', 'clientConfig .*gone\\.properties is not a regular file that exists'));
-  assert.match(err, rowRe('kfk', 'SKIPPED', 'none', 'none of the Kafka client programs was found in .*empty-.*'));
+  assert.match(err, rowRe('kfk', 'WARN', 'part', 'the client kafka-consumer-groups was not found; calls that need it are refused'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'gone', 'clientConfig ".*gone\\.properties" is not a regular file that exists'));
+  assert.match(err, rowRe('kfk', 'SKIPPED', 'none', 'none of the Kafka client programs was found in ".*empty-.*"'));
   const replies = [];
   const ask = async (name, command, extra = {}) => {
     const reply = await callTool('kafka_exec', { target: name, command, ...extra }, world.env);
@@ -682,13 +682,13 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   assert.equal(flood.isError, true);
   assert.ok(flood.text.startsWith([
     'exit code: null',
-    '[stdout cut at 256 KiB: the rest was left out]',
+    '[stdout cut at 256 KiB: the rest is not shown]',
     'narrow it: a narrower command or option',
     '--- stdout ---',
     'yyyy',
   ].join('\n')));
   const slow = await ask('kafka-prod', 'topics sleep', { timeout_seconds: 1 });
-  assert.equal(slow.text, 'timed out after 1s');
+  assert.equal(slow.text, 'timed out after 1 second');
   assert.deepEqual(fs.readdirSync(world.workRoot), []);
   const ran = lines(world.startsLog).length;
   assert.equal(ran, 9);
@@ -701,14 +701,14 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   for (const word of GENERIC) refusedCalls.push(['kafka-prod', `topics ${word} x`, 'fixed option refused']);
   for (const flag of WRITE_FLAGS) refusedCalls.push(['kafka-prod', `topics --list ${flag}`, 'writes are off']);
   refusedCalls.push(
-    ['kafka-prod', 'topics --create --topic * --partitions 3', 'character "*" not allowed'],
+    ['kafka-prod', 'topics --create --topic * --partitions 3', 'character "*" refused'],
     ['kafka-prod', 'topics --create --topic x --partitions 3', 'writes are off'],
     ['kafka-prod', 'topics --describe --topic x /etc/passwd', 'path refused'],
     ['kafka-prod', 'topics --describe --topic x ../up', 'path refused'],
     ['kafka-prod', 'topics @args', 'path refused'],
     ['kafka-prod', 'produce x', 'unknown kafka command'],
     ['kafka-prod', 'kafka-topics --list', 'unknown kafka command'],
-    ['kafka-prod', 'topics --list; id', 'character ";" not allowed'],
+    ['kafka-prod', 'topics --list; id', 'character ";" refused'],
     ['kafka-w', 'topics --delete --topic other', 'write needs a rule'],
     ['kafka-w', 'topics --alter --topic old', 'write needs a rule'],
     ['part', 'groups --list', 'client not found'],
@@ -731,8 +731,8 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   assert.equal(lines(world.startsLog).length, ran + 1);
 
   assert.equal((await ask('kafka-prod', ['topics'])).text, 'invalid arguments: command must be a string');
-  assert.equal((await ask('nope', 'topics --list')).text, 'unknown kafka target "nope". Open targets: kafka-prod, kafka-w, part');
-  assert.equal((await ask('gone', 'topics --list')).text, 'unknown kafka target "gone". Open targets: kafka-prod, kafka-w, part');
+  assert.equal((await ask('nope', 'topics --list')).text, 'unknown kafka target: "nope"; open targets: kafka-prod, kafka-w, part');
+  assert.equal((await ask('gone', 'topics --list')).text, 'unknown kafka target: "gone"; open targets: kafka-prod, kafka-w, part');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets.filter((t) => t.kind === 'kafka');
   assert.deepEqual(recorded.map((t) => t.name), ['kafka-prod', 'kafka-w', 'part']);

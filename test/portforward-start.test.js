@@ -91,7 +91,7 @@ test('a certificate that does not verify: the way out names the "to" of the port
   const w = await world({
     portforwards: { ssh: [{ ...FORWARD, to: 'bad-cert.example.com:5433' }] }, postgres: [{ ...pg('billing-db'), tls: 'verify' }],
   });
-  const WAY = 'the certificate was checked against the system\'s CAs and the host in "to" of portforward billing-pg; name the CA that signed it in "caFile"';
+  const WAY = 'the certificate was checked against the system\'s CAs and the host in "to" of the port forward "billing-pg"; name the CA that signed it in "caFile"';
   const run = launch(w, { pg: ['billing-db'] });
   assert.equal(await run.done, 1);
   const err = run.proc.stderr.text;

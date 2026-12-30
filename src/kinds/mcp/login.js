@@ -7,6 +7,7 @@ import { browserLogin, readTokens, TOKEN_TEXT } from './browser-login.js';
 import { discover } from './discover.js';
 import { CLIENT_ID_RE } from './oauth-client.js';
 import { askJson } from './oauth-http.js';
+import { sayText } from '../../texts/say.js';
 
 // The login object of a browser login: it finds the servers at every open, uses a remembered login, renews it or logs
 // in through the browser, keeps it in the encrypted store, and renews the short token, one renewal at a time, also
@@ -14,8 +15,8 @@ import { askJson } from './oauth-http.js';
 // url, the refresh token only to the token address of this open's discovery, and nothing of a remembered login that is
 // not used goes anywhere. No token is shown, written in the clear or put in an error text.
 
-export const LOGIN_ENDED = 'the login ended: log in again';
-export const NOT_LOGGED_IN = 'not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs';
+export const LOGIN_ENDED = sayText('svcLoginExpired');
+export const NOT_LOGGED_IN = sayText('svcNotLoggedIn');
 // The limits of a login: renew so long before the short token ends, wait so long for the lock of a renewal, take over
 // a lock so old, and wait so long for the answer of the browser.
 export const LOGIN_LIMITS = Object.freeze({
@@ -23,7 +24,7 @@ export const LOGIN_LIMITS = Object.freeze({
 });
 
 const VERSION = 1;
-const LOCK_NOT_TAKEN = 'the lock of the login cannot be taken';
+const LOCK_NOT_TAKEN = sayText('svcLockNotTaken');
 const RENEWAL_FAILED = 'the renewal failed';
 // The answers of the token address that refuse the long token: the login ended.
 const REFUSALS = ['invalid_grant', 'invalid_client', 'unauthorized_client'];

@@ -45,7 +45,7 @@ const tgt = () => ({ cwd: work, protected: [] });
 test('valueProblem: a link to a /dev file is refused as a system link', () => {
   const p = valueProblem('devnull', tgt(), env);
   assert.equal(p.short, 'system link');
-  assert.equal(p.reason, 'the argument devnull goes through a link into /proc, /dev or /sys');
+  assert.equal(p.reason, 'the argument "devnull" goes through a link into /proc, /dev or /sys');
 });
 
 test('valueProblem: a link to a directory link that leads to /dev is refused as a system link', () => {
@@ -93,8 +93,8 @@ test('crossesPseudoFs: a path that does not exist is not flagged', () => {
 });
 
 test('localFolderProblem: a folder that is itself a link into /dev cannot be resolved', () => {
-  assert.equal(localFolderProblem(path.join(base, 'devfolder'), env), 'folder cannot be resolved');
-  assert.equal(localFolderProblem(path.join(base, 'devfolder', 'sub'), env), 'folder cannot be resolved');
+  assert.equal(localFolderProblem(path.join(base, 'devfolder'), env), 'folder could not be resolved');
+  assert.equal(localFolderProblem(path.join(base, 'devfolder', 'sub'), env), 'folder could not be resolved');
   assert.equal(localFolderProblem(work, env), null);
 });
 

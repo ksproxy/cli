@@ -196,7 +196,7 @@ test('a regex match that runs out of time does not match, and the refusal names 
   assert.equal(refused.allowed, false);
   assert.equal(refused.unmatched, true);
   assert.equal(refused.short, 'regex rule too slow');
-  assert.ok(refused.reason.endsWith('. The rule regex(get .*.*.*.*.*.*.*.*.*.*.*.*x) took longer than 100 ms on this command, so it was treated as not matching'), refused.reason);
+  assert.ok(refused.reason.endsWith('. The rule "regex(get .*.*.*.*.*.*.*.*.*.*.*.*x)" timed out after 100 milliseconds on this command, so it was treated as not matching'), refused.reason);
   assert.deepEqual(decide(['get', 'a', 'x'], [rule]), { allowed: true, rule });
   assert.equal(matchRule(['get', 'a'.repeat(995)], rule), false, 'outside decide too, a match out of time does not match');
   assert.equal(decide(['put'], [rule]).short, 'not on allowlist');
@@ -256,7 +256,7 @@ test('ssh: a regex rule and a \\* word: the word * passes only where the rule na
   for (const command of ['uptime; rm -rf /', 'uptime | sh', 'uptime $(id)', 'uptime\nid', 'ls * *', 'uptime *']) {
     const d = sshDecide(t, command);
     assert.equal(d.allowed, false, command);
-    assert.match(d.short, /not allowed$/, command);
+    assert.match(d.short, /refused$/, command);
     assert.equal(d.argv, undefined);
   }
   assert.equal(sshDecide(t, '-x uptime').short, 'starts with "-"');

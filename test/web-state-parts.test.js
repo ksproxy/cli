@@ -167,7 +167,7 @@ test('ruleOf: a newer line by its ruleAt; at the index of the file when its vers
   assert.equal(ruleOf(allowed('review'), rules, false, options), 'reviewer');
   // A refusal of a block rule: by its ruleAt first.
   const blocked = (ruleAt, rulesVersion = version) => ({
-    decision: 'refused', short: 'blocked', reason: 'blocked for this target by the rule block[0]: rm *', ruleAt, rulesVersion,
+    decision: 'refused', short: 'blocked', reason: 'refused for this target by the rule block[0]: rm *', ruleAt, rulesVersion,
   });
   assert.equal(ruleOf(blocked('block[1]'), rules, false, options), 'block[1]');
   assert.equal(ruleOf(blocked('block[0]', older), rules, false, options), 'block[1]');

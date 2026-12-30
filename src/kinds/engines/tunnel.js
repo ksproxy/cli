@@ -145,8 +145,8 @@ export function streamArgs({ socket, jumps, to }) {
 const RUN_WORD = /^[A-Za-z0-9_./:@%+=,-]+$/;
 const NO_WORDS = 'a command on a server needs at least one word';
 const NOT_PLAIN = 'every word of a command on a server must be plain: letters, digits and _ . / : @ % + = , -';
-const ZSH_WORD = 'a word of a command on a server may not start with "=" or contain "==" or ":="';
-const NO_PROXY_JUMP = 'a jump of a run cannot use -J or ProxyJump; list each server in jumps instead';
+const ZSH_WORD = sayText('rsnZshWord');
+const NO_PROXY_JUMP = sayText('rsnRunJump');
 const NO_BATCH_MODE = 'an ssh of a run has no BatchMode=yes to put LogLevel=ERROR after';
 
 // The words of one ssh of a run with -o LogLevel=ERROR right after its BatchMode=yes. What ssh notes below ERROR, such
@@ -196,7 +196,7 @@ export function runArgs({ socket, jumps, words }) {
 
 // The stderr of a run whose ssh failed: the text of an ssh on the route can name a server of it, so it never reaches
 // the kind, whose answer goes to the agent.
-export const RUN_FAILED = 'the route to the server failed, or the program there ended with code 255';
+export const RUN_FAILED = sayText('rsnRunFailed');
 const SSH_FAILED = 255;
 
 // What a run gives: { result, reason }. result is what runClient gave, but that a run that ended with code 255, or that
@@ -316,7 +316,7 @@ export function openStream(args, env = process.env) {
     release();
     if (!killed && code !== 0) {
       const text = Buffer.concat(kept).toString('utf8').trim();
-      const ended = signal === null ? `ssh exited with code ${code}` : `ssh ended with signal ${signal}`;
+      const ended = signal === null ? `ssh exited with code ${code}` : sayText('rsnSshSignal', { signal });
       stream.reason = spawnError ?? (text === '' ? ended : text);
     }
     exited({ reason: stream.reason });
@@ -504,7 +504,7 @@ export function sharedMasters(env = process.env, passwords = undefined) {
     const socket = masterSocket(host, env);
     const other = owners.get(socket);
     if (other !== undefined) {
-      throw new Error(`the shared connections to ${other} and ${host} would use the same socket; write one of them in another form`);
+      throw new Error(sayText('rsnSameSocket', { first: other, second: host }));
     }
     // sessions: the streams with jumps and the runs open over the connection, each one session on the first server.
     // pid: the pid of the connection that openMaster gave, or null, for closeMaster. busy: an open or an open again

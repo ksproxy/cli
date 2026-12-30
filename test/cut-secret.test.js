@@ -76,18 +76,18 @@ function assertNoPiece(text) {
 
 // A stream that did not end on its own leaves out its last 1 KiB at least, back to the end of a line: a short stream,
 // with a piece of the token at its end, is not shown at all.
-const END_LEFT_OUT = 'cut: the stream did not end on its own, so its end was left out';
+const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is cut too';
 const HINT = "narrow it: the API's own paging and filters (size, from, filter_path)";
 
 test('a bearer token cut by the time limit of the call shows no part', async () => {
   const answer = await call('/slow', 1);
-  assert.equal(answer.text, `timed out after 1s\n[stdout ${END_LEFT_OUT}]\n${HINT}`);
+  assert.equal(answer.text, `timed out after 1 second\n[stdout ${END_LEFT_OUT}]\n${HINT}`);
   assertNoPiece(answer.text);
 });
 
 test('a bearer token cut by a broken stream shows no part', async () => {
   const answer = await call('/broken', 10);
-  assert.equal(answer.text, `exit code: 1\n[stdout ${END_LEFT_OUT}]\n${HINT}\n--- stderr ---\nthe reply was cut off`);
+  assert.equal(answer.text, `exit code: 1\n[stdout ${END_LEFT_OUT}]\n${HINT}\n--- stderr ---\nthe answer was cut off`);
   assertNoPiece(answer.text);
 });
 

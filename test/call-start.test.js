@@ -125,7 +125,7 @@ test('a refused call on the direct path writes no call_start but has a callId of
   assert.equal(refused.isError, true);
   const invalid = await callTool('local_exec', { target: 'infra', command: 5 }, env);
   assert.equal(invalid.isError, true);
-  const denied = await local('ls', 'checked', { review: async () => ({ allowed: false, short: 'model refused: no' }) });
+  const denied = await local('ls', 'checked', { review: async () => ({ allowed: false, short: 'reviewer refused: no' }) });
   assert.equal(denied.isError, true);
   const all = entries();
   assert.deepEqual(all.map((e) => [e.event, e.decision]), [['call', 'refused'], ['call', 'refused'], ['call', 'refused']]);

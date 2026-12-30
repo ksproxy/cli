@@ -308,9 +308,9 @@ function identityProblem(file) {
   try {
     stat = fs.statSync(file);
   } catch {
-    return `identity file not found: ${file}`;
+    return sayText('svcIdentityMissing', { file });
   }
-  return stat.isFile() ? null : `identity file is not a regular file: ${file}`;
+  return stat.isFile() ? null : sayText('svcIdentityNotFile', { file });
 }
 
 const STOPPED = 'stopped';
@@ -442,7 +442,7 @@ async function openOnce({
     // login stops it too.
     const trial = await run(askpass.program, [], { timeoutMs: 10000, env: askpass.env, signal: stops });
     if (signal?.aborted || askpass.signal.aborted) return { ok: false, error: STOPPED };
-    if (trial.exitCode !== 0) return { ok: false, error: `the ssh helper cannot run in ${path.dirname(askpass.program)}` };
+    if (trial.exitCode !== 0) return { ok: false, error: sayText('svcHelperCannotRun', { folder: path.dirname(askpass.program) }) };
   }
   let sshEnv = batch ? noQuestionEnv(env) : env;
   if (password) sshEnv = askpass.env;

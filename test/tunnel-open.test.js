@@ -98,7 +98,7 @@ test('checkRouteSockets checks the socket of every first server before anything 
   const { masters } = setup();
   assert.doesNotThrow(() => checkRouteSockets(new Map([['tvs:a', ROUTE]]), masters));
   const long = setup({ [STATE_KEY]: path.join(tempDir('ksproxy-tnlo-'), 'd'.repeat(80)) });
-  assert.throws(() => checkRouteSockets(new Map([['tvs:a', ROUTE]]), long.masters), /^Error: socket path too long/);
+  assert.throws(() => checkRouteSockets(new Map([['tvs:a', ROUTE]]), long.masters), /^Error: the socket path is too long/);
 });
 
 test('openFirstServers opens each first server once, in order, and stops when asked', async () => {
@@ -213,9 +213,9 @@ test('tunnelTo: a refusal, a throw, another shape and a broken address each skip
     assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the address of the server could not be found' });
   }
   steer.to = () => '/run/svc.sock';
-  assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the service address must be host:port or [IPv6]:port' });
+  assert.deepEqual(await opening(streamKind, t, ROUTE, s), { skipped: 'the server address must be host:port or [IPv6]:port' });
   steer.to = () => '[2001:db8::5]:5432';
-  assert.deepEqual(await opening(streamKind, t, JUMPED, s), { skipped: 'an IPv6 service address cannot be used with jumps' });
+  assert.deepEqual(await opening(streamKind, t, JUMPED, s), { skipped: 'an IPv6 server address cannot be used with jumps' });
   assert.deepEqual(steer.trials, []);
   assert.deepEqual(pids(s.env), []);
   await s.masters.closeAll();

@@ -50,19 +50,23 @@ export const STATUS_TEXTS = Object.freeze({
   summarySkipped: '{n} skipped',
   // What a killed run left.
   program: '{name} (pid {pid})',
-  programsStopped: 'stopped {n} {n|program|programs} that an earlier run left: {programs}',
-  helperMayRun: 'WARN a helper of an earlier run may still run: {programs}',
+  programsStopped: 'stopped {n} {n|program|programs} that an earlier session left: {programs}',
+  helperMayRun: 'WARN a helper of an earlier session may still be running: {programs}',
   // The web page.
+  // A status word in front of a reason that another part gives, and the answer of a reconnect about one line of a target.
+  statusWarnWhy: 'WARN {why}',
+  statusSkippedWhy: 'SKIPPED {why}',
+  statusWarnOfTarget: '{kind} {name} WARN {why}',
   webStopped: 'WARN the web page stopped',
   // Why the web page did not start (the {why} of webFailed), from src/web/process.js.
   pageNoSwitch: 'this Node has no permission switch',
   pageUnsafeName: 'a folder name holds a comma or a star',
   pageStoreReadable: 'the store would be readable',
-  pageNoCode: 'the code folder cannot be read',
+  pageNoCode: 'the code folder could not be read',
   pageNoProcess: 'the page process did not start',
   pageProcessStopped: 'the page process stopped',
   pageStopAsked: 'a stop was asked',
-  pageNoAddress: 'no address within {n} {n|second|seconds}',
+  pageNoAddress: 'timed out after {n} {n|second|seconds} with no address',
   // What stands in the log in place of a server that an error of a connection names (src/log/log-read.js).
   unnamedTunnels: 'the shared connections of two tunnels',
   unnamedTunnel: 'the shared connection of its tunnel',

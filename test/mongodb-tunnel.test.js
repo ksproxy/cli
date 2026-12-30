@@ -292,7 +292,7 @@ test('doctor works on the entry of the trial, without the extras of open, throug
   const missing = await mongodb.doctor(withTunnel({ kind: 'mongodb', target: target() }, tunnel), {
     ...ctx, env: { ...env, [MONGOSH_KEY]: '', PATH: '/nonexistent-ks' },
   });
-  assert.deepEqual(missing, { ok: false, detail: 'program mongosh was not found on PATH' });
+  assert.deepEqual(missing, { ok: false, detail: 'program "mongosh" was not found on PATH' });
   assert.equal(mongodb.tunnelListener, true);
   assert.equal(mongodb.tunnelProblem, undefined);
   assert.ok(mongodb.sample.every((entry) => entry.tunnel === undefined));
@@ -350,7 +350,7 @@ test('a real start: the trial and the open through the tunnel, calls with the re
     assert.doesNotMatch(withoutOldFields(err), /bastion1|MGO_T_ORDERS/);
     assert.doesNotMatch(err, /does not check the certificate/);
     assert.match(err, rowRe('mgo', 'UP', 'orders', '2 rules'));
-    assert.match(err, rowRe('mgo', 'SKIPPED', 'jumped', 'an IPv6 service address cannot be used with jumps'));
+    assert.match(err, rowRe('mgo', 'SKIPPED', 'jumped', 'an IPv6 server address cannot be used with jumps'));
     assert.match(err, rowRe('mgo', 'SKIPPED', 'tlsdb', esc(TUNNEL_REFUSALS.tls)));
     assert.match(err, rowRe('mgo', 'SKIPPED', 'srvdb', esc(TUNNEL_REFUSALS.srv)));
     // The trial ran the doctor check through the tunnel before open: the stream went to the host of the string. Then open

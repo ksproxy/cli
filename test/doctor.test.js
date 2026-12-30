@@ -329,7 +329,7 @@ test('every pre-check of start fails, one run reports them all, and the targets 
     `-- ops inventory OK loaded "${projectFile(w, 'ops')}"`,
     '-- shop session OK no session is running',
     '-- nope session OK no session is running',
-    `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; see ksproxy status`,
+    `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; run ksproxy status to see it`,
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
     'vlt shop/v1 OK read 1 secret',
@@ -348,7 +348,7 @@ test('a running session of one project: that project fails and opens nothing, th
   assert.equal(r.code, 1);
   assert.deepEqual(afterWarn(r.out).slice(2), [
     '-- shop session OK no session is running',
-    `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; see ksproxy status`,
+    `-- ops session FAIL a session of project ops is running (pid ${process.pid}): start would stop here; run ksproxy status to see it`,
     'ssh shop/web1 OK connected',
     'loc shop/infra OK folder checks passed',
     '2 of 2 targets OK',
@@ -629,7 +629,7 @@ test('the socket paths: a path of start over its limit is reported, and one of t
   const r = await runDoctor(['--project', project], w);
   assert.equal(r.code, 1);
   assert.deepEqual(afterWarn(r.out).slice(2), [
-    `-- sockets FAIL socket path too long (${Buffer.byteLength(real)} bytes, limit 83): ${real}; set KSPROXY_STATE_DIR to a shorter directory or use a shorter project name`,
+    `-- sockets FAIL the socket path is too long (${Buffer.byteLength(real)} bytes, limit 83): "${real}"; set KSPROXY_STATE_DIR to a shorter folder or use a shorter project name`,
     'ssh web1 OK connected',
     '1 of 1 targets OK',
   ]);
@@ -640,8 +640,8 @@ test('the socket paths: a path of start over its limit is reported, and one of t
   assert.equal(longer.code, 1);
   const lines = afterWarn(longer.out).slice(2);
   assert.equal(lines.length, 3);
-  assert.match(lines[0], /^-- sockets FAIL socket path too long \(\d+ bytes, limit 83\): .*\/p\/abcdefghijklmnopqrstuvwx\/s\/ssh-web1; /);
-  assert.match(lines[1], new RegExp(`^-- sockets FAIL socket path too long \\(\\d+ bytes, limit 83\\): ${w.root}/d-[^/]+/s/ssh-web1; `));
+  assert.match(lines[0], /^-- sockets FAIL the socket path is too long \(\d+ bytes, limit 83\): ".*\/p\/abcdefghijklmnopqrstuvwx\/s\/ssh-web1"; /);
+  assert.match(lines[1], new RegExp(`^-- sockets FAIL the socket path is too long \\(\\d+ bytes, limit 83\\): "${w.root}/d-[^/]+/s/ssh-web1"; `));
   assert.equal(lines[2], '0 of 1 targets OK');
   assert.deepEqual(doctorFolders(w), []);
   assert.deepEqual(sshCalls(w).filter((argv) => argv.includes('-M')).length, 1);

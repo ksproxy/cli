@@ -62,48 +62,48 @@ test('every refusal of the reader, with its short text, in both dialects', () =>
       refused(read, `select '${ch}'`, 'control character', 'the statement contains a control character');
       refused(read, `select 1${ch}`, 'control character');
     }
-    refused(read, '\\! id', 'backslash', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command');
+    refused(read, '\\! id', 'backslash', 'a backslash is refused outside a quoted string: the database client reads it as its own command');
     refused(read, 'select 1 \\g', 'backslash');
     refused(read, 'select 1 \\*', 'backslash');
     refused(read, 'select 1 -- x', 'comment');
     refused(read, 'select 1--x', 'comment');
     refused(read, 'select /* x */ 1', 'comment');
     refused(read, 'select 2/*3', 'comment');
-    refused(read, 'select $1', 'dollar sign', '"$" is not allowed outside a quoted string');
+    refused(read, 'select $1', 'dollar sign', '"$" is refused outside a quoted string');
     refused(read, 'select a$', 'dollar sign');
     refused(read, "select 'abc", 'unterminated quote', "the quote ' is not closed");
     refused(read, "select 'abc''", 'unterminated quote');
     refused(read, 'select "abc', 'unterminated quote');
     for (const prefix of ['B', 'b', 'X', 'x', 'N', '_utf8', '1']) refused(read, `select ${prefix}'1'`, 'prefixed string');
-    refused(read, 'select 1; select 2', 'more than one statement', 'only one statement is allowed: ";" may only end it');
+    refused(read, 'select 1; select 2', 'more than one statement', 'only one statement is allowed: ";" can only be at the end');
     refused(read, 'select 1;;', 'more than one statement');
     refused(read, '; select 1', 'more than one statement');
     for (const text of ['', '   ', ';', ' \n ; ']) refused(read, text, 'empty statement', 'the statement is empty');
-    refused(read, 'select é', 'character not allowed', 'character U+00E9 is not allowed outside a quoted text');
-    refused(read, 'select a b', 'character not allowed');
-    refused(read, 'select 1', 'character not allowed');
+    refused(read, 'select é', 'character refused', 'character U+00E9 is refused outside a quoted text');
+    refused(read, 'select a b', 'character refused');
+    refused(read, 'select 1', 'character refused');
   }
-  refused(pg, "select E'\\x41'", 'escape string', "an escape string (E'...') is not allowed: write a plain quoted string");
+  refused(pg, "select E'\\x41'", 'escape string', "an escape string (E'...') is refused; write a plain quoted string");
   refused(pg, "select e'a'", 'escape string');
-  refused(pg, "select U&'d\\0061t'", 'prefixed string', "a unicode escape string (U&'...') is not allowed: write a plain quoted string");
+  refused(pg, "select U&'d\\0061t'", 'prefixed string', "a unicode escape string (U&'...') is refused; write a plain quoted string");
   refused(pg, 'select u&"x"', 'prefixed string');
-  refused(pg, 'select abc"x"', 'prefixed string', 'a prefixed string (abc"...) is not allowed: write a plain quoted string');
+  refused(pg, 'select abc"x"', 'prefixed string', 'a prefixed string (abc"...) is refused; write a plain quoted string');
   assert.deepEqual(pg('select u & 1'), ['select', 'u', '&', '1']);
   assert.deepEqual(pg('select u&x'), ['select', 'u', '&', 'x']);
-  refused(pg, 'select $$x$$', 'dollar quote', 'dollar-quoted text is not allowed: write a plain quoted string');
+  refused(pg, 'select $$x$$', 'dollar quote', 'dollar-quoted text is refused; write a plain quoted string');
   refused(pg, 'select $tag$x$tag$', 'dollar quote');
-  refused(pg, 'select `a`', 'character not allowed', 'character "`" is not allowed outside a quoted text');
+  refused(pg, 'select `a`', 'character refused', 'character "`" is refused outside a quoted text');
 
-  refused(my, "select 'a\\'b'", 'backslash', 'a backslash inside a quoted text is not allowed: mysql reads it as an escape');
-  const pgBackslash = 'a backslash inside a quoted text is not allowed: postgres reads it as an escape when standard_conforming_strings is off';
+  refused(my, "select 'a\\'b'", 'backslash', 'a backslash inside a quoted text is refused: mysql reads it as an escape');
+  const pgBackslash = 'a backslash inside a quoted text is refused: postgres reads it as an escape when standard_conforming_strings is off';
   refused(pg, "select '\\''; delete from orders; -- '", 'backslash', pgBackslash);
   refused(pg, "select 'a\\b'", 'backslash', pgBackslash);
   refused(pg, 'select "a\\b"', 'backslash', pgBackslash);
   refused(my, 'select "a\\"', 'backslash');
   refused(my, 'select `a\\b`', 'backslash');
-  refused(my, 'select 1 # c', 'comment', 'a comment is not allowed in a mysql statement');
-  refused(my, 'select /*!50000 1*/', 'comment', 'a comment is not allowed; mysql runs the text of a /*! comment as SQL');
-  refused(pg, 'select /*!50000 1*/', 'comment', 'a comment is not allowed in a postgres statement');
+  refused(my, 'select 1 # c', 'comment', 'a comment is refused in a mysql statement');
+  refused(my, 'select /*!50000 1*/', 'comment', 'a comment is refused: mysql runs the text of a /*! comment as SQL');
+  refused(pg, 'select /*!50000 1*/', 'comment', 'a comment is refused in a postgres statement');
   refused(my, "select E'a'", 'prefixed string');
   refused(my, 'select $$x$$', 'dollar sign');
   refused(my, 'select `abc', 'unterminated quote', 'the quote ` is not closed');
@@ -114,7 +114,7 @@ test('every refusal of the reader, with its short text, in both dialects', () =>
 // other words than the server. From reading sql/sql_lex.cc of 10.6 and 11.4, not from a run. No statement of MySQL,
 // MariaDB, TiDB or Vitess has a "[" outside quotes and comments (from reading their grammars).
 test('mysql: an open square bracket outside quotes is refused, in a statement and in a rule; postgres and sqlite read it as before', () => {
-  const message = '"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks';
+  const message = '"[" is refused outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks';
   for (const text of ['set statement a=[x for y] for kill 5', "select 1 as [a '], sleep(9), 1 as [b ']", 'select [a] from t', 'select a[1] from t', 'select [', 'select * from t where a = 1 [', '[a]']) {
     refused(my, text, 'square bracket', message);
     for (const readOnly of [true, false]) {
@@ -167,7 +167,7 @@ test('the words of the mysql client at the start of a statement are left to the 
 });
 
 test('a line of a mysql statement may not start with delimiter, which the mysql client reads in its own way', () => {
-  const reason = 'a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it';
+  const reason = 'a line of a mysql statement must not start with "delimiter": the mysql client reads such a line in its own way; write a space before it';
   const lines = [
     'select 1\ndelimiter , 2', 'select 1\nDeLiMiTeR , 2\n, 3', 'select 1\r\ndelimiter , 2\r\n, 3', 'select 1\n\n\ndelimiter',
     'select 1\ndelimiter_1 , 2', 'select 1\ndelimiters', "select 'a\ndelimiter' , 2\n, 3", 'select "a\nDELIMITER" , 2', 'select `a\ndelimiter` , 2',
@@ -237,7 +237,7 @@ test('a rule is split by the same reader: * one word, \\* the SQL star, ... the 
   assert.deepEqual(rule('status'), ['status']);
   assert.deepEqual(rule('status', 'mysql'), ['status'], 'a rule is never refused as a client word; the statement is');
   for (const text of ['select ... from t', 'select count(...)', '... x']) {
-    assert.throws(() => rule(text), (err) => err instanceof AllowError && err.short === 'rest not last' && err.message === '"..." is only allowed as the last word');
+    assert.throws(() => rule(text), (err) => err instanceof AllowError && err.short === 'rest not last' && err.message === '"..." must be the last word of the rule');
   }
   assert.throws(() => rule('select \\d'), (err) => err.short === 'backslash');
   assert.throws(() => rule('select 1 -- all'), (err) => err.short === 'comment');
@@ -427,7 +427,7 @@ test('the helpers of the fixed refusals: plainName, calledFunction, headWords an
 });
 
 const lite = (text) => readStatement(text, 'sqlite');
-const SQLITE_BACKSLASH = 'a backslash inside a quoted text is not allowed: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant';
+const SQLITE_BACKSLASH = 'a backslash inside a quoted text is refused: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant';
 const SQLITE_END_LINE = 'only one statement is allowed: the sqlite3 client ends a statement at a line of only "go" or "/"';
 
 test('the words of a sqlite statement: every quote form, a name in square brackets and a blob literal', () => {
@@ -462,23 +462,23 @@ test('every refusal of the reader in sqlite, with its short text', () => {
     refused(lite, `select [${ch}]`, 'control character');
     refused(lite, `select 1${ch}`, 'control character');
   }
-  refused(lite, '\\! id', 'backslash', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command');
+  refused(lite, '\\! id', 'backslash', 'a backslash is refused outside a quoted string: the database client reads it as its own command');
   refused(lite, 'select 1 \\*', 'backslash');
   for (const text of ["select 'a\\b'", "select '\\''; delete from t; select '", 'select "a\\b"', 'select `a\\b`', 'select [a\\b]', "select x'0\\0'"]) {
     refused(lite, text, 'backslash', SQLITE_BACKSLASH);
   }
   for (const text of ['select 1 -- x', 'select 1--x', 'select /* x */ 1', 'select 2/*3', 'select /*!50000 1*/']) {
-    refused(lite, text, 'comment', 'a comment is not allowed in a sqlite statement');
+    refused(lite, text, 'comment', 'a comment is refused in a sqlite statement');
   }
-  refused(lite, 'select $1', 'dollar sign', '"$" is not allowed outside a quoted string');
+  refused(lite, 'select $1', 'dollar sign', '"$" is refused outside a quoted string');
   refused(lite, 'select $$x$$', 'dollar sign');
   refused(lite, "select $a(') ; delete from t; select (')", 'dollar sign');
   for (const mark of ['@', ':', '#']) {
-    refused(lite, `select ${mark}a`, 'character not allowed', `character "${mark}" is not allowed outside a quoted text`);
-    refused(lite, `select ${mark}a(') ; delete from t; select (')`, 'character not allowed');
-    refused(lite, `${mark}'\ndelete from t; select '`, 'character not allowed');
+    refused(lite, `select ${mark}a`, 'character refused', `character "${mark}" is refused outside a quoted text`);
+    refused(lite, `select ${mark}a(') ; delete from t; select (')`, 'character refused');
+    refused(lite, `${mark}'\ndelete from t; select '`, 'character refused');
   }
-  refused(lite, 'select é', 'character not allowed', 'character U+00E9 is not allowed outside a quoted text');
+  refused(lite, 'select é', 'character refused', 'character U+00E9 is refused outside a quoted text');
   refused(lite, "select 'abc", 'unterminated quote', "the quote ' is not closed");
   refused(lite, "select 'abc''", 'unterminated quote');
   refused(lite, 'select "abc', 'unterminated quote', 'the quote " is not closed');
@@ -486,14 +486,14 @@ test('every refusal of the reader in sqlite, with its short text', () => {
   refused(lite, 'select [abc', 'unterminated quote', 'the quote [ is not closed');
   refused(lite, 'select [a; delete from t', 'unterminated quote');
   refused(lite, "select x'00", 'unterminated quote', "the quote ' is not closed");
-  const bracket = 'a "]" inside a name in square brackets is not allowed: sqlite has no escape for it and ends the name at the first "]"';
+  const bracket = 'a "]" inside a name in square brackets is refused: sqlite has no escape for it and ends the name at the first "]"';
   refused(lite, 'select [a]]', 'bracket in name', bracket);
   refused(lite, 'select [a]]b] from t', 'bracket in name');
   refused(lite, 'select []]', 'bracket in name');
   for (const prefix of ['B', 'b', 'N', 'E', 'e', '_utf8', '1', 'xx', '0x', 'ax']) refused(lite, `select ${prefix}'1'`, 'prefixed string');
   for (const text of ['select x"a"', 'select x`a`', 'select x[a]', 'select N[a]']) refused(lite, text, 'prefixed string');
-  refused(lite, 'select a[b]', 'prefixed string', 'a prefixed string (a[...) is not allowed: write a plain quoted string');
-  refused(lite, 'select 1; select 2', 'more than one statement', 'only one statement is allowed: ";" may only end it');
+  refused(lite, 'select a[b]', 'prefixed string', 'a prefixed string (a[...) is refused; write a plain quoted string');
+  refused(lite, 'select 1; select 2', 'more than one statement', 'only one statement is allowed: ";" can only be at the end');
   refused(lite, 'select 1;;', 'more than one statement');
   refused(lite, '; select 1', 'more than one statement');
   for (const text of ['select 1\ngo\ndelete from t', 'select 1\n \tGo \r\nselect 2', 'select 1\nGO', 'go\nselect 1', 'go',
@@ -547,8 +547,8 @@ test('a sqlite rule: every rule form, a star that takes a blob, and the warnings
   assert.deepEqual(rule("select X'0A', `a`, \"b\";"), ['select', "x'0A'", ',', '`a`', ',', '"b"']);
   assert.deepEqual(rule('select 1\ngo'), ['select', '1', 'go'], 'a rule is never refused for a client end line; the statement is');
   assert.throws(() => rule('select ... from t'), (err) => err.short === 'rest not last');
-  assert.throws(() => rule('select 1 -- all'), (err) => err.short === 'comment' && err.message === 'a comment is not allowed in a sqlite statement');
-  assert.throws(() => rule('select @a'), (err) => err.short === 'character not allowed');
+  assert.throws(() => rule('select 1 -- all'), (err) => err.short === 'comment' && err.message === 'a comment is refused in a sqlite statement');
+  assert.throws(() => rule('select @a'), (err) => err.short === 'character refused');
   assert.throws(() => rule('select [a]]'), (err) => err.short === 'bracket in name');
 
   const byId = (value) => allows('select \\* from orders where id = *', `select * from orders where id = ${value}`);
