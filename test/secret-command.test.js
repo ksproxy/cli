@@ -53,9 +53,9 @@ test('a command that fails gives its exit code', async () => {
   assert.deepEqual(await out('abc\n', { FAKE_SECRET_EXIT: '3' }), { error: `${NAME}: the command failed (exit code 3)` });
 });
 
-test('a command that runs past its time limit took too long', async () => {
+test('a command that runs past its time limit timed out', async () => {
   const result = await out('abc\n', { FAKE_SECRET_SLEEP_MS: '30000' }, { timeoutMs: 200 });
-  assert.deepEqual(result, { error: `${NAME}: the command took too long` });
+  assert.deepEqual(result, { error: `${NAME}: the command timed out after 0.2 seconds` });
 });
 
 test('a program that is not there could not start', async () => {
@@ -156,7 +156,7 @@ test('the command runs with the terminal, the limits and the program as given, w
 test('an output that did not end, as a child of the command still held it, is not taken as the secret', async () => {
   const childPidFile = path.join(tempDir('ksp-secret-cmd-'), 'child-pid');
   const result = await out('first-half', { FAKE_SECRET_LEFT_CHILD_MS: '1500', FAKE_SECRET_CHILD_PID_FILE: childPidFile });
-  assert.deepEqual(result, { error: `${NAME}: the command failed (its output did not end)` });
+  assert.deepEqual(result, { error: `${NAME}: the command failed (its output was not closed)` });
   assert.equal(JSON.stringify(result).includes('first-half'), false);
   const pid = Number(fs.readFileSync(childPidFile, 'utf8'));
   const alive = () => {
@@ -254,7 +254,7 @@ test('without the terminal the texts are those of the terminal', { timeout: 2000
   assert.deepEqual(await off(''), { error: `${NAME}: the command printed nothing` });
   assert.deepEqual(await off('\n'), { error: `${NAME}: the command printed nothing` });
   const slow = await off('abc\n', { FAKE_SECRET_SLEEP_MS: '30000' }, { timeoutMs: 200 });
-  assert.deepEqual(slow, { error: `${NAME}: the command took too long` });
+  assert.deepEqual(slow, { error: `${NAME}: the command timed out after 0.2 seconds` });
   const missing = path.join(tempDir('ksp-secret-cmd-'), 'no-such-program');
   assert.deepEqual(
     await runSecretCommand(NAME, [missing, 'read'], { env: base, terminal: false }),
@@ -287,7 +287,7 @@ test('without the terminal a command killed from outside, or by the signal, name
 test('without the terminal an output that did not end is not taken, and the child left behind is ended', { timeout: 20000 }, async () => {
   const childPidFile = path.join(tempDir('ksp-secret-cmd-'), 'child-pid');
   const result = await off('first-half', { FAKE_SECRET_LEFT_CHILD_MS: '1500', FAKE_SECRET_CHILD_PID_FILE: childPidFile });
-  assert.deepEqual(result, { error: `${NAME}: the command failed (its output did not end)` });
+  assert.deepEqual(result, { error: `${NAME}: the command failed (its output was not closed)` });
   const pid = Number(fs.readFileSync(childPidFile, 'utf8'));
   const alive = () => {
     try {

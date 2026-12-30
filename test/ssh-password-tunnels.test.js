@@ -478,7 +478,7 @@ test('reconnect: a shared connection that answers is kept without a lookup; one 
   const refused = await reconnect();
   assert.deepEqual(refused.result, { end: 1 });
   assert.deepEqual(refused.messages.at(-1), { line: `tvs a SKIPPED ssh exited with code 255 after it got ${NAME}; if the server refused it, replace it` });
-  assert.match(run.proc.stderr.text, new RegExp(`to replace ${NAME}, run: ksproxy secrets set ${NAME}`));
+  assert.match(run.proc.stderr.text, new RegExp(`to replace ${NAME}, run ksproxy secrets set ${NAME}`));
   assertNoLeak(w, [run.proc.stderr.text]);
 });
 
@@ -510,7 +510,7 @@ test('start and reconnect: a port forward through a new server with passwordEnv 
   for (const name of fs.readdirSync(w.socketDir).filter((one) => one.startsWith('tnl-'))) fs.rmSync(path.join(w.socketDir, name));
   const refused = [];
   assert.deepEqual(await askControl(w.controlSocket, 'orders', (message) => refused.push(message)), { end: 1 });
-  assert.deepEqual(refused[0], { error: `to replace ${NAME}, run: ksproxy secrets set ${NAME}` });
+  assert.deepEqual(refused[0], { error: `to replace ${NAME}, run ksproxy secrets set ${NAME}` });
   assertNoLeak(w, [run.proc.stderr.text]);
 });
 
@@ -525,7 +525,7 @@ test('doctor: a target behind a first server with passwordEnv is checked with th
     if (ok) assert.match(out, /tvs +a +OK/);
     else {
       assert.match(out, new RegExp(`its first server failed: ssh exited with code 255 after it got ${NAME}`));
-      assert.match(out, new RegExp(`${NAME} came from the variable ${NAME}: change it and start again`));
+      assert.match(out, new RegExp(`${NAME} came from the variable ${NAME}; change it and start again`));
     }
     assert.equal(asked(w).length, 1);
     assert.deepEqual(vault.store.written, []);
@@ -631,7 +631,7 @@ test('without the helper a route with passwordEnv opens nothing: start, doctor a
   pf.env[NAME] = WRONG;
   const refused = fakeProcess({ stdin: { isTTY: true } });
   assert.equal(await main(['portforward', '--all'], pf.env, { process: refused, terminal: fakeTerminal([]), vault: storeVault(null) }), 1);
-  assert.match(refused.stderr.text, new RegExp(`${NAME} came from the variable ${NAME}: change it and start again`));
+  assert.match(refused.stderr.text, new RegExp(`${NAME} came from the variable ${NAME}; change it and start again`));
   assert.equal(asked(pf).length, 1);
   assertNoLeak(pf, [refused.stderr.text, run.proc.stderr.text]);
 });

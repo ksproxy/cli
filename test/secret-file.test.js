@@ -153,12 +153,12 @@ test('a failure to write names the secret and the code only', (t) => {
   const { root } = setup(t);
   const blocked = path.join(root, 'blocked');
   fs.writeFileSync(blocked, 'x');
-  assert.deepEqual(secretFiles(blocked).write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (EEXIST)' });
+  assert.deepEqual(secretFiles(blocked).write(key('x')), { error: 'WEB1_KEY: could not write the private file (EEXIST)' });
   // A folder cannot be made under a file.
-  assert.deepEqual(secretFiles(path.join(blocked, 'below')).write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (ENOTDIR)' });
+  assert.deepEqual(secretFiles(path.join(blocked, 'below')).write(key('x')), { error: 'WEB1_KEY: could not write the private file (ENOTDIR)' });
   const files = secretFiles(path.join(root, 'session'));
   fs.mkdirSync(path.join(files.folder, 'web1.identityFile'), { recursive: true, mode: 0o700 });
-  assert.deepEqual(files.write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (EISDIR)' });
+  assert.deepEqual(files.write(key('x')), { error: 'WEB1_KEY: could not write the private file (EISDIR)' });
   assert.deepEqual(fs.readdirSync(files.folder), ['web1.identityFile']);
   assert.equal(files.remove('web1', 'identityFile'), false);
 });
@@ -167,7 +167,7 @@ test('a folder that cannot be made is an error', (t) => {
   const { root } = setup(t);
   const closed = path.join(root, 'closed');
   fs.mkdirSync(closed, { mode: 0o500 });
-  assert.deepEqual(secretFiles(closed).write(key('x')), { error: 'WEB1_KEY: the private file cannot be written (EACCES)' });
+  assert.deepEqual(secretFiles(closed).write(key('x')), { error: 'WEB1_KEY: could not write the private file (EACCES)' });
 });
 
 test('remove, removeAll, leftSecretFiles and removeSecretFiles', (t) => {
@@ -233,7 +233,7 @@ test('writeKubeconfig never passes on what kubectl printed or a path', async (t)
   assert.deepEqual(await check({}), unreadable);
   assert.deepEqual(await check({ FAKE_VIEW_OUT: '[1]' }), unreadable);
   assert.deepEqual(await check({ FAKE_VIEW_BIG: '1' }), unreadable);
-  assert.deepEqual(await check({ FAKE_VIEW_SLEEP: '60000' }, 'x', { timeoutMs: 200 }), { error: 'LAB_KUBECONFIG: kubectl took too long, so the kubeconfig was not checked' });
+  assert.deepEqual(await check({ FAKE_VIEW_SLEEP: '60000' }, 'x', { timeoutMs: 200 }), { error: 'LAB_KUBECONFIG: kubectl timed out after 0.2 seconds, so the kubeconfig was not checked' });
   assert.deepEqual(await check({ KSPROXY_KUBECTL: path.join(files.folder, 'none') }), { error: 'LAB_KUBECONFIG: kubectl could not start, so the kubeconfig was not checked' });
   assert.deepEqual(fs.readdirSync(files.folder), []);
 });
@@ -398,7 +398,7 @@ test('removeTarget removes every file of a target and only those; close ends eve
   assert.deepEqual([a, b, c].map(({ path: file }) => fs.existsSync(file)), [false, false, true]);
   assert.equal(files.close(), true);
   assert.deepEqual(leftSecretFiles(dir), []);
-  assert.deepEqual(files.write(key('four')), { error: 'WEB1_KEY: not written, since the run is ending' });
+  assert.deepEqual(files.write(key('four')), { error: 'WEB1_KEY: not written, since ksproxy is stopping' });
 });
 
 test('fetchPrivate looks the value up first, and writes nothing after a stop', async (t) => {

@@ -180,11 +180,11 @@ A `bash` source runs one line with `bash -c`. Its standard output is the value.
 | Text | Meaning |
 |---|---|
 | `NAME: the command failed (exit code N)` | the command ended with a code other than 0 |
-| `NAME: the command took too long` | it did not end in 120 seconds |
+| `NAME: the command timed out after 120 seconds` | it did not end in that time |
 | `NAME: the command printed nothing` | its standard output was empty |
 | `NAME: the command failed (signal SIGNAL)` or `NAME: the command failed (it could not start)` | a signal ended it, or the program was not found or could not run |
 | `NAME: the command printed more than 64 KiB, a NUL character or text that is not UTF-8` | the output cannot be a secret |
-| `NAME: the command failed (its output did not end)` | the command ended, but a program that it started still held its standard output, so what was read may be only a part |
+| `NAME: the command failed (its output was not closed)` | the command ended, but a program that it started still held its standard output, so what was read may be only a part |
 
 At a reconnect the command runs without the terminal (see [At a reconnect](#at-a-reconnect)). Then what it writes to its standard error counts toward the limit of 64 KiB, as its output does.
 
@@ -306,7 +306,7 @@ Why the user name is not hidden: a user `shop` would turn `shop_orders` into `[h
 - `NAME: users[0].user.client-key is a relative path; use client-key-data or an absolute path` (the same for the other fields)
 - `NAME: users[0].user.exec.command is a relative path; use a program name or an absolute path`
 - `NAME: it has no current-context`, `NAME: its current-context names no context`, `NAME: the cluster of its current context is missing`, `NAME: the cluster of its current context has no server`, `NAME: the user of its current context is missing`
-- `NAME: kubectl cannot read it as a kubeconfig`, `NAME: kubectl could not start, so the kubeconfig was not checked`, `NAME: kubectl took too long, so the kubeconfig was not checked`
+- `NAME: kubectl cannot read it as a kubeconfig`, `NAME: kubectl could not start, so the kubeconfig was not checked`, `NAME: kubectl timed out after 30 seconds, so the kubeconfig was not checked`
 
 </details>
 
@@ -630,7 +630,7 @@ SHOP_TOKEN is not remembered
 - **`--help` and `-h`.** A VALUE of `--help` or `-h` stores nothing and prints the usage, as a wrong call does; a value that really is one of these words is typed at the question of `ksproxy secrets set NAME`. Any other value that starts with `-` is stored as it is.
 - **Without `VALUE`** it asks as `start` does (`NAME (hidden, Enter to skip): `). When the store is there, `set` opens it before it asks, so a locked store never costs you a typed value. An empty typed answer prints `nothing changed` and changes nothing. A typed value longer than 64 KiB prints `the value is longer than 64 KiB; nothing changed` on stderr, changes nothing, makes no store, and ends with exit code 1. Ctrl-C ends the command with exit code 1 and changes nothing.
 - **What a given `VALUE` may be.** Put a value with spaces or signs of the shell in single quotes (type a value that has a single quote in it); a value with an unquoted space is two words, which is the usage error. The value is stored exactly as given: no trimming. The word after `NAME` is the value, also `-x` or `--project`, except `--help` and `-h`. An empty `VALUE` (a shell gives it for `"$TOKEN"` when that variable is not set; without the quotes there is no word, and ksproxy asks for the value) prints `the value is empty; nothing changed` on stderr, ends with exit code 1 and changes nothing. A `VALUE` of more than 64 KiB (65,536 bytes) is refused as the typed one is.
-- **`--from-file PATH`.** A link is followed; only a regular file is read. A problem prints `PATH: the file could not be read (CODE); nothing changed` (nothing was opened, so the word `PATH` stands for your path), or your path with `the file is empty`, `the file is not a regular file`, `the file is larger than 64 KiB` or `the file holds a NUL character or text that is not UTF-8`, then `; nothing changed`, with exit code 1.
+- **`--from-file PATH`.** A link is followed; only a regular file is read. A problem prints `PATH: could not read the file (CODE); nothing changed` (nothing was opened, so the word `PATH` stands for your path), or your path with `the file is empty`, `the file is not a regular file`, `the file is larger than 64 KiB` or `the file holds a NUL character or text that is not UTF-8`, then `; nothing changed`, with exit code 1.
 - **The value is not printed back**, except its hint, and it is in no error text.
 - **A bad `NAME`.** Every usage error ends with exit code 2. A word that breaks the rule prints the rule, with the word `NAME` in place of the word you typed, then the usage. Only a word of capitals that names a variable the session needs, such as `PATH` or one that starts with `LC_`, `SSH_`, `NODE_`, `NPM_` or `XDG_`, is printed back, in `NAME: WORD is a variable the session needs; ...`. Real text for a bad name: `NAME: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_`.
 

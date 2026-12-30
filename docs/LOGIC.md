@@ -41,6 +41,7 @@ How to read the diagrams:
 - [src/texts/inventory.js](#srctextsinventoryjs)
 - [src/texts/values.js](#srctextsvaluesjs)
 - [src/texts/rules.js](#srctextsrulesjs)
+- [src/texts/secrets.js](#srctextssecretsjs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
 - [src/log/log-read.js](#srcloglog-readjs)
@@ -2580,7 +2581,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js`, `src/texts/values.js` and `src/texts/rules.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js`, `src/texts/values.js`, `src/texts/rules.js` and `src/texts/secrets.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -2666,6 +2667,17 @@ The errors and warnings of the rules of an inventory, in the frozen list `RULE_T
 flowchart LR
     T["RULE_TEXTS"] --> S["sayText of src/texts/say.js"]
     S --> C["the checks and warnings of src/inventory/, src/rules/ and each kind of src/kinds/"]
+```
+
+## src/texts/secrets.js
+
+Why a secret could not be had, and how to replace one that a server refused, in the frozen list `SECRET_TEXTS`. `notSetName` of `src/secrets/secret-sources.js` reads the texts of a secret that is not set, also in logs of before, so their words stay. No hole is filled with a value.
+
+```mermaid
+flowchart LR
+    T["SECRET_TEXTS"] --> S["sayText of src/texts/say.js"]
+    S --> C["the sources, commands and files of src/secrets/"]
+    S --> L["the ssh login of src/kinds/ssh/"]
 ```
 
 ## src/log/audit.js
@@ -10329,14 +10341,14 @@ flowchart TD
     K2 -->|"no"| K3["TypeError"]
     K2 -->|"yes"| K4["kubectl config view, KUBERC off, raw, minify and flatten false, at most 2 MiB"]
     K4 --> K5{"not stopped, started and ended in time?"}
-    K5 -->|"no"| K6["NAME: stopped, kubectl could not start, or took too long"]
+    K5 -->|"no"| K6["NAME: stopped, kubectl could not start, or timed out after N seconds"]
     K5 -->|"yes"| K7{"exit code 0, the whole output, a JSON object?"}
     K7 -->|"no"| K8["NAME: kubectl cannot read it as a kubeconfig"]
     K7 -->|"yes"| K9["kubeconfigProblem"]
     K9 --> K10["null, or NAME and the problem"]
 ```
 
-`kubeconfigProblem` names the place, never a value. `literal` makes a path into a pattern for `hide`. The place is the one in the output of kubectl, which lists by name. `list` takes the objects of a list, and `relative` tells a text that is not an absolute path.
+`kubeconfigProblem` names the place, never a value; `relativeField` is its text for a relative path there. `literal` makes a path into a pattern for `hide`. The place is the one in the output of kubectl, which lists by name. `list` takes the objects of a list, and `relative` tells a text that is not an absolute path.
 
 ```mermaid
 flowchart TD
@@ -10383,7 +10395,7 @@ flowchart TD
     A2 --> A3{"the program could not start?"}
     A3 -->|"yes"| A4["ERROR: NAME: the command failed, it could not start, in brackets"]
     A3 -->|"no"| A5{"timed out?"}
-    A5 -->|"yes"| A6["ERROR: NAME: the command took too long"]
+    A5 -->|"yes"| A6["ERROR: NAME: the command timed out after N seconds, the seconds of timeoutMs"]
     A5 -->|"no"| A7{"printed past the limit, so run stopped it?"}
     A7 -->|"yes"| U1["ERROR: NAME: the command printed more than 64 KiB, a NUL character or text that is not UTF-8"]
     A7 -->|"no"| A8{"ended by a signal, from outside or by an abort of signal?"}
@@ -10391,7 +10403,7 @@ flowchart TD
     A8 -->|"no"| A10{"exit code not 0?"}
     A10 -->|"yes"| A11["ERROR: NAME: the command failed, exit code N, in brackets"]
     A10 -->|"no"| A18{"cutOff: a child of the command still held stdout when run closed it?"}
-    A18 -->|"yes"| A19["ERROR: NAME: the command failed, its output did not end, in brackets"]
+    A18 -->|"yes"| A19["ERROR: NAME: the command failed, its output was not closed, in brackets"]
     A18 -->|"no"| Z1["continues in: runSecretCommand, reading the output"]
 ```
 
@@ -12143,14 +12155,14 @@ flowchart TD
     M12["worked of a target"] --> M13["its server is put in worked"]
 ```
 
-`wayOutOf`, which this file gives on from `src/kinds/ssh/password-login.js`, where the tunnels use it too, is the line that `openTarget` says before the SKIPPED line of an open that gave a secret to the server and failed, and the one that a first server or the tunnel of a cluster says through `passwords`: for a value that came from a variable `NAME came from the variable NAME: change it and start again`, from the command of the inventory `NAME came from its command in "secrets": change what the command gives and start again`, else (the store, a typed value) `to replace NAME, run: ksproxy secrets set NAME`. Never a value.
+`wayOutOf`, which this file gives on from `src/kinds/ssh/password-login.js`, where the tunnels use it too, is the line that `openTarget` says before the SKIPPED line of an open that gave a secret to the server and failed, and the one that a first server or the tunnel of a cluster says through `passwords`: for a value that came from a variable `NAME came from the variable NAME; change it and start again`, from the command of the inventory `NAME came from its command in "secrets"; change what the command gives and start again`, else (the store, a typed value) `to replace NAME, run ksproxy secrets set NAME`. Never a value.
 
 ```mermaid
 flowchart TD
     W1["wayOutOf of the name and where the value came from"] --> W2{"from?"}
-    W2 -->|"env"| W3["NAME came from the variable NAME: change it and start again"]
-    W2 -->|"command"| W4["NAME came from its command in secrets: change what the command gives and start again"]
-    W2 -->|"store, typed or not told"| W5["to replace NAME, run: ksproxy secrets set NAME"]
+    W2 -->|"env"| W3["NAME came from the variable NAME; change it and start again"]
+    W2 -->|"command"| W4["NAME came from its command in secrets; change what the command gives and start again"]
+    W2 -->|"store, typed or not told"| W5["to replace NAME, run ksproxy secrets set NAME"]
 ```
 
 ### The sources of a secret in start
@@ -15035,7 +15047,7 @@ What the store or the question gave is kept once for each name, for `lookup` and
 
 ### notSetName
 
-`notSetName` reads the end of a line of `start` or `doctor` that says that a secret or a variable is not set: after the error of an ssh login that tried its key alone and after the key of `credentials`, `secrets NAME is not set; run ksproxy secrets set NAME`, with `--from-file PATH` after it for a whole file (`file` true), `env NAME is not set`, or the older `NAME is not set`. It gives `{ name, env, file }`, `env` true for a variable, or null.
+`notSetName` reads the end of a line of `start` or `doctor` that says that a secret or a variable is not set: after the error of an ssh login that tried its key alone and after the key of `credentials`, `secrets NAME is not set; run ksproxy secrets set NAME`, with `--from-file PATH` after it for a whole file (`file` true), `env NAME is not set`, or the older `NAME is not set`. It gives `{ name, env, file }`, `env` true for a variable, or null. `replaceWith` is the end of the error of a stored value that cannot be used.
 
 ```mermaid
 flowchart TD

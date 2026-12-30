@@ -8,6 +8,8 @@ import { isInside, realish } from '../kinds/local/folder.js';
 import {
   DATA_VOLUME, dropDataVolume, kubectlBin, MAC_STARTS, rootStateDir,
 } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
+import { BRACES } from '../texts/values.js';
 
 // The private files of a secret that is a whole file: a kubeconfig, an ssh key or the client file of Kafka. They stand
 // in one folder of their own, private, inside a folder that the caller gives (the session folder of the project), so
@@ -118,37 +120,39 @@ const labelOf = (ref) => secretNameOf(ref) ?? ref;
 // What is wrong with the kubeconfig that kubectl config view gave as config, or null. The text names the place and
 // never a value. inside is the folder of the private files: a kubectl that resolves a relative path would give a path
 // into it.
+const relativeField = (field, instead) => sayText('kubeRelative', { field, instead });
+
 function kubeconfigProblem(config, inside) {
   const isRelative = (value) => relative(value) || (typeof value === 'string' && value.startsWith(`${inside}${path.sep}`));
   const clusters = list(config.clusters);
   const users = list(config.users);
   for (const [i, { cluster }] of clusters.entries()) {
     if (isRelative(cluster?.['certificate-authority'])) {
-      return `clusters[${i}].cluster.certificate-authority is a relative path; use certificate-authority-data or an absolute path`;
+      return relativeField(`clusters[${i}].cluster.certificate-authority`, 'certificate-authority-data');
     }
   }
   for (const [i, { user }] of users.entries()) {
     for (const [field, instead] of [['client-certificate', 'client-certificate-data'], ['client-key', 'client-key-data'], ['tokenFile', 'token']]) {
-      if (isRelative(user?.[field])) return `users[${i}].user.${field} is a relative path; use ${instead} or an absolute path`;
+      if (isRelative(user?.[field])) return relativeField(`users[${i}].user.${field}`, instead);
     }
     // The oidc provider reads this file relative to the working folder of kubectl.
     if (isRelative(user?.['auth-provider']?.config?.['idp-certificate-authority'])) {
-      return `users[${i}].user.auth-provider.config.idp-certificate-authority is a relative path; use idp-certificate-authority-data or an absolute path`;
+      return relativeField(`users[${i}].user.auth-provider.config.idp-certificate-authority`, 'idp-certificate-authority-data');
     }
     const command = user?.exec?.command;
     if (typeof command === 'string' && (/^\.\.?\//.test(command) || (command.includes('/') && isRelative(command)))) {
-      return `users[${i}].user.exec.command is a relative path; use a program name or an absolute path`;
+      return relativeField(`users[${i}].user.exec.command`, 'a program name');
     }
   }
   const current = config['current-context'];
-  if (typeof current !== 'string' || current === '') return 'it has no current-context';
+  if (typeof current !== 'string' || current === '') return sayText('kubeNoContext');
   const context = list(config.contexts).find((one) => one.name === current)?.context;
-  if (!isObject(context)) return 'its current-context names no context';
+  if (!isObject(context)) return sayText('kubeContextUnnamed');
   const cluster = clusters.find((one) => one.name === context.cluster)?.cluster;
-  if (!isObject(cluster)) return 'the cluster of its current context is missing';
+  if (!isObject(cluster)) return sayText('kubeNoCluster');
   // Without a server, as without a cluster, kubectl goes to 127.0.0.1:8080.
-  if (!cluster.server) return 'the cluster of its current context has no server';
-  if (!users.some((one) => one.name === context.user)) return 'the user of its current context is missing';
+  if (!cluster.server) return sayText('kubeNoServer');
+  if (!users.some((one) => one.name === context.user)) return sayText('kubeNoUser');
   return null;
 }
 
@@ -165,10 +169,10 @@ export async function checkKubeconfig({
   const result = await runner(kubectlBin(env), ['config', 'view', '-o', 'json', '--raw=false', '--minify=false', '--flatten=false', '--kubeconfig', file], {
     env: { ...env, KUBERC: 'off', KUBECTL_KUBERC: 'false' }, signal, timeoutMs, maxBytes: VIEW_MAX_BYTES, stopAtLimit: true,
   });
-  if (signal?.aborted) return `${name}: stopped before the kubeconfig was checked`;
-  if (result.spawnError !== null) return `${name}: kubectl could not start, so the kubeconfig was not checked`;
-  if (result.timedOut) return `${name}: kubectl took too long, so the kubeconfig was not checked`;
-  const unreadable = `${name}: kubectl cannot read it as a kubeconfig`;
+  if (signal?.aborted) return sayText('kubeStopped', { name });
+  if (result.spawnError !== null) return sayText('kubeNotStarted', { name });
+  if (result.timedOut) return sayText('kubeTimedOut', { name, n: timeoutMs / 1000 });
+  const unreadable = sayText('kubeUnreadable', { name });
   if (result.exitCode !== 0 || result.truncated) return unreadable;
   let config;
   try {
@@ -404,20 +408,20 @@ export function secretFiles(dir, { env, runner } = {}) {
   }) {
     const file = path.join(folder, fileName(target, key));
     const content = typeof value === 'string' ? contentOf(key, value) : '\n';
-    if (content === '\n') return { error: `${name} is empty` };
-    if (closed) return { error: `${name}: not written, since the run is ending` };
+    if (content === '\n') return { error: sayText('whyEmpty', { what: name, more: '' }) };
+    if (closed) return { error: sayText('privateStopping', { name }) };
     if (key.endsWith('identityFile') && SSH_EXPANDS.test(folder)) {
-      return { error: `${name}: the path of the folder for private files holds % or \${, which ssh reads as special; set KSPROXY_STATE_DIR to another folder` };
+      return { error: sayText('privateSshFolder', { name, open: BRACES.open }) };
     }
     const draft = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     made.set(file, name);
     try {
-      if (!ownFolder(folder)) return { error: `${name}: the folder for private files is not a folder of this user` };
+      if (!ownFolder(folder)) return { error: sayText('privateFolder', { name }) };
       createFile(draft, content);
       made.set(path.join(fs.realpathSync(folder), path.basename(file)), name);
     } catch (err) {
       removeQuietly(draft);
-      return { error: `${name}: the private file cannot be written (${err.code})` };
+      return { error: sayText('privateNotWritten', { name, code: err.code }) };
     }
     latest.set(file, draft);
     return { draft, file };
@@ -426,13 +430,13 @@ export function secretFiles(dir, { env, runner } = {}) {
   function keep({ draft, file }, name, signal) {
     if (signal?.aborted || latest.get(file) !== draft) {
       removeQuietly(draft);
-      return { error: `${name}: not written, since it was stopped, removed or written again meanwhile` };
+      return { error: sayText('privateOvertaken', { name }) };
     }
     try {
       fs.renameSync(draft, file);
     } catch (err) {
       removeQuietly(draft);
-      return { error: `${name}: the private file cannot be written (${err.code})` };
+      return { error: sayText('privateNotWritten', { name, code: err.code }) };
     }
     return { path: file };
   }
@@ -517,7 +521,7 @@ export async function fetchPrivate(files, {
   target, key, value, lookup, signal,
 }) {
   if (!isSecretRef(value)) return { path: value };
-  if (files === undefined || lookup === undefined) return { error: `${labelOf(value)} was not looked up for this connection` };
+  if (files === undefined || lookup === undefined) return { error: sayText('privateNotLookedUp', { name: labelOf(value) }) };
   const got = await lookup(value);
   if (got.error !== undefined) return { error: got.error };
   if (signal?.aborted) return { error: 'stopped' };

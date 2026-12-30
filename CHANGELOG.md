@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Reasons of a secret that could not be had are reworded;** what the agent receives, exit codes, streams and every JSON field and code are not.
+  - `timed out after 120 seconds` (30 for kubectl) replaces `took too long`.
+  - `its output was not closed` replaces `its output did not end`, and `ksproxy is stopping` replaces `the run is ending`.
+  - `could not write the private file` and `could not read the file` replace `the private file cannot be written` and `the file could not be read`.
+  - In the line that says how to replace a secret, `;` stands before the fix.
+
 - **Errors and warnings of rules are reworded;** what a refused call says, what the agent receives, exit codes, streams and every JSON field and code are not. The log message of a `target_warn` entry holds the new words.
   - A block rule `refuses`: `blocks` and `is blocked` are gone from the warnings and errors of rules.
   - `never allows anything` replaces `never opens anything` for a mongodb ending.

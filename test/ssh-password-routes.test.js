@@ -165,7 +165,7 @@ test('refusedByServer, notNeeded and wayOutOf', () => {
   assert.equal(refusedByServer('ssh exited with code 255', NAME), false);
   assert.equal(refusedByServer('the question of ssh was not answered', NAME), false);
   assert.equal(notNeeded(NAME), `${NAME} was not needed: ssh logged in without it`);
-  assert.equal(wayOutOf(NAME, 'typed'), `to replace ${NAME}, run: ksproxy secrets set ${NAME}`);
+  assert.equal(wayOutOf(NAME, 'typed'), `to replace ${NAME}, run ksproxy secrets set ${NAME}`);
 });
 
 // An askpass of the run whose login is counted, and whose memory is loginMemory.
@@ -325,13 +325,13 @@ test('sharedMasters: through the fake ssh, a right value is remembered at the be
       lookup: async () => ({ value, from: 'env' }), say: (line) => said.push(`again ${line}`), name: 'the tunnel of a',
     });
     assert.equal(again.gaveSecret, NAME);
-    assert.deepEqual(said, [`again ${NAME} came from the variable ${NAME}: change it and start again`]);
+    assert.deepEqual(said, [`again ${NAME} came from the variable ${NAME}; change it and start again`]);
     assert.deepEqual(remembered, [NAME]);
     // At the begin, a refused value says its way out through passwords.
     const other = sharedMasters(env, passwords);
     const refusedOpen = await other.open('bastion2', { ...route, host: 'bastion2' });
     assert.equal(refusedOpen.gaveSecret, NAME);
-    assert.equal(said.at(-1), `to replace ${NAME}, run: ksproxy secrets set ${NAME}`);
+    assert.equal(said.at(-1), `to replace ${NAME}, run ksproxy secrets set ${NAME}`);
     await other.closeAll();
   } finally {
     await masters.closeAll();
@@ -411,7 +411,7 @@ test('clusterForwards: the own tunnel of a cluster gets the login, a value that 
     },
   });
   assert.equal((await refusedOne.forwards.open('reports')).ok, false);
-  assert.deepEqual(refusedOne.said, [`${NAME} came from its command in "secrets": change what the command gives and start again`]);
+  assert.deepEqual(refusedOne.said, [`${NAME} came from its command in "secrets"; change what the command gives and start again`]);
   const unused = forwardsWith({
     result: {
       ok: true, handle: { socket: 's' }, problem: null, unusedSecrets: [NAME],

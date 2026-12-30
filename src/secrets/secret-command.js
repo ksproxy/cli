@@ -1,4 +1,5 @@
 import { run } from '../server/exec.js';
+import { sayText } from '../texts/say.js';
 
 // A credential command that the owner names in the inventory's secrets: its time limit and the most bytes its value
 // may have.
@@ -6,7 +7,7 @@ export const SECRET_COMMAND_MS = 120000;
 export const SECRET_MAX_BYTES = 65536;
 
 // What a value that cannot be used holds, as a text says it after its source: the command printed ..., the file holds ...
-export const UNUSABLE_VALUE = 'more than 64 KiB, a NUL character or text that is not UTF-8';
+export const UNUSABLE_VALUE = sayText('whyUnusable');
 
 // The value in the bytes of a source: one line end, LF or CR LF, at the very end is taken off, and the rest is kept, a
 // byte order mark too. Gives { value }, a text of 1 byte to 64 KiB, or { empty: true }, or { unusable: true } for more
@@ -43,17 +44,17 @@ export async function runSecretCommand(name, command, {
   const result = await runner(command[0], command.slice(1), {
     env, signal, timeoutMs, ...mode, maxBytes: SECRET_MAX_BYTES + 2, stopAtLimit: true,
   });
-  const unusable = { error: `${name}: the command printed ${UNUSABLE_VALUE}` };
-  if (result.spawnError !== null) return { error: `${name}: the command failed (it could not start)` };
-  if (result.timedOut) return { error: `${name}: the command took too long` };
+  const unusable = { error: sayText('commandPrinted', { name, unusable: UNUSABLE_VALUE }) };
+  if (result.spawnError !== null) return { error: sayText('commandNotStarted', { name }) };
+  if (result.timedOut) return { error: sayText('commandTimedOut', { name, n: timeoutMs / 1000 }) };
   // run itself kills a command that prints past the limit, so its signal then is not the command's failure.
   if (result.truncated) return unusable;
-  if (result.signal !== null) return { error: `${name}: the command failed (signal ${result.signal})` };
-  if (result.exitCode !== 0) return { error: `${name}: the command failed (exit code ${result.exitCode})` };
+  if (result.signal !== null) return { error: sayText('commandSignal', { name, signal: result.signal }) };
+  if (result.exitCode !== 0) return { error: sayText('commandExit', { name, code: result.exitCode }) };
   // A child of the command still held standard output when run closed it: what was read may be only a part.
-  if (result.cutOff) return { error: `${name}: the command failed (its output did not end)` };
+  if (result.cutOff) return { error: sayText('commandCutOff', { name }) };
   const got = valueOf(result.stdoutBuffer);
   if (got.unusable) return unusable;
-  if (got.empty) return { error: `${name}: the command printed nothing` };
+  if (got.empty) return { error: sayText('commandNothing', { name }) };
   return got;
 }

@@ -619,10 +619,10 @@ test('a key that is needed and not given is said as needed', () => {
 });
 
 test('the way out of a refused password is one that can be typed, for every source', () => {
-  assert.equal(wayOutOf('secret P', 'store'), 'to replace P, run: ksproxy secrets set P');
-  assert.equal(wayOutOf('env P', 'env'), 'P came from the variable P: change it and start again');
-  assert.equal(wayOutOf('file #1', 'file'), 'the password came from its file in "credentials": change the file and start again');
-  assert.equal(wayOutOf('bash #2', 'bash'), 'the password came from its bash source in "credentials": change what it gives and start again');
+  assert.equal(wayOutOf('secret P', 'store'), 'to replace P, run ksproxy secrets set P');
+  assert.equal(wayOutOf('env P', 'env'), 'P came from the variable P; change it and start again');
+  assert.equal(wayOutOf('file #1', 'file'), 'the password came from its file in "credentials"; change the file and start again');
+  assert.equal(wayOutOf('bash #2', 'bash'), 'the password came from its bash source in "credentials"; change what it gives and start again');
 });
 
 test('lines are hidden also without their indent, and fast when there are thousands', () => {

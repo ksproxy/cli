@@ -242,6 +242,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `VALUE_TEXTS`, `BRACES` | `src/texts/values.js` | the refusals of a wrong value in an entry or a field of an inventory; `BRACES` holds the two braces that such a text shows |
 | `RULE_TEXTS` | `src/texts/rules.js` | the errors and warnings of the rules of an inventory |
+| `SECRET_TEXTS` | `src/texts/secrets.js` | why a secret could not be had, and how to replace one that a server refused |
 | `INVENTORY_TEXTS`, `INVENTORY_FIXED` | `src/texts/inventory.js` | the errors of an inventory file as a whole: it cannot be read, its JSON or shape is wrong, others can change it, a port of another project, its CA files, and the frame of a kind of its own; `INVENTORY_FIXED` holds the commands that fix who can change a file |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
@@ -250,7 +251,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the reasons of a secret source and of the store. Of the rules of an inventory, these stay where they are made:
+Not there yet: the words of each kind, its check in `ksproxy doctor` too, the texts of an ssh login and of the login of an MCP server among them; the errors of a mistake of the code itself in `src/secrets/`. Of the rules of an inventory, these stay where they are made:
 
 - The reasons that a refused call gets too, which a warning or an error of a rule quotes: that a word needs `init` on a target with jumps, what the reader of a command or of a statement says, what the reader of a request says, what the gate of kubernetes says, what `cqlsh` commands are refused for, and that ksproxy sets an option of kafka.
 - The warning of a kubernetes rule that holds a guarded word which no command names.

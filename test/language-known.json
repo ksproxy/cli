@@ -138,8 +138,6 @@
 {"file":"src/rules/review.js","text":"reviewer unreachable"},
 {"file":"src/rules/review.js","text":"model only ${}"},
 {"file":"src/rules/review.js","text":"model refused"},
-{"file":"src/secrets/secret-command.js","text":"${}: the command failed (its output did not end)"},
-{"file":"src/secrets/secret-file.js","text":"${}: not written, since the run is ending"},
 {"file":"src/server/broker.js","text":"the session did not answer in time"},
 {"file":"src/server/tools.js","text":"the rest was left out"},
 {"file":"src/server/tools.js","text":"the stream did not end on its own, so its end was left out"},

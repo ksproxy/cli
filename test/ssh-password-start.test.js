@@ -174,7 +174,7 @@ test('start: a wrong typed password skips the target with a way out, and is not 
   assert.equal(await run.done, 1);
   const text = run.proc.stderr.text;
   assert.match(text, new RegExp(`ssh exited with code 255 after it got ${NAME}; if the server refused it, replace it`));
-  assert.ok(text.indexOf(`to replace ${NAME}, run: ksproxy secrets set ${NAME}`) !== -1);
+  assert.ok(text.indexOf(`to replace ${NAME}, run ksproxy secrets set ${NAME}`) !== -1);
   assert.ok(text.indexOf('ksproxy secrets set') < text.indexOf(SKIP), 'the way out comes before SKIPPED');
   assert.deepEqual(vault.written, []);
   assertNoValue(w, run);
@@ -184,7 +184,7 @@ test('start: a wrong password from the variable says to change the variable', as
   const w = await world([entry()], { value: WRONG });
   const run = launch(w, { all: true });
   assert.equal(await run.done, 1);
-  assert.match(run.proc.stderr.text, new RegExp(`${NAME} came from the variable ${NAME}: change it and start again`));
+  assert.match(run.proc.stderr.text, new RegExp(`${NAME} came from the variable ${NAME}; change it and start again`));
   assertNoValue(w, run);
 });
 
@@ -452,9 +452,9 @@ test('doctor: ssh older than 8.4 fails the target with the reason', async () => 
 // The functions of the helper of start, on their own.
 
 test('wayOutOf: one line by where the value came from, never a value', () => {
-  assert.equal(wayOutOf(NAME, 'env'), `${NAME} came from the variable ${NAME}: change it and start again`);
-  assert.equal(wayOutOf(NAME, 'command'), `${NAME} came from its command in "secrets": change what the command gives and start again`);
-  for (const from of ['store', 'typed', undefined]) assert.equal(wayOutOf(NAME, from), `to replace ${NAME}, run: ksproxy secrets set ${NAME}`);
+  assert.equal(wayOutOf(NAME, 'env'), `${NAME} came from the variable ${NAME}; change it and start again`);
+  assert.equal(wayOutOf(NAME, 'command'), `${NAME} came from its command in "secrets"; change what the command gives and start again`);
+  for (const from of ['store', 'typed', undefined]) assert.equal(wayOutOf(NAME, from), `to replace ${NAME}, run ksproxy secrets set ${NAME}`);
 });
 
 test('readSecrets passes on where each value came from', async () => {
@@ -551,7 +551,7 @@ test('openTarget: a reconnect is never skipped by the memory of the logins; a lo
     ...base, context: context({ askpass: { memory }, reconnect: true }), open,
   });
   assert.equal(reconnect.skipped, 'ssh exited with code 255 after it got WEB1_PASSWORD');
-  assert.deepEqual(said, [`to replace ${NAME}, run: ksproxy secrets set ${NAME}`]);
+  assert.deepEqual(said, [`to replace ${NAME}, run ksproxy secrets set ${NAME}`]);
 });
 
 test('openTarget: at a reconnect an ssh older than 8.4 still skips the target before any lookup', async () => {

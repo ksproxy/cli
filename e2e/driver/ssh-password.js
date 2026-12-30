@@ -52,7 +52,7 @@ export const PROJECT_INVENTORY = {
 // What start says for a login that got a value and failed (src/kinds/ssh/login-texts.js), and the line that follows with
 // the way out; the value came from the variable of start.
 const FAILED = `ssh exited with code 255 after it got ${WRONG}; if the server refused it, replace it`;
-const WAY_OUT = `${WRONG} came from the variable ${WRONG}: change it and start again`;
+const WAY_OUT = `${WRONG} came from the variable ${WRONG}; change it and start again`;
 
 // Runs start --project in the background, as the owner of a server with a password who made a mistake: env holds
 // WEB1_WRONG_PASSWORD, a value that no server has. Gives the terminal text, for the leak check.
