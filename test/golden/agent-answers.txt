@@ -4531,7 +4531,7 @@ no rule allows "jira_get" without the pinned arguments it does not declare (proj
 -- {"jsonrpc":"2.0","id":{},"method":"ping"}
 {"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}
 -- {"jsonrpc":"2.0","id":1,"method":"initialize"}
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ksproxy","version":"0.33.1"},"instructions":"Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened. Call list_targets first. Every call is checked against a per-target allowlist and logged. If no session is running, ask the user to run \"ksproxy start\"."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"ksproxy","version":"0.33.2"},"instructions":"Run commands on the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened. Call list_targets first. Every call is checked against a per-target allowlist and logged. If no session is running, ask the user to run \"ksproxy start\"."}}
 -- {"jsonrpc":"2.0","id":1,"method":"nope"}
 {"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found: nope"}}
 -- {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}

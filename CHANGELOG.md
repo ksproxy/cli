@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-30
+
 ### Changed
 
 - **Refusals, run-time messages and what the agent reads are reworded;** exit codes, streams, status words, every JSON field and code, MCP tool and argument names and the lines that scripts wait for are not. Sentences in the answers to the agent, in the agent guide, in tool descriptions, in messages and in the `short` and `reason` fields of the log hold the new words.
@@ -816,6 +818,7 @@ First release.
 - `ksproxy init`, `ksproxy status` and `ksproxy check <ssh|kube|local> <name> <command...>` to create an inventory, inspect the session, and test a rule without opening anything.
 - No npm dependencies. Requires Node.js 24 or later, on macOS or Linux.
 
+[0.33.2]: https://github.com/ksproxy/cli/releases/tag/v0.33.2
 [0.33.1]: https://github.com/ksproxy/cli/releases/tag/v0.33.1
 [0.33.0]: https://github.com/ksproxy/cli/releases/tag/v0.33.0
 [0.32.0]: https://github.com/ksproxy/cli/releases/tag/v0.32.0
