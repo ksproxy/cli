@@ -53,7 +53,7 @@ export const ALLOWED = Object.freeze([
     pattern: new RegExp([
       'at the (very )?end\\b', 'at its ends\\b', '(starts or )?ends? with (?=a space|a slash|APPLY\\b|["\'`])',
       'ends? in (?=[`"\'+]|CRLF\\b)', 'path [\\w ]*that ends in\\b',
-      'end of (the |a |each )?(input|batch|line|stream)\\b', 'ends the name\\b', 'its end is cut\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
+      'end of (the |a |each )?(input|batch|line|stream)\\b', 'ends the name\\b', 'its end is not shown\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
     ].map((one) => `\\b${one}`).join('|'), 'g'),
     reason: '"end" as a place in a text, a line, a path or a stream, which closes and stops nothing',
   },

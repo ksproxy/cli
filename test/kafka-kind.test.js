@@ -731,8 +731,8 @@ test('a session with kafka targets: the exact call, every fixed refusal before a
   assert.equal(lines(world.startsLog).length, ran + 1);
 
   assert.equal((await ask('kafka-prod', ['topics'])).text, 'invalid arguments: command must be a string');
-  assert.equal((await ask('nope', 'topics --list')).text, 'unknown kafka target: "nope"; open targets: kafka-prod, kafka-w, part');
-  assert.equal((await ask('gone', 'topics --list')).text, 'unknown kafka target: "gone"; open targets: kafka-prod, kafka-w, part');
+  assert.equal((await ask('nope', 'topics --list')).text, 'unknown kafka target: "nope"; targets that are open: kafka-prod, kafka-w, part');
+  assert.equal((await ask('gone', 'topics --list')).text, 'unknown kafka target: "gone"; targets that are open: kafka-prod, kafka-w, part');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets.filter((t) => t.kind === 'kafka');
   assert.deepEqual(recorded.map((t) => t.name), ['kafka-prod', 'kafka-w', 'part']);

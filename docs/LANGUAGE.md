@@ -312,7 +312,7 @@ Also the `denied` count in the summary of a session.
 
 | Allowed | When |
 |---|---|
-| `at the end`, `ends with a space`, `end of input`, `end of each stream`, `ends the name at`, `its end is cut`, `line end` and their like | they name a place in a text, a line, a path, a name or a stream |
+| `at the end`, `ends with a space`, `end of input`, `end of each stream`, `ends the name at`, `its end is not shown`, `line end` and their like | they name a place in a text, a line, a path, a name or a stream |
 | `takes no ending`, `an ending is written`, `ending +key`, `ending of a rule` and their like | the part of a rule after its words |
 | `kind: Config`, the `"config"` command, `auth-provider.config` | a word or a path of kubectl, as written |
 | `no client configuration`, `cluster settings`, `global settings`, `a configuration or a property` and their like | what a client, a cluster or a database keeps as its own, and what a Kafka option names |

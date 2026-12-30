@@ -14,7 +14,7 @@ const TOKEN = 'pw-Zq9X7kLm4R2tV8nB-unmistakable';
 // The cut lines of a brokered stream: one that shows its first bytes up to the visible limit, and one that did not end
 // on its own and lost its end (the last 1 KiB here, back to a newline).
 const AT_LIMIT = (name = 'stdout') => `[${name} cut at 256 KiB: the rest is not shown]`;
-const END_LEFT_OUT = (name = 'stdout') => `[${name} cut: the stream did not stop on its own, so its end is cut too]`;
+const END_LEFT_OUT = (name = 'stdout') => `[${name} cut: the stream did not stop on its own, so its end is not shown]`;
 
 const root = fs.realpathSync(tempDir('ks-core-', os.tmpdir()));
 fs.mkdirSync(path.join(root, 'st', 'logs'), { recursive: true, mode: 0o700 });
@@ -372,7 +372,7 @@ test('the command engine: a secret at the limit of perform or at the visible lim
   const shifted = await ask();
   assertNoPiece(shifted.text);
   // Hidden, the stream is far shorter than the visible limit and has no newline: nothing of it is shown.
-  assert.match(shifted.text, /^exit code: (?:null|0)\n\[stdout cut: the stream did not stop on its own, so its end is cut too\]$/);
+  assert.match(shifted.text, /^exit code: (?:null|0)\n\[stdout cut: the stream did not stop on its own, so its end is not shown\]$/);
 });
 
 test('the command engine: a path that a child of the client was writing when the grace period ended is never shown in part', async () => {

@@ -2803,16 +2803,16 @@ input: "CONFIG GET requirepass"
   reason: CONFIG GET requirepass is refused here: a pattern or a name that holds pass, auth or masteruser can return credentials, and no rule of this target names it
   short: config pattern or credential refused
 input: "CONFIG"
-  reason: CONFIG without a subcommand is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand, and no rule of this target names it
+  reason: CONFIG without a subcommand is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough, and no rule of this target names it
   short: subcommand refused
 input: "CONFIG SET a b"
-  reason: CONFIG SET is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand, and no rule of this target names it
+  reason: CONFIG SET is refused here: of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough, and no rule of this target names it
   short: subcommand refused
 input: "CLIENT KILL x"
-  reason: CLIENT KILL is refused here: of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand, and no rule of this target names it
+  reason: CLIENT KILL is refused here: of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand; any rule that matches one of them is enough, and no rule of this target names it
   short: subcommand refused
 input: "ACL SETUSER x"
-  reason: ACL SETUSER is refused here: of ACL only ACL WHOAMI needs no rule that names the subcommand, and no rule of this target names it
+  reason: ACL SETUSER is refused here: of ACL only ACL WHOAMI needs no rule that names the subcommand; any rule that matches ACL WHOAMI is enough, and no rule of this target names it
   short: subcommand refused
 input: "XREAD BLOCK 0 STREAMS s 0"
   reason: XREAD with BLOCK is refused here: it waits for data or never returns, and no rule of this target names it
@@ -2821,7 +2821,7 @@ input: "XREADGROUP GROUP g c BLOCK 0 STREAMS s >"
   reason: XREADGROUP with BLOCK is refused here: it waits for data or never returns, and no rule of this target names it
   short: blocking command
 input: "CLUSTER RESET"
-  reason: CLUSTER RESET is refused here: of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand, and no rule of this target names it
+  reason: CLUSTER RESET is refused here: of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand; any rule that matches one of them is enough, and no rule of this target names it
   short: subcommand refused
 input: "SCRIPT LOAD x"
   reason: SCRIPT is refused here: it runs code on the server, and no rule of this target names it
@@ -4045,11 +4045,11 @@ invalid arguments: timeout_seconds must be an integer from 1 to 600
 -- a call that cannot be logged (error)
 internal error: no
 -- unknown target (error)
-unknown local target: "nope"; open targets: infra
+unknown local target: "nope"; targets that are open: infra
 -- unknown target, none open (error)
-unknown cluster: "lab"; open targets: none
+unknown cluster: "lab"; targets that are open: none
 -- not exposed (error)
-unknown local target: "infra"; open targets: none
+unknown local target: "infra"; targets that are open: none
 -- connecting (error)
 REFUSED (ssh web1): this target is being connected again by the user; try again in a moment
 -- a brokered call, no call socket (error)
@@ -4190,7 +4190,7 @@ REFUSED (redis t1): the call failed inside the session
 timed out after 1 second
 -- timed out with output (error)
 timed out after 5 seconds
-[stdout cut: the stream did not stop on its own, so its end is cut too]
+[stdout cut: the stream did not stop on its own, so its end is not shown]
 narrow it: SCAN with COUNT, or a narrower key pattern
 -- stderr and exit code 1 (error)
 exit code: 1
@@ -4328,11 +4328,11 @@ narrow it: SCAN with COUNT, or a narrower key pattern
 <"z" x 44>
 -- stopped: the end is left out
 exit code: 0
-[stdout cut: the stream did not stop on its own, so its end is cut too]
+[stdout cut: the stream did not stop on its own, so its end is not shown]
 narrow it: SCAN with COUNT, or a narrower key pattern
 -- stopped with nothing
 exit code: 0
-[stdout cut: the stream did not stop on its own, so its end is cut too]
+[stdout cut: the stream did not stop on its own, so its end is not shown]
 narrow it: SCAN with COUNT, or a narrower key pattern
 -- cut again to fit the answer
 exit code: 0
@@ -4365,7 +4365,7 @@ content-type: (none)
 the server answered with a redirect, which is not followed
 -- cut off (error)
 exit code: 1
-[stdout cut: the stream did not stop on its own, so its end is cut too]
+[stdout cut: the stream did not stop on its own, so its end is not shown]
 narrow it: the API's own paging and filters (size, from, filter_path)
 --- stderr ---
 the answer was cut off
@@ -4457,7 +4457,7 @@ exit code: 1
 the answer could not be read: the answer is nested deeper than 32 levels
 -- reply "$999999999\r\n" (error)
 exit code: 1
-[stdout cut: the stream did not stop on its own, so its end is cut too]
+[stdout cut: the stream did not stop on its own, so its end is not shown]
 narrow it: SCAN with COUNT, or a narrower key pattern
 --- stderr ---
 the answer is larger than the output limit and was cut off
@@ -5334,7 +5334,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.
 - On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.
 - On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.
-- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
+- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is not shown`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
 - Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.
   - `ssh_exec`, `local_exec`: tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first
   - `kubectl`: logs --tail=200 or --since=10m, -l to select, -o name
@@ -5351,7 +5351,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Do not read or change anything in this folder, the ksproxy state folder or the ksproxy configuration folder.
 - Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that chooses another cluster.
 - Command output is returned to you as written. Do not print credentials you happen to find.
-- If no rule allows a command you need, say so and ask the user; do not look for a way around the list.
+- If a command you need is refused, say so and ask the user; do not look for a way around the list.
 
 
 ======== AGENT.md: a project, one target with a larger output limit ========
@@ -5383,7 +5383,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.
 - On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.
 - On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.
-- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
+- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is not shown`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
 - Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.
   - `ssh_exec`: tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first
 
@@ -5393,5 +5393,5 @@ Every call is checked against the target's allowlist and written to an audit log
 - Do not read or change anything in this folder, the ksproxy state folder or the ksproxy configuration folder.
 - Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that chooses another cluster.
 - Command output is returned to you as written. Do not print credentials you happen to find.
-- If no rule allows a command you need, say so and ask the user; do not look for a way around the list.
+- If a command you need is refused, say so and ask the user; do not look for a way around the list.
 

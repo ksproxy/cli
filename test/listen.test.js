@@ -836,7 +836,7 @@ test('tools/list and tools/call through /p/shop/mcp reach shop\'s ssh and broker
     );
     assert.equal(text(await call('ops', 'ssh_exec', { server: 'web1', command: 'cat ops' })), 'exit code: 0\n--- stdout ---\nran web1 cat ops');
     const opsVault = await call('ops', 'vault_read', { target: 'v1', command: 'read a' });
-    assert.deepEqual([text(opsVault), opsVault.result.isError], ['unknown vault target: "v1"; open targets: none', true]);
+    assert.deepEqual([text(opsVault), opsVault.result.isError], ['unknown vault target: "v1"; targets that are open: none', true]);
     assert.equal((await send(port, { target: '/p/nope/mcp', headers: jsonHeaders(token), body: JSON.stringify(PING) })).status, 404);
     assert.equal((await send(port, { target: '/mcp', headers: jsonHeaders(token), body: JSON.stringify(PING) })).status, 404);
 

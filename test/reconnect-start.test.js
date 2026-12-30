@@ -1232,7 +1232,7 @@ test('the agent side: a call of ksproxy mcp to a connecting brokered target is r
   const run = beginWith(w);
   await readyAll(run, w);
   const agentCall = (name) => callTool('agn_call', { target: name, command: 'ping' }, w.env);
-  assert.match((await agentCall('a2')).text, /^unknown agn target: "a2"; open targets: /);
+  assert.match((await agentCall('a2')).text, /^unknown agn target: "a2"; targets that are open: /);
   againControl.slow.add('a1');
   const pending = reconnect(w, 'a1');
   await openWaits('a1');

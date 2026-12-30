@@ -285,7 +285,7 @@ test('3. the default start, and the calls of the default, leave every project fo
   assert.match((await callTool('command_exec', { target: 'rep', command: 'summary' }, env)).text, /"cwd":"<ksproxy>\/run\/cmd-[^"/]+"/);
   assert.deepEqual(
     await callTool('vault_read', { target: 'v1', command: 'read default' }, env),
-    { text: 'unknown vault target: "v1"; open targets: none', isError: true },
+    { text: 'unknown vault target: "v1"; targets that are open: none', isError: true },
   );
   const refused = await callTool('ssh_exec', { server: 'web1', command: 'hostname' }, env);
   assert.equal(refused.isError, true);

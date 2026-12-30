@@ -997,7 +997,7 @@ test('a session with a mongodb target: bounded calls, fixed refusals before any 
     assert.match(reply.text, new RegExp(`^REFUSED \\(mongodb ${args.target}\\): `));
   }
   assert.equal(world.client.lines().length, started, 'no refused call starts the client');
-  assert.equal((await call({ target: 'nope', command: { ping: 1 } })).text, 'unknown mongodb target: "nope"; open targets: orders, loose');
+  assert.equal((await call({ target: 'nope', command: { ping: 1 } })).text, 'unknown mongodb target: "nope"; targets that are open: orders, loose');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;
   assert.deepEqual(recorded.find((t) => t.name === 'loose'), {

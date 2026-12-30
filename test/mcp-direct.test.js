@@ -427,7 +427,7 @@ test('a name that is not in the live list is an unknown tool, as any other', asy
   assert.deepEqual(await callTool('jira__get_issue', [], env), { text: 'invalid arguments: expected an object', isError: true });
   // Routed to mcp_call, which finds no such target in this hand-written session and audits the refusal as its own.
   assert.deepEqual(await callTool('jira__get_issue', { issue_key: 'A-1' }, env), {
-    text: 'unknown MCP server: "jira"; open targets: none', isError: true,
+    text: 'unknown MCP server: "jira"; targets that are open: none', isError: true,
   });
   const [audited] = fs.readFileSync(path.join(env[STATE_KEY], 'logs', 'audit.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual([audited.tool, audited.kind, audited.target, audited.request, audited.short], [
@@ -436,7 +436,7 @@ test('a name that is not in the live list is an unknown tool, as any other', asy
   // The view of the caller reaches the routed call too.
   const view = { target: (short) => `shop/${short}`, noSession: () => 'not asked' };
   assert.deepEqual(await callTool('jira__get_issue', { issue_key: 'A-1' }, env, { view }), {
-    text: 'unknown MCP server: "shop/jira"; open targets: none', isError: true,
+    text: 'unknown MCP server: "shop/jira"; targets that are open: none', isError: true,
   });
   assert.deepEqual(await handleMessage({
     jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wiki__get_page' },

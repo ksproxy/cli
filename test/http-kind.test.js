@@ -476,7 +476,7 @@ test('a session with an http target: rules on the wire, refusals before the serv
   assert.equal(seen.at(-1).headers.authorization, undefined);
 
   assert.equal((await ask({ target: 'g1', method: 'GET', path: '/x', timeout_seconds: 0 })).text, 'invalid arguments: timeout_seconds must be an integer from 1 to 600');
-  assert.equal((await ask({ target: 'nope', method: 'GET', path: '/x' })).text, 'unknown http target: "nope"; open targets: g1, g2, g3');
+  assert.equal((await ask({ target: 'nope', method: 'GET', path: '/x' })).text, 'unknown http target: "nope"; targets that are open: g1, g2, g3');
   const direct = await askCall(path.join(world.socketDir, 'call-sock'), {
     kind: 'http', name: 'g1', input: 'GET /api/search', timeoutSeconds: 5,
   }, 10000, 'http');

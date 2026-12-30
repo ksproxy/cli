@@ -23,7 +23,7 @@ const VISIBLE = 256 * KIB;
 const READ = VISIBLE + 8 * 4096;
 const END = 16 * KIB;
 const AT_LIMIT = 'cut at 256 KiB: the rest is not shown';
-const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is cut too';
+const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is not shown';
 // The last bytes kept for the end part: 16 KiB, the margin of 8 times 4096 for what the start of the kept end cut, and
 // 4 KiB of slack.
 const RING = END + 8 * 4096 + 4096;
@@ -703,7 +703,7 @@ test('AGENT.md says how output is cut and gives the hint of each kind of the ses
     '- Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.',
     '- On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.',
     '- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.',
-    '- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.',
+    '- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is not shown`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.',
     '- Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.',
     `  - \`ssh_exec\`, \`local_exec\`: ${SHELL_HINT.slice('narrow it: '.length)}`,
     '',

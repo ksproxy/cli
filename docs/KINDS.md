@@ -131,7 +131,7 @@ A field marked required must be there. A field marked optional may be left out; 
 | `label` | yes | string | The kind column of a log line and `kind` in audit entries. The column is padded to 4 characters. Example: `kube`, `loc`. |
 | `glyph` | no | string | The icon of the kind: one sign of the font of ksproxy, taken from `ICONS` of `src/kinds/icons.js`, shown before the label in the list of targets of [`start --interactive`](START-INTERACTIVE.md#the-icons). A kind without one has a blank there. Example: `ICONS.ssh`. |
 | `word` | yes | string | `REFUSED (<word> <name>): ...`. |
-| `noun` | yes | string | `unknown <noun>: "x"; open targets: ...`. Example: `cluster`. |
+| `noun` | yes | string | `unknown <noun>: "x"; targets that are open: ...`. Example: `cluster`. |
 | `countNoun` | yes | string | The singular of what the menu hint counts: `1 cluster`, `2 clusters`. The picker adds the `s`, so it takes a noun with a plain plural. Example: `cluster`. |
 | `tool` | yes | object | The MCP tool of the kind, below. |
 | `toolBullet` | yes | string | The line for the tool in the Tools list of `AGENT.md`. It must contain `tool.name`. |

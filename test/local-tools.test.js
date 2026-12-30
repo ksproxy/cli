@@ -271,9 +271,9 @@ test('a working folder that is gone makes the program fail to start, and the sta
 test('unknown target, the name of another kind, and bad arguments', async () => {
   const unknown = await callTool('local_exec', { target: 'nope', command: 'ls' }, env);
   assert.equal(unknown.isError, true);
-  assert.equal(unknown.text, 'unknown local target: "nope"; open targets: infra');
+  assert.equal(unknown.text, 'unknown local target: "nope"; targets that are open: infra');
   const wrongKind = await callTool('local_exec', { target: 'web1', command: 'ls' }, env);
-  assert.equal(wrongKind.text, 'unknown local target: "web1"; open targets: infra');
+  assert.equal(wrongKind.text, 'unknown local target: "web1"; targets that are open: infra');
   const ssh = await callTool('ssh_exec', { server: 'infra', command: 'uptime' }, env);
   assert.ok(ssh.text.startsWith('unknown ssh server: "infra"'), ssh.text);
 

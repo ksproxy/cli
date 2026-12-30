@@ -292,10 +292,10 @@ test('every fixed refusal, in upper, lower and mixed case, is refused before any
     for (const name of names) check(`${name} x`, short, closedText(name, REASONS[short]));
   }
   const only = {
-    CONFIG: 'of CONFIG only CONFIG GET needs no rule that names the subcommand',
-    ACL: 'of ACL only ACL WHOAMI needs no rule that names the subcommand',
-    CLIENT: 'of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand',
-    CLUSTER: 'of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand',
+    CONFIG: 'of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough',
+    ACL: 'of ACL only ACL WHOAMI needs no rule that names the subcommand; any rule that matches ACL WHOAMI is enough',
+    CLIENT: 'of CLIENT only CLIENT INFO, CLIENT ID and CLIENT GETNAME need no rule that names the subcommand; any rule that matches one of them is enough',
+    CLUSTER: 'of CLUSTER only CLUSTER INFO, CLUSTER NODES, CLUSTER SLOTS, CLUSTER SHARDS and CLUSTER MYID need no rule that names the subcommand; any rule that matches one of them is enough',
   };
   for (const command of SUBCOMMAND_REFUSED) {
     const [name, sub] = command.split(' ');
@@ -437,7 +437,7 @@ test('ksproxy check redis judges the words as the tool would', async () => {
   assert.deepEqual(await check('cache', 'flushall'), { code: 1, stdout: `DENIED: ${closedText('FLUSHALL', 'it changes the whole server or all of its data')}\n`, stderr: '' });
   assert.equal((await check('cache', 'DEL', 'x')).stdout, 'DENIED: not on the allowlist for this target. Allowed: GET *; KEYS \\*\n');
   assert.equal((await check('rev', 'DEL', 'x')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
-  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `DENIED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET needs no rule that names the subcommand')}\n`);
+  assert.equal((await check('rev', 'CONFIG', 'SET', 'x', '1')).stdout, `DENIED: ${closedText('CONFIG SET', 'of CONFIG only CONFIG GET needs no rule that names the subcommand; any rule that matches CONFIG GET is enough')}\n`);
   assert.equal(reviewer.asked.length, 0);
 });
 
@@ -524,7 +524,7 @@ test('a session with redis targets: rules on the wire, refusals before the serve
   assert.deepEqual(await ask('echoer', 'GET k'), { text: 'exit code: 1\n--- stderr ---\nthe server did not accept the credentials', isError: true });
   assert.deepEqual(echoer.commands.at(-1), ['AUTH', PASSWORD]);
   assert.deepEqual(await ask('slow', 'GET k', { timeout_seconds: 1 }), { text: 'timed out after 1 second', isError: true });
-  assert.equal((await ask('nope', 'GET k')).text, 'unknown redis target: "nope"; open targets: cache, wide, secure, echoer, slow');
+  assert.equal((await ask('nope', 'GET k')).text, 'unknown redis target: "nope"; targets that are open: cache, wide, secure, echoer, slow');
   assert.equal((await ask('cache', ['GET', 'k'])).text, 'invalid arguments: command must be a string');
   await waitFor(() => /rds +nope +DENIED/.test(run.proc.stdout.text), 10000, 'the live lines');
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;

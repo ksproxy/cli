@@ -425,7 +425,7 @@ session pid 4321, started 2026-12-05T10:00:00.000Z
 <summary>The tool list and a skipped target</summary>
 
 - **`mcp-tools.json`.** The tools of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL` come from this file. When `start` writes it again with a different list, `ksproxy mcp` tells the agent with a `list_changed` notice and the agent asks for the list again. That notice is sent by `ksproxy mcp` over standard input and output only: the listener of `ksproxy expose` never sends it.
-- **A target that was skipped at the start** has no record in `session.json` until it is open, so for the agent it is an unknown target (`unknown ...: "NAME"; open targets: ...`) until its reconnect ends. `ksproxy status` shows it as `skipped`.
+- **A target that was skipped at the start** has no record in `session.json` until it is open, so for the agent it is an unknown target (`unknown ...: "NAME"; targets that are open: ...`) until its reconnect ends. `ksproxy status` shows it as `skipped`.
 
 </details>
 

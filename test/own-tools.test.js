@@ -74,7 +74,7 @@ test('a call of an own kind goes to the session that runs it, and is logged with
   assert.deepEqual(await call(w.env), { text: 'REFUSED (shop shop-eu): the session did not answer', isError: true });
   const [entry] = w.log();
   assert.deepEqual([entry.tool, entry.kind, entry.target, entry.command, entry.short], ['shop_exec', 'shop', 'shop-eu', 'orders list', 'session did not answer']);
-  assert.deepEqual(await call(w.env, { target: 'x', command: 'a' }), { text: 'unknown shop target: "x"; open targets: shop-eu', isError: true });
+  assert.deepEqual(await call(w.env, { target: 'x', command: 'a' }), { text: 'unknown shop target: "x"; targets that are open: shop-eu', isError: true });
   assert.deepEqual(await call(w.env, { target: 'shop-eu' }), { text: 'invalid arguments: command must be a string', isError: true });
   assert.deepEqual(await call(w.env, []), { text: 'invalid arguments: expected an object', isError: true });
 });

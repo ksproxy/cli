@@ -83,10 +83,10 @@ test('the web page counts a block refusal under its rule, by the block[N] of the
 test('the agent guide quotes the cut lines that the tools write', () => {
   const text = agentMdText({ targets: [] });
   assert.ok(text.includes(`KiB: ${sayText('rsnRestNotShown')}\``));
-  assert.ok(sayText('rsnEndCut').endsWith('its end is cut too'));
-  assert.ok(text.includes('The line then says `its end is cut too`. Make such a call stop on its own'));
+  assert.ok(sayText('rsnEndCut').endsWith('its end is not shown'));
+  assert.ok(text.includes('The line then says `its end is not shown`. Make such a call stop on its own'));
   assert.ok(text.includes('never a flag that chooses another cluster'));
-  assert.ok(text.includes('If no rule allows a command you need, say so and ask the user;'));
+  assert.ok(text.includes('If a command you need is refused, say so and ask the user;'));
 });
 
 const EXPECTED = {
@@ -207,10 +207,10 @@ const EXPECTED = {
   rsnNotWritten: 'could not write "{file}": {why}',
   rsnNoSession: 'no session is running; ask the user to run "{command}" in a terminal',
   rsnRestNotShown: 'the rest is not shown',
-  rsnEndCut: 'the stream did not stop on its own, so its end is cut too',
+  rsnEndCut: 'the stream did not stop on its own, so its end is not shown',
   rsnTimedOut: 'timed out after {n} {n|second|seconds}',
   rsnBytesOf: '{shown} {shown|byte|bytes} of {total} {total|byte|bytes}',
-  rsnUnknownTarget: 'unknown {label}: "{name}"; open targets: {list}',
+  rsnUnknownTarget: 'unknown {label}: "{name}"; targets that are open: {list}',
   rsnReconnecting: 'this target is being connected again by the user; try again in a moment',
   rsnForwardIdle: '{section}.{kind} "{name}": no target uses it and it has no "localPort", so it does nothing',
   rsnLocalFolder: 'this target\'s folder is refused; ask the user to run "{command} local {name}"',

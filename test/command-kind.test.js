@@ -468,7 +468,7 @@ test('a session with a command target: the exact call, refusals before any run, 
     assert.match(reply.text, /^REFUSED \(command rep\): /);
   }
   assert.equal((await ask({ target: 'rep', command: ['usage'] })).text, 'invalid arguments: command must be a string');
-  assert.equal((await ask({ target: 'nope', command: 'summary' })).text, 'unknown command target: "nope"; open targets: rep');
+  assert.equal((await ask({ target: 'nope', command: 'summary' })).text, 'unknown command target: "nope"; targets that are open: rep');
 
   const recorded = JSON.parse(fs.readFileSync(path.join(world.sessionDir, 'session.json'), 'utf8')).targets;
   assert.deepEqual(recorded.find((t) => t.kind === 'command'), {

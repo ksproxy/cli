@@ -330,5 +330,5 @@ test('list_targets of ksproxy mcp never shows a skipped target', { timeout: 2000
   const w = await world({ targets: [local(folder)], selected: [{ kind: 'mcp', name: 'cloudflare' }, { kind: 'local', name: 'tools' }] });
   const listed = JSON.parse((await callTool('list_targets', {}, w.env)).text).targets;
   assert.deepEqual(listed.map((t) => t.name), ['tools']);
-  assert.equal((await callTool('mcp_call', { target: 'cloudflare', request: { tool: 'get_zone' } }, w.env)).text, 'unknown MCP server: "cloudflare"; open targets: none');
+  assert.equal((await callTool('mcp_call', { target: 'cloudflare', request: { tool: 'get_zone' } }, w.env)).text, 'unknown MCP server: "cloudflare"; targets that are open: none');
 });

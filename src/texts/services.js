@@ -82,7 +82,8 @@ export const SERVICE_TEXTS = Object.freeze({
   svcRedisRawCopy: 'the server sends back a raw copy of its data, not an answer',
   svcRedisNever: '{what} is refused on every redis target, whatever the rules say: ksproxy reads one answer to each command, and {why}',
   svcRedisClosed: '{what} is refused here: {why}, and no rule of this target names it',
-  svcRedisSubcommands: 'of {name} only {list} {n|needs|need} no rule that names the subcommand',
+  svcRedisSubcommand: 'of {name} only {only} needs no rule that names the subcommand; any rule that matches {only} is enough',
+  svcRedisSubcommands: 'of {name} only {list} need no rule that names the subcommand; any rule that matches one of them is enough',
   svcSubcommandRefused: 'subcommand refused',
   // ssh.
   svcSshWord: 'a word must not start with "=" or contain "==" or ":=" on a target with {with}',

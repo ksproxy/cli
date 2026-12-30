@@ -16,7 +16,7 @@ const KIB = 1024;
 const VISIBLE = 256 * KIB;
 const READ = VISIBLE + 8 * 4096;
 const AT_LIMIT = '[stdout cut at 256 KiB: the rest is not shown]';
-const END_LEFT_OUT = '[stdout cut: the stream did not stop on its own, so its end is cut too]';
+const END_LEFT_OUT = '[stdout cut: the stream did not stop on its own, so its end is not shown]';
 const SECRET = 'pw-Hq7L2xVm9Kd4Rs8T';
 
 const root = fs.realpathSync(tempDir('ks-leak-', os.tmpdir()));
@@ -376,7 +376,7 @@ test('halving an answer keeps the line of a cut stream and adds how much it show
   const ctl = '\u0001';
   assert.equal(partsOf(await ask(ended(ctl.repeat(VISIBLE + 5)))).head[1], '[stdout cut at 256 KiB: the rest is not shown; showing 128 KiB]');
   const short = await ask(timedOut(`${ctl.repeat(200 * KIB)}\n${'z'.repeat(1024)}`));
-  assert.equal(partsOf(short).head[1], '[stdout cut: the stream did not stop on its own, so its end is cut too; showing 128 KiB]');
+  assert.equal(partsOf(short).head[1], '[stdout cut: the stream did not stop on its own, so its end is not shown; showing 128 KiB]');
   assert.equal(partsOf(short).stdout, ctl.repeat(128 * KIB));
   // A stream that is whole within the visible limit says how much of it the smaller answer shows.
   const whole = await ask(ended(ctl.repeat(200 * KIB)));

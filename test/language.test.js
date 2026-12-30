@@ -298,7 +298,7 @@ const EXCEPTED = {
     'they end with APPLY BATCH', 'it may not end with "-"', 'it may not end with \'x\'', 'it ends with `x`',
     'a path that ends in ${}', 'it may end in +body', 'it must end in CRLF', 'it ends in `_search`', 'it ends in "x"',
     'it ends in \'x\'', 'a path under queues that ends in get', 'the end of the batch', 'no end of input here', 'at end of line',
-    'the end of a stream', 'the end of each stream', 'it ends the name at the first one', 'so its end is cut too', 'with no end part', 'it holds a line end', 'the client ends a statement there'],
+    'the end of a stream', 'the end of each stream', 'it ends the name at the first one', 'so its end is not shown', 'with no end part', 'it holds a line end', 'the client ends a statement there'],
   ruleEnding: ['a rule takes no ending', 'a rule with no ending', 'with an ending, such as +x',
     'an ending is written so', '"x" is not an ending of a rule', 'one ending +key:${} here'],
   shellKill: ['run kill -KILL "$PPID" here'],

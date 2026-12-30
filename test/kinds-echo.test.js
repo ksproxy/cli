@@ -111,7 +111,7 @@ test('ksproxy start --echo opens it after the other kinds, a call prints the wor
   const bad = await callTool('echo_exec', { target: 'x', command: 'say "a"' }, world.env);
   assert.match(bad.text, /^REFUSED \(echo x\): character /);
   const unknown = await callTool('echo_exec', { target: 'nope', command: 'say a' }, world.env);
-  assert.match(unknown.text, /^unknown echo target: "nope"; open targets: x$/);
+  assert.match(unknown.text, /^unknown echo target: "nope"; targets that are open: x$/);
 
   await waitFor(() => /DENIED/.test(run.proc.stdout.text), 10000, 'the call lines');
   assert.match(run.proc.stdout.text, /echo {2}x +ok .*say hello/);

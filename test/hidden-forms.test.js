@@ -18,7 +18,7 @@ const VISIBLE = 262144;
 // The cut lines of a brokered stdout: one that shows its first bytes up to the visible limit, and one that did not end
 // on its own and lost its end back to a newline.
 const AT_LIMIT = '\n[stdout cut at 256 KiB: the rest is not shown]\n';
-const END_LEFT_OUT = '\n[stdout cut: the stream did not stop on its own, so its end is cut too]\n';
+const END_LEFT_OUT = '\n[stdout cut: the stream did not stop on its own, so its end is not shown]\n';
 const STEP = 4;
 // How many bytes of a form come before the visible limit: with fewer than 9 ([hidden] and the byte after it), the
 // stream once hidden is longer than the visible limit, and [hidden] itself is cut there.
@@ -254,7 +254,7 @@ function describeRedis() {
     // The reader stopped: stdout has its line though it is empty, and stderr, the engine's own words, is shown whole.
     assert.equal(answers[0].text, [
       'exit code: 1',
-      '[stdout cut: the stream did not stop on its own, so its end is cut too]',
+      '[stdout cut: the stream did not stop on its own, so its end is not shown]',
       'narrow it: SCAN with COUNT, or a narrower key pattern',
       '--- stderr ---',
       'the answer is larger than the output limit and was cut off',

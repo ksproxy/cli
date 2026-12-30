@@ -322,7 +322,7 @@ test('the options of a call are passed on: the origin, the signal, the reviewer 
   const backend = backendOf(w.env);
   assert.equal((await backend.call('local_exec', { target: 'shop/infra', command: 'cat who.txt' }, options)).text, 'exit code: 0\n--- stdout ---\nshop files');
   assert.deepEqual(subjects, [[path.join(w.stateOf('shop'), 's', 'review-sock'), { kind: 'local', name: 'infra', argv: ['cat', 'who.txt'] }]]);
-  assert.deepEqual(await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }, options), failure('unknown local target: "shop/nope"; open targets: shop/infra'));
+  assert.deepEqual(await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }, options), failure('unknown local target: "shop/nope"; targets that are open: shop/infra'));
   await backend.call('list_targets', {}, options);
   assert.deepEqual(w.log('shop').map((e) => [e.event, e.from, e.client]), [
     ['call_start', '192.0.2.7', 'laptop'], ['call', '192.0.2.7', 'laptop'], ['call', '192.0.2.7', 'laptop'], ['list', '192.0.2.7', 'laptop'],
@@ -350,12 +350,12 @@ test('an unknown target is answered with full names, and logged with the short o
   const backend = backendOf(w.env);
   assert.deepEqual(
     await backend.call('local_exec', { target: 'shop/nope', command: 'ls' }),
-    failure('unknown local target: "shop/nope"; open targets: shop/infra, shop/web'),
+    failure('unknown local target: "shop/nope"; targets that are open: shop/infra, shop/web'),
   );
   // A target of another project is as unknown as any: the answer does not say which project has it.
-  assert.deepEqual(await backend.call('local_exec', { target: 'default/infra', command: 'ls' }), failure('unknown local target: "default/infra"; open targets: none'));
-  assert.deepEqual(w.log('shop').map((e) => [e.target, e.reason, e.short]), [['nope', 'unknown local target: "nope"; open targets: infra, web', 'unknown target']]);
-  assert.deepEqual(w.log(null).map((e) => [e.target, e.reason]), [['infra', 'unknown local target: "infra"; open targets: none']]);
+  assert.deepEqual(await backend.call('local_exec', { target: 'default/infra', command: 'ls' }), failure('unknown local target: "default/infra"; targets that are open: none'));
+  assert.deepEqual(w.log('shop').map((e) => [e.target, e.reason, e.short]), [['nope', 'unknown local target: "nope"; targets that are open: infra, web', 'unknown target']]);
+  assert.deepEqual(w.log(null).map((e) => [e.target, e.reason]), [['infra', 'unknown local target: "infra"; targets that are open: none']]);
 });
 
 test('only the exact start of a refusal of this call gets the full name, and nothing after it changes', async () => {

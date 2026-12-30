@@ -144,7 +144,7 @@ test('one target of a project exposed: the network sees and calls it alone, a lo
   assert.deepEqual(await listed(network), ['work']);
   assert.deepEqual(await toolsOf(network), ['list_targets', 'local_exec']);
   assert.match(await call(network, 'local_exec', cat('work')), /hello from work/);
-  assert.equal(await call(network, 'local_exec', cat('notes')), 'unknown local target: "notes"; open targets: work');
+  assert.equal(await call(network, 'local_exec', cat('notes')), 'unknown local target: "notes"; targets that are open: work');
   const rows = fs.readFileSync(w.auditLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(rows.filter((row) => row.event === 'call' && row.target === 'notes').map((row) => [row.decision, row.short]), [['refused', 'not exposed']]);
 

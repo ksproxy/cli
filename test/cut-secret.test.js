@@ -76,7 +76,7 @@ function assertNoPiece(text) {
 
 // A stream that did not end on its own leaves out its last 1 KiB at least, back to the end of a line: a short stream,
 // with a piece of the token at its end, is not shown at all.
-const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is cut too';
+const END_LEFT_OUT = 'cut: the stream did not stop on its own, so its end is not shown';
 const HINT = "narrow it: the API's own paging and filters (size, from, filter_path)";
 
 test('a bearer token cut by the time limit of the call shows no part', async () => {
