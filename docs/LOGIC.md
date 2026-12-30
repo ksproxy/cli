@@ -16663,7 +16663,7 @@ flowchart TD
     F8 -->|"yes"| OK
     F8 -->|"no"| F9{"the rule names the name, and the subcommand when there is one?"}
     F9 -->|"yes"| OK
-    F9 -->|"no"| R4["REFUSE: subcommand refused, CLOSED, NAME SUB or NAME without a subcommand, of NAME only the forms above need no rule that names the subcommand"]
+    F9 -->|"no"| R4["REFUSE: subcommand refused, CLOSED, NAME SUB or NAME without a subcommand, of NAME, any rule that matches is enough only for the forms above"]
     F5 -->|"no"| F10{"XREAD or XREADGROUP with a word BLOCK in any letter case,<br/>and the rule does not name the name and every such word?"}
     F10 -->|"yes"| R5["REFUSE: blocking command, CLOSED, NAME with BLOCK"]
     F10 -->|"no"| OK
