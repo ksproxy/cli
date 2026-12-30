@@ -104,7 +104,7 @@ Run one SQL statement at a time on a MySQL or MariaDB database, through the `mys
 `ksproxy start` and `ksproxy doctor` run `select version()` once. The answer names the server (`-TiDB-`, `-Vitess`, `-MariaDB`) and picks its [time limit](#limits-and-the-time-limit).
 
 > [!IMPORTANT]
-> A read-only target on TiDB or Vitess gets the WARN line `this server does not hold read-only: use an account that may only read`. They take `SET SESSION TRANSACTION READ ONLY` and write all the same.
+> A read-only target on TiDB or Vitess gets the WARN line `this server does not hold read-only; use an account that can only read`. They take `SET SESSION TRANSACTION READ ONLY` and write all the same.
 
 <details>
 <summary>TiDB and Vitess in detail</summary>
@@ -172,7 +172,7 @@ On top of the [common refusals](../SQL-KINDS.md#how-a-statement-becomes-words), 
 <details>
 <summary>The reader in detail, with its texts</summary>
 
-- **The texts.** `a statement that starts with a word of the mysql client ("WORD") is one line: write it without a line break`; `a line of a mysql statement may not start with "delimiter": the mysql client reads such a line in its own way; write a space before it`; `a number that touches a word is not allowed (2fa_codes): write a space after the number, or, when it is a name, quote it with backticks`; `"[" is not allowed outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks`.
+- **The texts.** `a statement that starts with a word of the mysql client ("WORD") is one line: write it without a line break`; `a line of a mysql statement must not start with "delimiter": the mysql client reads such a line in its own way; write a space before it`; `a number that touches a word is not allowed (2fa_codes): write a space after the number, or, when it is a name, quote it with backticks`; `"[" is refused outside a quoted text: a MariaDB server with MSSQL in its sql_mode reads [...] as one quoted name; write a name in backticks`.
 - **The line break.** The client reads such a word as its own command at the start of a line when no statement is pending, and the rest of the line as its arguments, so a statement that starts with a word of the mysql client is one line, and no rule opens a second line after it. In a statement that starts with another word, such a word at the start of a later line is a word of that statement, as before (`select a,` and then a line `status from t`). A later line may not start with `delimiter`, in any letter case, also in a quoted text and as the start of a longer name (`delimiter_id`): a space or a tab before the word, or backticks around a name, is enough. The first line may not start with it either when another line follows. A line ends at LF or CR; a form feed and the other control characters, a `;` before the end (`use shop; drop table orders`) and a backslash (`\G`) are refused anyway.
 - **A number that touches a word** (`number touches a word` in the log). MySQL and MariaDB end a number with a `.` or an exponent before the letters after it, and read a keyword there. Digits with letters right after them are a plain name for them, but ksproxy refuses these too, so a name such as `2fa_codes` or `3d_models` needs backticks. A rule of the inventory with such a name and no quotes is an error at the start, with the same text after `allow[N]: ` or `block[N]: `. A `regex(...)` rule gets no error: one that writes such a name without backticks matches only when the pattern also lets the quotes through, so look through yours. A block rule of that kind gets a [warning](#block-rules).
 - **A `[` outside quotes** (`square bracket` in the log). In that mode `[...]` is a quoted name with any character in it, a quote or a word such as `for` too, so ksproxy would read other words than the server. No statement of MySQL, MariaDB, TiDB or Vitess needs one: a JSON path (`'$[0]'`), a vector and a pattern stand in quotes, and these pass. A word rule of the inventory with a `[` outside quotes is an error at the start, with the same text after `allow[N]: ` or `block[N]: `.
@@ -338,9 +338,9 @@ The user name, the password or the whole string comes from a source, such as a c
 }
 ```
 
-Here `ksproxy check mysql crm-db-rw "select * from customers"` is refused with `blocked for this target by the rule block[0]: select \* ...`, and `ksproxy check mysql crm-db-rw "select id, password from customers"` with the rule `block[1]`, while `select id from customers` is allowed by `select ...`.
+Here `ksproxy check mysql crm-db-rw "select * from customers"` is refused with `refused for this target by the rule block[0]: select \* ...`, and `ksproxy check mysql crm-db-rw "select id, password from customers"` with the rule `block[1]`, while `select id from customers` is allowed by `select ...`.
 
-- **A blocked statement** gets `blocked for this target by the rule block[N]: RULE`, short reason `blocked`, in a call and in `ksproxy check`. The client does not run.
+- **A blocked statement** gets `refused for this target by the rule block[N]: RULE`, short reason `blocked`, in a call and in `ksproxy check`. The client does not run.
 - **Quotes.** A double-quoted text is a string, a name is in backticks. With `ANSI_QUOTES`, `drop table orders ...` does not see `drop table "orders"`.
 - **A name that starts with digits** is written in backticks in a word rule; a `regex(...)` rule writes ``["`]?`` on both sides of it, or `.*`.
 - **A comment** is refused by the reader before any rule.

@@ -1,11 +1,11 @@
 # ksproxy
 
-One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
+One place for every connection your AI agents use. ksproxy puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allowlist, and keeps their secrets in one place, so no agent ever holds a credential.
 
 - **Your agent never needs your secret to connect.** The password, key or token stays with ksproxy, which logs in for it. The agent only acts on the connection that ksproxy has opened.
 - **One MCP entry for everything.** Give each agent `ksproxy mcp` in place of a server, a key and a config for each tool. `ksproxy mcp --all-projects` serves every project.
 - **One place for your secrets.** ksproxy's encrypted store, where you type one once, a variable, a file or a command of your password manager. No agent config, `.mcp.json` or `.env` needs to hold it. `ksproxy secrets` lists the store by name, never by value.
-- **Default deny.** Every call is checked against the allow list of its target. Anything not allowed is refused.
+- **Refused by default.** Every call is checked against the allowlist of its target. A call that no rule allows is refused.
 - **Everything is logged,** in your terminal as it happens and in your browser with `ksproxy start --view`. Ctrl-C closes all access.
 - **Works with agents on any model.** Any agent program that speaks MCP can use it, such as Claude Code, Codex CLI, Gemini CLI, Cline, Cursor and LM Studio, with Claude, GPT, Gemini, DeepSeek or a local Llama behind it. Over your network, clients that send a token in a header. Setup for each: [docs/AGENTS.md](docs/AGENTS.md).
 
@@ -90,10 +90,10 @@ npm install -g @ksproxy/cli
 <summary>If it fails, watching in a browser, one session at a time</summary>
 
 > [!TIP]
-> If `start` fails, run `ksproxy doctor` with the same arguments, but without `--log-format` and `--portforward`: it shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)). To watch in a browser, add `--view`: the page is only on this machine, shows no host and no secret value, and ends with `start` ([docs/WEB-PAGE.md](docs/WEB-PAGE.md)).
+> If `start` fails, run `ksproxy doctor` with the same arguments, but without `--log-format` and `--portforward`: it shows every problem in one run ([docs/DOCTOR.md](docs/DOCTOR.md)). To watch in a browser, add `--view`: the page is only on this machine, shows no host and no secret value, and stops with `start` ([docs/WEB-PAGE.md](docs/WEB-PAGE.md)).
 
 > [!NOTE]
-> One session runs at a time per project: `start` refuses while one is live. To connect one target again while `start` runs, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
+> One session runs at a time per project: `start` refuses while one is running. To connect one target again while `start` runs, run `ksproxy reconnect TARGET` in another terminal ([docs/RECONNECT.md](docs/RECONNECT.md)).
 
 </details>
 
@@ -118,10 +118,10 @@ The inventory lists your targets by kind, under `targets`:
 }
 ```
 
-- **Settings of the whole file** stand beside `targets`, not in it: `kinds`, `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
+- **Fields of the whole file** stand beside `targets`, not in it: `kinds`, `secrets` (for old fields only), `reviewers`, `extraCaFiles` and [`portforwards`](docs/PORTFORWARDS.md#in-short).
 - **Kinds of your own:** `kinds` gives one of your programs its own name, group and tool, such as `shop_exec` ([docs/kinds/own.md](docs/kinds/own.md)).
-- **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the keys to move.
-- **Strict inventory:** an unknown field is an error, and so is a key written twice in any object of the file, so a typo never drops a restriction. A missing `allow` refuses everything.
+- **The older form is still read:** the same kinds at the top level, without `targets`. One file uses one form. ksproxy refuses a file that mixes them and names the fields to move.
+- **Strict inventory:** an unknown field is an error, and so is a field written twice in any object of the file, so a typo never drops a restriction. A missing `allow` refuses everything.
 
 <details>
 <summary>The seventeen kinds and their flags</summary>
@@ -141,7 +141,7 @@ A rule is a list of words matched against the call:
 
 - **Example:** `systemctl status *` allows `systemctl status nginx`, not `systemctl status --all`.
 - **A word you write opens it.** A thing that a kind keeps closed, such as kubectl `exec` or Redis `FLUSHDB`, is allowed when a rule writes that word. `*`, `...` and `"any"` open nothing ([what a rule opens](docs/RULES.md#what-a-rule-opens)).
-- **`block` takes away.** An optional `block` list on any target refuses what it matches, also under `"allow": "any"` and `review`, and a blocked call is never sent to a reviewer.
+- **`block` takes away.** An optional `block` list on any target refuses what it matches, also under `"allow": "any"` and `review`, and a refused call is never sent to a reviewer.
 
 > [!IMPORTANT]
 > `block` is only as strong as `allow` is narrow ([block rules](docs/RULES.md#block-rules)). Rules match words, not meaning.
@@ -157,7 +157,7 @@ Every field and what each token matches on each kind: [docs/RULES.md](docs/RULES
 - **Look at a cluster:** `get pods` on `kubernetes`; `exec`, port forwarding and secrets stay closed unless a rule names them ([examples](docs/kinds/kubernetes.md#examples)).
 - **Read a few rows:** `select count(*) from orders` with a read-only user, on `postgres` or `sqlite` (a SQLite file on a server only read-only), also behind a bastion: `"tunnel": { "host": "bastion1" }` ([examples](docs/kinds/postgres.md#examples)).
 - **Count the rows of a large file:** the server counts, only the number comes back ([examples](docs/kinds/ssh.md#examples)).
-- **Call an HTTP API** without showing its token ([examples](docs/kinds/http.md#examples)), or **use the tools of an MCP server** through an allow list, as `TARGET__TOOL` ([examples](docs/kinds/mcp.md#examples)); a remote server can log in through your browser (`"login": "oauth"`): ksproxy keeps and renews the login, and the agent never sees it.
+- **Call an HTTP API** without showing its token ([examples](docs/kinds/http.md#examples)), or **use the tools of an MCP server** through an allowlist, as `TARGET__TOOL` ([examples](docs/kinds/mcp.md#examples)); a remote server can log in through your browser (`"login": "oauth"`): ksproxy keeps and renews the login, and the agent never sees it.
 - **Work behind a company TLS proxy:** `"extraCaFiles": ["~/certs/proxy-root.pem"]` ([how](docs/SERVICES.md#trusting-a-proxys-ca)).
 - **Let an agent propose a target** for you to read ([agent setup](docs/AGENT-SETUP.md)). **See what was tried:** [Works with](docs/WORKS-WITH.md).
 
@@ -192,7 +192,7 @@ The main commands: `init`, `start` (add `--view` for a page in your browser, or 
   - **Name less:** `ksproxy expose default/local,staging --listen 192.0.2.20:7443` serves only those.
   - **One token** for everything that is served, shown once and valid one year: keep it as you keep a password.
   - **Plain HTTP is the default.** On a shared network add `--tls-cert FILE --tls-key FILE` ([docs/NETWORK-ACCESS.md](docs/NETWORK-ACCESS.md)).
-- **Model review (optional):** when no rule matches, a model you choose (any OpenAI-compatible API) can approve a call that fits a policy you wrote. Off by default, set per target. Rules and fixed refusals come first, and only an approval with a certainty you accept (`sure` by default) runs. The model judges words, not effects, and the agent writes the words: keep write commands on the allow list. The call, the policy and the target name go to the provider; output and credentials do not ([docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md)).
+- **Model review (optional):** when no rule matches, a reviewer (a model of any OpenAI-compatible API) can approve a call that fits a policy you wrote. Off by default, set per target. Rules and fixed refusals come first, and only an approval with a certainty you accept (`sure` by default) runs. The reviewer judges words, not effects, and the agent writes the words: keep write commands on the allowlist. The call, the policy and the target name go to the provider; output and credentials do not ([docs/MODEL-REVIEW.md](docs/MODEL-REVIEW.md)).
 
 ## Inventory permissions
 
@@ -208,10 +208,10 @@ The inventory decides what ksproxy runs, so ksproxy checks who can change it bef
 
 ## Security model and limits
 
-The agent never holds a credential; the allow list is a second lock.
+The agent never holds a credential; the allowlist is a second lock.
 
 > [!WARNING]
-> - **The allow list binds only the MCP path.** An agent with its own shell can use the sockets and proxy ports directly, or edit the inventory.
+> - **The allowlist binds only the MCP path.** An agent with its own shell can use the sockets and proxy ports directly, or edit the inventory.
 > - **Output is returned as it is:** a program that prints a secret leaks it. Only the credentials ksproxy holds are hidden.
 > - **The account is the boundary:** the remote user's rights, Kubernetes RBAC, the database or service account.
 > - **A rule is only as safe as the program it allows:** `find`, `awk`, `vim` and `sudo` can run other commands.

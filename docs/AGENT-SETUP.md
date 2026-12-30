@@ -23,7 +23,7 @@ You tell the agent what to reach. It answers with:
 You edit the inventory and start ksproxy in your own terminal.
 
 - **A session already runs?** Stop it with Ctrl-C before `doctor`, then start again with every target you want, for example `ksproxy start --ssh web1 --pg shop-db`: `start` opens only the targets you name.
-- **While you reconnect** a target (`ksproxy reconnect`), a call to it is refused with `this target is being connected again by the owner; try again in a moment`. The agent may try again later.
+- **While you reconnect** a target (`ksproxy reconnect`), a call to it is refused with `this target is being connected again by the user; try again in a moment`. The agent may try again later.
 
 ## The rules that keep you in control
 

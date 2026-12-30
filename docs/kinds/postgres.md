@@ -95,7 +95,7 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
 > With `require`, anyone who can stand between this machine and the server can still read the connection. With `prefer`, they can read it and change it. To check the certificate, write `"tls": "verify"`: it is one word away.
 
 - **`caFile`.** The CA certificate that a `verify` target trusts instead of the CAs of this system: an absolute path, or one that starts with `~/`. With `require` or `prefer` it is an inventory error, since nothing checks the certificate there.
-- **It must be readable** when the target opens, or the target is `SKIPPED`. It is not a secret: ksproxy prints it only in the line `caFile <path> is not a file that can be read`, when the file cannot be read.
+- **It must be readable** when the target opens, or the target is `SKIPPED`. It is not a secret: ksproxy prints it only in the line `"caFile" is not a file that can be read: "<path>"`, when the file cannot be read.
 - **The CAs of this system need psql 16.** libpq knows `PGSSLROOTCERT=system` from version 16 (psql 16 and later). With an older psql, a `verify` target without `caFile` is skipped with `this psql cannot use the system's CAs`: name the CA in `caFile`.
 
 > [!IMPORTANT]
@@ -116,7 +116,7 @@ Let the agent run one SQL statement at a time on a PostgreSQL database, through 
 For every `tls` mode, `ksproxy start` and `ksproxy doctor` run `select version()` once, through the same client and settings as a call, with a time limit of 5 seconds. The answer names the server.
 
 > [!WARNING]
-> A read-only target on CrateDB or QuestDB gets the WARN line `this server does not hold read-only: use an account that may only read`. These servers take `SET TRANSACTION READ ONLY` and write all the same, so the fixed refusals below are the only guard there. Only you see this line, at `start` and `doctor`; the agent never does.
+> A read-only target on CrateDB or QuestDB gets the WARN line `this server does not hold read-only; use an account that can only read`. These servers take `SET TRANSACTION READ ONLY` and write all the same, so the fixed refusals below are the only guard there. Only you see this line, at `start` and `doctor`; the agent never does.
 
 - **No answer.** When the question fails or the answer names no server, the target opens as before, without the line.
 - **TLS failure.** For `verify` and `require` the same question is the TLS check. When TLS fails, the target is `SKIPPED` (`FAIL` in doctor) with one of these fixed reasons:
@@ -167,7 +167,7 @@ The reader refuses these whatever the rules say:
 <details>
 <summary>A number that touches a word</summary>
 
-**A number that touches a word** is refused with `a number that touches a word is not allowed (1union): write a space after the number, or, when it is a name, quote it with "..."` (`number touches a word` in the log). PostgreSQL before 15, and servers built on it, end the number and read the word as a keyword, also after a `.` or an exponent. Write a space: `select 1 union select 2`. A name that starts with a digit needs quotes, as in PostgreSQL itself, and so does an import id of QuestDB (`copy '55ca24e5ba328050' cancel`). Whole numbers (`1.5e-3`, `0x1F`, `1_000`), one letter alone after a number (`sample by 1h` of QuestDB) and digits with `_` after them pass. A rule with such a number or name is an inventory error with the same text, after `allow[N]: ` or `block[N]: `; a `regex(...)` rule gets no error: one that writes such a name without quotes matches only when the pattern also lets the quotes through. A block rule of that kind gets a [warning](../SQL-KINDS.md#block-rules).
+**A number that touches a word** is refused with `a number that touches a word is refused: "1union": write a space after the number, or, when it is a name, quote it with "..."` (`number touches a word` in the log). PostgreSQL before 15, and servers built on it, end the number and read the word as a keyword, also after a `.` or an exponent. Write a space: `select 1 union select 2`. A name that starts with a digit needs quotes, as in PostgreSQL itself, and so does an import id of QuestDB (`copy '55ca24e5ba328050' cancel`). Whole numbers (`1.5e-3`, `0x1F`, `1_000`), one letter alone after a number (`sample by 1h` of QuestDB) and digits with `_` after them pass. A rule with such a number or name is an inventory error with the same text, after `allow[N]: ` or `block[N]: `; a `regex(...)` rule gets no error: one that writes such a name without quotes matches only when the pattern also lets the quotes through. A block rule of that kind gets a [warning](../SQL-KINDS.md#block-rules).
 
 </details>
 
@@ -293,7 +293,7 @@ The forms that are left for later are the `host=... dbname=...` form, the `.NET`
 
 ### Options after the `?`
 
-- **Refused:** an option that would change the server, the login or the database (`host`, `hostaddr`, `port`, `user`, `password`, `dbname`, `service`, `passfile`, `options` and others): `secret SHOP_DB_URI sets the option host, which ksproxy does not take from a string`.
+- **Refused:** an option that would change the server, the login or the database (`host`, `hostaddr`, `port`, `user`, `password`, `dbname`, `service`, `passfile`, `options` and others): `secret SHOP_DB_URI sets the option "host", which ksproxy does not take from a string`.
 - **Kept:** the TLS options, `channel_binding`, `require_auth` and `gssencmode=require` follow below.
 - **Not used:** every other option, for example `schema`, `connection_limit`, `application_name`, `connect_timeout`, `sslsni`, `sslcompression` and `gsslib`. `start` shows a note that names the ones it knows and counts the rest, such as `secret SHOP_DB_URI: not used: schema, connection_limit and 1 more`. A name it does not know is never printed, because in a broken string it could be a piece of the password.
 
@@ -329,8 +329,8 @@ The TLS options of the string are every option whose name holds `ssl`, `tls`, `c
 <summary>The three options, word for word</summary>
 
 - **`channel_binding=require`** (Neon adds it to each string) is kept: `psql` gets `PGCHANNELBINDING=require`, which only makes the login stricter, also through a tunnel. A proxy that replaces certificates (`extraCaFiles`) makes the login fail, as it should. `prefer` and `disable` are not used, and any other value is refused.
-- **`require_auth`** is kept when it lists only methods that ksproxy knows: `password`, `md5`, `gss`, `sspi`, `scram-sha-256` and `none`, comma-separated, each once, with a `!` in front of all of them or of none (`require_auth=scram-sha-256`, `require_auth=!password,!md5`). `psql` then gets `PGREQUIREAUTH` with that list, which only makes the login stricter: `psql` refuses a server that asks for another method, so the password is never sent in a way the string did not allow. An empty value is not used. Any other value, another letter case, or the option twice is refused: `secret SHOP_DB_URI sets the option require_auth to a value that ksproxy does not know; list password, md5, gss, sspi, scram-sha-256 or none, each once, with a "!" in front of all of them or of none`.
-- **`gssencmode=require`** is refused, in any letter case: `secret SHOP_DB_URI sets the option gssencmode to require, which ksproxy does not take from a string; for an encrypted connection set "tls" on the target`. ksproxy does not pass `gssencmode` on, so without the refusal `psql` could connect without the encryption that the string asks for. `prefer`, `disable` and the other values are not used.
+- **`require_auth`** is kept when it lists only methods that ksproxy knows: `password`, `md5`, `gss`, `sspi`, `scram-sha-256` and `none`, comma-separated, each once, with a `!` in front of all of them or of none (`require_auth=scram-sha-256`, `require_auth=!password,!md5`). `psql` then gets `PGREQUIREAUTH` with that list, which only makes the login stricter: `psql` refuses a server that asks for another method, so the password is never sent in a way the string did not allow. An empty value is not used. Any other value, another letter case, or the option twice is refused: `secret SHOP_DB_URI sets the option require_auth to a value that ksproxy does not know; list "password", "md5", "gss", "sspi", "scram-sha-256" or "none", each once, with a "!" in front of all of them or of none`.
+- **`gssencmode=require`** is refused, in any letter case: `secret SHOP_DB_URI sets the option gssencmode to "require", which ksproxy does not take from a string; for an encrypted connection set "tls" on the target`. ksproxy does not pass `gssencmode` on, so without the refusal `psql` could connect without the encryption that the string asks for. `prefer`, `disable` and the other values are not used.
 
 </details>
 
@@ -360,7 +360,7 @@ The whole string, the password as written and decoded, and the forms of both tha
 }
 ```
 
-Here `ksproxy check pg shop-db-rw "select * from orders"` is refused with `blocked for this target by the rule block[0]: select \* ...`, and `ksproxy check pg shop-db-rw "select id, password from customers"` with the rule `block[1]`, while `select id from orders` is allowed by `select ...`.
+Here `ksproxy check pg shop-db-rw "select * from orders"` is refused with `refused for this target by the rule block[0]: select \* ...`, and `ksproxy check pg shop-db-rw "select id, password from customers"` with the rule `block[1]`, while `select id from orders` is allowed by `select ...`.
 
 - **A long statement.** A statement may be up to 16384 bytes, so one `regex(...)` block rule refuses every long `insert`: it blocks every statement whose words, joined by single spaces, are longer than 1000 characters (see [RULES.md](../RULES.md#block-rules)). A word rule is tried on a statement of any length.
 - **Fields.** `readOnly` and the read-only transaction are not changed: a blocked statement is refused before them, and any other statement is decided as without the list.

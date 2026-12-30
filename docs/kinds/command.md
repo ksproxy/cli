@@ -98,7 +98,7 @@ ALLOWED by rule: usage *
 A call that no rule matches is refused, unless the target has `review` and the model approves it.
 
 > [!IMPORTANT]
-> **ksproxy's own state folder** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`) **is off limits.** A word that is a path into it, or to a folder that holds it (`/`, `/home`, your home folder), is refused unless a rule of this target writes that word: `"WORD" is a path into ksproxy's own files, or to a folder that holds them, which are off limits: no rule of this target writes it`. So on a target whose `program` is `df`, the rule `*` does not allow the word `/`, while the rule `/` does.
+> **ksproxy's own state folder** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`) **is refused.** A word that is a path into it, or to a folder that holds it (`/`, `/home`, your home folder), is refused unless a rule of this target writes that word: `"WORD" is a path into ksproxy's own files, or to a folder that holds them, which is refused: no rule of this target writes it`. So on a target whose `program` is `df`, the rule `*` does not allow the word `/`, while the rule `/` does.
 
 > [!IMPORTANT]
 > **A word with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused** unless a rule writes it: `"WORD" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this target writes it`. On a target whose `program` is `cat`, the rule `*` does not allow the word `/proc/meminfo`; the rule `/proc/meminfo` does. On macOS a path that starts with `/.vol`, `/.nofollow` or `/.resolve` is refused as well, since it can lead to any file. A `..` is read after the links before it, and a `file:` URL is read as its path. A word that holds too many paths to check is refused: `too many paths in one word to check`. Ordinary lists, JSON and column lists are not affected.
@@ -157,7 +157,7 @@ A `block` rule refuses a command whatever `allow` holds. `block` never allows an
 
 The agent may run `usage disk`, but not `usage secrets`. A command with the letters `audit` anywhere in it is refused (`usage audit-log`, `summary audit`; not `usage Audit-Log`).
 
-- **The text.** `blocked for this target by the rule block[N]: RULE`, short text `blocked`.
+- **The text.** `refused for this target by the rule block[N]: RULE`, short text `blocked`.
 - **Never reviewed.** A reviewer cannot approve a blocked command. A rule of `allow`, a rule that writes a word out, `regex(.*)` and `review` change nothing.
 - **Only your words.** The program and the fixed `args` are not among the words a block rule sees: a rule that names `audit` does not see `"args": ["--audit", "text"]`.
 - **`*` and `...`.** In `block`, `*` is one word that does not start with `-`, and `...` is the rest, flags too.
@@ -170,7 +170,7 @@ The agent may run `usage disk`, but not `usage secrets`. A command with the lett
 <details>
 <summary>What a block rule sees, and when it is tried</summary>
 
-`block` is an optional list of rules, written like the rules of `allow` (word rules and `regex(...)` rules). A command that one of them matches is refused, whatever `allow` holds: a rule that matches it, a rule that writes a word out (a first word with `-`, a word that repeats a fixed argument, a word that is not plain), a wide rule such as `regex(.*)`, and `review` do not change that. The refusal is `blocked for this target by the rule block[N]: RULE`, with the short text `blocked`. It is never sent to a reviewer, and a reviewer cannot approve it. A target without `block`, or with `[]`, decides every command as before. With `block`, a command is either refused with this text, or decided exactly as it would be without the field: `block` never allows anything. `"allow": "any"` is still not supported on a command target.
+`block` is an optional list of rules, written like the rules of `allow` (word rules and `regex(...)` rules). A command that one of them matches is refused, whatever `allow` holds: a rule that matches it, a rule that writes a word out (a first word with `-`, a word that repeats a fixed argument, a word that is not plain), a wide rule such as `regex(.*)`, and `review` do not change that. The refusal is `refused for this target by the rule block[N]: RULE`, with the short text `blocked`. It is never sent to a reviewer, and a reviewer cannot approve it. A target without `block`, or with `[]`, decides every command as before. With `block`, a command is either refused with this text, or decided exactly as it would be without the field: `block` never allows anything. `"allow": "any"` is still not supported on a command target.
 
 - **What a block rule sees.** Only the words that the agent gives, as the rules of `allow` see them: the command is cut on runs of spaces and tabs. The program (`/usr/local/bin/report`) and the fixed `args` come before the words and are not among them, so `report ...` and `--format ...` match only a command whose first word is `report` or `--format`, never the program or its fixed arguments, and `regex(.*format.*)` does not see `--format text`. A block rule matches like an `allow` rule, with one difference: `*` is one word that does not start with `-`, and `...` is the rest of the words, flags too (in `allow` a `...` never takes a word that starts with `-`). A `regex(...)` rule is matched on the words joined by single spaces, and a dot also matches a line break. A word that starts with `-` is seen when it is a word of the command: `--version` blocks the command `--version`, which an `allow` rule `--version` can allow.
 - **When it is tried.** Right after the command is read into words, before the check of plain characters, of the first word, of a word that repeats a fixed argument, the rules of `allow` and the review. A command that is empty, longer than 4096 bytes or holds a control character gets its own refusal first. Every other command that a block rule matches gets the block text, also one that is not plain (`usage a|b` is blocked by `usage ...`), one with a word that repeats a fixed argument, and one that no rule of `allow` matches.
@@ -233,7 +233,7 @@ Add the `allow` rules of the calls the agent may make, as on any target.
 - **One at a time.** One ping of a target runs at a time.
 - **The line is shown** with every secret replaced by `[hidden]`. Colour codes and control characters are taken out. It is cut at 300 characters.
 - **A ping that was cut off** can end in a part of a secret. So after a time limit or the output limit, a last line without a line end is left out.
-- **`ksproxy doctor --command shop`** runs the ping once: `OK` with `ping passed`, or `FAIL` with the line. There the time limit is 29 seconds.
+- **`ksproxy doctor --command shop`** runs the ping once: `OK` with `the ping passed`, or `FAIL` with the line. There the time limit is 29 seconds.
 - **`ksproxy reconnect shop`** ends a ping that still runs. It opens the target again, which runs the ping again.
 
 ## Examples

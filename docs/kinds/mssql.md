@@ -239,7 +239,7 @@ DENIED: "delete" can change data or the schema, and this target is read-only
 }
 ```
 
-Here `ksproxy check mssql crm-db-rw "select password from dbo.customers"` is refused with `blocked for this target by the rule block[0]: regex(.*password.*)`.
+Here `ksproxy check mssql crm-db-rw "select password from dbo.customers"` is refused with `refused for this target by the rule block[0]: regex(.*password.*)`.
 
 ## Examples
 

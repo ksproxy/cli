@@ -154,7 +154,7 @@ footer li { margin: 0; }
     <li><strong>One MCP entry for every connection.</strong> ssh, Kubernetes, databases, queues, HTTP APIs and other MCP servers, in every project, behind <code>ksproxy mcp</code>.</li>
     <li><strong>One place for your secrets.</strong> ksproxy's encrypted store, typed once, a variable, a file or your password manager. Never in an agent's config.</li>
     <li><strong>No credential for the agent.</strong> You hold it; the agent only calls tools.</li>
-    <li><strong>Default deny.</strong> A call that no rule allows is refused.</li>
+    <li><strong>Refused by default.</strong> A call that no rule allows is refused.</li>
     <li><strong>Everything is logged.</strong> You see each call as it happens, in the terminal or in your browser, and can read it later.</li>
     <li><strong>One Ctrl-C.</strong> It closes every connection and stops every proxy.</li>
     <li><strong>Works with agents on any model.</strong> Any agent program that speaks MCP can use it, such as Claude Code, Codex CLI, Gemini CLI, Cline, Cursor and LM Studio, with Claude, GPT, Gemini, DeepSeek or a local Llama behind it. Over your network, clients that send a token in a header. <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md">Setup for each</a>.</li>
@@ -205,9 +205,9 @@ footer li { margin: 0; }
     <figcaption>The agent never connects to a server. It can only call the MCP server, which uses the connections you opened. Databases, queues, HTTP APIs and MCP servers follow the same path: <code>ksproxy start</code> holds the credential and carries out the call.</figcaption>
   </figure>
   <ol>
-    <li><strong>You start it.</strong> Run <code>ksproxy start</code> in a terminal, pick the targets and leave it running.</li>
+    <li><strong>You start it.</strong> Run <code>ksproxy start</code> in a terminal, choose the targets and leave it running.</li>
     <li><strong>The agent calls it.</strong> Your agent talks to the built-in MCP server. Each call is checked against the target's allowlist and refused unless a rule allows it.</li>
-    <li><strong>You watch.</strong> Every call appears in your terminal as it happens. Ctrl-C ends the session.</li>
+    <li><strong>You watch.</strong> Every call appears in your terminal as it happens. Ctrl-C stops the session.</li>
   </ol>
 </section>
 
@@ -257,7 +257,7 @@ footer li { margin: 0; }
 
 <section aria-labelledby="allow">
   <h2 id="allow">You decide what it may run</h2>
-  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>, by kind under <code>targets</code>. <code>portforwards</code> and the settings of the whole file, such as <code>reviewers</code>, stand beside it. Each target has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
+  <p>Targets live in <code>~/.config/ksproxy/inventory.json</code>, by kind under <code>targets</code>. <code>portforwards</code> and the fields of the whole file, such as <code>reviewers</code>, stand beside it. Each target has an <code>allow</code> list; a target with no <code>allow</code> refuses everything.</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>{
   "targets": {
@@ -314,7 +314,7 @@ ksproxy log --log-format json</code></pre>
     <pre tabindex="0"><code>ksproxy start --all --interactive</code></pre>
   </div>
   <p>More in <a href="https://github.com/ksproxy/cli/blob/main/docs/START-INTERACTIVE.md">the screen of start</a>.</p>
-  <p>Or open a page in your browser, only on this machine. It shows the projects, the targets, the logs as they grow and the secrets by name, with the text that connects an agent. It shows no host and no secret value, and it ends with <code>start</code>:</p>
+  <p>Or open a page in your browser, only on this machine. It shows the projects, the targets, the logs as they grow and the secrets by name, with the text that connects an agent. It shows no host and no secret value, and it stops with <code>start</code>:</p>
   <div class="codeblock has-copy">
     <pre tabindex="0"><code>ksproxy start --all --view</code></pre>
   </div>
@@ -329,12 +329,12 @@ ksproxy log --log-format json</code></pre>
         <pre tabindex="0"><code>ksproxy init</code></pre>
       </div>
     </li>
-    <li>Start a session, pick targets, and leave the terminal open.
+    <li>Start a session, choose targets, and leave the terminal open.
       <div class="codeblock has-copy">
         <pre tabindex="0"><code>ksproxy start</code></pre>
       </div>
     </li>
-    <li>Connect your agent once. For Claude Code, run the line that this prints. For Codex CLI, Gemini CLI or Cline, use <code>codex</code>, <code>gemini</code> or <code>cline</code> in place of <code>claude</code>. For other agents, <code>ksproxy mcp-template json</code> prints the config. See <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md">the setup for each program</a>.
+    <li>Connect your agent once. For Claude Code, run the line that this prints. For Codex CLI, Gemini CLI or Cline, use <code>codex</code>, <code>gemini</code> or <code>cline</code> in place of <code>claude</code>. For other agents, <code>ksproxy mcp-template json</code> prints the JSON. See <a href="https://github.com/ksproxy/cli/blob/main/docs/AGENTS.md">the setup for each program</a>.
       <div class="codeblock has-copy">
         <pre tabindex="0"><code>ksproxy mcp-template claude</code></pre>
       </div>
@@ -352,7 +352,7 @@ ksproxy log --log-format json</code></pre>
     <li><strong>Rights are the real boundary.</strong> Rules match words, not meaning. What the remote user, the Kubernetes role or the database account may do is what limits the agent.</li>
     <li><strong>A rule is only as safe as the program it allows.</strong> <code>find</code>, <code>awk</code>, <code>vim</code>, <code>git</code> and <code>sudo</code> can run other commands.</li>
     <li><strong>Output is returned as it is.</strong> Only the credentials that ksproxy holds are hidden in it. A secret that a program or a service prints reaches the agent.</li>
-    <li><strong>A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allow list of all.</li>
+    <li><strong>A local command or a local MCP server runs as you,</strong> without a sandbox. Give local targets the shortest allowlist of all.</li>
     <li><strong>A port for yourself has no gate.</strong> While <code>start</code> runs, every program on this machine can use a <code>localPort</code>, an agent with a shell too, and so can a web page in your browser.</li>
   </ul>
   <p>TLS to a service is your choice. On a <code>postgres</code> target, <code>"tls": "verify"</code> checks the certificate of the service. When a target sits behind a server and does not check the certificate, the servers on the way can read the traffic.</p>

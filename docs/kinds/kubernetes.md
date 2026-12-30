@@ -51,8 +51,8 @@ Run one kubectl call at a time on a cluster, through `kubectl proxy` and a kubec
 
 ```text
 ksproxy check kube shop-lab get pods -n shop            ALLOWED by rule: get ...
-ksproxy check kube shop-lab get secret db -n shop       DENIED: a secret resource is not allowed here: no rule of this target names it
-ksproxy check kube shop-lab exec web-1 -- ls            DENIED: the "exec" command is not allowed here: no rule of this target names it
+ksproxy check kube shop-lab get secret db -n shop       DENIED: a secret resource is refused here: no rule of this target names it
+ksproxy check kube shop-lab exec web-1 -- ls            DENIED: the "exec" command is refused here: no rule of this target names it
 ksproxy check kube shop-lab get pods --context other    DENIED: the flag --context is set by ksproxy for this target and cannot be given
 ```
 
@@ -113,7 +113,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 > **Never opened, by any rule:** the verb `config`, and the flags `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` and `--proxy-url`, in every form (`--server=URL`, `-s` inside `-As`). They pick another cluster, server or login, or read the session file of ksproxy. `--server http://127.0.0.1:8002` would reach another target with the rules of this one.
 
 > [!IMPORTANT]
-> **ksproxy's own state folder is off limits** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`). An argument that is a path into it (also a relative one, from the folder that `kubectl` runs in, or a part after `=`, `@`, `:` or `,`) is refused unless a rule of this cluster writes that word: `"ARGUMENT" is a path into ksproxy's own files, which are off limits: no rule of this cluster writes it`. The words after `--` of `exec`, `run` and `debug` are not tested. A manifest file (`-f`, `--filename`, `--patch-file`) is never one of ksproxy's own files, whatever the rules and `manifestRoots` say: `-f: ksproxy's own files are off limits`.
+> **ksproxy's own state folder is refused** (`~/.ksproxy`, or `KSPROXY_STATE_DIR`). An argument that is a path into it (also a relative one, from the folder that `kubectl` runs in, or a part after `=`, `@`, `:` or `,`) is refused unless a rule of this cluster writes that word: `"ARGUMENT" is a path into ksproxy's own files, which is refused: no rule of this cluster writes it`. The words after `--` of `exec`, `run` and `debug` are not tested. A manifest file (`-f`, `--filename`, `--patch-file`) is never one of ksproxy's own files, whatever the rules and `manifestRoots` say: `-f: ksproxy's own files are refused`.
 
 > [!IMPORTANT]
 > **An argument with a part in `/proc`, `/dev/fd` (also `/dev/stdin`) or `/sys` is refused** unless a rule of this cluster writes it: `"ARGUMENT" has a part in /proc, /dev/fd or /sys, which is refused: no rule of this cluster writes it`. On macOS a path that starts with `/.vol`, `/.nofollow` or `/.resolve` is refused as well, since it can lead to any file. A `..` is read after the links before it, and a `file:` URL is read as its path. The words after `--` of `exec`, `run` and `debug` are not tested. A word that holds too many paths to check is refused: `too many paths in one word to check`. Ordinary lists, JSON and column lists are not affected.
@@ -151,7 +151,7 @@ The gate is an allowlist: a verb, flag or spelling that is not on a built-in lis
 - **Never opened, by any rule:** the verb `config` and the flags `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` and `--proxy-url` in every form (`--server=URL`, `--server URL`, and `-s` inside a combined short word such as `-As`). They do not act on the cluster of this target: they pick another cluster, server or login, and the session file of ksproxy holds the proxy of every cluster of the session (`--server http://127.0.0.1:8002` would reach another target with the rules of this one), or they read and change that file. The texts are `the "config" command is not available through this proxy: it works on the session file of ksproxy, not on the cluster` and `the flag --context is set by ksproxy for this target and cannot be given`; for `--server`, `-s` and `--proxy-url`, which ksproxy does not set, `the flag --server chooses where the call goes, which ksproxy decides for this target, and cannot be given`.
 - **Never opened, because they are fields:** the path checks of `-f`, `--filename` and `--patch-file` (`manifestRoots`) and of `--from-file` (`fileRoots`, with all its checks below). A combined short word that may hold `-f` with its path (`-f/etc/hosts`, `-Rf`) is refused, written or not: write `-f` apart from its path.
 - **A rule that can never allow anything.** A word rule that writes one of these things (`get pods --context x`, `config view`, `get pods --server *`), a combined word with `-f` (`apply -Rf *`), a `--` right after a flag (`get pods -l -- ...`) or a flag before the verb (`-n x get`) gets the warning `allow[N]: this rule never allows anything: REASON` at `ksproxy start` and `ksproxy check`, with the refusal text as REASON.
-- **Refusal texts.** A thing that a rule could open is refused with a text that ends with `no rule of this target names it`, for example `the "exec" command is not allowed here: no rule of this target names it`.
+- **Refusal texts.** A thing that a rule could open is refused with a text that ends with `no rule of this target names it`, for example `the "exec" command is refused here: no rule of this target names it`.
 
 </details>
 
@@ -325,7 +325,7 @@ Bind it to the identity of the kubeconfig with a RoleBinding. The same login als
 <details>
 <summary>What happens without a rule, word for word</summary>
 
-Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule for `services` or `pods` in its namespace, the GET of that namespace fails at start, and the target is `SKIPPED` with `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. Without the rule for `pods/portforward`, the stream fails, and the target is `SKIPPED` with `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. The same login also serves the proxy of the agent, so its other rights stay what you gave it.
+Bind it to the identity of the kubeconfig with a RoleBinding. Without the rule for `services` or `pods` in its namespace, the GET of that namespace fails at start, and the target is `SKIPPED` with `the forwards of k8s-dev: the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md`. Without the rule for `pods/portforward`, the stream fails, and the target is `SKIPPED` with `the route failed: the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md`. The same login also serves the proxy of the agent, so its other rights stay what you gave it.
 
 </details>
 
@@ -369,7 +369,7 @@ A `block` rule refuses a command whatever `allow` holds. `block` never allows an
 }
 ```
 
-- **The text.** `blocked for this target by the rule block[N]: RULE`, short text `blocked`.
+- **The text.** `refused for this target by the rule block[N]: RULE`, short text `blocked`.
 - **Never reviewed.** A blocked command is never sent to a reviewer, and a reviewer cannot approve it. A rule that matches it, a rule that writes a closed word such as `secrets` or `exec`, `"allow": "any"` and `review` change nothing.
 - **What a block rule sees.** Every argument, in the order the agent wrote them, `--` and the container command of `exec`, `run` and `debug` included. `*` is one word that does not start with `-`, `...` is the rest, and a `regex(...)` rule is tried on the arguments joined by single spaces.
 - **`delete ...` blocks every delete,** with or without flags, also under `"allow": "any"`. To block a verb on one resource, write the arguments as the agent has to write them (`delete pod *`), or use `regex(.*kube-system.*)`.
@@ -391,7 +391,7 @@ A `block` rule refuses a command whatever `allow` holds. `block` never allows an
 - **A rule that allows nothing.** When a block rule matches every command that an `allow` rule matches, `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] refuses every command it matches`. A `regex(...)` rule is judged only against a block rule with the same text. There is no warning when it is not sure.
 - **A rule that can only match a call that the gate refuses.** `ksproxy start` and `ksproxy check` warn `block[N]: ...` for a word rule whose first word, or a `regex(...)` rule that always starts with a first word (a pattern with no top-level `|`, read as plain characters from its start), is one of these mistakes:
   - **`kubectl` first.** `kubectl delete ...` is not a rule on `delete`: the words of a call start with the verb, and `kubectl` is not among them. Write `delete ...`.
-  - **A capital letter in the first word.** `DELETE ...` or `Delete *`: the verbs are in small letters, and a call with `DELETE` is refused with `verb "DELETE" unavailable`. Write `delete ...`.
+  - **A capital letter in the first word.** `DELETE ...` or `Delete *`: the verbs are in small letters, and a call with `DELETE` is refused with `verb "DELETE" refused`. Write `delete ...`.
   - **A dash first.** `-n shop get ...`: the verb must come first, and a call that starts with a flag is always refused (`verb must come first`). Write `get ... -n shop`.
   - **A control character or a line break in a pattern** (`regex(get\npods)`): an argument that holds one is refused first, so the rule matches nothing.
 
@@ -451,7 +451,7 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 
 - **Can do:** list and describe resources, read logs, and see pod usage and events, in every namespace the identity may read.
 - **Allowed:** `ksproxy check kube lab logs deploy/web -n shop --tail 200` prints `ALLOWED by rule: logs ...`.
-- **Refused:** `ksproxy check kube lab get secret db-password -n shop` prints `DENIED: a secret resource is not allowed here: no rule of this target names it`.
+- **Refused:** `ksproxy check kube lab get secret db-password -n shop` prints `DENIED: a secret resource is refused here: no rule of this target names it`.
 - **Refused:** `ksproxy check kube lab delete pod web-7d9c -n shop`: no rule allows `delete`.
 - **Safety:** Kubernetes RBAC on the identity in the kubeconfig is the real boundary. Give it a read-only role, such as the built-in `view` cluster role, not your admin login.
 
@@ -516,8 +516,8 @@ A cluster reached with a kubeconfig that you name. `ksproxy start` runs `kubectl
 
 - **Can do:** read what `get`, `describe` and `logs` show, in any namespace but `kube-system`.
 - **Allowed:** `ksproxy check kube lab-guard get pods -n shop` prints `ALLOWED by rule: get ...`.
-- **Refused:** `ksproxy check kube lab-guard get pods -n kube-system` prints `DENIED: blocked for this target by the rule block[1]: regex(.*kube-system.*)`.
-- **Refused:** `ksproxy check kube lab-guard get secrets -n shop` prints `DENIED: blocked for this target by the rule block[0]: get secrets ...`.
+- **Refused:** `ksproxy check kube lab-guard get pods -n kube-system` prints `DENIED: refused for this target by the rule block[1]: regex(.*kube-system.*)`.
+- **Refused:** `ksproxy check kube lab-guard get secrets -n shop` prints `DENIED: refused for this target by the rule block[0]: get secrets ...`.
 - **Safety:** a block rule sees words, not meaning. `get secrets ...` does not see `get secret db` or `get --raw /api/v1/secrets`. Here the gate still refuses both (`ksproxy check kube lab-guard get secret db`), because no rule of `allow` writes `secret` or `--raw`. If a rule of `allow` writes them, use `regex(.*secret.*)`.
 
 **Another example:** let the agent list one folder inside one pod, and nothing else in it.

@@ -94,7 +94,7 @@ Without `credentials.identityFile` and `options`, ssh takes the key and the sett
 - **Any other source works too,** such as `{ "from": "secret", "key": "SHOP_SSH_KEY" }` after `ksproxy secrets set SHOP_SSH_KEY --from-file ~/.ssh/shop_key`. ssh then gets a private copy that ksproxy writes ([Files as secrets](../SECRETS.md#files-as-secrets)).
 - **Only that key is offered** (`IdentitiesOnly=yes`), so ssh does not try every key of your agent. This also ends "Too many authentication failures".
 - **Your ssh configuration is still read,** but a setting in `options` wins. A port other than 22 goes in `options` (`Port=2222`); the login is part of `host` or `User=deploy`.
-- **A missing file skips the target** with the reason (`identity file not found: PATH`): not found, cannot be reached, or not a plain file. `ksproxy doctor` shows FAIL. The other targets still open.
+- **A missing file skips the target** with the reason (`identity file not found: "PATH"`): not found, cannot be reached, or not a plain file. `ksproxy doctor` shows FAIL. The other targets still open.
 - **Known hosts:** `StrictHostKeyChecking=accept-new` accepts a server seen for the first time and refuses it when its key changes later. Without either setting, ssh asks in the terminal of `ksproxy start`.
 
 > [!WARNING]
@@ -237,8 +237,8 @@ on its standard input: cd /var/log && grep -c error app.log
 |---|---|
 | `init failed with code N: LINE` | An entry failed. LINE is the first non-empty line of its error output (`sudo: a password is required`), cut to 200 characters; without one the reason ends after the code. |
 | `init did not run the check command; its first entry must open a shell that reads commands, for example "sudo su"` | The first entry ended with code 0 without running the line, as `cd /var/log` does as a first entry. |
-| `init did not finish in 30 seconds` | The check did not end: a server of a jump does not answer, or the first entry starts a program that never ends. |
-| `init was ended by signal NAME`, `init could not start: ERROR` | The ssh on your machine was ended by a signal, or could not start. |
+| `init timed out after 30 seconds` | The check did not end: a server of a jump does not answer, or the first entry starts a program that never ends. |
+| `init was stopped by signal NAME`, `init could not start: ERROR` | The ssh on your machine was ended by a signal, or could not start. |
 | `stopped` | You stopped ksproxy while the check ran. |
 
 </details>
@@ -256,7 +256,7 @@ on its standard input: cd /var/log && grep -c error app.log
 }
 ```
 
-The agent may restart a service, but not the usual names of the ssh service (`sshd`, `sshd.service`, `ssh` and `ssh.service`; another spelling, such as a unit alias, is not seen). A command with the word `shadow` in it is refused (`journalctl -u myapp -n shadow`, for example). The refusal reads `blocked for this target by the rule block[N]: RULE`, with the short text `blocked`.
+The agent may restart a service, but not the usual names of the ssh service (`sshd`, `sshd.service`, `ssh` and `ssh.service`; another spelling, such as a unit alias, is not seen). A command with the word `shadow` in it is refused (`journalctl -u myapp -n shadow`, for example). The refusal reads `refused for this target by the rule block[N]: RULE`, with the short text `blocked`.
 
 > [!IMPORTANT]
 > A narrow `allow` is the main guard. `block` is a list of words, so it is only as strong as `allow` is narrow.

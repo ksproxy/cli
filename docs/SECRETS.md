@@ -538,15 +538,15 @@ The store has a key of 32 random bytes, made when the store is made. The key is 
 | `the store is locked: the keychain cannot be reached here` | the store was made with a keychain that does not answer here, such as on a Mac reached over ssh |
 | `the store is locked: the keychain does not hold its key` | the keychain answers, on macOS and on Linux, but it has no key for the store, or a key that does not open it |
 | `the store is locked: could not read "vault/key.json"` | the file is missing a part, is not JSON, has an unknown version, or numbers out of range |
-| `the store cannot be made: "vault/key.json" cannot be written` | the first value was to be remembered, but the folder `vault` or its file `key.json` could not be written, for example on a full disk |
-| `the store cannot be written` | a value could not be remembered or forgotten, because a file of the folder `vault` could not be written or removed |
+| `could not make the store: "vault/key.json" could not be written` | the first value was to be remembered, but the folder `vault` or its file `key.json` could not be written, for example on a full disk |
+| `could not write the store` | a value could not be remembered or forgotten, because a file of the folder `vault` could not be written or removed |
 | `could not read the store` | the folder `vault`, or the file of a remembered value, could not be read because of the file system, for example its permissions |
 
 While the passphrase is asked, nothing that you type between two tries is shown; a second try that you type before its prompt appears counts as the answer to that prompt; and a Ctrl-C typed between two tries acts when the next prompt reads it.
 
 When two `start` runs make the store at the same time, in two terminals, the store of the one that finished first stays, and the other one then asks for the passphrase of that store.
 
-When `vault/key.json` was removed while files of remembered values remain, `ksproxy secrets` first says `nothing is remembered`. (A damaged `vault/key.json` gives `the store is locked: could not read "vault/key.json"` until you remove it; then the same holds.) The next `set` makes a new store with a new key, and the old files do not open with it: from then on every list prints `a damaged entry: "vault/FILE"` for each of them and ends with exit code 1, and `forget` cannot remove them, since their names come from the old key. Delete such a file by hand, in the folder `vault`. The list names any file of the store that cannot be read as `a damaged entry`, also one that only its permissions keep from being read, while `start` says `could not read the store` for such a file.
+When `vault/key.json` was removed while files of remembered values remain, `ksproxy secrets` first says `nothing is remembered`. (A damaged `vault/key.json` gives `the store is locked: could not read "vault/key.json"` until you remove it; then the same holds.) The next `set` makes a new store with a new key, and the old files do not open with it: from then on every list prints `a damaged file of the store: "vault/FILE"` for each of them and ends with exit code 1, and `forget` cannot remove them, since their names come from the old key. Delete such a file by hand, in the folder `vault`. The list names any file of the store that cannot be read as `a damaged entry`, also one that only its permissions keep from being read, while `start` says `could not read the store` for such a file.
 
 A keychain item of the service `ksproxy` can be left behind: after the folder `vault` was removed, or after a stop of `start` while the store was being made. It opens nothing, and you may delete it in your keychain.
 
@@ -622,7 +622,7 @@ SHOP_TOKEN is not remembered
 - A browser login comes first, as `login PROJECT/TARGET, URL, remembered 2026-12-04` (`PROJECT` is `default` for no project), then the secrets, sorted, as `secret CLOUDFLARE_API_TOKEN, ab***z, remembered 2026-12-04`.
 - With nothing remembered (no secret and no login), it prints `nothing is remembered`.
 - It never prints a whole value, and never a part of a token of a login. A login stored with no usable address has no address in its line; the address is the server's address without its query.
-- A file of the store that cannot be read is shown on stderr after the list as `a damaged entry: "vault/FILE"`, and the exit code is 1.
+- A file of the store that cannot be read is shown on stderr after the list as `a damaged file of the store: "vault/FILE"`, and the exit code is 1.
 
 **`ksproxy secrets set NAME [VALUE]`**
 
@@ -683,7 +683,7 @@ When the store needs its passphrase and the running `start` has not unlocked it 
 - Two reconnects that need the locked store at the same moment share one question, and both commands say that they wait.
 - A store that the keychain unlocks, or that `start` has unlocked already, asks nothing.
 
-**A failure of the store that stays.** Only `the store is locked` (three wrong tries, or a cancelled question) is forgotten at the next reconnect. Any other failure to open the store, once the running `start` has met it, at its begin or at a reconnect, stays until `start` is stopped and started again, also after the store was mended: `the store is locked: could not read "vault/key.json"`, `the store is locked: the keychain cannot be reached here`, `the store is locked: the keychain does not hold its key`, `the store cannot be made: "vault/key.json" cannot be written`, and, without a terminal, `the store is locked in the running session; stop ksproxy start and start it again`. So after one of these, `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, does not help: stop `start` and start it again.
+**A failure of the store that stays.** Only `the store is locked` (three wrong tries, or a cancelled question) is forgotten at the next reconnect. Any other failure to open the store, once the running `start` has met it, at its begin or at a reconnect, stays until `start` is stopped and started again, also after the store was mended: `the store is locked: could not read "vault/key.json"`, `the store is locked: the keychain cannot be reached here`, `the store is locked: the keychain does not hold its key`, `could not make the store: "vault/key.json" could not be written`, and, without a terminal, `the store is locked in the running session; stop ksproxy start and start it again`. So after one of these, `ksproxy secrets set NAME`, then `ksproxy reconnect TARGET`, does not help: stop `start` and start it again.
 
 **A string that names another server.** The command of a `uri` runs again at a reconnect, so a new string can name another server, also through a tunnel. When the server is not the one of the last open that was left open, `ksproxy reconnect` and the log say `now connects to another server (credentials.uri (secret SHOP_DB_URI) changed)` after the kind and the name of the target (an old field: `(SHOP_DB_URI changed)`). The line names the source, never a server.
 

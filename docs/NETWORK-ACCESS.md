@@ -173,7 +173,7 @@ ksproxy token revoke
 
 - Output is a file or a pipe and a new token is needed: `expose` ends before it listens and says `a new token is shown only on a terminal`.
 - A typed `new-token` then prints `[listen] a new token is shown only on a terminal`.
-- The token file cannot be read: `expose` ends with `cannot read "FILE"`. Run it with `--new-token` to replace the file.
+- The token file could not be read: `expose` ends with `could not read "FILE"`. Run it with `--new-token` to replace the file.
 
 </details>
 
@@ -195,8 +195,8 @@ ksproxy expose staging --listen 192.0.2.20:7443 --tls-cert cert.pem --tls-key <(
 <details>
 <summary>TLS messages</summary>
 
-- A folder, a named pipe made with `mkfifo` or a device is refused at once with `--tls-cert: cannot read "FILE": is not a regular file` (or `--tls-key: ...`), and a larger file with `: is larger than 4 MiB`.
-- A file that cannot be read for another reason, such as a missing file: `--tls-cert: cannot read "FILE"`.
+- A folder, a named pipe made with `mkfifo` or a device is refused at once with `--tls-cert: could not read "FILE": is not a regular file` (or `--tls-key: ...`), and a larger file with `: is larger than 4 MiB`.
+- A file that cannot be read for another reason, such as a missing file: `--tls-cert: could not read "FILE"`.
 - A pair that does not belong together is refused with `--tls-cert and --tls-key cannot be used together: MESSAGE`.
 
 </details>
@@ -237,7 +237,7 @@ A target that you did not name does not exist for a caller from the network.
 <summary>Limits of the terminal lines</summary>
 
 - The terminal shows at most 10 such lines a minute. Further addresses are summed up in one line, `[listen] refused 12 wrong tokens from 4 other addresses`.
-- The lines `[listen] cannot listen: …` and `[listen] could not make a new token: …` go to stderr.
+- The lines `[listen] could not listen: …` and `[listen] could not make a new token: …` go to stderr.
 - Wrong tokens show in the web page as the state `wrong token`.
 
 </details>

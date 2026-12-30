@@ -203,7 +203,7 @@ When the open fails, the target is as a target skipped at the start: it leaves `
 <details>
 <summary>Step 3 and 4: calls that run, and what the agent gets</summary>
 
-- **Step 3.** When the target was open, its record in `session.json` gets `"state": "connecting"`, and a new call of the agent to the target, of any kind, is refused at once, for example `REFUSED (mcp cloudflare): this target is being connected again by the owner; try again in a moment`. The result of a health check that was running when the reconnect began is dropped: it gives no `DOWN` or `UP` line.
+- **Step 3.** When the target was open, its record in `session.json` gets `"state": "connecting"`, and a new call of the agent to the target, of any kind, is refused at once, for example `REFUSED (mcp cloudflare): this target is being connected again by the user; try again in a moment`. The result of a health check that was running when the reconnect began is dropped: it gives no `DOWN` or `UP` line.
 - **Step 4.** A call that ends in 3 seconds is answered as usual. A call still running then is cut: the agent gets, for example, `REFUSED (mcp cloudflare): the call failed inside the session`. Its entry in the audit log has the reason `the target was connected again during the call` and the short reason `target reconnected`. `start` then waits up to 3 seconds more for the cut call to end. A call to any other target runs as usual.
 - **Calls run by `ksproxy mcp` itself** (an ssh, Kubernetes or local target) are neither waited for nor cut. A call of ssh or Kubernetes ends when the connection under it is closed in step 5. A command of a local target runs on until it ends or reaches its time limit, as a local target has nothing to close.
 
@@ -222,8 +222,8 @@ When the close of the kind fails in a way that it reports later, or does not end
 - **Audit log:** `target_opening` with the connection, then `target_up`, a `target_warn` in place of it, or `target_skipped` with the reason.
 - **Terminal:** `UP`, with `-v` followed by the description and the count of the target, a `WARN` in place of `UP`, or `SKIPPED` with the reason.
 - **`OPENING`** shows the description and never the connection. It appears only when the target is still opening after 2 seconds, or at once for an ssh target, a target with a `tunnel` and a Kubernetes target with its own ssh tunnel.
-- **A refusal once the target is open** (for example a browser login that has already ended): the reconnect fails, the new connection is closed, and `start` writes `SKIPPED` with the reason of the refusal, such as `mcp cloudflare SKIPPED the login ended: log in again`. It writes no `DOWN` line. The terminal shows `UP` first, then that `SKIPPED` line, and the audit log `target_up`, then `target_skipped`: the target had opened before the refusal was known, as an open of `start` itself shows `UP` first.
-- **A server that answers `401` at the open itself** (a credential that is still bad) is not such a refusal. The open fails, and the result is `SKIPPED` with the general text of an open that failed, as at `start`, for example `mcp cloudflare SKIPPED the MCP server could not be reached; the reason is in the start terminal`. Only a refusal that comes once the target is open has the texts of a refused credential.
+- **A refusal once the target is open** (for example a browser login that has already ended): the reconnect fails, the new connection is closed, and `start` writes `SKIPPED` with the reason of the refusal, such as `mcp cloudflare SKIPPED the login expired or was revoked; log in again`. It writes no `DOWN` line. The terminal shows `UP` first, then that `SKIPPED` line, and the audit log `target_up`, then `target_skipped`: the target had opened before the refusal was known, as an open of `start` itself shows `UP` first.
+- **A server that answers `401` at the open itself** (a credential that is still bad) is not such a refusal. The open fails, and the result is `SKIPPED` with the general text of an open that failed, as at `start`, for example `mcp cloudflare SKIPPED the MCP server could not be reached; the reason is in the terminal of the session`. Only a refusal that comes once the target is open has the texts of a refused credential.
 
 </details>
 
@@ -257,7 +257,7 @@ The target can be connected again: run `ksproxy reconnect` again once the cause 
 
 - **Health.** The health check checks the new connection from its next round. A target that was `down` because its credential was refused is `up` again: its new record has no `reason`, and a refusal that still comes from the closed connection changes nothing.
 - **A renewal of a browser login** that was under way on the closed connection writes its new tokens to the store only when the store still holds the login it started from. The new connection then takes them at its next renewal. When the store holds another login, such as the one the reconnect made in the browser, it writes nothing. It also writes nothing when the remembered login was removed from the store while that renewal was under way: by hand, or by `ksproxy secrets forget PROJECT/TARGET` once it gave up waiting 30 seconds for the lock of the renewal.
-- **A server that takes a long token only once:** the new connection then holds a used one and goes `DOWN` with `the login ended: log in again` at its next renewal. Run `ksproxy reconnect TARGET` again: with no remembered login, it logs in through the browser.
+- **A server that takes a long token only once:** the new connection then holds a used one and goes `DOWN` with `the login expired or was revoked; log in again` at its next renewal. Run `ksproxy reconnect TARGET` again: with no remembered login, it logs in through the browser.
 - **Review.** A target with `review` gets its review again when the review service of `start` runs and `start` holds the key of its reviewer, or the reviewer needs none. Else `start` writes a `WARN review is off: ...` line after `UP`, and the target runs with its allow list only. The two texts, and the `REVIEW` line, are in [MODEL-REVIEW.md](MODEL-REVIEW.md#after-a-reconnect).
 - **Calls.** When the call service of `start` could not start, a brokered target that opens gets the line `WARN calls are off: could not start the call service` again, as at the start.
 - **The result shows it.** The last of these `WARN` lines is the result, so the command shows that review or calls are off, on stdout, with exit code 0, as the target is open. The terminal of `start` and the audit log show `UP` and then these lines.
@@ -357,7 +357,7 @@ mcp cloudflare UP
 <details>
 <summary>Texts of a failed login, and the store at a login</summary>
 
-- **No answer in 5 minutes:** `mcp cloudflare SKIPPED the browser login failed: no answer from the browser within 5 minutes`.
+- **No answer in 5 minutes:** `mcp cloudflare SKIPPED the browser login failed: timed out after 5 minutes: no answer from the browser`.
 - **The address cannot be given to the command,** because the command has left or the message with the address is longer than a line of the control socket (16 KiB): the login ends at once. The result is `mcp cloudflare SKIPPED the browser login failed: the login address could not be given to ksproxy reconnect`, in the terminal of `start` and, when the command still waits, on its stdout, with exit code 1. Run `ksproxy reconnect` again, and let it run until it prints its result.
 - **The store does not exist yet:** the new login makes it, as at `start`. With the keychain no question is asked. Else `start` asks for a new passphrase twice in its terminal, and the command first prints `waiting for the passphrase of the store in the terminal of the session`. A locked store asks its passphrase the same way, after the same wait line.
 - **Ctrl-C at that question** cancels only the question: the target is up, and the terminal of `start` says `the login was not remembered: the store is locked`.
@@ -399,12 +399,12 @@ A new cluster, or a kubernetes target that is not picked, has no line of its own
 
 While a target is `connecting`:
 
-- **A call is refused at once,** of every kind: whether `start` runs it (a database, an HTTP API, an MCP server and the like) or `ksproxy mcp` runs it itself (ssh, Kubernetes, local). So is a tool of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL`. The answer is always `REFUSED (WORD TARGET): this target is being connected again by the owner; try again in a moment`. The agent may try again a little later. A call to any other target runs as usual.
+- **A call is refused at once,** of every kind: whether `start` runs it (a database, an HTTP API, an MCP server and the like) or `ksproxy mcp` runs it itself (ssh, Kubernetes, local). So is a tool of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL`. The answer is always `REFUSED (WORD TARGET): this target is being connected again by the user; try again in a moment`. The agent may try again a little later. A call to any other target runs as usual.
 - **`list_targets` shows `"state": "connecting"`** for the target. It is listed as before, and `AGENT.md` still lists it.
 - **Its configuration does not change.** The agent's own MCP configuration is the same before, during and after the reconnect.
 
 ```text
-REFUSED (ssh web1): this target is being connected again by the owner; try again in a moment
+REFUSED (ssh web1): this target is being connected again by the user; try again in a moment
 ```
 
 > [!IMPORTANT]
@@ -425,7 +425,7 @@ session pid 4321, started 2026-12-05T10:00:00.000Z
 <summary>The tool list and a skipped target</summary>
 
 - **`mcp-tools.json`.** The tools of an MCP server that `ksproxy mcp` lists as `TARGET__TOOL` come from this file. When `start` writes it again with a different list, `ksproxy mcp` tells the agent with a `list_changed` notice and the agent asks for the list again. That notice is sent by `ksproxy mcp` over standard input and output only: the listener of `ksproxy expose` never sends it.
-- **A target that was skipped at the start** has no record in `session.json` until it is open, so for the agent it is an unknown target (`unknown ... "NAME". Open targets: ...`) until its reconnect ends. `ksproxy status` shows it as `skipped`.
+- **A target that was skipped at the start** has no record in `session.json` until it is open, so for the agent it is an unknown target (`unknown ...: "NAME"; open targets: ...`) until its reconnect ends. `ksproxy status` shows it as `skipped`.
 
 </details>
 

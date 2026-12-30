@@ -287,15 +287,15 @@ Example: three Kubernetes targets, and `get secrets`.
 
 ```
 $ ksproxy check kube dev1 get secrets
-DENIED: a secret resource is not allowed here: no rule of this target names it
+DENIED: a secret resource is refused here: no rule of this target names it
 $ ksproxy check kube dev2 get secrets -n shop
 ALLOWED by rule: get secrets ...
 $ ksproxy check kube dev3 get secrets -n shop
 ALLOWED by rule: regex(get (pods|secrets) -n \S+)
 $ ksproxy check kube dev3 get secrets
-DENIED: a secret resource is not allowed here: no rule of this target names it
+DENIED: a secret resource is refused here: no rule of this target names it
 $ ksproxy check kube dev1 exec web -- ls
-DENIED: the "exec" command is not allowed here: no rule of this target names it
+DENIED: the "exec" command is refused here: no rule of this target names it
 ```
 
 `dev1` refuses `secrets`, which `get ...` only takes as a wildcard. `dev2` writes it. In `dev3` the pattern spells `secrets`, but `shop` is only taken by `\S+`.
@@ -313,7 +313,7 @@ A rule **names** a word when the naming test proves it, by running the pattern. 
 - **Checks of several words.** The method and the index of an Elasticsearch `DELETE`, a kubectl verb and the word after it (`create token`), `CONFIG` and `SET` on Redis, a SQL verb and the word of its object (`create extension`), a Kafka option and its value. The refusal of the first rule that matched is never sent to the reviewer.
 - **The locks, in full.** The reject list of `kubectl proxy` drops the path of `exec`, secrets and the other paths only when a rule of that cluster names the verb or the resource ([kinds/kubernetes.md](kinds/kubernetes.md#the-kubernetes-command-gate)). `sqlite3` runs without `-safe` only for a call whose rule passed one of the lists of [kinds/sqlite.md](kinds/sqlite.md). The `mysql` client runs with `--local-infile=1` only for a call whose rule passed `LOAD DATA` with the word `local` ([kinds/mysql.md](kinds/mysql.md)).
 - **Patterns that name nothing:** one with a lookaround, `\b`, `\B`, a backreference (`\1`, `\k<name>`) or a group whose flags turn on `m`, such as `(?m:`, and any pattern on a command with a newline in an argument.
-- **Other warnings of a rule that never allows.** A word rule that can never allow anything for another reason gets the same line with that reason, such as `write the value of "--zookeeper" in the rule` (Kafka), `ksproxy cannot read the answer to SYNC` (Redis) or the refusal text of the kubectl gate. A regex rule gets it only where ksproxy can tell from the pattern; another regex rule that never allows anything loads without a warning, and its commands are refused at the call.
+- **Other warnings of a rule that never allows.** A word rule that can never allow anything for another reason gets the same line with that reason, such as `write the value of "--zookeeper" in the rule` (Kafka), `ksproxy could not read the answer to SYNC` (Redis) or the refusal text of the kubectl gate. A regex rule gets it only where ksproxy can tell from the pattern; another regex rule that never allows anything loads without a warning, and its commands are refused at the call.
 
 </details>
 
@@ -353,14 +353,14 @@ The agent may run any `get` and any `logs`, but no command that starts with `get
 $ ksproxy check kube shop get pods -n shop
 ALLOWED by rule: get ...
 $ ksproxy check kube shop get secrets -n shop
-DENIED: blocked for this target by the rule block[0]: get secrets ...
+DENIED: refused for this target by the rule block[0]: get secrets ...
 $ ksproxy check kube shop logs deploy/web -n kube-system
-DENIED: blocked for this target by the rule block[1]: regex(.*kube-system.*)
+DENIED: refused for this target by the rule block[1]: regex(.*kube-system.*)
 ```
 
 To block a word wherever it stands among the words, write `regex(.*WORD.*)`, as above. That still does not see a word written another way.
 
-- **Block wins.** A command that a block rule matches is refused, whatever `allow` holds: a rule that matches it, a rule that names a closed word, `"allow": "any"`, and a target with `review`. The refusal is `blocked for this target by the rule block[N]: RULE`, with the short reason `blocked`. N counts from 0.
+- **Block wins.** A command that a block rule matches is refused, whatever `allow` holds: a rule that matches it, a rule that names a closed word, `"allow": "any"`, and a target with `review`. The refusal is `refused for this target by the rule block[N]: RULE`, with the short reason `blocked`. N counts from 0.
 - **Never sent to a reviewer.** A blocked command is never sent to the reviewer of `review`, so a reviewer can never approve it.
 - **The same words as `allow`.** A block rule sees the words that an `allow` rule of that kind sees, and matches them the same way. It names nothing; it only refuses. On an `mcp` target a rule is a tool name or a tool with arguments ([kinds/mcp.md](kinds/mcp.md#block-rules)).
 - **A pattern sees the form of its kind.** A `regex(...)` block rule sees the command as the reader of its kind gives it, such as SQL in lower case and the Redis command name in capitals (every kind: first fold).
@@ -396,9 +396,9 @@ A `regex(...)` block rule sees the command as the reader of its kind gives it:
 
 The three cases of the note above:
 
-- **A slow pattern.** A pattern that takes longer than 100 ms on a command: `blocked for this target: the rule block[N] RULE took longer than 100 ms on this command, so it counts as matching`. For `allow` a slow rule counts as not matching, so both sides refuse.
-- **A long command.** A command whose words, joined by single spaces, are longer than 1000 characters, because a pattern is not tried on a longer one: `blocked for this target: the command is longer than 1000 characters, so the rule block[N] RULE counts as matching`. On the http kinds the words end with ` +body` when there is a body. On an `mcp` target it is an argument longer than 1000 characters that the rule names with a pattern. A word rule is tried on a command of any length. On ssh a command may hold 4096 bytes, so words joined over 1000 characters are refused by every `regex(...)` block rule; a command typed with double spaces can be over 1000 characters and not be blocked, since the words are joined by single spaces.
-- **A rule that cannot be tried.** `blocked for this target: the rule block[N] RULE cannot be tried, so it counts as matching`. You see it only when `ksproxy start` and the agent's `ksproxy mcp` run on different Node.js versions, and the older one refuses a rule with `(?i:...)` ([Regex rules](#regex-rules)). Use the same Node.js for both.
+- **A slow pattern.** A pattern that takes longer than 100 ms on a command: `refused for this target: the rule block[N] "RULE" timed out after 100 milliseconds on this command, so it counts as matching`. For `allow` a slow rule counts as not matching, so both sides refuse.
+- **A long command.** A command whose words, joined by single spaces, are longer than 1000 characters, because a pattern is not tried on a longer one: `refused for this target: the command is longer than 1000 characters, so the rule block[N] "RULE" counts as matching`. On the http kinds the words end with ` +body` when there is a body. On an `mcp` target it is an argument longer than 1000 characters that the rule names with a pattern. A word rule is tried on a command of any length. On ssh a command may hold 4096 bytes, so words joined over 1000 characters are refused by every `regex(...)` block rule; a command typed with double spaces can be over 1000 characters and not be blocked, since the words are joined by single spaces.
+- **A rule that cannot be tried.** `refused for this target: the rule block[N] "RULE" cannot be tried, so it counts as matching`. You see it only when `ksproxy start` and the agent's `ksproxy mcp` run on different Node.js versions, and the older one refuses a rule with `(?i:...)` ([Regex rules](#regex-rules)). Use the same Node.js for both.
 
 In a `regex(...)` block rule a dot also matches a line break, so `regex(.*WORD.*)` sees WORD in a word that holds one. In an `allow` rule it does not.
 
@@ -437,7 +437,7 @@ WARN ssh "web7": block[0]: this pattern can be very slow on some inputs
 WARN ssh "web7": allow[1]: this pattern can be very slow on some inputs
 WARN ssh "web7": allow[0]: this rule never allows anything: block[1] refuses every command it matches
 WARN ssh "web7": allow[1]: this rule never allows anything: block[0] refuses every command it matches
-DENIED: blocked for this target by the rule block[1]: df -h
+DENIED: refused for this target by the rule block[1]: df -h
 ```
 
 </details>
@@ -458,7 +458,7 @@ ALLOWED by rule: systemctl status *
 $ ksproxy check ssh web1 uptime
 DENIED: not on the allowlist for this target. Allowed: df -h; systemctl status *; journalctl -u myapp ...
 $ ksproxy check kube lab get secrets
-DENIED: a secret resource is not allowed here: no rule of this target names it
+DENIED: a secret resource is refused here: no rule of this target names it
 $ ksproxy check local infra git status
 ALLOWED by rule: git status
 ```

@@ -1,4 +1,4 @@
-ksproxy is one place for every connection your AI agents use. It puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allow list, and keeps their secrets in one place, so no agent ever holds a credential.
+ksproxy is one place for every connection your AI agents use. It puts your servers, clusters, databases, queues, HTTP APIs and MCP servers behind one MCP server with an allowlist, and keeps their secrets in one place, so no agent ever holds a credential.
 
 It has three surfaces: the web page of `ksproxy start --view` (tokens without a prefix), the landing page (`site-*` tokens) and the terminal screen of `ksproxy start --interactive`.
 

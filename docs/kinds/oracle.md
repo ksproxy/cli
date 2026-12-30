@@ -191,9 +191,9 @@ ksproxy check oracle erp-db "select 'a＇' from dual"
 <details>
 <summary>The refusal texts and the note</summary>
 
-- **A character read as a quote:** `the character U+FF07 is not allowed: the database has the character set WE8MSWIN1252 and reads it as a quote` (`character not allowed` in the log).
-- **No answer from the database:** `a character outside ASCII is not allowed: ksproxy could not ask the database which characters it reads as a quote`.
-- **The note of `ksproxy check`:** `note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a running ksproxy refuses one that it does`.
+- **A character read as a quote:** `the character U+FF07 is refused: the database has the character set WE8MSWIN1252 and reads it as a quote` (`character refused` in the log).
+- **No answer from the database:** `a character outside ASCII is refused: ksproxy could not ask the database which characters it reads as a quote`.
+- **The note of `ksproxy check`:** `note: ksproxy check does not connect, so it cannot tell whether the database reads a character outside ASCII as a quote; a session refuses one that it does`.
 
 </details>
 
@@ -263,7 +263,7 @@ ksproxy check oracle erp-db "select to_char(made, 'YYYY-MM-DD') from orders wher
 }
 ```
 
-Here `ksproxy check oracle erp-guard "select salary from staff"` is refused with `blocked for this target by the rule block[0]: regex(.*salary.*)`.
+Here `ksproxy check oracle erp-guard "select salary from staff"` is refused with `refused for this target by the rule block[0]: regex(.*salary.*)`.
 
 ## Examples
 

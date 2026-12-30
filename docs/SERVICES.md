@@ -132,7 +132,7 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 
 - **No size tells a secret's length,** except how much of the end of a call that did not end on its own is left out.
 - **A short secret.** A secret shorter than 8 characters is hidden like any other. Hiding so short a value also hides ordinary text that matches it, which can give it away.
-- **A cut output.** A line right after the first one says so, before the output: `[stdout cut at 256 KiB: the rest was left out]`. The reply shows the first 256 KiB once secrets are hidden, and nothing of its end.
+- **A cut output.** A line right after the first one says so, before the output: `[stdout cut at 256 KiB: the rest is not shown]`. The reply shows the first 256 KiB once secrets are hidden, and nothing of its end.
 - **A call that did not end on its own** loses the end of each stream, so a short output of a call that timed out is not shown at all. Make such a call end on its own, with a limit on what it reads or a shorter wait of its own.
 - **A hint of the kind** follows, such as `narrow it: fewer columns, a WHERE and a LIMIT, or count(*) first` for the SQL kinds. It only suggests: the rules still decide.
 
@@ -140,8 +140,8 @@ The reply starts with `exit code: N` (or a note that the call timed out), then t
 <summary>The cuts, word for word</summary>
 
 - **What did not end on its own:** the time limit, a body that broke off, a program stopped at the limit, a reply that was not read further.
-- **Cut at the limit:** `[stdout cut at 256 KiB: the rest was left out]` (the output limit of the target). This is what a large result gives, whether the client program was stopped at the limit or the output was only a little longer than it.
-- **A call that did not end on its own** loses its last 1 KiB, or 8 KiB for each 1024 characters of the longest secret when that secret has more than 128 characters, back to the end of a line. When what is left is shorter than the limit and 4 KiB, the line is `[stdout cut: the stream did not end on its own, so its end was left out]`.
+- **Cut at the limit:** `[stdout cut at 256 KiB: the rest is not shown]` (the output limit of the target). This is what a large result gives, whether the client program was stopped at the limit or the output was only a little longer than it.
+- **A call that did not end on its own** loses its last 1 KiB, or 8 KiB for each 1024 characters of the longest secret when that secret has more than 128 characters, back to the end of a line. When what is left is shorter than the limit and 4 KiB, the line is `[stdout cut: the stream did not stop on its own, so its end is cut too]`.
 - **No end part and no "showing X of Y"** for these kinds, except `[stdout cut: showing 128 KiB of 200 KiB]` when a reply that escapes into many bytes must be made smaller. No line and no size tells the length of a secret, except how much of the end is left out: that tells only whether the longest secret of the target has more than 128 characters, and then its length in steps of 1024 characters. A start of a secret at the end of an output that ended on its own is shown as it is.
 - **Paths.** The 256 KiB are counted before ksproxy removes its own paths from the output, so a reply with removed paths in it can show a little less than 256 KiB. A path that crosses the limit is left out whole. Nothing is dropped from the end of an output because of what it holds.
 

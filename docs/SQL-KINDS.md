@@ -66,14 +66,14 @@ The reader refuses: a second statement, a comment, a backslash, a `$` outside a 
 
 | The reader refuses | Text (`postgres`) |
 |---|---|
-| A second statement | `only one statement is allowed: ";" may only end it` |
-| A comment (`--`, `/* */`) | `a comment is not allowed in a postgres statement` (`mysql` or `sqlite` instead of `postgres`) |
-| A backslash outside a string | `a backslash is not allowed outside a quoted string: the database client reads it as its own command` |
-| `$` outside a string | `"$" is not allowed outside a quoted string` |
-| A prefixed string such as `E'...'` | `an escape string (E'...') is not allowed: write a plain quoted string` |
+| A second statement | `only one statement is allowed: ";" can only be at the end` |
+| A comment (`--`, `/* */`) | `a comment is refused in a postgres statement` (`mysql` or `sqlite` instead of `postgres`) |
+| A backslash outside a string | `a backslash is refused outside a quoted string: the database client reads it as its own command` |
+| `$` outside a string | `"$" is refused outside a quoted string` |
+| A prefixed string such as `E'...'` | `an escape string (E'...') is refused; write a plain quoted string` |
 | An unterminated quote | `the quote ' is not closed` |
 | A control character | `the statement contains a control character` |
-| A character outside the SQL set | `character U+00E9 is not allowed outside a quoted text` |
+| A character outside the SQL set | `character U+00E9 is refused outside a quoted text` |
 | An empty statement | `the statement is empty` |
 | A statement over 16384 bytes | `the statement is longer than 16384 bytes` |
 | A number that touches a word | see below |
@@ -86,15 +86,15 @@ A number that touches a word (`1union`) is refused. The log says `number touches
 
 | Kind | Text |
 |---|---|
-| `postgres` | `a number that touches a word is not allowed (1union): write a space after the number, or, when it is a name, quote it with "..."` |
+| `postgres` | `a number that touches a word is refused: "1union": write a space after the number, or, when it is a name, quote it with "..."` |
 | `mysql` | `a number that touches a word is not allowed (2fa_codes): write a space after the number, or, when it is a name, quote it with backticks` |
-| `sqlite` | `a number that touches a word is not allowed (1union): write a space after the number, or, when it is a name, quote it with "...", backticks or [...]` |
+| `sqlite` | `a number that touches a word is refused: "1union": write a space after the number, or, when it is a name, quote it with "...", backticks or [...]` |
 
 - **Rules.** A word rule with such a number or name is an inventory error with the same text, after `allow[N]: ` or `block[N]: `.
 - **`regex(...)` rules.** They get no error. A pattern that writes such a name without quotes matches only when it also lets the quotes through.
 - **Block rules.** One of that kind gets a [warning](#block-rules).
-- **Comments.** The comment texts name the kind (`a comment is not allowed in a mysql statement`). `mysql` also refuses `#` and `/*! ... */`, with `a comment is not allowed; mysql runs the text of a /*! comment as SQL`.
-- **Backslash in a string.** `postgres`: `a backslash inside a quoted text is not allowed: postgres reads it as an escape when standard_conforming_strings is off`. `mysql`: `a backslash inside a quoted text is not allowed: mysql reads it as an escape`. `sqlite`: `a backslash inside a quoted text is not allowed: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`.
+- **Comments.** The comment texts name the kind (`a comment is refused in a mysql statement`). `mysql` also refuses `#` and `/*! ... */`, with `a comment is not allowed; mysql runs the text of a /*! comment as SQL`.
+- **Backslash in a string.** `postgres`: `a backslash inside a quoted text is refused: postgres reads it as an escape when standard_conforming_strings is off`. `mysql`: `a backslash inside a quoted text is refused: mysql reads it as an escape`. `sqlite`: `a backslash inside a quoted text is refused: sqlite reads it as a plain character, but postgres and mysql read it as an escape, so a rule could not tell which is meant`.
 
 </details>
 
@@ -116,18 +116,18 @@ The reader also knows the dialects below. `cql` is that of the [cassandra kind](
 - **Example, `oracle`.** `SELECT Name FROM Users@other WHERE id = 1` becomes the words `select name from users @ other where id = 1`.
 - **Numbers.** No letter, digit or other sign of a name may touch a number: `2024_sales` needs quotes.
 - **Backslash.** Inside a quoted text it is a plain character: `'DOMAIN\user'`.
-- **One line.** A statement is one line, inside a quoted text too. The refusal is `a cql statement is one line: write it without a line break` (`a tsql statement` or `an oracle statement` for the others).
+- **One line.** A statement is one line, inside a quoted text too. The refusal is `a CQL statement is one line: write it without a line break` (`a T-SQL statement` or `an oracle statement` for the others).
 - **Length, `oracle`.** `sqlplus` drops or cuts a long line, so a statement with its `;` may have at most 4000 bytes.
 - **Batches, `cql`.** Write a batch without `;` inside, up to `APPLY BATCH`. The refusal is `a statement that starts with BEGIN must end with APPLY BATCH: cqlsh waits for the end of the batch and runs nothing`.
-- **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is not allowed: the server may read the sign and the first digits as one number; write a space between them`.
+- **Uuids.** Write a space between a `-` and a uuid. The refusal is `a "-" right before a uuid is refused: the server may read the sign and the first digits as one number; write a space between them`.
 - **Refused in `oracle` only:**
 
 | The statement | Text |
 |---|---|
-| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is not allowed: sqlplus runs one only after a line with "/", so nothing would run` |
-| Ends with `-` | `an oracle statement may not end with "-": sqlplus reads such a line as one that goes on` |
+| Starts a block of PL/SQL | `a PL/SQL block (BEGIN, DECLARE, CREATE of a procedure, function, type, trigger, package, library or Java source, WITH FUNCTION or WITH PROCEDURE) is refused: sqlplus runs one only after a line with "/", so nothing would run` |
+| Ends with `-` | `an Oracle statement must not end with "-": sqlplus reads such a line as one that goes on` |
 | Has `$` or `#` outside a name | `"$" is allowed only inside a name or a quoted text` |
-| Has `""` in a quoted name | `a '""' inside a name in double quotes is not allowed: oracle has no escape for a double quote in a name` |
+| Has `""` in a quoted name | `a '""' inside a name in double quotes is refused: oracle has no escape for a double quote in a name` |
 
 > [!IMPORTANT]
 > T-SQL needs no `;` between two statements. Two selects in one `tsql` text are one call, and a rule sees the whole text. So `select 1 ...` also allows `select 1 select 2`, and the server runs both. A first word that is no keyword runs a stored procedure without `exec`: `selec 1` calls `selec`.
@@ -262,7 +262,7 @@ A rule passes an item of a list only when it writes out every word the item test
 **Example.** On a `postgres` target with `"readOnly": false`:
 
 - **Allowed:** `ksproxy check pg ops-db "set role appuser"`, under the rule `set role ...`: the rule writes `set` and `role`.
-- **Refused:** `ksproxy check pg ops-db "set role appuser"`, under the rule `set ...`: `changing the role, the transaction or the read-only setting is not allowed: no rule of this target names it`.
+- **Refused:** `ksproxy check pg ops-db "set role appuser"`, under the rule `set ...`: `changing the role, the transaction or the read-only setting is refused: no rule of this target names it`.
 - **Refused:** `ksproxy check pg ops-db "select pg_sleep(1)"`, under the rule `select ...`: `the function pg_sleep waits or takes a lock on the server`.
 - **Allowed:** `ksproxy check pg ops-db "select pg_sleep(3)"`, under the rule `regex(select pg_sleep \( \d+ \))`: it names `pg_sleep`.
 - **Refused:** `ksproxy check pg ops-db "select pg_sleep(3)"`, under the rule `regex(select .*)`: it names only `select`.
@@ -410,7 +410,7 @@ ksproxy cannot read a string before the secret is read. So the string is checked
 - `secret SHOP_DB_URI cannot be read as a connection string; write @ : / ? # % & and + in a user name or password as %40 %3A %2F %3F %23 %25 %26 %2B`
 - `secret SHOP_DB_URI names several servers; ksproxy connects to one`
 - `secret SHOP_DB_URI holds a connection string in a form that ksproxy does not read; use a URL, or "host" with "userEnv" and "passwordEnv"`
-- `secret SHOP_DB_URI sets the option host, which ksproxy does not take from a string`
+- `secret SHOP_DB_URI sets the option "host", which ksproxy does not take from a string`
 
 Where these texts say `userEnv` and `passwordEnv`, write `credentials.user` and `credentials.password`.
 
@@ -472,20 +472,20 @@ A message of the client itself may still name them to the agent, as it does for 
 }
 ```
 
-- **Refused:** `ksproxy check pg app-db-rw "select * from orders"`: `blocked for this target by the rule block[0]: select \* ...`
-- **Refused:** `ksproxy check pg app-db-rw "select id, password from customers"`: `blocked for this target by the rule block[1]: regex(.*password.*)`
+- **Refused:** `ksproxy check pg app-db-rw "select * from orders"`: `refused for this target by the rule block[0]: select \* ...`
+- **Refused:** `ksproxy check pg app-db-rw "select id, password from customers"`: `refused for this target by the rule block[1]: regex(.*password.*)`
 - **Allowed:** `ksproxy check pg app-db-rw "select id from orders"`: `select ...` allows it.
-- **Refused:** `ksproxy check pg app-db-rw "select 1 -- x"`: `a comment is not allowed in a postgres statement`. The reader comes before the block list.
+- **Refused:** `ksproxy check pg app-db-rw "select 1 -- x"`: `a comment is refused in a postgres statement`. The reader comes before the block list.
 
 ### What a block rule sees and when
 
 - **Same words as `allow`:** a block rule is matched the same way. A regex block rule sees the words joined by single spaces, and `.` also matches a line break.
 - **A block rule names nothing.** It only refuses.
 - **The order:** the reader, then the block list, then the fixed refusals, read-only and the rules.
-- **The refusal:** `blocked for this target by the rule block[N]: RULE`. The client does not run.
+- **The refusal:** `refused for this target by the rule block[N]: RULE`. The client does not run.
 
 > [!NOTE]
-> A `regex(...)` block rule blocks every statement longer than 1000 characters in words: `blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(insert.*) counts as matching`.
+> A `regex(...)` block rule blocks every statement longer than 1000 characters in words: `refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(insert.*)" counts as matching`.
 
 <details>
 <summary>More on what a block rule sees</summary>
@@ -494,10 +494,10 @@ A message of the client itself may still name them to the agent, as it does for 
 - **A regex block rule** sees the words joined by single spaces. There `.` also matches a line break.
 - **A block rule names nothing.** It only refuses.
 - **The order:** the reader, then the block list, then the fixed refusals, read-only and the rules, as without the list.
-- **The refusal:** `blocked for this target by the rule block[N]: RULE`, with the short reason `blocked`. A call of a session and `ksproxy check` give the same text. The client does not run.
+- **The refusal:** `refused for this target by the rule block[N]: RULE`, with the short reason `blocked`. A call of a session and `ksproxy check` give the same text. The client does not run.
 - **Fields.** `readOnly` and the read-only transaction (for `sqlite` the read-only file) are not changed. A blocked statement is refused before them, and any other statement is decided as without the list.
 - **A long statement.** A `regex(...)` block rule blocks every statement whose words, joined by single spaces, are longer than 1000 characters, because a pattern is not tried on a longer one ([RULES.md](RULES.md#block-rules)). A statement may be up to 16384 bytes, so one `regex(...)` block rule refuses every long `insert`. A word rule is tried on a statement of any length.
-- **The long-statement text:** `blocked for this target: the command is longer than 1000 characters, so the rule block[0] regex(insert.*) counts as matching`.
+- **The long-statement text:** `refused for this target: the command is longer than 1000 characters, so the rule block[0] "regex(insert.*)" counts as matching`.
 - **Per kind:** `mysql` reads `"orders"` as a string, and as a name on a server with `ANSI_QUOTES`. `sqlite` takes a name in `"..."`, backticks or `[...]`. For `sqlite`, the guard of a file of this machine and the one line of a dot command come before the block list too.
 
 </details>

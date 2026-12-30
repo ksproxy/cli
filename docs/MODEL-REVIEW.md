@@ -233,12 +233,12 @@ When the model was asked and did not approve, the agent only gets `The reviewer 
 <details>
 <summary>All endings, and what check shows for a command that would be reviewed</summary>
 
-- `only read verbs are reviewed, and delete is not one`
+- `only read verbs are reviewed, and "delete" is not one`
 - `a word contains a space, a control character or a double quote`
 - `the first word sets an environment variable on the server`
-- `this target's folder does not exist`
+- `this target's folder was not found`
 - `the argument --format=x is neither a simple flag nor a plain name or path`
-- `the program rm is not one the reviewer may approve for this target`
+- `the program "rm" is not one the reviewer may approve for this target`
 
 A command that would go to the model is not sent by `ksproxy check`. It shows `NOT ON THE ALLOWLIST: a running session asks reviewer "groq"`.
 
@@ -250,7 +250,7 @@ A reviewed call shows the model's reason, or why the review failed:
 
 ```
 14:02:11  ssh   web1        ok          0.4s  journalctl -u k3s -n 50  (reviewer: read-only log view)
-14:02:40  ssh   web1        DENIED            systemctl restart k3s  [model refused: restarts a service]
+14:02:40  ssh   web1        DENIED            systemctl restart k3s  [reviewer refused: restarts a service]
 14:03:30  ssh   web1        DENIED            ps aux  [review failed: reviewer timed out]
 ```
 

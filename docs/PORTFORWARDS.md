@@ -168,7 +168,7 @@ A target that reaches `redis` through the ssh route of `web1`:
 - Another kind: `this kind cannot use a portforward`.
 - A name that is not in the section: `portforward: there is no entry "NAME" in the portforwards section of this file`.
 - With `tunnel`: `portforward and tunnel cannot be used together`.
-- The warning of `check`: `portforwards.ssh "NAME": no target uses it and it has no localPort, so it does nothing`.
+- The warning of `check`: `portforwards.ssh "NAME": no target uses it and it has no "localPort", so it does nothing`.
 
 </details>
 
@@ -422,13 +422,13 @@ A service through a picked cluster, and a pod through a new one:
 The trial is the same fixed read-only check of the kind as for an ssh route. `REASON` is always one of these fixed texts, and never the text of the cluster:
 
 - `the kubectl proxy of the forwards does not answer`
-- `the cluster did not answer in time`
+- `the cluster did not answer: timed out after 10 seconds`
 - `the login of the cluster was refused or failed`
-- `the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`
+- `the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md`
 - `the service or the pod was not found`
 - `the service is of the type ExternalName, which has no pod`
 - `the service has no selector, so no pod`
-- `the service has no such port`
+- `the port was not found in the service`
 - `the service has no ready pod`
 - `the pod is not running`
 - `the pod has no port of the name the service gives`
@@ -443,7 +443,7 @@ The trial is the same fixed read-only check of the kind as for an ssh route. `RE
 <details>
 <summary>Other texts through a cluster</summary>
 
-- A second proxy that cannot do its job at start: `the forwards of k8s-dev: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`. In a stream: `the route failed: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md`.
+- A second proxy that cannot do its job at start: `the forwards of k8s-dev: the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md`. In a stream: `the route failed: the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md`.
 - Two port forwards with the same kubeconfig and another tunnel: `tunnel: must be the one of portforwards.kubernetes "reports", which has the same kubeconfig: they share one cluster`.
 - A new cluster with the kubeconfig of a target: `kubeconfig: it is the one of the kubernetes target "k8s-dev"; write "target": "k8s-dev"`.
 - A cluster that does not answer: `DOWN its cluster does not answer; if it stays down, run ksproxy reconnect NAME or ksproxy start again`, where `NAME` is the target or port of the line. Its reconnect opens the cluster again. Without `-v`, the terminal of `start` shows `DOWN` alone ([the log](COMMANDS.md#the-log)).

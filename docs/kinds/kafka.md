@@ -13,7 +13,7 @@ Run one Kafka command-line client at a time against a cluster, with the clients 
 
 ## In short
 
-- **One client command per call.** The first word picks the client (`topics`, `groups`, ...). The other words go to it as arguments, without a shell.
+- **One client command per call.** The first word chooses the client (`topics`, `groups`, ...). The other words go to it as arguments, without a shell.
 - **No Kafka protocol.** ksproxy only runs your clients. A rule can name a consuming or producing client (`console-consumer`), only on a target with `"writes": true`.
 - **Every flag is written into a rule.** `*` and `...` never match a word that starts with `-`.
 - **The credentials stay in your client file.** ksproxy never prints it, and local targets cannot read it. ksproxy reads it only to hide the password values in it.
@@ -151,7 +151,7 @@ Such an option is lifted only together with its value: the same way of matching 
 - `topics --describe --zookeeper=zk1:2181 *` allows `topics --describe --zookeeper=zk1:2181 orders`, since the glued word holds the value.
 - `regex(topics --describe --command-property (retries=1|retries=2))` allows those two values.
 - `producer-perf-test --topic * --producer-props acks=1 linger.ms=5` allows exactly those two values, and `producer-perf-test --topic * --producer-props acks=1 *` refuses `producer-perf-test --topic orders --producer-props acks=1 bootstrap.servers=x:9092`.
-- `topics --describe --zookeeper *` or `topics --create --topic * --config *` refuse every value with `"--zookeeper" changes the server or the client configuration, or names a file, a configuration or a property: a rule must write the option and its value`.
+- `topics --describe --zookeeper *` or `topics --create --topic * --config *` refuse every value with `"--zookeeper" changes the server or the client configuration, or names a file, a configuration or a property; a rule must write the option and its value`.
 - Two alternatives that each write one half do not add up: `regex(topics --describe --zookeeper \S+|topics --describe \S+ zk1:2181)` refuses `topics --describe --zookeeper zk1:2181`.
 
 </details>
@@ -176,7 +176,7 @@ A regex rule that names a first word that is not a client name is refused at the
 
 A `block` rule refuses a command whatever `allow` holds. It is written like an `allow` rule (word rules and `regex(...)` rules).
 
-- **The refusal:** `blocked for this target by the rule block[N]: RULE`, short text `blocked`.
+- **The refusal:** `refused for this target by the rule block[N]: RULE`, short text `blocked`.
 - **Never reviewed.** A reviewer cannot approve a blocked command, and `review`, a wide rule such as `regex(.*)`, and a rule that writes a flag or a client out do not change it.
 - **It never allows anything.** With `block`, a command is either refused with this text or decided as it would be without the field. A target without `block`, or with `[]`, decides as before.
 
@@ -317,6 +317,6 @@ Each entry is checked by `ksproxy check`. `*` never matches a flag, so each flag
 
 - **Can do:** list topics and groups, and describe any topic whose name holds neither word.
 - **Allowed:** `ksproxy check kafka kafka-safe topics --describe --topic orders`
-- **Refused:** `ksproxy check kafka kafka-safe topics --describe --topic payments-eu`: `blocked for this target by the rule block[0]: regex(.*(payments|audit).*)`.
+- **Refused:** `ksproxy check kafka kafka-safe topics --describe --topic payments-eu`: `refused for this target by the rule block[0]: regex(.*(payments|audit).*)`.
 - **Refused:** `ksproxy check kafka kafka-safe topics --create --topic orders`: `"--create" is a write flag and writes are off for this target`.
 - **Safety:** `block` compares words as written, so it misses other spellings. Keep `allow` narrow and use ACLs on the topics themselves.

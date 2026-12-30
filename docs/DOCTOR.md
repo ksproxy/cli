@@ -166,10 +166,10 @@ Targets are checked one after another. For each, doctor:
 - **CrateDB or QuestDB** with a psql older than 17: the detail adds `use psql 17 or later: ...`.
 - **TiDB** that refuses the read-only setting with `noop implementation`: the detail names `tidb_enable_noop_functions` and says that TiDB then writes all the same.
 - **PgBouncer** that refuses the startup options of psql (`unsupported startup parameter`): the question and `select 1` are asked once more without them, as the calls of that target then go.
-- **`mcp` with `"login": "oauth"`** uses the remembered login and renews it when it is about to end, writing the new one to the store. Doctor never opens a browser and asks no question of the login (the passphrase of the store may still be asked). Without a login it gives `FAIL` with `not logged in: run ksproxy start in a terminal once, or ksproxy reconnect for this target while start runs`.
+- **`mcp` with `"login": "oauth"`** uses the remembered login and renews it when it is about to end, writing the new one to the store. Doctor never opens a browser and asks no question of the login (the passphrase of the store may still be asked). Without a login it gives `FAIL` with `not logged in; run ksproxy start in a terminal once, or ksproxy reconnect for this target while the session runs`.
 - **A login that cannot be renewed.** The server refuses the short token (`401`), or the connect runs out of its time limit (30 seconds), and the renewal cannot be done now (the authorization server cannot be reached, or answers with an error that is not a refusal). The result is `FAIL` with `the login could not be renewed: REASON`. The login is kept as it is and no browser opens. Run it again later.
 - **It keeps failing at every start,** as with a server that answers a dead login in a way ksproxy does not know as a refusal: run `ksproxy secrets forget PROJECT/TARGET` and start once in a terminal to log in again.
-- **REASON** is one of: `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `the token address answered HTTP N` (such as `503`), `a server of the login gave an answer that cannot be used`, `the lock of the login cannot be taken` (another ksproxy held the lock of the renewal for more than 30 seconds, or took it over, or the lock file cannot be made), an error of the store, or `the renewal failed` (see [kinds/mcp.md](kinds/mcp.md#the-oauth-login-in-a-browser)).
+- **REASON** is one of: `a server of the login could not be reached`, `a server of the login answered with a redirect, which is not followed`, `the token address answered HTTP N` (such as `503`), `a server of the login gave an answer that cannot be used`, `could not take the lock of the login` (another ksproxy held the lock of the renewal for more than 30 seconds, or took it over, or the lock file cannot be made), an error of the store, or `the renewal failed` (see [kinds/mcp.md](kinds/mcp.md#the-oauth-login-in-a-browser)).
 
 </details>
 
@@ -204,7 +204,7 @@ It applies to `credentials.password` of an `ssh` target or of a new server of th
 
 - **`HTTP 401 from REQUEST: authentication failed`.** The login failed or is missing. RabbitMQ also answers 401 to a user without the `management` tag.
 - **`HTTP 403 from REQUEST: refused`,** with or without a credential. The request is refused, not the login. It may be the role of the user, such as an OpenSearch user whose role may not read the cluster health. It may be a proxy or an access policy in front of the service that did not check the login at all, such as an AWS access policy that names no user of the request. The text says no more, as ksproxy cannot tell which one refused.
-- **`could not connect`,** followed by the reason when it is known: `the server's certificate is not trusted (set extraCaFiles, or NODE_EXTRA_CA_CERTS for start, to its CA)`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
+- **`could not connect`,** followed by the reason when it is known: `the server's certificate is not trusted; set "extraCaFiles", or NODE_EXTRA_CA_CERTS for start, to its CA`, `... has expired or is not valid yet`, `... is for another host name`, `the connection was refused`, `the host name was not found`, `the connection timed out` or `the connection was closed by the other side`. The reason is chosen by the code of the error, never by its message.
 
 </details>
 
@@ -215,7 +215,7 @@ A target with a port forward of the list `kubernetes` is reached through the clu
 When the first part of the route fails, the line names the layer:
 
 ```text
-the forwards of k8s-dev: ssh tunnel: identity file not found: /home/someone/.ssh/id_k8s
+the forwards of k8s-dev: ssh tunnel: identity file not found: "/home/someone/.ssh/id_k8s"
 ```
 
 Reasons of a failed trial: [Through a cluster](PORTFORWARDS.md#through-a-cluster).
@@ -226,7 +226,7 @@ Reasons of a failed trial: [Through a cluster](PORTFORWARDS.md#through-a-cluster
 <details>
 <summary>The lines of a proxy that did not start, and the words that are hidden</summary>
 
-The line is `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and said nothing`.
+The line is `the forwards of k8s-dev: the kubectl proxy of the forwards did not start: LINE | LINE | LINE`, or `... did not start, and printed nothing`.
 
 - **Printable ASCII only.** Every character that is not printable ASCII is `?`.
 - **Plain words only.** Any other word, such as a link, an address, a path, a number, or a name with a dot, a dash, a digit or a quote, is `<hidden>`.
@@ -256,7 +256,7 @@ Without a kind flag or a name, doctor also tests each port forward through a new
 
 ```text
 the forwards of reports: its kubeconfig file is not found
-the forwards of reports: the login of the cluster may not do this; see the role in docs/kinds/kubernetes.md
+the forwards of reports: the login of the cluster cannot do this; see the role in docs/kinds/kubernetes.md
 ```
 
 </details>

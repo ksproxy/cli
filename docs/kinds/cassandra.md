@@ -120,7 +120,7 @@ The order of the decisions, the words of a statement and what one `*` matches ar
 <summary>Texts of the refusals</summary>
 
 - `"copy" is a command of cqlsh, not CQL`
-- `a cql statement must start with a word of letters`
+- `a CQL statement must start with a word of letters`
 - `"insert" can change data or the schema, and this target is read-only`
 
 </details>
@@ -152,7 +152,7 @@ The time limit of a call is `timeout_seconds` (60 by default, 600 at most); `cql
 }
 ```
 
-Here `ksproxy check cassandra events-guard "select * from secrets"` is refused with `blocked for this target by the rule block[0]: select \* from secrets ...`, while `select n from clicks` is allowed by `select ...`.
+Here `ksproxy check cassandra events-guard "select * from secrets"` is refused with `refused for this target by the rule block[0]: select \* from secrets ...`, while `select n from clicks` is allowed by `select ...`.
 
 - **A name with its keyspace** is three words: `secrets` and `events.secrets` need a rule each.
 - **A quoted name** keeps its letter case and its quotes: `"Clicks"` is another word than `clicks`.

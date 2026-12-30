@@ -140,7 +140,7 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
   env_vars = ["KSPROXY_CONFIG_DIR", "KSPROXY_STATE_DIR", "XDG_CONFIG_HOME"]
   ```
 
-- **Add it again:** `codex mcp add` with the same name rewrites the entry and drops `env_vars`. Add the line again after each run.
+- **Add it again:** `codex mcp add` with the same name rewrites the entry and removes `env_vars`. Add the line again after each run.
 
 - **Models:** OpenAI models. A DeepSeek or Llama model needs a server with OpenAI's Responses API. Codex has Ollama and LM Studio built in.
 - **Tried:** Codex CLI 0.180.0 added and listed the entry. Its app server, which needs no login for this, listed the tools. It ran `list_targets` and an allowed `local_exec` call, and got a refusal for a call outside the rules.
@@ -205,7 +205,7 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
 
 - **Config file of the CLI:** `~/.cline/data/settings/cline_mcp_settings.json`. The variable `CLINE_MCP_SETTINGS_PATH` names another one.
 - **Two forms:** `cline mcp add` writes `command` and `args` inside `"transport"`. The `json` entry works too.
-- **Models:** pick the provider in Cline. DeepSeek, Ollama, LM Studio and any OpenAI-compatible API are among them.
+- **Models:** choose the provider in Cline. DeepSeek, Ollama, LM Studio and any OpenAI-compatible API are among them.
 - **Tried:** Cline CLI 3.0.77 added and listed the entry. On a prompt it started `ksproxy mcp` and asked for the tools. The model call then failed here. Cline in VS Code was not tried.
 
 ## Cursor
@@ -237,5 +237,5 @@ For one project, `args = ["mcp", "--project", "shop"]`. For every project, `args
 5. Do the [check above](#before-you-start).
 
 - **Config file:** `mcp.json`, opened from the app. LM Studio needs version 0.3.17 or later for MCP. It follows Cursor's notation.
-- **Models:** the local models that you download. LM Studio marks the ones that are trained for tools with a hammer badge. Pick one of those.
+- **Models:** the local models that you download. LM Studio marks the ones that are trained for tools with a hammer badge. Choose one of those.
 - **Not tried.** The steps come from the documents of LM Studio.

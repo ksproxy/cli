@@ -185,12 +185,12 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 | Reason | Meaning |
 |---|---|
 | `ssh exited with code N` | The first server could not be opened. What ssh printed is in your terminal. Another failure of that ssh: `the connection did not stay open`. |
-| `identity file not found: PATH`, `identity file is not a regular file: PATH` | The key file is missing. ssh did not run. |
+| `identity file not found: "PATH"`, `identity file is not a regular file: "PATH"` | The key file is missing. ssh did not run. |
 | `the route failed: ...` | The trial ended with an ssh error, such as a wrong jump key, a refused jump or a server that forbids forwarding. |
 | `the server did not answer through the tunnel: ...` | The route worked, but the service gave no answer, or the check failed. |
 | `the loopback port could not be opened: ...` | No port for the client. |
 | The refusal of the kind | Such as the ones under [What each kind does](#what-each-kind-does). |
-| `the address of the server could not be found`, `the service address must be host:port or [IPv6]:port`, `an IPv6 service address cannot be used with jumps` | The target gives no address that a tunnel can use. |
+| `the address of the server could not be found`, `the server address must be host:port or [IPv6]:port`, `an IPv6 server address cannot be used with jumps` | The target gives no address that a tunnel can use. |
 
 - **In `ksproxy doctor`** a failed first server is a `FAIL` line with `its first server failed:` before that text, and names no host.
 - **A password, a key file and no value,** where `start` cannot ask (no terminal, doctor): the first server is tried with the key alone, in batch mode. With a `secret` source, a refused key ends `ssh exited with code 255; the key alone was tried: tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`. Without a key file, the targets behind it are `SKIPPED` with `tunnel.credentials.password: secrets NAME is not set; run ksproxy secrets set NAME`.
@@ -328,7 +328,7 @@ ssh -F /dev/null -o ControlPath=SOCKET -o ControlMaster=no -o HostName=ksproxy.i
 - **The trial** runs before anything of this machine is reached. The audit log entry `target_opening` ends with `, through web1`.
 - **The health check** with jumps is a full ssh login on every hop after the first server, every 30 seconds. The target is `DOWN` with `select 1 did not answer` when it fails, and `UP` with `select 1 answers again` when it answers again. Without `-v`, the terminal of `start` shows `DOWN` and `UP` alone ([the log](COMMANDS.md#the-log)).
 - **Run limits.** With jumps each run is a full ssh login on every hop after the first server. The time limit and the output limit are those of every kind: the output limit stops the `ssh` of the run. `at most 6 runs may be open at once for one target` and `at most 8 runs and connections with jumps may be open at once over one shared connection`.
-- **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there ended with code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after Ns` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
+- **What the agent sees of a failed run.** A run whose ssh ended with code 255 gets the fixed text `the route to the server failed, or the program there stopped with exit code 255`. A run that the time limit ended shows no standard error, and the first line of the answer says `timed out after Ns` (N is the time limit). A run that a stop of `ksproxy start` ended gets a refusal that says the session did not answer. Every other standard error is the client's own.
 - **Trial: program not found.** `sqlite3 was not found on the server` (exit code 127 and a first line of error that names `sqlite3` and says `not found`). Any other code 127, such as `ssh` missing on a jump server or a `sqlite3` that cannot load its libraries, gives its first line.
 - **Trial: version too old.** `-safe needs sqlite3 3.37 or later (found 3.31.1)`
 - **Trial: failed route.** `the route failed: ...`, as for a service.

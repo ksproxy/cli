@@ -21,7 +21,7 @@ Output is cut at 256 KiB per stream, and the answer says so near its top, where 
 | Kind | What the answer shows |
 |---|---|
 | ssh, Kubernetes, local | A line says how much is shown, and the answer also shows the last 16 KiB. The sizes are close, not exact. |
-| every other kind | The first 256 KiB (a little less when paths were removed from it), with `[stdout cut at 256 KiB: the rest was left out]` and no end part. |
+| every other kind | The first 256 KiB (a little less when paths were removed from it), with `[stdout cut at 256 KiB: the rest is not shown]` and no end part. |
 
 - **A call that did not end on its own** (a time limit, a broken reply) loses its last 1 KiB at least, back to the end of a line. So a short output of a call that timed out is not shown: make such a call end on its own.
 - **A hint of the kind** says how to narrow the call (`tail -n 200`, a `LIMIT`, the API's paging).

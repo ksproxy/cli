@@ -464,13 +464,13 @@ With a target `web1` that has `"allow": ["uptime", "cat *"]` and `"block": ["cat
 The same target and the input `cat /etc/shadow` give (200):
 
 ```json
-{"ok":true,"verdict":"refused","ruleAt":"block[0]","rule":"cat /etc/shadow","by":"block","reason":"blocked for this target by the rule block[0]: cat /etc/shadow","marks":[{"from":0,"to":15,"role":"block"}],"why":null,"text":"cat /etc/shadow","ts":null}
+{"ok":true,"verdict":"refused","ruleAt":"block[0]","rule":"cat /etc/shadow","by":"block","reason":"refused for this target by the rule block[0]: cat /etc/shadow","marks":[{"from":0,"to":15,"role":"block"}],"why":null,"text":"cat /etc/shadow","ts":null}
 ```
 
 And `ls; id` is refused by the check, with the refused character marked:
 
 ```json
-{"ok":true,"verdict":"refused","ruleAt":"check","rule":null,"by":"check","reason":"character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)","marks":[{"from":2,"to":3,"role":"refuse"}],"why":null,"text":"ls; id","ts":null}
+{"ok":true,"verdict":"refused","ruleAt":"check","rule":null,"by":"check","reason":"character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)","marks":[{"from":2,"to":3,"role":"refuse"}],"why":null,"text":"ls; id","ts":null}
 ```
 
 </details>

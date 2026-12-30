@@ -233,7 +233,7 @@ Other facts of `writes` and `joins`: `writes` is `false` unless you write `true`
 - Every other command goes to the primary, named as the read preference `primary`: the writes, and the questions about one server (`ping`, `hello`, `serverStatus`, `buildInfo` and the like), as the doctor check does.
 - ksproxy decides this from the command; the agent cannot set or change it, as a top-level `$readPreference` is refused, and the document is not changed for it.
 - A secondary may lag: a read there may not yet show what was just written.
-- When a read leaves a cursor open, ksproxy closes it by the same read preference; when another server of the set answers, or none, the line on stderr says that the cursor ends on the server by itself, and the reply is still shown. A named `getMore` goes to the primary, so it does not find a cursor of a secondary.
+- When a read leaves a cursor open, ksproxy closes it by the same read preference; when another server of the set answers, or none, the line on stderr says that the server closes the cursor by itself, and the reply is still shown. A named `getMore` goes to the primary, so it does not find a cursor of a secondary.
 - Through a tunnel the connection goes to one server (`directConnection=true`), so the read preference cannot choose another one; through `mongos` it is passed on.
 - `find` returns one batch of at most 100 documents (a smaller `limit` is kept), `aggregate` returns its first batch of at most 100, and a named `getMore` gets a `batchSize` of at most 100 (a smaller one is kept). `find`, `aggregate`, `count`, `distinct`, `listCollections`, `collStats` and `dbStats` get a `maxTimeMS` of the call's time limit minus one second (a smaller `maxTimeMS` that the agent wrote is kept). The command inside `explain` is bounded the same way, since `explain` with `executionStats` runs it. Any other command, such as a named `renameCollection`, is sent as it is: it gets no `maxTimeMS`, so at the call's time limit `mongosh` is stopped but the server may go on with the command until it ends; its output is cut at the output limit like every call. The fixed script closes a cursor that the reply leaves open, or, when the close fails or another server of the set answers it, leaves it to end on the server by itself, and notes on standard error that more results exist.
 
@@ -292,7 +292,7 @@ When `ksproxy start` or `ksproxy doctor` opens a target without `"writes": true`
 
 ## Block rules
 
-`block` is an optional list of rules, written like the rules of `allow`. A command that one matches is refused with `blocked for this target by the rule block[N]: RULE` (short text `blocked`).
+`block` is an optional list of rules, written like the rules of `allow`. A command that one matches is refused with `refused for this target by the rule block[N]: RULE` (short text `blocked`).
 
 ```json
 {
@@ -320,7 +320,7 @@ When `ksproxy start` or `ksproxy doctor` opens a target without `"writes": true`
 <details>
 <summary>Block rules in full: endings, slow patterns, `performMongo`</summary>
 
-`block` is an optional list of rules, written like the rules of `allow` (word rules and `regex(...)` rules). A command that one of them matches is refused, whatever `allow` holds: a rule that matches it, a rule that names its command word, `"writes": true`, `"joins": true` and `review` do not change that. The refusal is `blocked for this target by the rule block[N]: RULE`, with the short text `blocked`. It is never sent to a reviewer, and a reviewer cannot approve it. A target without `block`, or with `[]`, decides every command as before. With `block`, a command is either refused with this text, or decided exactly as it would be without the field: `block` never allows anything.
+`block` is an optional list of rules, written like the rules of `allow` (word rules and `regex(...)` rules). A command that one of them matches is refused, whatever `allow` holds: a rule that matches it, a rule that names its command word, `"writes": true`, `"joins": true` and `review` do not change that. The refusal is `refused for this target by the rule block[N]: RULE`, with the short text `blocked`. It is never sent to a reviewer, and a reviewer cannot approve it. A target without `block`, or with `[]`, decides every command as before. With `block`, a command is either refused with this text, or decided exactly as it would be without the field: `block` never allows anything.
 
 To refuse a word wherever it stands in the words, write `regex(.*WORD.*)`, for example `regex(.*secrets.*)`: it sees the command name and the collection (and `explain`), never the document.
 
@@ -475,7 +475,7 @@ Tests pin these in `test/mongodb-block.test.js`. A block rule misses:
 
 - **Can do:** `find` and `update` on any collection, except `update customers` and anything with `secrets`.
 - **Allowed:** `ksproxy check mongo orders-guarded '{"update": "orders", "updates": [{"q": {"_id": 1}, "u": {"$set": {"status": "shipped"}}}]}'`
-- **Refused:** `ksproxy check mongo orders-guarded '{"find": "secrets"}'`: `blocked for this target by the rule block[1]: regex(.*secrets.*)`.
+- **Refused:** `ksproxy check mongo orders-guarded '{"find": "secrets"}'`: `refused for this target by the rule block[1]: regex(.*secrets.*)`.
 - **Safety:** a block list sees only words ([forms it misses](#forms-a-block-rule-does-not-see)). Keep `allow` narrow.
 
 **Another example:** find on two collections, with `explain`.

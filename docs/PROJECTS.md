@@ -127,9 +127,9 @@ What the agent sees:
 <details>
 <summary>Exact texts, name shortening, order and signals</summary>
 
-- **Wrong target form:** `invalid target: this server names a target PROJECT/TARGET, for example "shop/web1". Call list_targets for the names.` Such a call belongs to no project, so it is in no log.
+- **Wrong target form:** `invalid target: this server names a target PROJECT/TARGET, for example "shop/web1"; call list_targets for the names` Such a call belongs to no project, so it is in no log.
 - **Shortened tool name:** a name is shortened when it is longer than 50 characters, or when the project name holds `__`. A shortened name is the start of the full name, with each run of `_` written as one `_`, then `_` and 8 characters of a hash, for example `shop_jira_create_issue_with_a_very_long_n_c25f43ab`. A tool has the same name in every run. If two tools get the same name, neither is in the list.
-- **A project that does not run:** ``project "shop" is not running. Ask the user to run `ksproxy start --project shop` in their terminal.`` A project that does not exist gives the same text. A tool of an `mcp` target gives `unknown tool: NAME`.
+- **A project that does not run:** `project "shop" is not running; ask the user to run "ksproxy start --project shop" in their terminal` A project that does not exist gives the same text. A tool of an `mcp` target gives `unknown tool: NAME`.
 - **Changes** are seen at the next call. The server looks every 2 seconds and tells the client when the tool list changed.
 - **Order.** Calls to one project run one after the other. Calls to different projects run at the same time. `list_targets` waits for no call, only for a `list_targets` that came before it. A call that names no project is answered at once.
 - **Wrong flags.** `--project` with `--all-projects` is a usage error (`--all-projects and --project cannot be given together`), and `ksproxy mcp` also refuses a wrong spelling such as `--all-project`.
@@ -248,7 +248,7 @@ project shop
 
 - **`ksproxy log --project shop`** shows the log of that project. Without `--project` it shows the default log.
 - **Status of every live session:** under `session pid N, started T` or `project shop: session pid N, started T`.
-- **A refused credential.** A target whose server refused its credential while `start` runs is shown as `  down  mcp   cloudflare: the server refused the token` or `  down  mcp   cloudflare: the login ended: log in again`: the reason follows the name after `: `. No other reason is shown, and a target that is not down has none. The exit code is 1 while any target is not up.
+- **A refused credential.** A target whose server refused its credential while `start` runs is shown as `  down  mcp   cloudflare: the server refused the token` or `  down  mcp   cloudflare: the login expired or was revoked; log in again`: the reason follows the name after `: `. No other reason is shown, and a target that is not down has none. The exit code is 1 while any target is not up.
 - **While `ksproxy reconnect` connects a target again,** its line has the state `connecting`, for example `  connecting ssh   web1`: a state longer than the column of 6 characters is followed by one space. It counts as not up, so the exit code is 1.
 - **Every selected target has a line,** in the order of the selection, also one that is not open: `  skipped mcp   cloudflare` (skipped at the start, or closed by a reconnect that failed). It has no reason and does not change the exit code. A session of an older `start`, whose `session.json` has no usable `selected` list, shows only the targets that are open. See [RECONNECT.md](RECONNECT.md#what-the-agent-sees).
 - **The control socket** is `s/ctl-sock` in the state folder of the session, also when one `start` runs several projects. When one session stops, its socket closes; the socket of a session of another `start` still answers.
@@ -264,7 +264,7 @@ project shop
 
 ```
 $ ksproxy init --project Bad_Name
---project: a project name is 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit
+--project: a project name must be 1 to 24 characters: lower-case letters, digits, "-" and "_", starting with a letter or a digit
 ```
 
 ## The name `default`
