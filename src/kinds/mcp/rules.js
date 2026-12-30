@@ -1,11 +1,12 @@
 import {
-  MAX_REGEX_INPUT, TOO_SLOW_SHORT, caseGroupProblem, decide, markedWith, isRegexRule, matchRuleDetail, regexSource, ruleWarning, validateRule,
+  MAX_REGEX_INPUT, TOO_SLOW_SHORT, caseGroupProblem, decide, markedWith, isRegexRule, neverAllows, matchRuleDetail, regexSource, ruleWarning, validateRule,
 } from '../../rules/allowlist.js';
 import { negativeLook } from '../../rules/block.js';
 import { InventoryError, checkKeys, isObject } from '../../inventory/checks.js';
 import { clip } from '../../cli/text.js';
 import { MAX_JSON_DEPTH, tooDeep } from '../shared.js';
 import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 // The rules of an mcp target and its pinned arguments. A rule is a tool name, which allows that tool with any
 // arguments, or { tool, arguments }, which also requires each named top-level argument to be present and to match: a
@@ -69,17 +70,17 @@ function checkRuleValue(value, at) {
     throw new InventoryError(sayText('valArgumentValue', { where: at, max: MAX_VALUE_CHARS }));
   }
   if (!value.trim().startsWith(REGEX_OPEN)) return;
-  if (!isRegexRule(value)) throw new InventoryError(`${at}: regex(...) must be the whole value`);
+  if (!isRegexRule(value)) throw new InventoryError(sayText('valAt', { where: at, problem: sayText('ruleRegexWhole', { what: 'value' }) }));
   const source = regexSource(value);
-  if (source.trim() === '') throw new InventoryError(`${at}: the regex pattern is empty`);
+  if (source.trim() === '') throw new InventoryError(sayText('valAt', { where: at, problem: sayText('ruleRegexEmpty') }));
   try {
     RegExp(source);
     RegExp(`^(?:${source})$`);
   } catch (err) {
-    throw new InventoryError(`${at}: the regex does not compile: ${err.message}`);
+    throw new InventoryError(sayText('valAt', { where: at, problem: sayText('mcpRegexBad', { why: err.message }) }));
   }
   const problem = caseGroupProblem(source);
-  if (problem !== null) throw new InventoryError(`${at}: ${problem}`);
+  if (problem !== null) throw new InventoryError(sayText('valAt', { where: at, problem }));
 }
 
 // The named arguments of a rule, or the pinned arguments of a target: at most MAX_NAMED, each name checked.
@@ -103,7 +104,7 @@ function checkRule(rule, at) {
   if (!isObject(rule)) throw toolProblem();
   checkKeys(rule, CALL_KEYS, at);
   if (typeof rule.tool !== 'string' || !TOOL_NAME.test(rule.tool)) {
-    throw new InventoryError(`${at}: tool: must be a tool name of letters, digits and _ . - (at most 128 characters)`);
+    throw new InventoryError(sayText('mcpToolName', { where: at }));
   }
   const named = rule.arguments === undefined ? {} : checkNamed(rule.arguments, `${at}: arguments`, checkRuleValue);
   return { tool: rule.tool, arguments: named };
@@ -114,7 +115,7 @@ export function checkMcpAllow(entry, where) {
   if (entry.allow === undefined) return [];
   if (entry.allow === 'any') throw new InventoryError(sayText('valNoAny', { where, targets: 'mcp targets', things: 'tools' }));
   if (!Array.isArray(entry.allow)) {
-    throw new InventoryError(`${where}: allow: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}`);
+    throw new InventoryError(sayText('mcpRuleList', { where, list: 'allow', ...BRACES }));
   }
   return entry.allow.map((rule, i) => checkRule(rule, `${where}: allow[${i}]`));
 }
@@ -124,7 +125,7 @@ export function checkMcpAllow(entry, where) {
 export function checkMcpBlock(entry, where) {
   if (entry.block === undefined) return [];
   if (!Array.isArray(entry.block)) {
-    throw new InventoryError(`${where}: block: must be a list of rules: a tool name, or {"tool": NAME, "arguments": {...}}`);
+    throw new InventoryError(sayText('mcpRuleList', { where, list: 'block', ...BRACES }));
   }
   return entry.block.map((rule, i) => checkRule(rule, `${where}: block[${i}]`));
 }
@@ -157,7 +158,7 @@ export function describeRules(allow) {
 export function regexWarnings(rules, field = 'allow') {
   return rules.flatMap((rule, i) => Object.entries(ruleArguments(rule)).flatMap(([name, value]) => {
     const warning = typeof value === 'string' ? ruleWarning(value) : null;
-    return warning === null ? [] : [`${field}[${i}].arguments.${name}: ${warning}`];
+    return warning === null ? [] : [sayText('ruleArgumentAt', { list: field, i, name, text: warning })];
   }));
 }
 
@@ -304,7 +305,7 @@ function covers(blockRule, allowRule) {
 export function mcpBlockWarnings(allow, block) {
   const dead = allow.flatMap((rule, i) => {
     const j = block.findIndex((blockRule) => covers(blockRule, rule));
-    return j === -1 ? [] : [`allow[${i}]: this rule never allows anything: block[${j}] blocks every call it matches`];
+    return j === -1 ? [] : [neverAllows(i, sayText('ruleRefusedByBlock', { j, what: 'call' }))];
   });
   return [...regexWarnings(block, 'block'), ...dead];
 }

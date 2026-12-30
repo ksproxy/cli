@@ -1,21 +1,23 @@
 import {
   AllowError, isRegexRule, matchNamed, regexSource, ruleWarning, withAt,
 } from '../../rules/allowlist.js';
+import { sayText } from '../../texts/say.js';
+import { BRACES } from '../../texts/values.js';
 
 // The SQL reader: one statement of plain SQL turned into words, or an AllowError for what it cannot judge.
 // dialect is 'postgres', 'mysql', 'sqlite', 'cql' (Cassandra, through cqlsh), 'tsql' (SQL Server, through sqlcmd) or
 // 'oracle' (through sqlplus); it decides the quotes, the comments, the signs of a name and the client words.
 
 export const MAX_STATEMENT_BYTES = 16384;
-export const STAR_WARNING = '"*" matches one value here (a number or a quoted string); write \\* for the SQL star';
-export const NAME_HOLE_WARNING = '"*" after FROM, JOIN, INTO, UPDATE, TABLE or DESCRIBE matches one value, never a name, so this rule can never match; write the name, or use a regex(...) rule';
-export const SQLITE_RULE_NAME_WARNING = 'a single-quoted text in this rule stands where sqlite reads a name (a table, a column or an alias), and the reader refuses a statement with it, so this rule can never match; quote the name with "...", backticks or [...]';
-export const MODULE_HOLE_WARNING = '"*" in the brackets after USING of CREATE VIRTUAL TABLE matches one value, but the module reads its arguments its own way and may take a quoted text there as a name (fts5 reads content = \'users\' as a table); write each argument, or use a regex(...) rule';
+export const STAR_WARNING = sayText('sqlStar');
+export const NAME_HOLE_WARNING = sayText('sqlNameHole');
+export const SQLITE_RULE_NAME_WARNING = sayText('sqlSqliteName');
+export const MODULE_HOLE_WARNING = sayText('sqlModuleHole');
 // The words after which only a name can stand.
 const NAME_PLACES = ['from', 'join', 'into', 'update', 'table', 'describe'];
-export const WIDE_WARNING = 'this pattern can match more than one word: a part that can match a quote, or a space and other characters (".", "\\S", "\\W", "[\\s\\S]", "[a-z ]" or a group holding one), repeated with no upper bound ("*", "+", "{n,}"), and a "[^...]" class that does not leave out \', also match spaces and quotes, so \'.*\' can match a string and the SQL after it; write \'[^\']*\' for one quoted string';
-export const CAPITALS_WARNING = 'the statement is matched in lower case outside quotes, so the capital letters of this pattern match only inside a quoted text; write the words in lower case';
-export const NUMBER_NAME_WARNING = 'this pattern writes a name that starts with digits and then letters, which a statement can hold only in quotes; write the quotes, or a class that holds them, right beside the name; with ".*" on both sides it needs no change';
+export const WIDE_WARNING = sayText('sqlWide', BRACES);
+export const CAPITALS_WARNING = sayText('sqlCapitals');
+export const NUMBER_NAME_WARNING = sayText('sqlNumberName');
 export const LITERAL_STAR = '\\*';
 export const REST = '...';
 
@@ -667,7 +669,7 @@ export function judgeFindings(findings, named) {
 // The warnings of an allow list of a SQL kind, by index: a slow pattern, a pattern that can match more than one
 // word, a bare star, or a hole where only a name can stand.
 export function sqlRuleWarnings(allow, dialect) {
-  return allow.flatMap((rule, i) => sqlRuleWarning(rule, dialect).map((warning) => `allow[${i}]: ${warning}`));
+  return allow.flatMap((rule, i) => sqlRuleWarning(rule, dialect).map((text) => sayText('ruleAt', { list: 'allow', i, text })));
 }
 
 // The warnings of a block list, by index, for rules that block less than they seem to or nothing: a word rule with a
@@ -680,7 +682,7 @@ export function sqlBlockRuleWarnings(block, dialect) {
     const source = regexSource(rule);
     return [...(patternCapitals(source, dialect) ? [CAPITALS_WARNING] : []), ...(patternNumberName(source, dialect) ? [NUMBER_NAME_WARNING] : [])];
   };
-  return block.flatMap((rule, i) => warningsOf(rule).map((warning) => `block[${i}]: ${warning}`));
+  return block.flatMap((rule, i) => warningsOf(rule).map((text) => sayText('ruleAt', { list: 'block', i, text })));
 }
 
 // Whether a * hole stands right after a word of NAME_PLACES, where only a name can stand and a value never fits.

@@ -2,7 +2,7 @@ import {
   describeAllow, isRegexRule, markedWith, readerTrace,
 } from '../../rules/allowlist.js';
 import {
-  InventoryError, addressHidden, checkAllow, checkKeys, checkReview, checkSecretVariable,
+  InventoryError, addressHidden, checkAllow, ruleError, checkKeys, checkReview, checkSecretVariable,
   shownAddress,
 } from '../../inventory/checks.js';
 import { REVIEWED } from '../shared.js';
@@ -97,10 +97,10 @@ export function firstRefusal(items, word, named = [], endings = NO_ENDINGS) {
 // a thing that the kind refuses (endingProblem with the kind's endings).
 function checkRules(allow, where, example, pathOptions, endings) {
   if (!Array.isArray(allow)) return;
-  const form = `a rule is a method and a path, for example ${example}, and may end in +body to allow a JSON body${endings.formText}`;
+  const form = sayText('httpRuleForm', { example, more: endings.formText });
   allow.forEach((rule, i) => {
     const problem = isRegexRule(rule) ? null : ruleProblem(rule, form, pathOptions) ?? endingProblem(splitRule(rule, pathOptions), endings);
-    if (problem !== null) throw new InventoryError(`${where}: allow[${i}]: ${problem}`);
+    if (problem !== null) throw ruleError(where, 'allow', i, problem);
   });
 }
 

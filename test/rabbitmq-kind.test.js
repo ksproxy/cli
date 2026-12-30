@@ -110,7 +110,7 @@ test('a rabbitmq entry is validated into a target, and every mistake is an inven
   fails({ userEnv: 'U', passwordEnv: '' }, 'rabbitmq "m": passwordEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   const rule = (i) => `rabbitmq "m": allow[${i}]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body and +query:NAME to name a query name`;
   for (const bad of ['GET', 'get /api', 'GET api', 'GET //api', 'GET /.../x', 'uptime']) fails({ allow: ['GET /api/ok', bad] }, rule(1));
-  fails({ allow: ['regex()'] }, 'rabbitmq "m": allow[0]: regex pattern is empty');
+  fails({ allow: ['regex()'] }, 'rabbitmq "m": allow[0]: the regex pattern is empty');
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'rabbitmq "m": review.programs: is only for local targets');
 });
 

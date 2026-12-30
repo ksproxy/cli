@@ -1,6 +1,7 @@
 import {
   AllowError, isRegexRule, matchNamed, regexSource,
 } from '../../rules/allowlist.js';
+import { sayText } from '../../texts/say.js';
 import { clip } from '../../cli/text.js';
 
 // The words of a redis command: the reader, the fixed refusals, and how a rule is matched. A fixed refusal opens for
@@ -128,7 +129,7 @@ function configSecret(words, named) {
 // CLIENT REPLY OFF and SKIP, and REPLCONF with ACK or GETACK (no reply at all).
 function noReply(words) {
   const upper = words.map(asciiUpper);
-  const found = (what, why) => ({ what, why, needs: `ksproxy cannot read the answer to ${what}` });
+  const found = (what, why) => ({ what, why, needs: sayText('redisUnread', { what }) });
   if (upper[0] === 'SYNC' || upper[0] === 'PSYNC') return found(upper[0], 'the server answers it with a raw copy of its data, not with a reply');
   if (upper[0] === 'CLIENT' && upper[1] === 'REPLY' && ['OFF', 'SKIP'].includes(upper[2])) return found(`CLIENT REPLY ${upper[2]}`, NO_REPLY);
   const ack = upper[0] === 'REPLCONF' ? upper.slice(1).find((word) => word === 'ACK' || word === 'GETACK') : undefined;

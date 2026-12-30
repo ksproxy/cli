@@ -19,7 +19,7 @@ const PREFIX = 'ssh -T -e none -o BatchMode=yes -o ConnectTimeout=10 deploy@192.
 const SHAPE = 'init: must be a list of 1 to 10 commands, for example ["sudo su"]';
 const NOT_COMMAND = (j) => `init[${j}]: must be a command, for example "sudo su"`;
 const ZSH = (j) => `init[${j}]: a word must not start with "=" or contain "==" or ":="`;
-const LATER = (j, name) => `init[${j}]: only the first entry may open a shell or change the user; ${name} is not accepted in a later entry`;
+const LATER = (j, name) => `init[${j}]: only the first entry may open a shell or change the user; ${name} is refused in a later entry`;
 const LINE = '- Your command runs in a shell that the user set up for this server: it may run as another user or start in another folder.';
 
 const SSH = { name: 'web1', host: 'deploy@bastion1.example.com', allow: ['grep ...', 'systemctl status *', 'uptime'] };

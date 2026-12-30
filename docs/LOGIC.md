@@ -40,6 +40,7 @@ How to read the diagrams:
 - [src/texts/validate.js](#srctextsvalidatejs)
 - [src/texts/inventory.js](#srctextsinventoryjs)
 - [src/texts/values.js](#srctextsvaluesjs)
+- [src/texts/rules.js](#srctextsrulesjs)
 - [src/log/audit.js](#srclogauditjs)
 - [src/log/log-format.js](#srcloglog-formatjs)
 - [src/log/log-read.js](#srcloglog-readjs)
@@ -1803,7 +1804,7 @@ Compiling the source on its own first means a pattern such as `a)|(b` cannot clo
 ```mermaid
 flowchart TD
     V1["validateRule of rule, used by the inventory"] --> V2{"a string?"}
-    V2 -->|"no"| VE0["ERROR: rule must be a string"]
+    V2 -->|"no"| VE0["ERROR: a rule must be a string"]
     V2 -->|"yes"| V3{"trimmed, starts with regex and an open bracket?"}
     V3 -->|"yes"| V4{"ends with a close bracket?"}
     V4 -->|"no"| VE1["ERROR: regex(...) must be the whole rule"]
@@ -1811,7 +1812,7 @@ flowchart TD
     V5 -->|"yes"| VE1
     V5 -->|"no"| W1["a word rule: see validateRule, word rules"]
     V4 -->|"yes"| V6{"regexSource is only whitespace?"}
-    V6 -->|"yes"| VE2["ERROR: regex pattern is empty"]
+    V6 -->|"yes"| VE2["ERROR: the regex pattern is empty"]
     V6 -->|"no"| V7["compileRegexRule"]
     V7 --> V8{"throws?"}
     V8 -->|"yes"| VE3["ERROR: regex does not compile: the engine message"]
@@ -1847,7 +1848,7 @@ flowchart TD
     W2 --> W3{"no tokens?"}
     W3 -->|"yes"| WE1["ERROR: rule is empty"]
     W3 -->|"no"| W4{"three dots present but not last?"}
-    W4 -->|"yes"| WE2["ERROR: three dots only allowed as the last token"]
+    W4 -->|"yes"| WE2["ERROR: three dots must be the last word of the rule"]
     W4 -->|"no"| W5["OK: a word rule"]
 ```
 
@@ -2326,11 +2327,11 @@ flowchart TD
     F2 -->|"no, any"| F3["no warnings"]
     F2 -->|"yes"| F4["each word rule at index N: decideSample of its ruleSample, the rule and N"]
     F4 --> F5{"refused, with needs?"}
-    F5 -->|"yes"| F6["allow[N]: this rule never allows anything: NEEDS"]
+    F5 -->|"yes"| F6["neverAllows of N and NEEDS: allow[N]: this rule never allows anything: NEEDS"]
     F5 -->|"no"| F7["no warning"]
 ```
 
-A kind gives these warnings for a word rule that a field of the target stops, such as a rule that writes on a target with `readOnly`.
+A kind gives these warnings for a word rule that a field of the target stops, such as a rule that writes on a target with `readOnly`. `neverAllows(i, reason)` is that line for the allow rule `i`; `blockWarnings`, the ssh, redis, kafka, mcp and kubernetes warnings use it too.
 
 ## src/rules/block.js
 
@@ -2401,7 +2402,7 @@ flowchart TD
     W5 -->|"no, any"| W6["only those warnings"]
     W5 -->|"yes"| W7["for each allow rule at index N: coveringRule of it"]
     W7 --> W8{"a block rule at index M covers it?"}
-    W8 -->|"yes"| W9["allow[N]: this rule never allows anything: block[M] blocks every command it matches"]
+    W8 -->|"yes"| W9["allow[N]: this rule never allows anything: block[M] refuses every command it matches"]
     W8 -->|"no"| W10["no warning"]
     W9 --> W11["the slow warnings first, then these, in the order of the allow rules"]
     W10 --> W11
@@ -2579,7 +2580,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js` and `src/texts/values.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js`, `src/texts/values.js` and `src/texts/rules.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -2655,6 +2656,16 @@ flowchart LR
     S --> C["the checks of src/inventory/ and of each kind of src/kinds/"]
     S --> P["the entries of src/ports/portforward.js"]
     S --> K["the credentials and sources of src/secrets/"]
+```
+
+## src/texts/rules.js
+
+The errors and warnings of the rules of an inventory, in the frozen list `RULE_TEXTS`. The frames `ruleAt` and `ruleArgumentAt` put the list and the index of a rule first: the kinds sort their warnings by that start, and `cassandra` also looks for `ruleNeverAllows` right after it. A reason that a refused call gets too is not in this list; a frame takes it as a value.
+
+```mermaid
+flowchart LR
+    T["RULE_TEXTS"] --> S["sayText of src/texts/say.js"]
+    S --> C["the checks and warnings of src/inventory/, src/rules/ and each kind of src/kinds/"]
 ```
 
 ## src/log/audit.js
@@ -3339,7 +3350,7 @@ With `acks` (a session whose `session.json` says `callGo`), the request carries 
 
 ## src/inventory/checks.js
 
-The checks that every kind of target shares when `src/inventory/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown fields), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/ports/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`. TLS is the owner's choice and is never required. `isSecretName` is the test of the form of such a name, which `checkSource` of `src/secrets/secret-sources.js` uses too. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
+The checks that every kind of target shares when `src/inventory/inventory.js` validates an inventory. `InventoryError` is thrown with a message that names the entry and field (`src/inventory/inventory.js` re-exports it). `HOST_RE` is the pattern a host must match (`src/kinds/ssh/master.js` imports it) and `NAME_RE` the pattern of a target or reviewer name. The small helpers are `isObject`, `checkKeys` (unknown fields), `checkPort` (range and use across the file; `portUsed` makes its error for a port used twice, also for a port of a port forward, which `checkSection` of `src/ports/portforward.js` checks with it), `checkHost`, `absolutePath` (a leading tilde is expanded, the result must be absolute), `checkIdentityFile` (the optional private key of an ssh connection that `start` opens), `checkFileRoots` (the optional folders of any target that a command may read data files from) and `checkInteger` (a default when absent, else a range). `entryLabel` builds the entry name used in messages. `checkCommon` checks the name and description of an entry, `checkAllow` the allow list, `checkBlock` the block list (`ruleError` makes the refusal of one rule of either list, for these and for the kinds) and `checkReview` the review block of one target. `checkSecretVariable` checks the name of any environment variable that holds a secret: a reviewer's `keyEnv` and every field of a kind that names one. `SECRET_VARIABLE_RE` is the pattern of such a name (a capital or underscore first, then capitals, digits and underscore, 64 characters at most); `checkSecrets` of `src/inventory/inventory.js` uses it to refuse a bad key of `secrets` with a text that never repeats the key. `checkServiceUrl` checks the URL of a service that ksproxy sends requests to, with `parseUrl`. TLS is the owner's choice and is never required. `isSecretName` is the test of the form of such a name, which `checkSource` of `src/secrets/secret-sources.js` uses too. `sessionVariable` is the test of a name that the session needs (PATH, HOME, KUBECONFIG and the like, and the prefixes `LC_`, `SSH_`, `NODE_`, `NPM_` and `XDG_`); `checkSecretVariable` and the `env` check of the `command` kind use it.
 
 ### checkSecretVariable
 
@@ -3396,7 +3407,7 @@ flowchart TD
     A2 -->|"any"| A4{"any allowed for this kind?"}
     A4 -->|"yes"| A5["OK: any"]
     A4 -->|"no, local"| E7["ERROR: any is not supported for local targets"]
-    A2 -->|"not an array"| E8["ERROR: allow must be any or an array of rule strings"]
+    A2 -->|"not an array"| E8["ERROR: allow must be any or a list of rules"]
     A2 -->|"array"| A6["next rule, index I, in list order"]
     A6 --> A6a{"passes validateRule?"}
     A6a -->|"no"| E9["ERROR: allow index and the rule error"]
@@ -3415,7 +3426,7 @@ The exact texts behind the duplicate name labels: `ssh "web1": name: duplicate n
 flowchart TD
     B1["checkBlock of an entry and where"] --> B2{"block?"}
     B2 -->|"missing"| B3["OK: empty list"]
-    B2 -->|"not an array, any included"| E1["ERROR: WHERE: block: must be an array of rule strings"]
+    B2 -->|"not an array, any included"| E1["ERROR: WHERE: block: must be a list of rules"]
     B2 -->|"array"| B4{"next rule, index N, in list order?"}
     B4 -->|"no more"| B5["OK: a copy of the rules"]
     B4 -->|"yes"| B6{"passes validateRule?"}
@@ -5361,12 +5372,12 @@ The checks run in this order for an ssh entry: `checkCommon`, `checkKeys`, `chec
 
 #### ruleWarnings, sshRuleWarning, blockRuleWarning, writesNotPlain, patternWords, ruleIsPlain and rulesMayName
 
-`ruleWarnings` gives the warnings of `ksproxy start` and `ksproxy check` for an ssh target, in this order: first those of the block list, the slow patterns (`blockWarnings` of `src/rules/block.js`) and the rules that never match (`blockRuleWarning`), together by the index of the block rule; then, unless allow is `"any"`, those of every kind (`allowWarnings` of `src/rules/allowlist.js`), then one per rule from `sshRuleWarning`, then the warnings of allow rules that a block rule makes dead (`blockWarnings`). A target with allow `"any"` gets only the first part. `blockRuleWarning` of a block rule gives `block[N]: this rule never blocks anything: it holds a control character, and a command with a control character is refused` for a word rule with a control character in a token after the cut on white space. For a regex rule it gives a warning only where it is sure that no command can match (`neverMatchesText` with `neverMatchesReason`, and the private `patternTree`, `quantifier`, `requiredRuns`, `edgeItem`, `isChar` and `isSpace`, each drawn below): the pattern, read as a tree, has in the characters that every match goes through (one alternative at the top, inside groups that must match once, never a class, an optional part, a lookaround or a top-level bar) a space first, a space last, two spaces in a row, a tab (`\t` or a real tab) or a line break (`\n`, `\r` or a real one), because the words of a command are joined by single spaces and hold no empty word, tab or line break. One warning per rule, the first of that order, and each text ends with ` (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)` (`OVER_LIMIT`, from `MAX_REGEX_INPUT`), because `blockRefusal` refuses such a command for every regex rule; the texts before that ending are `block[N]: this pattern starts with a space, which never matches: the words of a command never start with a space`, `... ends with a space, which never matches: the words of a command never end with a space`, `... writes two spaces in a row, which never match: the words of a command are joined by single spaces`, `... writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces` and `... writes a line break, which never matches: the words of a command hold no line break`. Without a block list nothing is added and the order is the order of before. A rule never stops a target from loading here. `ruleIsPlain`: each token of a word rule is `*`, `...` or matches `SAFE_TOKEN`. `patternWords` cuts a pattern into the words it may write: each run of written characters, outside classes, between a space, a group bracket, `|`, `^`, `$`, a quantifier, a class, an escape that is a letter, a digit or a space, and the ends; a character is written as it is when it is not regex syntax, or after a backslash, and a bare `.` stays in the run. Every word that the naming can name is one of these runs. `writesNotPlain` asks each distinct run once, and stops at the first one that is true: it is true when a run that is not plain gives true for `namedInPattern` of `src/rules/allowlist.js`, the reader of the naming itself: so the warning follows the naming, and it is false for a pattern in which nothing is named. The control character is looked for in the tokens of a word rule after the cut on white space, so a line break, a carriage return, a vertical tab and a form feed only cut the rule. The texts: `allow[N]: this rule never allows anything: it holds a control character, and a command with a control character is refused`; `allow[N]: this rule never allows anything: a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`; and for a regex rule `allow[N]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it`. `rulesMayName` tells `agentSection` whether a rule of the target may name a word that is not plain.
+`ruleWarnings` gives the warnings of `ksproxy start` and `ksproxy check` for an ssh target, in this order: first those of the block list, the slow patterns (`blockWarnings` of `src/rules/block.js`) and the rules that never match (`blockRuleWarning`), together by the index of the block rule; then, unless allow is `"any"`, those of every kind (`allowWarnings` of `src/rules/allowlist.js`), then one per rule from `sshRuleWarning`, then the warnings of allow rules that a block rule makes dead (`blockWarnings`). A target with allow `"any"` gets only the first part. `blockRuleWarning` of a block rule gives `block[N]: this rule never refuses anything: it holds a control character, and a command with a control character is refused` for a word rule with a control character in a token after the cut on white space. For a regex rule it gives a warning only where it is sure that no command can match (`neverMatchesText` with `neverMatchesReason`, and the private `patternTree`, `quantifier`, `requiredRuns`, `edgeItem`, `isChar` and `isSpace`, each drawn below): the pattern, read as a tree, has in the characters that every match goes through (one alternative at the top, inside groups that must match once, never a class, an optional part, a lookaround or a top-level bar) a space first, a space last, two spaces in a row, a tab (`\t` or a real tab) or a line break (`\n`, `\r` or a real one), because the words of a command are joined by single spaces and hold no empty word, tab or line break. One warning per rule, the first of that order, and each text ends with ` (a command whose words joined are over 1000 characters is refused by every regex rule anyway)` (`OVER_LIMIT`, from `MAX_REGEX_INPUT`), because `blockRefusal` refuses such a command for every regex rule; the texts before that ending are `block[N]: this pattern starts with a space, which never matches: the words of a command never start with a space`, `... ends with a space, which never matches: the words of a command never end with a space`, `... writes two spaces in a row, which never match: the words of a command are joined by single spaces`, `... writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces` and `... writes a line break, which never matches: the words of a command hold no line break`. Without a block list nothing is added and the order is the order of before. A rule never stops a target from loading here. `ruleIsPlain`: each token of a word rule is `*`, `...` or matches `SAFE_TOKEN`. `patternWords` cuts a pattern into the words it may write: each run of written characters, outside classes, between a space, a group bracket, `|`, `^`, `$`, a quantifier, a class, an escape that is a letter, a digit or a space, and the ends; a character is written as it is when it is not regex syntax, or after a backslash, and a bare `.` stays in the run. Every word that the naming can name is one of these runs. `writesNotPlain` asks each distinct run once, and stops at the first one that is true: it is true when a run that is not plain gives true for `namedInPattern` of `src/rules/allowlist.js`, the reader of the naming itself: so the warning follows the naming, and it is false for a pattern in which nothing is named. The control character is looked for in the tokens of a word rule after the cut on white space, so a line break, a carriage return, a vertical tab and a form feed only cut the rule. The texts: `allow[N]: this rule never allows anything: it holds a control character, and a command with a control character is refused`; `allow[N]: this rule never allows anything: a word with characters other than letters, digits and _ @ % + = : , . / - needs "init" on a target with jumps, for example "init": ["sh"], because each server on the way would read it`; and for a regex rule `allow[N]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it`. `rulesMayName` tells `agentSection` whether a rule of the target may name a word that is not plain.
 
 ```mermaid
 flowchart TD
     B0["ruleWarnings of the target"] --> B1["blockWarnings of allow and block, split in the slow warnings of block and the dead allow rules"]
-    B1 --> B2["blockRuleWarning of each block rule: a word rule with a control character in a token gives the warning never blocks anything,<br/>a regex rule gives the warning of neverMatchesText when it surely never matches, else none"]
+    B1 --> B2["blockRuleWarning of each block rule: a word rule with a control character in a token gives the warning never refuses anything,<br/>a regex rule gives the warning of neverMatchesText when it surely never matches, else none"]
     B2 --> B2b["neverMatchesText: the required runs of the pattern tree, then a space first, a space last, two spaces, a tab or a line break, the first found"]
     B2b --> B3["the slow and never warnings sorted by the index of the block rule"]
     B3 --> B4{"allow is any?"}
@@ -5408,7 +5419,7 @@ flowchart TD
     N1["neverMatchesText of the source"] --> N2["neverMatchesReason of the source"]
     N2 --> N3{"a reason?"}
     N3 -->|"no"| N4["null"]
-    N3 -->|"yes"| N5["the reason, then the ending: a command whose words joined are over 1000 characters is blocked by every regex rule anyway"]
+    N3 -->|"yes"| N5["the reason, then the ending: a command whose words joined are over 1000 characters is refused by every regex rule anyway"]
     R1["neverMatchesReason of the source"] --> R2["requiredRuns of patternTree of the source"]
     R2 --> R3{"no run?"}
     R3 -->|"yes"| R4["null: the top level has several alternatives"]
@@ -5689,7 +5700,7 @@ The field `init` of an ssh target: commands that run on the server before each c
 
 `MAX_INIT` is 10, the most entries. `NOT_AFTER_FIRST` is the list of programs a later entry may not start with: `sudo doas su pkexec runuser sg newgrp chroot unshare nsenter setpriv capsh fakeroot`, `sh bash rbash dash zsh ksh mksh fish csh tcsh ash busybox`, `ssh`, and `env exec command builtin eval nohup nice time timeout setsid script`; it does not hold every such program. `INIT_OK`, `ksproxy-init-ok`, is the answer of the check, and `INIT_CHECK_MS`, 30000, its time limit. `checkInitList` checks the shape of the list, `parseInit` the whole value with the private `initWords` for each entry, and `usableInit` is the one way the other files read `init` of a target, of the inventory and of the session file alike. `initInput` gives the text for standard input. `initCheckArgs` and `checkInitRuns` are the check that `open` of the ssh kind runs once a connection opened, with the private `firstLine` and `answered`.
 
-The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word must not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is not accepted in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/rules/allowlist.js` and `clip` of `src/cli/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through `logFields` of `src/log/audit.js`, which the printer of `src/log/log-format.js` uses, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
+The error texts read `init: must be a list of 1 to 10 commands, for example ["sudo su"]`, `init[J]: must be a command, for example "sudo su"`, `init[J]: ` and the message of the tokenizer, `init[J]: a word must not start with "=" or contain "==" or ":="` and `init[J]: only the first entry may open a shell or change the user; NAME is refused in a later entry`. This file imports `isolationArgs` of `src/kinds/engines/tunnel.js`, `jumpPrefix` and `zshEqualsWord` of `src/kinds/ssh/master.js`, `tokenizeSshCommand` of `src/rules/allowlist.js` and `clip` of `src/cli/text.js`. The text of the server in a reason is not cleaned here, because every place that prints the reason cleans it: the lines of start and of doctor through `logFields` of `src/log/audit.js`, which the printer of `src/log/log-format.js` uses, and the lines of `ksproxy reconnect` through `sanitizeForTerminal`.
 
 ### checkInitList
 
@@ -5712,7 +5723,7 @@ flowchart TD
     W4 -->|"no"| W5{"a word that zshEqualsWord names?"}
     W5 -->|"yes"| E3["ERROR: init[J]: a word must not start with '=' or contain '==' or ':='"]
     W5 -->|"no"| W6{"J is 1 or more and the first word, after its last slash, is in NOT_AFTER_FIRST?"}
-    W6 -->|"yes"| E4["ERROR: init[J]: only the first entry may open a shell or change the user,<br/>NAME, the word as written, is not accepted in a later entry"]
+    W6 -->|"yes"| E4["ERROR: init[J]: only the first entry may open a shell or change the user,<br/>NAME, the word as written, is refused in a later entry"]
     W6 -->|"no"| W7["OK: the words"]
 ```
 
@@ -5918,7 +5929,7 @@ flowchart TD
     WN --> W2["allowWarnings of allow, then fieldWarnings:<br/>each word rule as its simplest command, decided by decideKube with that rule alone and an empty block list"]
     W2 --> W4["neverWarnings: hardRefusalDetail of the simplest command of each word rule, with what matchNamed names,<br/>a refusal marked never gives allow N: this rule never allows anything: its reason"]
     W4 --> W5["lockWarnings of allow and block, see src/kinds/kubernetes/cluster.js"]
-    W5 --> WD["last, the dead allow rules of blockWarnings: allow N: this rule never allows anything: block M blocks every command it matches"]
+    W5 --> WD["last, the dead allow rules of blockWarnings: allow N: this rule never allows anything: block M refuses every command it matches"]
     WD --> W3["OK: the slow block rules, the slow patterns, the warnings of the fields, of neverWarnings and of lockWarnings, then the dead rules"]
     N1["notForReview of argv, called by reviewRoute after reviewWordsProblem"] --> N2{"the first argument is in READ_VERBS?"}
     N2 -->|"yes"| N3["OK: null, it may be reviewed"]
@@ -8306,7 +8317,7 @@ flowchart TD
     C1["checkRules of allow and where"] --> C2{"allow a list?"}
     C2 -->|"no, any"| C3["OK: nothing to check"]
     C2 -->|"yes"| C4{"a word rule at index N for which ruleProblem with RULE_FORM gives a text,<br/>or else endingProblem of splitRule with OVERRIDE_ENDINGS of an http?"}
-    C4 -->|"yes"| E1["ERROR: allow index N: the text, RULE_FORM: an http rule is a method and a path, for example GET /api/search,<br/>and may end in +body to allow a JSON body and +query:NAME to name a query name, or the problem ruleProblem or endingProblem names"]
+    C4 -->|"yes"| E1["ERROR: allow index N: the text, RULE_FORM: a rule is a method and a path, for example GET /api/search,<br/>and may end in +body to allow a JSON body and +query:NAME to name a query name, or the problem ruleProblem or endingProblem names"]
     C4 -->|"no, every word rule splits, regex rules were compiled by checkAllow"| C3
 ```
 
@@ -15333,7 +15344,7 @@ The signal fires at the call's time limit and when the session stops: `run` kill
 
 ## src/kinds/command/block-words.js
 
-The warnings of a block rule that surely never matches, for the `command` and `kafka` kinds. The words of a command of these kinds hold no empty word, no tab, no line break and no control character, and a regex rule sees them joined by single spaces. `neverBlocksText` gives a text only where that is sure: for a regex rule it reads the pattern (it compiles), looks only at what every match goes through (no top-level alternative, no class, no optional part, no lookaround) and says the first fault in the order a space at the start, a space at the end, two spaces in a row, a tab, a line break. Every such text ends with ' (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)', because `blockRefusal` of `src/rules/block.js` refuses such a command for every regex rule. It imports `MAX_REGEX_INPUT`, `isRegexRule` and `regexSource` from `src/rules/allowlist.js` and nothing from a kind.
+The warnings of a block rule that surely never matches, for the `command` and `kafka` kinds. The words of a command of these kinds hold no empty word, no tab, no line break and no control character, and a regex rule sees them joined by single spaces. `neverBlocksText` gives a text only where that is sure: for a regex rule it reads the pattern (it compiles), looks only at what every match goes through (no top-level alternative, no class, no optional part, no lookaround) and says the first fault in the order a space at the start, a space at the end, two spaces in a row, a tab, a line break. Every such text ends with ' (a command whose words joined are over 1000 characters is refused by every regex rule anyway)', because `blockRefusal` of `src/rules/block.js` refuses such a command for every regex rule. It imports `MAX_REGEX_INPUT`, `isRegexRule` and `regexSource` from `src/rules/allowlist.js` and nothing from a kind.
 
 ### quantifier and patternTree
 
@@ -15397,7 +15408,7 @@ flowchart TD
     T1["neverBlocksText of a rule"] --> T2{"a regex rule?"}
     T2 -->|"yes"| T3["neverMatchesReason of its source, with the sentence about 1000 characters added"]
     T2 -->|"no"| T4{"a word with a control character?"}
-    T4 -->|"yes"| T5["text: this rule never blocks anything, it holds a control character, and a command with a control character is refused"]
+    T4 -->|"yes"| T5["text: this rule never refuses anything, it holds a control character, and a command with a control character is refused"]
     T4 -->|"no"| T6["null"]
 ```
 
@@ -15985,7 +15996,7 @@ flowchart TD
 
 ## src/kinds/engines/http-block.js
 
-The block list of the three kinds on the http engine: `http`, `elasticsearch` and `rabbitmq`. A block rule is a request line without an ending, or a `regex(...)` rule, and it sees the very words of `requestWords` that an `allow` rule sees. `checkHttpBlock` checks the list in `validate`, `httpBlockRefusal` is called in `decide` right after the reader, `httpRuleWarnings` gives the warnings of the rules, `blockLines` the line of the agent notes and `blockField` the field of the record. `blockIndex` reads the index N of a refusal, `endingWarning`, `pathWarning`, `ownWarnings` and `patternWarnings` find a block rule that never matches, with `parsePattern`, `requiredRuns`, `firstPlace`, `slashPiece`, `twoSpaces`, `spaceBeforeWord`, `encodedSlash` and `deadStart` for a regex rule, `tokensOf` gives the tokens of the cover test, and `indexOf` and `byIndex` sort the warnings.
+The block list of the three kinds on the http engine: `http`, `elasticsearch` and `rabbitmq`. A block rule is a request line without an ending, or a `regex(...)` rule, and it sees the very words of `requestWords` that an `allow` rule sees. `checkHttpBlock` checks the list in `validate`, `httpBlockRefusal` is called in `decide` right after the reader, `httpRuleWarnings` gives the warnings of the rules, `blockLines` the line of the agent notes and `blockField` the field of the record. `blockAt` is one warning of a block rule by its index. `blockIndex` reads the index N of a refusal, `endingWarning`, `pathWarning`, `ownWarnings` and `patternWarnings` find a block rule that never matches, with `parsePattern`, `requiredRuns`, `firstPlace`, `slashPiece`, `twoSpaces`, `spaceBeforeWord`, `encodedSlash` and `deadStart` for a regex rule, `tokensOf` gives the tokens of the cover test, and `indexOf` and `byIndex` sort the warnings.
 
 ### checkHttpBlock
 
@@ -15995,7 +16006,7 @@ flowchart TD
     C2 --> C3{"a regex rule?"}
     C3 -->|"yes"| OK["next rule: a regex rule is only compiled"]
     C3 -->|"no"| C4{"a word after the method and the path, split on white space, that starts with +?"}
-    C4 -->|"yes"| E1["ERROR: WHERE: block N: a block rule takes no ending: it blocks the request whatever comes with it"]
+    C4 -->|"yes"| E1["ERROR: WHERE: block N: a block rule takes no ending: it refuses the request whatever comes with it"]
     C4 -->|"no"| C5{"any other word after the path, or ruleProblem with the options gives a text?"}
     C5 -->|"yes"| E2["ERROR: WHERE: block N: a block rule is a method and a path, for example EXAMPLE, with no ending,<br/>or the problem of ruleProblem, such as the method CONNECT"]
     C5 -->|"no"| OK
@@ -16030,7 +16041,7 @@ flowchart TD
     W1["ownWarnings of a block rule, its index and the options"] --> W2{"a regex rule?"}
     W2 -->|"no"| P1["pathWarning: the path of the rule, x for a star, a star for a literal star, nothing for three dots,<br/>and GET for the method star"]
     P1 --> P2{"readRequest of that method and path throws?"}
-    P2 -->|"yes"| P3["block N: this rule never blocks anything: every request with this path is refused before any rule: the reason of the reader"]
+    P2 -->|"yes"| P3["block N: this rule never refuses anything: every request with this path is refused before any rule: the reason of the reader"]
     P2 -->|"no"| P4["no warning"]
     W2 -->|"yes"| N1{"endingWarning: the pattern holds a backslash or a class before +key: or +query:, in any letter case?"}
     N1 -->|"yes"| N2["block N: this pattern looks for +key: or +query:, which are part of a rule and never of the words of a request,<br/>it matches only a path segment that holds it"]
@@ -16747,7 +16758,7 @@ flowchart TD
     W1 --> W9["each regex rule: regexRuleNeeds"]
     W9 -->|"needs"| W8
     W9 -->|"null"| W5
-    W1 --> W11["blockWarnings: allow N: this rule never allows anything: block M blocks every command it matches, for a word rule that a word block rule covers, as tokens in capitals, or the same text twice"]
+    W1 --> W11["blockWarnings: allow N: this rule never allows anything: block M refuses every command it matches, for a word rule that a word block rule covers, as tokens in capitals, or the same text twice"]
     W11 --> W10
     W8 --> W10["every warning, those of allowWarnings too, sorted by the index of its rule"]
 ```
@@ -17078,7 +17089,7 @@ flowchart TD
     F2 -->|"no"| F4{"the first word is a client name: lower case letters, digits and minus, the start a letter or a digit?"}
     F4 -->|"yes, and it starts with kafka-"| F5["text: the rule only sees a command that starts with the word, which would run the client kafka-WORD, and the first word is the client name without kafka-"]
     F4 -->|"yes, any other"| F3
-    F4 -->|"no"| F6["text: the rule never blocks a command that runs, the first word is not a client name, and, when it starts with kafka-, the client name is without kafka-"]
+    F4 -->|"no"| F6["text: the rule never refuses a command that runs, the first word is not a client name, and, when it starts with kafka-, the client name is without kafka-"]
     X1["blockIndex of a warning"] --> X2["the number N of the text block N"]
 ```
 
@@ -17570,7 +17581,7 @@ flowchart TD
     K2 --> K3{"a rule that is a regex rule?"}
     K3 -->|"yes"| K6["OK: the list, a regex rule is all words and is never refused here"]
     K3 -->|"no"| K5{"a word of the rule, split on white space, whose lower case starts with +key: ?"}
-    K5 -->|"yes"| E1["ERROR: block N: a block rule takes no ending: it blocks the command whatever comes with it"]
+    K5 -->|"yes"| E1["ERROR: block N: a block rule takes no ending: it refuses the command whatever comes with it"]
     K5 -->|"no"| K6
 ```
 
@@ -17681,7 +17692,7 @@ flowchart TD
     W2 --> W3["fieldWarnings of the words of ruleEndings of each rule"]
     W3 --> W4["decideSample of the sample words and the index: decideMongo of the target with no block list and that one rule, and the call sampleDocument of the words"]
     W4 --> W5["a refusal with needs gives allow N: this rule never allows anything: NEEDS"]
-    W5 --> X1["deadEndings: without writes, each ending +key:$out or +key:$merge gives allow N: the ending never opens anything: set writes true"]
+    W5 --> X1["deadEndings: without writes, each ending +key:$out or +key:$merge gives allow N: the ending never allows anything: set writes true"]
     X1 --> X3["blockWarnings of allow, block and wordTokens: the slow block rules, and the allow rules that a block rule covers. keyWarning of each block rule: a regex rule that holds backslash +key: or square bracket +key: in any letter case"]
     X3 --> X2["OK: the block warnings first, slow and key warnings in the order of the block rules, then the other warnings sorted by the rule index N of ruleIndex, each rule's own in this order, the dead rule last"]
     T1["wordTokens of a rule"] --> T2{"a regex rule?"}
@@ -17694,7 +17705,7 @@ flowchart TD
     S4 -->|"no"| S6["the name with the collection or 1, and an empty pipeline for aggregate"]
 ```
 
-On a target without `writes`, `insert orders` warns `allow[0]: this rule never allows anything: set "writes": true on the target`. `getMore` and `renameCollection *` warn in the same way, since only the read list runs there. `* orders` does not: its sample is a command on no list that nothing names, refused without needs. `aggregate orders +key:$out` allows `aggregate orders` there, so it gets only `allow[0]: the ending +key:$out never opens anything: set "writes": true on the target`.
+On a target without `writes`, `insert orders` warns `allow[0]: this rule never allows anything: set "writes": true on the target`. `getMore` and `renameCollection *` warn in the same way, since only the read list runs there. `* orders` does not: its sample is a command on no list that nothing names, refused without needs. `aggregate orders +key:$out` allows `aggregate orders` there, so it gets only `allow[0]: the ending +key:$out never allows anything: set "writes": true on the target`.
 
 ### perform: performMongo, isRead and runRefusal
 
@@ -18790,7 +18801,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     K1["checkSqlBlock of the entry, where and the dialect"] --> K2["checkBlock of checks: empty when block is absent"]
-    K2 -->|"not an array"| E1["ERROR: block: must be an array of rule strings"]
+    K2 -->|"not an array"| E1["ERROR: block: must be a list of rules"]
     K2 -->|"a rule that validateRule refuses, a regex that does not compile too"| E2["ERROR: block[N]: the reason of validateRule"]
     K2 --> K3["splitRule of each word rule with the dialect, as checkSqlAllow splits an allow rule"]
     K3 -->|"throws"| E3["ERROR: block[N]: the reason of the reader"]
@@ -18907,7 +18918,7 @@ flowchart TD
     W2 -->|"no"| W3["none"]
     W2 -->|"yes"| W4["sqlBlockRuleWarnings of the list and the dialect: a block word rule with a bare star or a star where only a name stands, a regex block rule with a capital that only a quoted text can match, or with a name that only quotes can hold"]
     W4 --> W5["then blockWarnings of src/rules/block.js with the allow list, the block list and statementTokens with the dialect as tokensOf"]
-    W5 --> W6["block[N]: this pattern can be very slow on some inputs, then allow[N]: this rule never allows anything: block[M] blocks every command it matches, only when sure"]
+    W5 --> W6["block[N]: this pattern can be very slow on some inputs, then allow[N]: this rule never allows anything: block[M] refuses every command it matches, only when sure"]
     L1["blockedLine of the target"] --> L2{"block is a list that is not empty?"}
     L2 -->|"yes"| L3["one line: Blocked statements: describeBlock of it, refused whatever is allowed, and never sent to a reviewer"]
     L2 -->|"no"| L4["no line, so the notes are as before"]
@@ -20825,7 +20836,7 @@ flowchart TD
 |---|---|
 | `allow[N].arguments.NAME: this pattern can be very slow on some inputs` | a regex value of a rule that `ruleWarning` finds slow |
 | `block[N].arguments.NAME: this pattern can be very slow on some inputs` | the same, for a block rule |
-| `allow[N]: this rule never allows anything: block[M] blocks every call it matches` | the block rule M covers the allow rule N, see `covers` |
+| `allow[N]: this rule never allows anything: block[M] refuses every call it matches` | the block rule M covers the allow rule N, see `covers` |
 
 ### open, openLocal and serverEnv
 
@@ -21324,7 +21335,7 @@ flowchart TD
     C2 -->|"no"| C3["false"]
     C2 -->|"yes"| C4["true when each argument of the block rule is the star, or the allow rule names it with the very same value,<br/>not a regex value for which negativeLook of src/rules/block.js holds. Unsure is false, never the other way"]
     W1["mcpBlockWarnings of allow and block"] --> W2["regexWarnings of block with the field block"]
-    W2 --> W3["then for each allow rule, in order, the first block rule that covers it:<br/>allow[N]: this rule never allows anything: block[M] blocks every call it matches"]
+    W2 --> W3["then for each allow rule, in order, the first block rule that covers it:<br/>allow[N]: this rule never allows anything: block[M] refuses every call it matches"]
 ```
 
 ### Short reasons in the log

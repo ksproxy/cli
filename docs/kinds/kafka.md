@@ -204,7 +204,7 @@ The agent may create a topic, but not `orders`: `topics --create --topic orders-
 - **A rule that only sees a command you did not mean.** These rules can block a command, but not the one you most likely meant. The first gets a warning, the others stay silent:
   - A word rule whose first word is `kafka-topics` sees a command that would run the client `kafka-kafka-topics`, and does not see `topics --list`. Write `topics`.
   - The program name inside a pattern (`regex(kafka-topics\.sh .*)`), or an option that ksproxy adds (`topics --bootstrap-server ...`): each sees only a command that is refused anyway, and does not see `topics --list`.
-- **A rule that allows nothing.** When a block rule matches every command that an `allow` rule matches, `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] blocks every command it matches`. A `regex(...)` rule is judged only against a rule with the same text.
+- **A rule that allows nothing.** When a block rule matches every command that an `allow` rule matches, `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] refuses every command it matches`. A `regex(...)` rule is judged only against a rule with the same text.
 - **The agent is told.** `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`; `list_targets` gives `block`; the session file records it. A pattern that may match, such as one with a `|` at the top, an optional part or a class, gets no warning, and a `regex(...)` rule is judged against a rule of `allow` only when it is sure ([RULES.md](../RULES.md#block-rules)).
 - **One judgement.** `decide` is the only place that judges a command of this kind: a command that a reviewer approves and `ksproxy check` go through it, so no second check is needed.
 - **`ksproxy doctor`.** It runs its own fixed check, `kafka-topics --list` with the server and the client file of the target, and does not read `allow` or `block`.
@@ -212,9 +212,9 @@ The agent may create a topic, but not `orders`: `topics --create --topic orders-
 <details>
 <summary>The exact warning texts of block rules</summary>
 
-- `block[N]: this rule never blocks a command that runs: its first word "kafka-topics.sh" is not a client name (a client name is small letters, digits and "-", and starts with a letter or a digit)`, and, when the word starts with `kafka-`, it ends with `; the first word of a kafka command is the client name without "kafka-", such as topics`.
-- `block[N]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`
-- `block[N]: this pattern starts with a space, which never matches: the words of a command never start with a space`, or the same for an end space, two spaces in a row, a tab or a line break. It ends with ` (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)`.
+- `block[N]: this rule never refuses a command that runs: its first word "kafka-topics.sh" is not a client name (a client name is small letters, digits and "-", and starts with a letter or a digit)`, and, when the word starts with `kafka-`, it ends with `; the first word of a kafka command is the client name without "kafka-", such as topics`.
+- `block[N]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`
+- `block[N]: this pattern starts with a space, which never matches: the words of a command never start with a space`, or the same for an end space, two spaces in a row, a tab or a line break. It ends with ` (a command whose words joined are over 1000 characters is refused by every regex rule anyway)`.
 - `block[N]: this rule only sees a command that starts with "kafka-topics", which would run the client kafka-kafka-topics: the first word of a kafka command is the client name without "kafka-", such as topics`
 
 </details>

@@ -253,11 +253,11 @@
   },
   {
     "label": "ssh allow a string other than any",
-    "message": "ssh \"web1\": allow: must be \"any\" or an array of rule strings"
+    "message": "ssh \"web1\": allow: must be \"any\" or a list of rules"
   },
   {
     "label": "ssh allow an object",
-    "message": "ssh \"web1\": allow: must be \"any\" or an array of rule strings"
+    "message": "ssh \"web1\": allow: must be \"any\" or a list of rules"
   },
   {
     "label": "ssh allow rule empty",
@@ -265,11 +265,11 @@
   },
   {
     "label": "ssh allow rule not last dots",
-    "message": "ssh \"web1\": allow[0]: \"...\" is only allowed as the last token: ls ... x"
+    "message": "ssh \"web1\": allow[0]: \"...\" must be the last word of the rule: ls ... x"
   },
   {
     "label": "ssh allow rule a number",
-    "message": "ssh \"web1\": allow[0]: rule must be a string"
+    "message": "ssh \"web1\": allow[0]: a rule must be a string"
   },
   {
     "label": "ssh allow second rule bad",
@@ -505,7 +505,7 @@
   },
   {
     "label": "kubernetes allow a string other than any",
-    "message": "kubernetes \"lab\": allow: must be \"any\" or an array of rule strings"
+    "message": "kubernetes \"lab\": allow: must be \"any\" or a list of rules"
   },
   {
     "label": "kubernetes allow rule empty",
@@ -513,7 +513,7 @@
   },
   {
     "label": "kubernetes allow rule not last dots",
-    "message": "kubernetes \"lab\": allow[0]: \"...\" is only allowed as the last token: get ... x"
+    "message": "kubernetes \"lab\": allow[0]: \"...\" must be the last word of the rule: get ... x"
   },
   {
     "label": "kubernetes review a list",
@@ -605,7 +605,7 @@
   },
   {
     "label": "local allow a string",
-    "message": "local \"infra\": allow: must be an array of rule strings"
+    "message": "local \"infra\": allow: must be a list of rules"
   },
   {
     "label": "local allow rule empty",
@@ -621,7 +621,7 @@
   },
   {
     "label": "local allow rule not last dots",
-    "message": "local \"infra\": allow[0]: \"...\" is only allowed as the last token: git ... x"
+    "message": "local \"infra\": allow[0]: \"...\" must be the last word of the rule: git ... x"
   },
   {
     "label": "local review without programs",
@@ -753,7 +753,7 @@
   },
   {
     "label": "sqlite allow a string",
-    "message": "sqlite \"shop\": allow: must be an array of rule strings"
+    "message": "sqlite \"shop\": allow: must be a list of rules"
   },
   {
     "label": "sqlite allow rule with a parameter",

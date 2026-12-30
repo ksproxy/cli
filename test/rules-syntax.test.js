@@ -47,14 +47,14 @@ test('the rule word \\* matches only a literal star', () => {
 });
 
 test('validateRule keeps its old errors and adds the regex ones', () => {
-  assert.throws(() => validateRule(3), { message: 'rule must be a string' });
+  assert.throws(() => validateRule(3), { message: 'a rule must be a string' });
   assert.throws(() => validateRule('   '), { message: 'rule is empty' });
-  assert.throws(() => validateRule('a ... b'), { message: '"..." is only allowed as the last token: a ... b' });
+  assert.throws(() => validateRule('a ... b'), { message: '"..." must be the last word of the rule: a ... b' });
   for (const rule of ['ls regex(a)', 'regex(a', 'regex(', 'ls regex( x', ' regex(a) b']) {
     assert.throws(() => validateRule(rule), { message: 'regex(...) must be the whole rule' }, rule);
   }
   for (const rule of ['regex()', 'regex(   )', '  regex() ']) {
-    assert.throws(() => validateRule(rule), { message: 'regex pattern is empty' }, rule);
+    assert.throws(() => validateRule(rule), { message: 'the regex pattern is empty' }, rule);
   }
   assert.throws(() => validateRule('regex(a[)'), (err) => err.message.startsWith('regex does not compile: Invalid regular expression'));
   assert.throws(() => validateRule('regex(a)|(b)'), (err) => err.message.startsWith('regex does not compile: '));

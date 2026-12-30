@@ -329,10 +329,10 @@ test('blockWarnings: slow block rules first in list order, then the dead allow r
   assert.deepEqual(blockWarnings(allow, block), [
     'block[0]: this pattern can be very slow on some inputs',
     'block[3]: this pattern can be very slow on some inputs',
-    'allow[0]: this rule never allows anything: block[2] blocks every command it matches',
-    'allow[1]: this rule never allows anything: block[4] blocks every command it matches',
-    'allow[2]: this rule never allows anything: block[1] blocks every command it matches',
-    'allow[4]: this rule never allows anything: block[2] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[2] refuses every command it matches',
+    'allow[1]: this rule never allows anything: block[4] refuses every command it matches',
+    'allow[2]: this rule never allows anything: block[1] refuses every command it matches',
+    'allow[4]: this rule never allows anything: block[2] refuses every command it matches',
   ]);
 });
 
@@ -352,11 +352,11 @@ test('blockWarnings: a regex rule is never read as words, also where its words w
 
 test('blockWarnings: two rules with the same text always cover, also a regex rule', () => {
   assert.deepEqual(blockWarnings(['regex(get .*)', 'get pods'], ['x', ' regex(get .*) ']), [
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
   ]);
   // Also when tokensOf will not judge them.
   assert.deepEqual(blockWarnings(['get pods'], ['get pods'], () => null), [
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
 });
 
@@ -369,14 +369,14 @@ test('blockWarnings: a regex rule with a negative look-around is not covered by 
   for (const text of [rule, 'regex(get (?<!.)x)', 'regex(get (?!a)x)']) assert.deepEqual(blockWarnings([text], [text]), [], text);
   // Without a negative look-around, a block rule matches every command its same text allows.
   assert.deepEqual(blockWarnings(['regex(get (?=x).*)'], ['regex(get (?=x).*)']), [
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
 });
 
 test('blockWarnings: tokensOf gives the tokens as the kind matches them, or null to leave a rule unjudged', () => {
   const lower = (rule) => (rule.startsWith('regex(') ? null : ruleTokens(rule.toLowerCase()));
   assert.deepEqual(blockWarnings(['GET key'], ['get *'], lower), [
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   assert.deepEqual(blockWarnings(['GET key'], ['get *']), []);
   assert.deepEqual(blockWarnings(['get key'], ['get *'], (rule) => (rule === 'get *' ? null : ruleTokens(rule))), []);
@@ -400,10 +400,10 @@ test('checkBlock: anything but an array, and a bad rule, is an inventory error',
     (err) => err instanceof InventoryError && err.message === message,
     message,
   );
-  for (const value of ['any', 'get ...', null, {}, 3]) bad(value, 'kubernetes "shop": block: must be an array of rule strings');
+  for (const value of ['any', 'get ...', null, {}, 3]) bad(value, 'kubernetes "shop": block: must be a list of rules');
   bad(['get ...', ''], 'kubernetes "shop": block[1]: rule is empty');
-  bad([7], 'kubernetes "shop": block[0]: rule must be a string');
-  bad(['get ... pods'], 'kubernetes "shop": block[0]: "..." is only allowed as the last token: get ... pods');
+  bad([7], 'kubernetes "shop": block[0]: a rule must be a string');
+  bad(['get ... pods'], 'kubernetes "shop": block[0]: "..." must be the last word of the rule: get ... pods');
   bad(['regex(()'], 'kubernetes "shop": block[0]: regex does not compile: Invalid regular expression: /(/: Unterminated group');
   bad(['get regex(x)'], 'kubernetes "shop": block[0]: regex(...) must be the whole rule');
 });

@@ -46,10 +46,10 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'command "disk-report": block: must be an array of rule strings');
-  fails({ block: ['usage ... x'] }, 'command "disk-report": block[0]: "..." is only allowed as the last token: usage ... x');
+  fails({ block: 'any' }, 'command "disk-report": block: must be a list of rules');
+  fails({ block: ['usage ... x'] }, 'command "disk-report": block[0]: "..." must be the last word of the rule: usage ... x');
   fails({ block: ['summary', 'regex((a)'] }, 'command "disk-report": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'command "disk-report": block[0]: rule must be a string');
+  fails({ block: [5] }, 'command "disk-report": block[0]: a rule must be a string');
   // A lookaround is refused in allow of a command target, and a block rule may use one: it opens nothing.
   assert.deepEqual(one({ block: ['regex(usage (?!x).*)'] }).block, ['regex(usage (?!x).*)']);
   fails({ allow: 'any', block: ['usage ...'] }, 'command "disk-report": allow: "any" is not supported for command targets; list the commands');
@@ -310,7 +310,7 @@ test('the same words: an empty word is never there, and one word never holds a s
 });
 
 // The patterns that surely never match, with the text of the warning of each.
-const LIMIT = ' (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)';
+const LIMIT = ' (a command whose words joined are over 1000 characters is refused by every regex rule anyway)';
 const SPACE_START = `this pattern starts with a space, which never matches: the words of a command never start with a space${LIMIT}`;
 const SPACE_END = `this pattern ends with a space, which never matches: the words of a command never end with a space${LIMIT}`;
 const SPACE_TWO = `this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces${LIMIT}`;
@@ -381,13 +381,13 @@ test('the warning of a block rule that starts with the program name, which the w
   assert.equal(decide('report --format json', { block: ['report usage ...'] }).allowed, true);
   // Silent: another first word, a regex rule, a star, and a rule of allow that starts with the same word (a subcommand of that name).
   for (const rule of ['usage ...', 'regex(report.*)', '* ...', 'reports ...', 'Report ...']) assert.deepEqual(warn({}, rule), [], rule);
-  assert.deepEqual(warn({ allow: ['report --format json', 'regex(summary)'] }, 'report ...'), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['report --format json', 'regex(summary)'] }, 'report ...'), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['regex(report .*)'] }, 'report ...'), [`block[0]: ${PROGRAM_TEXT('report')}`]);
 });
 
 test('the warning of a block rule with a control character in a word: it never matches', () => {
   const warn = (...block) => commandKind.ruleWarnings(target({ allow: ['summary'], block }));
-  const text = (i) => `block[${i}]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`;
+  const text = (i) => `block[${i}]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`;
   assert.deepEqual(warn('usage \u0001a'), [text(0)]);
   assert.deepEqual(warn('usage disk', 'usage \u001b[0m ...', 'regex(.*\u0001.*)'), [text(1)]);
   assert.deepEqual(warn('usage\ndisk'), []);
@@ -398,7 +398,7 @@ test('the warnings: a slow or never matching block rule first, then the old warn
   const warn = (extra) => commandKind.ruleWarnings(target(extra));
   assert.deepEqual(warn({ allow: ['summary'], block: [] }), []);
   assert.deepEqual(warn({ allow: ['summary'], block: undefined }), []);
-  const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] blocks every command it matches`;
+  const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] refuses every command it matches`;
   assert.deepEqual(warn({ allow: ['usage disk'], block: ['usage ...'] }), [dead(0, 0)]);
   assert.deepEqual(warn({ allow: ['usage disk', 'stats *'], block: ['stats ...', 'usage disk'] }), [dead(0, 1), dead(1, 0)]);
   assert.deepEqual(warn({ allow: ['usage ...'], block: ['usage ...'] }), [dead(0, 0)]);
@@ -426,7 +426,7 @@ test('the warnings of the block list come in the order of the rules: slow, never
   assert.deepEqual(found.map((text) => /^block\[(\d)\]/.exec(text)[1]), ['0', '1', '2', '3', '4']);
   assert.equal(found[0], 'block[0]: this pattern can be very slow on some inputs');
   assert.equal(found[4], 'block[4]: this pattern can be very slow on some inputs');
-  assert.match(found[1], /^block\[1\]: this rule never blocks anything: it holds a control character/);
+  assert.match(found[1], /^block\[1\]: this rule never refuses anything: it holds a control character/);
   assert.match(found[3], /^block\[3\]: this pattern writes two spaces in a row/);
 });
 

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Errors and warnings of rules are reworded;** what a refused call says, what the agent receives, exit codes, streams and every JSON field and code are not. The log message of a `target_warn` entry holds the new words.
+  - A block rule `refuses`: `blocks` and `is blocked` are gone from the warnings and errors of rules.
+  - `never allows anything` replaces `never opens anything` for a mongodb ending.
+  - `a list of rules` replaces `an array of rule strings`, `a rule` replaces `rule` and `an http rule`, and `the last word of the rule` replaces `only allowed as the last token`.
+  - `is refused` replaces `is not accepted` in a later `init` entry, and `reads its answer` replaces `reads its reply` for CONNECT.
+
 - **Refusals of a wrong value in an inventory are reworded;** exit codes, streams, every JSON field and code and what the agent receives are not.
   - `must not` replaces `may not`, `needs` replaces `is needed` and `needed:`, and `field` replaces `key`.
   - `is refused` replaces `is not allowed` for a `~` in an ssh jump, and `is not accepted` for a program of an MCP server that could run a package which is not pinned.

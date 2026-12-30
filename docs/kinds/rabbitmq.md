@@ -120,7 +120,7 @@ Forms of the [http kind](http.md#what-a-block-rule-does-not-see) apply. On this 
 - **Reader.** A slash at the end, `//`, `..` and every other encoded slash are refused by the reader before any rule.
 
 - A pattern that writes `%2f` (outside a group that turns on the flag `i`) never matches, since every other encoded `/` is refused by the reader. It gets the warning `block[N]: this pattern writes "%2f", which never matches: the reader gives the default virtual host as the word "/%2F", in capitals, and refuses every other encoded "/"`. The reader keeps every other percent code as it is written.
-- The errors name the kind: `rabbitmq "NAME": block[N]: a block rule takes no ending: it blocks the request whatever comes with it` and `block[N]: a block rule is a method and a path, for example GET /api/queues, with no ending`.
+- The errors name the kind: `rabbitmq "NAME": block[N]: a block rule takes no ending: it refuses the request whatever comes with it` and `block[N]: a block rule is a method and a path, for example GET /api/queues, with no ending`.
 - A `regex(...)` block rule refuses every request whose words, joined by single spaces with ` +body` at the end when there is a body, are longer than 1000 characters.
 
 </details>

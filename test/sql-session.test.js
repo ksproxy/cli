@@ -321,12 +321,12 @@ test('block: a blocked statement stops in a call of a session and in ksproxy che
   assert.deepEqual(await check('pg', 'shop', 'delete', 'from', 'orders'), {
     code: 1, stdout: `DENIED: ${blockedText(0)}\n`, stderr: `WARN postgres "shop": allow[0]: ${WIDE}\n`,
   });
-  assert.deepEqual(await check('mysql', 'crm', 'select', 'secret', 'from', 't'), { code: 1, stdout: `DENIED: ${blockedText(1)}\n`, stderr: 'WARN mysql "crm": allow[1]: this rule never allows anything: block[0] blocks every command it matches\n' });
+  assert.deepEqual(await check('mysql', 'crm', 'select', 'secret', 'from', 't'), { code: 1, stdout: `DENIED: ${blockedText(1)}\n`, stderr: 'WARN mysql "crm": allow[1]: this rule never allows anything: block[0] refuses every command it matches\n' });
   assert.equal((await check('mysql', 'crm', 'select', '1')).stdout, 'ALLOWED by rule: select ...\n');
 
   const run = launch(world, { pg: ['shop'], mysql: ['crm'] });
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('my', 'WARN', 'crm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] blocks every command it matches'));
+  assert.match(run.proc.stderr.text, rowRe('my', 'WARN', 'crm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] refuses every command it matches'));
   const atOpen = world.starts().length;
   for (const [tool, name, query, n] of [
     ['postgres_query', 'shop', 'DELETE FROM orders', 0], ['postgres_query', 'shop', "select 'top secret'", 1],

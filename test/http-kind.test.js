@@ -179,7 +179,7 @@ test('an http entry is validated into a target, and every mistake is an inventor
   for (const headerName of ['Authorization', 'cookie', 'Host', 'proxy-authorization', 'Proxy-Connection', 'TRAILER', 'X Key', 5]) {
     fails({ auth: { headerName, headerEnv: 'K' } }, 'http "g": auth.headerName: must be letters, digits and "-", and not one of host, content-length, transfer-encoding, connection, cookie, authorization, accept, content-type, proxy-authorization, proxy-connection, trailer');
   }
-  const rule = (i) => `http "g": allow[${i}]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name`;
+  const rule = (i) => `http "g": allow[${i}]: a rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name`;
   for (const bad of ['GET', 'get /x', 'GET x', 'GET //x', 'GET /.../x', '...', 'uptime']) fails({ allow: ['GET /ok', bad] }, rule(1));
   fails({ allow: ['GET /ok', 'GET /x extra'] }, 'http "g": allow[1]: "extra" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters');
   let compileError = '';

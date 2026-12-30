@@ -57,10 +57,10 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'kafka "kafka-prod": block: must be an array of rule strings');
-  fails({ block: ['topics ... x'] }, 'kafka "kafka-prod": block[0]: "..." is only allowed as the last token: topics ... x');
+  fails({ block: 'any' }, 'kafka "kafka-prod": block: must be a list of rules');
+  fails({ block: ['topics ... x'] }, 'kafka "kafka-prod": block[0]: "..." must be the last word of the rule: topics ... x');
   fails({ block: ['topics', 'regex((a)'] }, 'kafka "kafka-prod": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'kafka "kafka-prod": block[0]: rule must be a string');
+  fails({ block: [5] }, 'kafka "kafka-prod": block[0]: a rule must be a string');
   // "any" is still refused for allow, whatever block holds.
   fails({ allow: 'any', block: ['topics ...'] }, 'kafka "kafka-prod": allow: "any" is not supported for kafka targets; list the commands');
 });
@@ -384,7 +384,7 @@ test('the same words: an empty word is never there, and one word never holds a s
 });
 
 // The patterns that surely never match, with the text of the warning of each.
-const LIMIT = ' (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)';
+const LIMIT = ' (a command whose words joined are over 1000 characters is refused by every regex rule anyway)';
 const SPACE_START = `this pattern starts with a space, which never matches: the words of a command never start with a space${LIMIT}`;
 const SPACE_END = `this pattern ends with a space, which never matches: the words of a command never end with a space${LIMIT}`;
 const SPACE_TWO = `this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces${LIMIT}`;
@@ -445,7 +445,7 @@ test('no warned pattern matches any command of a table, and the silent patterns 
 });
 
 // The first word of a word rule that no command can have and run.
-const NOT_CLIENT = (word) => `this rule never blocks a command that runs: its first word "${word}" is not a client name (a client name is small letters, digits and "-", and starts with a letter or a digit)`;
+const NOT_CLIENT = (word) => `this rule never refuses a command that runs: its first word "${word}" is not a client name (a client name is small letters, digits and "-", and starts with a letter or a digit)`;
 const PROGRAM_WORD = '; the first word of a kafka command is the client name without "kafka-", such as topics';
 const PROGRAM = (word) => `this rule only sees a command that starts with "${word}", which would run the client kafka-${word}: the first word of a kafka command is the client name without "kafka-", such as topics`;
 
@@ -481,7 +481,7 @@ test('the first-word warnings are true: no command that starts with the word run
 
 test('the warning of a block rule with a control character in a word: it never matches', () => {
   const warn = (...block) => kafkaKind.ruleWarnings(target({ allow: ['acls --list'], block }));
-  const text = (i) => `block[${i}]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`;
+  const text = (i) => `block[${i}]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`;
   assert.deepEqual(warn('topics \u0001a'), [text(0)]);
   assert.deepEqual(warn('topics --list', 'topics \u001b[0m ...', 'regex(.*\u0001.*)'), [text(1)]);
   // A line break only cuts the rule, as it does for allow.
@@ -493,7 +493,7 @@ test('the warnings: a slow or never matching block rule first, then the old warn
   const warn = (extra) => kafkaKind.ruleWarnings(target(extra));
   assert.deepEqual(warn({ allow: ['topics --list'], block: [] }), []);
   assert.deepEqual(warn({ allow: ['topics --list'], block: undefined }), []);
-  const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] blocks every command it matches`;
+  const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] refuses every command it matches`;
   assert.deepEqual(warn({ allow: ['topics --list'], block: ['topics ...'] }), [dead(0, 0)]);
   assert.deepEqual(warn({ allow: ['topics --list', 'groups *'], block: ['groups ...', 'topics --list'] }), [dead(0, 1), dead(1, 0)]);
   assert.deepEqual(warn({ allow: ['topics ...'], block: ['topics ...'] }), [dead(0, 0)]);
@@ -520,7 +520,7 @@ test('the warnings of the block list come in the order of the rules: slow, never
   assert.deepEqual(found.map((text) => /^block\[(\d)\]/.exec(text)[1]), ['0', '1', '2', '3', '4']);
   assert.equal(found[0], 'block[0]: this pattern can be very slow on some inputs');
   assert.equal(found[4], 'block[4]: this pattern can be very slow on some inputs');
-  assert.match(found[1], /^block\[1\]: this rule never blocks anything: it holds a control character/);
+  assert.match(found[1], /^block\[1\]: this rule never refuses anything: it holds a control character/);
   assert.match(found[3], /^block\[3\]: this pattern writes two spaces in a row/);
 });
 

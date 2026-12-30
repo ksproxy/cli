@@ -63,10 +63,10 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'local "infra": block: must be an array of rule strings');
-  fails({ block: ['rm ... x'] }, 'local "infra": block[0]: "..." is only allowed as the last token: rm ... x');
+  fails({ block: 'any' }, 'local "infra": block: must be a list of rules');
+  fails({ block: ['rm ... x'] }, 'local "infra": block[0]: "..." must be the last word of the rule: rm ... x');
   fails({ block: ['cat', 'regex((a)'] }, 'local "infra": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'local "infra": block[0]: rule must be a string');
+  fails({ block: [5] }, 'local "infra": block[0]: a rule must be a string');
 });
 
 test('a block rule may start with a wildcard or be a regex that names no program: it opens nothing', () => {
@@ -273,13 +273,13 @@ test('the warnings: a slow block rule, then an allow rule that a block rule make
   const warn = (extra) => localKind.ruleWarnings(target(extra));
   assert.deepEqual(warn({ allow: ['cat *'], block: [] }), []);
   assert.deepEqual(warn({ allow: ['cat *'], block: undefined }), []);
-  assert.deepEqual(warn({ allow: ['cat a'], block: ['cat ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['cat a'], block: ['cat ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['cat a', 'ls *'], block: ['ls ...', 'cat *'] }), [
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
-    'allow[1]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
+    'allow[1]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   // A block rule that starts with a wildcard covers allow rules of every program.
-  assert.deepEqual(warn({ allow: ['cat a'], block: ['* ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['cat a'], block: ['* ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   // No warning when it is not sure.
   assert.deepEqual(warn({ allow: ['cat ...'], block: ['cat a'] }), []);
   assert.deepEqual(warn({ allow: ['regex(cat .*)'], block: ['cat ...'] }), []);
@@ -289,9 +289,9 @@ test('the warnings: a slow block rule, then an allow rule that a block rule make
   const slowText = (rule, at) => localKind.ruleWarnings(target({ allow: [rule] }))[0].replace('allow[0]', at);
   assert.deepEqual(warn({ allow: ['rm a', slowAllow, 'ls a'], block: [SLOW, 'ls *', 'rm ...'] }), [
     slowText(SLOW, 'block[0]'),
-    'allow[0]: this rule never allows anything: block[2] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[2] refuses every command it matches',
     slowText(slowAllow, 'allow[1]'),
-    'allow[2]: this rule never allows anything: block[1] blocks every command it matches',
+    'allow[2]: this rule never allows anything: block[1] refuses every command it matches',
   ]);
   // Nothing is said about programs that can act as the owner: only the dead rule.
   assert.equal(warn({ allow: ['cat a'], block: ['cat ...'], paths: ['.'], programs: ['git'] }).length, 1);

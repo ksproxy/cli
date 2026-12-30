@@ -70,8 +70,8 @@ test('validate: block is a list of rules on the target, [] when left out; a rule
     assert.deepEqual(target(dialect, {}).block, []);
     assert.deepEqual(target(dialect, { block: [] }).block, []);
     assert.deepEqual(target(dialect, { block: ['delete ...', 'regex(.*orders.*)'] }).block, ['delete ...', 'regex(.*orders.*)']);
-    for (const value of ['any', 'delete ...', null, {}, 3]) fails(dialect, { block: value }, `${label(dialect)}: block: must be an array of rule strings`);
-    fails(dialect, { block: ['delete ...', 7] }, `${label(dialect)}: block[1]: rule must be a string`);
+    for (const value of ['any', 'delete ...', null, {}, 3]) fails(dialect, { block: value }, `${label(dialect)}: block: must be a list of rules`);
+    fails(dialect, { block: ['delete ...', 7] }, `${label(dialect)}: block[1]: a rule must be a string`);
     // A word rule is split by the reader of the kind, as an allow rule is: what it refuses there is refused here too,
     // so that no block rule silently matches nothing.
     const reader = [
@@ -79,7 +79,7 @@ test('validate: block is a list of rules on the target, [] when left out; a rule
       ['delete /* x */ from orders', `a comment is not allowed in a ${dialect} statement`],
       ['select \\d', 'a backslash is not allowed outside a quoted string: the database client reads it as its own command'],
       ['select $1', '"$" is not allowed outside a quoted string'],
-      ['... delete', '"..." is only allowed as the last token: ... delete'],
+      ['... delete', '"..." must be the last word of the rule: ... delete'],
       ['delete from t; drop table t', 'only one statement is allowed: ";" may only end it'],
       ["select 'a", "the quote ' is not closed"],
     ];
@@ -296,18 +296,18 @@ test('the warnings: a slow block rule, a block word rule that can never match, a
     assert.deepEqual(warnings(['select 1'], ['regex(.*orders.*)']).includes(`block[0]: ${WIDE_WARNING}`), false);
     // A dead allow rule.
     assert.deepEqual(warnings(['delete from orders where id = *', 'select 1'], ['drop ...', 'delete ...']), [
-      'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
+      'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
     ]);
     assert.deepEqual(warnings(['select \\* from orders where id = *'], ['select \\* from orders where id = *']), [
-      'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+      'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
     ]);
     assert.deepEqual(warnings(['select \\* from orders where id = *'], ['select \\* from orders where id = * ...', 'select \\* from * ...']), [
       `block[1]: ${NAME_HOLE_WARNING}`,
-      'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+      'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
     ]);
     assert.deepEqual(warnings(['regex(select .*)'], ['regex(select .*)']), [
       `allow[0]: ${WIDE_WARNING}`,
-      'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+      'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
     ]);
     // A star of a block rule is one value, never a name: select * does not block select a, so no warning there.
     assert.deepEqual(warnings(['select a', 'select a from t'], ['select *', 'select * ...']), [`block[0]: ${STAR_WARNING}`, `block[1]: ${STAR_WARNING}`]);
@@ -326,7 +326,7 @@ test('the warnings: a slow block rule, a block word rule that can never match, a
     'allow[1]: this rule never allows anything: set "readOnly": false on the target',
     `block[1]: ${STAR_WARNING}`,
     'block[0]: this pattern can be very slow on some inputs',
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
   ]);
   assert.deepEqual(blockRuleWarnings({ allow: ['select 1'], block: [] }, 'postgres'), []);
 });

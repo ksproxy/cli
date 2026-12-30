@@ -241,6 +241,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 | `DOCTOR_TEXTS` | `src/texts/doctor.js` | the rows of `ksproxy doctor` and the check results of the shared engines |
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `VALUE_TEXTS`, `BRACES` | `src/texts/values.js` | the refusals of a wrong value in an entry or a field of an inventory; `BRACES` holds the two braces that such a text shows |
+| `RULE_TEXTS` | `src/texts/rules.js` | the errors and warnings of the rules of an inventory |
 | `INVENTORY_TEXTS`, `INVENTORY_FIXED` | `src/texts/inventory.js` | the errors of an inventory file as a whole: it cannot be read, its JSON or shape is wrong, others can change it, a port of another project, its CA files, and the frame of a kind of its own; `INVENTORY_FIXED` holds the commands that fix who can change a file |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
@@ -249,7 +250,14 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the errors of the rules of an inventory; the reasons of a secret source and of the store. Nor are six texts that reach a refusal as its `{problem}`, so they are written where they are made: in `src/kinds/ssh/init.js`, that `init` is not a list of commands, that an entry is not a command and that a later entry may not open a shell or change the user; and in `readOptions` of `src/kinds/mcp/pin.js`, the three about an option of a runner (refused, without its value, or unknown). The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
+Not there yet: the words of each kind, its check in `ksproxy doctor` too; the reasons of a secret source and of the store. Of the rules of an inventory, these stay where they are made:
+
+- The reasons that a refused call gets too, which a warning or an error of a rule quotes: that a word needs `init` on a target with jumps, what the reader of a command or of a statement says, what the reader of a request says, what the gate of kubernetes says, what `cqlsh` commands are refused for, and that ksproxy sets an option of kafka.
+- The warning of a kubernetes rule that holds a guarded word which no command names.
+- The warning of a header name in `auth`.
+- The twins at run time of two refusals of a value: that a word must not start with a character, on a target with jumps and in a tunnel.
+
+The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
 - A hole is `{name}`. A plural is `{n} {n|call|calls}`.
 - There is no optional part: write two entries.

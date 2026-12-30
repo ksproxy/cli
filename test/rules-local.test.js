@@ -69,7 +69,7 @@ test('validate: a regex rule of a local target must start with the program name'
     message: 'ssh "a": allow[0]: regex(...) must be the whole rule',
   });
   assert.throws(() => validateInventory({ ssh: [{ name: 'a', host: 'h', allow: ['regex()'] }] }), {
-    message: 'ssh "a": allow[0]: regex pattern is empty',
+    message: 'ssh "a": allow[0]: the regex pattern is empty',
   });
   assert.doesNotThrow(() => validateInventory({ ssh: [{ name: 'a', host: 'h', allow: ['regex(.*)'] }] }));
 });

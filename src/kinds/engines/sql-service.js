@@ -6,7 +6,7 @@ import {
 import { statementPlaces } from '../../rules/spans.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
-  InventoryError, absolutePath, checkAllow, checkBlock, checkInteger, checkKeys, checkReview, checkSecretVariable,
+  InventoryError, absolutePath, checkAllow, checkBlock, ruleError, checkInteger, checkKeys, checkReview, checkSecretVariable,
 } from '../../inventory/checks.js';
 import { REVIEWED } from '../shared.js';
 import { resolveProgram } from '../command/index.js';
@@ -47,7 +47,7 @@ const WRITE_WORDS = [
   'checksum', 'cache', 'load', 'restore', 'deny', 'batch', 'recover', 'split', 'distribute', 'revert',
 ];
 // What a rule for a statement that a read-only target refuses needs.
-export const READ_ONLY_NEEDS = 'set "readOnly": false on the target';
+export const READ_ONLY_NEEDS = sayText('ruleReadOnlyOff');
 // A statement that starts with one of these can hold a statement that writes; DESC and DESCRIBE are EXPLAIN in mysql,
 // and COPY runs the statement in its brackets.
 const WRAPPERS = ['with', 'explain', 'desc', 'describe', 'trace', 'vexplain', 'copy'];
@@ -423,7 +423,7 @@ export function checkSqlAllow(entry, where, noun, dialect) {
     try {
       splitRule(rule, dialect);
     } catch (err) {
-      throw new InventoryError(`${where}: allow[${i}]: ${err.message}`);
+      throw ruleError(where, 'allow', i, err.message);
     }
   });
   return allow;
@@ -439,7 +439,7 @@ export function checkSqlBlock(entry, where, dialect) {
     try {
       splitRule(rule, dialect);
     } catch (err) {
-      throw new InventoryError(`${where}: block[${i}]: ${err.message}`);
+      throw ruleError(where, 'block', i, err.message);
     }
   });
   return block;

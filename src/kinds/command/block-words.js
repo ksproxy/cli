@@ -1,4 +1,5 @@
 import { MAX_REGEX_INPUT, isRegexRule, regexSource } from '../../rules/allowlist.js';
+import { sayText } from '../../texts/say.js';
 
 // The warnings of a block rule that surely never matches a command of the command and kafka kinds. The words of such a
 // command hold no empty word, no tab, no line break and no control character, and a regex rule sees them joined by single
@@ -12,7 +13,7 @@ const ESCAPED_CHAR = { t: '\t', n: '\n', r: '\r' };
 
 // What every warning of a pattern that never matches adds: blockRefusal refuses a command whose words joined are over
 // MAX_REGEX_INPUT characters for every regex rule, so even such a pattern blocks that command.
-const OVER_LIMIT = ` (a command whose words joined are over ${MAX_REGEX_INPUT} characters is blocked by every regex rule anyway)`;
+const OVER_LIMIT = sayText('patOverLimit', { max: MAX_REGEX_INPUT });
 
 // A quantifier at the start of s: its least number of matches and its length; { min: 1, length: 0 } when there is none.
 function quantifier(s) {
@@ -107,16 +108,16 @@ function edgeItem(items, last) {
 function neverMatchesReason(source) {
   const runs = requiredRuns(patternTree(source));
   if (runs.length === 0) return null;
-  if (isSpace(edgeItem(runs[0], false))) return 'this pattern starts with a space, which never matches: the words of a command never start with a space';
-  if (isSpace(edgeItem(runs[0], true))) return 'this pattern ends with a space, which never matches: the words of a command never end with a space';
+  if (isSpace(edgeItem(runs[0], false))) return sayText('patStartSpace');
+  if (isSpace(edgeItem(runs[0], true))) return sayText('patEndSpace');
   if (runs.some((run) => run.some((item, k) => isSpace(item) && (item.min >= 2 || isSpace(run[k + 1]))))) {
-    return 'this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces';
+    return sayText('patTwoSpaces');
   }
   if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\t')))) {
-    return 'this pattern writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces';
+    return sayText('patTab');
   }
   if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\n' || ch === '\r')))) {
-    return 'this pattern writes a line break, which never matches: the words of a command hold no line break';
+    return sayText('patLineBreak');
   }
   return null;
 }
@@ -133,5 +134,5 @@ export function neverBlocksText(rule) {
     return text === null ? null : `${text}${OVER_LIMIT}`;
   }
   if (!ruleWords(rule).some((word) => CONTROL_CHAR.test(word))) return null;
-  return 'this rule never blocks anything: it holds a control character, and a command with a control character is refused';
+  return sayText('ruleNeverRefuses', { reason: sayText('ruleControl') });
 }

@@ -47,11 +47,11 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'redis "c": block: must be an array of rule strings');
-  fails({ block: 'GET' }, 'redis "c": block: must be an array of rule strings');
-  fails({ block: ['GET ... x'] }, 'redis "c": block[0]: "..." is only allowed as the last token: GET ... x');
+  fails({ block: 'any' }, 'redis "c": block: must be a list of rules');
+  fails({ block: 'GET' }, 'redis "c": block: must be a list of rules');
+  fails({ block: ['GET ... x'] }, 'redis "c": block[0]: "..." must be the last word of the rule: GET ... x');
   fails({ block: ['GET *', 'regex((a)'] }, 'redis "c": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'redis "c": block[0]: rule must be a string');
+  fails({ block: [5] }, 'redis "c": block[0]: a rule must be a string');
 });
 
 test('block wins over a matching rule, a rule that names a closed command, "any" and review: blocked, with no unmatched', () => {
@@ -332,17 +332,17 @@ test('forms a block rule does not see: a command inside a script or MULTI, a key
 test('the warnings: a slow block rule, a small-letter pattern, then an allow rule that a block rule makes dead, each in order', () => {
   const warn = (extra) => redisKind.ruleWarnings(target(extra));
   assert.deepEqual(warn({ allow: ['GET *'], block: [] }), []);
-  assert.deepEqual(warn({ allow: ['GET *'], block: ['GET ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['GET *'], block: ['GET ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['GET *', 'DEL *'], block: ['del *', 'GET *'] }), [
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
-    'allow[1]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
+    'allow[1]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   // The command name and the subcommand are the same in capitals, so a rule in small letters covers.
-  assert.deepEqual(warn({ allow: ['config get maxmemory'], block: ['CONFIG GET *'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
-  assert.deepEqual(warn({ allow: ['GET *'], block: ['get ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['config get maxmemory'], block: ['CONFIG GET *'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
+  assert.deepEqual(warn({ allow: ['GET *'], block: ['get ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   // A regex rule is judged only against a rule with the same text; no warning when it is not sure.
   assert.deepEqual(warn({ allow: ['regex(.*)'], block: ['*'] }), []);
-  assert.deepEqual(warn({ allow: ['regex(GET.*)'], block: ['regex(GET.*)'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['regex(GET.*)'], block: ['regex(GET.*)'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['GET orders'], block: ['regex(GET.*)'] }), []);
   assert.deepEqual(warn({ allow: ['GET ...'], block: ['GET k'] }), []);
   // Order: the block warnings (slow and small letters) by block rule, then those of allow by allow rule.
@@ -351,13 +351,13 @@ test('the warnings: a slow block rule, a small-letter pattern, then an allow rul
     CASE_WARNING(0),
     `block[1]: ${slow}`,
     'allow[0]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
-    'allow[1]: this rule never allows anything: block[2] blocks every command it matches',
+    'allow[1]: this rule never allows anything: block[2] refuses every command it matches',
     redisKind.ruleWarnings(target({ allow: ['regex(INFO.*.*.*.*.*.*.*.*.*.*.*.*x)'] }))[0].replace('allow[0]', 'allow[2]'),
   ]);
   // The warning of a field is the one of the rule alone, also when a block rule would refuse its sample.
   assert.deepEqual(warn({ allow: ['SYNC'], block: ['SYNC'] }), [
     'allow[0]: this rule never allows anything: ksproxy cannot read the answer to SYNC',
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
 });
 

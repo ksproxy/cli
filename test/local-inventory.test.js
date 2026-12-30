@@ -97,9 +97,9 @@ test('allow "any" is an inventory error for a local target', () => {
 });
 
 test('allow must be an array of valid rules', () => {
-  rejects({ local: [{ ...LOCAL, allow: 'all' }] }, /^local "infra": allow: must be an array of rule strings$/);
+  rejects({ local: [{ ...LOCAL, allow: 'all' }] }, /^local "infra": allow: must be a list of rules$/);
   rejects({ local: [{ ...LOCAL, allow: ['ls', ''] }] }, /^local "infra": allow\[1\]: rule is empty$/);
-  rejects({ local: [{ ...LOCAL, allow: ['ls ... x'] }] }, /^local "infra": allow\[0\]: "\.\.\." is only allowed as the last token/);
+  rejects({ local: [{ ...LOCAL, allow: ['ls ... x'] }] }, /^local "infra": allow\[0\]: "\.\.\." must be the last word of the rule/);
 });
 
 test('unknown keys and a bad description are errors', () => {

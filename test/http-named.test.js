@@ -292,7 +292,7 @@ test('rules: the endings +body, +key:NAME and +query:NAME in any order, and ever
     ['GET /x +key:', '"+key:" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters'],
     ['GET /x +Query:a', '"+Query:a" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters'],
     ['POST /x +key:a', 'a rule with +key:NAME must also end in +body, as the key is in the body'],
-    ['CONNECT /x', 'the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply'],
+    ['CONNECT /x', 'the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its answer'],
   ];
   for (const [rule, problem] of problems) assert.equal(ruleProblem(rule, form), problem, rule);
   assert.match(ruleProblem(`GET /x +query:${'q'.repeat(257)}`, form), /^"\+query:q+…" is not an ending of a rule/);
@@ -302,8 +302,8 @@ test('rules: the endings +body, +key:NAME and +query:NAME in any order, and ever
     return true;
   });
   fails('http', 'POST /x +key:a', 'http "e": allow[1]: a rule with +key:NAME must also end in +body, as the key is in the body');
-  fails('http', 'get /x', 'http "e": allow[1]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
-  fails('elasticsearch', 'CONNECT /x', 'elasticsearch "e": allow[1]: the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply');
+  fails('http', 'get /x', 'http "e": allow[1]: a rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
+  fails('elasticsearch', 'CONNECT /x', 'elasticsearch "e": allow[1]: the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its answer');
   fails('rabbitmq', 'GET /x +bogus', 'rabbitmq "e": allow[1]: "+bogus" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most 256 characters');
   fails('rabbitmq', 'GET x', 'rabbitmq "e": allow[1]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body and +query:NAME to name a query name');
 });

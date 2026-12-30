@@ -168,8 +168,8 @@ test('every mistake in a mongodb entry is an inventory error that names the fiel
   fails({ writes: 'yes' }, 'mongodb "o": writes: must be true or false');
   for (const value of ['yes', 1, null]) fails({ joins: value }, 'mongodb "o": joins: must be true or false');
   fails({ allow: 'any' }, 'mongodb "o": allow: "any" is not supported for mongodb targets; list the commands');
-  fails({ allow: 'find' }, 'mongodb "o": allow: must be an array of rule strings');
-  fails({ allow: ['find ... x'] }, 'mongodb "o": allow[0]: "..." is only allowed as the last token: find ... x');
+  fails({ allow: 'find' }, 'mongodb "o": allow: must be a list of rules');
+  fails({ allow: ['find ... x'] }, 'mongodb "o": allow[0]: "..." must be the last word of the rule: find ... x');
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'mongodb "o": review.programs: is only for local targets');
 });
 
@@ -880,7 +880,7 @@ test('ksproxy check mongo takes the document as one JSON argument', async () => 
   assert.equal((await check('rev', '{"count": "orders"}')).stdout, 'NOT ON THE ALLOWLIST: a running session asks reviewer "r1"\n');
   assert.equal((await check('rev', '{"insert": "orders"}')).stdout, 'DENIED: not on the allowlist for this target. Allowed: find orders. It was not sent to the reviewer: a command outside the read list runs only when a rule allows it.\n');
   const warning = 'WARN mongodb "named": allow[0]: this rule never allows anything: set "writes": true on the target\n'
-    + 'WARN mongodb "named": allow[1]: the ending +key:$out never opens anything: set "writes": true on the target\n';
+    + 'WARN mongodb "named": allow[1]: the ending +key:$out never allows anything: set "writes": true on the target\n';
   assert.deepEqual(await check('named', '{"insert": "orders"}'), {
     code: 1, stdout: 'DENIED: the command insert is not a read command, and this target does not allow writes\n', stderr: warning,
   });

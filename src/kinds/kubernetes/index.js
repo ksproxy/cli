@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  allowWarnings, decideNamed, describeAllow, fieldWarnings, markedWith, matchNamed, ruleSample,
+  allowWarnings, neverAllows, decideNamed, describeAllow, fieldWarnings, markedWith, matchNamed, ruleSample,
 } from '../../rules/allowlist.js';
 import { argsPlaces } from '../../rules/spans.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
@@ -138,7 +138,7 @@ function neverWarnings(target) {
     const words = ruleSample(rule);
     if (words === null || words.length === 0) return [];
     const refusal = hardRefusalDetail(words, target.manifestRoots ?? [], { fileRoots: target.fileRoots ?? [], named: matchNamed(words, rule), rule });
-    return refusal?.never === true ? [`allow[${i}]: this rule never allows anything: ${refusal.reason}`] : [];
+    return refusal?.never === true ? [neverAllows(i, refusal.reason)] : [];
   });
 }
 

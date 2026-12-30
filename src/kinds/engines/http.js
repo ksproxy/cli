@@ -264,14 +264,14 @@ function parseRule(rule, { vhostSegment = false } = {}) {
   const queries = [];
   for (const ending of endings) {
     const named = NAME_ENDING.exec(ending);
-    if (ending === BODY_WORD && body) return { problem: '+body is given twice' };
+    if (ending === BODY_WORD && body) return { problem: sayText('httpBodyTwice') };
     if (ending === BODY_WORD) body = true;
     else if (named === null || named[2].length > MAX_ENDING_NAME) {
-      return { problem: `"${clip(ending, 40)}" is not an ending of a rule: a rule may end in +body, +key:NAME and +query:NAME, NAME without a space and at most ${MAX_ENDING_NAME} characters` };
+      return { problem: sayText('httpNotEnding', { word: clip(ending, 40), max: MAX_ENDING_NAME }) };
     } else (named[1] === 'key' ? keys : queries).push(named[2]);
   }
-  if (keys.length > 0 && !body) return { problem: 'a rule with +key:NAME must also end in +body, as the key is in the body' };
-  if (method === UNSENDABLE) return { problem: 'the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply' };
+  if (keys.length > 0 && !body) return { problem: sayText('httpKeyNeedsBody') };
+  if (method === UNSENDABLE) return { problem: sayText('httpConnect') };
   return {
     words: [method, ...segments.map(ruleWord)], body, keys, queries,
   };
@@ -299,10 +299,10 @@ const listed = (names) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 // queryNames, the query names it refuses, in lower case (compared in any letter case).
 export function endingProblem({ keys, queries }, { key, keysText, queryNames }) {
   const lost = keys.find((name) => !key(name));
-  if (lost !== undefined) return `+key:${clip(lost, 40)} names nothing that is refused here: ${keysText}`;
+  if (lost !== undefined) return sayText('httpLostKey', { name: clip(lost, 40), keys: keysText });
   const odd = queries.find((name) => !queryNames.includes(name.toLowerCase()));
   if (odd === undefined) return null;
-  return `+query:${clip(odd, 40)} names nothing that is refused here: a rule may name the query names ${listed(queryNames)}, in any letter case`;
+  return sayText('httpLostQuery', { name: clip(odd, 40), names: listed(queryNames) });
 }
 
 // The +key: and +query: names of a rule that matched; none for a regex rule and for no rule (null).

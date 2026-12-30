@@ -161,8 +161,8 @@ test('every mistake in a command entry is an inventory error that names the fiel
   fails({ env: { T: { fromEnv: 'PATH' } } }, 'command "r": env["T"].fromEnv: PATH is a variable the session needs; name a variable that must hold only the secret');
   fails({ env: { T: { fromEnv: 'KSPROXY_TOKEN' } } }, 'command "r": env["T"].fromEnv: must be the name of an environment variable (capitals, digits and "_") that does not start with KSPROXY_');
   fails({ allow: 'any' }, 'command "r": allow: "any" is not supported for command targets; list the commands');
-  fails({ allow: 'usage' }, 'command "r": allow: must be an array of rule strings');
-  fails({ allow: ['usage ... x'] }, 'command "r": allow[0]: "..." is only allowed as the last token: usage ... x');
+  fails({ allow: 'usage' }, 'command "r": allow: must be a list of rules');
+  fails({ allow: ['usage ... x'] }, 'command "r": allow[0]: "..." must be the last word of the rule: usage ... x');
   fails({ allow: ['regex(usage (x)'] }, `command "r": allow[0]: regex does not compile: ${(() => { try { RegExp('usage (x'); } catch (err) { return err.message; } return ''; })()}`);
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'command "r": review.programs: is only for local targets');
 });

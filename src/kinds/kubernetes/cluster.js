@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { sayText } from '../../texts/say.js';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -51,7 +52,7 @@ const REJECTS = [
     writes: (words) => {
       const word = words.find(mentionsSecret);
       return word === undefined ? null
-        : `this rule names "${word}", but not as a resource that a verb reads, so the proxy keeps secrets closed; if a command of this rule should read secrets, write the verb and the resource first, alone between plain spaces (for example get secrets)`;
+        : sayText('kubeLockSecrets', { word });
     },
     // Only after a verb that may read a resource type: none of the verb piece, or one that resourceVerb accepts.
     holds: (verbRuns, resourceRuns, unnamed) => {
@@ -65,7 +66,7 @@ const REJECTS = [
     name: 'tokens',
     test: (tokens) => tokens[0] === 'create' && resourceWords(tokens)[0] === 'token',
     writes: (words) => (words.includes('create') && words.includes('token')
-      ? 'this rule names "create" and "token", but not as create token, so the proxy keeps tokens closed; if a command of this rule should make a token, write create token first, alone between plain spaces'
+      ? sayText('kubeLockToken')
       : null),
     // When both are named, writes has warned already, so one of them is unnamed here.
     holds: (verbRuns, resourceRuns, unnamed) => {
@@ -79,7 +80,7 @@ for (const entry of REJECTS.filter((e) => e.verbs !== undefined)) {
   entry.writes = (words) => {
     const verb = entry.verbs.find((word) => words.includes(word));
     return verb === undefined ? null
-      : `this rule names "${verb}", but not as its verb, so the proxy keeps ${entry.name} closed; if "${verb}" is meant as the command, write it first, alone between plain spaces`;
+      : sayText('kubeLockVerb', { verb, path: entry.name });
   };
   entry.holds = (verbRuns, resourceRuns, unnamed) => {
     const verb = entry.verbs.find((word) => verbRuns.includes(word) && unnamed(word));
@@ -599,7 +600,7 @@ function heldPlaces(rule) {
 }
 
 // The warning of a rule that ksproxy could not read for a path, because namedInPattern ran out of its count.
-const TOO_LONG = (path) => `this rule is too long for ksproxy to read for the proxy lock, so the proxy keeps ${path} closed; if a command of this rule needs ${path}, write that command in a shorter rule of its own`;
+const TOO_LONG = (path) => sayText('kubeLockTooLong', { path });
 
 // The warning of a held word that a path guards.
 const HELD = (word, path) => `this rule holds "${word}", but not as plain text that stands apart, so no command names it and the proxy keeps ${path} closed; if it is meant, write it as plain text, with a plain space or an end of the pattern on each side, or a plain "," between resources`;
@@ -637,7 +638,7 @@ export function lockWarnings(allow, block) {
       const warning = entry.writes(words)
         ?? (tooLong(entry) ? TOO_LONG(entry.name) : null)
         ?? places.map((place) => entry.holds(place.verbRuns, place.resourceRuns, unnamed)).find((text) => text !== null) ?? null;
-      return warning === null ? [] : [`allow[${i}]: ${warning}`];
+      return warning === null ? [] : [sayText('ruleAt', { list: 'allow', i, text: warning })];
     });
   });
 }
@@ -648,10 +649,10 @@ const PLAIN_CHAR = /[A-Za-z0-9_\-/,=: @%]/;
 const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
 const CONTROL_ESCAPE = /^\\(?:[nrtvf]|x(?:[01][0-9A-Fa-f]|7[Ff]|[89][0-9A-Fa-f])|u00(?:[01][0-9A-Fa-f]|7[Ff]|[89][0-9A-Fa-f]))/;
 const BLOCK_NEVER = {
-  control: 'this pattern needs a control character or a line break, but a call with one in an argument is refused before the block list, so it matches nothing',
-  kubectl: 'this rule starts with "kubectl", but the words of a call start with the verb, so it can match only a call whose first argument starts with "kubectl"; the gate refuses an unknown verb unless a rule of allow writes it. Write the verb first, for example delete ...',
-  capital: 'the first word of this rule has a capital letter, but the verbs of kubectl are in small letters, so it can match only a call whose verb has one; the gate refuses an unknown verb unless a rule of allow writes it. Write the verb in small letters, for example delete ...',
-  flag: 'the first word of this rule starts with "-", but the verb must come first, so it can match only a call that starts with a flag, and the gate always refuses such a call. Write the verb first, for example get ... -n shop',
+  control: sayText('kubeBlockControl'),
+  kubectl: sayText('kubeBlockKubectl'),
+  capital: sayText('kubeBlockCapital'),
+  flag: sayText('kubeBlockFlag'),
 };
 
 // What every match of a regex rule starts with, when that is sure: none for a rule with a top-level "|"; else the plain
@@ -709,7 +710,7 @@ export function blockRuleWarnings(block) {
   if (!Array.isArray(block)) return [];
   return block.flatMap((rule, i) => {
     const never = neverMatches(rule);
-    return never === null ? [] : [`block[${i}]: ${BLOCK_NEVER[never]}`];
+    return never === null ? [] : [sayText('ruleAt', { list: 'block', i, text: BLOCK_NEVER[never] })];
   });
 }
 
@@ -802,7 +803,7 @@ function manifestRefusal(flag, value, manifestRoots, statSync, env) {
     return {
       reason: `${flag} is refused because this target has no manifestRoots configured`,
       short: 'no manifestRoots',
-      needs: 'set "manifestRoots" on the target',
+      needs: sayText('ruleSetField', { field: 'manifestRoots' }),
     };
   }
   const real = realpathOrNull(path.resolve(value));
@@ -872,7 +873,7 @@ function fromFileRefusal(args, value, options, named) {
     fileRoots, protectedList, protectedProblem, env, platform, statSync,
   } = options;
   if (!Array.isArray(fileRoots) || fileRoots.length === 0) {
-    return { ...fileRootsRefusal('--from-file', given, fileRoots), needs: 'set "fileRoots" on the target' };
+    return { ...fileRootsRefusal('--from-file', given, fileRoots), needs: sayText('ruleSetField', { field: 'fileRoots' }) };
   }
   return fileRootsRefusal('--from-file', given, fileRoots, {
     protectedList, protectedProblem, env, platform, statSync,

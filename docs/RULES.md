@@ -198,10 +198,10 @@ The inventory errors, with `"allow": [RULE]` and `ksproxy check ssh web1 df`:
 
 | Rule | Output |
 |---|---|
-| `... x` | `ssh "web1": allow[0]: "..." is only allowed as the last token: ... x` |
+| `... x` | `ssh "web1": allow[0]: "..." must be the last word of the rule: ... x` |
 | an empty string | `ssh "web1": allow[0]: rule is empty` |
 | `ls regex(a)` | `ssh "web1": allow[0]: regex(...) must be the whole rule` |
-| `regex()` | `ssh "web1": allow[0]: regex pattern is empty` |
+| `regex()` | `ssh "web1": allow[0]: the regex pattern is empty` |
 | `regex((a)` | `ssh "web1": allow[0]: regex does not compile: Invalid regular expression: /(a/: Unterminated group` |
 | `regex((?i:df))`, on Node.js 24 | `ssh "web1": allow[0]: Node.js v24.24.0 can miss a match of a group with the flag i, such as (?i:drop): use Node.js 26 or the ksproxy program file, or write both letters, such as [Dd][Rr][Oo][Pp]` |
 
@@ -409,8 +409,8 @@ In a `regex(...)` block rule a dot also matches a line break, so `regex(.*WORD.*
 
 - **A slow block pattern:** `block[N]: this pattern can be very slow on some inputs`.
 - **A block rule that surely never blocks, or blocks less than it seems,** on the kinds whose page lists such a warning, for example a pattern in small letters on redis, or with capitals on the SQL kinds.
-- **An `allow` rule that a block rule makes useless:** `allow[N]: this rule never allows anything: block[M] blocks every command it matches` (`every call` on mcp). It comes only when ksproxy is sure: for two rules with the same text, but a `regex(...)` rule with a negative look-around (`(?!` or `(?<!`), where the dot of the block rule can make it match less; or a word rule that matches every command the `allow` rule matches. When it is not sure, there is no warning.
-- **Word kinds ssh, command and kafka.** A word rule with a control character in a word never blocks, because such a command is refused before the block list: `block[N]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`.
+- **An `allow` rule that a block rule makes useless:** `allow[N]: this rule never allows anything: block[M] refuses every command it matches` (`every call` on mcp). It comes only when ksproxy is sure: for two rules with the same text, but a `regex(...)` rule with a negative look-around (`(?!` or `(?<!`), where the dot of the block rule can make it match less; or a word rule that matches every command the `allow` rule matches. When it is not sure, there is no warning.
+- **Word kinds ssh, command and kafka.** A word rule with a control character in a word never blocks, because such a command is refused before the block list: `block[N]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`.
 - **A `regex(...)` rule that surely never matches** gets a warning, where every match must write something that no command holds. After `block[N]: `:
   - `this pattern starts with a space, which never matches: the words of a command never start with a space`
   - `... ends with a space, which never matches: the words of a command never end with a space`
@@ -418,7 +418,7 @@ In a `regex(...)` block rule a dot also matches a line break, so `regex(.*WORD.*
   - `... writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces`
   - `... writes a line break, which never matches: the words of a command hold no line break`
 
-  Each ends with ` (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)`. A pattern that may match, for example one with a `|` at the top, an optional part or a class, gets no warning.
+  Each ends with ` (a command whose words joined are over 1000 characters is refused by every regex rule anyway)`. A pattern that may match, for example one with a `|` at the top, an optional part or a class, gets no warning.
 
 Example: a target whose `allow` holds `regex((a+)+b)`, whose block list holds the same slow pattern and `df -h`, and `ksproxy check ssh web7 df -h`:
 
@@ -435,8 +435,8 @@ Example: a target whose `allow` holds `regex((a+)+b)`, whose block list holds th
 $ ksproxy check ssh web7 df -h
 WARN ssh "web7": block[0]: this pattern can be very slow on some inputs
 WARN ssh "web7": allow[1]: this pattern can be very slow on some inputs
-WARN ssh "web7": allow[0]: this rule never allows anything: block[1] blocks every command it matches
-WARN ssh "web7": allow[1]: this rule never allows anything: block[0] blocks every command it matches
+WARN ssh "web7": allow[0]: this rule never allows anything: block[1] refuses every command it matches
+WARN ssh "web7": allow[1]: this rule never allows anything: block[0] refuses every command it matches
 DENIED: blocked for this target by the rule block[1]: df -h
 ```
 

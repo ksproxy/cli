@@ -3,7 +3,7 @@ import {
 } from '../../rules/allowlist.js';
 import { requestPlaces } from '../../rules/spans.js';
 import {
-  InventoryError, addressHidden, checkAllow, checkHeaderFields, checkKeys, checkReview, checkSecretVariable,
+  InventoryError, addressHidden, checkAllow, ruleError, checkHeaderFields, checkKeys, checkReview, checkSecretVariable,
   isObject, shownAddress,
 } from '../../inventory/checks.js';
 import { hostAnswers } from './reach.js';
@@ -45,12 +45,12 @@ export const OVERRIDE_NAMES_NOTE = '`+query:NAME` names one of the method overri
 // What a +key: or +query: ending may name on a target that refuses no body key: the method override names.
 export const OVERRIDE_ENDINGS = (word) => ({
   key: () => false,
-  keysText: `${word} target refuses no key of the body, so a rule takes no +key:`,
+  keysText: sayText('httpNoBodyKey', { word }),
   queryNames: METHOD_OVERRIDES,
-  formText: ' and +query:NAME to name a query name',
+  formText: sayText('httpFormQuery'),
 });
 // The text of the inventory error for a word rule that is not a method and a path.
-const RULE_FORM = 'an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name';
+const RULE_FORM = sayText('httpRuleForm', { example: 'GET /api/search', more: sayText('httpFormQuery') });
 
 const sameKeys = (form, keys) => form.length === keys.length && form.every((key) => keys.includes(key));
 
@@ -89,7 +89,7 @@ function checkRules(allow, where) {
   if (!Array.isArray(allow)) return;
   allow.forEach((rule, i) => {
     const problem = isRegexRule(rule) ? null : ruleProblem(rule, RULE_FORM) ?? endingProblem(splitRule(rule), OVERRIDE_ENDINGS('an http'));
-    if (problem !== null) throw new InventoryError(`${where}: allow[${i}]: ${problem}`);
+    if (problem !== null) throw ruleError(where, 'allow', i, problem);
   });
 }
 

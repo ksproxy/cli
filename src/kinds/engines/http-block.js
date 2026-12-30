@@ -1,6 +1,7 @@
 import { allowWarnings, isRegexRule, regexSource } from '../../rules/allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
-import { InventoryError, checkBlock } from '../../inventory/checks.js';
+import { checkBlock, ruleError } from '../../inventory/checks.js';
+import { sayText } from '../../texts/say.js';
 import {
   BODY_WORD, matchRequestNamed, matchRequestRule, readRequest, requestWords, ruleProblem, splitRule,
 } from './http.js';
@@ -8,7 +9,6 @@ import {
 // The block list of the three kinds on the http engine: http, elasticsearch and rabbitmq. A block rule is a request
 // line without an ending, or a regex(...) rule, and it sees the very words of requestWords that an allow rule sees.
 
-const NO_ENDING = 'a block rule takes no ending: it blocks the request whatever comes with it';
 // A regex block rule that looks for an ending: its text holds \+key:, [+]key:, \+query: or [+]query:, in any letter case.
 const REGEX_ENDING = /(?:\\\+|\[\+\])(?:key|query):/i;
 // The method and the segment that stand in for * in the path of a rule, for the reader.
@@ -20,17 +20,19 @@ const ANY_SEGMENT = 'x';
 // split on white space as the matcher splits it. A regex rule is only compiled, by checkBlock.
 export function checkHttpBlock(entry, where, example, options = {}) {
   const block = checkBlock(entry, where);
-  const form = `a block rule is a method and a path, for example ${example}, with no ending`;
+  const form = sayText('httpBlockForm', { example });
   block.forEach((rule, i) => {
     if (isRegexRule(rule)) return;
     const after = rule.trim().split(/\s+/).slice(2);
-    const at = `${where}: block[${i}]`;
-    if (after.some((word) => word.startsWith('+'))) throw new InventoryError(`${at}: ${NO_ENDING}`);
+    if (after.some((word) => word.startsWith('+'))) throw ruleError(where, 'block', i, sayText('httpBlockEnding'));
     const problem = after.length > 0 ? form : ruleProblem(rule, form, options);
-    if (problem !== null) throw new InventoryError(`${at}: ${problem}`);
+    if (problem !== null) throw ruleError(where, 'block', i, problem);
   });
   return block;
 }
+
+// A warning of the block rule i.
+const blockAt = (i, text) => sayText('ruleAt', { list: 'block', i, text });
 
 // The index N of a refusal of blockRefusal: every text of it names block[N] before the rule.
 const blockIndex = (refusal) => Number(/block\[(\d+)\]/.exec(refusal.reason)[1]);
@@ -53,7 +55,7 @@ export function httpBlockRefusal(request, block, options = {}) {
 // of the words of a request, so such a pattern matches only a path segment that holds the text.
 function endingWarning(rule, i) {
   if (!REGEX_ENDING.test(regexSource(rule))) return null;
-  return `block[${i}]: this pattern looks for +key: or +query:, which are part of a rule and never of the words of a request; it matches only a path segment that holds it`;
+  return blockAt(i, sayText('httpEndingLook'));
 }
 
 // The characters that a path segment may hold, as a literal of a pattern stands for them (readPath of the engine).
@@ -235,18 +237,16 @@ function patternWarnings(rule, i, options) {
   const runs = requiredRuns(tree);
   const found = [];
   const dead = deadStart(tree);
-  if (dead) found.push(`block[${i}]: this pattern never matches: the words of a request are the method in capital letters, then each path segment with its leading "/"`);
+  if (dead) found.push(blockAt(i, sayText('httpDeadStart')));
   const piece = slashPiece(runs);
-  if (piece !== null) found.push(`block[${i}]: this pattern writes "${piece}": a path is matched one segment at a time, each with its "/", with a space between them; write "/${piece.split('/').join(' /')}"`);
-  if (twoSpaces(runs)) found.push(`block[${i}]: this pattern writes two spaces in a row, which never match: the words of a request are joined by single spaces`);
+  if (piece !== null) found.push(blockAt(i, sayText('httpSlashPiece', { piece, split: piece.split('/').join(' /') })));
+  if (twoSpaces(runs)) found.push(blockAt(i, sayText('httpTwoSpaces')));
   const word = dead ? null : spaceBeforeWord(runs);
-  if (word?.plus && word.piece === 'body') found.push(`block[${i}]: this pattern writes " +body" with a plain "+", which repeats the space: write " \\+body"`);
-  else if (word !== null) found.push(`block[${i}]: this pattern writes "${word.written}" with no "/" after the space, which never matches: after the method, every word of a request starts with "/" or is +body`);
+  if (word?.plus && word.piece === 'body') found.push(blockAt(i, sayText('httpPlusBody')));
+  else if (word !== null) found.push(blockAt(i, sayText('httpNoSlash', { written: word.written })));
   const encoded = encodedSlash(runs, options.vhostSegment === true);
   if (encoded !== null) {
-    found.push(options.vhostSegment === true
-      ? `block[${i}]: this pattern writes "${encoded}", which never matches: the reader gives the default virtual host as the word "/%2F", in capitals, and refuses every other encoded "/"`
-      : `block[${i}]: this pattern writes "${encoded}", which never matches: the reader refuses an encoded "/" in a path`);
+    found.push(blockAt(i, options.vhostSegment === true ? sayText('httpVhostSlash', { encoded }) : sayText('httpEncodedSlash', { encoded })));
   }
   return found;
 }
@@ -261,7 +261,7 @@ function pathWarning(rule, i, options) {
     readRequest({ method: method === '*' ? ANY_METHOD : method, path: `/${path.join('/')}` }, options);
     return null;
   } catch (err) {
-    return `block[${i}]: this rule never blocks anything: every request with this path is refused before any rule: ${err.message}`;
+    return blockAt(i, sayText('ruleNeverRefuses', { reason: sayText('httpPathRefused', { why: err.message }) }));
   }
 }
 

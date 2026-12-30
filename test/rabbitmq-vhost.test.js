@@ -108,7 +108,7 @@ test('a rabbitmq rule may name %2F; an http or elasticsearch rule that names it 
     fails({ elasticsearch: [{ name: 'e', url: 'https://es.internal.example.com:9200', allow: ['GET /_cat/indices', rule] }] },
       'elasticsearch "e": allow[1]: a rule is a method and a path, for example GET /_cat/indices, and may end in +body to allow a JSON body, +key:NAME to name a key of the body and +query:NAME to name a query name');
     fails({ http: [{ name: 'h', baseUrl: 'https://grafana.example.com', allow: [rule] }] },
-      'http "h": allow[0]: an http rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
+      'http "h": allow[0]: a rule is a method and a path, for example GET /api/search, and may end in +body to allow a JSON body and +query:NAME to name a query name');
   }
   fails({ rabbitmq: [{ name: 'm', url: 'https://mq.internal.example.com:15671', allow: ['GET /api/queues/%2F/'] }] },
     'rabbitmq "m": allow[0]: a rule is a method and a path, for example GET /api/queues, and may end in +body to allow a JSON body and +query:NAME to name a query name');

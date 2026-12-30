@@ -557,7 +557,7 @@ test('block through start and check: a blocked call is refused and never sent, a
     const code = await main(['check', ...args], world.env, { process: proc });
     return { code, out: proc.stdout.text, err: proc.stderr.text };
   };
-  const dead = 'WARN mcp "jm": allow[1]: this rule never allows anything: block[0] blocks every call it matches\n';
+  const dead = 'WARN mcp "jm": allow[1]: this rule never allows anything: block[0] refuses every call it matches\n';
   assert.deepEqual(await check(['mcp', 'jm', 'delete_issue']), { code: 1, out: 'DENIED: blocked for this target by the rule block[0]: delete_issue\n', err: dead });
   assert.deepEqual(await check(['mcp', 'jm', 'add_comment', '{"issue_key":"SHOP-9"}']), {
     code: 1, out: 'DENIED: blocked for this target by the rule block[1]: add_comment {"issue_key":"SHOP-9"}\n', err: dead,
@@ -571,7 +571,7 @@ test('block through start and check: a blocked call is refused and never sent, a
 
   const run = start(world);
   await ready(run);
-  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'jm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] blocks every call it matches'));
+  assert.match(run.proc.stderr.text, rowRe('mcp', 'WARN', 'jm', 'allow\\[1\\]: this rule never allows anything: block\\[0\\] refuses every call it matches'));
   assert.match(run.proc.stderr.text, rowRe('mcp', 'UP', 'jm', 'jm server +2 of 3 tools'));
   assert.deepEqual(await call(world, 'jm', 'delete_issue', { issue_key: 'SHOP-1' }), {
     text: 'REFUSED (mcp jm): blocked for this target by the rule block[0]: delete_issue', isError: true,

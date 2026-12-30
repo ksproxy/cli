@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, markedWith, namedInPattern,
+  AllowError, MAX_REGEX_INPUT, SAFE_TOKEN, allowWarnings, neverAllows, checkRawSshCommand, decideNamed, describeAllow, isRegexRule, markedWith, namedInPattern,
   plainWordsRefusal, readerTrace, regexSource, splitCommand, tokenizeSshCommand, withAt,
 } from '../../rules/allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
@@ -239,13 +239,12 @@ function writesNotPlain(source) {
 function sshRuleWarning(rule, i, jumpedOnly) {
   const regex = isRegexRule(rule);
   if (!regex && rule.trim().split(/\s+/).some((token) => CONTROL_CHAR.test(token))) {
-    return `allow[${i}]: this rule never allows anything: it holds a control character, and a command with a control character is refused`;
+    return neverAllows(i, sayText('ruleControl'));
   }
   if (!jumpedOnly) return null;
-  if (!regex) return ruleIsPlain(rule) ? null : `allow[${i}]: this rule never allows anything: ${NEEDS_INIT}`;
+  if (!regex) return ruleIsPlain(rule) ? null : neverAllows(i, NEEDS_INIT);
   if (!writesNotPlain(regexSource(rule))) return null;
-  return `allow[${i}]: a command with characters other than letters, digits and _ @ % + = : , . / - that this rule allows `
-    + 'is refused on a target with jumps without "init"; add "init", for example "init": ["sh"], because each server on the way would read it';
+  return sayText('ruleAt', { list: 'allow', i, text: sayText('sshJumpsRegex') });
 }
 
 // A quantifier at the start of s: its least number of matches and its length; { min: 1, length: 0 } when there is none.
@@ -342,7 +341,7 @@ function edgeItem(items, last) {
 
 // What every warning of a pattern that never matches adds: blockRefusal refuses a command whose words joined by single
 // spaces are over MAX_REGEX_INPUT characters for every regex rule, so even such a pattern blocks that command.
-const OVER_LIMIT = ` (a command whose words joined are over ${MAX_REGEX_INPUT} characters is blocked by every regex rule anyway)`;
+const OVER_LIMIT = sayText('patOverLimit', { max: MAX_REGEX_INPUT });
 
 // The text of the warning for a regex block rule that surely never matches, or null. The words of a command hold no
 // empty word, no tab and no line break, and are joined by single spaces, so a pattern whose every match must write
@@ -358,16 +357,16 @@ function neverMatchesText(source) {
 function neverMatchesReason(source) {
   const runs = requiredRuns(patternTree(source));
   if (runs.length === 0) return null;
-  if (isSpace(edgeItem(runs[0], false))) return 'this pattern starts with a space, which never matches: the words of a command never start with a space';
-  if (isSpace(edgeItem(runs[0], true))) return 'this pattern ends with a space, which never matches: the words of a command never end with a space';
+  if (isSpace(edgeItem(runs[0], false))) return sayText('patStartSpace');
+  if (isSpace(edgeItem(runs[0], true))) return sayText('patEndSpace');
   if (runs.some((run) => run.some((item, k) => isSpace(item) && (item.min >= 2 || isSpace(run[k + 1]))))) {
-    return 'this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces';
+    return sayText('patTwoSpaces');
   }
   if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\t')))) {
-    return 'this pattern writes a tab, which never matches: the words of a command hold no tab and are joined by single spaces';
+    return sayText('patTab');
   }
   if (runs.some((run) => run.some((item) => isChar(item, (ch) => ch === '\n' || ch === '\r')))) {
-    return 'this pattern writes a line break, which never matches: the words of a command hold no line break';
+    return sayText('patLineBreak');
   }
   return null;
 }
@@ -378,10 +377,10 @@ function neverMatchesReason(source) {
 function blockRuleWarning(rule, i) {
   if (isRegexRule(rule)) {
     const text = neverMatchesText(regexSource(rule));
-    return text === null ? null : `block[${i}]: ${text}`;
+    return text === null ? null : sayText('ruleAt', { list: 'block', i, text });
   }
   if (!rule.trim().split(/\s+/).some((token) => CONTROL_CHAR.test(token))) return null;
-  return `block[${i}]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`;
+  return sayText('ruleAt', { list: 'block', i, text: sayText('ruleNeverRefuses', { reason: sayText('ruleControl') }) });
 }
 
 // The warnings of start and check: those of every kind (allowWarnings), then those of sshRuleWarning.

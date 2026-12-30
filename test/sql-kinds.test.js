@@ -102,8 +102,8 @@ test('every mistake in an entry is an inventory error; no value can become an op
     fails(one, { passwordEnv: 'HOME' }, `${label}: passwordEnv: HOME is a variable the session needs; name a variable that must hold only the password`);
     fails(one, { readOnly: 'yes' }, `${label}: readOnly: must be true or false`);
     fails(one, { allow: 'any' }, `${label}: allow: "any" is not supported for ${label.split(' ')[0]} targets; list the statements`);
-    fails(one, { allow: 'select' }, `${label}: allow: must be an array of rule strings`);
-    fails(one, { allow: ['select ... x'] }, `${label}: allow[0]: "..." is only allowed as the last token: select ... x`);
+    fails(one, { allow: 'select' }, `${label}: allow: must be a list of rules`);
+    fails(one, { allow: ['select ... x'] }, `${label}: allow[0]: "..." must be the last word of the rule: select ... x`);
     fails(one, { allow: ['select 1', 'select count(...)'] }, `${label}: allow[1]: "..." is only allowed as the last word`);
     fails(one, { allow: ['select \\d'] }, `${label}: allow[0]: a backslash is not allowed outside a quoted string: the database client reads it as its own command`);
     fails(one, { allow: ['select 1 -- x'] }, `${label}: allow[0]: a comment is not allowed in a ${label.split(' ')[0]} statement`);

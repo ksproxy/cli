@@ -1,6 +1,6 @@
 import net from 'node:net';
 import {
-  AllowError, allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchRule, readerTrace,
+  AllowError, allowWarnings, neverAllows, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, matchRule, readerTrace,
 } from '../../rules/allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
@@ -17,8 +17,6 @@ import { ICONS } from '../icons.js';
 import { sayText } from '../../texts/say.js';
 
 const REDIS_KEYS = ['name', 'host', 'port', 'tls', 'db', 'userEnv', 'passwordEnv', 'description', 'allow', 'block', 'review'];
-// The warning of a regex block rule whose plain start writes the command name or the subcommand in small letters.
-const CASE_WARNING = 'this pattern writes the command name or the subcommand in small letters, but a regex rule sees them in capitals, so it never matches';
 const HOSTNAME_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 
 export function checkHostName(value, where) {
@@ -62,13 +60,12 @@ function ownBlockWarnings(rule, i) {
   const word = regexRuleWord(rule);
   const star = isRegexRule(rule) ? undefined : normalizeWords(rule.trim().split(/\s+/)).find((token) => token.includes('*') && token !== '*' && token !== '\\*');
   const lines = [];
-  if (regexRuleCase(rule)) lines.push(CASE_WARNING);
-  else if (word !== null) lines.push(`this pattern writes "${word}", a command name, in small letters: a regex rule sees the command name in capitals (${word.toUpperCase()}), so this matches ${word} only as another word, such as a key`);
+  if (regexRuleCase(rule)) lines.push(sayText('redisCase'));
+  else if (word !== null) lines.push(sayText('redisSmallName', { word, upper: word.toUpperCase() }));
   if (star !== undefined) {
-    const ending = star.endsWith('*') ? `write a regex(...) rule for every word that starts with ${star.slice(0, -1)}` : 'write a regex(...) rule for a pattern';
-    lines.push(`the star in "${star}" is a plain character here, so this rule matches only the word ${star}; ${ending}`);
+    lines.push(star.endsWith('*') ? sayText('redisStarPrefix', { star, prefix: star.slice(0, -1) }) : sayText('redisStarPattern', { star }));
   }
-  return lines.map((line) => `block[${i}]: ${line}`);
+  return lines.map((text) => sayText('ruleAt', { list: 'block', i, text }));
 }
 
 // The words of the command as given and normalised, or the refusal of the reader, as a decision.
@@ -197,7 +194,7 @@ export default withUri({
     const sample = (words, rule) => (words.length === 0 ? { allowed: true } : this.decide({ allow: [rule] }, words.join(' ')));
     const regexes = (Array.isArray(target.allow) ? target.allow : []).flatMap((rule, i) => {
       const needs = regexRuleNeeds(rule);
-      return needs === null ? [] : [`allow[${i}]: this rule never allows anything: ${needs}`];
+      return needs === null ? [] : [neverAllows(i, needs)];
     });
     const index = (warning) => Number(/^allow\[(\d+)\]/.exec(warning)[1]);
     const fromBlock = blockWarnings(target.allow, target.block, wordTokens);

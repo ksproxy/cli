@@ -1,4 +1,5 @@
 import { decideNamed, fieldWarnings, withAt } from '../../rules/allowlist.js';
+import { sayText } from '../../texts/say.js';
 import { cqlshBin } from '../../inventory/paths.js';
 import { jsonForms } from '../shared.js';
 import { runClient } from '../engines/command.js';
@@ -154,8 +155,8 @@ function openingMessage(target, ctx) {
   return target.keyspace === null ? line.replace(`:${target.port}/null,`, `:${target.port},`) : line;
 }
 
-const NEVER_ALLOWS = 'this rule never allows anything';
-const ALWAYS_REFUSED = 'a command of cqlsh is always refused';
+const NEVER_ALLOWS = sayText('ruleNeverAllows');
+const ALWAYS_REFUSED = sayText('cassClient');
 
 // The warnings of the SQL kinds; for a rule whose statements ownRefusal refuses whatever the target says, the warning
 // names that, in place of one that asks for "readOnly": false. A rule of "..." alone allows other statements too.

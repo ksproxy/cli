@@ -114,6 +114,9 @@ export function checkIdentityFile(value, where) {
   return file;
 }
 
+// The refusal of rule i of the list allow or block of the entry where, for the problem.
+export const ruleError = (where, list, i, problem) => new InventoryError(sayText('valAt', { where, problem: sayText('ruleAt', { list, i, text: problem }) }));
+
 export function checkAllow(entry, where, { any = true, program = false } = {}) {
   if (entry.allow === undefined) return [];
   if (entry.allow === 'any') {
@@ -121,16 +124,17 @@ export function checkAllow(entry, where, { any = true, program = false } = {}) {
     return 'any';
   }
   if (!Array.isArray(entry.allow)) {
-    throw new InventoryError(`${where}: allow: must be ${any ? '"any" or ' : ''}an array of rule strings`);
+    if (any) throw new InventoryError(sayText('ruleListOrAny', { where }));
+    throw new InventoryError(sayText('ruleList', { where, list: 'allow' }));
   }
   entry.allow.forEach((rule, i) => {
     try {
       validateRule(rule);
     } catch (err) {
-      throw new InventoryError(`${where}: allow[${i}]: ${err.message}`);
+      throw ruleError(where, 'allow', i, err.message);
     }
     if (program && ['*', '...'].includes(rule.trim().split(/\s+/)[0])) {
-      throw new InventoryError(`${where}: allow[${i}]: a local rule must start with the program name`);
+      throw ruleError(where, 'allow', i, sayText('ruleLocalProgram'));
     }
   });
   return [...entry.allow];
@@ -140,12 +144,12 @@ export function checkAllow(entry, where, { any = true, program = false } = {}) {
 // is. A call that one of them matches is refused (src/rules/block.js). where names the entry, for example: ssh "web1".
 export function checkBlock(entry, where) {
   if (entry.block === undefined) return [];
-  if (!Array.isArray(entry.block)) throw new InventoryError(`${where}: block: must be an array of rule strings`);
+  if (!Array.isArray(entry.block)) throw new InventoryError(sayText('ruleList', { where, list: 'block' }));
   entry.block.forEach((rule, i) => {
     try {
       validateRule(rule);
     } catch (err) {
-      throw new InventoryError(`${where}: block[${i}]: ${err.message}`);
+      throw ruleError(where, 'block', i, err.message);
     }
   });
   return [...entry.block];

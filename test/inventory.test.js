@@ -120,7 +120,7 @@ test('tunnel.remote rule', () => {
 test('allow rules', () => {
   bad((inv) => { inv.ssh[0].allow = 'all'; }, /allow/);
   bad((inv) => { inv.ssh[0].allow = ['']; }, /allow\[0\]/);
-  bad((inv) => { inv.ssh[0].allow = ['df -h', 'get ... pods']; }, /allow\[1\].*"\.\.\." is only allowed as the last token/);
+  bad((inv) => { inv.ssh[0].allow = ['df -h', 'get ... pods']; }, /allow\[1\].*"\.\.\." must be the last word of the rule/);
   bad((inv) => { inv.kubernetes[0].allow = ['get ... pods']; }, /allow\[0\]/);
 });
 

@@ -19,6 +19,7 @@ import { VALIDATE_TEXTS } from '../src/texts/validate.js';
 import { FIXED_TEXTS, STATUS_TEXTS } from '../src/texts/status.js';
 import { INVENTORY_FIXED, INVENTORY_TEXTS } from '../src/texts/inventory.js';
 import { VALUE_TEXTS } from '../src/texts/values.js';
+import { RULE_TEXTS } from '../src/texts/rules.js';
 
 // The one list of texts (src/texts/): sayText prints an entry, and here: every text of the files of a surface that is
 // in the list comes from it, every entry is used, and every entry follows docs/LANGUAGE.md. The word test reads the list
@@ -110,7 +111,7 @@ test('the check of the calls finds a second name, a variable and a name that is 
 });
 
 test('the name of each call is written out, is an entry, and every entry is called', () => {
-  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS].flatMap((list) => Object.keys(list));
+  const names = [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS].flatMap((list) => Object.keys(list));
   assert.equal(new Set(names).size, names.length, 'a name stands in two lists');
   const used = new Set();
   for (const file of sourceFiles(ROOT).filter((one) => one !== 'src/texts/say.js')) {
@@ -125,24 +126,10 @@ test('the name of each call is written out, is an entry, and every entry is call
 });
 
 test('the lists of the texts cannot be changed', () => {
-  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, TEXTS]) {
+  for (const list of [STATUS_TEXTS, FIXED_TEXTS, SCREEN_TEXTS, SCREEN_LABELS, DOCTOR_TEXTS, VALIDATE_TEXTS, HELP_TEXTS, CLI_TEXTS, CLI_LABELS, INVENTORY_FIXED, INVENTORY_TEXTS, VALUE_TEXTS, RULE_TEXTS, TEXTS]) {
     assert.ok(Object.isFrozen(list));
   }
 });
-
-// The refusals of the rules of an inventory, which a later step moves to src/texts/: each by its file and the start of
-// what it throws. This list may only shrink.
-const RULE_REFUSALS = [
-  ['src/inventory/checks.js', '`${where}: allow'], ['src/inventory/checks.js', '`${where}: allow'], ['src/inventory/checks.js', '`${where}: allow'],
-  ['src/inventory/checks.js', '`${where}: block'], ['src/inventory/checks.js', '`${where}: block'],
-  ['src/kinds/engines/http-block.js', '`${at}: ${NO_E'], ['src/kinds/engines/http-block.js', '`${at}: ${prob'],
-  ['src/kinds/engines/http-service.js', '`${where}: allow'], ['src/kinds/http/index.js', '`${where}: allow'],
-  ['src/kinds/engines/sql-service.js', '`${where}: allow'], ['src/kinds/engines/sql-service.js', '`${where}: block'],
-  ['src/kinds/mongodb/index.js', '`${where}: allow'], ['src/kinds/mongodb/index.js', '`${where}: block'],
-  ['src/kinds/mcp/rules.js', '`${at}: regex('], ['src/kinds/mcp/rules.js', '`${at}: the reg'], ['src/kinds/mcp/rules.js', '`${at}: the reg'],
-  ['src/kinds/mcp/rules.js', '`${at}: ${probl'], ['src/kinds/mcp/rules.js', '`${at}: tool: m'],
-  ['src/kinds/mcp/rules.js', '`${where}: allow'], ['src/kinds/mcp/rules.js', '`${where}: block'],
-];
 
 // The place after the ")" that closes the "(" at from, past the texts between them.
 function closing(source, from) {
@@ -185,8 +172,7 @@ test('the check of the refusals finds a space before "(", a joined text and anot
 // new InventoryError, and a message that is changed after it was made.
 test('every InventoryError that src/ throws gets its words from sayText', () => {
   const found = sourceFiles(ROOT).flatMap((file) => otherRefusals(read(file)).map((given) => [file, given]));
-  const sorted = (list) => list.map((one) => JSON.stringify([one[0], one[1].slice(0, 14)])).sort();
-  assert.deepEqual(sorted(found), sorted(RULE_REFUSALS));
+  assert.deepEqual(found, []);
 });
 
 test('no refusal of a value says "may not" or "unknown key"', () => {
@@ -197,8 +183,8 @@ test('no refusal of a value says "may not" or "unknown key"', () => {
 function formProblems(text) {
   const problems = [];
   const first = /^\s*(?:(?:WARN|note:|error:|ksproxy:|\[[a-z]+\]) +)?(\S+)/.exec(text)[1];
-  if (/^[A-Z]/.test(first) && !/^[A-Z]+:?$|^Ctrl-C$/.test(first)) problems.push('a capital first letter');
-  if (/\.$/.test(text)) problems.push('a full stop at the end');
+  if (/^[A-Z]/.test(first) && !/^[A-Z]+:?$|^Ctrl-C$|^Node\.js$/.test(first)) problems.push('a capital first letter');
+  if (/(?<!\.\.)\.$/.test(text)) problems.push('a full stop at the end');
   if (text.includes('`')) problems.push('a backtick: a command in a terminal stands bare');
   if (/[{}]/.test(text.replace(/\{[a-zA-Z]+(\|[^|{}]*\|[^|{}]*)?\}/g, ''))) problems.push('a brace that is no hole');
   return problems;
@@ -212,14 +198,15 @@ test('the form check finds each broken form, and passes a good text', () => {
   assert.deepEqual(formProblems('it is done.'), ['a full stop at the end']);
   assert.deepEqual(formProblems('run `ksproxy start`'), ['a backtick: a command in a terminal stands bare']);
   assert.deepEqual(formProblems('a {hole and b}'), ['a brace that is no hole']);
-  for (const good of ['WARN the {name}', 'Ctrl-C', '{n} {n|call|calls}; run ksproxy start', 'KIND']) {
+  // A name written with a capital, and the three dots of a rule at the end.
+  for (const good of ['Node.js 24 can miss it', 'for example delete ...', 'WARN the {name}', 'Ctrl-C', '{n} {n|call|calls}; run ksproxy start', 'KIND']) {
     assert.deepEqual(formProblems(good), [], good);
   }
 });
 
 test('every entry of the list follows the forms of docs/LANGUAGE.md', () => {
   const lists = {
-    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS, ...VALUE_TEXTS,
+    ...STATUS_TEXTS, ...SCREEN_TEXTS, ...DOCTOR_TEXTS, ...VALIDATE_TEXTS, ...CLI_TEXTS, ...INVENTORY_TEXTS, ...VALUE_TEXTS, ...RULE_TEXTS,
   };
   for (const [name, text] of Object.entries(lists)) assert.deepEqual(formProblems(text), [], name);
 });

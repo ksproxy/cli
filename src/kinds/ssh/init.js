@@ -29,13 +29,13 @@ const BLANK_RE = /^[ \t]*$/;
 // Throws when list is not a list of 1 to MAX_INIT entries.
 export function checkInitList(list) {
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_INIT) {
-    throw new Error(`init: must be a list of 1 to ${MAX_INIT} commands, for example ["sudo su"]`);
+    throw new Error(sayText('initList', { max: MAX_INIT }));
   }
 }
 
 // The words of entry j, or a throw with its place.
 function initWords(entry, j) {
-  if (typeof entry !== 'string' || BLANK_RE.test(entry)) throw new Error(`init[${j}]: must be a command, for example "sudo su"`);
+  if (typeof entry !== 'string' || BLANK_RE.test(entry)) throw new Error(sayText('initCommand', { j }));
   let words;
   try {
     words = tokenizeSshCommand(entry);
@@ -45,7 +45,7 @@ function initWords(entry, j) {
   if (words.some(zshEqualsWord)) throw new Error(sayText('valAt', { where: `init[${j}]`, problem: sayText('valJumpWord') }));
   const program = words[0].slice(words[0].lastIndexOf('/') + 1);
   if (j > 0 && NOT_AFTER_FIRST.includes(program)) {
-    throw new Error(`init[${j}]: only the first entry may open a shell or change the user; ${words[0]} is not accepted in a later entry`);
+    throw new Error(sayText('initLater', { j, word: words[0] }));
   }
   return words;
 }

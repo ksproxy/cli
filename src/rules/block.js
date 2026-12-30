@@ -1,7 +1,8 @@
 import { clip } from '../cli/text.js';
+import { sayText } from '../texts/say.js';
 import {
-  MAX_REGEX_INPUT, TOO_SLOW_SHORT, blockMarks, decide, isRegexRule, markedWith, matchNamed, matchRule, regexSource, ruleTokens, ruleWarning,
-  validateRule,
+  MAX_REGEX_INPUT, TOO_SLOW_SHORT, blockMarks, decide, isRegexRule, markedWith, matchNamed, matchRule, neverAllows, regexSource, ruleTokens,
+  ruleWarning, validateRule,
 } from './allowlist.js';
 
 // The block list of a target: rules in the language of allow, and a call that one of them matches is refused,
@@ -134,12 +135,12 @@ export function blockWarnings(allow, block, tokensOf = wordTokens) {
   if (!Array.isArray(block)) return [];
   const slow = block.flatMap((rule, i) => {
     const warning = ruleWarning(rule);
-    return warning === null ? [] : [`block[${i}]: ${warning}`];
+    return warning === null ? [] : [sayText('ruleAt', { list: 'block', i, text: warning })];
   });
   if (!Array.isArray(allow)) return slow;
   const dead = allow.flatMap((rule, i) => {
     const j = coveringRule(rule, block, tokensOf);
-    return j === -1 ? [] : [`allow[${i}]: this rule never allows anything: block[${j}] blocks every command it matches`];
+    return j === -1 ? [] : [neverAllows(i, sayText('ruleRefusedByBlock', { j, what: 'command' }))];
   });
   return [...slow, ...dead];
 }

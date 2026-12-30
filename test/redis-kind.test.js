@@ -202,8 +202,8 @@ test('a redis entry is validated into a target, and every mistake is an inventor
   fails({ userEnv: 'U' }, 'redis "c": userEnv: needs passwordEnv as well');
   // redis takes any name in userEnv, as before: the guard against a swapped variable is only on postgres and mysql.
   assert.equal(one({ userEnv: 'REDIS_PASSWORD_USER', passwordEnv: 'P' }).userEnv, 'REDIS_PASSWORD_USER');
-  fails({ allow: 5 }, 'redis "c": allow: must be "any" or an array of rule strings');
-  fails({ allow: ['GET ... x'] }, 'redis "c": allow[0]: "..." is only allowed as the last token: GET ... x');
+  fails({ allow: 5 }, 'redis "c": allow: must be "any" or a list of rules');
+  fails({ allow: ['GET ... x'] }, 'redis "c": allow[0]: "..." must be the last word of the rule: GET ... x');
   fails({ allow: ['GET regex(x)'] }, 'redis "c": allow[0]: regex(...) must be the whole rule');
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'redis "c": review.programs: is only for local targets');
   fails({ review: { reviewer: 'nope', policy: 'p' } }, 'redis "c": review.reviewer: must name an entry of "reviewers"');

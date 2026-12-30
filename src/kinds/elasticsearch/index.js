@@ -1,4 +1,5 @@
 import { clip } from '../../cli/text.js';
+import { sayText } from '../../texts/say.js';
 import {
   firstRefusal, fixedItem, httpServiceKind, plainSegment,
 } from '../engines/http-service.js';
@@ -186,9 +187,9 @@ export default httpServiceKind({
     + 'DELETE on an index, on `_all` or on a path with a `_data_stream` segment, any method but GET, HEAD or POST on a path that ends in `_search`, `_count` or `_msearch`, any method but GET or HEAD on a path with a `_mapping`, `_mappings` or `_settings` segment anywhere in it, a body with a key whose name holds `script` in any letter case, or a key `runtime_mappings`, `runtime`, `remove_index`, `search_pipeline` or `wrapper`, and the query names `source` and `source_content_type`, which carry a request body.',
   endings: {
     key: isRefusedKey,
-    keysText: 'a rule may name a key of the body that holds script in any letter case, or remove_index, runtime, runtime_mappings, search_pipeline or wrapper',
+    keysText: sayText('httpScriptKeys'),
     queryNames: [...BODY_PARAMS, ...METHOD_OVERRIDES],
-    formText: ', +key:NAME to name a key of the body and +query:NAME to name a query name',
+    formText: sayText('httpFormKeyQuery'),
   },
   endingsNote: '`+key:NAME` names a key of the body that holds `script` in any letter case, or `remove_index`, `runtime`, `runtime_mappings`, `search_pipeline` or `wrapper`, and `+query:NAME` the query name `source`, `source_content_type` or a method override name, each refused otherwise. A rule with `+query:source` lets a whole request body through the query, and that body is not checked for those keys.',
   fixedRefusal,

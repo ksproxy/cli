@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  allowWarnings, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, plainWordsRefusal, readerTrace, regexSource,
+  allowWarnings, neverAllows, decideNamed, describeAllow, fieldWarnings, isRegexRule, markedWith, plainWordsRefusal, readerTrace, regexSource,
   splitCommand,
 } from '../../rules/allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
@@ -72,11 +72,11 @@ const MIN_ABBREVIATION = 2;
 const PATH_START = /^[/~.]/;
 // A first word outside the table that a rule may name: ksproxy runs the client kafka-WORD for it.
 const CLIENT_WORD = /^[a-z0-9][a-z0-9-]*$/;
-const WRITES_NEEDED = 'set "writes": true on the target';
-const FIRST_WORD_REASON = 'the first word of a kafka rule is a client name of small letters, digits and "-" that starts with a letter or a digit';
+const WRITES_NEEDED = sayText('ruleWritesOn');
+const FIRST_WORD_REASON = sayText('kafkaFirstWord');
 // The options that ksproxy gives to every client: they choose the server and the credentials file of the target.
 const KSPROXY_OPTIONS = ['bootstrap-server', 'command-config'];
-const CLIENT_NOT_PROGRAM = 'the first word of a kafka command is the client name without "kafka-", such as topics';
+const CLIENT_NOT_PROGRAM = sayText('kafkaNotProgram');
 const NO_RULE = 'no rule of this target names it';
 // The clients found at a call, for a first word that only a regex rule names, by the programs object of the target.
 const lateClients = new WeakMap();
@@ -287,8 +287,8 @@ function fixedOpen(words, named, i) {
 // The needs of a fixed option that the rule names without its value; for an option that takes several values, the option
 // without a value glued to it, of which every value must be written.
 const valueNeeds = (word) => (severalValues(word)
-  ? `write every value of "${word.split('=')[0]}" in the rule`
-  : `write the value of "${word}" in the rule`);
+  ? sayText('kafkaEveryValue', { option: word.split('=')[0] })
+  : sayText('kafkaValue', { option: word }));
 
 // The checks of the words of a call that know what a rule names: null or a refusal. A word that the rule names passes
 // the checks of plain characters, of the first word, of the fixed options, of paths and of argument files; a write flag
@@ -359,7 +359,7 @@ function openValueWarnings(allow) {
     const words = tokens.map((token) => token.replace(/\\(.)/g, '$1'));
     const option = words.find((word, i) => i > 0 && tokens[i] !== OPEN_TOKEN && tokens[i + 1] === OPEN_TOKEN && !word.includes('=')
       && isFixedOption(word, words[0]) && ksproxyOption(word) === undefined && !severalValues(word));
-    return option === undefined ? [] : [`allow[${n}]: this rule never allows anything: ${valueNeeds(option)}`];
+    return option === undefined ? [] : [neverAllows(n, valueNeeds(option))];
   });
 }
 
@@ -414,16 +414,17 @@ function firstWordText(rule) {
   if (isRegexRule(rule) || first === '*' || first === '...') return null;
   const program = first.startsWith('kafka-');
   if (CLIENT_WORD.test(first)) {
-    return program ? `this rule only sees a command that starts with "${first}", which would run the client ${clientName(first)}: ${CLIENT_NOT_PROGRAM}` : null;
+    return program ? sayText('kafkaOnlyProgram', { first, client: clientName(first), why: CLIENT_NOT_PROGRAM }) : null;
   }
-  return `this rule never blocks a command that runs: its first word "${first}" is not a client name (a client name is small letters, digits and "-", and starts with a letter or a digit)${program ? `; ${CLIENT_NOT_PROGRAM}` : ''}`;
+  const never = sayText('kafkaNeverFirst', { first });
+  return program ? `${never}; ${CLIENT_NOT_PROGRAM}` : never;
 }
 
 // The warnings of the block rules that never block a command that runs, or that surely never match: [] for a rule that may.
 function neverBlocks(block) {
   return block.flatMap((rule, i) => {
     const text = neverBlocksText(rule) ?? firstWordText(rule);
-    return text === null ? [] : [`block[${i}]: ${text}`];
+    return text === null ? [] : [sayText('ruleAt', { list: 'block', i, text })];
   });
 }
 

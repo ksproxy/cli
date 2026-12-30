@@ -33,7 +33,7 @@ const pinnedPython = (spec) => PY_EXACT.test(spec) || PY_AT.test(spec);
 const NPX = {
   values: ['-p', '--package'],
   flags: ['-y', '--yes', '--no', '-q', '--quiet'],
-  refused: { '-c': 'runs a shell command', '--call': 'runs a shell command' },
+  refused: { '-c': sayText('pinShell'), '--call': sayText('pinShell') },
   specs: ['-p', '--package'],
 };
 const BUNX = {
@@ -46,15 +46,15 @@ const UVX = {
   values: ['--from', '--with', '--python', '-p', '--exclude-newer'],
   flags: ['--isolated', '--no-cache', '-n', '--quiet', '-q', '--verbose', '-v', '--offline', '--refresh', '--no-progress', '--native-tls'],
   refused: {
-    '--with-requirements': 'reads its packages from a file, which ksproxy cannot check',
-    '--with-editable': 'runs a package from a folder, which ksproxy cannot check',
+    '--with-requirements': sayText('pinReadsFile'),
+    '--with-editable': sayText('pinFolder'),
   },
   specs: ['--from', '--with'],
 };
 const PIPX_RUN = {
   values: ['--spec', '--python'],
   flags: ['--no-cache', '--verbose', '-v', '--quiet', '-q', '--system-site-packages'],
-  refused: { '--pip-args': 'passes options to pip, which ksproxy cannot check' },
+  refused: { '--pip-args': sayText('pinPip') },
   specs: ['--spec'],
 };
 const CONTAINER_RUN = {
@@ -66,10 +66,10 @@ const CONTAINER_RUN = {
   ],
   flags: ['-i', '--interactive', '--rm', '--init', '--read-only', '-q', '--quiet', '--privileged', '--no-healthcheck'],
   refused: {
-    '-t': 'gives the server a terminal, which breaks its messages',
-    '--tty': 'gives the server a terminal, which breaks its messages',
-    '-d': 'runs the server in the background, away from ksproxy',
-    '--detach': 'runs the server in the background, away from ksproxy',
+    '-t': sayText('pinTerminal'),
+    '--tty': sayText('pinTerminal'),
+    '-d': sayText('pinBackground'),
+    '--detach': sayText('pinBackground'),
   },
   specs: [],
 };
@@ -88,16 +88,16 @@ function readOptions(words, table, runner) {
     if (!word.startsWith('-') || word === '-') break;
     const eq = word.startsWith('--') ? word.indexOf('=') : -1;
     const name = eq === -1 ? word : word.slice(0, eq);
-    if (Object.hasOwn(table.refused, name)) return { problem: `${runner} ${name} ${table.refused[name]}` };
+    if (Object.hasOwn(table.refused, name)) return { problem: sayText('pinOption', { runner, option: name, reason: table.refused[name] }) };
     if (table.values.includes(name)) {
       const value = eq === -1 ? words[i + 1] : word.slice(eq + 1);
       if (eq === -1) i += 1;
-      if (value === undefined) return { problem: `${runner} ${name} needs a value` };
+      if (value === undefined) return { problem: sayText('pinNoValue', { runner, option: name }) };
       options.push([name, value]);
     } else if (table.flags.includes(name) && eq === -1) {
       options.push([name, null]);
     } else {
-      return { problem: `ksproxy does not know the option ${word} of ${runner}; it reads every option so that nothing unpinned runs` };
+      return { problem: sayText('pinUnknown', { word, runner }) };
     }
   }
   return { options, positional: words[i], rest: words.slice(i + 1) };

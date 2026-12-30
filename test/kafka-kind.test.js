@@ -200,8 +200,8 @@ test('every mistake in a kafka entry is an inventory error that names the field'
   }
   for (const value of ['yes', 1, 0, null, [], 'true']) fails({ writes: value }, 'kafka "k": writes: must be true or false');
   fails({ allow: 'any' }, 'kafka "k": allow: "any" is not supported for kafka targets; list the commands');
-  fails({ allow: 'topics --list' }, 'kafka "k": allow: must be an array of rule strings');
-  fails({ allow: ['topics ... x'] }, 'kafka "k": allow[0]: "..." is only allowed as the last token: topics ... x');
+  fails({ allow: 'topics --list' }, 'kafka "k": allow: must be a list of rules');
+  fails({ allow: ['topics ... x'] }, 'kafka "k": allow[0]: "..." must be the last word of the rule: topics ... x');
   fails({ allow: ['regex(topics (x)'] }, `kafka "k": allow[0]: regex does not compile: ${(() => { try { RegExp('topics (x'); } catch (err) { return err.message; } return ''; })()}`);
   fails({ review: { reviewer: 'r1', policy: 'p', programs: ['ls'] } }, 'kafka "k": review.programs: is only for local targets');
   fails({ review: { reviewer: 'nope', policy: 'p' } }, 'kafka "k": review.reviewer: must name an entry of "reviewers"');

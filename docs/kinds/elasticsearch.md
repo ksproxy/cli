@@ -143,7 +143,7 @@ Forms of the [http kind](http.md#what-a-block-rule-does-not-see) apply. Each is 
 - **Another path to the same index.** `POST /logs-old/...` does not see a pattern (`/logs-o*/_search`), `/_all/_search`, `/LOGS-OLD/_search`, `/logs-alias/_search` (an alias), `/logs-old,orders/_search` (a comma list) or `/%6Cogs-old/_search` (a percent code). `POST /secret/_search` does not see `POST /_search`, which searches every index.
 - **Decoded words.** The fixed refusals compare a segment decoded and in lower case, a block rule compares it as written. `POST /_bulk` does not see `POST /_b%75lk`, which the fixed refusal still refuses (`_bulk refused`) unless a rule names that segment as written. `DELETE /logs-old` does not see `DELETE /%6Cogs-old`, which is refused as `index delete refused` unless a rule names it.
 - **Refused by the reader before any rule:** a slash at the end, `//`, `..` and an encoded `/`.
-- **The errors name the kind:** `elasticsearch "NAME": block[N]: a block rule takes no ending: it blocks the request whatever comes with it` and `block[N]: a block rule is a method and a path, for example GET /_cat/indices, with no ending`.
+- **The errors name the kind:** `elasticsearch "NAME": block[N]: a block rule takes no ending: it refuses the request whatever comes with it` and `block[N]: a block rule is a method and a path, for example GET /_cat/indices, with no ending`.
 
 </details>
 

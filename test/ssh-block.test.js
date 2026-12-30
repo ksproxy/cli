@@ -42,10 +42,10 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'ssh "web1": block: must be an array of rule strings');
-  fails({ block: ['rm ... x'] }, 'ssh "web1": block[0]: "..." is only allowed as the last token: rm ... x');
+  fails({ block: 'any' }, 'ssh "web1": block: must be a list of rules');
+  fails({ block: ['rm ... x'] }, 'ssh "web1": block[0]: "..." must be the last word of the rule: rm ... x');
   fails({ block: ['rm', 'regex((a)'] }, 'ssh "web1": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'ssh "web1": block[0]: rule must be a string');
+  fails({ block: [5] }, 'ssh "web1": block[0]: a rule must be a string');
   // "any" stays valid for allow on a target without jumps and init, and block may go with it.
   assert.deepEqual(one({ allow: 'any', block: ['rm ...'] }).block, ['rm ...']);
 });
@@ -303,10 +303,10 @@ test('the warnings: a slow or never matching block rule first, then the old warn
   const warn = (extra) => sshKind.ruleWarnings(target(extra));
   assert.deepEqual(warn({ block: [] }), []);
   assert.deepEqual(warn({ block: undefined }), []);
-  assert.deepEqual(warn({ allow: ['cat a'], block: ['cat ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['cat a'], block: ['cat ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['cat a', 'ls *'], block: ['ls ...', 'cat *'] }), [
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
-    'allow[1]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
+    'allow[1]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   // No warning when it is not sure.
   assert.deepEqual(warn({ allow: ['cat ...'], block: ['cat a'] }), []);
@@ -322,13 +322,13 @@ test('the warnings: a slow or never matching block rule first, then the old warn
   assert.deepEqual(warn({ allow: ['rm a', slowAllow], block: [SLOW, 'rm ...'] }), [
     'block[0]: this pattern can be very slow on some inputs',
     'allow[1]: this pattern can be very slow on some inputs',
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
   ]);
 });
 
 test('the warning of a block rule that never matches: a token with a control character', () => {
   const warn = (block) => sshKind.ruleWarnings(target({ allow: ['uptime'], block }));
-  const text = (i) => `block[${i}]: this rule never blocks anything: it holds a control character, and a command with a control character is refused`;
+  const text = (i) => `block[${i}]: this rule never refuses anything: it holds a control character, and a command with a control character is refused`;
   assert.deepEqual(warn(['rm \u0001a']), [text(0)]);
   assert.deepEqual(warn(['rm a', 'rm \u001b[0m ...', 'regex(.*\u0001.*)']), [text(1)]);
   // A line break only cuts the rule, as it does for allow.
@@ -476,7 +476,7 @@ test('on a target with an allow list the same forms are refused as not plain, un
 });
 
 // The patterns that surely never match, with the text of the warning of each.
-const LIMIT = ' (a command whose words joined are over 1000 characters is blocked by every regex rule anyway)';
+const LIMIT = ' (a command whose words joined are over 1000 characters is refused by every regex rule anyway)';
 const SPACE_START = `this pattern starts with a space, which never matches: the words of a command never start with a space${LIMIT}`;
 const SPACE_END = `this pattern ends with a space, which never matches: the words of a command never end with a space${LIMIT}`;
 const SPACE_TWO = `this pattern writes two spaces in a row, which never match: the words of a command are joined by single spaces${LIMIT}`;

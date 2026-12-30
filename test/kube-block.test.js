@@ -41,9 +41,9 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'kubernetes "shop": block: must be an array of rule strings');
-  fails({ block: 'get ...' }, 'kubernetes "shop": block: must be an array of rule strings');
-  fails({ block: [5] }, 'kubernetes "shop": block[0]: rule must be a string');
+  fails({ block: 'any' }, 'kubernetes "shop": block: must be a list of rules');
+  fails({ block: 'get ...' }, 'kubernetes "shop": block: must be a list of rules');
+  fails({ block: [5] }, 'kubernetes "shop": block[0]: a rule must be a string');
   assert.throws(() => one({ block: ['get ...', 'regex(a(b)'] }), /block\[1\]/);
   assert.throws(() => one({ block: [''] }), /block\[0\]/);
 });
@@ -262,7 +262,7 @@ test('a block rule needs no ending and takes no flag: a rule with a plus sign is
 });
 
 const warn = (extra) => kubernetesKind.ruleWarnings(target(extra));
-const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] blocks every command it matches`;
+const dead = (n, m) => `allow[${n}]: this rule never allows anything: block[${m}] refuses every command it matches`;
 
 test('the warnings: a slow block rule first, then the dead allow rules; none when unsure; none without block', () => {
   assert.deepEqual(warn({ allow: ['get ...', 'logs ...'] }), []);

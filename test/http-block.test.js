@@ -40,14 +40,14 @@ const isBlocked = (decision, reason) => {
     allowed: false, blocked: true, reason, short: 'blocked',
   });
 };
-const NO_ENDING = 'a block rule takes no ending: it blocks the request whatever comes with it';
+const NO_ENDING = 'a block rule takes no ending: it refuses the request whatever comes with it';
 const SLOW = 'this pattern can be very slow on some inputs';
 const SLOW_RULE = 'regex(GET .*.*.*.*.*.*.*.*.*.*.*.*x)';
 const LONG_PATH = `/${'a'.repeat(250)}`;
 const ENDING_WARNING = (n) => `block[${n}]: this pattern looks for +key: or +query:, which are part of a rule and never of the words of a request; it matches only a path segment that holds it`;
 const START_WARNING = (n) => `block[${n}]: this pattern never matches: the words of a request are the method in capital letters, then each path segment with its leading "/"`;
-const PATH_WARNING = (n, reason) => `block[${n}]: this rule never blocks anything: every request with this path is refused before any rule: ${reason}`;
-const DEAD = (i, j) => `allow[${i}]: this rule never allows anything: block[${j}] blocks every command it matches`;
+const PATH_WARNING = (n, reason) => `block[${n}]: this rule never refuses anything: every request with this path is refused before any rule: ${reason}`;
+const DEAD = (i, j) => `allow[${i}]: this rule never allows anything: block[${j}] refuses every command it matches`;
 
 test('block is a key of every http kind: a missing list and [] give [], a list is copied, anything else is an error', () => {
   for (const key of KEYS) {
@@ -57,12 +57,12 @@ test('block is a key of every http kind: a missing list and [] give [], a list i
     const checked = one(key, { block: rules });
     assert.deepEqual(checked.block, rules);
     assert.notEqual(checked.block, rules);
-    fails(key, { block: 'any' }, 'block: must be an array of rule strings');
-    fails(key, { block: 'GET /x' }, 'block: must be an array of rule strings');
-    fails(key, { block: { a: 1 } }, 'block: must be an array of rule strings');
-    fails(key, { block: [5] }, 'block[0]: rule must be a string');
+    fails(key, { block: 'any' }, 'block: must be a list of rules');
+    fails(key, { block: 'GET /x' }, 'block: must be a list of rules');
+    fails(key, { block: { a: 1 } }, 'block: must be a list of rules');
+    fails(key, { block: [5] }, 'block[0]: a rule must be a string');
     fails(key, { block: ['GET /x', 'regex((a)'] }, 'block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-    fails(key, { block: ['GET /x', 'GET ... /y'] }, 'block[1]: "..." is only allowed as the last token: GET ... /y');
+    fails(key, { block: ['GET /x', 'GET ... /y'] }, 'block[1]: "..." must be the last word of the rule: GET ... /y');
   }
 });
 
@@ -82,7 +82,7 @@ test('a block word rule that the allow check would refuse for its form is an inv
     for (const rule of ['get /x', 'Get /x', 'DELETE x', 'DELETE', 'GET /x y', 'GET /a//b', 'GET /x/', 'GET /.../x', 'GET1 /x']) {
       fails(key, { block: [rule] }, form);
     }
-    fails(key, { block: ['CONNECT /x'] }, 'block[0]: the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its reply');
+    fails(key, { block: ['CONNECT /x'] }, 'block[0]: the method CONNECT cannot be sent: it asks for a tunnel, and ksproxy sends one request and reads its answer');
   }
   // A whole %2F segment is a form only on rabbitmq, as for allow.
   fails('http', { block: ['GET /api/%2F'] }, 'block[0]: a block rule is a method and a path, for example GET /api/search, with no ending');

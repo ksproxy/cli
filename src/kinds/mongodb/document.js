@@ -1,4 +1,5 @@
 import { AllowError } from '../../rules/allowlist.js';
+import { sayText } from '../../texts/say.js';
 import { clip } from '../../cli/text.js';
 
 // The command document of the mongodb kind: the strict reader, the closed things that only a rule that names them
@@ -52,8 +53,8 @@ const VIEW_ON = ['viewOn'];
 export const PROTOCOL_KEYS = ['lsid', 'txnNumber', 'autocommit', 'startTransaction'];
 const TIMED_COMMANDS = ['find', 'aggregate', 'count', 'distinct', 'listCollections', 'collStats', 'dbStats'];
 
-const WRITES_NEEDED = 'set "writes": true on the target';
-const JOINS_NEEDED = 'set "joins": true on the target';
+const WRITES_NEEDED = sayText('ruleWritesOn');
+const JOINS_NEEDED = sayText('ruleJoinsOn');
 const NOT_NAMED = 'no rule of this target names it';
 const COMMAND_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const RESERVED_NAMES = ['constructor', 'prototype'];

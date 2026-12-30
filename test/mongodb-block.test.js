@@ -34,15 +34,15 @@ test('block is a key of the kind: a missing list and [] give [], a list is copie
   const checked = one({ block: rules });
   assert.deepEqual(checked.block, rules);
   assert.notEqual(checked.block, rules);
-  fails({ block: 'any' }, 'mongodb "o": block: must be an array of rule strings');
-  fails({ block: 'find' }, 'mongodb "o": block: must be an array of rule strings');
-  fails({ block: ['find ... x'] }, 'mongodb "o": block[0]: "..." is only allowed as the last token: find ... x');
+  fails({ block: 'any' }, 'mongodb "o": block: must be a list of rules');
+  fails({ block: 'find' }, 'mongodb "o": block: must be a list of rules');
+  fails({ block: ['find ... x'] }, 'mongodb "o": block[0]: "..." must be the last word of the rule: find ... x');
   fails({ block: ['find orders', 'regex((a)'] }, 'mongodb "o": block[1]: regex does not compile: Invalid regular expression: /(a/: Unterminated group');
-  fails({ block: [5] }, 'mongodb "o": block[0]: rule must be a string');
+  fails({ block: [5] }, 'mongodb "o": block[0]: a rule must be a string');
 });
 
 test('a block rule with an ending +key:NAME is an inventory error, whatever the NAME and the case of the word', () => {
-  const message = (n) => `mongodb "o": block[${n}]: a block rule takes no ending: it blocks the command whatever comes with it`;
+  const message = (n) => `mongodb "o": block[${n}]: a block rule takes no ending: it refuses the command whatever comes with it`;
   fails({ block: ['find orders +key:$where'] }, message(0));
   fails({ block: ['find orders', 'aggregate orders +key:$out +key:$merge'] }, message(1));
   fails({ block: ['aggregate +key:$out'] }, message(0));
@@ -80,7 +80,7 @@ test('a regex block rule that looks for +key: is accepted and warned about; a wo
     warning(0), mongodb.ruleWarnings(target({ allow: [slowKey] }))[0].replace('allow[0]', 'block[1]'), warning(1),
   ]);
   // A word rule: a word that starts with +key: is an error, split on white space as the matcher does.
-  const message = (n) => `mongodb "o": block[${n}]: a block rule takes no ending: it blocks the command whatever comes with it`;
+  const message = (n) => `mongodb "o": block[${n}]: a block rule takes no ending: it refuses the command whatever comes with it`;
   fails({ block: ['find orders\t+key:$where'] }, message(0));
   fails({ block: ['find orders', '  find\t\u000b+Key:$out'] }, message(1));
   fails({ block: ['find  orders +key:'] }, message(0));
@@ -355,23 +355,23 @@ test('performMongo judges with the very words of decide, also inside explain, fo
 test('the warnings: a slow block rule, then an allow rule that a block rule makes dead, each rule in order', () => {
   const warn = (extra) => mongodb.ruleWarnings(target(extra));
   assert.deepEqual(warn({ allow: ['find orders'], block: [] }), []);
-  assert.deepEqual(warn({ allow: ['find orders'], block: ['find ...'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['find orders'], block: ['find ...'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   assert.deepEqual(warn({ allow: ['find orders', 'count *'], block: ['count *', 'find orders'] }), [
-    'allow[0]: this rule never allows anything: block[1] blocks every command it matches',
-    'allow[1]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[1] refuses every command it matches',
+    'allow[1]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   // The ending is not part of the rule that a block rule covers.
   assert.deepEqual(warn({ allow: ['aggregate orders +key:$out'], writes: true, block: ['aggregate ...'] }), [
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
   // A regex rule is not judged by its words: the star of the block rule does not cover it, and the command is allowed.
   assert.deepEqual(warn({ allow: ['regex(.*)'], block: ['*'] }), []);
   assert.equal(decide({ find: 'orders' }, { allow: ['regex(.*)'], block: ['*'] }).allowed, true);
-  assert.deepEqual(warn({ allow: ['regex(find.*)'], block: ['regex(find.*)'] }), ['allow[0]: this rule never allows anything: block[0] blocks every command it matches']);
+  assert.deepEqual(warn({ allow: ['regex(find.*)'], block: ['regex(find.*)'] }), ['allow[0]: this rule never allows anything: block[0] refuses every command it matches']);
   // The endings are cut off before the cover test: a block rule of the words covers the rule with an ending.
   for (const block of ['aggregate orders', 'aggregate *', 'aggregate ...']) {
     assert.deepEqual(warn({ allow: ['aggregate orders +key:$out'], writes: true, block: [block] }), [
-      'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+      'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
     ], block);
   }
   // No warning when it is not sure: a regex rule on either side, a narrower block rule.
@@ -381,13 +381,13 @@ test('the warnings: a slow block rule, then an allow rule that a block rule make
   assert.deepEqual(warn({ allow: ['insert orders', 'find orders', 'regex(count .*.*.*x)'], writes: false, block: [SLOW, 'find *'] }), [
     `block[0]: ${mongodb.ruleWarnings(target({ allow: [SLOW] }))[0].replace(/^allow\[0\]: /, '')}`,
     'allow[0]: this rule never allows anything: set "writes": true on the target',
-    'allow[1]: this rule never allows anything: block[1] blocks every command it matches',
+    'allow[1]: this rule never allows anything: block[1] refuses every command it matches',
     mongodb.ruleWarnings(target({ allow: ['regex(count .*.*.*x)'] }))[0].replace('allow[0]', 'allow[2]'),
   ]);
   // The warning of a field is the one of the rule alone, also when a block rule would refuse its sample.
   assert.deepEqual(warn({ allow: ['insert orders'], block: ['insert orders'] }), [
     'allow[0]: this rule never allows anything: set "writes": true on the target',
-    'allow[0]: this rule never allows anything: block[0] blocks every command it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every command it matches',
   ]);
 });
 

@@ -3,7 +3,7 @@ import {
 } from '../../rules/allowlist.js';
 import { blockRefusal, blockWarnings, describeBlock } from '../../rules/block.js';
 import {
-  InventoryError, checkAllow, checkBlock, checkKeys, checkReview, checkSecretVariable, isObject,
+  InventoryError, checkAllow, checkBlock, ruleError, checkKeys, checkReview, checkSecretVariable, isObject,
 } from '../../inventory/checks.js';
 import { mongoshBin } from '../../inventory/paths.js';
 import { clip } from '../../cli/text.js';
@@ -36,8 +36,8 @@ const ENDING = '+key:';
 const REGEX_ENDING = /\\\+key:|\[\+\]key:/i;
 // The names an ending may give: each one opens only that key or stage.
 const ENDING_NAMES = [...FORBIDDEN_KEYS, ...FORBIDDEN_STAGES];
-const WRITES_NEEDED = 'set "writes": true on the target';
-const ENDING_EXAMPLE = 'for example "aggregate orders +key:$out"';
+const WRITES_NEEDED = sayText('ruleWritesOn');
+const ENDING_EXAMPLE = sayText('mongoExample');
 
 function checkDatabase(value, where) {
   const ok = typeof value === 'string' && value.length >= 1 && [...value].length <= MAX_DATABASE && !DATABASE_BAD.test(value);
@@ -71,18 +71,18 @@ function endingProblem(rule) {
   const { words, endings } = ruleEndings(rule);
   const tokens = rule.trim().split(/\s+/);
   const misspelt = tokens.find((token) => token.toLowerCase().startsWith(ENDING) && !token.startsWith(ENDING));
-  if (misspelt !== undefined && !rule.trim().startsWith('regex(')) return `an ending is written +key:NAME, not ${misspelt}`;
+  if (misspelt !== undefined && !rule.trim().startsWith('regex(')) return sayText('mongoMisspelt', { word: misspelt });
   if (endings.length === 0) return null;
   if (words === '' || tokens.slice(tokens.length - endings.length).some((token) => !token.startsWith(ENDING))) {
-    return `an ending +key:NAME must come after the words of the rule, ${ENDING_EXAMPLE}`;
+    return sayText('mongoAfterWords', { example: ENDING_EXAMPLE });
   }
-  if (endings.includes('')) return `an ending +key:NAME needs a key name, ${ENDING_EXAMPLE}`;
+  if (endings.includes('')) return sayText('mongoKeyName', { example: ENDING_EXAMPLE });
   const join = endings.find((name) => JOIN_STAGES.includes(name));
-  if (join !== undefined) return `the stage ${join} is opened by the field "joins": true of the target, not by an ending +key:NAME`;
+  if (join !== undefined) return sayText('mongoJoinStage', { stage: join });
   const unknown = endings.find((name) => !ENDING_NAMES.includes(name));
-  if (unknown !== undefined) return `the NAME of an ending +key:NAME must be one of ${ENDING_NAMES.join(', ')}, written exactly; not ${unknown}`;
+  if (unknown !== undefined) return sayText('mongoEndingName', { names: ENDING_NAMES.join(', '), name: unknown });
   const twice = endings.find((name, i) => endings.indexOf(name) !== i);
-  return twice === undefined ? null : `the ending +key:${twice} is written twice; write each +key:NAME once`;
+  return twice === undefined ? null : sayText('mongoEndingTwice', { name: twice });
 }
 
 // allow: not "any"; each rule with right endings, and its words a rule as checkAllow checks it.
@@ -97,7 +97,7 @@ function checkMongoAllow(entry, where) {
       if (problem !== null) throw new Error(problem);
       validateRule(ruleEndings(rule).words);
     } catch (err) {
-      throw new InventoryError(`${where}: allow[${i}]: ${err.message}`);
+      throw ruleError(where, 'allow', i, err.message);
     }
   });
   return [...entry.allow];
@@ -109,7 +109,7 @@ function checkMongoAllow(entry, where) {
 function checkMongoBlock(entry, where) {
   const block = checkBlock(entry, where);
   block.forEach((rule, i) => {
-    if (!isRegexRule(rule) && rule.trim().split(/\s+/).some((word) => word.toLowerCase().startsWith(ENDING))) throw new InventoryError(`${where}: block[${i}]: a block rule takes no ending: it blocks the command whatever comes with it`);
+    if (!isRegexRule(rule) && rule.trim().split(/\s+/).some((word) => word.toLowerCase().startsWith(ENDING))) throw ruleError(where, 'block', i, sayText('mongoBlockEnding'));
   });
   return block;
 }
@@ -119,7 +119,7 @@ function checkMongoBlock(entry, where) {
 // Only the two spellings of REGEX_ENDING are seen.
 function keyWarning(rule, i) {
   if (!isRegexRule(rule) || !REGEX_ENDING.test(rule)) return null;
-  return `block[${i}]: this pattern looks for +key, which is part of a rule and never of the words of a command; the part that looks for +key: matches only a collection whose name holds it`;
+  return sayText('ruleAt', { list: 'block', i, text: sayText('mongoKeyLook') });
 }
 
 // matchNamed of the words of the rule, without its endings, for one way of matching.
@@ -154,7 +154,7 @@ const ruleIndex = (warning) => Number(/^allow\[(\d+)\]/.exec(warning)[1]);
 function deadEndings(target) {
   if (target.writes) return [];
   return target.allow.flatMap((rule, i) => ruleEndings(rule).endings.filter((name) => WRITING_KEYS.includes(name))
-    .map((name) => `allow[${i}]: the ending +key:${name} never opens anything: ${WRITES_NEEDED}`));
+    .map((name) => sayText('ruleAt', { list: 'allow', i, text: sayText('mongoDeadEnding', { name, reason: WRITES_NEEDED }) })));
 }
 
 // The simplest document of the words of a rule's sample: {} for no words (the rule ...), which the reader refuses;

@@ -297,7 +297,7 @@ test('only narrower (b): with block, a call is refused with the block text or de
 
 test('mcpBlockWarnings: the slow values of block rules, then the allow rules a block rule makes dead, only when sure', () => {
   const warn = (allow, block) => mcpBlockWarnings(allowOf(allow), blockOf(block));
-  const dead = (i, j) => `allow[${i}]: this rule never allows anything: block[${j}] blocks every call it matches`;
+  const dead = (i, j) => `allow[${i}]: this rule never allows anything: block[${j}] refuses every call it matches`;
   assert.deepEqual(warn(['a'], []), []);
   assert.deepEqual(warn([], [{ tool: 'x', arguments: { k: 'regex((a+)+)' } }]), ['block[0].arguments.k: this pattern can be very slow on some inputs']);
   // A bare tool name, or a rule whose every value is *, blocks every call of the tool, in any letter case.
@@ -369,8 +369,8 @@ test('blocksTool, exportTools and the kind: a tool that a bare rule blocks is no
   const upper = indexTools([tool('GET_ISSUE')]);
   assert.deepEqual(exportTools(validated({ allow: [], block: ['get_issue', 'get_issues'] }), upper, []).notes, ['block[1]: the MCP server does not list the tool get_issues']);
   assert.deepEqual(mcp.ruleWarnings(target), [
-    'allow[1]: this rule never allows anything: block[0] blocks every call it matches',
-    'allow[3]: this rule never allows anything: block[0] blocks every call it matches',
+    'allow[1]: this rule never allows anything: block[0] refuses every call it matches',
+    'allow[3]: this rule never allows anything: block[0] refuses every call it matches',
   ]);
   const record = mcp.record({ target, live: { toolNames: exported.map((item) => item.tool) } });
   assert.deepEqual(Object.keys(record).slice(0, 5), ['kind', 'name', 'description', 'allow', 'block']);
@@ -384,7 +384,7 @@ test('blocksTool, exportTools and the kind: a tool that a bare rule blocks is no
   const remote = validateInventory({ mcp: [{ name: 'jira', url: 'https://api.example.com/mcp', allow: ['a'], block: ['a', { tool: 'b', arguments: { k: 'regex((a+)+)' } }] }] }).mcp[0];
   assert.deepEqual(mcp.ruleWarnings(remote), [
     'block[1].arguments.k: this pattern can be very slow on some inputs',
-    'allow[0]: this rule never allows anything: block[0] blocks every call it matches',
+    'allow[0]: this rule never allows anything: block[0] refuses every call it matches',
   ]);
 });
 

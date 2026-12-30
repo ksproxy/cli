@@ -264,7 +264,7 @@ The agent may delete any key but `session:` keys, and no command with the word `
 - **It runs first,** right after the command is read.
 - **Letter case:** `get *` blocks `GET k`, and `GET secret` does not block `GET Secret`.
 - **The agent is told:** `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`, and `list_targets` gives `block`.
-- **A rule that allows nothing** gets `allow[N]: this rule never allows anything: block[M] blocks every command it matches`.
+- **A rule that allows nothing** gets `allow[N]: this rule never allows anything: block[M] refuses every command it matches`.
 
 > [!TIP]
 > To block a word at the command name, write it in capitals (`regex(.*FLUSHDB.*)`), or both letters (`regex([Gg][Ee][Tt] .*)`). A regex rule sees the command name in capitals, so `regex(get .*)` never matches.
@@ -294,7 +294,7 @@ To block a word at the command name, write it in capitals (`regex(.*FLUSHDB.*)`)
 
 - **No ending.** Redis rules have no endings, so there is nothing to refuse.
 - **Slow patterns and long commands.** A `regex(...)` block rule that takes longer than 100 ms on a command counts as matching: the command is refused, and the text says that the rule was too slow. A command whose words joined by single spaces are longer than 1000 characters is refused by every `regex(...)` block rule, because the pattern is not tried on it: the text says that the command is longer than 1000 characters (this kind reads up to 4096 bytes, so it can happen; a word rule does not have this limit). The length is the number of UTF-16 units of the words joined, so a character outside the basic set, such as an emoji, counts as two: `GET` and 499 emoji is 1002 and is refused, 498 emoji is exactly 1000 and is not. `ksproxy start` and `ksproxy check` warn `block[N]: this pattern can be very slow on some inputs`.
-- **A rule that allows nothing.** When a block word rule matches every command that an `allow` word rule matches (the command name and the subcommand compared in capitals), `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] blocks every command it matches`. A `regex(...)` rule is judged only against a rule with the same text: no warning when it is not sure.
+- **A rule that allows nothing.** When a block word rule matches every command that an `allow` word rule matches (the command name and the subcommand compared in capitals), `ksproxy start` and `ksproxy check` warn `allow[N]: this rule never allows anything: block[M] refuses every command it matches`. A `regex(...)` rule is judged only against a rule with the same text: no warning when it is not sure.
 - **The agent is told.** The notes of the target hold one line after the allowed commands: `- Blocked commands: RULE; RULE (refused whatever is allowed, and never sent to a reviewer)`. `list_targets` gives `block` when the list is not empty.
 
 </details>

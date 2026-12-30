@@ -68,8 +68,8 @@ test('a rule may end with +key:NAME endings; a wrong ending is an inventory erro
   }
   fails(['regex(aggregate .*) +key:$out'], 'mongodb "o": allow[0]: regex(...) must be the whole rule');
   assert.ok(one(['regex(find \\+KEY:x)']), 'a regex rule has no endings');
-  fails(['find ... x +key:$out'], 'mongodb "o": allow[0]: "..." is only allowed as the last token: find ... x');
-  fails([5], 'mongodb "o": allow[0]: rule must be a string');
+  fails(['find ... x +key:$out'], 'mongodb "o": allow[0]: "..." must be the last word of the rule: find ... x');
+  fails([5], 'mongodb "o": allow[0]: a rule must be a string');
   fails(['  '], 'mongodb "o": allow[0]: rule is empty');
   // A collection token that starts with +key: is an ending now.
   assert.equal(decideWith(['find +key:$where'], { find: 1, filter: { $where: '1' } }).rule, 'find +key:$where');
@@ -187,16 +187,16 @@ test('two words a check tests together: the regex names the command word only on
 test('ruleWarnings: an ending +key:$out or +key:$merge on a target without writes never opens anything', () => {
   const warnings = (allow, extra = {}) => mongodb.ruleWarnings(target(allow, extra));
   assert.deepEqual(warnings(['aggregate orders +key:$out', 'find orders +key:$where', 'aggregate * +key:$where +key:$merge +key:$out']), [
-    'allow[0]: the ending +key:$out never opens anything: set "writes": true on the target',
-    'allow[2]: the ending +key:$merge never opens anything: set "writes": true on the target',
-    'allow[2]: the ending +key:$out never opens anything: set "writes": true on the target',
+    'allow[0]: the ending +key:$out never allows anything: set "writes": true on the target',
+    'allow[2]: the ending +key:$merge never allows anything: set "writes": true on the target',
+    'allow[2]: the ending +key:$out never allows anything: set "writes": true on the target',
   ]);
   assert.deepEqual(warnings(['aggregate orders +key:$out', 'aggregate orders +key:$merge'], W), []);
   // In the order of the rules; for one rule, the rule's own warning first.
   assert.deepEqual(warnings(['find orders +key:$out', 'insert orders +key:$out', 'getMore']), [
-    'allow[0]: the ending +key:$out never opens anything: set "writes": true on the target',
+    'allow[0]: the ending +key:$out never allows anything: set "writes": true on the target',
     'allow[1]: this rule never allows anything: set "writes": true on the target',
-    'allow[1]: the ending +key:$out never opens anything: set "writes": true on the target',
+    'allow[1]: the ending +key:$out never allows anything: set "writes": true on the target',
     'allow[2]: this rule never allows anything: set "writes": true on the target',
   ]);
 });

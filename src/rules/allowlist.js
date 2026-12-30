@@ -1,4 +1,5 @@
 import vm from 'node:vm';
+import { sayText } from '../texts/say.js';
 import { clip } from '../cli/text.js';
 
 // A refusal of a reader. at, when given, is the index in the text that the reader read of the character it refuses,
@@ -19,7 +20,7 @@ const UNSAFE_CHAR = /[^A-Za-z0-9_@%+=:,./-]/;
 const REGEX_OPEN = 'regex(';
 export const MAX_REGEX_INPUT = 1000;
 const LITERAL_STAR = '\\*';
-const SLOW_PATTERN = 'this pattern can be very slow on some inputs';
+const SLOW_PATTERN = sayText('ruleSlow');
 const COUNTED = /^\{\d+(?:,\d*)?\}/;
 const MATCH_TIME_MS = 100;
 export const TOO_SLOW_SHORT = 'regex rule too slow';
@@ -269,31 +270,31 @@ export function withCaseGroups(work) {
 // set of such groups is known to be safe, so each of them is refused. An escape and the inside of a class open no group.
 export function caseGroupProblem(source, misses = MISSES_CASE && !caseGroupsPass) {
   if (!misses || !CASE_ON.test(source.replace(/\\[\s\S]/g, ' ').replace(/\[[^\]]*\]/g, ' '))) return null;
-  return `Node.js ${process.version} can miss a match of a group with the flag i, such as (?i:drop): use Node.js 26 or the ksproxy program file, or write both letters, such as [Dd][Rr][Oo][Pp]`;
+  return sayText('ruleCaseGroup', { version: process.version });
 }
 
 export function validateRule(rule) {
-  if (typeof rule !== 'string') throw new Error('rule must be a string');
+  if (typeof rule !== 'string') throw new Error(sayText('ruleNotString'));
   const trimmed = rule.trim();
   if (trimmed.startsWith(REGEX_OPEN) ? !trimmed.endsWith(')') : trimmed.includes(REGEX_OPEN)) {
-    throw new Error('regex(...) must be the whole rule');
+    throw new Error(sayText('ruleRegexWhole', { what: 'rule' }));
   }
   if (isRegexRule(trimmed)) {
-    if (regexSource(trimmed).trim() === '') throw new Error('regex pattern is empty');
+    if (regexSource(trimmed).trim() === '') throw new Error(sayText('ruleRegexEmpty'));
     try {
       compileRegexRule(trimmed);
     } catch (err) {
-      throw new Error(`regex does not compile: ${err.message}`);
+      throw new Error(sayText('ruleRegexBad', { why: err.message }));
     }
     const problem = caseGroupProblem(regexSource(trimmed));
     if (problem !== null) throw new Error(problem);
     return;
   }
   const tokens = ruleTokens(rule);
-  if (tokens.length === 0) throw new Error('rule is empty');
+  if (tokens.length === 0) throw new Error(sayText('ruleEmpty'));
   const rest = tokens.indexOf('...');
   if (rest !== -1 && rest !== tokens.length - 1) {
-    throw new Error(`"..." is only allowed as the last token: ${rule}`);
+    throw new Error(sayText('ruleRestLast', { rule }));
   }
 }
 
@@ -1325,7 +1326,7 @@ export function allowWarnings(allow) {
   if (!Array.isArray(allow)) return [];
   return allow.flatMap((rule, i) => {
     const warning = ruleWarning(rule);
-    return warning === null ? [] : [`allow[${i}]: ${warning}`];
+    return warning === null ? [] : [sayText('ruleAt', { list: 'allow', i, text: warning })];
   });
 }
 
@@ -1601,6 +1602,9 @@ export function ruleSample(rule, sample = 'x') {
     });
 }
 
+// The warning of the allow rule i that never allows anything, for the reason.
+export const neverAllows = (i, reason) => sayText('ruleAt', { list: 'allow', i, text: sayText('ruleNever', { never: sayText('ruleNeverAllows'), reason }) });
+
 // The warnings of the word rules that a field of the target stops: decideSample(words, rule, index) decides the
 // sample of the rule, and a refusal with needs gives allow[N]: this rule never allows anything: NEEDS.
 export function fieldWarnings(allow, decideSample) {
@@ -1609,6 +1613,6 @@ export function fieldWarnings(allow, decideSample) {
     const words = ruleSample(rule);
     if (words === null) return [];
     const decision = decideSample(words, rule, i);
-    return decision.allowed || decision.needs === undefined ? [] : [`allow[${i}]: this rule never allows anything: ${decision.needs}`];
+    return decision.allowed || decision.needs === undefined ? [] : [neverAllows(i, decision.needs)];
   });
 }

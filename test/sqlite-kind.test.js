@@ -94,7 +94,7 @@ test('inventory: a valid entry is normalised, and every refusal has its text', (
   fails({ sqlite: [{ ...ENTRY, readOnly: 'yes' }] }, `${where}: readOnly: must be true or false`);
   fails({ sqlite: [{ ...ENTRY, allow: 'any' }] }, `${where}: allow: "any" is not supported for sqlite targets; list the statements`);
   fails({ sqlite: [{ ...ENTRY, allow: ['select @x'] }] }, `${where}: allow[0]: character "@" is not allowed outside a quoted text`);
-  fails({ sqlite: [{ ...ENTRY, allow: 'select 1' }] }, `${where}: allow: must be an array of rule strings`);
+  fails({ sqlite: [{ ...ENTRY, allow: 'select 1' }] }, `${where}: allow: must be a list of rules`);
   fails({ sqlite: [{ ...ENTRY, review: { reviewer: 'nobody', policy: 'p' } }] }, `${where}: review.reviewer: must name an entry of "reviewers"`);
   fails({ reviewers: REVIEWERS, sqlite: [{ ...ENTRY, review: { reviewer: 'rv', policy: 'p', programs: ['x'] } }] }, `${where}: review.programs: is only for local targets`);
 });
