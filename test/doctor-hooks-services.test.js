@@ -592,7 +592,7 @@ test('kafka: kafka-topics missing, a client that cannot be started, a time-out a
   const absent = kafkaWorld('exit 0', { only: ['kafka-consumer-groups'] });
   const opened = openedOf(kafka, absent.target, absent.env, {});
   assert.equal(opened.programs.topics, undefined);
-  assert.deepEqual(await kafka.doctor(opened, ctxOf(absent.env, {})), { ok: false, detail: 'kafka-topics was not found' });
+  assert.deepEqual(await kafka.doctor(opened, ctxOf(absent.env, {})), { ok: false, detail: 'the client kafka-topics was not found' });
   const w = kafkaWorld('exit 0');
   const broken = { kind: 'kafka', target: w.target, programs: { topics: '/nonexistent-folder/kafka-topics' } };
   assert.deepEqual(await kafka.doctor(broken, ctxOf(w.env, {})), { ok: false, detail: 'kafka-topics could not be started' });

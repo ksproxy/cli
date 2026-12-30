@@ -2580,6 +2580,39 @@ flowchart LR
     T --> C["SECRETS_USAGE and RECONNECT_USAGE"]
 ```
 
+## src/texts/shared.js
+
+The frozen list `SHARED_TEXTS`: the messages that several kinds share.
+
+```mermaid
+flowchart LR
+    S["SHARED_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> A["the down line of a kind that answers by calls"]
+    T --> B["the short reason of a refused local folder"]
+```
+
+## src/texts/kinds.js
+
+The frozen list `KIND_TEXTS`: the messages of the kinds ssh, kubernetes, local, http, command, elasticsearch, kafka and cassandra. Each name starts with `knd`. Long texts for the agent stay where they are made.
+
+```mermaid
+flowchart LR
+    S["KIND_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> A["the refusals of a kind"]
+    T --> B["the lines of start and doctor"]
+```
+
+## src/texts/services.js
+
+The frozen list `SERVICE_TEXTS`: the messages of the database, queue and MCP kinds. Each name starts with `svc`. Long texts for the agent stay where they are made.
+
+```mermaid
+flowchart LR
+    S["SERVICE_TEXTS"] --> T["sayText of src/texts/say.js"]
+    T --> A["the refusals of a kind"]
+    T --> B["the lines of start and doctor"]
+```
+
 ## src/texts/reasons.js
 
 The frozen list `REASON_TEXTS`: the refusals and run-time reasons of the engines under `src/kinds/engines/`, of `src/rules/`, of the servers and of the port forwards. Each name starts with `rsn`. Long texts for the agent stay where they are made.
@@ -2594,7 +2627,7 @@ flowchart LR
 
 ## src/texts/say.js
 
-`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js`, `src/texts/values.js`, `src/texts/rules.js` and `src/texts/secrets.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
+`sayText(name, values)` prints a text of `TEXTS`: the two lists of `src/texts/status.js`, the two of `src/texts/screen.js`, and those of `src/texts/doctor.js`, `src/texts/validate.js`, `src/texts/help.js`, `src/texts/cli.js`, `src/texts/inventory.js`, `src/texts/values.js`, `src/texts/rules.js`, `src/texts/secrets.js`, `src/texts/shared.js`, `src/texts/reasons.js`, `src/texts/kinds.js` and `src/texts/services.js` together. A hole is `{name}`; `{name|one|many}` gives the word for one or for many, by the value. An unknown name, a hole without a value and a value without a hole throw.
 
 ```mermaid
 flowchart TD
@@ -11061,7 +11094,7 @@ flowchart TD
     T2 --> T3{"signal or the login's signal fired by now?"}
     T3 -->|"yes"| X4
     T3 -->|"no"| T4{"exit code 0?"}
-    T4 -->|"no"| T5["FAIL: the ssh helper cannot run in #quot;SESSION_FOLDER#quot;, the real path, and no ssh runs"]
+    T4 -->|"no"| T5["FAIL: the ssh helper cannot run in 'SESSION_FOLDER', the real path, and no ssh runs"]
     T4 -->|"yes"| Z1
 ```
 
@@ -11120,9 +11153,9 @@ This diagram shows the check of the private key file of a connection before ssh 
 ```mermaid
 flowchart TD
     I1["identityProblem of a file path"] --> I2{"fs.statSync of the path works?"}
-    I2 -->|"no, any error"| I3["the reason: identity file not found: #quot;PATH#quot;"]
+    I2 -->|"no, any error"| I3["the reason: identity file not found: 'PATH'"]
     I2 -->|"yes"| I4{"a regular file?"}
-    I4 -->|"no, a folder, a named pipe or another kind"| I5["the reason: identity file is not a regular file: #quot;PATH#quot;"]
+    I4 -->|"no, a folder, a named pipe or another kind"| I5["the reason: identity file is not a regular file: 'PATH'"]
     I4 -->|"yes"| I6["null: no problem"]
 ```
 
@@ -14373,7 +14406,7 @@ flowchart TD
     A1["answerCall, after the review, the stop check and the check of the cut of a reconnect"] --> A2{"the target's tunnel is down?"}
     A2 -->|"yes"| A3["REFUSED with TUNNEL_DOWN: the connection to this target is down,<br/>short target down, audited, perform is not called"]
     A2 -->|"no"| A5{"refusedReason of the kind, when it has one, gives a reason for the opened entry?"}
-    A5 -->|"yes"| A6["REFUSED with refusedText of the target name: the target #quot;TARGET#quot; is not available: the user must renew its login,<br/>short target down, the reason of the refusal in the audit, no call_start, perform is not called"]
+    A5 -->|"yes"| A6["REFUSED with refusedText of the target name: the target 'TARGET' is not available: the user must renew its login,<br/>short target down, the reason of the refusal in the audit, no call_start, perform is not called"]
     A5 -->|"no"| A4["holdTunnel of the opened entry, then hiddenTexts, the read limit, auditStart and performWithin,<br/>the gate released after, also when they throw"]
 ```
 
@@ -19748,7 +19781,7 @@ flowchart TD
     G1 -->|"yes: the file is the server's, and no guard of this machine applies"| D2
     G1 -->|"no: a file of this machine"| G2["localProblem of the target and env"]
     G2 --> G3["fileProblem of the file and guardOf of the protected list of the record, or of an empty list when it has none, as the local kind does: ksproxy's own folders are always in it"]
-    G3 -->|"a problem"| R0["REFUSE: could not resolve the file #quot;FILE#quot;, short unresolvable file, or OWN_FILES, short ksproxy files, never reviewed"]
+    G3 -->|"a problem"| R0["REFUSE: could not resolve the file 'FILE', short unresolvable file, or OWN_FILES, short ksproxy files, never reviewed"]
     G3 -->|"null"| D2["readStatement with the sqlite dialect"]
     D2 -->|"throws"| R1["REFUSE: the reader's reason and short text, never reviewed"]
     D2 --> DL{"dotCommandLine of the text, drawn below?"}
@@ -19845,7 +19878,7 @@ flowchart TD
     O3 -->|"no"| P0["guardOf of sessionProtected of the secretFiles of every inventory, and env: protectedPaths, the root state and configuration folders and each secret file of any inventory, as written and by real path"]
     P0 --> P1["fileProblem of the file and those paths"]
     P1 --> P2{"realish of the file gives null: a link that leads nowhere, a loop, or a folder this user cannot read?"}
-    P2 -->|"yes"| F1["FAIL: could not resolve the file #quot;FILE#quot;, short unresolvable file in decide"]
+    P2 -->|"yes"| F1["FAIL: could not resolve the file 'FILE', short unresolvable file in decide"]
     P2 -->|"no"| P4{"for one of the paths: the file as resolved is it or inside it, the real file is it or inside it, or it lies inside the real file?"}
     P4 -->|"yes"| F2["FAIL: OWN_FILES, ksproxy's own files are refused, the text of the local guard, short ksproxy files in decide, and nothing runs"]
     P4 -->|"no"| O4["resolveProgram of sqlite3Bin"]
@@ -21277,7 +21310,7 @@ flowchart TD
     DA --> DB{"blockedCall of the block list, the tool and those arguments: a refusal?"}
     DB -->|"yes"| EB["REFUSE: blocked, the reason of blockedCall, short blocked, no unmatched.<br/>Also when a pinned argument was given another value"]
     DB -->|"no"| D3{"a pinned argument given with another value?"}
-    D3 -->|"yes"| E7["REFUSE: the argument #quot;N#quot; is fixed to V for this target, leave it out, fixed argument differs"]
+    D3 -->|"yes"| E7["REFUSE: the argument 'N' is fixed to V for this target, leave it out, fixed argument differs"]
     D3 -->|"no"| D4{"allow empty?"}
     D4 -->|"yes"| E8["REFUSE: the allowlist for this target is empty, so every call is refused, allowlist is empty"]
     D4 -->|"no"| D5["allowingRule: the first rule that matches those arguments"]
