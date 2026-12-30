@@ -200,7 +200,7 @@ Write a new text as on the right.
 | HTTP, JSON-RPC and system codes | `404`, `-32602`, `EADDRINUSE` |
 | the JSON log | the names of its fields and their code values |
 | names | events, MCP tools and arguments, commands and flags such as `--denied` |
-| lines that scripts wait for | `Leave this running. Ctrl-C closes every port.` of `ksproxy portforward`; `remembered NAME, …`, `secret NAME, …, remembered …` and the hidden questions of `ksproxy secrets` and of the store; `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
+| lines that scripts wait for | `Leave this running. Ctrl-C closes every port.` of `ksproxy portforward`; `remembered NAME, …`, `secret NAME, …, remembered …` and the hidden questions of `ksproxy secrets` and of the store; the hidden paste prompt of the MCP browser login; `Leave this running. Ctrl-C closes every connection.`, `Web page: <address>   (only on this machine, ends with this start)` and `Session folder: <folder>`, of `ksproxy start`; `N of M targets OK`, of `ksproxy doctor` and `validate`, and `N of M port forwards OK`, of `ksproxy doctor`, also for one |
 | the line a person copies from | `Connect your agent (once): <command>` |
 | the commands that fix who can change a file, which a person copies | `sudo chown $(id -un) PATH`, and `chmod g-w`, `o-w` or `go-w PATH`, with or without `sudo` |
 | two `error` texts of the web page's HTTP API, which a program receives, the second also as a running start answers it | `not allowed`, `no such target in this start` |
@@ -242,6 +242,11 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 | `VALIDATE_TEXTS` | `src/texts/validate.js` | the rows of `ksproxy validate` |
 | `VALUE_TEXTS`, `BRACES` | `src/texts/values.js` | the refusals of a wrong value in an entry or a field of an inventory; `BRACES` holds the two braces that such a text shows |
 | `RULE_TEXTS` | `src/texts/rules.js` | the errors and warnings of the rules of an inventory |
+| `SECRET_TEXTS` | `src/texts/secrets.js` | why a secret could not be had, and how to replace one that a server refused |
+| `SHARED_TEXTS` | `src/texts/shared.js` | messages that several kinds share |
+| `REASON_TEXTS` | `src/texts/reasons.js` | refusals and run-time reasons of the engines, the rules, the server and the port forwards |
+| `KIND_TEXTS` | `src/texts/kinds.js` | messages of the kinds ssh, kubernetes, local, http, command, elasticsearch, kafka and cassandra |
+| `SERVICE_TEXTS` | `src/texts/services.js` | messages of the database, queue and MCP kinds |
 | `INVENTORY_TEXTS`, `INVENTORY_FIXED` | `src/texts/inventory.js` | the errors of an inventory file as a whole: it cannot be read, its JSON or shape is wrong, others can change it, a port of another project, its CA files, and the frame of a kind of its own; `INVENTORY_FIXED` holds the commands that fix who can change a file |
 | `HELP_TEXTS` | `src/texts/help.js` | the page of `ksproxy --help` and the usage lines; a long text |
 | `WORDS`, `PROJECT_ERRORS`, `SHARED` | `src/web/page/words.js` | the words of the web page, the two project errors that the server sends to it, and the two sentences that `--help` shares with the Commands screen |
@@ -250,17 +255,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too; the reasons of a secret source and of the store. Of the rules of an inventory, these stay where they are made:
-
-- The reasons that a refused call gets too, which a warning or an error of a rule quotes: that a word needs `init` on a target with jumps, what the reader of a command or of a statement says, what the reader of a request says, what the gate of kubernetes says, what `cqlsh` commands are refused for, and that ksproxy sets an option of kafka.
-- The warning of a kubernetes rule that holds a guarded word which no command names.
-- What the SQL reader says of a rule with words after `...`: `"..." is only allowed as the last word` (`splitRule` of `src/kinds/engines/sql.js`). It differs from `"..." must be the last word of the rule`, which the other kinds say.
-- The warnings of a rule that names what an MCP server does not list, in `src/kinds/mcp/export.js`: `the MCP server does not list the tool X` and `the tool X declares no argument Y`.
-- `init: a target with init needs a list of rules, not "any"`, in `src/kinds/ssh/index.js`.
-
-Nor is the warning of a header name in `auth` there.
-
-Nor are the twins at run time of two refusals of a value: that a word must not start with a character, on a target with jumps and in a tunnel.
+Not in a list: the long texts that the agent reads, which are the agent guide and the tool descriptions and stay where they are made; a message of a kind, an engine, a rule or the server whose words did not change when its file was reworded; the errors of a mistake of the code itself; `a program name`, which fills a hole of a kubeconfig text in `src/secrets/secret-file.js`; and the words still written in `src/secrets/credentials.js`, such as `the tunnel of ` and the `write …` forms of an old field. A file with such a text is not in `SURFACE`, so only the word test reads it.
 
 The code of a listed file prints one with `sayText(name, values)` and writes no text of its own, but for the exceptions that `test/texts.test.js` lists in `NOT_IN_THE_LIST`, each with its reason. That list may only shrink. More surfaces move there step by step.
 
@@ -317,16 +312,17 @@ Also the `denied` count in the summary of a session.
 
 | Allowed | When |
 |---|---|
-| `at the end`, `ends with a space`, `end of input`, `line end` and their like | they name a place in a text, a line, a path or a stream |
+| `at the end`, `ends with a space`, `end of input`, `end of each stream`, `ends the name at`, `its end is cut`, `line end` and their like | they name a place in a text, a line, a path, a name or a stream |
 | `takes no ending`, `an ending is written`, `ending +key`, `ending of a rule` and their like | the part of a rule after its words |
 | `kind: Config`, the `"config"` command, `auth-provider.config` | a word or a path of kubectl, as written |
-| `no client configuration`, `cluster settings` and their like | what a client or a cluster keeps as its own |
+| `no client configuration`, `cluster settings`, `global settings`, `a configuration or a property` and their like | what a client, a cluster or a database keeps as its own, and what a Kafka option names |
 | `ssh settings`, in two entries of `src/texts/values.js` | what ssh takes after `-o`; only the whole text of the entry is left out |
 | `ksproxy configuration folder` | the folder of ksproxy that holds the inventory |
 | `QUIT`, `KILL`, `CONFIG`, `CLIENT REPLY`, `DIRECTORY` | words of a database client, of SQL or of redis |
 | `blocking command`, alone | what redis calls a command that waits for data |
 | `ok, <n> failed, <n> denied` | the count of the `DENIED` calls in the summary of a session |
 | `Web page: <address>   (only on this machine, ends with this start)`, the whole line | scripts wait for it |
+| `the address the browser ended on (hidden)` | a hidden prompt of the MCP browser login, which is a fixed line |
 | `q quit` | the word beside the key `q` on the keys bar of the screen |
 | `Settings`, the title of a panel of the web page | the owner keeps this name; it shows the fields of a target |
 | `not allowed` in `src/web/server.js`, `no such target in this start` in `src/web/tester-route.js` and in `src/rules/rule-tester.js` | `error` texts of the HTTP API, which a program receives; only that text in that file |

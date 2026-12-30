@@ -350,7 +350,7 @@ const until = async (check) => {
 
 // On the terminal, a pipeline of a program that ends at SIGTERM and one that does not, each writing its pid: how it is
 // stopped, and that nothing of it is left to read the terminal once read gave its result.
-for (const [how, text] of [['the time limit', 'the command took too long'], ['a stop', 'the command failed (signal SIGKILL)']]) {
+for (const [how, text] of [['the time limit', 'the command timed out after 120 seconds'], ['a stop', 'the command failed (signal SIGKILL)']]) {
   test(`bash on the terminal: ${how} ends every program of the line before the result`, { timeout: 30000 }, async () => {
     const dir = tempDir('ksp-source-');
     const pids = () => ['a', 'b'].map((name) => path.join(dir, name)).filter((place) => fs.existsSync(place) && fs.readFileSync(place, 'utf8') !== '')
@@ -374,7 +374,7 @@ test('bash on the terminal: a program that the line starts after the first signa
   const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 1000 });
   const pid = `sh -c 'echo $$ >> ${place}; exec sleep 300'`;
   const got = await setup({ runner }).sources.read({ from: 'bash', args: `bash -c 'trap : TERM; while :; do sleep 0.1; ${pid.replaceAll("'", '"').replace('$$', '\\$\\$')}; done' | sh -c 'trap "" TERM; exec cat'` }, 'shop-db');
-  assert.deepEqual(got, { error: 'bash: the command took too long' });
+  assert.deepEqual(got, { error: 'bash: the command timed out after 120 seconds' });
   const pids = fs.readFileSync(place, 'utf8').trim().split('\n').map(Number);
   assert.ok(pids.length >= 2 && pids.every((one) => one > 1));
   await until(() => !pids.some(alive));
@@ -450,7 +450,7 @@ for (const [how, later] of [['fails', 'exit 1'], ['sees another clock', '"$REAL"
       const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 1000 });
       const line = `sh -c 'trap "" TERM; echo $$ > ${place}; exec sleep 300' | cat`;
       const got = await setup({ runner, commandEnv: env }).sources.read({ from: 'bash', args: line }, 'shop-db');
-      assert.deepEqual(got, { error: 'bash: the command took too long' });
+      assert.deepEqual(got, { error: 'bash: the command timed out after 120 seconds' });
     });
     await until(() => !alive(Number(fs.readFileSync(place, 'utf8'))));
   });
@@ -461,7 +461,7 @@ test('bash on the terminal: with a ps that fails at once, the line itself is sti
   await withPs('exit 1', async () => {
     const runner = (program, args, options) => run(program, args, { ...options, timeoutMs: 300 });
     const got = await setup({ runner, commandEnv: env }).sources.read({ from: 'bash', args: 'exec sleep 300' }, 'shop-db');
-    assert.deepEqual(got, { error: 'bash: the command took too long' });
+    assert.deepEqual(got, { error: 'bash: the command timed out after 120 seconds' });
   });
 });
 

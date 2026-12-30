@@ -489,7 +489,7 @@ DENIED: not on the allowlist for this target. Allowed: uptime; df -h. It was not
 ### check ssh web1 ls;
 code: 1
 --- stdout
-DENIED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
+DENIED: character ";" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
 --- stderr
 
 ### check ssh web2 free
@@ -508,7 +508,7 @@ sent to jmp: ssh -T -e none -o BatchMode=yes -i .ssh/key -o ConnectTimeout=10 us
 ### check ssh jmp uptime =x
 code: 1
 --- stdout
-DENIED: a word may not start with "=" or contain "==" or ":=" on a target with jumps
+DENIED: a word must not start with "=" or contain "==" or ":=" on a target with jumps
 --- stderr
 
 ### check ssh jmp free
@@ -544,7 +544,7 @@ NOT ON THE ALLOWLIST: a running session asks reviewer "r1"
 ### check kube lab delete pod x
 code: 1
 --- stdout
-DENIED: not on the allowlist for this target. Allowed: get .... It was not sent to the reviewer: only read verbs are reviewed, and delete is not one.
+DENIED: not on the allowlist for this target. Allowed: get .... It was not sent to the reviewer: only read verbs are reviewed, and "delete" is not one.
 --- stderr
 
 ### check kube lab get pods -l a"b
@@ -556,7 +556,7 @@ ALLOWED by rule: get ...
 ### check kube plain get secrets
 code: 1
 --- stdout
-DENIED: a secret resource is not allowed here: no rule of this target names it
+DENIED: a secret resource is refused here: no rule of this target names it
 --- stderr
 
 ### check kube plain top nodes
@@ -586,37 +586,37 @@ ALLOWED by rule: cat *
 ### check local infra ls -a
 code: 1
 --- stdout
-DENIED: the argument -a is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument "-a" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local infra git status
 code: 1
 --- stdout
-DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program git is not one the reviewer may approve for this target.
+DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program "git" is not one the reviewer may approve for this target.
 --- stderr
 
 ### check local infra cat vault/x
 code: 1
 --- stdout
-DENIED: the argument vault/x is, lies inside or contains a path this target protects
+DENIED: the argument "vault/x" is, lies inside or contains a path this target protects
 --- stderr
 
 ### check local infra cat /etc/hosts
 code: 1
 --- stdout
-DENIED: the argument /etc/hosts is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument "/etc/hosts" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local infra ls; id
 code: 1
 --- stdout
-DENIED: character ";" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
+DENIED: character ";" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)
 --- stderr
 
 ### check local infra rm a.txt
 code: 1
 --- stdout
-DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program rm is not one the reviewer may approve for this target.
+DENIED: not on the allowlist for this target. Allowed: cat *; ls .... It was not sent to the reviewer: the program "rm" is not one the reviewer may approve for this target.
 --- stderr
 
 ### check local bad ls
@@ -628,13 +628,13 @@ DENIED: folder contains a file that ksproxy keeps from local targets (a kubeconf
 ### check local broad ls
 code: 1
 --- stdout
-DENIED: folder is too broad: choose a project folder, not /
+DENIED: folder is too broad: choose a project folder, not "/"
 --- stderr
 
 ### check local plainl cat <tmp>/kube.yaml
 code: 1
 --- stdout
-DENIED: the argument <tmp>/kube.yaml is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally
+DENIED: the argument "<tmp>/kube.yaml" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally
 --- stderr
 
 ### check local nope ls

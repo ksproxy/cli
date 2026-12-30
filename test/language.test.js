@@ -17,7 +17,7 @@ import {
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/language-known.json'), 'utf8'));
 // The number of entries of the known list. Lower it when the list shrinks. Never raise it to let a new text in.
-const CEILING = 146;
+const CEILING = 3;
 
 test('no text of src/ or bin/ adds a word that docs/LANGUAGE.md says not to use', () => {
   assert.deepEqual(compareWithKnown(failingTexts(ROOT), KNOWN, CEILING), []);
@@ -298,7 +298,7 @@ const EXCEPTED = {
     'they end with APPLY BATCH', 'it may not end with "-"', 'it may not end with \'x\'', 'it ends with `x`',
     'a path that ends in ${}', 'it may end in +body', 'it must end in CRLF', 'it ends in `_search`', 'it ends in "x"',
     'it ends in \'x\'', 'a path under queues that ends in get', 'the end of the batch', 'no end of input here', 'at end of line',
-    'the end of a stream', 'with no end part', 'it holds a line end', 'the client ends a statement there'],
+    'the end of a stream', 'the end of each stream', 'it ends the name at the first one', 'so its end is cut too', 'with no end part', 'it holds a line end', 'the client ends a statement there'],
   ruleEnding: ['a rule takes no ending', 'a rule with no ending', 'with an ending, such as +x',
     'an ending is written so', '"x" is not an ending of a rule', 'one ending +key:${} here'],
   shellKill: ['run kill -KILL "$PPID" here'],
@@ -307,8 +307,9 @@ const EXCEPTED = {
   quotedSetting: ['the "config" command', 'verb "config" unavailable'],
   otherSettings: ['no client configuration', 'with a client configuration file', 'the server and the client configuration',
     'the server or the client configuration', 'the server address and the client configuration',
-    'the ksproxy configuration folder', 'changing cluster settings', 'the secure settings', 'the query settings'],
+    'the ksproxy configuration folder', 'changing cluster settings', 'the secure settings', 'the query settings', 'users and global settings', 'a file, a configuration or a property'],
   codeWords: ['write EXIT or QUIT here', 'a KILL here', 'DATA or INDEX DIRECTORY here', 'CONFIG GET ${}', 'CLIENT REPLY ${}'],
+  pastePrompt: ['or paste here the address the browser ended on (hidden): '],
   redisBlocking: ['blocking command'],
   quitKey: [' ↑↓ select  ? more  q quit', ' ↑↓  v view  ? more  q quit'],
 };

@@ -46,7 +46,7 @@ test('a remembered login and a file that could not be read say so', async () => 
   });
   const file = path.join(tempDir('ks-none-'), 'none');
   assert.deepEqual(await secrets(['set', 'API_KEY', '--from-file', file], {}), {
-    code: 1, out: [], err: ['PATH: the file could not be read (ENOENT); nothing changed'],
+    code: 1, out: [], err: ['PATH: could not read the file (ENOENT); nothing changed'],
   });
 });
 

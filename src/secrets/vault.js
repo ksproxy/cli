@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureDir, writeFileAtomic } from '../inventory/paths.js';
+import { sayText } from '../texts/say.js';
 
 // The encrypted files of the store, in the folder vaultDir of src/inventory/paths.js: one small file for each remembered thing.
 // Every function here is synchronous and takes the store's key, 32 bytes, from its caller. A value, a name or the key is
@@ -22,17 +23,17 @@ const MAX_FILE_BYTES = 1024 * 1024;
 const ITEM_FILE_RE = /^[0-9a-f]{64}\.json$/;
 
 // The fixed texts of a VaultError: none holds a value, a name, a path or a part of the key.
-const NOT_SEALED = 'not a sealed file of the store';
-const NOT_OPENED = 'the file does not open with the key of the store';
-const NOT_JSON = 'the file is not JSON';
-const NOT_ENTRY = 'the file is not an entry of the store';
-const NOT_REGULAR = 'the file is not a regular file';
-const TOO_LARGE = 'the file is larger than 1 MiB';
+const NOT_SEALED = sayText('sealedNot');
+const NOT_OPENED = sayText('sealedOtherKey');
+const NOT_JSON = sayText('sealedNotJson');
+const NOT_ENTRY = sayText('sealedNotEntry');
+const NOT_REGULAR = sayText('sealedNotRegular');
+const TOO_LARGE = sayText('sealedTooLarge');
 // Exported for src/secrets/vault-access.js: an item file that the file system does not let it open is no damaged entry there.
-export const UNREADABLE = 'the file cannot be read';
-const UNKNOWN_FILE = 'an unknown kind of sealed file';
-const BAD_KEY = 'the key of the store is not 32 bytes';
-const UNKNOWN_TYPE = 'an unknown type of entry';
+export const UNREADABLE = sayText('sealedUnreadable');
+const UNKNOWN_FILE = sayText('sealedUnknownFile');
+const BAD_KEY = sayText('sealedBadKey');
+const UNKNOWN_TYPE = sayText('sealedUnknownType');
 
 // Any problem of a file of the store: damaged, changed, of another key, or unreadable.
 export class VaultError extends Error {

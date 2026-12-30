@@ -233,7 +233,7 @@
   },
   {
     "label": "ssh jumps item with a bad server",
-    "message": "ssh \"web1\": jumps[0]: character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)"
+    "message": "ssh \"web1\": jumps[0]: character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)"
   },
   {
     "label": "ssh jumps item with words after the server",
@@ -245,7 +245,7 @@
   },
   {
     "label": "ssh jumps item with a shell character",
-    "message": "ssh \"web1\": jumps[0]: character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)"
+    "message": "ssh \"web1\": jumps[0]: character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)"
   },
   {
     "label": "ssh jumps with allow any",
@@ -389,23 +389,23 @@
   },
   {
     "label": "kubernetes proxyPort missing",
-    "message": "kubernetes \"lab\": proxyPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": proxyPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes proxyPort too low",
-    "message": "kubernetes \"lab\": proxyPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": proxyPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes proxyPort too high",
-    "message": "kubernetes \"lab\": proxyPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": proxyPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes proxyPort a fraction",
-    "message": "kubernetes \"lab\": proxyPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": proxyPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes proxyPort a string",
-    "message": "kubernetes \"lab\": proxyPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": proxyPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes duplicate proxyPort",
@@ -429,11 +429,11 @@
   },
   {
     "label": "kubernetes tunnel localPort missing",
-    "message": "kubernetes \"lab\": tunnel.localPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": tunnel.localPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes tunnel localPort too low",
-    "message": "kubernetes \"lab\": tunnel.localPort: must be an integer between 1024 and 65535"
+    "message": "kubernetes \"lab\": tunnel.localPort: must be an integer from 1024 to 65535"
   },
   {
     "label": "kubernetes tunnel localPort equal to proxyPort",
@@ -757,11 +757,11 @@
   },
   {
     "label": "sqlite allow rule with a parameter",
-    "message": "sqlite \"shop\": allow[0]: character \"@\" is not allowed outside a quoted text"
+    "message": "sqlite \"shop\": allow[0]: character \"@\" is refused outside a quoted text"
   },
   {
     "label": "sqlite allow rule with a comment",
-    "message": "sqlite \"shop\": allow[0]: a comment is not allowed in a sqlite statement"
+    "message": "sqlite \"shop\": allow[0]: a comment is refused in a sqlite statement"
   },
   {
     "label": "sqlite review reviewer unknown",

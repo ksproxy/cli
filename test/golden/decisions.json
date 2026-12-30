@@ -231,8 +231,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \";\" not allowed"
+        "reason": "character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \";\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -244,8 +244,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \"$\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \"$\" not allowed"
+        "reason": "character \"$\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \"$\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -257,8 +257,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \"\"\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \"\"\" not allowed"
+        "reason": "character \"\"\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \"\"\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -270,8 +270,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \"|\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \"|\" not allowed"
+        "reason": "character \"|\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \"|\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -283,8 +283,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character U+00E9 is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character U+00E9 not allowed"
+        "reason": "character U+00E9 is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character U+00E9 refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -296,8 +296,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character U+0001 is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character U+0001 not allowed"
+        "reason": "character U+0001 is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character U+0001 refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -309,7 +309,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "command may not start with \"-\"",
+        "reason": "command must not start with \"-\"",
         "short": "starts with \"-\""
       },
       "routeOn": null,
@@ -439,7 +439,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "command may not start with \"-\"",
+        "reason": "command must not start with \"-\"",
         "short": "starts with \"-\""
       },
       "routeOn": null,
@@ -517,7 +517,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a word may not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
+        "reason": "a word must not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
         "short": "unsafe \"=\" word"
       },
       "routeOn": null,
@@ -530,7 +530,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a word may not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
+        "reason": "a word must not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
         "short": "unsafe \"=\" word"
       },
       "routeOn": null,
@@ -543,7 +543,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a word may not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
+        "reason": "a word must not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
         "short": "unsafe \"=\" word"
       },
       "routeOn": null,
@@ -556,7 +556,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a word may not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
+        "reason": "a word must not start with \"=\" or contain \"==\" or \":=\" on a target with jumps",
         "short": "unsafe \"=\" word"
       },
       "routeOn": null,
@@ -1128,8 +1128,8 @@
       "reviewOnTarget": true,
       "decision": {
         "allowed": false,
-        "reason": "character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \";\" not allowed"
+        "reason": "character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \";\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1242,7 +1242,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and rollout is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"rollout\" is not one."
       },
       "routeOff": null
     },
@@ -1364,7 +1364,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and apply is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"apply\" is not one."
       },
       "routeOff": null
     },
@@ -1405,7 +1405,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and delete is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"delete\" is not one."
       },
       "routeOff": null
     },
@@ -1462,8 +1462,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"exec\" command is not allowed here: no rule of this target names it",
-        "short": "verb \"exec\" unavailable"
+        "reason": "the \"exec\" command is refused here: no rule of this target names it",
+        "short": "verb \"exec\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1587,8 +1587,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"exec\" command is not allowed here: no rule of this target names it",
-        "short": "verb \"exec\" unavailable"
+        "reason": "the \"exec\" command is refused here: no rule of this target names it",
+        "short": "verb \"exec\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1602,8 +1602,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" command is not allowed here: no rule of this target names it",
-        "short": "verb \"xxxxxxxxxxxxxxxxxxx…\" unavailable"
+        "reason": "the \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" command is refused here: no rule of this target names it",
+        "short": "verb \"xxxxxxxxxxxxxxxxxxx…\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1619,7 +1619,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"create token\" is not allowed here: it would hand out a credential, and no rule of this target names it",
+        "reason": "\"create token\" is refused here: it would hand out a credential, and no rule of this target names it",
         "short": "create token"
       },
       "routeOn": null,
@@ -1635,7 +1635,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"cluster-info dump\" is not allowed here: it writes files and dumps cluster state, and no rule of this target names it",
+        "reason": "\"cluster-info dump\" is refused here: it writes files and dumps cluster state, and no rule of this target names it",
         "short": "cluster-info dump"
       },
       "routeOn": null,
@@ -1683,7 +1683,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "\"apply edit-last-applied\" is not allowed here: it opens an editor, and no rule of this target names it",
+        "reason": "\"apply edit-last-applied\" is refused here: it opens an editor, and no rule of this target names it",
         "short": "opens an editor"
       },
       "routeOn": null,
@@ -1699,7 +1699,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1715,7 +1715,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1731,7 +1731,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1748,7 +1748,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -1815,8 +1815,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --bogus is not allowed here: no rule of this target names it",
-        "short": "flag --bogus unavailable"
+        "reason": "the flag --bogus is refused here: no rule of this target names it",
+        "short": "flag --bogus refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1832,8 +1832,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is not allowed here: no rule of this target names it",
-        "short": "flag --bbbbbbbbbbbbbbbbbbbbbbbbbbb… unavailable"
+        "reason": "the flag --bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb is refused here: no rule of this target names it",
+        "short": "flag --bbbbbbbbbbbbbbbbbbbbbbbbbbb… refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1850,7 +1850,7 @@
       "decision": {
         "allowed": false,
         "reason": "the flag --kubeconfig is set by ksproxy for this target and cannot be given",
-        "short": "flag --kubeconfig unavailable"
+        "short": "flag --kubeconfig refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -1987,7 +1987,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "-f path does not exist: <tmp>/manifests/missing.yaml",
+        "reason": "-f path not found: \"<tmp>/manifests/missing.yaml\"",
         "short": "-f: file not found"
       },
       "routeOn": null,
@@ -2038,7 +2038,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "-f must name a single file inside the configured manifestRoots, not a directory",
+        "reason": "-f must name a single file inside the configured manifestRoots, not a folder",
         "short": "-f: not a single file"
       },
       "routeOn": null,
@@ -2120,7 +2120,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and create is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"create\" is not one."
       },
       "routeOff": null
     },
@@ -2154,7 +2154,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file is refused because this target has no fileRoots configured",
+        "reason": "--from-file is refused: this target has no \"fileRoots\"",
         "short": "no fileRoots",
         "needs": "set \"fileRoots\" on the target"
       },
@@ -2173,7 +2173,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file path is outside the configured fileRoots",
+        "reason": "--from-file path is outside the \"fileRoots\" of this target",
         "short": "--from-file: outside fileRoots"
       },
       "routeOn": null,
@@ -2191,7 +2191,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file path is outside the configured fileRoots",
+        "reason": "--from-file path is outside the \"fileRoots\" of this target",
         "short": "--from-file: outside fileRoots"
       },
       "routeOn": null,
@@ -2209,7 +2209,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file path does not exist: <tmp>/files/nope.txt",
+        "reason": "--from-file path not found: \"<tmp>/files/nope.txt\"",
         "short": "--from-file: not found"
       },
       "routeOn": null,
@@ -2263,7 +2263,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file takes one path: a comma or a double quote is not allowed in it",
+        "reason": "--from-file takes one path: a comma or a double quote in it is refused",
         "short": "--from-file: comma or quote"
       },
       "routeOn": null,
@@ -2281,7 +2281,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file takes one path: a comma or a double quote is not allowed in it",
+        "reason": "--from-file takes one path: a comma or a double quote in it is refused",
         "short": "--from-file: comma or quote"
       },
       "routeOn": null,
@@ -2335,7 +2335,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file path may not pass through /proc, /dev or /sys",
+        "reason": "--from-file path must not pass through \"/proc\", \"/dev\" or \"/sys\"",
         "short": "--from-file: /proc, /dev or /sys"
       },
       "routeOn": null,
@@ -2353,7 +2353,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file is refused: tls.key looks like a file that holds secrets",
+        "reason": "--from-file is refused: \"tls.key\" looks like a file that holds secrets",
         "short": "--from-file: secret-looking name"
       },
       "routeOn": null,
@@ -2407,7 +2407,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "--from-file is refused: the fileRoots folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)",
+        "reason": "--from-file is refused: the \"fileRoots\" folder that holds this path cannot be used: folder contains a file that ksproxy keeps from local targets (a kubeconfig, key, CA or client file named in an inventory, or the --tls-key file of ksproxy expose)",
         "short": "--from-file: unusable fileRoots"
       },
       "routeOn": null,
@@ -2425,8 +2425,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the flag --from-env-file is not allowed here: no rule of this target names it",
-        "short": "flag --from-env-file unavailable"
+        "reason": "the flag --from-env-file is refused here: no rule of this target names it",
+        "short": "flag --from-env-file refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -2444,7 +2444,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -2523,7 +2523,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and delete is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"delete\" is not one."
       },
       "routeOff": null
     },
@@ -2550,7 +2550,7 @@
         ]
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and scale is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"scale\" is not one."
       },
       "routeOff": null
     },
@@ -2691,7 +2691,7 @@
       "reviewOnTarget": true,
       "decision": {
         "allowed": false,
-        "reason": "a secret resource is not allowed here: no rule of this target names it",
+        "reason": "a secret resource is refused here: no rule of this target names it",
         "short": "secret resource"
       },
       "routeOn": null,
@@ -2785,7 +2785,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument . is, lies inside or contains a path this target protects",
+        "reason": "the argument \".\" is, lies inside or contains a path this target protects",
         "short": "protected path"
       },
       "routeOn": null,
@@ -2978,7 +2978,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument /etc/passwd is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally",
+        "reason": "the argument \"/etc/passwd\" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally",
         "short": "not a plain argument"
       },
       "routeOn": null,
@@ -2991,7 +2991,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument --color=auto is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally",
+        "reason": "the argument \"--color=auto\" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally",
         "short": "not a plain argument"
       },
       "routeOn": null,
@@ -3018,7 +3018,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument -p is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally",
+        "reason": "the argument \"-p\" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally",
         "short": "not a plain argument"
       },
       "routeOn": null,
@@ -3031,7 +3031,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument --include=a:/etc is not a plain name or path; a wildcard in a local rule only matches those. Flags and anything else must be written into the rule literally",
+        "reason": "the argument \"--include=a:/etc\" is not a plain name or path; a wildcard in a local rule only matches those; flags and anything else must be written into the rule literally",
         "short": "not a plain argument"
       },
       "routeOn": null,
@@ -3044,7 +3044,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument ../x contains \"..\"",
+        "reason": "the argument \"../x\" contains \"..\"",
         "short": "contains \"..\""
       },
       "routeOn": null,
@@ -3057,7 +3057,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument sub/../../x contains \"..\"",
+        "reason": "the argument \"sub/../../x\" contains \"..\"",
         "short": "contains \"..\""
       },
       "routeOn": null,
@@ -3070,7 +3070,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument link points outside this target's folder",
+        "reason": "the argument \"link\" points outside this target's folder",
         "short": "outside the folder"
       },
       "routeOn": null,
@@ -3083,7 +3083,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument dirlink/x points outside this target's folder",
+        "reason": "the argument \"dirlink/x\" points outside this target's folder",
         "short": "outside the folder"
       },
       "routeOn": null,
@@ -3096,7 +3096,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument dangling is a link that cannot be resolved",
+        "reason": "the argument \"dangling\" is a link that could not be resolved",
         "short": "unresolvable link"
       },
       "routeOn": null,
@@ -3109,7 +3109,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument loop is a link that cannot be resolved",
+        "reason": "the argument \"loop\" is a link that could not be resolved",
         "short": "unresolvable link"
       },
       "routeOn": null,
@@ -3122,7 +3122,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument procl goes through a link into /proc, /dev or /sys",
+        "reason": "the argument \"procl\" goes through a link into /proc, /dev or /sys",
         "short": "system link"
       },
       "routeOn": null,
@@ -3135,7 +3135,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "ksproxy's own files are off limits",
+        "reason": "ksproxy's own files are refused",
         "short": "ksproxy files"
       },
       "routeOn": null,
@@ -3148,7 +3148,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "ksproxy's own files are off limits",
+        "reason": "ksproxy's own files are refused",
         "short": "ksproxy files"
       },
       "routeOn": null,
@@ -3161,7 +3161,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument vault/x is, lies inside or contains a path this target protects",
+        "reason": "the argument \"vault/x\" is, lies inside or contains a path this target protects",
         "short": "protected path"
       },
       "routeOn": null,
@@ -3174,7 +3174,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument private.txt is, lies inside or contains a path this target protects",
+        "reason": "the argument \"private.txt\" is, lies inside or contains a path this target protects",
         "short": "protected path"
       },
       "routeOn": null,
@@ -3187,7 +3187,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument .env names a file or folder that usually holds secrets",
+        "reason": "the argument \".env\" names a file or folder that usually holds secrets",
         "short": "secret file"
       },
       "routeOn": null,
@@ -3200,7 +3200,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument secrets.pem names a file or folder that usually holds secrets",
+        "reason": "the argument \"secrets.pem\" names a file or folder that usually holds secrets",
         "short": "secret file"
       },
       "routeOn": null,
@@ -3213,7 +3213,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument credentials names a file or folder that usually holds secrets",
+        "reason": "the argument \"credentials\" names a file or folder that usually holds secrets",
         "short": "secret file"
       },
       "routeOn": null,
@@ -3226,7 +3226,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument sub/.env.local names a file or folder that usually holds secrets",
+        "reason": "the argument \"sub/.env.local\" names a file or folder that usually holds secrets",
         "short": "secret file"
       },
       "routeOn": null,
@@ -3252,8 +3252,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa cannot be examined",
-        "short": "cannot be examined"
+        "reason": "the argument \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" could not be examined",
+        "short": "could not be examined"
       },
       "routeOn": null,
       "routeOff": null
@@ -3293,8 +3293,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \";\" not allowed"
+        "reason": "character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \";\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3345,7 +3345,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "command may not start with \"-\"",
+        "reason": "command must not start with \"-\"",
         "short": "starts with \"-\""
       },
       "routeOn": null,
@@ -3358,8 +3358,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "character \"\"\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \"\"\" not allowed"
+        "reason": "character \"\"\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \"\"\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3371,7 +3371,7 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "the argument link points outside this target's folder",
+        "reason": "the argument \"link\" points outside this target's folder",
         "short": "outside the folder"
       },
       "routeOn": null,
@@ -3454,8 +3454,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "this target's folder is not acceptable; ask the user to run \"ksproxy check local infra\"",
-        "short": "folder not allowed"
+        "reason": "this target's folder is refused; ask the user to run \"ksproxy check local infra\"",
+        "short": "folder refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3467,8 +3467,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "this target's folder is not acceptable; ask the user to run \"ksproxy check local infra\"",
-        "short": "folder not allowed"
+        "reason": "this target's folder is refused; ask the user to run \"ksproxy check local infra\"",
+        "short": "folder refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3480,8 +3480,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "this target's folder is not acceptable; ask the user to run \"ksproxy check local infra\"",
-        "short": "folder not allowed"
+        "reason": "this target's folder is refused; ask the user to run \"ksproxy check local infra\"",
+        "short": "folder refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3493,8 +3493,8 @@
       "reviewOnTarget": false,
       "decision": {
         "allowed": false,
-        "reason": "this target's folder is not acceptable; ask the user to run \"ksproxy check local infra\"",
-        "short": "folder not allowed"
+        "reason": "this target's folder is refused; ask the user to run \"ksproxy check local infra\"",
+        "short": "folder refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -3630,10 +3630,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument credentials names a file or folder that usually holds secrets"
+        "notReviewed": "the argument \"credentials\" names a file or folder that usually holds secrets"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument credentials names a file or folder that usually holds secrets."
+        "note": "It was not sent to the reviewer: the argument \"credentials\" names a file or folder that usually holds secrets."
       },
       "routeOff": null
     },
@@ -3647,10 +3647,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument vault is, lies inside or contains a path this target protects"
+        "notReviewed": "the argument \"vault\" is, lies inside or contains a path this target protects"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument vault is, lies inside or contains a path this target protects."
+        "note": "It was not sent to the reviewer: the argument \"vault\" is, lies inside or contains a path this target protects."
       },
       "routeOff": null
     },
@@ -3714,10 +3714,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument ../x contains \"..\""
+        "notReviewed": "the argument \"../x\" contains \"..\""
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument ../x contains \"..\"."
+        "note": "It was not sent to the reviewer: the argument \"../x\" contains \"..\"."
       },
       "routeOff": null
     },
@@ -3731,10 +3731,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument .env names a file or folder that usually holds secrets"
+        "notReviewed": "the argument \".env\" names a file or folder that usually holds secrets"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument .env names a file or folder that usually holds secrets."
+        "note": "It was not sent to the reviewer: the argument \".env\" names a file or folder that usually holds secrets."
       },
       "routeOff": null
     },
@@ -3748,10 +3748,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument link points outside this target's folder"
+        "notReviewed": "the argument \"link\" points outside this target's folder"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument link points outside this target's folder."
+        "note": "It was not sent to the reviewer: the argument \"link\" points outside this target's folder."
       },
       "routeOff": null
     },
@@ -3765,10 +3765,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the program rm is not one the reviewer may approve for this target"
+        "notReviewed": "the program \"rm\" is not one the reviewer may approve for this target"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the program rm is not one the reviewer may approve for this target."
+        "note": "It was not sent to the reviewer: the program \"rm\" is not one the reviewer may approve for this target."
       },
       "routeOff": null
     },
@@ -3782,10 +3782,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the program git is not one the reviewer may approve for this target"
+        "notReviewed": "the program \"git\" is not one the reviewer may approve for this target"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the program git is not one the reviewer may approve for this target."
+        "note": "It was not sent to the reviewer: the program \"git\" is not one the reviewer may approve for this target."
       },
       "routeOff": null
     },
@@ -3799,10 +3799,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument --format=%H is neither a simple flag nor a plain name or path"
+        "notReviewed": "the argument \"--format=%H\" is neither a simple flag nor a plain name or path"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument --format=%H is neither a simple flag nor a plain name or path."
+        "note": "It was not sent to the reviewer: the argument \"--format=%H\" is neither a simple flag nor a plain name or path."
       },
       "routeOff": null
     },
@@ -3816,10 +3816,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "the argument /etc/hosts is neither a simple flag nor a plain name or path"
+        "notReviewed": "the argument \"/etc/hosts\" is neither a simple flag nor a plain name or path"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: the argument /etc/hosts is neither a simple flag nor a plain name or path."
+        "note": "It was not sent to the reviewer: the argument \"/etc/hosts\" is neither a simple flag nor a plain name or path."
       },
       "routeOff": null
     },
@@ -3833,10 +3833,10 @@
         "reason": "not on the allowlist for this target. Allowed: cat *; ls ...; ls -l ...; git log ...; git log --oneline -n * ...; git status; ./run.sh; tool ...; venv/bin/run ...; curl -d@payload.json *; cat /etc/hosts",
         "short": "not on allowlist",
         "unmatched": true,
-        "notReviewed": "this target's folder does not exist"
+        "notReviewed": "this target's folder was not found"
       },
       "routeOn": {
-        "note": "It was not sent to the reviewer: this target's folder does not exist."
+        "note": "It was not sent to the reviewer: this target's folder was not found."
       },
       "routeOff": null
     },
@@ -3863,7 +3863,7 @@
       "reviewOnTarget": true,
       "decision": {
         "allowed": false,
-        "reason": "the argument link points outside this target's folder",
+        "reason": "the argument \"link\" points outside this target's folder",
         "short": "outside the folder"
       },
       "routeOn": null,
@@ -3876,8 +3876,8 @@
       "reviewOnTarget": true,
       "decision": {
         "allowed": false,
-        "reason": "character \";\" is not allowed: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
-        "short": "character \";\" not allowed"
+        "reason": "character \";\" is refused: this target only accepts plain commands made of letters, digits and _ @ % + = : , . / - (no quotes, pipes, redirects or shell syntax)",
+        "short": "character \";\" refused"
       },
       "routeOn": null,
       "routeOff": null
@@ -4538,7 +4538,7 @@
       "label": "unmatched, write verb",
       "kind": "kubernetes",
       "on": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and delete is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"delete\" is not one."
       },
       "off": null
     },
@@ -4566,7 +4566,7 @@
       "label": "unmatched, odd first word",
       "kind": "kubernetes",
       "on": {
-        "note": "It was not sent to the reviewer: only read verbs are reviewed, and A=b is not one."
+        "note": "It was not sent to the reviewer: only read verbs are reviewed, and \"A=b\" is not one."
       },
       "off": null
     },

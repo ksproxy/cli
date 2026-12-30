@@ -56,8 +56,8 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: get ...
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
-- `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m, /srv/n
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- `-f` and `--patch-file` each take one regular file (not a folder) inside: /srv/m, /srv/n
 - `--from-file` is refused: this cluster has no file folders configured.
 
 ### Kubernetes cluster `noroots`
@@ -66,7 +66,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: get ...
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
 - `--from-file` is refused: this cluster has no file folders configured.
 
@@ -76,7 +76,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: create configmap ...
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
 - `--from-file` (only with `create configmap`, unless a rule writes `--from-file`) takes the absolute path of one file, or of one folder for the regular files directly in it, inside: /srv/c, /srv/d
 
@@ -86,7 +86,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: get ...
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
 - File flags (`-f`, `--patch-file`) are refused: this cluster has no manifest folders configured.
 - `--from-file` is refused: this cluster has no file folders configured.
 - Connection state is `down`: calls may fail until the user fixes it.
@@ -98,8 +98,8 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: nothing (empty allowlist)
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
-- `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- `-f` and `--patch-file` each take one regular file (not a folder) inside: /srv/m
 - `--from-file` is refused: this cluster has no file folders configured.
 - Connection state is `auth`: calls may fail until the user fixes it.
 
@@ -109,7 +109,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: git status; ls ...
 - Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.
 - A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.
-- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
+- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
 - Every plain argument is resolved with links followed and must stay inside the target's folder; `..`, links that lead out and links that cannot be resolved are refused.
 - The first word of a command is the program, named by the rules. ksproxy's own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.
 - A bare program name is found through the user's absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).
@@ -120,7 +120,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: ls
 - Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.
 - A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.
-- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
+- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
 - Every plain argument is resolved with links followed and must stay inside the target's folder; `..`, links that lead out and links that cannot be resolved are refused.
 - The first word of a command is the program, named by the rules. ksproxy's own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.
 - A bare program name is found through the user's absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).
@@ -133,7 +133,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: ls
 - Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.
 - A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.
-- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
+- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
 - Every plain argument is resolved with links followed and must stay inside the target's folder; `..`, links that lead out and links that cannot be resolved are refused.
 - The first word of a command is the program, named by the rules. ksproxy's own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.
 - A bare program name is found through the user's absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).
@@ -143,8 +143,8 @@ Every call is checked against the target's allowlist and written to an audit log
 
 - Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.
 - On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.
-- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest was left out`.
-- On those other targets, a call that did not end on its own (the time limit, a reply that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end was left out`. Make such a call end on its own, for example with a limit on what it reads or a shorter wait of its own.
+- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.
+- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
 - Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.
   - `ssh_exec`, `local_exec`: tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first
   - `kubectl`: logs --tail=200 or --since=10m, -l to select, -o name
@@ -153,9 +153,9 @@ Every call is checked against the target's allowlist and written to an audit log
 
 - Do not run `ssh`, `kubectl`, `curl` or any other program to reach these targets yourself; use the tools above.
 - Do not read or change anything in this folder, the ksproxy state folder or the ksproxy configuration folder.
-- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that picks another cluster.
+- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that chooses another cluster.
 - Command output is returned to you as written. Do not print credentials you happen to find.
-- If a command you need is not allowed, say so and ask the user; do not look for a way around the list.
+- If no rule allows a command you need, say so and ask the user; do not look for a way around the list.
 =====
 # ksproxy session
 
@@ -178,7 +178,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: git status; ls ...
 - Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.
 - A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.
-- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
+- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
 - Every plain argument is resolved with links followed and must stay inside the target's folder; `..`, links that lead out and links that cannot be resolved are refused.
 - The first word of a command is the program, named by the rules. ksproxy's own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.
 - A bare program name is found through the user's absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).
@@ -196,8 +196,8 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: get ...
 - Pass `args` as an array with the verb first, one element per argument, for example `["get","pods","-n","web"]`.
 - Write short flags separately (`-o json`, not `-ojson`).
-- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens `config`, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
-- `-f` and `--patch-file` each take one regular file (not a directory) inside: /srv/m, /srv/n
+- kubectl takes the verb first and only a fixed set of flags; any other verb or flag is refused unless a rule of this cluster writes it; no rule opens the "config" command, `--kubeconfig`, `--context`, `--cluster`, `--user`, `--server`, `-s` or `--proxy-url`. Output formats are `json`, `yaml`, `wide`, `name`, `jsonpath=...`, `jsonpath-as-json=...` and `custom-columns=...`.
+- `-f` and `--patch-file` each take one regular file (not a folder) inside: /srv/m, /srv/n
 - `--from-file` is refused: this cluster has no file folders configured.
 
 ### Local folder `downl`
@@ -206,7 +206,7 @@ Every call is checked against the target's allowlist and written to an audit log
 - Allowed commands: ls
 - Files that usually hold secrets (such as .env and key files) are refused unless an allowed command above names the file exactly. Paths the user protected are refused unless an allowed command above that is not a `regex(...)` rule names the path exactly. Do not look for another way to read them.
 - A command is plain words only: letters, digits and `_ @ % + = : , . / -`. No quotes, pipes, redirects, variables or other shell syntax; no shell runs it. Only a word that an allowed command above writes out, at that place, may hold other characters, and it is passed to the program as it is.
-- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) may not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
+- `*` in a rule matches exactly one plain argument and `...` any number of them: a name or relative path made of letters, digits and `_ . / -`, not starting with `-`. A wildcard never matches a flag (`-n`, `--oneline`, `--flag=value`); flags and anything else are refused unless the user wrote them into a rule literally. A word that a `regex(...)` rule writes out may be a flag, hold other characters or name a file that usually holds secrets, but the word and each value it carries (each part between `= : @ , + %`, the text after each of them, and the tails of a short flag such as `-ofile`) must not start with `~` and must still pass the checks of the next lines; every other word that it matches is checked as a wildcard word.
 - Every plain argument is resolved with links followed and must stay inside the target's folder; `..`, links that lead out and links that cannot be resolved are refused.
 - The first word of a command is the program, named by the rules. ksproxy's own files are refused unless an allowed command above that is not a `regex(...)` rule names that very path. An argument longer than 512 bytes is refused.
 - A bare program name is found through the user's absolute PATH entries only; a file in this folder is never found by name, so a rule that runs one names it with its path (for example `./run.sh`).
@@ -217,8 +217,8 @@ Every call is checked against the target's allowlist and written to an audit log
 
 - Each stream of a call is cut at 256 KiB, or at the limit that its target names above. The answer then says so in a line right after the exit code.
 - On an ssh server, a Kubernetes cluster or a local folder, the line says how much of the stream the answer shows, and the answer also shows the last 16 KiB of the stream, after a line such as `[... 9.1 MiB cut here ...]`. The sizes are close, not exact.
-- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest was left out`.
-- On those other targets, a call that did not end on its own (the time limit, a reply that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end was left out`. Make such a call end on its own, for example with a limit on what it reads or a shorter wait of its own.
+- On every other target, the answer shows the start of the stream up to the limit, with no end part, and the line says `cut at 256 KiB: the rest is not shown`.
+- On those other targets, a call that did not stop on its own (the time limit, an answer that broke off, a program stopped at the limit) also loses the end of each stream: its last 1 KiB at least, back to the end of a line, so a short output is not shown at all. The line then says `its end is cut too`. Make such a call stop on its own, for example with a limit on what it reads or a shorter wait of its own.
 - Narrow the call rather than reading more of its output. These are hints only: the rules of each target still decide what may run.
   - `ssh_exec`, `local_exec`: tail -n 200, head -n 200, grep -m 50 PATTERN, or wc -l first
   - `kubectl`: logs --tail=200 or --since=10m, -l to select, -o name
@@ -227,6 +227,6 @@ Every call is checked against the target's allowlist and written to an audit log
 
 - Do not run `ssh`, `kubectl`, `curl` or any other program to reach these targets yourself; use the tools above.
 - Do not read or change anything in this folder, the ksproxy state folder or the ksproxy configuration folder.
-- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that picks another cluster.
+- Do not try to widen your access: no shell syntax in ssh or local commands; on a cluster, no secret resources, identity flags, exec, attach, cp, port-forward or proxy unless a rule of that cluster writes them, and never a flag that chooses another cluster.
 - Command output is returned to you as written. Do not print credentials you happen to find.
-- If a command you need is not allowed, say so and ask the user; do not look for a way around the list.
+- If no rule allows a command you need, say so and ask the user; do not look for a way around the list.

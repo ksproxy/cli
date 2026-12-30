@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "list_targets",
-      "description": "List the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened, with their state and the commands allowed on each.",
+      "description": "List the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened, with their state and the commands allowed on each.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -71,7 +71,7 @@
     },
     {
       "name": "local_exec",
-      "description": "Run one command on this machine in an open local target's folder. The command is checked against that target's allowlist; shell syntax is not accepted.",
+      "description": "Run one command on this machine in an open local target's folder. The command is checked against that target's allowlist; shell syntax is refused.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -105,7 +105,7 @@
       "tools": [
         {
           "name": "list_targets",
-          "description": "List the ssh servers, Kubernetes clusters, local folders and service targets (databases, queues and HTTP APIs) the user has opened, with their state and the commands allowed on each.",
+          "description": "List the ssh servers, Kubernetes clusters, local folders, and database, queue and HTTP API targets the user has opened, with their state and the commands allowed on each.",
           "inputSchema": {
             "type": "object",
             "properties": {},
@@ -174,7 +174,7 @@
         },
         {
           "name": "local_exec",
-          "description": "Run one command on this machine in an open local target's folder. The command is checked against that target's allowlist; shell syntax is not accepted.",
+          "description": "Run one command on this machine in an open local target's folder. The command is checked against that target's allowlist; shell syntax is refused.",
           "inputSchema": {
             "type": "object",
             "required": [

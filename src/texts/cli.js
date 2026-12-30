@@ -127,7 +127,7 @@ export const CLI_TEXTS = Object.freeze({
   secretDamaged: 'a damaged file of the store: "vault/{file}"',
   secretSize: '{size} KiB',
   secretFileProblem: 'the file {why}',
-  secretFileNotRead: 'the file could not be read ({code})',
+  secretFileNotRead: 'could not read the file ({code})',
   secretFileEmpty: 'the file is empty',
   secretFileNotText: 'the file holds a NUL character or text that is not UTF-8',
   secretFileUnchanged: '{path}: {problem}; nothing changed',

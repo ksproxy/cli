@@ -53,7 +53,7 @@ export const ALLOWED = Object.freeze([
     pattern: new RegExp([
       'at the (very )?end\\b', 'at its ends\\b', '(starts or )?ends? with (?=a space|a slash|APPLY\\b|["\'`])',
       'ends? in (?=[`"\'+]|CRLF\\b)', 'path [\\w ]*that ends in\\b',
-      'end of (the |a )?(input|batch|line|stream)\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
+      'end of (the |a |each )?(input|batch|line|stream)\\b', 'ends the name\\b', 'its end is cut\\b', 'end part\\b', 'line end\\b', 'ends a statement\\b',
     ].map((one) => `\\b${one}`).join('|'), 'g'),
     reason: '"end" as a place in a text, a line, a path or a stream, which closes and stops nothing',
   },
@@ -68,14 +68,15 @@ export const ALLOWED = Object.freeze([
   { id: 'quotedSetting', pattern: /\bthe "config" command\b|\bverb "config"/g, reason: 'a word of kubectl, as it is typed' },
   {
     id: 'otherSettings',
-    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query) settings\b/g,
-    reason: 'the settings of a client or a cluster, and the folder of ksproxy that holds the inventory',
+    pattern: /\b(no|with a|(server|server address) (and|or) the) client configuration( file)?\b|\bksproxy configuration folder\b|\b(cluster|secure|query|global) settings\b|\ba configuration or a property\b/g,
+    reason: 'the settings of a client, a cluster or a database, what a Kafka option names, and the folder of ksproxy that holds the inventory',
   },
   {
     id: 'codeWords',
     pattern: /\b(QUIT|KILL|DIRECTORY|CONFIG|CLIENT REPLY)\b/g,
     reason: 'words of a database client, of SQL or of redis, in capitals as written',
   },
+  { id: 'pastePrompt', pattern: /\bthe address the browser ended on \(hidden\)/g, reason: 'a hidden prompt, which is a fixed line: the owner keeps it byte for byte' },
   { id: 'redisBlocking', pattern: /^blocking command$/g, reason: 'what redis calls a command that waits for data' },
   {
     id: 'quitKey',

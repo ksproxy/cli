@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Refusals, run-time messages and what the agent reads are reworded;** exit codes, streams, status words, every JSON field and code, MCP tool and argument names and the lines that scripts wait for are not. Sentences in the answers to the agent, in the agent guide, in tool descriptions, in messages and in the `short` and `reason` fields of the log hold the new words.
+  - `refused` replaces `not allowed`, `never allowed`, `blocked` and `off limits`; a block rule `refuses`, and the agent guide calls its list `Block rules`.
+  - `must not` replaces `may not`, `field` replaces `key` for a name in JSON, and `folder` replaces `directory`.
+  - `answer` replaces `reply` and `response`, `does not answer` replaces `is not answering`, and `reviewer` replaces `model` in `reviewer refused`.
+  - `timed out after 30 seconds` replaces `30s`, `took longer than` and `did not answer in time`.
+  - `cut at 256 KiB: the rest is not shown` replaces `the rest was left out`.
+  - `ksproxy log`, the screen and the web page still read and count the lines that 0.33.1 wrote.
+
+- **Reasons of a secret that could not be had are reworded;** what the agent receives, exit codes, streams and every JSON field and code are not. The log message of a `target_skipped` entry holds the new words.
+  - `timed out after 120 seconds` (30 for kubectl) replaces `took too long`.
+  - `its output was not closed` replaces `its output did not end`, and `ksproxy is stopping` replaces `the run is ending`.
+  - `could not write the private file` and `could not read the file` replace `the private file cannot be written` and `the file could not be read`.
+  - In the line that says how to replace a secret, `;` stands before the fix, and `run ksproxy secrets set NAME` replaces `run: ksproxy secrets set NAME`.
+
 - **Errors and warnings of rules are reworded;** what a refused call says, what the agent receives, exit codes, streams and every JSON field and code are not. The log message of a `target_warn` entry holds the new words.
   - A block rule `refuses`: `blocks` and `is blocked` are gone from the warnings and errors of rules.
   - `never allows anything` replaces `never opens anything` for a mongodb ending.

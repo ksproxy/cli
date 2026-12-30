@@ -9,6 +9,7 @@ import { MAX_ASK_LINE_BYTES, fitsOneLine } from '../../ssh-askpass.js';
 import {
   CANNOT_SHOW, HELPER_NO_ANSWER, NOT_ANSWERED, NO_TERMINAL, RECONNECT_CANNOT, refusedText,
 } from './login-texts.js';
+import { sayText } from '../../texts/say.js';
 
 // The side of ksproxy start for a saved ssh password: the socket ask-sock in the socket folder, the program file
 // ssh-askpass in the session folder, one token per login, and the decision on each question that ssh asks the helper
@@ -28,7 +29,7 @@ export {
 
 // Null when ssh can take the value whole as one answer, else the refusal; the value is never in it.
 export function sshPasswordProblem(name, value) {
-  return fitsOneLine(value) ? null : `${name} cannot be an ssh password: it has a line end or is longer than 1023 bytes`;
+  return fitsOneLine(value) ? null : sayText('loginUnfit', { name });
 }
 
 // The decision on one question whose token is that of a login that runs (rule 1): 'password' for the password
@@ -194,7 +195,7 @@ export async function askpassServer({
   // started one. The login also gives the name of the secret and the program file, for openMaster.
   const login = ({ target, password, other }) => {
     if (closed) throw new Error('the ssh helper is closed');
-    const problem = password.value === '' ? `${password.name} is not set` : sshPasswordProblem(password.name, password.value);
+    const problem = password.value === '' ? sayText('whyNotSet', { name: password.name }) : sshPasswordProblem(password.name, password.value);
     if (problem !== null) throw new Error(problem);
     const token = randomBytes(32).toString('hex');
     const ender = new AbortController();

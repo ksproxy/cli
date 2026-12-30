@@ -1,5 +1,6 @@
 import { secretNameOf } from '../../secrets/credentials.js';
 import { refusedText } from './login-texts.js';
+import { sayText } from '../../texts/say.js';
 
 // A login with a saved password (passwordEnv) for each ssh that ksproxy opens with one: an ssh target, the shared
 // connection to the first server of a service tunnel, and the tunnel of a cluster. Apart from start.js, so that the
@@ -10,13 +11,13 @@ import { refusedText } from './login-texts.js';
 // The line that tells how to replace a secret that a server refused, by where its value came from: the store (a
 // stored or a typed value), the variable, or the command of the inventory. Never the value.
 export function wayOutOf(ref, from) {
-  if (from === 'file') return 'the password came from its file in "credentials": change the file and start again';
-  if (from === 'bash') return 'the password came from its bash source in "credentials": change what it gives and start again';
+  if (from === 'file') return sayText('wayFile');
+  if (from === 'bash') return sayText('wayBash');
   // A reference of credentials names its variable or secret after its first word.
   const name = secretNameOf(ref);
-  if (from === 'env') return `${name} came from the variable ${name}: change it and start again`;
-  if (from === 'command') return `${name} came from its command in "secrets": change what the command gives and start again`;
-  return `to replace ${name}, run: ksproxy secrets set ${name}`;
+  if (from === 'env') return sayText('wayVariable', { name });
+  if (from === 'command') return sayText('wayCommand', { name });
+  return sayText('wayStore', { name });
 }
 
 // Whether the error of a failed login is one of the two texts that say the server may have refused the value it got: the
@@ -27,10 +28,10 @@ export function refusedByServer(error, name) {
 }
 
 // The error of an open that tried the key alone, as the value was not found: its own error and why the value was not given.
-export const keyAloneText = (error, missing) => `${error}; the key alone was tried: ${missing}`;
+export const keyAloneText = (error, missing) => sayText('loginKeyAlone', { error, missing });
 
 // The text of a login that got its value and never needed it: a key was enough.
-export const notNeeded = (name) => `${name} was not needed: ssh logged in without it`;
+export const notNeeded = (name) => sayText('loginNotNeeded', { name });
 
 // One login of way with value through askpass (the helper of the run: { login, other, memory }), around open(login),
 // which runs openMaster with that login and gives its result. At a reconnect (reconnect true) there is no terminal: any

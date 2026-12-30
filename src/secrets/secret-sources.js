@@ -65,12 +65,15 @@ export function notSetName(message) {
   return { name: secret ?? variable ?? old, env: variable !== undefined, file: whole !== undefined };
 }
 
+// The end of the error of a stored value that cannot be used.
+const replaceWith = (command) => sayText('whyReplace', { command });
+
 // The result for the bytes that a source gave: { value, from }, or { error }: what, the words for the source, and what
 // is wrong, then more.
 function usable(bytes, from, what, more = '') {
   const got = valueOf(bytes);
-  if (got.empty) return { error: `${what} is empty${more}` };
-  if (got.unusable) return { error: `${what} holds ${UNUSABLE_VALUE}${more}` };
+  if (got.empty) return { error: sayText('whyEmpty', { what, more }) };
+  if (got.unusable) return { error: sayText('whyHolds', { what, unusable: UNUSABLE_VALUE, more }) };
   return { value: got.value, from };
 }
 
@@ -82,9 +85,9 @@ function fromFile(file) {
     // Room for a line end of two bytes, as for a command.
     bytes = readLimitedFile(file, { maxBytes: SECRET_MAX_BYTES + 2 });
   } catch (err) {
-    return { error: err instanceof FileProblem ? `the file ${err.message}` : `could not read the file (${err.code})` };
+    return { error: err instanceof FileProblem ? sayText('secretFileProblem', { why: err.message }) : sayText('secretFileNotRead', { code: err.code }) };
   }
-  return usable(bytes, 'file', 'the file');
+  return usable(bytes, 'file', sayText('whyFileWhat'));
 }
 
 // The values of the secrets of one project. lookup is for an old field (passwordEnv and the like), which names a
@@ -114,7 +117,7 @@ export function secretSources({
   const cache = new Map();
   // What the store or the question gave, by name, for both.
   const kept = new Map();
-  const notSet = (name) => ({ error: `${name} is not set` });
+  const notSet = (name) => ({ error: sayText('whyNotSet', { name }) });
   let storeTold = false;
 
   // On the terminal, the command runs inside the terminal lock, as it may ask a question there; without it, outside
@@ -137,7 +140,7 @@ export function secretSources({
     if (!ask || !terminal.canAsk) return signal?.aborted ? { missing: true } : { missing: true, unasked: true };
     return terminal.exclusive(async () => {
       if (signal?.aborted) return { missing: true };
-      const answer = await terminal.ask(`${label}${name} for ${shownAbout(about)} (hidden, Enter to skip): `);
+      const answer = await terminal.ask(sayText('whyAsk', { label, name, about: shownAbout(about) }));
       return answer.cancelled || answer.value === '' ? { missing: true } : { value: answer.value, from: 'typed' };
     });
   }
@@ -158,7 +161,7 @@ export function secretSources({
     if (stored.missing) return whole ? { missing: true } : fromQuestion(name, about);
     // ksproxy writes a secret to the store only as a text that is not empty: anything else is damaged.
     if (typeof stored.value !== 'string' || stored.value === '') {
-      return { error: `${name}: could not read the remembered value; replace it with ksproxy secrets set ${name}` };
+      return { error: sayText('storeValueUnreadableReplace', { name }) };
     }
     // The date is kept beside the result, never in it: origins gives it, lookup does not.
     item.since = typeof stored.written === 'string' ? stored.written : null;
@@ -187,22 +190,23 @@ export function secretSources({
     if (value) return { value, from: 'env' };
     if (Object.hasOwn(commands, name)) return fromCommand(name, commands[name].command, 'command', notSet(name));
     const got = await storeOrQuestion(name, about, entry, notSet(name).error);
-    return got.from === 'store' ? usable(Buffer.from(got.value), 'store', name, `; replace it with ksproxy secrets set ${name}`) : got;
+    return got.from === 'store' ? usable(Buffer.from(got.value), 'store', name, replaceWith(sayText('whySetCommand', { name }))) : got;
   }
 
   // The one source of a source object. A variable that is set but empty is not set.
   const readers = {
     async secret({ key }, about, entry, whole) {
-      const set = `ksproxy secrets set ${key}${whole ? ' --from-file PATH' : ''}`;
-      const got = await storeOrQuestion(key, about, entry, `secrets ${key} is not set; run ${set}`, whole);
-      return got.error ? got : usable(Buffer.from(got.value), got.from, `secrets ${key}`, got.from === 'store' ? `; replace it with ${set}` : '');
+      const set = whole ? sayText('whySetFileCommand', { name: key }) : sayText('whySetCommand', { name: key });
+      const got = await storeOrQuestion(key, about, entry, sayText('whyStoreNotSet', { name: key, command: set }), whole);
+      return got.error ? got : usable(Buffer.from(got.value), got.from, sayText('whyStoreWhat', { name: key }), got.from === 'store' ? replaceWith(set) : '');
     },
     async env({ key }) {
       const value = held.get(key);
-      if (!value) return { error: `env ${key} is not set` };
+      if (!value) return { error: sayText('whyVariableNotSet', { name: key }) };
       // Node reads a byte that is not UTF-8 as U+FFFD: the value would be another one than the owner set.
-      if (value.includes('\uFFFD')) return { error: `env ${key} holds ${UNUSABLE_VALUE}` };
-      return usable(Buffer.from(value), 'env', `env ${key}`);
+      const what = sayText('whyVariableWhat', { name: key });
+      if (value.includes('\uFFFD')) return { error: sayText('whyHolds', { what, unusable: UNUSABLE_VALUE, more: '' }) };
+      return usable(Buffer.from(value), 'env', what);
     },
     async file({ key }) {
       return fromFile(key);
@@ -213,7 +217,7 @@ export function secretSources({
     },
     async bash({ args }) {
       const env = Object.fromEntries(Object.entries(commandEnv).filter(([name]) => !BASH_SETTINGS.includes(name)));
-      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: 'bash: stopped' }, { env });
+      return fromCommand('bash', ['bash', '-c', args], 'bash', { error: sayText('whyBashStopped') }, { env });
     },
   };
 
@@ -273,7 +277,7 @@ export function secretSources({
           // A stop asked while the store was made or written: its answer is the stop's, so no line is shown.
           if (written.error && signal?.aborted) continue;
           if (!written.error) entry.item.since = now().toISOString();
-          say(written.error ? `${name} was not remembered: ${written.error}` : `remembered ${name}`);
+          say(written.error ? sayText('whyNotRemembered', { name, why: written.error }) : sayText('whyRemembered', { name }));
         } catch (err) {
           failure ??= { err };
         }

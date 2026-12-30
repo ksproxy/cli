@@ -144,7 +144,7 @@ test('reconnect: a changed password ends with after it got NAME and the way out;
   const before = run.proc.stderr.text.length;
   assert.deepEqual(await reconnect(w, 'web1'), { messages: [{ line: `ssh web1 SKIPPED ${after}` }], result: { end: 1 } });
   const said = run.proc.stderr.text.slice(before);
-  assert.ok(said.indexOf(`to replace ${NAME}, run: ksproxy secrets set ${NAME}`) !== -1, said);
+  assert.ok(said.indexOf(`to replace ${NAME}, run ksproxy secrets set ${NAME}`) !== -1, said);
   assert.ok(said.indexOf('ksproxy secrets set') < said.indexOf('SKIPPED'), 'the way out comes before SKIPPED');
   assert.equal(lines(w.logs.ask).length, 2);
   // The owner replaced the value: a reconnect looks it up again and tries, also the target that start did not try.
