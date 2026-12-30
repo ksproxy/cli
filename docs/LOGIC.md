@@ -10488,7 +10488,7 @@ flowchart TD
     C2 --> C3{"it throws?"}
     C3 -->|"not a regular file"| C4["problem: the file is not a regular file"]
     C3 -->|"past 64 KiB"| C5["problem: the file is larger than 64 KiB"]
-    C3 -->|"another failure"| C6["problem: the file could not be read, with the code of the system, and unopened"]
+    C3 -->|"another failure"| C6["problem: could not read the file, with the code of the system, and unopened"]
     C3 -->|"no"| C7{"0 bytes?"}
     C7 -->|"yes"| C8["problem: the file is empty"]
     C7 -->|"no"| C9{"a NUL byte, or bytes that are not UTF-8?"}

@@ -251,7 +251,7 @@ The help page is a list of its own, which `src/cli/cli.js` prints.
 
 The browser loads the two files of the page as they are, so they are not in `src/texts/`. Their texts are read by name, not by `sayText`. `test/web-page-safety.test.js` draws every screen and popup and fails on any shown text, title or `aria-label` outside the command and rule boxes that is not of these two files or of the data.
 
-Not there yet: the words of each kind, its check in `ksproxy doctor` too, the texts of an ssh login and of the login of an MCP server among them; the errors of a mistake of the code itself in `src/secrets/`. Of the rules of an inventory, these stay where they are made:
+Not there yet: the words of each kind, its check in `ksproxy doctor` too, the texts of an ssh login and of the login of an MCP server among them; the errors of a mistake of the code itself in `src/secrets/`; `a program name`, which fills a hole of a kubeconfig text in `src/secrets/secret-file.js`; and the words still written in `src/secrets/credentials.js`, such as `the tunnel of ` and the `write …` forms of an old field. Of the rules of an inventory, these stay where they are made:
 
 - The reasons that a refused call gets too, which a warning or an error of a rule quotes: that a word needs `init` on a target with jumps, what the reader of a command or of a statement says, what the reader of a request says, what the gate of kubernetes says, what `cqlsh` commands are refused for, and that ksproxy sets an option of kafka.
 - The warning of a kubernetes rule that holds a guarded word which no command names.
